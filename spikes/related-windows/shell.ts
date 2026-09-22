@@ -115,7 +115,7 @@ try {
         "-framework", "CoreFoundation", "-framework", "QuartzCore", "-lcompression", source, "-o", binary], { cwd: root, timeoutMs: 30_000 });
       if (compile.status !== 0 || compile.timedOut) throw new Error(JSON.stringify({ frontend, compile }));
       for (const mode of ["vite", "packaged"]) {
-        for (const scenario of churn ? ["factory-churn"] : factory ? ["factory-ready", "factory-rollback", "factory-invalid", "factory-veto", "factory-denied", ...(lifetime ? ["factory-churn", "factory-animated-churn"] : [])] : authority
+        for (const scenario of churn ? ["factory-churn"] : factory ? ["factory-ready", "factory-rollback", "factory-invalid", "factory-veto", "factory-denied", "factory-drops", "factory-drop-denied", ...(lifetime ? ["factory-churn", "factory-animated-churn"] : [])] : authority
           ? ["subframe", "denied", "nested-child-close", "nested-owner-close"]
           : retirement
           ? ["owner-replace", "owner-terminate", "child-replace", "child-terminate", "child-navigation"]
@@ -138,7 +138,7 @@ try {
               ? [4, 8, 12, 16].map(count => `related churn: observed=${count} alive=0 native=0`).join("\n") + "\nrelated authority WebKit: pass=true completed=16 closed=16 vetoes=0\n"
               : authority
               ? factory
-                ? `related authority WebKit: pass=true completed=${scenario === "factory-ready" ? 2 : scenario === "factory-veto" ? 1 : 0} closed=${scenario === "factory-ready" ? 2 : scenario === "factory-denied" ? 0 : 1} vetoes=${scenario === "factory-veto" ? 1 : 0}\n`
+                ? `related authority WebKit: pass=true completed=${["factory-ready", "factory-drops"].includes(scenario) ? 2 : ["factory-veto", "factory-drop-denied"].includes(scenario) ? 1 : 0} closed=${["factory-ready", "factory-drops"].includes(scenario) ? 2 : scenario === "factory-denied" ? 0 : 1} vetoes=${scenario === "factory-veto" ? 1 : 0}\n`
                 : `related authority WebKit: pass=true completed=${scenario === "denied" ? 0 : scenario === "subframe" ? 1 : 3} closed=${scenario === "denied" ? 0 : scenario === "subframe" ? 1 : 3} vetoes=${scenario.startsWith("nested-") ? 1 : 0}\n`
               : production
               ? scenario === "stopped"

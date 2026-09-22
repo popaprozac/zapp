@@ -124,20 +124,35 @@ internal class MacOSWindowRegistry on thread.main {
   }
 
   // Callers supply the authenticated document, never a renderer-chosen owner.
-  function prepareRelatedWindow(inout this, in owner: RelatedDocumentIdentity,
-    title: String, width: u32, height: u32, reply: RelatedCreationReply
-  ): Option<RelatedWindowReservation> {
+  private function documentRuntime(in owner: RelatedDocumentIdentity): Option<MacOSWindowRuntime> {
     const found = this.nativeWindows.get(owner.windowId);
     const runtime: MacOSWindowRuntime = match (in found) {
       some(value) => value;
       none => match (this.related.runtime(in owner)) { some(value) => value; none => return Option.none; }
     };
-    if (!runtime.document.isCurrent(in owner)) return Option.none;
+    return runtime.document.isCurrent(in owner) ? Option.some(runtime) : Option.none;
+  }
+
+  function relatedFileDropsAllowed(in owner: RelatedDocumentIdentity): boolean {
+    return match (this.documentRuntime(in owner)) {
+      some(runtime) => runtime.fileDropPolicy.familyAllowed;
+      none => false;
+    };
+  }
+
+  function prepareRelatedWindow(inout this, in owner: RelatedDocumentIdentity,
+    title: String, width: u32, height: u32, fileDrop: boolean, reply: RelatedCreationReply
+  ): Option<RelatedWindowReservation> {
+    const runtime = match (this.documentRuntime(in owner)) { some(value) => value; none => return Option.none; };
+    const policy = match (runtime.fileDropPolicy.related(fileDrop)) {
+      some(value) => value;
+      none => return Option.none;
+    };
     if (this.nextNativeWindowId == 2147483647) return Option.none;
     const nativeId = this.nextNativeWindowId;
     this.nextNativeWindowId = nativeId + 1;
     const logicalOwner = match (this.windowManager.get(in runtime.id)) { some(value) => value; none => return Option.none; };
-    return this.related.prepare(runtime.document, runtime.webView, logicalOwner, in owner, nativeId, move title, width, height, reply);
+    return this.related.prepare(runtime.document, runtime.webView, logicalOwner, in owner, nativeId, move title, width, height, policy, reply);
   }
 
   function deliverRelatedCreation(in owner: RelatedDocumentIdentity, in child: RelatedDocumentIdentity): void {

@@ -39,6 +39,8 @@ export interface RelatedWindowCreateOptions {
   resizable?: boolean;
   maximizable?: boolean;
   fullscreenable?: boolean;
+  /** Default false. Requires file-drop authority from the native window family. */
+  fileDrop?: boolean;
   /** Child-local native chrome, not inherited from the owner's window. */
   titleBar?: TitleBarOptions;
   /** Default shared: live head-owned DOM styles, before child-local sheets. */

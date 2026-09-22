@@ -16,6 +16,9 @@ import { MacOSRelatedWindows, createRelatedWindowUIDelegate } from "../framework
 import { DesktopMessageHandler } from "../framework/platform/macos/message-handler.zs";
 import { createDesktopNavigationDelegate } from "../framework/platform/macos/navigation.zs";
 import { MacOSFileDrops } from "../framework/platform/macos/file-drops.zs";
+import { WindowFileDropPolicy } from "../framework/window-file-drop-policy.zs";
+import { createFilesystemAuthority } from "../framework/filesystem-authority.zs";
+import { ApplicationPaths } from "../api/zapp/service.zs";
 import { createContextMenuSessions } from "../framework/context-menu.zs";
 import { createApplicationMenu } from "../framework/application-menu.zs";
 import { DesktopRouteMessageOperation } from "../framework/platform/macos/document-transport.zs";
@@ -172,7 +175,7 @@ class State on thread.main {
         const ownerId = "owner";
         const logicalOwner = match (this.windows.get(in ownerId)) { some(value) => value; none => { this.failed = true; return; } };
         const reservation = match (coordinator.prepare(this.owner, this.view, logicalOwner, in identity, 2,
-          "Zapp production related child", 320, 200, completion)) {
+          "Zapp production related child", 320, 200, WindowFileDropPolicy(), completion)) {
           some(value) => value; none => { this.failed = true; return; }
         };
         this.reservation = Option.some(copy reservation);
@@ -368,7 +371,8 @@ function main(): i32 on thread.main {
       failure(_) => {}
     }
   };
-  const related = new MacOSRelatedWindows(documents, creations, route, weak windows, retiring);
+  const paths = ApplicationPaths({ executable: "", resources: "", data: "", config: "", cache: "" });
+  const related = new MacOSRelatedWindows(documents, creations, route, weak windows, retiring, createFilesystemAuthority(in paths));
   match (attempt windows.start(backend(weak related, window), false)) { success => {} failure(_) => return 5; }
   match (windows.adoptNative("owner", WindowOptions())) { some(_) => {} none => return 6; }
   state.coordinator = Option.some(related);

@@ -32,7 +32,7 @@ import { decodeBridgeMessage } from "../framework/bridge.zs";
 import { routeRelatedWindowBridgeMessage } from "../framework/platform/macos/related-window-bridge.zs";
 import { routeWindowBridgeMessage } from "../framework/window-bridge.zs";
 
-readonly struct RequestArgs { child: i32 = 0; }
+readonly struct RequestArgs { child: i32 = 0; error: String = ""; }
 readonly struct Request { t: i32 = 0; id: u64 = 0; m: String = ""; a: RequestArgs = RequestArgs(); }
 readonly struct Waiter { owner: RelatedDocumentIdentity; id: u64; }
 readonly struct Prepared {
@@ -132,6 +132,13 @@ class State on thread.main {
       observeNative(this.nativeObserved, runtime.window, runtime.webView);
       this.reply(in identity, request.id, "true"); return;
     }
+    if (request.m == "fileDropPolicy") {
+      const runtime = match (this.runtime(in identity)) { some(value) => value; none => { this.failed = true; return; } };
+      const drops = match (in runtime.fileDrops) { some(value) => value; none => { this.failed = true; return; } };
+      if (drops.enabled != runtime.fileDropPolicy.enabled) { this.failed = true; return; }
+      const flags = (runtime.fileDropPolicy.familyAllowed ? 2 : 0) + (drops.enabled ? 1 : 0);
+      this.reply(in identity, request.id, `${flags}`); return;
+    }
     if (request.m == "sampleRuntime" || request.m == "sampleOwnedRuntime" || request.m == "countRuntime") {
       let alive = 0;
       for (const observed of this.observed) {
@@ -184,7 +191,7 @@ class State on thread.main {
       const complete: RelatedCreationReply = move (result): void => {
         match (attempt weakState.upgrade()) { success(state) => state.completion(move result); failure(_) => {} }
       };
-      const prepared = registry.prepareRelatedWindow(in identity, "Related authority", 280, 180, complete);
+      const prepared = registry.prepareRelatedWindow(in identity, "Related authority", 280, 180, false, complete);
       match (prepared) {
         some(reservation) => {
           const address = match (registry.related.address(in reservation)) { some(value) => value; none => { this.failed = true; return; } };
@@ -205,7 +212,10 @@ class State on thread.main {
       return;
     }
     if (request.m == "ping") { this.reply(in identity, request.id, "42"); return; }
-    if (request.m == "forbidden" || request.m == "fail") { this.failed = true; return; }
+    if (request.m == "forbidden" || request.m == "fail") {
+      console.log(`related authority failure: ${request.m}: ${request.a.error}`);
+      this.failed = true; return;
+    }
     if (request.m == "familyVeto" || request.m == "closeBranch" || request.m == "closeOwner") {
       if (identity.windowId != 1 || this.completed != 3 || this.closed != 0) { this.failed = true; return; }
       const id = request.m == "closeBranch" ? "related-2" : "owner";
@@ -253,8 +263,10 @@ function main(): i32 on thread.main {
   const factoryVeto = args[3] == "--factory-veto";
   const factoryDenied = args[3] == "--factory-denied";
   const factoryInvalid = args[3] == "--factory-invalid";
+  const factoryDrops = args[3] == "--factory-drops";
+  const factoryDropDenied = args[3] == "--factory-drop-denied";
   const factoryChurn = args[3] == "--factory-churn" || args[3] == "--factory-animated-churn";
-  const factory = factoryReady || factoryRollback || factoryVeto || factoryDenied || factoryInvalid || factoryChurn;
+  const factory = factoryReady || factoryRollback || factoryVeto || factoryDenied || factoryInvalid || factoryChurn || factoryDrops || factoryDropDenied;
   const events = createApplicationEvents();
   const host = initializeMacOSApplicationHost(events);
   const app = WebKit.NSApplication.sharedApplication;
@@ -287,12 +299,13 @@ function main(): i32 on thread.main {
       failure(_) => {}
     }
   };
-  const related = new MacOSRelatedWindows(documents, creations, route, weak windows, closed);
+  const paths = ApplicationPaths({ executable: "", resources: "", data: "", config: "", cache: "" });
+  const filesystem = createFilesystemAuthority(in paths);
+  const related = new MacOSRelatedWindows(documents, creations, route, weak windows, closed, filesystem);
   const { sender: stateSender, receiver: stateReceiver } = Channel<boolean>.bounded(1);
   const stateStore = new WindowStateStore("", new WindowStateInbox(), stateSender.sync());
-  const paths = ApplicationPaths({ executable: "", resources: "", data: "", config: "", cache: "" });
   const registry = new MacOSWindowRegistry({ name: "Related authority", capabilities, windowManager: windows,
-    filesystem: createFilesystemAuthority(in paths),
+    filesystem,
     stateStore,
     menu: createApplicationMenu(), contextMenus: createContextMenuSessions(), routeMessage: route,
     documents, creations, related, didCloseNativeWindow: closed,
@@ -301,7 +314,8 @@ function main(): i32 on thread.main {
   match (attempt windows.start(backend(weak registry), false)) { success => {} failure(_) => return 3; }
   const id = "owner";
   const scenario = args[3].copyBytes(2, args[3].byteLength);
-  const options = WindowOptions({ title: "Related authority", width: 320, height: 200, url: `/owner.html?${scenario}=1` });
+  const options = WindowOptions({ title: "Related authority", width: 320, height: 200,
+    fileDrop: factoryDrops, url: `/owner.html?${scenario}=1` });
   match (attempt registry.createWindow(in id, in options)) { success => {} failure(_) => return 5; }
   match (windows.adoptNative(copy id, move options)) { some(_) => {} none => return 4; }
   let ticks = 0;
@@ -309,13 +323,14 @@ function main(): i32 on thread.main {
     pulseRunLoop();
     ticks = ticks + 1;
   }
-  const expected = factory ? (factoryChurn ? 16 : factoryReady ? 2 : factoryVeto ? 1 : 0) : denied ? 0 : (subframe ? 1 : 3);
+  const expected = factory ? (factoryChurn ? 16 : (factoryReady || factoryDrops) ? 2 : (factoryVeto || factoryDropDenied) ? 1 : 0) : denied ? 0 : (subframe ? 1 : 3);
   const expectedClosed = (factoryRollback || factoryInvalid) ? 1 : expected;
   const remaining = usize(ownerClose ? 0 : 1);
   const all = windows.all();
   const pass = !state.failed && state.passed && state.completed == expected && state.closed == expectedClosed
     && state.vetoes == ((expected == 3 || factoryVeto) ? 1 : 0) && state.waiting.length == 0
     && related.count() == 0 && creations.count() == 0 && documents.count() == remaining && all.length == remaining;
+  if (!pass) console.log(`related authority state: failed=${state.failed} passed=${state.passed} expected=${expected} records=${related.count()} creations=${creations.count()} documents=${documents.count()} windows=${all.length}`);
   registry.closeAllNativeWindows();
   windows.stop();
   console.log(`related authority WebKit: pass=${pass} completed=${state.completed} closed=${state.closed} vetoes=${state.vetoes}`);

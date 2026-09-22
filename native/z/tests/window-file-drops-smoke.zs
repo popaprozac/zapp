@@ -6,6 +6,7 @@ import { CapabilitySelection } from "../framework/application-capabilities.zs";
 import { createRelatedDocuments } from "../framework/related-documents.zs";
 import { BridgeDocument } from "../framework/bridge-document.zs";
 import { WindowFileDrops } from "../framework/window-file-drops.zs";
+import { nativeWindowFileDropPolicy } from "../framework/window-file-drop-policy.zs";
 import { WindowFileDropRequestedEvent, WindowFilesDroppedEvent, WindowDropPosition, EventSubscriptionError,
   WindowFileDragEnteredEvent, WindowFileDragMovedEvent, WindowFileDragEndedEvent } from "../framework/events.zs";
 import { createWindowEvents } from "../framework/window-events.zs";
@@ -108,4 +109,62 @@ function check(): i32 throws EventSubscriptionError on thread.main {
   if (observed.entered != observed.ended) return 34;
   return 0;
 }
-function main(): i32 on thread.main { return match (attempt check()) { success(value) => value; failure(_) => 90; }; }
+function checkRelated(): i32 throws EventSubscriptionError on thread.main {
+  const denied = nativeWindowFileDropPolicy(false);
+  match (denied.related(true)) { some(_) => return 40; none => {} }
+  const rootPolicy = nativeWindowFileDropPolicy(true);
+  const childPolicy = match (rootPolicy.related(false)) { some(value) => value; none => return 41; };
+  const grandPolicy = match (childPolicy.related(true)) { some(value) => value; none => return 42; };
+  if (childPolicy.enabled || !childPolicy.familyAllowed || !grandPolicy.enabled) return 43;
+  const paths = ApplicationPaths({ executable: "/app", resources: "/resources", data: "/data", config: "/config", cache: "/cache" });
+  let authority = createFilesystemAuthority(in paths);
+  authority.start(FilesystemAuthorityBackend({ canonicalize: canonical, contains }));
+  let names = Array<String>(); let permissions = Set<String>(); let services = Set<String>(); let workers = Set<String>();
+  const selection = new CapabilitySelection({ names: names.freeze(), permissions: permissions.freeze(), serviceMethods: services.freeze(), workerIds: workers.freeze() });
+  const documents = createRelatedDocuments();
+  let root = new BridgeDocument(1, documents, selection);
+  if (!ready(inout root)) return 44;
+  const rootIdentity = match (root.readyIdentity()) { some(value) => value; none => return 45; };
+  const child = match (BridgeDocument.beginRelated(2, documents, in rootIdentity)) { some(value) => value; none => return 46; };
+  child.didCommit();
+  const childIdentity = match (child.creationIdentity()) { some(value) => value; none => return 47; };
+  const childToken = `${childIdentity.token}`;
+  child.acknowledge(in childToken, "child");
+  if (!child.observeShell(in childToken, "child")) return 48;
+  const grand = match (BridgeDocument.beginRelated(3, documents, in childIdentity)) { some(value) => value; none => return 49; };
+  grand.didCommit();
+  const grandIdentity = match (grand.creationIdentity()) { some(value) => value; none => return 50; };
+  const grandToken = `${grandIdentity.token}`;
+  grand.acknowledge(in grandToken, "grand");
+  if (!grand.observeShell(in grandToken, "grand")) return 51;
+  const ownerEvents = createWindowEvents(); const childEvents = createWindowEvents(); const grandEvents = createWindowEvents();
+  const observed = new Observation();
+  const rootListener = try ownerEvents.filesDropped.subscribe(move (in event: WindowFilesDroppedEvent): void => { observed.accepted = 100; });
+  const childListener = try childEvents.filesDropped.subscribe(move (in event: WindowFilesDroppedEvent): void => { observed.accepted = 200; });
+  const grandListener = try grandEvents.filesDropped.subscribe(move (in event: WindowFilesDroppedEvent): void => {
+    observed.accepted = event.windowId == "related-3" && event.position.x == 17 ? observed.accepted + 1 : 300;
+  });
+  let disabled = new WindowFileDrops("related-2", childPolicy.enabled, child, authority, childEvents);
+  let drops = new WindowFileDrops("related-3", grandPolicy.enabled, grand, authority, grandEvents);
+  const position = WindowDropPosition({ x: 17, y: 23 });
+  if (disabled.begin(1, position) || !drops.begin(1, position)) return 52;
+  const files = Array<String>("/selected/related.txt");
+  const veto = try grandEvents.fileDropRequested.subscribe((in event: WindowFileDropRequestedEvent): void => event.cancel());
+  match (drops.accept(1, in files, position)) { some(_) => return 53; none => {} }
+  if (granted(in authority, "/selected/related.txt")) return 54;
+  veto.unsubscribe();
+  if (!drops.begin(2, position)) return 55;
+  match (drops.accept(2, in files, position)) { some(_) => {} none => return 56; }
+  if (observed.accepted != 1 || !granted(in authority, "/selected/related.txt")) return 57;
+  const closing = try grandEvents.fileDropRequested.subscribe(move (in event: WindowFileDropRequestedEvent): void => root.close());
+  const staleFiles = Array<String>("/selected/stale.txt");
+  if (!drops.begin(3, position)) return 58;
+  match (drops.accept(3, in staleFiles, position)) { some(_) => return 59; none => {} }
+  if (observed.accepted != 1 || granted(in authority, "/selected/stale.txt") || grand.isCurrent(in grandIdentity)) return 60;
+  return 0;
+}
+function main(): i32 on thread.main {
+  const ordinary = match (attempt check()) { success(value) => value; failure(_) => 90; };
+  if (ordinary != 0) return ordinary;
+  return match (attempt checkRelated()) { success(value) => value; failure(_) => 91; };
+}

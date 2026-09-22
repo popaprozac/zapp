@@ -9,7 +9,7 @@ import { inspectorPosition } from "./inspector-placement";
 
 // Application code, not a framework adapter: one owner mounts components into
 // related documents and releases them on terminal invalidation.
-export function createInspectorManager(model: NotesModel) {
+export function createInspectorManager(model: NotesModel, importFiles: (paths: readonly string[]) => Promise<void>) {
   const state = writable({ count: 0, opening: false, error: "" });
   const live = new Map<RelatedWindowHandle, () => void>();
   let disposed = false;
@@ -25,6 +25,7 @@ export function createInspectorManager(model: NotesModel) {
       handle = await createRelatedWindow({
         title: "Note inspector", width: 440, height: 640, visible: false,
         resizable: false, maximizable: false, fullscreenable: false,
+        fileDrop: true,
         titleBar: { style: "hiddenInset", titleVisible: false },
       });
       if (disposed) { handle.close(); return; }
@@ -37,7 +38,7 @@ export function createInspectorManager(model: NotesModel) {
       handle.document.body.append(target);
       // Callbacks retain the OWNER's execution/bridge provenance. Passing a DOM
       // target does not rebind global window/document or native service calls.
-      const component = mount(NoteInspector, { target, props: { model, close: () => windowHandle.close() } });
+      const component = mount(NoteInspector, { target, props: { model, window: windowHandle, importFiles, close: () => windowHandle.close() } });
       let stopped = false;
       let subscription: WindowEventSubscription | undefined;
       function cleanup() {

@@ -23,6 +23,7 @@ readonly struct RelatedOptions {
   resizable: boolean = true;
   maximizable: boolean = true;
   fullscreenable: boolean = true;
+  fileDrop: boolean = false;
   titleBar: FrontendTitleBarOptions = FrontendTitleBarOptions();
 }
 readonly struct RelatedPrepared {
@@ -46,7 +47,7 @@ function validOptions(in source: String): boolean {
       for (const field of fields) {
         if (field.key != "title" && field.key != "width" && field.key != "height" && field.key != "visible"
           && field.key != "minWidth" && field.key != "minHeight" && field.key != "maxWidth" && field.key != "maxHeight"
-          && field.key != "resizable" && field.key != "maximizable" && field.key != "fullscreenable" && field.key != "titleBar") return false;
+          && field.key != "resizable" && field.key != "maximizable" && field.key != "fullscreenable" && field.key != "fileDrop" && field.key != "titleBar") return false;
       }
       select true;
     }
@@ -82,12 +83,15 @@ internal function routeRelatedWindowBridgeMessage(
     none => return WindowBridgeRoute.response(creationFailure(message.id, "The owning document is no longer active."));
   };
   if (!capabilities.allowsPermission("window:create")) return WindowBridgeRoute.response(bridgeCapabilityFailure(message.id, "window:create"));
-  if (!validOptions(in message.arguments) || !validTitleBarFields(in message.arguments)) return WindowBridgeRoute.response(creationFailure(message.id, "Invalid related window options: expected title, width, height, minWidth, minHeight, maxWidth, maxHeight, visible, resizable, maximizable, fullscreenable, or titleBar (style, titleVisible)."));
+  if (!validOptions(in message.arguments) || !validTitleBarFields(in message.arguments)) return WindowBridgeRoute.response(creationFailure(message.id, "Invalid related window options: expected title, width, height, minWidth, minHeight, maxWidth, maxHeight, visible, resizable, maximizable, fullscreenable, fileDrop, or titleBar (style, titleVisible)."));
   const options = match (attempt json.decode<RelatedOptions>(in message.arguments)) {
     success(value) => value;
     failure(_) => return WindowBridgeRoute.response(creationFailure(message.id, "Invalid related window dimensions or title."));
   };
   if (options.width == 0 || options.height == 0) return WindowBridgeRoute.response(creationFailure(message.id, "Related window dimensions must be positive."));
+  if (options.fileDrop && !windows.relatedFileDropsAllowed(in owner)) {
+    return WindowBridgeRoute.response(creationFailure(message.id, "File drops are not allowed by this window family's native policy."));
+  }
   const limits = WindowSizeLimits({ minWidth: options.minWidth, minHeight: options.minHeight,
     maxWidth: options.maxWidth, maxHeight: options.maxHeight });
   const size = match (attempt checkedWindowSize(WindowSize({ width: options.width, height: options.height }), limits)) {
@@ -110,7 +114,7 @@ internal function routeRelatedWindowBridgeMessage(
       failed(_) => {}
     }
   };
-  const reservation = match (windows.prepareRelatedWindow(in owner, copy options.title, size.width, size.height, reply)) {
+  const reservation = match (windows.prepareRelatedWindow(in owner, copy options.title, size.width, size.height, options.fileDrop, reply)) {
     some(value) => value;
     none => return WindowBridgeRoute.response(creationFailure(message.id, "Related window creation could not be prepared."));
   };

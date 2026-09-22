@@ -19,7 +19,9 @@ import { MacOSWindowRuntime } from "./window-runtime.zs";
 import { createDesktopWindowDelegate, NativeWindowClosedOperation } from "./window-delegate.zs";
 import { observeWindowPresentation } from "./window-presentation.zs";
 import { MacOSWebView } from "./webview.zs";
-import { installMacOSFileDragTypes } from "./file-drops.zs";
+import { MacOSFileDrops, installMacOSFileDragTypes } from "./file-drops.zs";
+import { WindowFileDropPolicy } from "../../window-file-drop-policy.zs";
+import { FilesystemAuthority } from "../../filesystem-authority.zs";
 import { configuredFrontendIsDevelopment, configureWebViewDeveloperExtras } from "./configured-webview.zs";
 
 internal type RelatedNativeFailure = () => void on thread.main;
@@ -31,6 +33,7 @@ class RelatedNavigation on thread.main implements WebKit.WKNavigationDelegate {
   readonly view: WebKit.WKWebView;
   readonly address: String;
   readonly document: BridgeDocument;
+  readonly fileDrops: MacOSFileDrops;
   readonly failed: RelatedNativeFailure;
   readonly allowsCreation: RelatedNativeAllowsCreation;
 
@@ -62,6 +65,7 @@ class RelatedNavigation on thread.main implements WebKit.WKNavigationDelegate {
 
   function commit(inout this, in view: WebKit.WKWebView, in navigation: WebKit.WKNavigation | null): void as "webView:didCommitNavigation:" {
     if (view != this.view) return;
+    this.fileDrops.exit();
     this.document.didCommit();
     match (this.document.creationIdentity()) {
       some(_) => requestBridgeDocumentBinding(in view);
@@ -79,6 +83,7 @@ class RelatedNavigation on thread.main implements WebKit.WKNavigationDelegate {
   }
   function terminated(inout this, in view: WebKit.WKWebView): void as "webViewWebContentProcessDidTerminate:" {
     if (view != this.view) return;
+    this.fileDrops.exit();
     this.document.retire();
     this.failed();
   }
@@ -116,6 +121,8 @@ internal function createMacOSRelatedWindowRuntime(
   maximizable: boolean,
   fullscreenable: boolean,
   inspectable: boolean,
+  fileDropPolicy: WindowFileDropPolicy,
+  filesystem: FilesystemAuthority,
   route: DesktopRouteMessageOperation,
   failed: RelatedNativeFailure,
   closed: NativeWindowClosedOperation,
@@ -131,6 +138,8 @@ internal function createMacOSRelatedWindowRuntime(
   configureWebViewDeveloperExtras(in configuration, inspectable);
   const view = new MacOSWebView(frame, configuration, configuredFrontendIsDevelopment());
   view.inspectable = inspectable;
+  const fileDrops = new MacOSFileDrops(view, copy id, fileDropPolicy.enabled, document, filesystem, windows);
+  view.observeFileDrops(weak fileDrops);
   installMacOSFileDragTypes(in view);
   const handler = new DesktopMessageHandler({ document, expectedView: view,
     expectedController: controller, routeMessage: route });
@@ -150,7 +159,7 @@ internal function createMacOSRelatedWindowRuntime(
   applyMacOSTitleBar(in window, in titleBar, in id);
   applyMacOSWindowPolicy(window, maximizable, fullscreenable);
   installWindowChrome(in view, in controller);
-  const navigationController = new RelatedNavigation({ view, address, document, failed, allowsCreation });
+  const navigationController = new RelatedNavigation({ view, address, document, fileDrops, failed, allowsCreation });
   const uiController = new RelatedUI({ view, window, createChild });
   const navigation = objc.adapt<WebKit.WKNavigationDelegate>(navigationController);
   const ui = objc.adapt<WebKit.WKUIDelegate>(uiController);
@@ -165,5 +174,6 @@ internal function createMacOSRelatedWindowRuntime(
   return new MacOSWindowRuntime({ id, nativeId: document.windowId, window, webView: view,
     contentController: controller, configuration, document, schemeHandler: Option.none,
     navigationDelegate: navigation, uiDelegate: ui, windowDelegate: delegate,
-    presentationObserver, gestures, fileDrops: Option.none, registration, capabilitySelection: document.capabilities });
+    presentationObserver, gestures, fileDrops: Option.some(fileDrops), fileDropPolicy,
+    registration, capabilitySelection: document.capabilities });
 }

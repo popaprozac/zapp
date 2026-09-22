@@ -7,6 +7,7 @@ import { WindowPresentationObserver } from "./window-presentation.zs";
 import { MacOSWindowGestures } from "./window-drag.zs";
 import { MacOSWindow } from "./window-resize.zs";
 import { MacOSFileDrops } from "./file-drops.zs";
+import { WindowFileDropPolicy } from "../../window-file-drop-policy.zs";
 
 internal class MacOSWindowRuntime on thread.main {
   readonly id: String;
@@ -24,6 +25,7 @@ internal class MacOSWindowRuntime on thread.main {
   readonly presentationObserver: WindowPresentationObserver;
   readonly gestures: MacOSWindowGestures;
   readonly fileDrops: Option<MacOSFileDrops>;
+  readonly fileDropPolicy: WindowFileDropPolicy;
   readonly registration: objc.Registration;
   readonly document: BridgeDocument;
   readonly capabilitySelection: CapabilitySelection;

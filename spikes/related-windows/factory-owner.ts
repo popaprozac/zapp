@@ -37,6 +37,45 @@ async function run() {
     }
     require(samples.every(count => count === 0),
       `retained closed runtime/native graphs: ${samples.join(",")}`);
+  } else if (scenario === "factory-drop-denied") {
+    const open = window.open;
+    let opened = 0;
+    window.open = (...args) => { opened++; return open.apply(window, args); };
+    let denied = false;
+    try { await createRelatedWindow({ fileDrop: true }); }
+    catch (error: any) { denied = error.code === "WINDOW_ERROR" && error.operation === "create"; }
+    finally { window.open = open; }
+    require(denied && opened === 0, "file-drop policy denial allocated a document");
+    const child = await createRelatedWindow();
+    require(child.id === "related-2", "file-drop policy denial consumed a native identity");
+    const childBridge = (child.document.defaultView as any)[Symbol.for("zapp.bridge")];
+    require(await childBridge.invoke("fileDropPolicy") === 0, "disabled family gained drop authority");
+    const retired = new Promise<void>(resolve => child.subscribe(RelatedWindowEvent.INVALIDATED, () => resolve()));
+    child.close(); await retired;
+  } else if (scenario === "factory-drops") {
+    require(await bridge.invoke("fileDropPolicy") === 3, "root is not drop-enabled");
+    const child = await createRelatedWindow();
+    const realm = child.document.defaultView as any;
+    const childBridge = realm[Symbol.for("zapp.bridge")];
+    require(await childBridge.invoke("fileDropPolicy") === 2, "default child did not preserve the family ceiling independently");
+    // Use the actual child endpoint and child-realm open operation. An owner
+    // callback placed in a portal does not become a child-originated request.
+    const prepared = await childBridge.invoke("__window:prepare-related", { fileDrop: true });
+    const activated = new Promise<void>((resolve, reject) => {
+      childBridge._observeRelatedDocument(prepared.windowId, prepared.documentToken,
+        () => reject(new Error("nested drop window retired before activation")), resolve);
+    });
+    const grandchild = realm.eval("address => window.open(address)")(prepared.address);
+    require(grandchild, "drop-enabled descendant was denied by its disabled parent");
+    await activated;
+    await childBridge.invoke("__window:publish-related", { nativeId: prepared.nativeId, documentToken: prepared.documentToken });
+    require(await grandchild[Symbol.for("zapp.bridge")].invoke("fileDropPolicy") === 3,
+      "descendant did not receive its own enabled native drop adapter");
+    const retired = new Promise<void>(resolve => child.subscribe(RelatedWindowEvent.INVALIDATED, () => resolve()));
+    child.close(); await retired;
+    // WebKit's retained WindowProxy.closed is not the native lifetime signal.
+    // The native fixture verifies both close callbacks and removal of every
+    // descendant document, creation record, and public window registration.
   } else if (scenario === "factory-denied") {
     let denied = false;
     try { await createRelatedWindow(); } catch (error: any) { denied = error.code === "PERMISSION_DENIED"; }

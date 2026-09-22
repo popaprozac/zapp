@@ -42,6 +42,7 @@ import { resolveInspectable } from "../../window-inspection.zs";
 import { configuredWebViewInspectable, configuredFrontendIsDevelopment, configureWebViewDeveloperExtras } from "./configured-webview.zs";
 import { MacOSWebView } from "./webview.zs";
 import { MacOSFileDrops, installMacOSFileDragTypes } from "./file-drops.zs";
+import { nativeWindowFileDropPolicy } from "../../window-file-drop-policy.zs";
 import { FilesystemAuthority } from "../../filesystem-authority.zs";
 import { startConfiguredWindowSmokeSupport } from "./configured-smoke.zs";
 import { MacOSRelatedWindows, createRelatedWindowUIDelegate } from "./related-window-creations.zs";
@@ -192,6 +193,7 @@ internal function createMacOSWindowRuntime(
     presentationObserver,
     gestures,
     fileDrops: Option.some(fileDrops),
+    fileDropPolicy: nativeWindowFileDropPolicy(options.fileDrop),
     registration,
     document,
     capabilitySelection,

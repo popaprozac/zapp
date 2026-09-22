@@ -10,8 +10,8 @@ const window = try app.windows.create(WindowOptions({
 ```
 
 `fileDrop` defaults to `false`. It is native application policy, not an option
-that frontend `createWindow()` can turn on. Related windows currently reject
-external file drops; their inheritance policy remains pending.
+that independent frontend `createWindow()` can turn on. It also sets the maximum
+file-drop authority for that native window's related-window family.
 
 ## Frontend
 
@@ -37,6 +37,41 @@ subscription.unsubscribe();
 `x` and `y` relative to the top-left WebView viewport in CSS pixels, accounting
 for page zoom. The event is observational: asynchronous JavaScript cannot veto
 an OS drop that has already completed.
+
+## Related windows
+
+Opt each related document in explicitly:
+
+```ts
+import { createRelatedWindow, WindowEvent } from "@zappdev/runtime/window";
+
+const inspector = await createRelatedWindow({
+  title: "Inspector",
+  fileDrop: true,
+});
+const subscription = inspector.subscribe(WindowEvent.FILES_DROPPED, ({ paths }) => {
+  void importNotes(paths).catch(showError);
+});
+```
+
+The related option also defaults to `false`. Requesting `true` when the native
+family did not enable file drops rejects creation with `WindowError`
+(`operation: "create"`) before reserving or allocating a child. A related child
+with drops disabled still inherits the family ceiling: its own descendant can
+opt in if the native root allowed it. A disabled child is not a new security
+boundary within the same trusted family.
+
+Drop requests, feedback, and accepted events belong to the actual target child;
+positions use that child's viewport. They are not broadcast to its owner or
+siblings. Native cancellation uses the child's ordinary window events. Use the
+returned handle to subscribe when rendering an owner-authored component into
+the child: placing a component in another document does not change the
+provenance of its code or make `currentWindow()` refer to the child.
+
+Accepted paths use the same application-session grants described below, not
+child-private grants. Each file operation still checks the calling document's
+permissions. Unsubscribe in component teardown; invalidating the related
+document also disposes its bridge subscriptions.
 
 ## Drag feedback
 
@@ -74,8 +109,7 @@ dropping, rejection, or cancellation ends the highlight; a subsequent entry
 starts a new session. Document replacement, page hiding, and bridge disposal
 also clear frontend feedback locally, without waiting for native delivery.
 Keep cleanup in component teardown too; a destroyed document cannot receive
-callbacks. Related windows do not receive this feedback while their drops are
-disabled.
+callbacks. Windows with drops disabled receive no native drag feedback.
 
 ## Native cancellation and observation
 
@@ -106,8 +140,9 @@ text and internal HTML dragging remain delegated to WebKit.
 ## Try it
 
 Run `bun run spike:z-notes` or `bun run spike:z-notes:dev`, then drop a small
-UTF-8 `.txt` file from Finder onto the main Notes window. The filename becomes
-the note title, and its text becomes the subtitle. The main window highlights
+UTF-8 `.txt` file from Finder onto the main Notes window or a note inspector.
+Both use the same importer and update the shared note list. The filename becomes
+the note title, and its text becomes the subtitle. The target window highlights
 while hovering; move out without dropping to see the highlight clear. A rejected
 directory drop clears it too, without creating a note or navigating the page.
 

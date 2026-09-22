@@ -63,7 +63,8 @@ export async function verifySvelteInspectors(model: NotesModel, pulse: () => Pro
     let active = true;
     return () => { if (active) { active = false; subscribers--; stop(); } };
   } } };
-  const manager = createInspectorManager(tracked);
+  const imported: string[][] = [];
+  const manager = createInspectorManager(tracked, async paths => { imported.push([...paths]); });
   try {
     document.body.dataset.sveltePhase = "opening-first";
     const first = await manager.open();
@@ -84,6 +85,24 @@ export async function verifySvelteInspectors(model: NotesModel, pulse: () => Pro
     await pulse();
     await until(() => document.body.dataset.inspectorChrome === "ok", "native inspector creation policies");
     const firstDocument = first.document, secondDocument = second.document;
+    // Drive the real child document bridge to check component-local feedback
+    // and delegation. Native pasteboard/grant validation is tested separately;
+    // this synthetic path must never perform a real filesystem operation.
+    const childBridge = (firstDocument.defaultView as any)[Symbol.for("zapp.bridge")];
+    const token = new URL(firstDocument.URL).searchParams.get("creation");
+    assert(token, "related shell keeps its creation correlation");
+    assert(childBridge._onDocumentWindowEvent(token, "file-drag-entered", {
+      windowId: first.id, position: { x: 17, y: 23 },
+    }), "child bridge accepts current-document drag feedback");
+    await tick();
+    assert(firstDocument.querySelector("[data-file-drop-highlight]"), "target inspector shows drag feedback");
+    assert(!secondDocument.querySelector("[data-file-drop-highlight]"), "sibling inspector receives no feedback");
+    assert(childBridge._onDocumentWindowEvent(token, "files-dropped", {
+      windowId: first.id, paths: ["/synthetic/inspector.txt"], position: { x: 17, y: 23 },
+    }), "child bridge accepts current-document drop observation");
+    await tick();
+    assert(imported.length === 1 && imported[0]?.[0] === "/synthetic/inspector.txt", "one inspector drop delegates to one importer");
+    assert(!firstDocument.querySelector("[data-file-drop-highlight]"), "accepted drop clears target feedback");
     const styleSelector = "[data-zapp-shared-style]";
     const firstStyle = firstDocument.querySelector(styleSelector);
     const secondStyle = secondDocument.querySelector(styleSelector);

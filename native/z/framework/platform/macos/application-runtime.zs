@@ -343,7 +343,7 @@ internal function initializeMacOSApplicationRuntimeState(
     nextNativeWindowId: 1,
     documents,
     creations,
-    related: new MacOSRelatedWindows(documents, creations, routeMessage, weak windowManager, didCloseNativeWindow),
+    related: new MacOSRelatedWindows(documents, creations, routeMessage, weak windowManager, didCloseNativeWindow, files.authority),
   });
   const value = new MacOSApplicationRuntime({
     permissions,

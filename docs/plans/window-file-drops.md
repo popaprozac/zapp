@@ -1,15 +1,18 @@
 # Incoming window file drops
 
 Status: native acceptance, atomic path grants, document-bound delivery, and the
-Notes text-file demo are implemented, including coalesced drag feedback.
-Related-window inheritance remains under deliberation; related windows reject external drops.
+Notes text-file demo are implemented, including coalesced drag feedback and
+explicit related-window opt-in bounded by native family authority.
 See [the developer guide](../file-drops.md) for the available surface.
 
 ## Application surface
 
 Trusted native window creation opts in with `WindowOptions({ fileDrop: true })`.
-The default is false. Renderer-authored create options must not enable native
-path delivery on their own.
+The default is false. Independent frontend creation cannot enable it. Related
+creation can request `fileDrop: true` only within the native root's ceiling;
+its own default remains false. Reception and family authority are separate: a
+disabled child may create an enabled descendant when the family allows it.
+Native validation rejects a disallowed request before reservation/allocation.
 
 Native consumers subscribe through `window.events.filesDropped`. Frontend
 consumers use the existing handle subscription pattern:
@@ -54,7 +57,7 @@ actual target document, not route the drop as if it occurred in the owner.
 
 The first tier allows multiple existing local files. Directories, file promises,
 drag-out, and DOM drop zones are deferred. Z Notes demonstrates dropping a
-text file to create a note, with a visible main-window drop target.
+text file to create a note, with visible main-window and inspector drop targets.
 
 ## Native integration boundary
 
@@ -78,5 +81,7 @@ or disable ordinary HTML dragging to get file drops working.
 
 The upstream compiler boundary is covered by fixture execution and a real
 WebKit compilation probe. The transaction runs under both compilers and UBSan;
-private-pasteboard tests exercise native item validation. Related-window
-inheritance is the remaining policy/integration step.
+private-pasteboard tests exercise native item validation. Related-window tests
+cover disabled reception, inherited authority, native cancellation, target-local
+events, and document retirement. The production WebKit factory checks the policy
+at native creation for both development and packaged origins.

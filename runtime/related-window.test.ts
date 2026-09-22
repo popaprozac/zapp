@@ -74,6 +74,42 @@ test("public factory observes before open, publishes after activation, and uses 
   expect(f.dom.observers()).toBe(0);
 });
 
+test("related file drops are explicit, validated, and received through the child's bridge", async () => {
+  const f = fixture(), invoke = f.owner.invoke;
+  let sent: any;
+  f.owner.invoke = async (method: string, args: unknown) => {
+    if (method === "__window:prepare-related") sent = args;
+    return invoke(method);
+  };
+  await createRelatedWindow();
+  expect(sent.fileDrop).toBe(false);
+  f.invalidate();
+  const child = await createRelatedWindow({ fileDrop: true });
+  expect(sent.fileDrop).toBe(true);
+  const received: unknown[] = [];
+  const subscription = child.subscribe(WindowEvent.FILES_DROPPED, event => received.push(event));
+  const payload = { windowId: child.id, paths: ["/selected/note.txt"], position: { x: 10, y: 20 } };
+  f.listeners.get("window:files-dropped")?.({ ...payload, windowId: "owner" });
+  f.listeners.get("window:files-dropped")?.(payload);
+  expect(received).toEqual([payload]);
+  subscription.unsubscribe();
+  expect(f.listeners.has("window:files-dropped")).toBe(false);
+  const before = f.calls.length;
+  for (const fileDrop of [null, 1, "true", {}]) {
+    await expect(createRelatedWindow({ fileDrop } as any)).rejects.toBeInstanceOf(TypeError);
+  }
+  expect(f.calls).toHaveLength(before);
+  f.invalidate();
+});
+
+test("native rejection of related file-drop authority never opens a document", async () => {
+  const f = fixture();
+  f.owner.invoke = async () => { throw new Error("File drops are not allowed by this window family's native policy."); };
+  await expect(createRelatedWindow({ fileDrop: true })).rejects.toThrow("native policy");
+  expect(f.calls).not.toContain("open");
+  expect(f.isObserving()).toBe(false);
+});
+
 test("blocked opening awaits rollback and detaches its observer before rejection", async () => {
   const f = fixture(); f.browser.open = () => null;
   let release!: () => void;

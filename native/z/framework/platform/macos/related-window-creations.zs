@@ -12,6 +12,8 @@ import { RelatedWindowCreations, RelatedWindowReservation, RelatedCreationCleanu
 import { Window, WindowManager, WindowOptions } from "../../window.zs";
 import { TitleBarOptions } from "../../window-titlebar.zs";
 import { WindowSizeLimits } from "../../window-sizing.zs";
+import { WindowFileDropPolicy } from "../../window-file-drop-policy.zs";
+import { FilesystemAuthority } from "../../filesystem-authority.zs";
 import { applyMacOSSizeLimits } from "./window-geometry.zs";
 import { MacOSWindowRuntime } from "./window-runtime.zs";
 import { NativeWindowClosedOperation } from "./window-delegate.zs";
@@ -32,6 +34,7 @@ class NativeCreation on thread.main {
   readonly title: String;
   readonly width: u32;
   readonly height: u32;
+  readonly fileDropPolicy: WindowFileDropPolicy;
   readonly deadline: u64;
   visible: boolean;
   titleBar: TitleBarOptions;
@@ -56,6 +59,10 @@ class NativeCreation on thread.main {
     match (in this.runtime) {
       some(value) => {
         const runtime: MacOSWindowRuntime = value;
+        match (in runtime.fileDrops) {
+          some(drops) => { const current = drops; current.exit(); }
+          none => {}
+        }
         runtime.document.close();
         runtime.webView.stopLoading();
         runtime.window.close();
@@ -76,16 +83,18 @@ internal class MacOSRelatedWindows on thread.main {
   readonly creations: RelatedWindowCreations;
   readonly route: DesktopRouteMessageOperation;
   readonly windows: Weak<WindowManager>;
+  readonly filesystem: FilesystemAuthority;
   readonly didCloseNativeWindow: NativeWindowClosedOperation;
   private records: Map<i32, NativeCreation>;
   private closed: boolean;
 
   constructor(documents: RelatedDocuments, creations: RelatedWindowCreations, route: DesktopRouteMessageOperation,
-    windows: Weak<WindowManager>, didCloseNativeWindow: NativeWindowClosedOperation) {
+    windows: Weak<WindowManager>, didCloseNativeWindow: NativeWindowClosedOperation, filesystem: FilesystemAuthority) {
     this.documents = documents;
     this.creations = creations;
     this.route = route;
     this.windows = windows;
+    this.filesystem = filesystem;
     this.didCloseNativeWindow = didCloseNativeWindow;
     this.records = Map<i32, NativeCreation>();
     this.closed = false;
@@ -141,6 +150,7 @@ internal class MacOSRelatedWindows on thread.main {
     title: String,
     width: u32,
     height: u32,
+    fileDropPolicy: WindowFileDropPolicy,
     reply: RelatedCreationReply
   ): Option<RelatedWindowReservation> {
     if (this.closed || !owner.isCurrent(in identity) || this.records.has(nativeId) || width == 0 || height == 0) return Option.none;
@@ -181,7 +191,7 @@ internal class MacOSRelatedWindows on thread.main {
     const record = new NativeCreation({ reservation: copy reservation, owner, ownerView, logicalOwner, address,
       title, width, height, deadline, timer: null, runtime: Option<MacOSWindowRuntime>.none,
       visible: true, titleBar: TitleBarOptions(), resizable: true, maximizable: true, fullscreenable: true,
-      sizeLimits: WindowSizeLimits(),
+      sizeLimits: WindowSizeLimits(), fileDropPolicy,
       completed: false, deferPublication: false, published: false, retiring: false });
     this.records.set(nativeId, record);
     record.timer = WebKit.NSTimer.scheduledTimerWithTimeInterval(10.0, repeats: false, block: move (timer): void => {
@@ -309,7 +319,7 @@ internal class MacOSRelatedWindows on thread.main {
     const runtime = match (attempt createMacOSRelatedWindowRuntime(configuration, document,
       `related-${reservation.child.windowId}`, copy record.address, copy record.title,
       record.width, record.height, record.titleBar, record.resizable, record.maximizable, record.fullscreenable,
-      record.ownerView.inspectable,
+      record.ownerView.inspectable, record.fileDropPolicy, this.filesystem,
       this.route, failed, closed, allowsCreation, createChild, this.windows)) {
       success(value) => value;
       failure(_) => { this.fail(in reservation); return null; }
@@ -353,7 +363,8 @@ internal class MacOSRelatedWindows on thread.main {
           maxWidth: record.sizeLimits.maxWidth, maxHeight: record.sizeLimits.maxHeight,
           inspectable: runtime.webView.inspectable ? Inspectable.enabled : Inspectable.disabled,
           titleBar: record.titleBar, resizable: record.resizable, maximizable: record.maximizable,
-          fullscreenable: record.fullscreenable, url: copy record.address, capabilities: move capabilities });
+          fullscreenable: record.fullscreenable, fileDrop: record.fileDropPolicy.enabled,
+          url: copy record.address, capabilities: move capabilities });
         match (windows.adoptRelatedNative(record.logicalOwner, copy runtime.id, move options)) {
           some(_) => {
             record.completed = true;

@@ -39,20 +39,30 @@ The calling document is the owner. Both the application's permission ceiling
 and that document's capability profile must permit `window:create`. The child
 inherits the family's authority; it cannot select a stronger profile.
 
-The supported options are `title`, `width`, `height`, `visible`, `titleBar`,
-`styles`, and `theme`. Dimensions are positive integer logical units, defaulting to 900 × 640.
+The supported options are `title`, `width`, `height`, `minWidth`, `minHeight`,
+`maxWidth`, `maxHeight`, `visible`, `resizable`, `maximizable`, `fullscreenable`,
+`fileDrop`, `titleBar`, `styles`, and `theme`.
+Dimensions are positive integer logical units, defaulting to 900 × 640.
 Native [titlebar appearance](window-titlebar.md) is child-local and independent
 of shared application styles and title text visibility.
 The child is a minimal same-origin shell: there is no `url`, second frontend
 entrypoint, or injection-profile option. Unknown options fail before allocation.
+
+`fileDrop` defaults to `false`. A related document may opt in only when its native
+window family enabled file drops. A disabled related child keeps that family
+ceiling for descendants; it cannot strengthen or revoke it. Subscribe through
+the child's handle for child-local drop events and coordinates. See
+[file drops](file-drops.md#related-windows) for authority, cancellation, and
+application-session path grants.
 
 The Promise resolves after the native window exists, the original document has
 `head` and `body`, its direct bridge has been activated, and native publication
 has succeeded. Initial style/theme synchronization is installed before publication.
 This does **not** promise completed stylesheet loads, font readiness, or first paint.
 Failed unpublished creations roll back natively; creation is bounded rather than
-waiting indefinitely. Native errors use `WindowError`, while denied authority
-uses `PermissionDeniedError` from `@zappdev/runtime`.
+waiting indefinitely. Native errors and unsupported family file-drop policy use
+`WindowError`; a missing `window:create` permission uses `PermissionDeniedError`
+from `@zappdev/runtime`.
 
 `visible` defaults to `true`. With `visible: false`, the native window stays hidden
 through publication; mount your UI and call `show()` when you choose. Visibility

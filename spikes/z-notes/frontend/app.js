@@ -25,7 +25,7 @@ import { createNotesModel } from "./notes-model";
 import { createInspectorManager } from "./related-inspectors";
 
 const notesModel = createNotesModel(notes, new URLSearchParams(location.search).get("note"));
-const inspectors = createInspectorManager(notesModel);
+const inspectors = createInspectorManager(notesModel, importDroppedFiles);
 const component = mount(NotesWorkspace, {
   target: document.querySelector("#notes-workspace"),
   props: { model: notesModel, inspectors, createNote: createNoteFromInput, showActions: showNoteActions },
@@ -362,7 +362,7 @@ renderWindowEvents();
 
 // The native drop grants these exact paths for this session. File operations
 // still go through the same permission-checked manager as dialog-selected paths.
-windowHandle.subscribe(WindowEvent.FILES_DROPPED, async ({ paths }) => {
+async function importDroppedFiles(paths) {
   status.textContent = `Importing ${paths.length} dropped text file(s)…`;
   try {
     let imported = 0;
@@ -376,7 +376,11 @@ windowHandle.subscribe(WindowEvent.FILES_DROPPED, async ({ paths }) => {
     status.textContent = `Imported ${imported} dropped text file(s)`;
   } catch (error) {
     status.textContent = `Could not import dropped file: ${error.message}`;
+    throw error;
   }
+}
+windowHandle.subscribe(WindowEvent.FILES_DROPPED, ({ paths }) => {
+  void importDroppedFiles(paths).catch(() => {}); // The importer updates the visible status.
 });
 
 let observedProfileDenial = false;
