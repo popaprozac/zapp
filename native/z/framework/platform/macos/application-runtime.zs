@@ -339,7 +339,6 @@ internal function initializeMacOSApplicationRuntimeState(
     routeMessage,
     didCloseNativeWindow,
     nativeWindows: Map<i32, MacOSWindowRuntime>(),
-    retiredNativeWindows: Array<MacOSWindowRuntime>(),
     nextNativeWindowId: 1,
     documents,
     creations,

@@ -49,7 +49,6 @@ internal class MacOSWindowRegistry on thread.main {
   readonly related: MacOSRelatedWindows;
   readonly didCloseNativeWindow: NativeWindowClosedOperation;
   nativeWindows: Map<i32, MacOSWindowRuntime>;
-  retiredNativeWindows: Array<MacOSWindowRuntime>;
   nextNativeWindowId: i32;
 
   function createWindow(
@@ -179,7 +178,8 @@ internal class MacOSWindowRegistry on thread.main {
         this.related.pruneInvalidated();
         let menu = this.menu;
         menu.invalidateFrontendOwner(in window.id);
-        this.retiredNativeWindows.push(move window);
+        // Released here, like related runtimes: generated callback entries pin
+        // the in-flight delegate through this reentrant close.
         if (this.nativeWindows.length == 0 && configuredApplicationQuitOnLastWindowClosed()) {
           stopMacOSRunLoop();
         }

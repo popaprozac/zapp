@@ -961,10 +961,11 @@ state cannot be recovered. The current authority fixture initializes the host
 and keeps its lifetime alive through `closeAllNativeWindows`; that setup landed
 after the reported run. Final owner closure remains in the regression matrix.
 
-**Scope boundary:** ordinary independent windows still use
-`MacOSWindowRegistry.retiredNativeWindows`. Removing that hold needs its own
-approval and native lifetime checks. Do not extrapolate related-window evidence
-to that path. Automatic stylesheet/theme/HMR synchronization and explicit child
+**Scope boundary:** ordinary independent windows released their runtime only
+at exit through `MacOSWindowRegistry.retiredNativeWindows` until 2026-10-15,
+when that hold was removed; the Z Notes smoke (root window closed while the
+application keeps running) passed under `NSZombieEnabled=YES MallocScribble=1`.
+Automatic stylesheet/theme/HMR synchronization and explicit child
 `inject` selection likewise remain proposals for deliberation, not new defaults.
 
 ## String bridge lifetime verification — 2026-09-14

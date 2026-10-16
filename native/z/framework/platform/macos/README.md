@@ -15,7 +15,7 @@ This directory is Zapp's internal macOS backend. It is not part of the public
 - `runtime.zs` is the small composition facade that initializes and shuts down
   the split application, message-routing, and native-window runtime modules.
 - `application-runtime.zs` owns shared application state, response delivery,
-  and the authoritative open and retired native-window registries.
+  and the authoritative open native-window registry.
 - `message-handler.zs` owns the retained `WKScriptMessageHandler` adapter and
   transfers each native WebKit callback into checked Z routing.
 - `message-routing.zs` owns request decoding, cancellation, capability checks,

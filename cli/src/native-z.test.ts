@@ -665,7 +665,8 @@ describe("Z native host inputs", () => {
     expect(macOSPlatform).toContain("window.contentView = webView");
     expect(macOSPlatform).toContain("startConfiguredWindowSmokeSupport(");
     expect(macOSPlatform).toContain("observeConfiguredWebViewResponse(");
-    expect(macOSPlatform).toContain("retiredNativeWindows: Array<MacOSWindowRuntime>");
+    // Closed windows release their native graph on close instead of until exit.
+    expect(macOSPlatform).not.toContain("retiredNativeWindows");
     expect(macOSPlatform).not.toContain("private retired: Array<MacOSWindowRuntime>");
     expect(macOSPlatform).toContain("this.webView.navigationDelegate = null");
     expect(macOSPlatform).toContain("this.webView.UIDelegate = null");
