@@ -242,8 +242,14 @@ import { createWindowDragGesture, resolveWindowDrag, windowDragPath } from "./wi
       if (documentBound && !disposed) postNative("@hello\n" + realm);
     },
 
+    // Native pushes name the document they were authorized for; a stale or
+    // never-bound page (an external origin) must not observe them.
+    _isDocument(token: string): boolean {
+      return !disposed && documentBound && documentActive && token === documentToken;
+    },
+
     _onDocumentInvokeResult(token: string, id: number, ok: boolean, payload: string): boolean {
-      if (disposed || !documentBound || !documentActive || token !== documentToken) return false;
+      if (!bridge._isDocument(token)) return false;
       bridge._onInvokeResult(id, ok, payload);
       return true;
     },

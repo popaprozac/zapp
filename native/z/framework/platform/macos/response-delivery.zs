@@ -27,12 +27,14 @@ readonly struct WebViewWindowEventEnvelope {
 }
 
 readonly struct WebViewApplicationWorkerMessageEnvelope {
+  document: String;
   workerId: String;
   channel: String;
   payload: String;
 }
 
 readonly struct WebViewMenuCommandEnvelope {
+  document: String;
   ownerToken: String;
   commandId: String;
 }
@@ -108,39 +110,47 @@ function windowEventScript(
 }
 
 function applicationWorkerMessageScript(
+  in document: RelatedDocumentIdentity,
   in workerId: String,
   in channel: String,
   in payload: String
 ): String throws json.JsonEncodeError {
   const envelope = WebViewApplicationWorkerMessageEnvelope({
+    document: `${document.token}`,
     workerId: copy workerId,
     channel: copy channel,
     payload: copy payload,
   });
   const encoded = try json.encode(in envelope);
   const source = javascriptJSON(in encoded);
-  return `(()=>{const e=${source};const b=globalThis[Symbol.for('zapp.bridge')];if(!b||typeof b.dispatchApplicationWorkerMessage!=='function')return;b.dispatchApplicationWorkerMessage(e.workerId,e.channel,e.payload)})()`;
+  return `(()=>{const e=${source};const b=globalThis[Symbol.for('zapp.bridge')];if(!b||typeof b._isDocument!=='function'||!b._isDocument(e.document))return;b.dispatchApplicationWorkerMessage(e.workerId,e.channel,e.payload)})()`;
 }
 
 function menuCommandScript(
+  in document: RelatedDocumentIdentity,
   in ownerToken: String,
   in commandId: String
 ): String throws json.JsonEncodeError {
   const envelope = WebViewMenuCommandEnvelope({
+    document: `${document.token}`,
     ownerToken: copy ownerToken,
     commandId: copy commandId,
   });
   const encoded = try json.encode(in envelope);
   const source = javascriptJSON(in encoded);
-  return `(()=>{const e=${source};const b=globalThis[Symbol.for('zapp.bridge')];if(!b||typeof b.dispatchMenuCommand!=='function')return;b.dispatchMenuCommand(e.ownerToken,e.commandId)})()`;
+  return `(()=>{const e=${source};const b=globalThis[Symbol.for('zapp.bridge')];if(!b||typeof b._isDocument!=='function'||!b._isDocument(e.document))return;b.dispatchMenuCommand(e.ownerToken,e.commandId)})()`;
 }
 
+// Application pushes reach only a bound, ready app document. A navigated-away
+// or never-bound page (e.g. an allowed external origin) receives nothing.
 internal function deliverWebViewMenuCommand(
   in webView: WebKit.WKWebView,
+  endpoint: BridgeDocument,
   in ownerToken: String,
   in commandId: String
 ): void on thread.main {
-  const script = match (attempt menuCommandScript(in ownerToken, in commandId)) {
+  const identity = match (endpoint.readyIdentity()) { some(value) => value; none => return; };
+  const script = match (attempt menuCommandScript(in identity, in ownerToken, in commandId)) {
     success(value) => value;
     failure(error) => { reportEncodingFailure(in error); return; }
   };
@@ -152,10 +162,12 @@ internal function deliverWebViewMenuCommand(
 
 internal function deliverWebViewApplicationQuitRequested(
   in webView: WebKit.WKWebView,
+  endpoint: BridgeDocument,
   cancelled: boolean
 ): void on thread.main {
-  // The interpolated value is a compiler-formatted boolean, not source.
-  const script = `(()=>{const b=globalThis[Symbol.for('zapp.bridge')];if(b&&typeof b._onEvent==='function')b._onEvent('application:quit-requested','{"cancelled":${cancelled}}')})()`;
+  const identity = match (endpoint.readyIdentity()) { some(value) => value; none => return; };
+  // The interpolated values are a compiler-formatted integer and boolean, not source.
+  const script = `(()=>{const b=globalThis[Symbol.for('zapp.bridge')];if(b&&typeof b._isDocument==='function'&&b._isDocument('${identity.token}'))b._onEvent('application:quit-requested','{"cancelled":${cancelled}}')})()`;
   webView.evaluateJavaScript(
     move script,
     completionHandler: move (value, error): void => {}
@@ -234,11 +246,14 @@ internal function deliverWebViewWindowNavigationRequested(
 
 internal function deliverWebViewApplicationWorkerMessage(
   in webView: WebKit.WKWebView,
+  endpoint: BridgeDocument,
   in workerId: String,
   in channel: String,
   in payload: String
 ): void on thread.main {
+  const identity = match (endpoint.readyIdentity()) { some(value) => value; none => return; };
   const script = match (attempt applicationWorkerMessageScript(
+    in identity,
     in workerId,
     in channel,
     in payload

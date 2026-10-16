@@ -394,6 +394,7 @@ internal class MacOSWindowRegistry on thread.main {
     match (in found) {
       some(window) => deliverWebViewMenuCommand(
         window.webView,
+        window.document,
         in ownerToken,
         in commandId
       );
@@ -403,7 +404,7 @@ internal class MacOSWindowRegistry on thread.main {
 
   function deliverQuitRequested(cancelled: boolean): void on thread.main {
     for (const entry of this.nativeWindows) {
-      deliverWebViewApplicationQuitRequested(entry.value.webView, cancelled);
+      deliverWebViewApplicationQuitRequested(entry.value.webView, entry.value.document, cancelled);
     }
   }
 
@@ -416,6 +417,7 @@ internal class MacOSWindowRegistry on thread.main {
       if (entry.value.capabilitySelection.allowsWorker(in workerId)) {
         deliverWebViewApplicationWorkerMessage(
           entry.value.webView,
+          entry.value.document,
           in workerId,
           in channel,
           in payload

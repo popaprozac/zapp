@@ -129,6 +129,20 @@ test("file drops are delivered only to the currently bound active document", () 
   expect(received).toEqual([payload]);
 });
 
+test("application pushes reach only the bound active document", () => {
+  const page = realm();
+  // An unbound page (e.g. an allowed external origin) never matches any token.
+  expect(page.bridge._isDocument("")).toBe(false);
+  expect(page.bridge._isDocument("7")).toBe(false);
+  page.bridge._bindDocument(page.nonce, "7");
+  expect(page.bridge._isDocument("6")).toBe(false);
+  expect(page.bridge._isDocument("7")).toBe(true);
+  page.bridge._bindDocument(page.nonce, "8");
+  expect(page.bridge._isDocument("7")).toBe(false);
+  page.bridge._dispose(new Error("closed"));
+  expect(page.bridge._isDocument("8")).toBe(false);
+});
+
 test("creation notices are generation-bound one-shot signals, not terminal retirement", () => {
   const page = realm();
   page.bridge._bindDocument(page.nonce, "90");
