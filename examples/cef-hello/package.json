@@ -4,10 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "bun run ../../cli/src/zapp-cli.ts dev",
-    "build": "bun run ../../cli/src/zapp-cli.ts build",
-    "package": "bun run ../../cli/src/zapp-cli.ts package",
-    "generate": "bun run ../../cli/src/zapp-cli.ts generate"
+    "dev": "ZAPP_NATIVE_LANG=nim bun run ../../cli/src/zapp-cli.ts dev",
+    "build": "ZAPP_NATIVE_LANG=nim bun run ../../cli/src/zapp-cli.ts build",
+    "package": "ZAPP_NATIVE_LANG=nim bun run ../../cli/src/zapp-cli.ts package",
+    "generate": "ZAPP_NATIVE_LANG=nim bun run ../../cli/src/zapp-cli.ts generate"
   },
   "devDependencies": {
     "typescript": "~5.9.3",

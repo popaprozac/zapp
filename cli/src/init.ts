@@ -8,7 +8,7 @@
 // Pipeline:
 //   1. (interactive) prompt name / framework / install-deps
 //   2. `bun create-vite` with the chosen template
-//   3. Drop in zapp/{app,build}.zc + zapp/app.nim (opt-in Nim entry),
+//   3. Drop in the Z native entry (zapp/main.zs + zapp/z.json),
 //      zapp.config.ts, build/macos/.gitkeep
 //   4. Inject `zapp()` into the template's vite.config.{ts,js}
 //   5. (optional) `bun install` in the project dir
@@ -19,8 +19,6 @@ import { existsSync } from "node:fs";
 import * as readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { clog, clogError } from "./log";
-import { renderNimCfg } from "./build-config";
-import { resolveNativeDir } from "./paths";
 
 /** Ensure the index.html viewport meta opts into the safe-area inset model on
  *  iOS (env(safe-area-inset-*) is 0 without viewport-fit=cover). Idempotent;
@@ -33,6 +31,52 @@ export function ensureViewportFitCover(html: string): string {
         ? full
         : `${pre}${content.replace(/\s*$/, "")}, viewport-fit=cover${post}`,
   );
+}
+
+/** The scaffolded Z native entry: one window plus one typed service. */
+export function renderZAppMain(name: string): string {
+  return `import { Application } from "zapp";
+import { WindowOptions } from "zapp/window";
+import { thread } from "std/thread";
+
+// Each method is a typed frontend call:
+//   import { greeter } from "zapp:services";
+//   await greeter.greet("you");
+export struct Greeter {
+  function greet(name: String): String {
+    return \`Hello, \${name}, from Zapp!\`;
+  }
+}
+
+async function main(): i32 on thread.main {
+  const app = new Application();
+  const registered = attempt app.services.register("greeter", Greeter());
+  match (registered) {
+    success => {}
+    failure(_) => return 70;
+  }
+  const created = attempt app.windows.create(WindowOptions({
+    title: ${JSON.stringify(name)},
+  }));
+  match (created) {
+    success(_) => {}
+    failure(_) => return 71;
+  }
+  return match (attempt await app.run()) {
+    success(status) => status;
+    failure(_) => 72;
+  };
+}
+`;
+}
+
+/** Editor/check manifest; builds stage the CLI's own framework copy instead. */
+export function renderZAppManifest(name: string): string {
+  const target = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
+  return `${JSON.stringify({
+    dependencies: { zapp: { path: "../node_modules/@zappdev/cli/native/z" } },
+    target: { name: target, entry: "main.zs", platform: "macos", minimumVersion: "14.0" },
+  }, null, 2)}\n`;
 }
 
 /** Add editor resolution for compiler-owned `zapp:*` generated modules. */
@@ -215,50 +259,9 @@ export async function runInit(opts: InitOptions) {
   const zappDir = path.join(projectDir, "zapp");
   await mkdir(zappDir, { recursive: true });
 
-  // 2b. Add zapp/app.nim — the app's native entry (Nim, the default build).
-  // One file, no build.nim (the entry is `quit(runApp())` at top level). Power
-  // users link/include native libs here with Nim pragmas ({.passL.},
-  // {.compile.}); everyone else drives frameworks/links declaratively via
-  // `native:` in zapp.config.ts. (Legacy Zen-C builds are opt-out via
-  // ZAPP_NATIVE_LANG=zc and are not scaffolded.)
-  await Bun.write(path.join(zappDir, "app.nim"), `## Your app's native entry, authored in Nim — the default native build.
-## \`import zapp\` re-exports the app surface (newApp, registerService,
-## WindowOptions, createWindow, …). Service handlers are \`proc(args: JsonNode):
-## string\`, reachable from the webview via \`Services.invoke("name", …)\`.
-import zapp
-
-proc greet(app: App, args: JsonNode): string =
-  "Hello from Zapp!"
-
-proc onReady(id: cint, handle: pointer) {.cdecl.} =
-  ## Reveal the window once its webview bridge is up (no empty-window flash).
-  ## Must be a top-level cdecl proc — it's registered as a C function pointer.
-  Window(id: id, handle: handle).show()
-
-proc runApp(): int =
-  let a = newApp("${name}", terminateAfterLastWindowClosed = true)
-  a.service.add("greet", greet)
-
-  let win = a.window.create(WindowOptions(
-    title: "${name}",
-    visible: false,                   # deferred show — revealed by onReady
-    inspectable: Inspectable.Auto,   # web inspector: on in dev, off in prod
-  ))
-  win.onReady(onReady)
-
-  a.run()
-
-quit(runApp())
-`);
-
-  // Editor config for the scaffolded Nim entry — so `import zapp` resolves in the
-  // editor immediately, before the first build. Same generator the build uses.
-  // Gitignored below; the build regenerates it.
-  const frameworkNimDir = path.join(resolveNativeDir(), "nim");
-  await Bun.write(
-    path.join(zappDir, "nim.cfg"),
-    renderNimCfg({ frameworkNimDir, zappDir: path.join(projectDir, ".zapp") }),
-  );
+  // 2b. Add the app's native entry, authored in Z.
+  await Bun.write(path.join(zappDir, "main.zs"), renderZAppMain(name));
+  await Bun.write(path.join(zappDir, "z.json"), renderZAppManifest(name));
 
   // 3. Add zapp.config.ts. defineConfig supplies contextual typing today and
   // can accept a target/mode-aware factory when the application needs one.
@@ -272,12 +275,14 @@ export default defineConfig({
     identifier: "${identifier}",
     version: "0.1.0",
   },
+  security: {
+    capabilities: {
+      default: { services: ["greeter"] },
+    },
+  },
   // Add application TypeScript workers that start after services and stop
-  // before services during application teardown.
-  // New projects default to \`engine: "zjs"\` — first-party,
-  // cross-platform, small, iOS-friendly. On macOS you can opt into
-  // \`engine: "bare-jsc"\` for JIT (zero bundle cost via system JSC)
-  // at the price of opting into bare-* packages for web APIs.
+  // before services during application teardown. They run on zjs, the
+  // first-party engine, and call the same typed services as the frontend.
   //
   //   workers: {
   //     application: {
@@ -296,7 +301,6 @@ export default defineConfig({
     "dev": "zapp dev",
     "build": "zapp build",
     "package": "zapp package",
-    "generate": "zapp generate",
   };
 
   pkgObj.dependencies = {
@@ -452,7 +456,7 @@ manifest, resource file). Windows packaging is in progress.
   let gitignore = "";
   try { gitignore = await Bun.file(gitignorePath).text(); } catch {}
   if (!gitignore.includes(".zapp")) {
-    gitignore += "\n# Zapp build artifacts\n.zapp/\nbin/\nsrc/zapp/\nzapp/nim.cfg\n";
+    gitignore += "\n# Zapp build artifacts\n.zapp/\nbin/\nsrc/zapp/\n";
     await Bun.write(gitignorePath, gitignore);
   }
 

@@ -1190,7 +1190,8 @@ export async function prepareZFrontendServices(
 export async function buildNativeZ(options: BuildNativeZOptions): Promise<void> {
   if (options.target !== "macos") {
     throw new Error(
-      `[zapp] the Phase 0 Z native core currently supports target "macos", not ${JSON.stringify(options.target)}.`,
+      `[zapp] the Z native core supports target "macos", not ${JSON.stringify(options.target)}. ` +
+      "The legacy Nim core (ZAPP_NATIVE_LANG=nim) remains as unmaintained prior art for other targets.",
     );
   }
   const minimumVersion = options.config.macos?.minimumSystemVersion ?? "14.0";
@@ -1214,13 +1215,12 @@ export async function buildNativeZ(options: BuildNativeZOptions): Promise<void> 
   const applicationLinkRequirements = await readZApplicationLinkRequirements(
     appSource,
   );
-  const appRelative = path.relative(repositoryRoot, appSource);
-  if (appRelative.startsWith("..") || path.isAbsolute(appRelative)) {
-    throw new Error(
-      `[zapp] the current Z application spike must live inside ${repositoryRoot}; ` +
-      `package-resolved framework imports are the next productization layer.`,
-    );
-  }
+  // In-repository spikes mirror the repository layout so their relative
+  // framework-internal imports resolve; package apps import only "zapp".
+  const repositoryRelative = path.relative(repositoryRoot, appSource);
+  const appRelative = repositoryRelative.startsWith("..") || path.isAbsolute(repositoryRelative)
+    ? "app"
+    : repositoryRelative;
   await mkdir(stage, { recursive: true });
   for (const obsolete of [
     "desktop.m",

@@ -2,6 +2,8 @@ import { test, expect } from "bun:test";
 import {
   ensureViewportFitCover,
   ensureZappServicePathMapping,
+  renderZAppMain,
+  renderZAppManifest,
 } from "./init";
 
 test("adds viewport-fit=cover to a standard vite viewport meta", () => {
@@ -47,4 +49,14 @@ test("extends an existing TypeScript paths map", () => {
   expect(mapped).toContain('"zapp:services"');
   expect(mapped).toContain('"zapp:workers"');
   expect(mapped).toContain('"@/*"');
+});
+
+test("scaffolds a Z entry and manifest that survive arbitrary app names", () => {
+  const name = 'My "App" 2';
+  expect(renderZAppMain(name)).toContain('title: "My \\"App\\" 2",');
+  expect(renderZAppMain(name)).toContain('app.services.register("greeter", Greeter())');
+  const manifest = JSON.parse(renderZAppManifest(name));
+  expect(manifest.target).toEqual({ name: "my-app-2", entry: "main.zs", platform: "macos", minimumVersion: "14.0" });
+  expect(manifest.dependencies.zapp.path).toBe("../node_modules/@zappdev/cli/native/z");
+  expect(JSON.parse(renderZAppManifest("!!!")).target.name).toBe("app");
 });

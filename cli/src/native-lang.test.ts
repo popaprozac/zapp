@@ -8,9 +8,9 @@ describe("nativeLanguage", () => {
     else process.env.ZAPP_NATIVE_LANG = orig;
   });
 
-  it("defaults to Nim when unset", () => {
+  it("defaults to Z when unset", () => {
     delete process.env.ZAPP_NATIVE_LANG;
-    expect(nativeLanguage()).toBe("nim");
+    expect(nativeLanguage()).toBe("z");
   });
 
   it("opts out to zc when ZAPP_NATIVE_LANG=zc", () => {
