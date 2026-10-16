@@ -247,7 +247,8 @@ test("renderPlatformNim (windows) emits .c sources with the WebView2 C-ABI flags
   expect(out).toContain("-DCINTERFACE -DCOBJMACROS");
   expect(out).toContain("/vendor/webview2/include");
   expect(out).not.toContain("-fobjc-arc");
-  expect(out).not.toContain("-framework");
+  // Flag form, not substring: checkout paths may contain "-framework".
+  expect(out).not.toMatch(/(^|[\s"])-framework\b/);
   expect(out).not.toContain("/platform/darwin/");
   expect(out).not.toContain("/platform/ios/");
   // Win32/COM/WebView2 import libs (mirror native/build.zc windows link).
