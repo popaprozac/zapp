@@ -67,6 +67,12 @@ app responsible for (3 runs, two rounds, MacBook Pro M4 Pro):
 | Electron 41.2 | 101 MB |
 | Electrobun 2.0.1 | 239–240 MB |
 
+Two size caveats also apply to this checkpoint: peer bundles include their
+icons while Zapp's has none, and Tauri was built without the
+`[profile.release]` size settings Tauri documents (Wails was built with
+`-w -s -trimpath`). The Tauri app now uses that profile; re-measure before
+comparing sizes again.
+
 Electron uses about 1.45 times Zapp's memory, not 4.6 times; Zapp, Tauri and
 Wails are within about 10% of each other, because the system WebView's helper
 processes dominate all three. The memory comparisons in the paragraphs below

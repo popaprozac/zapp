@@ -174,7 +174,6 @@ launch_and_get_pid() {
 
 kill_pid_tree() {
     local pid="$1"
-    [[ -z "$pid" ]] && return 0
     # SIGTERM the launched process and every stray that references the
     # bundle path (catches multi-process frameworks: Electron helpers,
     # Electrobun's launcher + bun child, etc.). `open` makes the app a
@@ -183,7 +182,9 @@ kill_pid_tree() {
     # next launch starts from a truly clean slate. Without this,
     # successive launches pgrep-hit the prior run's still-dying pid and
     # the idle measurement times out against a ghost process.
-    kill "$pid" 2>/dev/null || true
+    # Always sweep the bundle: an unseen pid must not leave the app running,
+    # or every later `open -a` merely re-activates it.
+    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
     pkill -f "$BUNDLE" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         if ! pgrep -f "$BUNDLE" >/dev/null 2>&1; then
@@ -209,6 +210,10 @@ measure_one_startup() {
     pid=$(launch_and_get_pid)
     end=$(python3 -c "import time; print(time.monotonic_ns())")
     kill_pid_tree "$pid"
+    if [[ -z "$pid" ]]; then
+        echo "bench: $BUNDLE did not appear after launch" >&2
+        return 1
+    fi
     echo $(( (end - start) / 1000 ))
 }
 

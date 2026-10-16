@@ -45,14 +45,16 @@ path (MacBook Pro, Apple M4 Pro; [full results and method](benchmarks/z-notes/RE
 
 | | Zapp | Tauri 2.11 | Wails 3 beta | Electron 41 | Electrobun 2 |
 |---|---:|---:|---:|---:|---:|
-| **App bundle** | **0.29 MB** | 11.5 MB | 9.1 MB | 277 MB | 20.5 MB |
+| **App bundle, without icon** | **0.29 MB** | 10.8 MB | 9.0 MB | 277 MB | 20.4 MB |
 | **Idle memory** | **69–70 MB** | 71–72 MB | 76–77 MB | 101 MB | 239–240 MB |
 | **Process startup** | 102 ms | 105 ms | 118 ms | 102 ms | 98 ms |
 
 Idle memory includes every process macOS attributes to the app, including the
 system WebView's WebContent/GPU/Networking helpers, which dominate the
 system-WebView frameworks. Startup is process launch, not first paint. The
-Zapp app in this run uses no workers, so it ships no JavaScript engine.
+Zapp app in this run uses no workers, so it ships no JavaScript engine, and
+Tauri was built without its size-optimized release profile (the benchmark
+now uses it; numbers above predate that).
 
 Bridge latency for Zapp: a WebView no-op service round trip takes 79 µs
 (median); a worker calls Z services directly in-process at 399 ns, or 2.25 µs
