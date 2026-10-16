@@ -253,3 +253,28 @@ describe("Z service binding generation", () => {
     );
   });
 });
+
+describe("generated binding names", () => {
+  it("rejects types whose generated declarations collide", () => {
+    // Error type `Note` emits decodeNoteDetails, as does a struct `NoteDetails`.
+    const clashing: ZServiceManifest = {
+      ...manifest,
+      types: [...manifest.types, { name: "NoteDetails", module: "/app.zs", fields: [{ name: "id", type: "u64" }] }],
+      errors: [{ name: "Note", module: "/app.zs", fields: [{ name: "message", type: "String" }] }],
+      services: [],
+    };
+    expect(() => renderZServiceBindings(clashing)).toThrow(/declare "(NoteDetails|decodeNoteDetails)" twice/);
+  });
+
+  it("rejects types named like the runtime imports or globals the codecs use", () => {
+    for (const name of ["Services", "Record"]) {
+      const shadowing: ZServiceManifest = {
+        ...manifest,
+        types: [{ name, module: "/app.zs", fields: [{ name: "id", type: "u64" }] }],
+        errors: [],
+        services: [],
+      };
+      expect(() => renderZServiceBindings(shadowing)).toThrow(new RegExp(`"${name}" collides`));
+    }
+  });
+});

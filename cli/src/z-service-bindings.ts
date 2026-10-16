@@ -459,7 +459,7 @@ export function renderZServiceBindings(manifest: ZServiceManifest): string {
     throw new Error(`[zapp] unsupported Z service metadata schema ${manifest.schemaVersion}`);
   }
   assertZServiceCodecNames(manifest);
-  return `// AUTO-GENERATED from Z service metadata. Do not edit.
+  const source = `// AUTO-GENERATED from Z service metadata. Do not edit.
 import {
   Services,
   ZappError,
@@ -542,6 +542,36 @@ ${renderMethodErrorDecoders(manifest)}
 
 ${manifest.services.map(renderService).join("\n\n")}
 `;
+  assertUniqueGeneratedNames(source);
+  return source;
+}
+
+// Generated declarations (types, decode*, *Details, *Failure, *Values,
+// services) share one module scope with the runtime imports and the globals
+// the codecs use. A clash is a confusing parse or type error in the frontend
+// build, so reject it here with the names involved.
+const generatedModuleNames = new Set([
+  "Services", "ZappError", "ZappInvocationError", "CancellablePromise", "InvokeOptions",
+  "Array", "BigInt", "Error", "Number", "Object", "Promise", "Record", "String", "Boolean", "JSON",
+]);
+
+export function assertUniqueGeneratedNames(source: string): void {
+  // TypeScript keeps values and types in separate namespaces; a class is both.
+  const values = new Set<string>();
+  const types = new Set<string>();
+  for (const match of source.matchAll(/^(?:export\s+)?(const|let|function|class|type|interface)\s+([A-Za-z_$][\w$]*)/gm)) {
+    const [, kind, name] = match;
+    if (generatedModuleNames.has(name)) {
+      throw new Error(`[zapp] generated service binding ${JSON.stringify(name)} collides with a name the generated module imports or uses; rename the Z type or service`);
+    }
+    const isValue = kind !== "type" && kind !== "interface";
+    const isType = kind === "type" || kind === "interface" || kind === "class";
+    if ((isValue && values.has(name)) || (isType && types.has(name))) {
+      throw new Error(`[zapp] generated service bindings declare ${JSON.stringify(name)} twice; rename the Z type or service that produces it`);
+    }
+    if (isValue) values.add(name);
+    if (isType) types.add(name);
+  }
 }
 
 export async function generateZServiceBindings(
