@@ -115,7 +115,9 @@ class ShellManagerState on thread.main {
     operation: ShellOperation,
     in path: String
   ): void throws ShellError {
-    const authorization = attempt this.authority.authorize(in path);
+    const authorization = operation == ShellOperation.trash
+      ? attempt this.authority.authorizeModification(in path)
+      : attempt this.authority.authorize(in path);
     const authorized = match (authorization) {
       success(value) => value;
       failure(error) => throw ShellError({

@@ -538,6 +538,8 @@ await files.writeText("$userData/note.txt", source);
 Path-based manager calls require a configured filesystem root. A bare
 `shell:*` permission never grants authority over every path, and `trash` moves
 an item to the operating system Trash rather than permanently deleting it.
+`$resources` is always read-only: `writeText` and `trash` reject any path inside
+it, whatever `allow` or a dialog grant says, because it is signed bundle content.
 
 ## Frontend origin and window URLs
 

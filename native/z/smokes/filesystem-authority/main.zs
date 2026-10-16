@@ -10,6 +10,8 @@ function canonicalPath(
   in source: String,
   in paths: ApplicationPaths
 ): Option<String> throws FilesystemAuthorityError on thread.main {
+  if (source == "$resources") return Option.some(copy paths.resources);
+  if (source == "$resources/index.html") return Option.some("/app/resources/index.html");
   return Option.some(copy source);
 }
 
@@ -18,6 +20,7 @@ function containsPath(
   in root: String
 ): boolean on thread.main {
   if (path == root) return true;
+  if (root == "/app/resources") return path == "/app/resources/index.html";
   return root == "/selected/folder" && path == "/selected/folder/child.txt";
 }
 
@@ -75,6 +78,28 @@ function main(): i32 on thread.main {
       if (path.resolved != "/selected/folder/child.txt") return 7;
     }
     failure(_) => return 8;
+  }
+
+  // Granted resources stay readable but never writable: they are bundle content.
+  const resourcesGrant = attempt authority.grantDirectory("$resources");
+  match (resourcesGrant) {
+    success => {}
+    failure(_) => return 10;
+  }
+  const resourceRead = attempt authority.authorize("$resources/index.html");
+  match (resourceRead) {
+    success(_) => {}
+    failure(_) => return 11;
+  }
+  const resourceWrite = attempt authority.authorizeModification("$resources/index.html");
+  match (resourceWrite) {
+    success(_) => return 12;
+    failure(_) => {}
+  }
+  const grantedWrite = attempt authority.authorizeModification("/selected/report.txt");
+  match (grantedWrite) {
+    success(_) => {}
+    failure(_) => return 13;
   }
 
   authority.stop();

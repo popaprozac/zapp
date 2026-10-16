@@ -67,7 +67,7 @@ export readonly class FileManager on thread.main {
     in path: String,
     in contents: String
   ): void throws FileError on thread.main {
-    const authorization = attempt this.authority.authorize(in path);
+    const authorization = attempt this.authority.authorizeModification(in path);
     const authorized = match (authorization) {
       success(value) => value;
       failure(error) => throw authorizationError(

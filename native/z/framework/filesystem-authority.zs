@@ -157,6 +157,27 @@ class FilesystemAuthorityState on thread.main {
     });
   }
 
+  // Application resources are signed bundle content: no write or trash may
+  // reach them, whatever configured roots or grants allow reading.
+  function authorizeModification(
+    in source: String
+  ): AuthorizedPath throws FilesystemAuthorityError {
+    const authorized = try this.authorize(in source);
+    const resources = try this.backend.canonicalize("$resources", in this.paths);
+    match (resources) {
+      some(root) => {
+        if (this.backend.contains(in authorized.resolved, in root)) {
+          throw FilesystemAuthorityError({
+            target: copy source,
+            message: `filesystem path "${source}" is inside read-only application resources`,
+          });
+        }
+      }
+      none => {}
+    }
+    return authorized;
+  }
+
   function commitFileGrants(inout this, in grants: Array<FilesystemSessionGrant>): void {
     for (const grant of grants) { this.grants.push(copy grant); }
   }
@@ -195,6 +216,12 @@ internal readonly class FilesystemAuthority on thread.main {
     in path: String
   ): AuthorizedPath throws FilesystemAuthorityError on thread.main {
     return try this.state.authorize(in path);
+  }
+
+  internal function authorizeModification(
+    in path: String
+  ): AuthorizedPath throws FilesystemAuthorityError on thread.main {
+    return try this.state.authorizeModification(in path);
   }
 
   internal function grantFile(
