@@ -10,6 +10,7 @@
   "scripts": {
     "test": "bun test ./cli/src/*.test.ts ./runtime/*.test.ts",
     "test:native": "bun run cli/src/test-native.ts",
+    "test:z": "bun native/z/testing/run-smokes.ts",
     "test:all": "bun run test && bun run test:native && bun run check",
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.typetest.json",
     "spike:z-bridge": "bun run spikes/z-notes/bridge.ts",

@@ -60,7 +60,9 @@ jobs:
         run: |
           z="$(bun -e 'import { resolveZCompiler } from "./cli/src/native-z"; console.log(resolveZCompiler(process.cwd()))' | tail -1)"
           (cd spikes/z-notes/zapp && "$z" check main.zs)
-          "$z" run native/z/smokes/filesystem-authority/main.zs
+      - name: Z framework tests and smokes
+        if: env.HAS_Z_LANG == 'true'
+        run: bun run test:z
       - name: Stage 0 check (affinity rules the native compiler does not enforce yet)
         if: env.HAS_Z_LANG == 'true'
         run: cd spikes/z-notes/zapp && bun "$HOME/.zapp/z/${{ steps.pin.outputs.commit }}/compiler/src/cli.ts" check main.zs
