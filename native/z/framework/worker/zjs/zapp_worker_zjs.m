@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <time.h>
+#include <unistd.h>
 
 struct ZappZjsEngine {
   ZjsContext *context;
@@ -39,6 +40,14 @@ typedef struct ZappZjsWorkerMessage {
   uint64_t request_id;
   int service_ok;
 } ZappZjsWorkerMessage;
+
+// Service completions are unbounded: dropping one strands an awaiting Promise
+// and its pending slot forever, and late completions of cancelled requests
+// mean the pending-slot cap does not bound how many are in flight.
+typedef struct ZappZjsCompletionNode {
+  struct ZappZjsCompletionNode *next;
+  ZappZjsWorkerMessage message;
+} ZappZjsCompletionNode;
 
 typedef struct ZappZjsPendingService {
   uint64_t request_id;
@@ -82,6 +91,8 @@ struct ZappZjsWorker {
   size_t inbox_head;
   size_t inbox_tail;
   size_t inbox_count;
+  ZappZjsCompletionNode *completions_head;
+  ZappZjsCompletionNode *completions_tail;
   ZappZjsPendingService pending_services[
     ZAPP_ZJS_WORKER_PENDING_SERVICE_CAPACITY
   ];
@@ -797,8 +808,21 @@ static int32_t push_service_completion(
   int ok,
   const char *payload
 ) {
+  ZappZjsCompletionNode *node = malloc(sizeof(ZappZjsCompletionNode));
   char *payload_copy = strdup(payload);
-  if (!payload_copy) return 2;
+  if (!node || !payload_copy) {
+    free(node);
+    free(payload_copy);
+    return 2;
+  }
+  *node = (ZappZjsCompletionNode){
+    .message = {
+      .kind = ZAPP_ZJS_WORKER_MESSAGE_SERVICE_COMPLETION,
+      .payload = payload_copy,
+      .request_id = request_id,
+      .service_ok = ok != 0,
+    },
+  };
 
   pthread_mutex_lock(&worker->inbox_mutex);
   if (atomic_load_explicit(
@@ -810,24 +834,12 @@ static int32_t push_service_completion(
       )) {
     pthread_mutex_unlock(&worker->inbox_mutex);
     free(payload_copy);
+    free(node);
     return 3;
   }
-  if (worker->inbox_count == ZAPP_ZJS_WORKER_INBOX_CAPACITY) {
-    pthread_mutex_unlock(&worker->inbox_mutex);
-    free(payload_copy);
-    return 4;
-  }
-  ZappZjsWorkerMessage *message = &worker->inbox[worker->inbox_tail];
-  *message = (ZappZjsWorkerMessage){
-    .kind = ZAPP_ZJS_WORKER_MESSAGE_SERVICE_COMPLETION,
-    .payload = payload_copy,
-    .request_id = request_id,
-    .service_ok = ok != 0,
-  };
-  worker->inbox_tail = (
-    worker->inbox_tail + 1
-  ) % ZAPP_ZJS_WORKER_INBOX_CAPACITY;
-  worker->inbox_count += 1;
+  if (worker->completions_tail) worker->completions_tail->next = node;
+  else worker->completions_head = node;
+  worker->completions_tail = node;
   pthread_cond_signal(&worker->inbox_condition);
   pthread_mutex_unlock(&worker->inbox_mutex);
   return 0;
@@ -838,6 +850,15 @@ static int pop_worker_message(
   ZappZjsWorkerMessage *message
 ) {
   pthread_mutex_lock(&worker->inbox_mutex);
+  ZappZjsCompletionNode *node = worker->completions_head;
+  if (node) {
+    worker->completions_head = node->next;
+    if (!worker->completions_head) worker->completions_tail = NULL;
+    pthread_mutex_unlock(&worker->inbox_mutex);
+    *message = node->message;
+    free(node);
+    return 1;
+  }
   if (worker->inbox_count == 0) {
     pthread_mutex_unlock(&worker->inbox_mutex);
     return 0;
@@ -858,7 +879,7 @@ static void wait_for_worker_work(
 ) {
   if (wake_milliseconds == 0) return;
   pthread_mutex_lock(&worker->inbox_mutex);
-  if (worker->inbox_count == 0 && !atomic_load_explicit(
+  if (worker->inbox_count == 0 && !worker->completions_head && !atomic_load_explicit(
         &worker->cancellation_requested,
         memory_order_acquire
       )) {
@@ -1278,10 +1299,35 @@ int32_t zapp_zjs_worker_dispatch(
   return push_worker_message(worker, channel, payload);
 }
 
+// shortcut: the Zen-C zjs cannot interrupt running JS, so cancellation is only
+// seen between commands and a worker stuck in synchronous code would block
+// quit forever. After this bound the process exits without deterministic
+// teardown (as a force-quit would). When workers move to the ZJS-in-Z
+// libzjs.a, install zjs_set_interrupt_handler (returning cancellation_requested),
+// leave the loop on zjs_is_interrupted, and delete this wait.
+#ifndef ZAPP_ZJS_WORKER_JOIN_DEADLINE_MILLISECONDS
+#define ZAPP_ZJS_WORKER_JOIN_DEADLINE_MILLISECONDS 5000
+#endif
+
 int32_t zapp_zjs_worker_join(uintptr_t identity) {
   ZappZjsWorker *worker = (ZappZjsWorker *)identity;
   if (!worker) return 1;
   if (worker->started && !worker->joined) {
+    for (int waited = 0;
+         !atomic_load_explicit(&worker->finished, memory_order_acquire);
+         waited += 10) {
+      if (waited >= ZAPP_ZJS_WORKER_JOIN_DEADLINE_MILLISECONDS) {
+        fprintf(
+          stderr,
+          "application worker %s did not stop within %d ms; exiting without teardown\n",
+          worker->module_name,
+          ZAPP_ZJS_WORKER_JOIN_DEADLINE_MILLISECONDS
+        );
+        fflush(stderr);
+        _exit(70);
+      }
+      nanosleep(&(struct timespec){ .tv_nsec = 10 * 1000000 }, NULL);
+    }
     if (pthread_join(worker->thread, NULL) != 0) return 2;
     worker->joined = 1;
   }
@@ -1295,6 +1341,12 @@ void zapp_zjs_worker_destroy(uintptr_t identity) {
   (void)zapp_zjs_worker_join(identity);
   for (size_t index = 0; index < ZAPP_ZJS_WORKER_INBOX_CAPACITY; index += 1) {
     destroy_worker_message(&worker->inbox[index]);
+  }
+  while (worker->completions_head) {
+    ZappZjsCompletionNode *node = worker->completions_head;
+    worker->completions_head = node->next;
+    destroy_worker_message(&node->message);
+    free(node);
   }
   pthread_cond_destroy(&worker->inbox_condition);
   pthread_mutex_destroy(&worker->inbox_mutex);
