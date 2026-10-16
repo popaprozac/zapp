@@ -118,7 +118,11 @@ at application and originating-window scope in addition to this path proof.
 Trusted file dialogs can extend that target authority without weakening the
 operation permission. `openFile`, `openFiles`, and `saveFile` grant only the
 exact selected paths; `openDirectory` grants the selected directory and its
-descendants. These grants last for the application session by default. The
+descendants. These grants last for the application session by default and,
+like accepted file drops, belong to the application rather than to one window
+or document: any app-origin document whose capability profile has the matching
+`fs:*` or `shell:*` permission can use them. Remote origins never receive the
+bridge, so grants are shared only among the application's own documents. The
 public result remains an ordinary `String`/`string`; the internal nominal
 authorization evidence cannot be forged by WebView code. Persistent dialog
 grants are opt-in through `security.filesystem.persistDialogGrants`.
