@@ -1500,8 +1500,8 @@ Run once on your machine:
 ```bash
 xcrun notarytool store-credentials zapp-notarize \
   --apple-id "you@example.com" \
-  --team-id "TEAMID1234" \
-  --password "app-specific-password-from-appleid.apple.com"
+  --team-id "TEAMID1234"
+# prompts for the app-specific password from appleid.apple.com
 ```
 
 Then in `zapp.config.ts`:
@@ -1540,21 +1540,9 @@ ZAPP_NOTARIZE_API_KEY_ID=AB12CD34EF
 ZAPP_NOTARIZE_API_ISSUER_ID=1234abcd-...
 ```
 
-**Option 3 — Apple ID + app-specific password (legacy).**
-
-```ts
-targets: {
-  macOS: {
-    signingIdentity: "Developer ID Application: ...",
-    notarize: {
-      appleId: "you@example.com",
-      teamId: "TEAMID1234",
-      // password ALWAYS via env, never config:
-      //   ZAPP_NOTARIZE_APPLE_PASSWORD=xxxx-xxxx-xxxx-xxxx
-    },
-  },
-}
-```
+Apple ID + app-specific password is not supported: `notarytool` only
+accepts that password as a command-line argument, which other local users
+can read with `ps`. Store it once in a keychain profile (Option 1) instead.
 
 ### Run it
 
@@ -1598,9 +1586,6 @@ stay out of `zapp.config.ts`:
 | `apiKeyPath` | `ZAPP_NOTARIZE_API_KEY_PATH` |
 | `apiKeyId` | `ZAPP_NOTARIZE_API_KEY_ID` |
 | `apiIssuerId` | `ZAPP_NOTARIZE_API_ISSUER_ID` |
-| `appleId` | `ZAPP_NOTARIZE_APPLE_ID` |
-| `teamId` | `ZAPP_NOTARIZE_TEAM_ID` |
-| (password — env only) | `ZAPP_NOTARIZE_APPLE_PASSWORD` |
 
 Env wins over config so you can set safe placeholders in source and
 override per-environment.

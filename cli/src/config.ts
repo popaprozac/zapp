@@ -52,10 +52,6 @@ export interface MacOSConfig {
    *      `apiIssuerId`. The .p8 stays on disk; no password in
    *      env or config.
    *
-   *   3. **Apple ID + app-specific password** — legacy but works.
-   *      Password should NOT live in config; set
-   *      `ZAPP_NOTARIZE_APPLE_PASSWORD` env var instead.
-   *
    * Every field can be overridden by an env var
    * (`ZAPP_NOTARIZE_<UPPERCASE_FIELD>`) so secrets stay out of
    * `zapp.config.ts`.
@@ -67,9 +63,6 @@ export interface MacOSConfig {
     apiKeyPath?: string;
     apiKeyId?: string;
     apiIssuerId?: string;
-    /** Apple ID email. Pair with teamId; password from env var. */
-    appleId?: string;
-    teamId?: string;
   };
 
   /** Copyright string → `NSHumanReadableCopyright` in Info.plist. */

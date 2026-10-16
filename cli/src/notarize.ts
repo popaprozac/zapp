@@ -2,14 +2,14 @@
 // verdict, staple the ticket so the bundle opens cleanly on other
 // Macs without a security warning.
 //
-// Three auth paths supported (any one is enough):
+// Two auth paths supported (either one is enough):
 //   1. Keychain profile — `xcrun notarytool store-credentials <name>`
 //      then set `notarize.keychainProfile` (or env
 //      ZAPP_NOTARIZE_KEYCHAIN_PROFILE).
 //   2. API key — .p8 from App Store Connect + key ID + issuer ID.
 //      Best for CI: no interactive password prompt.
-//   3. Apple ID + app-specific password — legacy, password from env
-//      ZAPP_NOTARIZE_APPLE_PASSWORD only (never config).
+// Apple ID + password is deliberately unsupported: notarytool only takes
+// the password on argv, where any local user can read it via `ps`.
 //
 // Resolution order: env vars > config > error. Env wins so secrets
 // stay out of `zapp.config.ts`.
@@ -74,33 +74,10 @@ export function resolveNotarizeCredentials(
     };
   }
 
-  // Path 3: Apple ID
-  const appleId   = envOr("ZAPP_NOTARIZE_APPLE_ID", notarize?.appleId);
-  const password  = process.env.ZAPP_NOTARIZE_APPLE_PASSWORD;
-  const teamId    = envOr("ZAPP_NOTARIZE_TEAM_ID",  notarize?.teamId);
-  if (appleId || password || teamId) {
-    if (!appleId || !password || !teamId) {
-      return {
-        ok: false,
-        reason:
-          "Apple ID auth requires appleId + teamId in config (or env) AND " +
-          "ZAPP_NOTARIZE_APPLE_PASSWORD env var (app-specific password).",
-      };
-    }
-    return {
-      ok: true,
-      creds: {
-        authArgs: ["--apple-id", appleId, "--team-id", teamId, "--password", password],
-        describe: `Apple ID ${appleId}`,
-      },
-    };
-  }
-
   return {
     ok: false,
     reason:
-      "no notarize credentials found. Set one of: keychainProfile, " +
-      "apiKey* trio, or appleId/teamId (+ ZAPP_NOTARIZE_APPLE_PASSWORD). " +
+      "no notarize credentials found. Set keychainProfile or the apiKey* trio. " +
       "See docs/patterns.md → Notarization for the full setup.",
   };
 }

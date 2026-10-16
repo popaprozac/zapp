@@ -139,7 +139,7 @@ export async function createProductionBundle(opts: PackageOptions): Promise<stri
   const signExit = await signProc.exited;
   if (signExit !== 0) {
     const stderr = await new Response(signProc.stderr).text();
-    clogError(`signing failed: ${stderr}`);
+    throw new Error(`[zapp] signing failed: ${stderr}`);
   }
 
   // Notarize: only meaningful with a real Developer ID. Ad-hoc signed
@@ -147,12 +147,14 @@ export async function createProductionBundle(opts: PackageOptions): Promise<stri
   // `macos.signingIdentity` first. Surface that clearly.
   if (notarize) {
     if (identity === "-") {
-      clogError(
-        "notarization skipped: ad-hoc signed bundle. " +
+      throw new Error(
+        "[zapp] cannot notarize an ad-hoc signed bundle. " +
         "Set `macos.signingIdentity` to a Developer ID and rerun."
       );
-    } else {
-      await notarizeApp({ appPath: outDir, notarize: macosConfig?.notarize });
+    }
+    // notarizeApp has already printed Apple's rejection details.
+    if (!(await notarizeApp({ appPath: outDir, notarize: macosConfig?.notarize }))) {
+      throw new Error("[zapp] notarization failed");
     }
   }
 
