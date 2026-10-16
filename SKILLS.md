@@ -1,5 +1,10 @@
 # Zapp — contributor / agent primer
 
+> **Historical (2026-10-15):** written for the earlier Zen-C/Nim core. The
+> current native core is Z under `native/z/`; see
+> [`docs/z-native-core.md`](docs/z-native-core.md) and
+> [`docs/z-rewrite-charter.md`](docs/z-rewrite-charter.md).
+
 Short orientation doc for Claude sessions (or other agents) working **on
 Zapp itself**, not apps built with Zapp.
 

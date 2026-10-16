@@ -30,14 +30,14 @@ The current typed configuration contract is documented in
 ## Requirements
 
 - **Bun** ≥ 1.3
-- **Nim** — https://nim-lang.org (default native build on macOS/iOS/Linux)
-- **Z compiler** — required only with `ZAPP_NATIVE_LANG=z`; the compiler must
-  match the identity pinned by `native/z/compiler-contract.json`
-- **Zen-C compiler (`zc`)** — https://github.com/zenc-lang/zenc — only needed with `ZAPP_NATIVE_LANG=zc` (legacy opt-out; required for Windows until Windows-on-Nim lands)
-- **Xcode Command Line Tools** (macOS) — for `codesign`, `iconutil`
-- **cmake** — only required on first build of the `bare-*` worker engines
-  (downloads + compiles into `~/.zapp/vendor/`). Not needed for the
-  default `zjs` engine.
+- **Z compiler** — https://github.com/popaprozac/z — the native build, as `z`
+  on `PATH` or `ZAPP_Z_COMPILER`; it must match the identity pinned by
+  `native/z/compiler-contract.json`
+- **Xcode Command Line Tools** (macOS) — for `clang`, `codesign`, `iconutil`
+- **ZJS** — only for application workers (`ZAPP_ZJS_LIBRARY` / `ZAPP_ZJS_INCLUDE`)
+
+The legacy Nim and Zen-C cores (`ZAPP_NATIVE_LANG=nim` / `zc`) are preserved
+prior art and need their own toolchains; new applications use Z.
 
 ## Commands
 
@@ -129,7 +129,7 @@ Valid values: `verbose`, `debug`. Unset (default) is quiet mode.
 my-app/
 ├── package.json, tsconfig.json, vite.config.ts, index.html
 ├── src/                   # your TS / UI code
-├── zapp/                  # app.nim (Nim default) or app.zc (legacy Zen-C)
+├── zapp/                  # main.zs (Z native entry) + z.json
 ├── zapp.config.ts         # typed Zapp build and packaging configuration
 ├── build/                 # platform-specific build inputs
 │   ├── README.md
@@ -192,46 +192,25 @@ workers: {
 See [`docs/engines.md`](../docs/engines.md) for the full taxonomy
 (zjs, bare-jsc, bare-v8, bare-quickjs, bare-mqjs, bare-hermes).
 
-## Native linking — `native:`
+## Native linking
 
-In the **Nim build** (default), native service code lives in `zapp/app.nim`.
-In the **Zen-C build** (`ZAPP_NATIVE_LANG=zc`), `zapp/build.zc` is your
-Zen-C service code (imports, `app.service.add(...)`, handler `fn`s). The
-CLI injects platform frameworks, link flags, ObjC ARC, and the sysroot into
-`.zapp/zapp_platform.zc` and derives worker engines from
-`zapp.config.ts → workers.headless[].engine`, so the default template has no
-`//>` build directives or `ZAPP_WORKER_ENGINE_*` defines.
+Native application code lives in `zapp/*.zs`, with `zapp/main.zs` as the
+entry. Link system libraries and frameworks beyond the framework's own in
+`zapp/z.json`:
 
-`ZAPP_NATIVE_LANG=z` currently selects the framework-owned Phase 0 core under
-`native/z/`. It deliberately does not consume app-authored native source or
-start a WebView yet: this checkpoint proves the Z archive, compiler contract,
-runtime lifecycle, and message ABI through the ordinary CLI compile seam.
-
-To link beyond the defaults, declare it in `zapp.config.ts → native`:
-
-```ts
-// zapp.config.ts
-native: {
-  frameworks: ["CoreLocation"],   // extra system frameworks (Apple)
-  linkFlags: ["-lsqlite3"],       // raw linker flags
-  sources: ["src/native/Foo.m"],  // extra source files compiled in
+```json
+{
+  "target": {
+    "entry": "main.zs",
+    "platform": "macos",
+    "link": { "libraries": ["sqlite3"], "frameworks": ["CoreLocation"] }
+  }
 }
 ```
 
-Each value also accepts a per-platform map — `{ macOS?, iOS?, windows?, linux? }`
-— to scope it to one OS:
-
-```ts
-native: {
-  frameworks: { macOS: ["CoreLocation"], iOS: ["CoreLocation"] },
-  linkFlags:  { macOS: ["-lsqlite3"], windows: ["-lws2_32"] },
-}
-```
-
-Raw
-`//> macos: framework: …` / `//> macos: link: …` directives in any `.zc`
-remain a supported power-user escape hatch but aren't needed for normal
-linking.
+C and Objective-C APIs are imported directly from Z source (for example
+`import WebKit from "WebKit/WebKit.h"`). The `native:` block in
+`zapp.config.ts` applies only to the legacy Nim/Zen-C builds.
 
 ## Troubleshooting
 

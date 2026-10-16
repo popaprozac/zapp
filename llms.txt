@@ -1,5 +1,10 @@
 # Zapp — agent reference
 
+> **Historical (2026-10-15):** this reference describes the earlier Zen-C/Nim
+> core and its APIs. The current framework is the Z core: start with
+> [`README.md`](README.md), [`docs/README.md`](docs/README.md), and
+> [`docs/z-native-core.md`](docs/z-native-core.md).
+
 > **Zapp is a desktop application framework.** Native code is written in Zen-C and
 > compiled to a tiny binary (~450 KB for the JSC engine on macOS). The UI renders
 > in the system WebView. The JavaScript side is your choice — plain HTML, Svelte,
