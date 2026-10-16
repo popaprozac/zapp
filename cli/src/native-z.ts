@@ -1,6 +1,7 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { publishNativeArchive } from "./native-archive";
 import type { BuildTarget } from "./build-target";
@@ -386,10 +387,56 @@ export function validateZCompilerIdentity(
   }
 }
 
+// Zapp is validated against one z-lang commit (compiler-contract.json
+// "commit"). The CLI builds exactly that commit once into ~/.zapp/z/<commit>;
+// a z-lang checkout only supplies git objects, so its HEAD can move freely.
+export function pinnedZSource(repositoryRoot: string): string | undefined {
+  const contract = JSON.parse(readFileSync(
+    path.join(repositoryRoot, "native", "z", "compiler-contract.json"),
+    "utf8",
+  )) as { commit?: string };
+  const commit = contract.commit;
+  if (!commit) return undefined;
+  if (!/^[0-9a-f]{40}$/.test(commit)) {
+    throw new Error(`[zapp] compiler-contract.json commit must be a full git SHA, not ${JSON.stringify(commit)}`);
+  }
+  const source = path.join(homedir(), ".zapp", "z", commit);
+  if (existsSync(path.join(source, ".z-cache", "bootstrap", "z"))) return source;
+  const repository = process.env.ZAPP_Z_LANG_REPOSITORY ?? path.resolve(repositoryRoot, "../z-lang");
+  if (!existsSync(path.join(repository, ".git"))) return undefined;
+  console.log(`[zapp] building the pinned Z compiler ${commit.slice(0, 8)} from ${repository} (once)`);
+  const pending = `${source}.pending-${process.pid}`;
+  rmSync(pending, { recursive: true, force: true });
+  mkdirSync(pending, { recursive: true });
+  const extracted = Bun.spawnSync(
+    ["sh", "-c", 'git -C "$1" archive "$2" | tar -x -C "$3"', "sh", repository, commit, pending],
+    { stdout: "inherit", stderr: "pipe" },
+  );
+  if (extracted.exitCode !== 0) {
+    rmSync(pending, { recursive: true, force: true });
+    throw new Error(
+      `[zapp] ${repository} does not contain the pinned z-lang commit ${commit}; fetch it there. `
+      + extracted.stderr.toString().trim(),
+    );
+  }
+  const built = Bun.spawnSync([process.execPath, "scripts/bootstrap-native.ts"], {
+    cwd: pending,
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (built.exitCode !== 0) {
+    rmSync(pending, { recursive: true, force: true });
+    throw new Error(`[zapp] building the pinned Z compiler ${commit} failed`);
+  }
+  if (existsSync(source)) rmSync(pending, { recursive: true, force: true });
+  else renameSync(pending, source);
+  return source;
+}
+
 export function resolveZCompiler(repositoryRoot: string): string {
   if (process.env.ZAPP_Z_COMPILER) return process.env.ZAPP_Z_COMPILER;
-  const sibling = path.resolve(repositoryRoot, "../z-lang/.z-cache/bootstrap/z");
-  return existsSync(sibling) ? sibling : "z";
+  const source = pinnedZSource(repositoryRoot);
+  return source ? path.join(source, ".z-cache", "bootstrap", "z") : "z";
 }
 
 export function resolveZCompilerCommand(repositoryRoot: string): string[] {
@@ -400,11 +447,12 @@ export function resolveZCompilerCommand(repositoryRoot: string): string[] {
       `[zapp] ZAPP_Z_COMPILER_DRIVER must be "native" or "stage0", not ${JSON.stringify(driver)}.`,
     );
   }
-  const entry = path.resolve(repositoryRoot, "../z-lang/compiler/src/cli.ts");
+  const source = pinnedZSource(repositoryRoot) ?? path.resolve(repositoryRoot, "../z-lang");
+  const entry = path.join(source, "compiler", "src", "cli.ts");
   if (!existsSync(entry)) {
     throw new Error(
       `[zapp] the Stage 0 Z driver was requested, but ${entry} does not exist. ` +
-      "Use the sibling z-lang development workspace or select the native driver.",
+      "Provide a z-lang checkout (ZAPP_Z_LANG_REPOSITORY) or select the native driver.",
     );
   }
   return [process.execPath, entry];
@@ -584,12 +632,23 @@ async function resolveZjsDevelopmentArtifacts(
   libraryDirectory: string;
 }> {
   const overriddenLibrary = process.env.ZAPP_ZJS_LIBRARY;
+  // Workers link the frozen Zen-C engine (zjs commit ee20649). Only a checkout
+  // with that engine at its root can build it; zjs main now hosts the Z engine
+  // there, and a leftover build/libzjs.a in it is of unknown provenance.
   const zjsRepository = path.resolve(repositoryRoot, "../zjs");
+  const zenCCheckout = existsSync(path.join(zjsRepository, "Makefile"));
+  if (!overriddenLibrary && !zenCCheckout) {
+    throw new Error(
+      "[zapp] a configured native Z application worker needs the Zen-C ZJS engine. "
+      + "Build zjs commit ee20649 (`make stdlib-embed lib-static ZJS_TIER=minimal`, needs zc) "
+      + "and set ZAPP_ZJS_LIBRARY to its build/libzjs.a and ZAPP_ZJS_INCLUDE to its include/.",
+    );
+  }
   const library = overriddenLibrary
     ?? path.join(zjsRepository, "build/libzjs.a");
   const includeDirectory = process.env.ZAPP_ZJS_INCLUDE
     ?? path.resolve(path.dirname(library), "../include");
-  if (!overriddenLibrary && existsSync(path.join(zjsRepository, "Makefile"))) {
+  if (!overriddenLibrary) {
     const targetStamp = path.join(zjsRepository, "build/.macos-deployment-target");
     const recordedTarget = existsSync(targetStamp)
       ? (await readFile(targetStamp, "utf8")).trim()

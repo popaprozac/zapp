@@ -61,9 +61,10 @@ through the generated Promise API.
 ## Quick start
 
 Prerequisites: macOS 14+, [Bun](https://bun.sh), Xcode command-line tools,
-and the [Z compiler](https://github.com/popaprozac/z) on your `PATH` as `z`
-(or set `ZAPP_Z_COMPILER`). Application workers additionally need a ZJS build
-(`ZAPP_ZJS_LIBRARY` / `ZAPP_ZJS_INCLUDE`).
+and either a [z-lang](https://github.com/popaprozac/z) checkout (`../z-lang`
+or `ZAPP_Z_LANG_REPOSITORY`; the CLI builds the commit Zapp pins, once) or a
+matching `z` on your `PATH` (or `ZAPP_Z_COMPILER`). Application workers
+additionally need a ZJS build (`ZAPP_ZJS_LIBRARY` / `ZAPP_ZJS_INCLUDE`).
 
 ```bash
 bunx @zappdev/cli init my-app

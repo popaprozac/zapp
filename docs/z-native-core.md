@@ -12,11 +12,14 @@ not the architecture or public API contract for new applications. See the
 
 ## What works now
 
-`ZAPP_NATIVE_LANG=z` routes the ordinary CLI native compilation seam through
-the Z builder. The builder:
+The default native language (`ZAPP_NATIVE_LANG` unset or `z`) routes the
+ordinary CLI native compilation seam through the Z builder. The builder:
 
-1. resolves `ZAPP_Z_COMPILER`, the sibling fixed-point compiler, or `z` from
-   `PATH`;
+1. resolves `ZAPP_Z_COMPILER`; otherwise the compiler built from the z-lang
+   commit pinned in `native/z/compiler-contract.json`, which the CLI builds
+   once into `~/.zapp/z/<commit>` from a z-lang checkout (`../z-lang` or
+   `ZAPP_Z_LANG_REPOSITORY`) whatever that checkout's HEAD is; otherwise `z`
+   from `PATH`;
 2. runs `z version` and validates the exact language, compiler revision, and
    compiler API in `native/z/compiler-contract.json`;
 3. stages the reusable framework and project-owned `zapp/` sources in an

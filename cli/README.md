@@ -30,9 +30,10 @@ The current typed configuration contract is documented in
 ## Requirements
 
 - **Bun** ≥ 1.3
-- **Z compiler** — https://github.com/popaprozac/z — the native build, as `z`
-  on `PATH` or `ZAPP_Z_COMPILER`; it must match the identity pinned by
-  `native/z/compiler-contract.json`
+- **Z compiler** — https://github.com/popaprozac/z — with a z-lang checkout
+  (`../z-lang` or `ZAPP_Z_LANG_REPOSITORY`) the CLI builds the commit pinned in
+  `native/z/compiler-contract.json` once into `~/.zapp/z/<commit>`; otherwise
+  `z` on `PATH` or `ZAPP_Z_COMPILER`, which must match the pinned identity
 - **Xcode Command Line Tools** (macOS) — for `clang`, `codesign`, `iconutil`
 - **ZJS** — only for application workers (`ZAPP_ZJS_LIBRARY` / `ZAPP_ZJS_INCLUDE`)
 
