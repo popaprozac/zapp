@@ -15,7 +15,7 @@ test "registers one value service and preserves its state" {
   );
   match (created) {
     success(payload) => expect(payload).toEqual(
-      '{"id":"1","title":"Z service test"}'
+      '{"id":"1","title":"Z service test","state":"active"}'
     );
     failure(_) => expect(false).toEqual(true);
     typedFailure(_) => expect(false).toEqual(true);

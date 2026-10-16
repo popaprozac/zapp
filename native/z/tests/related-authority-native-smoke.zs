@@ -309,7 +309,7 @@ function main(): i32 on thread.main {
     stateStore,
     menu: createApplicationMenu(), contextMenus: createContextMenuSessions(), routeMessage: route,
     documents, creations, related, didCloseNativeWindow: closed,
-    nativeWindows: Map<i32, MacOSWindowRuntime>(), retiredNativeWindows: Array<MacOSWindowRuntime>(), nextNativeWindowId: 1 });
+    nativeWindows: Map<i32, MacOSWindowRuntime>(), nextNativeWindowId: 1 });
   state.registry = Option.some(registry);
   match (attempt windows.start(backend(weak registry), false)) { success => {} failure(_) => return 3; }
   const id = "owner";

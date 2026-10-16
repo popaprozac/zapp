@@ -24,7 +24,9 @@ test "rejects malformed and unknown bridge messages" {
     some(response) => {
       expect(response.id).toEqual(zero);
       expect(response.ok).toEqual(false);
-      expect(response.payload).toEqual("expected a string key in JSON object");
+      expect(response.payload).toEqual(
+        '{"code":"INVALID_MESSAGE","message":"expected a string key in JSON object","permission":"","workerId":"","service":"","method":"","errorType":"","details":""}'
+      );
     }
     none => expect(false).toEqual(true);
   }
@@ -34,7 +36,9 @@ test "rejects malformed and unknown bridge messages" {
     some(response) => {
       expect(response.id).toEqual(requestId);
       expect(response.ok).toEqual(false);
-      expect(response.payload).toEqual("UNKNOWN_METHOD");
+      expect(response.payload).toEqual(
+        '{"code":"UNKNOWN_METHOD","message":"unknown bridge method \\"missing\\"","permission":"","workerId":"","service":"","method":"","errorType":"","details":""}'
+      );
     }
     none => expect(false).toEqual(true);
   }
