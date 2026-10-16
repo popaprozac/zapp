@@ -335,7 +335,6 @@ import { createWindowDragGesture, resolveWindowDrag, windowDragPath } from "./wi
       opts?: { timeout?: number; signal?: AbortSignal },
     ) {
       const id = nextId++;
-      if (nextId > 65535) nextId = 1;
       const timeout = opts?.timeout ?? 15000;
       let cancelled = false;
       const signal = opts?.signal;
@@ -506,7 +505,6 @@ import { createWindowDragGesture, resolveWindowDrag, windowDragPath } from "./wi
     createWorker(scriptUrl: string, opts?: { engine?: string; name?: string }): string {
       if (disposed) throw disposed;
       const id = "w-" + nextId++;
-      if (nextId > 65535) nextId = 1;
       bridge._workers[id] = { onmessage: null, _messageHandlers: [] };
       post(JSON.stringify({ t: 5, m: "create", a: { scriptUrl, workerId: id, engine: opts?.engine, name: opts?.name } }));
       return id;
@@ -534,7 +532,6 @@ import { createWindowDragGesture, resolveWindowDrag, windowDragPath } from "./wi
 
     syncWait(key: string, timeoutMs?: number | null): Promise<"notified" | "timed-out"> {
       const id = "sync-" + nextId++ + "-" + Date.now();
-      if (nextId > 65535) nextId = 1;
 
       return new Promise((resolve, reject) => {
         if (disposed) { reject(disposed); return; }
