@@ -834,6 +834,13 @@ function findZappProjectRoot(viteRoot: string): string {
   }
 }
 
+/** Maps a `/_workers/<file>` dev URL into `devOutDir`; undefined if it escapes (e.g. `../`). */
+export function workerDevFilePath(devOutDir: string, url: string): string | undefined {
+  const root = path.resolve(devOutDir);
+  const filePath = path.resolve(root, url.slice("/_workers/".length).split("?")[0]);
+  return filePath.startsWith(root + path.sep) ? filePath : undefined;
+}
+
 export function zapp(options?: ZappOptions): Plugin {
   let root = "";
   let projectRoot = "";
@@ -1016,11 +1023,10 @@ export function zapp(options?: ZappOptions): Plugin {
       server.middlewares.use(async (req, res, next) => {
         if (!req.url?.startsWith("/_workers/")) return next();
 
-        const fileName = req.url.slice("/_workers/".length);
-        const filePath = path.join(devOutDir, fileName);
+        const filePath = workerDevFilePath(devOutDir, req.url);
 
-        if (existsSync(filePath)) {
-          const isBinary = fileName.endsWith(".zbc") || fileName.endsWith(".hbc");
+        if (filePath && existsSync(filePath)) {
+          const isBinary = filePath.endsWith(".zbc") || filePath.endsWith(".hbc");
           if (isBinary) {
             const content = await readFile(filePath);  // Buffer, raw bytes
             res.setHeader("Content-Type", "application/octet-stream");

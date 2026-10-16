@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import path from "node:path";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { zapp } from "../../vite/src/index";
+import { workerDevFilePath, zapp } from "../../vite/src/index";
 
 const temporary: string[] = [];
 
@@ -74,5 +74,17 @@ describe("the unified Zapp Vite plugin", () => {
     });
 
     expect(resolveGenerated(plugin, "zapp:workers")).toBe(generated);
+  });
+});
+
+describe("the dev /_workers/ route", () => {
+  it("serves only files inside the worker output directory", () => {
+    const root = "/project/.zapp/workers";
+    expect(workerDevFilePath(root, "/_workers/sync.mjs")).toBe("/project/.zapp/workers/sync.mjs");
+    expect(workerDevFilePath(root, "/_workers/sync.mjs?import")).toBe("/project/.zapp/workers/sync.mjs");
+    expect(workerDevFilePath(root, "/_workers/../../../../etc/hosts")).toBeUndefined();
+    expect(workerDevFilePath(root, "/_workers/..")).toBeUndefined();
+    expect(workerDevFilePath(root, "/_workers/")).toBeUndefined();
+    expect(workerDevFilePath(root, "/_workers//etc/hosts")).toBeUndefined();
   });
 });
