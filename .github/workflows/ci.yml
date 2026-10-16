@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typescript:
+    name: TypeScript tests and types
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+      - run: bun run test
+      - run: bun run check
+
+  z-core:
+    name: Z core checks
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      # z-lang is private; this job needs a token that can read popaprozac/z.
+      HAS_Z_LANG: ${{ secrets.Z_LANG_TOKEN != '' }}
+      ZAPP_Z_LANG_REPOSITORY: ${{ github.workspace }}/z-lang
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - id: pin
+        run: echo "commit=$(jq -r .commit native/z/compiler-contract.json)" >> "$GITHUB_OUTPUT"
+      - if: env.HAS_Z_LANG == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: popaprozac/z
+          token: ${{ secrets.Z_LANG_TOKEN }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: z-lang
+      - if: env.HAS_Z_LANG == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.zapp/z/${{ steps.pin.outputs.commit }}
+          key: z-compiler-${{ runner.os }}-${{ runner.arch }}-${{ steps.pin.outputs.commit }}
+      - if: env.HAS_Z_LANG == 'true'
+        run: bun install --frozen-lockfile
+      - name: Native check of Z Notes and the framework
+        if: env.HAS_Z_LANG == 'true'
+        run: |
+          z="$(bun -e 'import { resolveZCompiler } from "./cli/src/native-z"; console.log(resolveZCompiler(process.cwd()))' | tail -1)"
+          (cd spikes/z-notes/zapp && "$z" check main.zs)
+          "$z" run native/z/smokes/filesystem-authority/main.zs
+      - name: Stage 0 check (affinity rules the native compiler does not enforce yet)
+        if: env.HAS_Z_LANG == 'true'
+        run: cd spikes/z-notes/zapp && bun "$HOME/.zapp/z/${{ steps.pin.outputs.commit }}/compiler/src/cli.ts" check main.zs
