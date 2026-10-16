@@ -22,7 +22,7 @@ export interface RenderZServiceDispatchersOptions {
 }
 
 const identifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-const copiedScalars = new Set([
+export const copiedScalars = new Set([
   "boolean",
   "u8",
   "u16",
@@ -522,6 +522,15 @@ export function renderZEncodeScalar(type: string): string {
     const suffix = generatedName(type);
     return `function __zappEncode${suffix}(value: ${type}): JsonValue {
   return JsonValue.number(JsonNumber.fromU64(u64(value)));
+}`;
+  }
+  if (type === "f64") {
+    // JSON has no NaN/Infinity; like JSON.stringify, they encode as null.
+    return `function __zappEncodeF64(value: f64): JsonValue {
+  return match (attempt JsonNumber.fromF64(value)) {
+    success(number) => JsonValue.number(number);
+    failure(_) => JsonValue.nullValue;
+  };
 }`;
   }
   throw new Error(

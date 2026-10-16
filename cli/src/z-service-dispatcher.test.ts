@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
+  copiedScalars,
+  renderZDecodeScalar,
+  renderZEncodeScalar,
   renderZServiceDispatchers,
 } from "./z-service-dispatcher";
 import type { ZServiceManifest } from "./z-service-bindings";
@@ -69,6 +72,14 @@ const manifest: ZServiceManifest = {
 };
 
 describe("generated Z service dispatch", () => {
+  it("encodes and decodes every supported scalar", () => {
+    for (const type of ["String", ...copiedScalars]) {
+      expect(() => renderZDecodeScalar(type)).not.toThrow();
+      expect(() => renderZEncodeScalar(type)).not.toThrow();
+    }
+    expect(renderZEncodeScalar("f64")).toContain("failure(_) => JsonValue.nullValue");
+  });
+
   it("lowers typed calls, ownership, executor placement, and codecs", () => {
     const source = renderZServiceDispatchers(manifest, {
       outputPath: "/workspace/generated/service-dispatchers.zs",
