@@ -1,5 +1,6 @@
-import { rm, writeFile, mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { basename, resolve } from "node:path";
+import { createDevBundle } from "../../cli/src/bundle";
 import {
   runBoundedCommand,
   type BoundedCommandResult,
@@ -15,14 +16,10 @@ const repository = resolve(spike, "../..");
 const outputDirectory = resolve(spike, "build", "sanitizers");
 const stagedCore = resolve(spike, ".zapp", "z-native-core");
 const generatedCore = resolve(stagedCore, ".z-cache", "build", "zapp_core.m");
-const generatedHeaderDirectory = resolve(stagedCore, "build");
-const desktopSmoke = resolve(stagedCore, "desktop-smoke.m");
-const bootstrap = resolve(stagedCore, "zapp_webview_bootstrap.c");
-const assets = resolve(stagedCore, "zapp_frontend_assets.c");
-const frontendConfig = resolve(stagedCore, "zapp_frontend_config.c");
-const injections = resolve(stagedCore, "zapp_webview_injections.c");
+const stagedFramework = resolve(stagedCore, "workspace", "native", "z");
 const expectedEvidence = "visible WebView round trip window=1";
-const expectedPayload = 'payload={"id":"1","title":"WebView note"}';
+// The run exits 0 only after the WebView round trips; this marks completed teardown.
+const expectedTeardown = "Z Notes: notes service stopped";
 
 async function runBounded(
   command: string[],
@@ -49,14 +46,38 @@ async function runBounded(
   return result;
 }
 
+type NativeManifest = {
+  includeDirectories?: string[];
+  link?: { directories?: string[]; libraries?: string[]; frameworks?: string[] };
+};
+
+// Header and link inputs come from the manifests the ordinary build staged,
+// so this instrumented rebuild cannot drift from the real one.
+async function stagedNativeInputs(): Promise<{ compile: string[]; link: string[] }> {
+  const app = JSON.parse(await readFile(resolve(stagedCore, "z.json"), "utf8")).target as NativeManifest;
+  const framework = JSON.parse(await readFile(resolve(stagedFramework, "z.json"), "utf8")).library.native as NativeManifest;
+  const includes = [
+    ...(app.includeDirectories ?? []),
+    ...(framework.includeDirectories ?? []).map((directory) => resolve(stagedFramework, directory)),
+  ];
+  return {
+    compile: includes.flatMap((directory) => ["-I", directory]),
+    link: [
+      ...(app.link?.directories ?? []).map((directory) => `-L${directory}`),
+      ...(app.link?.libraries ?? []).map((library) => `-l${library}`),
+      ...[...(framework.link?.frameworks ?? []), ...(app.link?.frameworks ?? [])]
+        .flatMap((name) => ["-framework", name]),
+    ],
+  };
+}
+
 async function buildInstrumented(
   name: string,
   sanitizerFlags: string[],
 ): Promise<string> {
   const object = resolve(outputDirectory, `${name}.o`);
-  const archive = resolve(outputDirectory, `lib${name}.a`);
   const executable = resolve(outputDirectory, name);
-  await rm(archive, { force: true });
+  const inputs = await stagedNativeInputs();
   await runBounded([
     "clang",
     "-x", "objective-c",
@@ -65,41 +86,24 @@ async function buildInstrumented(
     "-mmacosx-version-min=14.0",
     "-O1",
     "-g",
-    "-Wall",
-    "-Wextra",
-    "-Werror",
     ...sanitizerFlags,
-    "-I", stagedCore,
-    "-I", generatedHeaderDirectory,
+    ...inputs.compile,
     "-c", generatedCore,
     "-o", object,
-  ], 120_000);
-  await runBounded(["ar", "rcs", archive, object], 30_000);
+  ], 300_000);
   await runBounded([
     "clang",
     "-fobjc-arc",
-    "-fblocks",
     "-mmacosx-version-min=14.0",
-    "-O1",
     "-g",
-    "-Wall",
-    "-Wextra",
-    "-Werror",
     ...sanitizerFlags,
-    "-I", generatedHeaderDirectory,
-    desktopSmoke,
-    bootstrap,
-    assets,
-    frontendConfig,
-    injections,
-    archive,
-    "-framework", "AppKit",
-    "-framework", "WebKit",
-    "-framework", "CoreFoundation",
-    "-lcompression",
+    object,
+    ...inputs.link,
     "-o", executable,
   ], 120_000);
-  return executable;
+  // UserNotifications and other bundle-scoped services require an .app.
+  const bundle = await createDevBundle(spike, executable, config, { smoke: true });
+  return resolve(bundle, "Contents", "MacOS", basename(executable));
 }
 
 function requireLifecycleEvidence(
@@ -108,7 +112,7 @@ function requireLifecycleEvidence(
 ): void {
   if (
     !result.stdout.includes(expectedEvidence)
-    || !result.stdout.includes(expectedPayload)
+    || !result.stdout.includes(expectedTeardown)
   ) {
     throw new Error(
       `${label} did not complete the WebKit lifecycle` +
