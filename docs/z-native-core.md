@@ -785,7 +785,8 @@ These are the historical pre-JSON baseline numbers, not a product comparison.
 The runtime-owned typed JSON archive is 43,704 bytes. Its strict-C smoke host is
 71,224 bytes, while the first dynamically linked AppKit/WebKit executable is
 95,760 bytes. The current like-for-like Z Notes product checkpoint is a 281,920
-byte executable, a 290,816 byte icon-free application bundle, 24 MB idle RSS,
+byte executable, a 290,816 byte icon-free application bundle, 69–70 MB idle
+footprint including WebKit's helper processes (24 MB for the host process alone),
 and a 79 microsecond median no-op WebView service round trip. The typed struct
 echo probe measures 80 microseconds, so generated DTO handling adds about one
 microsecond at this boundary. Z must continue to report clean and incremental

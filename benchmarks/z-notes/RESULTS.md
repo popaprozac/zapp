@@ -42,7 +42,7 @@ bun run bench:z-notes:product wails 7
 
 Initial release artifact:
 
-| Framework | Executable payload | App bundle | Icon | Process startup* | Idle RSS |
+| Framework | Executable payload | App bundle | Icon | Process startup* | Idle, host only† |
 |---|---:|---:|---:|---:|---:|
 | Zapp (Z core) | 281,920 B | 290,816 B | 0 B | 102 ms | 24 MB |
 | Electron 41.2 | 178,890,304 B | 277,377,024 B | 272,259 B | 102 ms | 111 MB |
@@ -50,8 +50,29 @@ Initial release artifact:
 | Tauri 2.11 | 10,839,632 B | 11,476,992 B | 627,078 B | 105 ms | 26 MB |
 | Wails 3.0.0-beta.16 | 8,750,208 B | 9,060,352 B | 65,857 B | 118 ms | 31 MB |
 
-At this checkpoint Electron's bundle is about 954 times larger and its idle
-process tree uses about 4.6 times the memory. Electron's executable payload is
+† Superseded, see the 2026-10-15 memory correction below. This column summed
+only processes whose path contains the bundle, so it counted Electron's whole
+helper tree but excluded the WebKit WebContent/GPU/Networking helpers of every
+system-WebView app.
+
+**2026-10-15 memory correction.** The same 2026-08-29 release artifacts,
+re-measured with `benchmarks/bench.sh` summing every process macOS holds the
+app responsible for (3 runs, two rounds, MacBook Pro M4 Pro):
+
+| Framework | Idle footprint |
+|---|---:|
+| Zapp (Z core) | 69–70 MB |
+| Tauri 2.11 | 71–72 MB |
+| Wails 3.0.0-beta.16 | 76–77 MB |
+| Electron 41.2 | 101 MB |
+| Electrobun 2.0.1 | 239–240 MB |
+
+Electron uses about 1.45 times Zapp's memory, not 4.6 times; Zapp, Tauri and
+Wails are within about 10% of each other, because the system WebView's helper
+processes dominate all three. The memory comparisons in the paragraphs below
+used the superseded host-only column.
+
+At this checkpoint Electron's bundle is about 954 times larger. Electron's executable payload is
 the shipped Electron Framework binary rather than its tiny loader stub, using
 the same historical harness rule.
 

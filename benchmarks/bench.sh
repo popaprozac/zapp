@@ -260,14 +260,29 @@ STARTUP_MS=$(( STARTUP_US / 1000 ))
 # to report a fair total. pgrep against the bundle path finds every
 # process whose args reference our bundle, and we sum their Footprint
 # readings to get the real resident weight of the running app.
+#
+# System-WebView apps (Zapp, Tauri, Wails, Electrobun without CEF) also own
+# WKWebView's WebContent/GPU/Networking helpers. launchd starts those from the
+# system WebKit framework, so they never match the bundle path. macOS records
+# the app as their responsible process (what Activity Monitor groups by), so
+# add every process whose responsible pid is one of the bundle's processes.
 # ---------------------------------------------------------------------------
+responsible_pids() {
+    python3 -I - "$@" <<'PY'
+import ctypes, subprocess, sys
+roots = {int(pid) for pid in sys.argv[1:]}
+lookup = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
+lookup.restype, lookup.argtypes = ctypes.c_int, [ctypes.c_int]
+every = map(int, subprocess.run(["ps", "-axo", "pid="], capture_output=True, text=True).stdout.split())
+print(" ".join(str(pid) for pid in every if pid in roots or lookup(pid) in roots))
+PY
+}
 launch_and_get_pid >/dev/null
 sleep 3
+pids=$(responsible_pids $(pgrep -f "$BUNDLE" 2>/dev/null || true))
 
 FOOTPRINT_MB=0
 if command -v footprint >/dev/null 2>&1; then
-    # Grab every process tied to this bundle and sum their footprints.
-    pids=$(pgrep -f "$BUNDLE" 2>/dev/null || true)
     total_mb=0
     for p in $pids; do
         mb=$(footprint "$p" 2>/dev/null \
@@ -280,8 +295,7 @@ if command -v footprint >/dev/null 2>&1; then
     FOOTPRINT_MB="$total_mb"
 fi
 if [[ "$FOOTPRINT_MB" == "0" ]]; then
-    # Fallback: sum RSS across all bundle-tied processes.
-    pids=$(pgrep -f "$BUNDLE" 2>/dev/null || true)
+    # Fallback: sum RSS across the same processes.
     total_kb=0
     for p in $pids; do
         rss_kb=$(ps -o rss= -p "$p" 2>/dev/null | tr -d ' ' || echo "0")

@@ -289,7 +289,7 @@ enabled. Each framework handles this differently:
 | **Bundle** | `du -sk` on the `.app` directory. This is the shipping weight measured **before first launch** — important for Electrobun, which grows its bundle from ~17 MB → ~69 MB on first launch by extracting `bun` and friends into `Contents/MacOS/`. |
 | **Icon** | The largest `.icns` in `Contents/Resources/`. Worth its own column because Zapp's `iconutil`-generated multi-resolution icon dominates the bundle for small apps (2.4 MB of a 3 MB bundle is pure icon). |
 | **Startup (ms)** | Wall-clock from `open -g -a <bundle>` dispatching to the PID being visible to `pgrep`, median of 15 runs after 5 warmups and a prime launch. This is a coarse bound — it doesn't wait for first paint — but the measurement is applied uniformly to every framework so the comparison is fair. |
-| **Idle (MB)** | `footprint <pid>` output after a 3-second settle, **summed across every process tied to the bundle path**. This matters for multi-process frameworks: Electron runs a main + GPU helper + renderer helpers, Electrobun runs a launcher stub + a bun child. Summing gives a real total footprint, not just the main process. |
+| **Idle (MB)** | `footprint <pid>` output after a 3-second settle, **summed across every process macOS holds the app responsible for** (the grouping Activity Monitor uses). That covers Electron's GPU and renderer helpers, Electrobun's launcher + bun child, and the WebKit WebContent/GPU/Networking XPC helpers that launchd starts for every system-WebView app (Zapp, Tauri, Wails, Electrobun without CEF). Before 2026-10-15 the sum only matched processes whose path contains the bundle, which silently excluded those WebKit helpers. |
 
 ### Why `open -g -a`
 
