@@ -83,6 +83,13 @@ The largest functions are bridge routers (selectWindowMessageRouteWithCapabiliti
 20 KB, routeWindowBridgeMessage 14 KB) and generated ARC release functions
 (about 10 KB each).
 
+Packaging now strips local symbols (`strip -x`, as Tauri's size profile
+does), so the packaged executable is 675,744 B. Startup (88 ms) and idle
+footprint (67 MB) are unchanged. Compiling the same generated core at `-Oz`
+instead of the Z driver's release `-O2` brings it to 480,656 B with no
+measurable startup or memory change (90 ms vs 90–92 ms, 15 runs, two rounds);
+that needs a size-optimization setting in Z project manifests.
+
 Electron uses about 1.45 times Zapp's memory, not 4.6 times; Zapp, Tauri and
 Wails are within about 10% of each other, because the system WebView's helper
 processes dominate all three. The memory comparisons in the paragraphs below

@@ -55,8 +55,9 @@ system-WebView frameworks. Startup is process launch, not first paint. The
 Zapp app in this run uses no workers, so it ships no JavaScript engine, and
 Tauri was built without its size-optimized release profile (the benchmark
 now uses it; numbers above predate that). The table is the 2026-08-29
-checkpoint: the Z Notes executable has since grown from 0.28 MB to 0.78 MB
-(2026-10-17), and that growth is under investigation.
+checkpoint: the Z Notes executable has since grown from 0.28 MB to 0.68 MB
+stripped (2026-10-17), from framework features and compiler output; see the
+size note in the results.
 
 Bridge latency for Zapp: a WebView no-op service round trip takes 79 µs
 (median); a worker calls Z services directly in-process at 399 ns, or 2.25 µs

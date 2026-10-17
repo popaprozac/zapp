@@ -1,5 +1,5 @@
 // Production .app bundle creation.
-// Copies binary + Vite assets into a proper macOS .app structure.
+// Copies the stripped binary + frontend assets into a proper macOS .app structure.
 // Supports icons: .png (→ asset catalog, liquid glass on macOS 26+), .icns, .iconset
 
 import path from "node:path";
@@ -11,7 +11,6 @@ import { resolveAppIconPath } from "./paths";
 import { resolveEntitlements } from "./entitlements";
 import { notarizeApp } from "./notarize";
 import { clog, clogError } from "./log";
-import { ASSETS_EMBEDDED_MARKER } from "./assets";
 
 interface PackageOptions {
   root: string;
@@ -37,37 +36,20 @@ export async function createProductionBundle(opts: PackageOptions): Promise<stri
   await mkdir(macOSDir, { recursive: true });
   await mkdir(resourcesDir, { recursive: true });
 
-  // Copy binary
+  // Copy binary, dropping local symbols like a release toolchain would; codesign below re-signs it.
   const execPath = path.join(macOSDir, execName);
   await Bun.write(execPath, Bun.file(binaryPath));
   await chmod(execPath, 0o755);
+  const strip = Bun.spawnSync(["strip", "-x", execPath], { stderr: "pipe" });
+  if (strip.exitCode !== 0) throw new Error(`[zapp] strip failed: ${strip.stderr.toString()}`);
 
-  // Copy Vite build output into Resources/ (skip if assets are embedded in binary).
-  // The marker file `.zapp/assets-embedded` is written by BOTH prod asset emitters:
-  //   - zc:  generateAssetManifest (native/codegen/assets.ts)
-  //   - Nim: generateAssetManifestNim({ embed: true })
-  // It is NOT written by the zc dev stub or any non-embedding path.
-  // Using this language-agnostic marker (instead of the old `.zapp/zapp_assets.zc`
-  // heuristic) also fixes a pre-existing zc bug: the zc dev stub wrote `zapp_assets.zc`
-  // and would wrongly take the embedded branch, shipping an app with no web assets.
+  // Web assets are embedded in the binary; this copy backs the `$resources` filesystem root.
   const assetSrc = path.resolve(root, config.assetDir);
-  const embeddedMarker = path.join(root, ASSETS_EMBEDDED_MARKER);
-  if (existsSync(embeddedMarker)) {
-    clog(1, "assets embedded in binary (skipping resource copy)");
-  } else if (existsSync(assetSrc)) {
+  if (existsSync(assetSrc)) {
     await cp(assetSrc, resourcesDir, { recursive: true });
     clog(1, `bundled assets from ${config.assetDir}`);
   } else {
     clogError(`warning: asset directory not found: ${assetSrc}`);
-  }
-
-  // Copy worker scripts into .app bundle (workers load from filesystem, not embedded)
-  const workersDir = path.join(root, ".zapp", "workers");
-  if (existsSync(workersDir)) {
-    const bundleWorkersDir = path.join(resourcesDir, ".zapp", "workers");
-    await mkdir(bundleWorkersDir, { recursive: true });
-    await cp(workersDir, bundleWorkersDir, { recursive: true });
-    clog(1, "bundled worker scripts");
   }
 
   // Process app icon. Priority: macos.icon → build/macos/icon.*.
