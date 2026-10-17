@@ -2,8 +2,7 @@ import { rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { createDevBundle } from "../../cli/src/bundle";
-import { compileNative } from "../../cli/src/native";
-import { prepareZFrontendServices } from "../../cli/src/native-z";
+import { buildNativeZ, prepareZFrontendServices } from "../../cli/src/native-z";
 import { resolveViteCommand } from "../../cli/src/vite-command";
 import {
   createConfigContext,
@@ -309,16 +308,15 @@ try {
     { ...process.env, ZAPP_PROJECT_ROOT: spike },
     spike,
   );
-  await compileNative({
+  await buildNativeZ({
     root: spike,
-    buildFile: "",
-    buildConfigFile: "",
+    mode: "production",
     nativeDir: resolve(repository, "native"),
     output,
     optimize: true,
     target: "macos",
     config,
-    preparedZServices,
+    preparedServices: preparedZServices,
   });
   if (process.platform === "darwin") {
     const appBundle = await createDevBundle(spike, output, config, {

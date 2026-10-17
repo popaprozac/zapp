@@ -1,9 +1,10 @@
 /**
  * Dialog — native file and message dialogs.
  *
+ * Internal to `Application.current().dialogs` (`@zappdev/runtime/application`).
+ *
  * @example
  * ```ts
- * import { Dialog } from "@zappdev/runtime";
  *
  * const result = await Dialog.openFile({ multiple: true, filters: [{ name: "Images", extensions: ["png", "jpg"] }] });
  * if (!result.cancelled) console.log(result.paths);

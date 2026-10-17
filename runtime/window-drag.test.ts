@@ -181,38 +181,3 @@ test("detached or retired documents fail closed", () => {
   expect(resolveWindowDrag([node])).toBe("none");
   expect(resolveWindowDrag([titlebar()], () => { throw new Error("retired realm"); })).toBe("none");
 });
-
-test("bundled bootstrap refreshes at mouse-down and clears on exit/blur/page retirement", async () => {
-  const listeners = new Map<string, Array<(event: Event) => void>>();
-  const posts: any[] = [];
-  const listen = (name: string, fn: (event: Event) => void) => {
-    const callbacks = listeners.get(name) ?? []; callbacks.push(fn); listeners.set(name, callbacks);
-  };
-  const context = createContext({ console, crypto,
-    document: { addEventListener: listen, removeEventListener() {} },
-    setTimeout, clearTimeout,
-    postNative: (message: string) => posts.push(JSON.parse(message)),
-    listen,
-  });
-  runInContext(`globalThis.window=globalThis;window.addEventListener=listen;
-    window.webkit={messageHandlers:{zapp:{postMessage:postNative}}};`, context);
-  runInContext(await bundleWebviewBootstrapRaw(), context, { timeout: 1000 });
-  const dispatch = (name: string, path: Element[] = []) => {
-    const event = { composedPath: () => path } as unknown as Event;
-    for (const listener of listeners.get(name) ?? []) listener(event);
-  };
-  const state = () => posts.filter((entry) => entry.m === "setDragRegion").at(-1)?.a;
-  dispatch("mousemove", [element(), titlebar()]);
-  expect(state()).toEqual({ drag: true, titlebar: true });
-  const count = posts.length;
-  dispatch("mousemove", [element(), titlebar()]);
-  expect(posts.length).toBe(count); // no chatter for unchanged legacy state
-  dispatch("mousedown", [element("svg"), element("button", {}, "drag"), titlebar()]);
-  expect(state()).toEqual({ drag: false, titlebar: false });
-  for (const reset of ["mouseleave", "blur", "pagehide"]) {
-    dispatch("mousemove", [handle()]);
-    expect(state()).toEqual({ drag: true, titlebar: false });
-    dispatch(reset);
-    expect(state()).toEqual({ drag: false, titlebar: false });
-  }
-});

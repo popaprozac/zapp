@@ -12,8 +12,6 @@
     "noEmit": true,
     "strict": true,
     "paths": {
-      "@zappdev/runtime": ["./runtime/index.ts"],
-      "@zappdev/runtime/worker-globals": ["./runtime/worker-globals.ts"],
       "@zappdev/cli/config": ["./cli/src/config.ts"]
     }
   },

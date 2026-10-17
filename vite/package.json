@@ -13,15 +13,10 @@
     "src/"
   ],
   "scripts": {
-    "build": "bun build src/index.ts --outdir dist --format esm --target node --external esbuild --external vite --external @babel/core --external @babel/plugin-transform-classes",
+    "build": "bun build src/index.ts --outdir dist --format esm --target node --external vite",
     "prepack": "bun run build"
   },
   "peerDependencies": {
     "vite": ">=5.0.0"
-  },
-  "dependencies": {
-    "@babel/core": "^7.29.0",
-    "@babel/plugin-transform-classes": "^7.28.6",
-    "esbuild": "^0.28.0"
   }
 }

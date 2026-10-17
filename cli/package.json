@@ -15,19 +15,11 @@
     "src/",
     "dist/",
     "native/",
-    "bootstrap/",
-    "patches/",
-    "vendor/webview2/"
+    "bootstrap/"
   ],
   "scripts": {
     "test": "bun test",
-    "prepack": "bun build src/config.ts --outdir dist --format esm --target node --packages external && cp -r ../native ./native && cp -r ../bootstrap ./bootstrap && mkdir -p ./vendor && cp -r ../vendor/webview2 ./vendor/webview2",
-    "postpack": "rm -rf ./native ./bootstrap ./vendor"
-  },
-  "dependencies": {
-    "@babel/core": "^7.29.0",
-    "@babel/plugin-transform-classes": "^7.28.6",
-    "esbuild": "^0.28.0",
-    "yargs": "^17.7.2"
+    "prepack": "bun build src/config.ts --outdir dist --format esm --target node --packages external && cp -r ../native ./native && cp -r ../bootstrap ./bootstrap",
+    "postpack": "rm -rf ./native ./bootstrap"
   }
 }

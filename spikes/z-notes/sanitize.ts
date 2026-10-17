@@ -5,7 +5,7 @@ import {
   runBoundedCommand,
   type BoundedCommandResult,
 } from "../../cli/src/bounded-process";
-import { compileNative } from "../../cli/src/native";
+import { buildNativeZ } from "../../cli/src/native-z";
 import {
   createConfigContext,
   loadConfig,
@@ -138,10 +138,9 @@ process.env.ZAPP_NATIVE_LANG = "z";
 process.env.ZAPP_Z_HOST = "desktop";
 process.env.ZAPP_Z_DESKTOP_SMOKE_SUPPORT = "1";
 try {
-  await compileNative({
+  await buildNativeZ({
     root: spike,
-    buildFile: "",
-    buildConfigFile: "",
+    mode: "production",
     nativeDir: resolve(repository, "native"),
     output: resolve(outputDirectory, "ordinary"),
     optimize: true,

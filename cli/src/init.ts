@@ -482,8 +482,8 @@ manifest, resource file). Windows packaging is in progress.
     process.stdout.write(`  cd ${name}\n\n`);
   }
   process.stdout.write(`  Then add to your entry file (e.g. src/main.ts):\n\n`);
-  process.stdout.write(`    import { Services } from "@zappdev/runtime";\n`);
-  process.stdout.write(`    const greeting = await Services.invoke<unknown, string>("greet");\n\n`);
+  process.stdout.write(`    import { greeter } from "zapp:services";\n`);
+  process.stdout.write(`    const greeting = await greeter.greet("you");\n\n`);
   process.stdout.write(`  Run:\n`);
   process.stdout.write(`    bun run dev      # development with Vite HMR\n`);
   process.stdout.write(`    bun run build    # production build\n`);

@@ -37,8 +37,8 @@ The current typed configuration contract is documented in
 - **Xcode Command Line Tools** (macOS) — for `clang`, `codesign`, `iconutil`
 - **ZJS** — only for application workers (`ZAPP_ZJS_LIBRARY` / `ZAPP_ZJS_INCLUDE`)
 
-The legacy Nim and Zen-C cores (`ZAPP_NATIVE_LANG=nim` / `zc`) are preserved
-prior art and need their own toolchains; new applications use Z.
+The earlier Nim and Zen-C cores are preserved under `prior-art/` for reference
+and are not built by the CLI.
 
 ## Commands
 
@@ -87,13 +87,6 @@ Creates a macOS `.app` bundle in `release/` with:
   automatically for PNG icons)
 - `Info.plist` derived from `application` and `targets.macOS.category`
 - Adhoc signing (or your `targets.macOS.signingIdentity` if provided)
-
-### `zapp generate`
-
-Scans `zapp/**/*.zc` for `app.service.add("name", fn)` calls, emits
-auto-generated TypeScript bindings under `src/generated/`. Run this after
-adding or renaming services to get autocomplete and type-checked invoke
-calls.
 
 ## Flags
 
@@ -166,7 +159,7 @@ For inline `Info.plist` customization (typed, autocomplete-friendly), use
 `targets.macOS.plistExtras`. Entitlements live alongside in
 `targets.macOS.entitlements` (typed map) or
 `targets.macOS.entitlementsFile` (path to `.entitlements`). See
-[`llms.txt`](../llms.txt) → "build/" and
+[`llms.txt`](../docs/archive/llms.txt) → "build/" and
 "Entitlements" for priority rules and the ad-hoc signing caveat.
 
 ## Worker engines on first build
@@ -230,5 +223,5 @@ re-run `bun run dev`.
 
 ## Reference
 
-Full framework API, config shapes, and patterns: see [`llms.txt`](../llms.txt)
+Full framework API, config shapes, and patterns: see [`llms.txt`](../docs/archive/llms.txt)
 at the repo root. Longer-form guides in [`docs/`](../docs/).

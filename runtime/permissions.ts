@@ -3,10 +3,8 @@
  * (`security.permissions` in zapp.config.ts) and the platform's support for a
  * capability, in one tri-state answer.
  *
- * ```ts
- * import { Permissions } from "@zappdev/runtime";
- * await Permissions.query("clipboard:write"); // "granted" | "denied" | "unsupported"
- * ```
+ * Internal to the focused APIs (`@zappdev/runtime/application`, `/clipboard`, ...),
+ * which call `ensurePermission` before crossing the bridge.
  *
  * Enforcement is NATIVE — these mirrors exist for fast, friendly errors
  * and detection; a handcrafted bridge message still hits the native gate.

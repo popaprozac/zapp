@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { compileNative } from "../../cli/src/native";
+import { buildNativeZ } from "../../cli/src/native-z";
 import {
   createConfigContext,
   loadConfig,
@@ -35,10 +35,9 @@ const originalHost = process.env.ZAPP_Z_HOST;
 process.env.ZAPP_NATIVE_LANG = "z";
 process.env.ZAPP_Z_HOST = "bridge";
 try {
-  await compileNative({
+  await buildNativeZ({
     root: spike,
-    buildFile: "",
-    buildConfigFile: "",
+    mode: "production",
     nativeDir: resolve(repository, "native"),
     output: host,
     optimize: true,

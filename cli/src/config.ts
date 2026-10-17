@@ -1375,45 +1375,6 @@ function rejectRemovedEngines(config: ZappConfig): void {
   }
 }
 
-// zjs Windows support gates on the vendor checkout being present —
-// vendor/zjs now ships Windows parity (libuv loop + winhttp/ws2_32
-// platform layer), so when the submodule/junction is initialized the
-// engine passes through and builds. On machines WITHOUT vendor/zjs,
-// configs that pin `engine: "zjs"` still get the platform's default
-// bare engine instead of a cryptic `zjs.h: No such file` compile
-// error, so the same zapp.config.ts keeps working everywhere.
-let _zjsSubstituteWarned = false;
-async function substituteZjsOnWindows(config: ZappConfig): Promise<void> {
-  const { detectTarget, defaultBareEngine } = await import("./native");
-  const target = detectTarget();
-  if (target !== "windows") return;
-  // Available when the vendor checkout has the library entry — the
-  // build-config zjs block compiles the embed archive from it on
-  // demand. Mirrored in vite/src/index.ts effectiveEngine.
-  const { resolveVendorDir } = await import("./paths");
-  const { existsSync } = await import("node:fs");
-  if (existsSync(path.join(resolveVendorDir(), "zjs", "src", "lib.zc"))) return;
-  const fallback = `bare-${defaultBareEngine(target)}` as const;
-  const substituted: string[] = [];
-  for (const [id, entry] of Object.entries(config.workers?.application ?? {})) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const e = entry as { engine?: string; bytecode?: boolean };
-    if (e.engine !== "zjs") continue;
-    e.engine = fallback;
-    if (e.bytecode) delete e.bytecode; // zjs-only feature
-    substituted.push(id);
-  }
-  if (substituted.length > 0 && !_zjsSubstituteWarned) {
-    _zjsSubstituteWarned = true;
-    const { clogError } = await import("./log");
-    clogError(
-      `engine "zjs" is not yet available on Windows — substituting "${fallback}" ` +
-      `for application worker(s): ${substituted.join(", ")} (bytecode disabled where set). ` +
-      `zjs Windows support is tracked separately; this substitution will be removed when it lands.`
-    );
-  }
-}
-
 function serializableConfigClone(config: ZappConfig): ZappConfig {
   const active = new WeakSet<object>();
   const inspect = (value: unknown, location: string, inArray = false): void => {
@@ -1582,7 +1543,6 @@ export async function loadConfig(
     validateNavigationProfiles(config.security?.navigation);
     validateWorkers(config.workers, config.security?.capabilities);
     rejectRemovedEngines(config);
-    await substituteZjsOnWindows(config);
     validateNative(config);
     const permErrors = validatePermissions(config.security?.permissions);
     if (permErrors.length > 0) {

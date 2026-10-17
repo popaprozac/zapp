@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { errorFromBridgePayload, ZappInvocationError } from "./errors";
-import { WindowError } from "./window";
-import { RelatedWindowInvalidatedError } from "./window-api";
+import { RelatedWindowInvalidatedError, WindowError } from "./window-api";
 
 describe("window bridge errors", () => {
   test("reconstructs a feature-specific error with operation metadata", () => {

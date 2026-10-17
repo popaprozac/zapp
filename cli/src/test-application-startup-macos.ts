@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { runBoundedCommand, signalProcessTree, terminateProcessTree } from "./bounded-process";
-import { compileNative } from "./native";
+import { buildNativeZ } from "./native-z";
 import { createDevBundle } from "./bundle";
 import type { ResolvedConfig } from "./config";
 
@@ -25,8 +25,8 @@ if (process.argv[2] === "--build") {
   process.env.ZAPP_Z_HOST = "desktop";
   delete process.env.ZAPP_Z_DESKTOP_SMOKE_SUPPORT;
   const output = path.join(root, "build/startup-probe");
-  await compileNative({ root, output, nativeDir: path.join(repo, "native"),
-    buildFile: "", buildConfigFile: "", target: "macos", optimize: true, config });
+  await buildNativeZ({ root, output, nativeDir: path.join(repo, "native"),
+    target: "macos", optimize: true, config, mode: "production" });
   await createDevBundle(root, output, config, { smoke: true });
   process.exit(0);
 }
