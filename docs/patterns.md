@@ -1,5 +1,11 @@
 # Common Patterns
 
+> **Partly historical (2026-10-17):** examples that import from the root
+> `@zappdev/runtime` export describe the removed Nim/Zen-C runtime. Current
+> frontend APIs are the subpath modules (`@zappdev/runtime/window`,
+> `/application`, `/clipboard`, ...; see [runtime/README.md](../runtime/README.md))
+> and native APIs are in [z-native-core.md](z-native-core.md).
+
 Reusable shapes for real Zapp apps. Each pattern shows the full working
 code — copy, adapt.
 
@@ -263,7 +269,7 @@ silently drop to JSC-interpreter speed. If `codec`'s perf matters on
 iOS too, switch it to `zjs` + `bytecode: true` — parse-free start
 recovers most of the JIT-lost ground without changing the JS.
 
-See [docs/engines.md](engines.md) for the full taxonomy and platform
+See [docs/engines.md](archive/engines.md) for the full taxonomy and platform
 recommendations.
 
 ## Service that calls ObjC (Keychain, AVFoundation, NSWorkspace)
@@ -337,7 +343,7 @@ And link Security.framework from `zapp/build.zc`:
 ```
 
 Full treatment with error handling, `.c` equivalent for Windows, and
-framework guidance: [`zen-c-services.md → Services in ObjC or C`](zen-c-services.md#services-in-objc-or-c).
+framework guidance: [`zen-c-services.md → Services in ObjC or C`](archive/zen-c-services.md#services-in-objc-or-c).
 
 ## Service with lifecycle — persistent DB connection
 
@@ -1593,6 +1599,6 @@ override per-environment.
 ## Further reading
 
 - [`api-reference.md`](api-reference.md) — full runtime API
-- [`zen-c-services.md`](zen-c-services.md) — writing native services
-- [`architecture.md`](architecture.md) — how everything fits together
-- [`../llms.txt`](../llms.txt) — single-file reference for agents
+- [`zen-c-services.md`](archive/zen-c-services.md) — writing native services
+- [`architecture.md`](archive/architecture.md) — how everything fits together
+- [`../llms.txt`](archive/llms.txt) — single-file reference for agents

@@ -1,12 +1,18 @@
 # Runtime API Reference
 
+> **Partly historical (2026-10-17):** examples that import from the root
+> `@zappdev/runtime` export describe the removed Nim/Zen-C runtime. Current
+> frontend APIs are the subpath modules (`@zappdev/runtime/window`,
+> `/application`, `/clipboard`, ...; see [runtime/README.md](../runtime/README.md))
+> and native APIs are in [z-native-core.md](z-native-core.md).
+
 The current application lifecycle API is documented below. See the
 [documentation index](README.md) for native services, configuration, activation,
 and the complete application example.
 
 The later legacy API sections are retained as historical reference, not the
 current framework contract. Their `App` and `Window` APIs, and the older
-[`llms.txt`](../llms.txt) catalog, are not interchangeable with the focused
+[`llms.txt`](archive/llms.txt) catalog, are not interchangeable with the focused
 package imports used by current applications.
 
 ## Application lifecycle
@@ -2459,7 +2465,7 @@ Call native Zen-C handlers registered via `app.service.add(name, fn)` or
 
 ### `Services.invoke<TReturn, TArgs>(method, args?, opts?): CancellablePromise<TReturn>`
 
-Prefer the generated, fully-typed wrappers in `src/zapp/` (`import { greet } from "./zapp"`) — the codegen infers arg types from the handler body and return types from `// @zapp:returns` annotations (see [Zen-C services](zen-c-services.md)). `Services.invoke` is the lower-level escape hatch; both type parameters are optional and default to `unknown` / `Record<string, unknown>`.
+Prefer the generated, fully-typed wrappers in `src/zapp/` (`import { greet } from "./zapp"`) — the codegen infers arg types from the handler body and return types from `// @zapp:returns` annotations (see [Zen-C services](archive/zen-c-services.md)). `Services.invoke` is the lower-level escape hatch; both type parameters are optional and default to `unknown` / `Record<string, unknown>`.
 
 ```ts
 const result = await Services.invoke<{ pong: number }>("ping");
@@ -2752,7 +2758,7 @@ documented chain (`zjs > bare-jsc > bare-v8 > bare-hermes > bare-quickjs
 > bare-mqjs`); the framework logs the downgrade.
 
 For the full taxonomy + when-to-pick guidance, see
-[`docs/engines.md`](engines.md).
+[`docs/archive/engines.md`](archive/engines.md).
 
 ### Worker runtime modules — `workers.modules`
 
@@ -3422,7 +3428,7 @@ Dock.resetIcon()
 ```
 
 On Windows, a taskbar-equivalent API is planned (see
-[`../WINDOWS_PORTING.md`](../WINDOWS_PORTING.md)). Calls are no-ops until
+[`../WINDOWS_PORTING.md`](archive/WINDOWS_PORTING.md)). Calls are no-ops until
 that lands.
 
 ---
@@ -4055,6 +4061,6 @@ In a worker you'll see `invokeService`, `createWindow`, `notif`, `dock`,
 ## Further reading
 
 - [`patterns.md`](patterns.md) — complete working examples of common patterns
-- [`zen-c-services.md`](zen-c-services.md) — how to write the native handlers you invoke
-- [`architecture.md`](architecture.md) — how the runtime, bridge, and native fit together
-- [`../llms.txt`](../llms.txt) — single-file reference for agents
+- [`zen-c-services.md`](archive/zen-c-services.md) — how to write the native handlers you invoke
+- [`architecture.md`](archive/architecture.md) — how the runtime, bridge, and native fit together
+- [`../llms.txt`](archive/llms.txt) — single-file reference for agents

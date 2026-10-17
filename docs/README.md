@@ -42,16 +42,16 @@ The earlier Nim/Zen-C implementations remain useful research. Their broader
 platform/API coverage is not evidence that the same capability is implemented
 in the current framework.
 
-- [`engines.md`](engines.md), [`security.md`](security.md),
-  [`patterns.md`](patterns.md), and [`architecture.md`](architecture.md) — earlier
+- [`engines.md`](archive/engines.md), [`security.md`](security.md),
+  [`patterns.md`](patterns.md), and [`architecture.md`](archive/architecture.md) — earlier
   engine, security, API, and implementation reference material
-- [`zen-c-services.md`](zen-c-services.md) — historical service authoring
-- [`../llms.txt`](../llms.txt) — older API catalog; prefer the current guides above
+- [`zen-c-services.md`](archive/zen-c-services.md) — historical service authoring
+- [`../llms.txt`](archive/llms.txt) — older API catalog; prefer the current guides above
 
 Contributor entry points:
 
 - [`../README.md`](../README.md) — project overview and historical reference
-- [`../SKILLS.md`](../SKILLS.md) — contributor primer for hacking on Zapp itself
-- [`../WINDOWS_PORTING.md`](../WINDOWS_PORTING.md) — Windows port status
+- [`../SKILLS.md`](archive/SKILLS.md) — contributor primer for hacking on Zapp itself
+- [`../WINDOWS_PORTING.md`](archive/WINDOWS_PORTING.md) — Windows port status
 - [`../benchmarks/README.md`](../benchmarks/README.md) — benchmark methodology
 - [`../benchmarks/z-notes/RESULTS.md`](../benchmarks/z-notes/RESULTS.md) — latest cross-framework measurements
