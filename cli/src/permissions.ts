@@ -1,5 +1,5 @@
 // Permissions manifest — the v1 app-global allow/deny catalog.
-// Spec: docs/superpowers/specs/2026-06-09-permissions-system-design.md
+// Spec: docs/archive/superpowers/specs/2026-06-09-permissions-system-design.md
 //
 // Ids are module names with an optional verb. A bare module name grants
 // all of its verbs ("clipboard" ⊇ "clipboard:read" + "clipboard:write").

@@ -2,7 +2,7 @@
 // backs `webEngine:"chromium"`.
 //
 // Promoted from the proven GO spike (`spikes/cef-macos/cef_spike.h` — see
-// docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
+// docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
 // design.md and spikes/cef-macos/FINDINGS.md for the full risk-gate writeup).
 // This is the seam between the future Nim/build-system caller (T2) and the
 // C/ObjC that builds the CEF callback structs + macOS scaffolding. Keeping

@@ -149,7 +149,3 @@ export async function createDevBundle(
   }
 }
 
-/** Open an already-published bundle through LaunchServices. */
-export function getAppLaunchCommand(appDir: string): string[] {
-  return ["open", "-a", appDir, "--args"];
-}

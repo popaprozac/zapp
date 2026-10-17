@@ -27,7 +27,7 @@ Zapp's chrome is fundamentally about hosting web content (`WKWebView` + split vi
 drag regions + toolbar + menus + tray) — Cocoa/AppKit/UIKit territory tightly coupled to
 webview interop. The macOS SwiftUI pane path (`NavigationSplitView` + `.inspector` hosted
 in an imperative `NSWindow`) was tried and removed on 2026-06-23 (see
-[`docs/superpowers/specs/2026-06-23-remove-swiftui-pane-path-design.md`](superpowers/specs/2026-06-23-remove-swiftui-pane-path-design.md)).
+[`docs/archive/superpowers/specs/2026-06-23-remove-swiftui-pane-path-design.md`](superpowers/specs/2026-06-23-remove-swiftui-pane-path-design.md)).
 The root cause was irreconcilable: `NavigationSplitView` re-derives its column geometry on
 every relayout (route changes, window resizes) and re-asserts its own defaults over any
 imperative control, because it was never designed to be hosted inside an imperative
@@ -110,7 +110,7 @@ primary-vs-secondary window were each ruled out; content complexity is the deter
 
 See [`docs/api-reference.md` → Content background extension](#content-background-extension-macos-26)
 and the design spec at
-[`docs/superpowers/specs/2026-06-24-appkit-w3-content-background-extension-design.md`](superpowers/specs/2026-06-24-appkit-w3-content-background-extension-design.md).
+[`docs/archive/superpowers/specs/2026-06-24-appkit-w3-content-background-extension-design.md`](superpowers/specs/2026-06-24-appkit-w3-content-background-extension-design.md).
 
 ## Toolbar affordances (macOS 26)
 
@@ -131,7 +131,7 @@ All four fields are parity-identical across TS and Nim authoring. The kitchen-si
 Toolbar section demonstrates live badge increment/clear via `updateItem`.
 
 See the design spec at
-[`docs/superpowers/specs/2026-06-24-appkit-w2-toolbar-affordances-design.md`](superpowers/specs/2026-06-24-appkit-w2-toolbar-affordances-design.md)
+[`docs/archive/superpowers/specs/2026-06-24-appkit-w2-toolbar-affordances-design.md`](superpowers/specs/2026-06-24-appkit-w2-toolbar-affordances-design.md)
 and the API reference at [`docs/api-reference.md` → Toolbar (macOS)](#toolbar-macos).
 
 ## Toolbar grouping (macOS 10.15+)

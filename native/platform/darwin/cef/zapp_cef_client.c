@@ -1,7 +1,7 @@
 // Zapp CEF host (macOS) — the cef_client_t and its life-span handler.
 //
 // Promoted from the proven GO spike (`spikes/cef-macos/cef_client.c` — see
-// docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
+// docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
 // design.md and spikes/cef-macos/FINDINGS.md, Tasks 0 + 4 + 5). Renamed
 // cefspike_ -> zapp_cef_, "spike" dropped. A LIFE-SPAN + REAL-ROUTER-bridge
 // client (no display/load handlers this task; simplified to a single

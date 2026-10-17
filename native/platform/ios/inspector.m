@@ -773,7 +773,7 @@ void darwin_inspector_toggle(int32_t window_id) {
 //     precedence over preferredInspectorColumnWidthFraction — verified in the
 //     UISplitViewController.h SDK header).
 //     Post-user-drag, UIKit's private drag-pin overrides the preferred width
-//     (user-resize-wins policy; see docs/superpowers/research/
+//     (user-resize-wins policy; see docs/archive/superpowers/research/
 //     2026-07-01-ios-column-width-drag-pin.md) — the assignment still ARMS
 //     the width the user's divider double-tap snaps back to.
 //   <26, or no split: full-width/full-screen modal sheet — width is n/a;

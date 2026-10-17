@@ -1,6 +1,6 @@
 ## Shared cross-module atoms for the Nim native layer — the genuinely-reused
 ## enums more than one module needs. Per the type-modeling convention
-## (docs/superpowers/specs/2026-06-15-nim-type-modeling-convention-design.md):
+## (docs/archive/superpowers/specs/2026-06-15-nim-type-modeling-convention-design.md):
 ## named {.pure.} enums replace magic numbers; explicit ordinals match the C-ABI
 ## wire value (flatten with `.int32`/`.cint` at the boundary); the module is the
 ## namespace. Feature-specific enums live in their OWNING module — only

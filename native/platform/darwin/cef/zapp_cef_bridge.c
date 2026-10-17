@@ -1,7 +1,7 @@
 // Zapp CEF host (macOS) — the RENDER-process half of the `zapp` bridge.
 //
 // Promoted from the proven GO spike (`spikes/cef-macos/bridge.c` — see
-// docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
+// docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
 // design.md and spikes/cef-macos/FINDINGS.md, Task 4). Renamed cefspike_ ->
 // zapp_cef_, "spike" dropped. R1 rewired the spike's `greet`-stub protocol to
 // the REAL Zapp bridge contract.

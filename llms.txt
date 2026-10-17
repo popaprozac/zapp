@@ -1433,7 +1433,7 @@ Run: `bun install && bun run dev`. Ship: `bun run package`.
 - `docs/patterns.md` — cookbook of common app patterns
 - `docs/zen-c-services.md` — deeper dive on writing native services
 - `docs/architecture.md` — how the pieces fit under the hood
-- `benchmarks/RESULTS.md` — IPC latency / size / startup vs Tauri / Wails / Electron / Electrobun
+- `docs/archive/benchmarks-results-zen-c.md` — IPC latency / size / startup vs Tauri / Wails / Electron / Electrobun
 - `benchmarks/README.md` — benchmark methodology
 
 **Repo**: https://github.com/zappdev/zapp

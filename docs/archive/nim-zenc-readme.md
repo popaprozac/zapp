@@ -291,5 +291,5 @@ have identical runtime API access: `Window.create`, `Events`, `Services`,
 | [`docs/patterns.md`](docs/patterns.md) | Cookbook of common app patterns |
 | [`docs/architecture.md`](docs/architecture.md) | How the pieces fit under the hood |
 | [`docs/auto-update-decision.md`](docs/auto-update-decision.md) | Auto-update path decision (Tauri-style; implementation paused) |
-| [`benchmarks/README.md`](benchmarks/README.md) | Methodology for the benchmarks above |
-| [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) | Full measurements with raw JSON |
+| [`benchmarks-readme-zen-c.md`](benchmarks-readme-zen-c.md) | Methodology for the benchmarks above |
+| [`benchmarks-results-zen-c.md`](benchmarks-results-zen-c.md) | Full measurements with raw JSON |

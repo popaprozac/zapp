@@ -28,7 +28,7 @@ Current headline numbers (M4 Max, one-window kitchen-sink):
 | IPC round-trip (webview) | 135 µs |
 | IPC round-trip (worker) | 0.45 µs |
 
-Full comparison vs Tauri / Wails / Electron / Electrobun: `benchmarks/RESULTS.md`.
+Full comparison vs Tauri / Wails / Electron / Electrobun: `docs/archive/benchmarks-results-zen-c.md`.
 
 ## Architecture
 

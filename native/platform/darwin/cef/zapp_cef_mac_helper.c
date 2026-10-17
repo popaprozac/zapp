@@ -1,7 +1,7 @@
 // Zapp CEF host (macOS) — the Helper subprocess entry point.
 //
 // Promoted from the proven GO spike (`spikes/cef-macos/mac_helper.c` — see
-// docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
+// docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
 // design.md and spikes/cef-macos/FINDINGS.md, Tasks 0/3/4). Renamed
 // cefspike_ -> zapp_cef_, "spike" dropped. CEF's multi-process model launches
 // render/GPU/utility subprocesses from a separate Helper executable bundled

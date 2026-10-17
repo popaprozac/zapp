@@ -2937,7 +2937,7 @@ bundles the CEF framework + five Helper subprocess `.app`s into the output
 `.app`'s `Contents/Frameworks`. See
 `spikes/cef-macos/FINDINGS.md` for the full de-risking history (ref-ownership
 rules, the brotli custom-scheme caveat, message-loop coexistence) and
-`docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-design.md`
+`docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-design.md`
 for this slice's design.
 
 ---

@@ -3,7 +3,7 @@
 // embedded-asset table (`zapp_embedded_assets[]`) on zapp://.
 //
 // Promoted + REWRITTEN from the proven GO spike
-// (`spikes/cef-macos/scheme_handler.c` — see docs/superpowers/specs/
+// (`spikes/cef-macos/scheme_handler.c` — see docs/archive/superpowers/specs/
 // 2026-07-05-cef-webengine-production-slice-macos-design.md and
 // spikes/cef-macos/FINDINGS.md, Task 3). Renamed cefspike_ -> zapp_cef_,
 // "spike" dropped. Unlike the rest of the promoted CEF machinery (copied

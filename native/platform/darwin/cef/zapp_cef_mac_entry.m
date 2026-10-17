@@ -3,7 +3,7 @@
 // build cef_main_args_t / cef_settings_t / cef_window_info_t.
 //
 // Promoted from the proven GO spike (`spikes/cef-macos/mac_entry.m` — see
-// docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
+// docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
 // design.md and spikes/cef-macos/FINDINGS.md, Tasks 0/1). Renamed cefspike_
 // -> zapp_cef_, ZappSpike* -> ZappCef*, "spike" dropped. (The host NSWindow
 // itself is built in zapp_cef_host.m, not here — see

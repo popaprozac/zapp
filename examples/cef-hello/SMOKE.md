@@ -2,7 +2,7 @@
 
 `examples/cef-hello` is the minimal fullbleed-web fixture for the CEF
 `webview.engine: "chromium"` production slice
-(`docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-design.md`,
+(`docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-design.md`,
 branch `feat/cef-webengine-prod`). One window, one `greet` service, one
 button. Its only job is to be the render+bridge smoke target proving (a) a
 real Zapp app renders on CEF and round-trips `Services.invoke`, and (b) the
@@ -28,14 +28,14 @@ Expected build output: `[zapp] CEF app bundle: .../bin/cef-hello.app` +
 |---|---|---|
 | **GATE 3** — render | A real Zapp `.app`, produced by real `zapp build`, renders its page on Chromium (not WKWebView) inside a standard Zapp `NSWindow` — CEF's external message pump correctly slots into Zapp's *existing* `NSApplication` run loop (R0, the #1 integration risk; no second `[NSApp run]`) | **PASS — human-confirmed 2026-07-06** |
 | **GATE 4** — bridge round-trip | Clicking "Say hello" runs `Services.invoke("greet", {name:"CEF"})` through the *real* transport (`bootstrap/webview.ts`'s `{t,id,m,a}` envelope, not a bespoke protocol) → `zapp_handle_message_from_window` → the real Nim router → `greet` service → `darwin_window_eval_js`'s CEF branch (`execute_java_script`) → the page. `#out` shows **`Hello from CEF`** | **PASS — human-confirmed 2026-07-06** |
-| **GATE 5** — worker→page broadcast | A headless **ZJS** worker (`src/ticker.ts`, declared in `zapp.config.ts`'s `workers.headless.ticker` block) calls `Events.emit("tick", { n })` once a second with no point-to-point send — a plain broadcast. That rides `dispatch_event_to_all` → `darwin_webview_eval_all` (`webview.m:1247`) → `zapp_registered_webviews_eval`'s existing `ZAPP_HAS_CEF` branch (`window.m:154-164`, shipped in `6f58489` — see `docs/superpowers/specs/2026-07-06-cef-worker-hardening-design.md`'s corrected §1) → the CEF page's `Events.on("tick", …)` handler, which writes `#tick`'s text to `worker tick #N`. Proves the render-engine-independent worker edge — CEF's whole point — reaches Chromium through the same broadcast path as WKWebView, with **zero code changes** to the delivery path. | **PASS — human-confirmed 2026-07-06** (`#tick` incremented on the Chromium page; 25 ticks captured headless) |
+| **GATE 5** — worker→page broadcast | A headless **ZJS** worker (`src/ticker.ts`, declared in `zapp.config.ts`'s `workers.headless.ticker` block) calls `Events.emit("tick", { n })` once a second with no point-to-point send — a plain broadcast. That rides `dispatch_event_to_all` → `darwin_webview_eval_all` (`webview.m:1247`) → `zapp_registered_webviews_eval`'s existing `ZAPP_HAS_CEF` branch (`window.m:154-164`, shipped in `6f58489` — see `docs/archive/superpowers/specs/2026-07-06-cef-worker-hardening-design.md`'s corrected §1) → the CEF page's `Events.on("tick", …)` handler, which writes `#tick`'s text to `worker tick #N`. Proves the render-engine-independent worker edge — CEF's whole point — reaches Chromium through the same broadcast path as WKWebView, with **zero code changes** to the delivery path. | **PASS — human-confirmed 2026-07-06** (`#tick` incremented on the Chromium page; 25 ticks captured headless) |
 
 ### Sub-cycle B — multi-window (macOS)
 
 `zapp/app.nim` opens a **second** CEF window (`win2`, offset so it doesn't
 overlap `win`) sharing the same `ticker` worker + `greet` service — the
 fixture for the slot↔browser registry, the close handshake, and popup
-parity. Design: `docs/superpowers/specs/2026-07-06-cef-multi-window-design.md`;
+parity. Design: `docs/archive/superpowers/specs/2026-07-06-cef-multi-window-design.md`;
 root-cause finding for the close-teardown fix: `spikes/cef-macos/FINDINGS.md`'s
 ★ Sub-cycle B update.
 
@@ -97,7 +97,7 @@ Window 1 now sets a `sidebar` (`SidebarOptions`, `zapp/app.nim`) — the
 HOST vs. SIDEBAR content by route hash, both panes subscribing to the same
 `ticker` broadcast. Window 2 stays plain/fullbleed (unchanged), regression
 fixture for the non-sidebar CEF path. Design:
-`docs/superpowers/specs/2026-07-06-cef-sidebar-design.md`; findings + the
+`docs/archive/superpowers/specs/2026-07-06-cef-sidebar-design.md`; findings + the
 two generalizing fixes: `spikes/cef-macos/FINDINGS.md`'s ★ Sub-cycle C1
 update.
 
@@ -126,7 +126,7 @@ in the CEF pane-mount branch (`window.m`), making window 1 a **3-pane** CEF
 window (sidebar + host + inspector). A host-pane "toggle inspector" button
 sits beside the existing "toggle sidebar" button. Window 2 stays plain/
 fullbleed (unchanged), regression fixture for the non-inspector CEF path.
-Design: `docs/superpowers/specs/2026-07-07-cef-inspector-design.md`;
+Design: `docs/archive/superpowers/specs/2026-07-07-cef-inspector-design.md`;
 findings: `spikes/cef-macos/FINDINGS.md`'s ★ Sub-cycle C2 update.
 
 | Gate | What it proves | Result |
@@ -154,7 +154,7 @@ Window 1 (already sidebar + inspector from C1/C2) now also gets a toolbar
 (spike `1c83c9c`) — the native-chrome element that completes the C1→C2→C3
 north-star sequence. Window 2 stays plain/fullbleed (unchanged), regression
 fixture for the non-toolbar CEF path. Design:
-`docs/superpowers/specs/2026-07-07-cef-toolbar-design.md`; findings + root
+`docs/archive/superpowers/specs/2026-07-07-cef-toolbar-design.md`; findings + root
 causes: `spikes/cef-macos/FINDINGS.md`'s ★ Sub-cycle C3 update.
 
 | Gate | What it proves | Result |
@@ -193,7 +193,7 @@ early-returned for every CEF window because it resolved
 `FOCUS` / `BLUR` and renders the latest into `#winevt` (`index.html`,
 `src/main.ts`) to prove the fan-out; window 2 (plain) proves the host-only
 path is unaffected. Design:
-`docs/superpowers/specs/2026-07-08-cef-host-events-design.md`; findings:
+`docs/archive/superpowers/specs/2026-07-08-cef-host-events-design.md`; findings:
 `spikes/cef-macos/FINDINGS.md`'s ★ Host-event fan-out fix update. Commit:
 T1 `dd31439`.
 
@@ -222,7 +222,7 @@ the three `kitchen-sink`-on-CEF breakages the integration catalog flagged
 `inspectable`) — plus a **Cmd-Opt-I** keyboard shortcut
 (`CefKeyboardHandler`, `zapp_cef_client.c`) that opens DevTools for
 whichever CEF browser currently has focus, with no button needed. Design:
-`docs/superpowers/specs/2026-07-08-cef-devtools-design.md`; findings:
+`docs/archive/superpowers/specs/2026-07-08-cef-devtools-design.md`; findings:
 `spikes/cef-macos/FINDINGS.md`'s ★ Sub-cycle D update.
 
 **Two things the R0 gate surfaced (important for anyone re-running it):**
@@ -254,7 +254,7 @@ width: 240, height: 160 })` then `pop.show(btn, { edge: "bottom" })`. The
 popover's content is the same fixture bundle loaded at `#popover-pane` (its
 own tint, own `which` label — a fourth pane-shape branch alongside sidebar/
 inspector). Design:
-`docs/superpowers/specs/2026-07-08-cef-popover-design.md`; root cause + fix
+`docs/archive/superpowers/specs/2026-07-08-cef-popover-design.md`; root cause + fix
 detail: `spikes/cef-macos/FINDINGS.md`'s ★ Popover on CEF fix section.
 Commit: `0e82c5a`.
 
@@ -280,7 +280,7 @@ breakage #1's anchor helper directly. Window 1's host pane gains a
 listener (host pane only) that `e.preventDefault()`s the browser default and
 calls `ContextMenu.show([...two items...], { event: e })` — a native `NSMenu`
 at the cursor, clicking an item updates `#ctxstatus`. Design:
-`docs/superpowers/specs/2026-07-08-cef-contextmenu-design.md`; root cause +
+`docs/archive/superpowers/specs/2026-07-08-cef-contextmenu-design.md`; root cause +
 fix detail: `spikes/cef-macos/FINDINGS.md`'s ★ Context menu on CEF fix
 section. Commit: `44089ad`.
 
@@ -307,7 +307,7 @@ red-bordered frame with an embedded `<zapp-webview>`
 (`Webview.create({ src: "data:text/html,...blue page..." })`) appended into it
 (`src/main.ts`) — the native panel must track this frame's box, exercising the
 inset (paned) case that was mis-positioning. Design:
-`docs/superpowers/specs/2026-07-08-cef-embedded-webview-design.md`; root cause
+`docs/archive/superpowers/specs/2026-07-08-cef-embedded-webview-design.md`; root cause
 + fix detail: `spikes/cef-macos/FINDINGS.md`'s ★ Embedded webview on CEF fix
 section. Two commits, two distinct bugs: `d825cff` (CEF positioning fix) and
 `71d6e74` (a window-unique `panelId` fix for a separate, engine-agnostic

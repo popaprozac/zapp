@@ -1,7 +1,7 @@
 // Zapp CEF host (macOS) — the browser-process cef_app_t.
 //
 // Promoted from the proven GO spike (`spikes/cef-macos/cef_app.c` — see
-// docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
+// docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
 // design.md and spikes/cef-macos/FINDINGS.md, Tasks 1 + 3). Renamed
 // cefspike_ -> zapp_cef_, "spike" dropped; the CEF machinery itself is
 // unchanged (per this task's brief: copy + rename, don't rewrite).

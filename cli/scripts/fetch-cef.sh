@@ -4,7 +4,7 @@
 #
 # CLI-invoked fetch/cache step for the CEF `webEngine:"chromium"` production
 # slice (promoted from spikes/cef-macos/fetch-cef.sh — see
-# docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
+# docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
 # design.md). Downloads a Spotify automated CEF build
 # (https://cef-builds.spotifycdn.com/) for the `macosarm64` platform and
 # extracts the `minimal` distribution (Release framework + include/ tree, the

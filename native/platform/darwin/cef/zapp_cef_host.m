@@ -2,7 +2,7 @@
 // proving/serving hosting-fit for webEngine:"chromium".
 //
 // Promoted from the proven GO spike (`spikes/cef-macos/host.m` — see
-// docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
+// docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
 // design.md and spikes/cef-macos/FINDINGS.md, Task 2). Renamed cefspike_ ->
 // zapp_cef_, "spike" dropped. The browser is created WINDOWED
 // (cef_window_info_t.parent_view set to an NSView, Alloy runtime_style — see

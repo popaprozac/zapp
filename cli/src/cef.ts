@@ -4,7 +4,7 @@
 //
 // Two responsibilities, both promoted from the proven spike
 // (spikes/cef-macos/{fetch-cef.sh,build.sh} — see
-// docs/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
+// docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-slice-macos-
 // design.md and spikes/cef-macos/FINDINGS.md):
 //
 //   1. ensureCefFetched — resolve/cache the ~110 MB CEF minimal distribution

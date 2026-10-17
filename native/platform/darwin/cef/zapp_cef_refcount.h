@@ -1,6 +1,6 @@
 // Zapp CEF host (macOS) — manual reference-counting macros for CEF C-API
 // structs. Promoted verbatim from the proven `spikes/cef-macos/cef_refcount.h`
-// GO spike (see docs/superpowers/specs/2026-07-05-cef-webengine-production-
+// GO spike (see docs/archive/superpowers/specs/2026-07-05-cef-webengine-production-
 // slice-macos-design.md) — only the header guard and identifier prefix
 // changed (cefspike_ -> zapp_cef_ is not needed here; these macros take the
 // struct/field names as arguments, so nothing internal to rename).
