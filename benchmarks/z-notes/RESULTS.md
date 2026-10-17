@@ -73,6 +73,16 @@ icons while Zapp's has none, and Tauri was built without the
 `-w -s -trimpath`). The Tauri app now uses that profile; re-measure before
 comparing sizes again.
 
+**2026-10-17 size note.** Rebuilt from current sources with the pinned
+compiler (z-lang 850f5baa), the packaged Zapp executable is 784,608 B
+(`__text` 521,320 B), up from 275,744 B (`__text` 136,424 B) at this
+checkpoint. The pre-audit revision a97d83fb builds to 800,944 B with the same
+compiler, so the growth predates the 2026-10 cleanup; it accumulated between
+2026-08-31 and 2026-09-21 across framework features and compiler revisions.
+The largest functions are bridge routers (selectWindowMessageRouteWithCapabilities
+20 KB, routeWindowBridgeMessage 14 KB) and generated ARC release functions
+(about 10 KB each).
+
 Electron uses about 1.45 times Zapp's memory, not 4.6 times; Zapp, Tauri and
 Wails are within about 10% of each other, because the system WebView's helper
 processes dominate all three. The memory comparisons in the paragraphs below
