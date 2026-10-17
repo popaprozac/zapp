@@ -147,44 +147,28 @@ The `build/` directory is where you put **build inputs you control**:
   `zapp package`. Override the path via `targets.macOS.entitlementsFile` or
   add typed entries inline via `targets.macOS.entitlements`.
 
-Any `.m` (macOS) or `.c` (Windows) files dropped anywhere under `zapp/`
-are auto-compiled and linked into the binary — useful for system APIs
-that are easier to call from ObjC than from Zen-C (Keychain,
-AVFoundation, NSWorkspace). No config needed. See
-[`docs/zen-c-services.md`](../docs/zen-c-services.md) → "Services in
-ObjC or C" for the bridging pattern.
-
 For inline `Info.plist` customization (typed, autocomplete-friendly), use
 `zapp.config.ts → targets.macOS.copyright`, `targets.macOS.usageDescriptions`,
 `targets.macOS.plistExtras`. Entitlements live alongside in
 `targets.macOS.entitlements` (typed map) or
 `targets.macOS.entitlementsFile` (path to `.entitlements`). See
-[`llms.txt`](../docs/archive/llms.txt) → "build/" and
-"Entitlements" for priority rules and the ad-hoc signing caveat.
+[packaging](../docs/packaging.md) for priority rules and the ad-hoc signing
+caveat.
 
-## Worker engines on first build
+## Application workers
 
-Worker engines compile lazily based on the engines referenced in
-`zapp.config.ts → workers.headless` (plus any auto-discovered `new Worker()`
-calls in your source). The default `zjs` engine ships in-tree and has
-no first-build cost. The `bare-*` engines download to
-`~/.zapp/vendor/` and build via cmake on first use (~30–60 s each,
-cached after that).
-
-Picking engines per worker — recommended path:
+Application workers run on ZJS, Zapp's first-party engine. Declare them under
+`workers.application` in `zapp.config.ts`; builds that include workers need a
+ZJS library (`ZAPP_ZJS_LIBRARY` / `ZAPP_ZJS_INCLUDE`).
 
 ```ts
 // zapp.config.ts
 workers: {
-  headless: {
-    sync:    { script: "src/workers/sync.ts",    engine: "zjs" },
-    encoder: { script: "src/workers/encoder.ts", engine: "bare-jsc" },
+  application: {
+    sync: { script: "src/workers/sync.ts", capabilities: ["backgroundSync"] },
   },
 }
 ```
-
-See [`docs/engines.md`](../docs/engines.md) for the full taxonomy
-(zjs, bare-jsc, bare-v8, bare-quickjs, bare-mqjs, bare-hermes).
 
 ## Native linking
 
@@ -203,8 +187,8 @@ entry. Link system libraries and frameworks beyond the framework's own in
 ```
 
 C and Objective-C APIs are imported directly from Z source (for example
-`import WebKit from "WebKit/WebKit.h"`). The `native:` block in
-`zapp.config.ts` applies only to the legacy Nim/Zen-C builds.
+`import WebKit from "WebKit/WebKit.h"`). `zapp.config.ts` has no `native:`
+block; the loader rejects it and points here.
 
 ## Troubleshooting
 
@@ -213,15 +197,11 @@ compile error before killing Vite. Kill the process with `kill <pid>` (the
 CLI prints the PID); this is handled automatically in 0.6.0-alpha.5+, but
 older versions may still leak.
 
-**"Cannot find v2 native framework"** — the CLI can't locate the bundled
-`native/` directory. Usually means the npm install was interrupted. Run
+**"Cannot find native framework"** — the CLI can't locate the bundled
+`native/z` directory. Usually means the npm install was interrupted. Run
 `bun install` again.
-
-**Bytecode artifact missing / stale** (zjs / bare-hermes workers with
-`bytecode: true`) — force regen with `rm -f .zapp/workers/*.zbc` and
-re-run `bun run dev`.
 
 ## Reference
 
-Full framework API, config shapes, and patterns: see [`llms.txt`](../docs/archive/llms.txt)
-at the repo root. Longer-form guides in [`docs/`](../docs/).
+See the [documentation index](../docs/README.md), especially
+[configuration](../docs/configuration.md) and [packaging](../docs/packaging.md).

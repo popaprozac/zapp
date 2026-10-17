@@ -14,8 +14,15 @@ reference. Engineering plans and historical material are separated below.
 | [`application-activation.md`](application-activation.md) | Reopen/custom URL events, single-instance forwarding, startup buffering, and shutdown guarantees |
 | [`trays.md`](trays.md) | Native status-menu items, shared commands, and background application lifetime |
 | [`windows.md`](windows.md) | Z and TypeScript window visibility, focus, minimization, and native state events |
+| [`window-sizing.md`](window-sizing.md), [`window-positioning.md`](window-positioning.md), [`window-displays.md`](window-displays.md) | Window size limits, placement, and display bounds |
+| [`window-state.md`](window-state.md) | Remembering window placement across launches |
+| [`window-titlebar.md`](window-titlebar.md), [`window-drag-and-titlebar.md`](window-drag-and-titlebar.md) | Title bar styles, drag regions, and custom title bars |
+| [`file-drops.md`](file-drops.md) | Accepting files dropped onto windows |
+| [`webview-inspection.md`](webview-inspection.md) | WebView inspector policy |
+| [`security.md`](security.md) | Permissions, capability profiles, navigation, and filesystem authority |
 | [`related-windows.md`](related-windows.md) | Related inspectors, shared frontend state, direct child bridges, and terminal cleanup (macOS) |
-| [`api-reference.md`](api-reference.md#application-lifecycle) | Current frontend application lifecycle; later sections contain explicitly labeled legacy APIs |
+| [`frontend-api.md`](frontend-api.md) | Frontend modules, application lifecycle, dialogs, files, and shell |
+| [`packaging.md`](packaging.md) | Icons, Info.plist, entitlements, signing, and notarization |
 
 Existing document filenames are retained so links remain stable. Future designs
 are labeled as such; platform support and measurements must name the implemented
@@ -42,9 +49,10 @@ The earlier Nim/Zen-C implementations remain useful research. Their broader
 platform/API coverage is not evidence that the same capability is implemented
 in the current framework.
 
-- [`engines.md`](archive/engines.md), [`security.md`](security.md),
-  [`patterns.md`](patterns.md), and [`architecture.md`](archive/architecture.md) — earlier
-  engine, security, API, and implementation reference material
+- [`engines.md`](archive/engines.md), [`patterns.md`](archive/patterns.md),
+  [`api-reference.md`](archive/api-reference.md), [`native-ui-strategy.md`](archive/native-ui-strategy.md),
+  and [`architecture.md`](archive/architecture.md) — earlier engine, API, native UI,
+  and implementation reference material
 - [`zen-c-services.md`](archive/zen-c-services.md) — historical service authoring
 - [`../llms.txt`](archive/llms.txt) — older API catalog; prefer the current guides above
 

@@ -78,7 +78,7 @@ bun run dev
 
 `bun run build` produces the release binary and `bun run package` the `.app`
 bundle (`--sign` / `--notarize` for distribution; see
-[notarization](docs/patterns.md)).
+[packaging](docs/packaging.md)).
 
 ## Example
 
