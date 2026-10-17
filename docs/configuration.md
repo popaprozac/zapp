@@ -59,12 +59,6 @@ export default defineConfig({
   },
 
   webview: {
-    engine: "system",
-    protocols: ["asset"],
-    preferences: {
-      autoplayWithoutUserGesture: false,
-      backForwardNavigationGestures: false,
-    },
     inject: {
       base: {
         styles: ["./src/injected/base.css"],
@@ -97,8 +91,6 @@ export default defineConfig({
   },
 
   workers: {
-    // Runtime-module selection is provisional while ZJS is rewritten in Z.
-    modules: ["fetch", "websocket"],
     application: {
       sync: {
         script: "src/workers/sync.ts",
@@ -113,36 +105,27 @@ export default defineConfig({
     },
   },
 
-  native: {
-    frameworks: { macOS: ["CoreLocation"], iOS: ["CoreLocation"] },
-    linkFlags: { macOS: ["-lsqlite3"], windows: ["-lws2_32"] },
-    sources: { macOS: ["src/native/LocationAdapter.m"] },
-  },
-
   targets: {
     macOS: {
       icon: "build/macos/icon.icon",
       minimumSystemVersion: "14.0",
     },
-    iOS: {
-      icon: "build/ios/icon.png",
-      minimumSystemVersion: "17.0",
-    },
   },
 });
 ```
 
-The platform spellings in authored maps are `macOS`, `iOS`, `windows`, and
-`linux`. Misspellings such as `macos` fail validation instead of silently
-dropping target-specific configuration. Target packaging blocks are exposed as
-their implementations become real; macOS and iOS are currently typed.
+Native libraries and frameworks beyond the framework's own are linked from the
+application's `zapp/z.json` (`target.link.libraries` / `frameworks`), not from
+this file. Settings only the earlier Nim/Zen-C builds read (`native`,
+`webview.engine`, `webview.protocols`, `webview.preferences`, `targets.iOS`,
+`workers.modules`, and worker `bytecode`) fail configuration loading with a
+message naming the replacement rather than being silently ignored.
 
 `targets.macOS.minimumSystemVersion` is also the deployment floor for every
 native object linked into the application, not only generated Z and Objective-C
-source. During local development Zapp rebuilds the default sibling ZJS static
-archive when its recorded deployment target differs from the application target.
-An explicit `ZAPP_ZJS_LIBRARY` override remains an embedder-owned artifact and
-must already be compatible with the configured floor. This prevents a seemingly
+source. A sibling Zen-C ZJS checkout is rebuilt when its recorded deployment
+target differs from the application target; a `ZAPP_ZJS_LIBRARY` artifact is
+embedder-owned and must already be compatible with the configured floor. This prevents a seemingly
 valid app target from silently linking worker-engine objects built for a newer
 macOS release.
 
@@ -168,7 +151,7 @@ context is cancelled before replacement, while messages already accepted by
 the bounded native inbox remain queued. Omit `restart` or set it to `false` to
 make the first uncaught worker failure terminal.
 
-That tier intentionally fails closed for other engines and ZJS bytecode. The
+`engine` may be omitted: ZJS is the only worker engine. The
 focused frontend facade already provides authorized send/subscribe and the
 same generated service API inside workers. Native Z owns an `app.workers`
 manager for configured application-lifetime workers. The safe default is
@@ -292,11 +275,6 @@ Capability selection is additive and frozen at build time. Omitting a worker's
 duplicate profile names fail configuration loading. The generated native worker
 metadata contains the fully expanded permission and service-method set, so
 worker JavaScript never chooses its own authority.
-
-`workers.modules` is deliberately separate. It currently selects optional
-web-compatible runtime facilities for bare-engine adapters; it does not grant
-native authority. Its exact vocabulary remains provisional while ZJS is
-rewritten in Z and its compile-time feature trimming is pressure-tested.
 
 ## Contextual configuration
 

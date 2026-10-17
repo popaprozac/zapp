@@ -1,12 +1,3 @@
-export enum ApplicationWorkerEngine {
-  zjs,
-  bareJsc,
-  bareV8,
-  bareQuickJs,
-  bareMicroQuickJs,
-  bareHermes,
-}
-
 export readonly struct ApplicationWorkerRestartPolicy {
   enabled: boolean;
   maxRetries: usize;
@@ -22,8 +13,6 @@ export readonly struct ConfiguredApplicationWorker {
   source: String;
   moduleUrl: String;
   name: String;
-  engine: ApplicationWorkerEngine;
-  bytecode: boolean;
   restart: ApplicationWorkerRestartPolicy;
   capabilities: readonly Array<String>;
   permissions: readonly Array<String>;

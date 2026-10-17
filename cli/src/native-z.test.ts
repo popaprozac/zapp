@@ -328,7 +328,7 @@ describe("renderZApplicationMetadata", () => {
     }]);
     expect(output).toContain("configuredApplicationWorkers");
     expect(output).toContain('id: "indexer"');
-    expect(output).toContain("engine: ApplicationWorkerEngine.zjs");
+    expect(output).not.toContain("ApplicationWorkerEngine");
     expect(output).toContain('worker0Capabilities.push("search")');
     expect(output).toContain('worker0Permissions.push("fs:read")');
     expect(output).toContain('worker0ServiceMethods.push("notes.list")');

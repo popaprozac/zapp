@@ -12,7 +12,6 @@ export interface ResolvedApplicationWorker {
   moduleUrl: string;
   name?: string;
   engine: WorkerEngineName;
-  bytecode: boolean;
   restart: false | {
     maxRetries: number;
     withinMs: number;
@@ -77,10 +76,9 @@ export function resolveApplicationWorkers(
     return {
       id,
       script: entry.script,
-      moduleUrl: `/_workers/_headless_${id}.${entry.bytecode ? "zbc" : "mjs"}`,
+      moduleUrl: `/_workers/_headless_${id}.mjs`,
       ...(entry.name === undefined ? {} : { name: entry.name }),
       engine: entry.engine ?? "zjs",
-      bytecode: entry.bytecode ?? false,
       restart,
       capabilities,
       permissions,
@@ -94,15 +92,6 @@ export function resolveApplicationWorkers(
     };
   });
 }
-
-const zWorkerEngineCases: Record<WorkerEngineName, string> = {
-  "zjs": "zjs",
-  "bare-jsc": "bareJsc",
-  "bare-v8": "bareV8",
-  "bare-quickjs": "bareQuickJs",
-  "bare-mqjs": "bareMicroQuickJs",
-  "bare-hermes": "bareHermes",
-};
 
 function renderZStringArray(
   variable: string,
@@ -133,8 +122,6 @@ export function renderZApplicationWorkerCatalog(
       `    source: ${JSON.stringify(worker.script)},`,
       `    moduleUrl: ${JSON.stringify(worker.moduleUrl)},`,
       `    name: ${JSON.stringify(worker.name ?? "")},`,
-      `    engine: ApplicationWorkerEngine.${zWorkerEngineCases[worker.engine]},`,
-      `    bytecode: ${worker.bytecode},`,
       "    restart: ApplicationWorkerRestartPolicy({",
       `      enabled: ${worker.restart !== false},`,
       `      maxRetries: ${worker.restart === false ? 0 : worker.restart.maxRetries},`,
@@ -153,15 +140,8 @@ export function renderZApplicationWorkerCatalog(
   return lines.join("\n");
 }
 
-function embeddedWorkerExtension(worker: ResolvedApplicationWorker): string {
-  return worker.bytecode ? "zbc" : "mjs";
-}
-
-export function zEmbeddedApplicationWorkerPath(
-  worker: ResolvedApplicationWorker,
-  index: number,
-): string {
-  return `./worker/generated/application-worker-${index}.${embeddedWorkerExtension(worker)}`;
+export function zEmbeddedApplicationWorkerPath(index: number): string {
+  return `./worker/generated/application-worker-${index}.mjs`;
 }
 
 /** Render application-worker startup without exposing engine details publicly. */
@@ -189,19 +169,13 @@ export function renderZApplicationWorkerStartup(
         + `engine ${JSON.stringify(worker.engine)}; the first native runtime tier supports "zjs"`,
       );
     }
-    if (worker.bytecode) {
-      throw new Error(
-        `[zapp] native Z application worker ${JSON.stringify(worker.id)} requests bytecode; `
-        + "source-module startup must land before the ZJS bytecode loader",
-      );
-    }
   }
 
   const lines: string[] = [];
   workers.forEach((worker, index) => {
     lines.push(
       `const applicationWorkerSource${index}: embed.StaticBytes = `
-      + `embed.bytes(${JSON.stringify(zEmbeddedApplicationWorkerPath(worker, index))});`,
+      + `embed.bytes(${JSON.stringify(zEmbeddedApplicationWorkerPath(index))});`,
     );
   });
   lines.push(

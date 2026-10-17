@@ -12,7 +12,6 @@ describe("resolveApplicationWorkers", () => {
         searchIndexer: {
           script: "src/workers/search-indexer.ts",
           engine: "zjs",
-          bytecode: true,
           capabilities: ["backgroundSearch", "diagnostics"],
           restart: {},
           protocol: {
@@ -39,9 +38,8 @@ describe("resolveApplicationWorkers", () => {
       {
         id: "searchIndexer",
         script: "src/workers/search-indexer.ts",
-        moduleUrl: "/_workers/_headless_searchIndexer.zbc",
+        moduleUrl: "/_workers/_headless_searchIndexer.mjs",
         engine: "zjs",
-        bytecode: true,
         restart: { maxRetries: 3, withinMs: 60_000 },
         capabilities: ["backgroundSearch", "diagnostics"],
         permissions: ["fs:read"],
@@ -56,7 +54,6 @@ describe("resolveApplicationWorkers", () => {
         script: "src/workers/calculator.ts",
         moduleUrl: "/_workers/_headless_calculator.mjs",
         engine: "zjs",
-        bytecode: false,
         restart: false,
         capabilities: [],
         permissions: [],
@@ -70,7 +67,6 @@ describe("resolveApplicationWorkers", () => {
       applicationWorkers: {
         searchIndexer: {
           script: "src/workers/search-indexer.ts",
-          engine: "bare-jsc",
           capabilities: ["backgroundSearch"],
           restart: { maxRetries: 2, withinMs: 5_000 },
         },
@@ -85,7 +81,7 @@ describe("resolveApplicationWorkers", () => {
     expect(source).toContain("configuredApplicationWorkers");
     expect(source).toContain('id: "searchIndexer"');
     expect(source).toContain('moduleUrl: "/_workers/_headless_searchIndexer.mjs"');
-    expect(source).toContain("engine: ApplicationWorkerEngine.bareJsc");
+    expect(source).not.toContain("engine:");
     expect(source).toContain("enabled: true");
     expect(source).toContain("maxRetries: 2");
     expect(source).toContain('worker0Permissions.push("fs:read")');
@@ -134,22 +130,14 @@ describe("resolveApplicationWorkers", () => {
     );
   });
 
-  test("fails closed for engines and bytecode outside the first native tier", () => {
+  test("fails closed for an engine other than zjs from an untyped config", () => {
     const nonZjs = resolveApplicationWorkers({
       applicationWorkers: {
-        indexer: { script: "indexer.ts", engine: "bare-jsc" },
+        indexer: { script: "indexer.ts", engine: "bare-jsc" as unknown as "zjs" },
       },
     }, []);
     expect(() => renderZApplicationWorkerStartup(nonZjs)).toThrow(
       /first native runtime tier supports "zjs"/,
-    );
-    const bytecode = resolveApplicationWorkers({
-      applicationWorkers: {
-        indexer: { script: "indexer.ts", engine: "zjs", bytecode: true },
-      },
-    }, []);
-    expect(() => renderZApplicationWorkerStartup(bytecode)).toThrow(
-      /source-module startup must land before the ZJS bytecode loader/,
     );
   });
 

@@ -204,7 +204,6 @@ import { ApplicationMetadata } from "./application-metadata.zs";
 import { ApplicationPermissions } from "./application-permissions.zs";
 import {
   ApplicationWorkerCatalog,
-  ApplicationWorkerEngine,
   ApplicationWorkerRestartPolicy,
   ConfiguredApplicationWorker,
 } from "./worker/configuration.zs";
@@ -698,7 +697,7 @@ async function stageZApplicationWorkerRuntime(
         + `${builtModule}; build the frontend worker artifacts before the native core`,
       );
     }
-    const embeddedPath = zEmbeddedApplicationWorkerPath(worker, index).replace(/^\.\//, "");
+    const embeddedPath = zEmbeddedApplicationWorkerPath(index).replace(/^\.\//, "");
     const destination = path.join(stagedFramework, embeddedPath);
     await mkdir(path.dirname(destination), { recursive: true });
     await cp(builtModule, destination);
