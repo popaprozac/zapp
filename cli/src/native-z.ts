@@ -723,6 +723,8 @@ async function stageZApplicationWorkerRuntime(
     "-I",
     path.join(source, "framework", "worker"),
     "-fobjc-arc",
+    // Smoke builds log each worker send as test evidence; production does not.
+    ...(process.env.ZAPP_Z_DESKTOP_SMOKE_SUPPORT === "1" ? ["-DZAPP_WORKER_SMOKE_LOG"] : []),
     "-c",
     path.join(adapterDirectory, "zapp_worker_zjs.m"),
     "-o",

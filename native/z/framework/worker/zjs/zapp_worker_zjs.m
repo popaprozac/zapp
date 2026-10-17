@@ -518,6 +518,9 @@ static ZjsValue host_send(
       payload_copy,
       entered_engine->worker->message_context
     );
+    // Smoke evidence only: a synchronous stdout write per send would tax
+    // every production worker message.
+#ifdef ZAPP_WORKER_SMOKE_LOG
     fprintf(
       stdout,
       "application worker %s sent %s\n",
@@ -525,6 +528,7 @@ static ZjsValue host_send(
       channel_copy
     );
     fflush(stdout);
+#endif
     free(channel_copy);
     free(payload_copy);
     return zjs_undefined();
@@ -917,6 +921,7 @@ static void deliver_engine_response(
       payload,
       worker->message_context
     );
+#ifdef ZAPP_WORKER_SMOKE_LOG
     fprintf(
       stdout,
       "application worker %s sent %s\n",
@@ -924,6 +929,7 @@ static void deliver_engine_response(
       channel
     );
     fflush(stdout);
+#endif
   }
   clear_engine_response(engine);
 }
