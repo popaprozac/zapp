@@ -3,7 +3,8 @@
 `zapp package` builds the `.app` bundle; `--sign` signs it with
 `targets.macOS.signingIdentity` and `--notarize` also submits it to Apple.
 The executable is stripped of local symbols. The frontend build is embedded in
-the binary and also copied to `Contents/Resources`, which backs `$resources`.
+the binary; it is also copied to `Contents/Resources` only when
+`security.filesystem.allow` names `$resources`.
 
 ## Custom icon and Info.plist
 

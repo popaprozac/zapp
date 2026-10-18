@@ -518,6 +518,9 @@ Path-based manager calls require a configured filesystem root. A bare
 an item to the operating system Trash rather than permanently deleting it.
 `$resources` is always read-only: `writeText` and `trash` reject any path inside
 it, whatever `allow` or a dialog grant says, because it is signed bundle content.
+Release bundles contain the frontend build under `$resources` only when `allow`
+names `$resources` (or a path inside it); otherwise it exists only embedded in
+the executable.
 
 ## Frontend origin and window URLs
 

@@ -43,13 +43,17 @@ export async function createProductionBundle(opts: PackageOptions): Promise<stri
   const strip = Bun.spawnSync(["strip", "-x", execPath], { stderr: "pipe" });
   if (strip.exitCode !== 0) throw new Error(`[zapp] strip failed: ${strip.stderr.toString()}`);
 
-  // Web assets are embedded in the binary; this copy backs the `$resources` filesystem root.
+  // Web assets are embedded in the binary; copy them only to back an allowed `$resources` root.
   const assetSrc = path.resolve(root, config.assetDir);
-  if (existsSync(assetSrc)) {
-    await cp(assetSrc, resourcesDir, { recursive: true });
-    clog(1, `bundled assets from ${config.assetDir}`);
-  } else {
-    clogError(`warning: asset directory not found: ${assetSrc}`);
+  const resourcesAllowed = (config.fs?.allow ?? [])
+    .some((entry) => entry === "$resources" || entry.startsWith("$resources/"));
+  if (resourcesAllowed) {
+    if (existsSync(assetSrc)) {
+      await cp(assetSrc, resourcesDir, { recursive: true });
+      clog(1, `bundled assets from ${config.assetDir} for $resources`);
+    } else {
+      clogError(`warning: asset directory not found: ${assetSrc}`);
+    }
   }
 
   // Process app icon. Priority: macos.icon → build/macos/icon.*.

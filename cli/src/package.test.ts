@@ -33,3 +33,15 @@ test("package --notarize fails for an ad-hoc signed bundle", async () => {
       .rejects.toThrow("cannot notarize an ad-hoc signed bundle");
   });
 });
+
+test("package copies the frontend into Resources only when $resources is allowed", async () => {
+  for (const [allow, copied] of [[[], false], [["$userData/**"], false], [["$resources/**"], true]] as const) {
+    await withRoot(async (root) => {
+      const binaryPath = path.join(root, "probe");
+      await Bun.write(binaryPath, Bun.file("/usr/bin/true"));
+      await Bun.write(path.join(root, "dist", "index.html"), "<p>probe</p>");
+      const bundle = await createProductionBundle({ root, binaryPath, config: { ...config, fs: { allow: [...allow] } } as ResolvedConfig });
+      expect(await Bun.file(path.join(bundle, "Contents", "Resources", "index.html")).exists()).toBe(copied);
+    });
+  }
+});
