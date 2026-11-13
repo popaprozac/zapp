@@ -85,10 +85,14 @@ The largest functions are bridge routers (selectWindowMessageRouteWithCapabiliti
 
 Packaging now strips local symbols (`strip -x`, as Tauri's size profile
 does), so the packaged executable is 675,744 B. Startup (88 ms) and idle
-footprint (67 MB) are unchanged. Compiling the same generated core at `-Oz`
-instead of the Z driver's release `-O2` brings it to 480,656 B with no
-measurable startup or memory change (90 ms vs 90–92 ms, 15 runs, two rounds);
-that needs a size-optimization setting in Z project manifests.
+footprint (67 MB) are unchanged.
+
+Release builds now compile the generated core at `-Oz` (passed through
+`z build -- -Oz`, after the driver's `-O2`). On Z `fe2453ff` the packaged
+executable is 446,144 B versus 657,824 B at `-O2`, with no measurable startup
+or memory change: 80–84 ms vs 82–83 ms and 77–79 MB vs 77–78 MB (15 runs, two
+rounds each, same tree). Idle memory is higher than the 67 MB above for both
+builds, so that shift is not from `-Oz`.
 
 Electron uses about 1.45 times Zapp's memory, not 4.6 times; Zapp, Tauri and
 Wails are within about 10% of each other, because the system WebView's helper

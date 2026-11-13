@@ -62,6 +62,8 @@ interface BuildNativeZOptions {
   /** Development frontend origin. Absent means packaged embedded assets. */
   devUrl?: string;
   preparedServices?: PreparedZFrontendServices;
+  /** C compiler flags for the generated core, after the optimization level (e.g. sanitizers). */
+  compilerFlags?: string[];
 }
 
 export interface PrepareZFrontendServicesOptions {
@@ -1677,6 +1679,8 @@ export async function buildNativeZ(options: BuildNativeZOptions): Promise<void> 
     await publishNativeArchive(desktopSmokeObject, desktopArchive, options.root);
   }
 
+  // -Oz overrides the driver's release -O2 for the generated core only; prebuilt ZJS keeps its speed.
+  const coreFlags = [...(options.optimize ? ["-Oz"] : []), ...(options.compilerFlags ?? [])];
   await run(
     [
       ...compiler,
@@ -1685,6 +1689,7 @@ export async function buildNativeZ(options: BuildNativeZOptions): Promise<void> 
       "--generated",
       registrationOverlay,
       ...(options.optimize ? ["--release"] : []),
+      ...(coreFlags.length > 0 ? ["--", ...coreFlags] : []),
     ],
     options.root,
   );
