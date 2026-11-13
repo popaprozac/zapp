@@ -192,12 +192,14 @@ export function renderZApplicationWorkerStartup(
   );
   workers.forEach((worker, index) => {
     lines.push(
+      // Bound first: `in` parameters cannot borrow a temporary that owns a String.
+      `  const module${index} = WorkerModule({`,
+      `    source: applicationWorkerSource${index},`,
+      `    name: ${JSON.stringify(worker.moduleUrl)},`,
+      "  });",
       `  const control${index} = startZjsApplicationWorker(`,
       `    ${JSON.stringify(worker.id)},`,
-      "    WorkerModule({",
-      `      source: applicationWorkerSource${index},`,
-      `      name: ${JSON.stringify(worker.moduleUrl)},`,
-      "    }),",
+      `    module${index},`,
       // The escaping worker callback owns its snapshot; catalog stays owned.
       `    copy catalog.entries[${index}].serviceMethods,`,
       `    catalog.entries[${index}].restart,`,

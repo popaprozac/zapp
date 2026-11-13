@@ -373,12 +373,12 @@ lifecycle hooks only for applications that need them. Keeping the graphs
 separate means synchronized or pure services retain the direct synchronous
 fast path, and a strict embedded host does not link task machinery merely
 because the framework also supports suspending services. Registering one
-suspending service does not allocate a task for every service call. Each handler is an
-`on thread.any` callable whose captured graph must be deeply shareable.
-The `NotesService` probe is a readonly ARC class containing a `NotesCore`,
-whose state is protected by `Mutex<NotesState>`, so its handler and lifecycle adapter share identity while
-mutable state remains synchronized instead of making the routing table mutable
-after publication.
+suspending service does not allocate a task for every service call. Each async
+handler is an `on thread.main` callable: WebView calls arrive on main, and worker
+calls are scheduled onto main before dispatch. An async service may therefore
+own main-isolated state, such as the SQLite-backed `NotesCatalog` inside the
+`NotesService` probe. Synchronous handlers stay `on thread.any`, so their
+captured graph must be deeply shareable.
 
 The Notes domain behavior lives once in `NotesCore`. `NotesService` adds the
 suspending desktop and lifecycle contracts; `SyncNotesService` is a thin direct
@@ -634,7 +634,7 @@ method. The framework generates this stored handler contract:
 
 ```z
 type AsyncServiceHandler =
-  async (in invocation: ServiceInvocation) => ServiceOutcome on thread.any;
+  async (in invocation: ServiceInvocation) => ServiceOutcome on thread.main;
 ```
 
 Application code remains concrete and ordinary:

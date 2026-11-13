@@ -18,7 +18,7 @@ import { Map } from "std/collections";
 
 function asyncServiceHandler<T: AsyncService>(
   service: T
-): AsyncServiceHandler {
+): AsyncServiceHandler on thread.main {
   return async move (
     in invocation: ServiceInvocation
   ): ServiceOutcome => await service.invoke(in invocation);
@@ -40,12 +40,12 @@ export struct AsyncServicesBuilder {
     inout this,
     name: String,
     service: T
-  ): void {
+  ): void on thread.main {
     const handler = asyncServiceHandler(service);
     this.asynchronous.add(move name, handler);
   }
 
-  function freeze(move this): AsyncServices {
+  function freeze(move this): AsyncServices on thread.main {
     const { synchronous, asynchronous } = move this;
     const routes = synchronous.freeze();
     const { handlers } = move asynchronous;
@@ -63,7 +63,7 @@ export readonly class AsyncServices {
   async function invoke(
     method: String,
     arguments: String
-  ): ServiceOutcome {
+  ): ServiceOutcome on thread.main {
     let separator: usize = 0;
     while (
       separator < method.byteLength
@@ -100,7 +100,7 @@ export readonly class AsyncServices {
   }
 }
 
-export function createAsyncServices(): AsyncServicesBuilder {
+export function createAsyncServices(): AsyncServicesBuilder on thread.main {
   return AsyncServicesBuilder({
     synchronous: createServices(),
     asynchronous: createAsyncServiceRegistry(),

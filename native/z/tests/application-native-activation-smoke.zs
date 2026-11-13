@@ -51,20 +51,22 @@ function run(): i32 throws ApplicationEventSubscriptionError on thread.main {
   const good = Foundation.NSURL.URLWithString("znotes://notes/42");
   const denied = Foundation.NSURL.URLWithString("https://outside.invalid/private");
   if (good == null || denied == null) return 1;
-  sendURLs(in app, Foundation.NSArray.arrayWithObject(good));
+  const goodURLs = Foundation.NSArray.arrayWithObject(good);
+  const deniedURLs = Foundation.NSArray.arrayWithObject(denied);
+  sendURLs(in app, in goodURLs);
   if (sendReopen(in app)) return 2;
-  sendURLs(in app, Foundation.NSArray.arrayWithObject(denied));
+  sendURLs(in app, in deniedURLs);
   if (observation.urls != 0 || observation.reopens != 0) return 3;
   events.startActivation();
   if (observation.urls != 1 || observation.reopens != 1) return 4;
   if (observation.lastURL != "znotes://notes/42") return 5;
-  sendURLs(in app, Foundation.NSArray.arrayWithObject(good));
+  sendURLs(in app, in goodURLs);
   if (observation.urls != 2) return 6;
   // An accepted request during startup must not enter a fresh blocking loop.
   events.start(move (): void => {});
   events.requestQuit();
   if (runMacOSApplicationLoop() != 0) return 8;
-  sendURLs(in app, Foundation.NSArray.arrayWithObject(good));
+  sendURLs(in app, in goodURLs);
   if (observation.urls != 2) return 7;
   events.finish();
   console.log("AppKit activation selectors preserved startup, live delivery, scheme filtering, and shutdown");

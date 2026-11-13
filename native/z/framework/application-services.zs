@@ -37,7 +37,7 @@ function serviceHandler<T: Service>(service: T): ServiceHandler {
 
 function asyncServiceHandler<T: AsyncService>(
   service: T
-): AsyncServiceHandler {
+): AsyncServiceHandler on thread.main {
   return async move (
     in invocation: ServiceInvocation
   ): ServiceOutcome => await service.invoke(in invocation);
@@ -90,7 +90,7 @@ internal struct ApplicationServicesBuilder {
     inout this,
     name: String,
     service: T
-  ): void {
+  ): void on thread.main {
     const handler = asyncServiceHandler(service);
     this.asynchronous.add(move name, handler);
   }

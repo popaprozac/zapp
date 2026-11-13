@@ -125,7 +125,7 @@ function validateHealth(in response: Option<BridgeResponse>): i32 {
   };
 }
 
-async function validateRoutes(services: AsyncServices): i32 {
+async function validateRoutes(services: AsyncServices): i32 on thread.main {
   const healthRequest =
     '{"t":1,"id":41,"m":"health.status","a":{}}';
   const healthResponse = await routeMessageWithServicesAsync(

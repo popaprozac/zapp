@@ -416,7 +416,7 @@ async function routeMessageAndDeliver(
   services: AsyncServices,
   request: RelatedDocumentRequest,
   tracked: boolean
-): boolean {
+): boolean on thread.main {
   const routed = await routeDecodedMessageWithServicesAsync(
     move message,
     services

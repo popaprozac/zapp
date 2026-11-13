@@ -15,7 +15,7 @@ import { ServiceOutcome } from "./service-contract.zs";
 export async function routeMessageWithServicesAsync(
   source: String,
   services: AsyncServices
-): Option<BridgeResponse> {
+): Option<BridgeResponse> on thread.main {
   const decoded = attempt decodeBridgeMessage(in source);
   match (decoded) {
     failure(error) => return Option.some(
@@ -35,7 +35,7 @@ export async function routeMessageWithServicesAsync(
 export async function routeDecodedMessageWithServicesAsync(
   message: BridgeMessage,
   services: AsyncServices
-): Option<BridgeResponse> {
+): Option<BridgeResponse> on thread.main {
   const kind = message.kind;
   if (kind != BridgeMessageKind.invoke) return Option.none;
   if (message.method == "__zapp:ping") {

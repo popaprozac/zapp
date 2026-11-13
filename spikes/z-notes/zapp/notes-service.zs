@@ -160,16 +160,15 @@ export readonly class NotesService implements ServiceLifecycle {
   ): Option<NoteTransfer> throws NoteTransferError on thread.main {
     const application = Application.current();
     const defaultPath = this.catalog.directory();
-    const selected = attempt await application.dialogs.openFile(
-      OpenDialogOptions({
-        title: "Import Z Notes",
-        defaultPath: move defaultPath,
-        filters: Array<FileFilter>(FileFilter({
-          name: "JSON",
-          extensions: Array<String>("json"),
-        })),
-      })
-    );
+    const options = OpenDialogOptions({
+      title: "Import Z Notes",
+      defaultPath: move defaultPath,
+      filters: Array<FileFilter>(FileFilter({
+        name: "JSON",
+        extensions: Array<String>("json"),
+      })),
+    });
+    const selected = attempt await application.dialogs.openFile(options);
     const selection = match (selected) {
       success(value) => value;
       failure(error) => throw transferDialogError(
@@ -230,17 +229,16 @@ export readonly class NotesService implements ServiceLifecycle {
     const source = encodeNotesDocument(in notes);
     const application = Application.current();
     const defaultPath = this.catalog.directory();
-    const selected = attempt await application.dialogs.saveFile(
-      SaveDialogOptions({
-        title: "Export Z Notes",
-        defaultPath: move defaultPath,
-        defaultName: "z-notes.json",
-        filters: Array<FileFilter>(FileFilter({
-          name: "JSON",
-          extensions: Array<String>("json"),
-        })),
-      })
-    );
+    const options = SaveDialogOptions({
+      title: "Export Z Notes",
+      defaultPath: move defaultPath,
+      defaultName: "z-notes.json",
+      filters: Array<FileFilter>(FileFilter({
+        name: "JSON",
+        extensions: Array<String>("json"),
+      })),
+    });
+    const selected = attempt await application.dialogs.saveFile(options);
     const selection = match (selected) {
       success(value) => value;
       failure(error) => throw transferDialogError(

@@ -1291,7 +1291,7 @@ describe("Z native host inputs", () => {
     );
 
     expect(contracts).toContain("export type AsyncServiceHandler");
-    expect(contracts).toContain("async (in invocation: ServiceInvocation) => ServiceOutcome on thread.any");
+    expect(contracts).toContain("async (in invocation: ServiceInvocation) => ServiceOutcome on thread.main");
     expect(contracts).toContain("export trait AsyncService");
     expect(services).toContain("function registerAsync<T: AsyncService>(");
     expect(services).toContain("readonly Map<String, AsyncServiceHandler>");

@@ -22,13 +22,14 @@ function main(): i32 on thread.main {
   const root = `${scratch}/granted`;
   const nativeRoot: Foundation.NSString = copy root;
   if (!prepare(in nativeRoot)) return 2;
-  let authority = createFilesystemAuthority(ApplicationPaths({
+  const paths = ApplicationPaths({
     executable: `${scratch}/app`,
     resources: `${scratch}/resources`,
     data: `${scratch}/data`,
     config: `${scratch}/config`,
     cache: `${scratch}/cache`,
-  }));
+  });
+  let authority = createFilesystemAuthority(in paths);
   authority.start(macOSFilesystemAuthorityBackend());
   match (attempt authority.grantDirectory(in root)) {
     success => {}
