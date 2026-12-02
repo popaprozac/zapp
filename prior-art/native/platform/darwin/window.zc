@@ -1,3 +1,0 @@
-// This file is intentionally empty.
-// macOS window implementation lives in window.h + window.m (Objective-C).
-// Zen-C trampolines are in window/window.zc.

@@ -1,0 +1,9 @@
+{
+  "package": {
+    "name": "signals",
+    "version": "0.0.0"
+  },
+  "library": {
+    "entry": "src/signals.zs"
+  }
+}

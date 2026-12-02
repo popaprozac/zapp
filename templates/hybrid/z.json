@@ -1,0 +1,9 @@
+{
+  "dependencies": {
+    "zapp": { "path": "../../packages/zapp" }
+  },
+  "target": {
+    "name": "hybrid",
+    "entry": "app.zs"
+  }
+}

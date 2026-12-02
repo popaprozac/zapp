@@ -1,5 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "include": ["runtime/application-api.test.ts", "runtime/related-window-types.test.ts"],
-  "exclude": ["**/node_modules"]
-}

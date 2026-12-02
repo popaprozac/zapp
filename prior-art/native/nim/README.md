@@ -1,1 +1,0 @@
-# Nim orchestration layer (feat/nim-native). Greenfield rebuild of the .zc layer; see docs/archive/superpowers/specs/2026-06-15-nim-migration-design.md and docs/archive/superpowers/plans/2026-06-15-nim-migration-skeleton.md

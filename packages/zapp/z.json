@@ -1,0 +1,12 @@
+{
+  "package": {
+    "name": "zapp",
+    "version": "0.0.0"
+  },
+  "dependencies": {
+    "signals": { "path": "../signals" }
+  },
+  "library": {
+    "entry": "src/zapp.zs"
+  }
+}
