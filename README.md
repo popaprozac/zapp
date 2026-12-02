@@ -13,5 +13,6 @@ The packages build with the `z` compiler from z-lang. From the repository root:
 
 ```sh
 z check packages/signals/src/signals.zs
+z test packages/signals/tests/signals.test.zs
 z check templates/hybrid/app.zs   # resolves zapp and signals through z.json
 ```

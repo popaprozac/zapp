@@ -39,35 +39,77 @@ repository once its API is stable. Framework adapters (`js/solid`, `js/react`,
 
 ## Reactivity (`packages/signals`)
 
+All reactive state lives in a `Runtime`, and every call names it: `rt.signal`,
+`rt.memo`, `rt.effect`, `rt.root`. There is no ambient runtime, so each test
+builds its own.
+
+```z
+const rt = new Runtime(RuntimeOptions());   // manual scheduler: the caller flushes
+const count = rt.signal(1);
+const doubled = rt.memo<i32>(move (): i32 => count.get() * 2);
+const view = rt.root(move (): void => {
+  rt.effect(move (): void => console.log(`${doubled.get()}`));
+});
+count.set(2);    // queued; count.get() is still 1
+rt.flush();      // count 2, doubled 4, the effect logs 4
+view.dispose();  // disposes the effect and runs its cleanups
+```
+
 - `Signal<T>` is an ARC class, so a signal can be shared freely between views,
   closures, and bridges. The values it holds are structs: setting a signal
-  replaces its value; it does not mutate shared state.
-- `memo` derives a value from signals; `effect` runs side effects when its
-  dependencies change.
-- Ownership: a computation created while another computation runs is owned by
-  it. When the owner re-runs or is disposed, the computations it owns are
-  disposed and their cleanups run.
-- Batching is deterministic, following Solid 2.0. Writes are queued and applied
-  at flush, so reads between flushes return the value from the last flush. A
-  flush applies queued writes, brings memos up to date, then runs effects.
-- The library never decides when to flush. A scheduler supplied by the host
-  requests flushes: tests use a manual scheduler that flushes only when told to,
-  and Zapp uses a run-loop scheduler that flushes once per main-thread tick.
+  replaces its value; it does not mutate shared state. `get()` returns a copy
+  and tracks the read; `peek()` does not track.
+- Batching is deterministic, following Solid 2.0. `set` and `update` are
+  queued and applied at flush, so reads between flushes return the value from
+  the last flush. Among queued writes the last `set` wins and `update`s apply
+  in order.
+- `rt.memo` derives a value. It computes once when created, then again only
+  when read after a dependency changed. `rt.effect` runs side effects: first
+  at the next flush, then at each flush after a dependency changed. Memos are
+  brought up to date before an effect reads them, so an effect sees one
+  consistent set of values and runs at most once per flush round.
+- Every write notifies. `rt.signalWith` and `rt.memoWith` take an `equals`
+  function; a write or recompute equal to the previous value notifies
+  nothing. Z structs have no implicit `==`, so equality is opt-in.
+- Ownership: a computation created inside `rt.root` or while another
+  computation runs is owned by it. When the owner re-runs or is disposed, what
+  it owns is disposed first, then cleanups registered with `rt.onCleanup` run,
+  newest first. `rt.untrack` reads without subscribing.
+- A flush applies queued writes, then runs stale effects, and repeats while
+  effects queue more writes. After 100 rounds it stops and asks the scheduler
+  for another flush, so a cycle of effects cannot hold the thread.
+- The library never decides when to flush. `RuntimeOptions.scheduler` is asked
+  once after the first write queued since the last flush. `Scheduler.manual()`,
+  the default, never asks: tests call `rt.flush()`. Zapp passes
+  `Scheduler.create(...)` with a request that flushes once per main-thread
+  tick.
+- A runtime and everything it creates belong to the main thread. Work may run
+  anywhere; its results are written to signals on main. The compiler does not
+  enforce this yet: `on thread.main` types cannot be built in `z test` bodies.
 
 ### Async memos
 
-An async memo is an ordinary memo whose function starts a task in a scope it is
-given:
+Not implemented yet: testing it needs async test bodies in `z test`. The
+approved shape:
 
 ```z
-const user = memo(move (scope) => scope.task(fetch(userId.get())));
+const user = rt.asyncMemo(move (scope: AsyncScope<User, FetchError>) => {
+  const id = userId.get();                                      // tracked
+  return scope.task(async move () => attempt await fetch(id));  // not tracked
+});
 ```
 
 - Dependencies are the signals read before the function returns. Reads inside
   the task are not tracked.
 - A re-run cancels the previous run's task before starting the new one.
   Disposing the memo cancels its live task.
-- The memo's state is `pending`, `ready(T)`, or `failed(E)`.
+- Tasks join one `TaskScope` the host supplies in `RuntimeOptions`. A memo
+  cannot own a scope of its own, because disposal is synchronous and a scope
+  only joins by awaiting `close()`.
+- Its state is read through tracked `status()` (`pending`, `ready`, or
+  `failed`), `value()` (the last ready value, kept while a re-run is pending),
+  and `error()`. Z has no user generic enums, so this is not a single
+  `pending | ready(T) | failed(E)` value.
 - Async-closure sugar may come later; it must lower to this form.
 
 ## Bridge (webview and Z)
