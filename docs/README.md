@@ -23,6 +23,7 @@ reference. Engineering plans and historical material are separated below.
 | [`related-windows.md`](related-windows.md) | Related inspectors, shared frontend state, direct child bridges, and terminal cleanup (macOS) |
 | [`frontend-api.md`](frontend-api.md) | Frontend modules, application lifecycle, dialogs, files, and shell |
 | [`packaging.md`](packaging.md) | Icons, Info.plist, entitlements, signing, and notarization |
+| [`multi-window-state.md`](multi-window-state.md) | Choosing independent/related windows, shared JS workers, and native state ownership; related-window availability is labeled |
 
 Existing document filenames are retained so links remain stable. Future designs
 are labeled as such; platform support and measurements must name the implemented

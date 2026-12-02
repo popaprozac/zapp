@@ -1,5 +1,9 @@
 # Window visibility, focus, and presentation
 
+Planning multiple windows? Start with [window relationships and shared state](multi-window-state.md)
+to separate UI coupling from state lifetime, and distinguish independent windows
+from the related-window design currently in development.
+
 Z windows are application-owned handles. Their UI operations run on
 `thread.main`; keeping a handle does not keep a closed native window alive.
 
