@@ -84,6 +84,17 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   folder relative to the working directory. Its main frame stays on
   `zapp://app`; http, https, and mailto links open in the default browser.
   All WebViews share the default persistent data store.
+- `window.open` opens http, https, and mailto links in the default browser
+  and never a new WebView. Only a click can open one: Zapp turns off
+  WebKit's `javaScriptCanOpenWindowsAutomatically`, which macOS defaults on.
+- `<a download>` of a `blob:` or `data:` URL in the main frame saves to
+  `~/Downloads` under the page's file name (last path component only),
+  numbered like Finder ("report 2.csv") instead of replacing a file. To save
+  one of its own files, a page fetches it and links to
+  `URL.createObjectURL(blob)`: WebKit's downloader can't fetch `zapp://`, so
+  other downloads, and any from an iframe, are cancelled.
+- Camera and microphone need packaging: without the Info.plist usage
+  descriptions WebKit leaves `navigator.mediaDevices` undefined.
 - Closing a window disposes its effects and action connections.
 - `packages/zapp/smoke` drives a window through AppKit (layout, a button, a
   text edit, a divider drag, a resize, close): `cd packages/zapp/smoke && z

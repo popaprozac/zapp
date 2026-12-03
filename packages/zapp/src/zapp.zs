@@ -10,6 +10,7 @@ import { thread } from "std/thread";
 import { Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
 import { Bridge, BridgeSession, isEmpty } from "./bridge.zs";
+import { Downloads, downloadsFolder } from "./downloads.zs";
 // WebKit.h includes AppKit. One import, because a C struct reached through
 // two imports (AppKit.NSRect, WebKit.NSRect) is two different Z types.
 import WebKit from "WebKit/WebKit.h";
@@ -195,6 +196,7 @@ class WindowHost on thread.main {
   connections: Array<objc.Connection>;
   registrations: Array<objc.Registration>;
   delegates: Array<objc.Adapter<WebKit.WKNavigationDelegate>>;   // WebKit holds delegates weakly
+  popups: Array<objc.Adapter<WebKit.WKUIDelegate>>;
   fields: Array<FieldEdits>;
   pages: Array<Page>;
   owner: Option<Owner>;
@@ -249,6 +251,7 @@ class WindowHost on thread.main {
     this.connections = Array<objc.Connection>();
     this.registrations = Array<objc.Registration>();
     this.delegates = Array<objc.Adapter<WebKit.WKNavigationDelegate>>();
+    this.popups = Array<objc.Adapter<WebKit.WKUIDelegate>>();
     this.fields = Array<FieldEdits>();
   }
 
@@ -409,6 +412,7 @@ class WindowHost on thread.main {
     let root: String = entry.stringByDeletingLastPathComponent;
     if (root == "") root = ".";
     const configuration = WebKit.WKWebViewConfiguration.new();
+    configuration.preferences.javaScriptCanOpenWindowsAutomatically = false;   // macOS defaults it on
     const server = new Files({ root: root });
     const files = objc.adapt<WebKit.WKURLSchemeHandler>(server);
     configuration.setURLSchemeHandler(files, forURLScheme: "zapp");
@@ -417,10 +421,15 @@ class WindowHost on thread.main {
     let page = new Page({ view: webview, controller: controller, files: files, session: Option.none });
     if (!isEmpty(in web.bridge)) this.connect(page, BridgeSession.create(in web.bridge));
     page.refresh();
-    const navigation = new Navigation({ page: weak page });
+    const saver = new Downloads({ folder: downloadsFolder() });
+    const navigation = new Navigation({ page: weak page, downloads: objc.adapt<WebKit.WKDownloadDelegate>(saver) });
     const delegate = objc.adapt<WebKit.WKNavigationDelegate>(navigation);
     webview.navigationDelegate = delegate;
     this.delegates.push(delegate);
+    const opener = new Popups({});
+    const popups = objc.adapt<WebKit.WKUIDelegate>(opener);
+    webview.UIDelegate = popups;
+    this.popups.push(popups);
     this.pages.push(page);
     const name: String = entry.lastPathComponent;
     const address: WebKit.NSString = `zapp://app/${name}`;
@@ -508,6 +517,7 @@ function openWindow(app: App, rt: Runtime, window: Window): WindowHost on thread
     connections: Array<objc.Connection>(),
     registrations: Array<objc.Registration>(),
     delegates: Array<objc.Adapter<WebKit.WKNavigationDelegate>>(),
+    popups: Array<objc.Adapter<WebKit.WKUIDelegate>>(),
     fields: Array<FieldEdits>(),
     pages: Array<Page>(),
     owner: Option.none,
@@ -916,6 +926,7 @@ class Messages on thread.main implements WebKit.WKScriptMessageHandler {
 // browser. Each main-frame load on the app origin gets a fresh snapshot.
 class Navigation on thread.main implements WebKit.WKNavigationDelegate {
   page: Weak<Page>;
+  downloads: objc.Adapter<WebKit.WKDownloadDelegate>;   // a download holds its delegate weakly
 
   function decide(
     in webView: WebKit.WKWebView,
@@ -931,6 +942,17 @@ class Navigation on thread.main implements WebKit.WKNavigationDelegate {
     const host = url.host;
     const onApp = scheme != null && host != null && scheme.isEqualToString("zapp") && host.isEqualToString("app");
     const target = action.targetFrame;
+    // `<a download>` of a blob: or data: URL in the app's own page. WebKit's
+    // downloader can't fetch zapp:// URLs, and an iframe can't save files.
+    if (action.shouldPerformDownload) {
+      const saves = scheme != null && (scheme.isEqualToString("blob") || scheme.isEqualToString("data"));
+      if (saves && target != null && target.mainFrame) {
+        decisionHandler(WebKit.WKNavigationActionPolicyDownload);
+      } else {
+        decisionHandler(WebKit.WKNavigationActionPolicyCancel);
+      }
+      return;
+    }
     if (target != null && !target.mainFrame) {
       decisionHandler(WebKit.WKNavigationActionPolicyAllow);  // iframes can't reach the bridge
       return;
@@ -947,10 +969,39 @@ class Navigation on thread.main implements WebKit.WKNavigationDelegate {
       decisionHandler(WebKit.WKNavigationActionPolicyAllow);
       return;
     }
-    if (scheme != null && (scheme.isEqualToString("https") || scheme.isEqualToString("http") || scheme.isEqualToString("mailto"))) {
-      const opened = WebKit.NSWorkspace.sharedWorkspace.openURL(url);
-    }
+    openOutside(in url);
     decisionHandler(WebKit.WKNavigationActionPolicyCancel);
+  }
+
+  function becameDownload(
+    in webView: WebKit.WKWebView,
+    in action: WebKit.WKNavigationAction,
+    in download: WebKit.WKDownload
+  ): void as "webView:navigationAction:didBecomeDownload:" {
+    download.delegate = this.downloads;
+  }
+}
+
+// window.open: web and mail links open outside, like navigation. A page
+// can't open another WebView window.
+class Popups on thread.main implements WebKit.WKUIDelegate {
+  function create(
+    in webView: WebKit.WKWebView,
+    in configuration: WebKit.WKWebViewConfiguration,
+    in action: WebKit.WKNavigationAction,
+    in features: WebKit.WKWindowFeatures
+  ): WebKit.WKWebView | null as "webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:" {
+    const url = action.request.URL;
+    if (url != null) openOutside(in url);
+    return null;
+  }
+}
+
+// Web and mail links go to the user's browser or mail app; others are dropped.
+function openOutside(in url: WebKit.NSURL): void on thread.main {
+  const scheme = url.scheme;
+  if (scheme != null && (scheme.isEqualToString("https") || scheme.isEqualToString("http") || scheme.isEqualToString("mailto"))) {
+    const opened = WebKit.NSWorkspace.sharedWorkspace.openURL(url);
   }
 }
 
