@@ -9,6 +9,7 @@
   },
   "library": {
     "entry": "src/zapp.zs",
+    "exports": { "./bridge": "src/bridge.zs" },
     "native": {
       "link": { "frameworks": ["AppKit", "WebKit"] }
     }

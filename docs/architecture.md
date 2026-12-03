@@ -80,7 +80,10 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   A resize lays out synchronously. Signal writes made outside those
   callbacks show at the next one.
 - A WebView is a leaf view. It has no special status beyond the bridge rules
-  below. It loads `entry` as a file relative to the working directory.
+  below. It loads `zapp://app/<entry's file name>`, served from the entry's
+  folder relative to the working directory. Its main frame stays on
+  `zapp://app`; http, https, and mailto links open in the default browser.
+  All WebViews share the default persistent data store.
 - Closing a window disposes its effects and action connections.
 - `packages/zapp/smoke` drives a window through AppKit (layout, a button, a
   text edit, a divider drag, a resize, close): `cd packages/zapp/smoke && z
@@ -219,32 +222,97 @@ const placed = search.frame();
 
 ## Bridge (webview and Z)
 
-- Each WebView that talks to Z declares its own bridge:
-  `Bridge({ signals, commands, events })`.
-- A WebView without a bridge gets no IPC channel, no injected globals, and no
-  bridge protocol endpoints.
-- A bridge is bound to the application origin. If the WebView navigates to any
-  other origin, the bridge is detached.
-- Signals are mirrored into the page: a snapshot on load, then one batched
-  patch per flush.
-- TypeScript types are generated from the bridge declarations into
-  `zapp.gen.ts`.
+Each WebView declares what its page may reach in native. The types come from
+`zapp/bridge`; the default `Bridge()` is empty and installs no message
+handler and no script.
 
-Type mapping:
+```z
+View.webView({
+  entry: "web/editor.html",
+  bridge: Bridge({
+    name: "editor",                                // the page connects by this name
+    signals: Array<BridgeSignal>(
+      BridgeSignal.write("document", document),    // page: get, subscribe, set
+      BridgeSignal.read("count", count),           // page: get, subscribe
+      BridgeSignal.memo("words", words),
+      BridgeSignal.untyped("layout", layout)       // Signal<String> of JSON text
+    ),
+    commands: Array<BridgeCommand>(BridgeCommand.sync<Note, i32, SaveError>("save", save)),
+    channels: Array<BridgeChannel>(BridgeChannel.both("presence", presence)),
+  }),
+})
+```
 
-| Z | TypeScript |
+- Signals mirror into the page. `untyped` holds JSON text that pages own and
+  share; a write must be JSON, and the page sees `unknown`.
+- Commands are synchronous: `(in input: I) => O throws E` runs on main inside
+  the message callback, so it suits short work. Name the type arguments until
+  Z infers them. Commands that run as tasks come with Z's native async.
+- `new Channel<T>()` carries messages without state; `T` is a struct.
+  `channel.post(message)` reaches Z listeners and pages that listen;
+  `listen(handler)` returns a `Subscription`. A page's post reaches every
+  listener except that page. Bridges choose `listen`, `post`, or `both`.
+  Listeners, like effects, are plain closures.
+- WebViews share state and messages through native: give two bridges the same
+  signal or channel. Same-origin browser APIs (BroadcastChannel, storage) also
+  work, outside the bridge.
+- Wire: JSON text. A page message goes through
+  `webkit.messageHandlers.zapp` as a header line, then a body:
+  `{"kind":"set","name":"title","seq":3}` then `{"value":"Draft"}`. Kinds are
+  `hello`, `set`, `call`, and `post`. Native answers once per tick, after the
+  flush and layout, with one `evaluateJavaScript` batch of patches, command
+  results, channel messages, and errors. Signal values and command inputs and
+  results travel as `{"value": ...}`; channel messages travel bare.
+- Snapshot: a document-start script in the main frame defines
+  `globalThis.__zapp`, the bridge's shape and every signal's value, so a page
+  reads them synchronously at load. It is refreshed before each main-frame load
+  on the app origin. Native sends a page nothing until its `hello`, which also
+  makes native resend every value.
+- Page writes are optimistic. `set` changes the page's value at once. After the
+  flush, native acks the write in a patch carrying the signal's value, changed
+  or not, and the page adopts it once its latest write is acked, so native
+  wins. A refused write (read-only, wrong type) is acked with the current value,
+  so the page reverts, and the page's console logs why.
+- Security: messages count only from the main frame on `zapp://app` (iframes
+  there are refused). Names are checked against the bridge, access per entry;
+  values decode strictly with Z's derived codecs; messages over 8 MiB are
+  dropped. Pages have no OS API of their own, only the bridge's entries.
+- TypeScript types are to be generated from the bridge declarations into
+  `zapp.gen.ts`; not yet, because it needs call-site end offsets from
+  `z metadata`.
+- `packages/zapp/tests/bridge.test.zs` covers the session natively
+  (`cd packages/zapp && z test tests/bridge.test.zs`); it needs a z-lang fix
+  for derived codecs of generic structs across modules. `packages/js/client`
+  tests with `bun test`.
+
+Values on the wire (Z's derived JSON codecs):
+
+| Z | Page |
 | --- | --- |
-| `struct` | `interface` |
-| `enum` | discriminated union |
-| `Option<T>` | `T \| null` |
-| `Task<T, E>` | `Promise<T>`, rejecting with the typed `E` |
-| `u64` | not decided |
+| `struct` | object, fields in declaration order |
+| `String`, `boolean` | string, boolean |
+| `i8`–`i32`, `u8`–`u32`, `f64` | number |
+| `Array<T>` | array |
+| `Option<T>` | the value, or `null` |
+| `enum` | not yet: derived codecs have no enums |
+| `u64`, `i64` | not supported: JSON numbers round above 2^53 |
 
-JS contract:
+JS contract (`@zapp/client`):
 
-- `ZSignal<T>` has `get()`, `subscribe(listener)` returning an unsubscribe
-  function, and an optional `set(value)` present only for writable signals.
-- `ZAsyncSignal<T, E>` adds `status` and `error`.
+- `connect(name)` returns `{ signals, commands, channels }`, the same object on
+  every call. It throws `BridgeError` with code `absent` when the page has no
+  bridge by that name.
+- `ZSignal<T>` has `get()` and `subscribe(listener)`, which returns an
+  unsubscribe function. `ZWritableSignal<T>` adds `set(value)`, present only
+  for writable signals.
+- A command is `(input, { signal }) => Promise<O>`. It rejects with
+  `CommandError`, whose `error` is the command's typed error, or with
+  `BridgeError` (`bad-input`, `unknown`, `encode`, `cancelled`). Aborting
+  stops waiting; the command still runs.
+- A channel has `listen(listener)`, which returns an unsubscribe function, and
+  `post(message)`, each present only with that access.
+- `ZAsyncSignal<T, E>` adds `status` and `error` (with async memos; not
+  bridged yet).
 - Framework adapters are thin wrappers over that contract: Svelte
   `createSubscriber`, React `useSyncExternalStore`, Solid `from()`, Vue
   `customRef`.
@@ -254,7 +322,7 @@ JS contract:
 - Native event handlers are owned Z closures (`move () => ...`) with semantic
   names such as `onPress` and `onSelect`, not `onClick` or `onTap`.
 - JS hears native events only through bridge signals (the default) or bridge
-  event channels.
+  channels.
 - JS never attaches handlers to native views directly.
 
 ## Web tooling

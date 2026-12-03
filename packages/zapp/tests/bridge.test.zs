@@ -1,0 +1,152 @@
+import { expect } from "std/test";
+import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
+import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Channel } from "../src/bridge.zs";
+
+export struct Note {
+  title: String;
+  pinned: boolean = false;
+}
+
+export struct SaveError {
+  reason: String;
+}
+
+export struct Cursor {
+  line: i32;
+  column: i32;
+}
+
+// Closures own their captures, so tests record through a shared class.
+class Heard {
+  lines: Array<String>;
+
+  function add(inout this, line: String): void {
+    this.lines.push(line);
+  }
+}
+
+function save(in note: Note): i32 throws SaveError {
+  if (note.title == "") throw SaveError({ reason: "empty title" });
+  return 7;
+}
+
+// Runs the session's effects under a root, as a window does.
+function watch(rt: Runtime, session: BridgeSession): Owner {
+  const effects = session.effects();
+  return rt.root(move (): void => {
+    let index: usize = 0;
+    while (index < effects.length) {
+      rt.effect(effects[index]);
+      index = index + 1;
+    }
+  });
+}
+
+test "the snapshot carries the shape and every value" {
+  const rt = new Runtime(RuntimeOptions());
+  const title = rt.signal("Draft");
+  const count = rt.signal(2);
+  const doubled = rt.memo<i32>(move (): i32 => count.get() * 2);
+  const presence = new Channel<Cursor>();
+  const session = BridgeSession.create(Bridge({
+    name: "editor",
+    signals: Array<BridgeSignal>(BridgeSignal.write("title", title), BridgeSignal.read("count", count), BridgeSignal.memo("doubled", doubled)),
+    commands: Array<BridgeCommand>(BridgeCommand.sync<Note, i32, SaveError>("save", save)),
+    channels: Array<BridgeChannel>(BridgeChannel.both("presence", presence)),
+  }));
+  const script = session.snapshot();
+  expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"editor","signals":{"title":{"writable":true,"wire":{"value":"Draft"}},"count":{"writable":false,"wire":{"value":2}},"doubled":{"writable":false,"wire":{"value":4}}},"commands":["save"],"channels":{"presence":{"listen":true,"post":true}}},b(batch){}};`);
+}
+
+test "a set is acked with the flushed value, and other pages get the patch" {
+  const rt = new Runtime(RuntimeOptions());
+  const note = rt.signal(Note({ title: "a" }));
+  const editor = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.write("note", note)) }));
+  const preview = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.read("note", note)) }));
+  const first = watch(rt, editor);
+  const second = watch(rt, preview);
+  expect(editor.batch()).toEqual("");          // nothing before hello
+  editor.receive("{\"kind\":\"hello\"}");
+  preview.receive("{\"kind\":\"hello\"}");
+  rt.flush();
+  const startEditor = editor.batch();
+  const startPreview = preview.batch();
+  expect(startPreview).toEqual(`__zapp.b({"patches":[{"name":"note","wire":{"value":{"title":"a","pinned":false}}}],"results":[],"messages":[],"errors":[]})`);
+  editor.receive("{\"kind\":\"set\",\"name\":\"note\",\"seq\":4}\n{\"value\":{\"title\":\"b\",\"pinned\":true}}");
+  rt.flush();
+  expect(editor.batch()).toEqual(`__zapp.b({"patches":[{"name":"note","ack":4,"wire":{"value":{"title":"b","pinned":true}}}],"results":[],"messages":[],"errors":[]})`);
+  expect(preview.batch()).toEqual(`__zapp.b({"patches":[{"name":"note","wire":{"value":{"title":"b","pinned":true}}}],"results":[],"messages":[],"errors":[]})`);
+  expect(editor.batch()).toEqual("");
+}
+
+test "a rejected set is acked with the current value and an error" {
+  const rt = new Runtime(RuntimeOptions());
+  const count = rt.signal(2);
+  const session = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.read("count", count), BridgeSignal.write("other", count)) }));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"set\",\"name\":\"count\",\"seq\":1}\n{\"value\":9}");
+  session.receive("{\"kind\":\"set\",\"name\":\"other\",\"seq\":2}\n{\"value\":\"nope\"}");
+  rt.flush();
+  expect(count.get()).toEqual(2);
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"count","ack":1,"wire":{"value":2}},{"name":"other","ack":2,"wire":{"value":2}}],"results":[],"messages":[],"errors":["signal count is read-only","signal other: expected signed JSON integer"]})`);
+}
+
+test "a call answers ok, a typed error, bad input, or unknown" {
+  const rt = new Runtime(RuntimeOptions());
+  const session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.sync<Note, i32, SaveError>("save", save)) }));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":1}\n{\"value\":{\"title\":\"t\"}}");
+  session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":2}\n{\"value\":{\"title\":\"\"}}");
+  session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":3}\n{\"value\":3}");
+  session.receive("{\"kind\":\"call\",\"name\":\"load\",\"id\":4}\n{\"value\":null}");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}},{"id":3,"result":{"bridge":{"code":"bad-input","message":"expected JSON object"}}},{"id":4,"result":{"bridge":{"code":"unknown","message":"no command load"}}}],"messages":[],"errors":[]})`);
+}
+
+test "a page's post reaches Z and other pages, not itself" {
+  const rt = new Runtime(RuntimeOptions());
+  const presence = new Channel<Cursor>();
+  const heard = new Heard({ lines: Array<String>() });
+  const listening = presence.listen(move (in cursor: Cursor): void => heard.add(`z ${cursor.line}:${cursor.column}`));
+  const editor = BridgeSession.create(Bridge({ channels: Array<BridgeChannel>(BridgeChannel.both("presence", presence)) }));
+  const preview = BridgeSession.create(Bridge({ channels: Array<BridgeChannel>(BridgeChannel.listen("presence", presence)) }));
+  editor.receive("{\"kind\":\"hello\"}");
+  preview.receive("{\"kind\":\"hello\"}");
+  editor.receive("{\"kind\":\"post\",\"name\":\"presence\"}\n{\"line\":3,\"column\":7}");
+  preview.receive("{\"kind\":\"post\",\"name\":\"presence\"}\n{\"line\":1,\"column\":1}");
+  expect(heard.lines.length).toEqual(1);
+  expect(heard.lines[0]).toEqual("z 3:7");
+  expect(editor.batch()).toEqual("");
+  expect(preview.batch()).toEqual(`__zapp.b({"patches":[],"results":[],"messages":[{"name":"presence","message":{"line":3,"column":7}}],"errors":["no channel presence to post to"]})`);
+  presence.post(Cursor({ line: 5, column: 0 }));
+  expect(editor.batch()).toEqual(`__zapp.b({"patches":[],"results":[],"messages":[{"name":"presence","message":{"line":5,"column":0}}],"errors":[]})`);
+  editor.dispose();
+  presence.post(Cursor({ line: 6, column: 0 }));
+  expect(editor.batch()).toEqual("");
+  expect(heard.lines.length).toEqual(3);
+}
+
+test "untyped signals hold JSON text and refuse anything else" {
+  const rt = new Runtime(RuntimeOptions());
+  const layout = rt.signal("null");
+  const session = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.untyped("layout", layout)) }));
+  session.receive("{\"kind\":\"set\",\"name\":\"layout\",\"seq\":1}\n{\"value\":{\"panes\":[0.3,0.7]}}");
+  rt.flush();
+  expect(layout.get()).toEqual("{\"panes\":[0.3,0.7]}");
+  session.receive("{\"kind\":\"set\",\"name\":\"layout\",\"seq\":2}\n{\"value\":{\"panes\":[0.3,}");
+  rt.flush();
+  expect(layout.get()).toEqual("{\"panes\":[0.3,0.7]}");
+}
+
+test "hello resends every value; junk and oversize messages are reported" {
+  const rt = new Runtime(RuntimeOptions());
+  const title = rt.signal("a");
+  const session = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.read("title", title), BridgeSignal.read("title", title)) }));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("not json");
+  let big = "x";
+  while (big.byteLength <= 8388608) {
+    big = `${big}${big}`;
+  }
+  session.receive(big);
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"title","wire":{"value":"a"}},{"name":"title","wire":{"value":"a"}}],"results":[],"messages":[],"errors":["signal title is listed twice","bad message header: expected JSON object","message of 16777216 bytes dropped: the limit is 8388608"]})`);
+}

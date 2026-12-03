@@ -9,6 +9,7 @@ import objc from "std/objc";
 import { thread } from "std/thread";
 import { Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
+import { Bridge, BridgeSession, isEmpty } from "./bridge.zs";
 // WebKit.h includes AppKit. One import, because a C struct reached through
 // two imports (AppKit.NSRect, WebKit.NSRect) is two different Z types.
 import WebKit from "WebKit/WebKit.h";
@@ -54,6 +55,7 @@ export struct TextField {
 
 export struct WebView {
   entry: String;                   // "web/index.html", never a URL
+  bridge: Bridge = Bridge();       // what the page may reach in native; empty installs nothing
   style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
 }
 
@@ -118,6 +120,7 @@ export class App on thread.main {
     while (index < this.windows.length) {
       const host = this.windows[index];
       host.arrange();
+      host.send();
       index = index + 1;
     }
   }
@@ -190,7 +193,10 @@ class WindowHost on thread.main {
   placed: Array<Placed>;
   effects: Effects;
   connections: Array<objc.Connection>;
+  registrations: Array<objc.Registration>;
+  delegates: Array<objc.Adapter<WebKit.WKNavigationDelegate>>;   // WebKit holds delegates weakly
   fields: Array<FieldEdits>;
+  pages: Array<Page>;
   owner: Option<Owner>;
   app: Weak<App>;
   arranging: boolean;
@@ -234,8 +240,25 @@ class WindowHost on thread.main {
       none => {}
     }
     this.owner = Option.none;
+    let index: usize = 0;
+    while (index < this.pages.length) {
+      this.pages[index].dispose();
+      index = index + 1;
+    }
+    this.pages = Array<Page>();
     this.connections = Array<objc.Connection>();
+    this.registrations = Array<objc.Registration>();
+    this.delegates = Array<objc.Adapter<WebKit.WKNavigationDelegate>>();
     this.fields = Array<FieldEdits>();
+  }
+
+  // Sends each bridged page what its session queued. After a flush.
+  function send(): void {
+    let index: usize = 0;
+    while (index < this.pages.length) {
+      this.pages[index].send();
+      index = index + 1;
+    }
   }
 
   // From AppWindow.close: the window is going away.
@@ -379,18 +402,52 @@ class WindowHost on thread.main {
     return node;
   }
 
+  // The page loads from zapp://app/, served from the entry's folder. Every
+  // WebView shares the default persistent data store, so pages share storage.
   function mountWebView(inout this, in web: WebView, parent: WebKit.NSView): Node {
+    const entry: WebKit.NSString = copy web.entry;
+    let root: String = entry.stringByDeletingLastPathComponent;
+    if (root == "") root = ".";
     const configuration = WebKit.WKWebViewConfiguration.new();
+    const server = new Files({ root: root });
+    const files = objc.adapt<WebKit.WKURLSchemeHandler>(server);
+    configuration.setURLSchemeHandler(files, forURLScheme: "zapp");
+    const controller = configuration.userContentController;
     const webview = WebKit.WKWebView.alloc().initWithFrame(WebKit.CGRectMake(0, 0, 0, 0), configuration: configuration);
-    // shortcut: loads the entry from the working directory; zapp:// with
-    // std/embed and the Vite dev server come with the web tooling.
-    const file = WebKit.NSURL.fileURLWithPath(web.entry);
-    const folder = file.URLByDeletingLastPathComponent;
-    if (folder != null) webview.loadFileURL(file, allowingReadAccessToURL: folder);
+    let page = new Page({ view: webview, controller: controller, files: files, session: Option.none });
+    if (!isEmpty(in web.bridge)) this.connect(page, BridgeSession.create(in web.bridge));
+    page.refresh();
+    const navigation = new Navigation({ page: weak page });
+    const delegate = objc.adapt<WebKit.WKNavigationDelegate>(navigation);
+    webview.navigationDelegate = delegate;
+    this.delegates.push(delegate);
+    this.pages.push(page);
+    const name: String = entry.lastPathComponent;
+    const address: WebKit.NSString = `zapp://app/${name}`;
+    const url = WebKit.NSURL.URLWithString(address);
+    if (url != null) webview.loadRequest(WebKit.NSURLRequest.requestWithURL(url));
     parent.addSubview(webview);
     const node = Node.leaf(web.style, measureNothing());
     this.place(node, webview);
     return node;
+  }
+
+  // Gives a page its bridge session: the effects that queue its patches, and
+  // the message handler.
+  function connect(inout this, page: Page, session: BridgeSession): void {
+    const effects = session.effects();
+    let index: usize = 0;
+    while (index < effects.length) {
+      this.effects.items.push(effects[index]);
+      index = index + 1;
+    }
+    page.attach(session);
+    const messages = new Messages({ page: weak page, app: this.app });
+    const controller = page.controller;
+    this.registrations.push(objc.register({
+      add: controller.addScriptMessageHandler(messages, "zapp"),
+      remove: controller.removeScriptMessageHandlerForName("zapp"),
+    }));
   }
 
   // The split fills its parent; SplitView sizes the panes, AppKit drags the dividers.
@@ -449,7 +506,10 @@ function openWindow(app: App, rt: Runtime, window: Window): WindowHost on thread
     placed: Array<Placed>(),
     effects: new Effects({ items: Array<() => void>() }),
     connections: Array<objc.Connection>(),
+    registrations: Array<objc.Registration>(),
+    delegates: Array<objc.Adapter<WebKit.WKNavigationDelegate>>(),
     fields: Array<FieldEdits>(),
+    pages: Array<Page>(),
     owner: Option.none,
     app: weak app,
     arranging: false,
@@ -755,4 +815,201 @@ class FieldEdits on thread.main {
     const link = this.app;
     settleApp(in link);
   }
+}
+
+// A WebView's page: its files, and its bridge session when it has one.
+class Page on thread.main {
+  view: WebKit.WKWebView;
+  controller: WebKit.WKUserContentController;
+  files: objc.Adapter<WebKit.WKURLSchemeHandler>;
+  session: Option<BridgeSession>;
+
+  function attach(inout this, session: BridgeSession): void {
+    this.session = Option.some(session);
+  }
+
+  // From the message handler: a main-frame message on the app origin.
+  function receive(in text: String): void {
+    match (this.session) {
+      some(session) => {
+        let live = session;
+        live.receive(in text);
+      }
+      none => {}
+    }
+  }
+
+  // Replaces the document-start script with current values, so the next
+  // document reads them at load. Its hello then fetches anything newer.
+  function refresh(): void {
+    match (this.session) {
+      some(session) => {
+        const source = session.snapshot();
+        const script = WebKit.WKUserScript.alloc().initWithSource(
+          move source,
+          injectionTime: WebKit.WKUserScriptInjectionTimeAtDocumentStart,
+          forMainFrameOnly: true
+        );
+        this.controller.removeAllUserScripts();
+        this.controller.addUserScript(script);
+      }
+      none => {}
+    }
+  }
+
+  function send(): void {
+    match (this.session) {
+      some(session) => {
+        let live = session;
+        const script = live.batch();
+        if (script != "") this.view.evaluateJavaScript(move script, completionHandler: (result, error): void => {});
+      }
+      none => {}
+    }
+  }
+
+  function dispose(): void {
+    match (this.session) {
+      some(session) => {
+        let live = session;
+        live.dispose();
+      }
+      none => {}
+    }
+  }
+}
+
+// Bridge messages count only from the main frame on the app origin: srcdoc
+// and same-origin iframes report zapp://app too, so the origin alone is not
+// enough.
+class Messages on thread.main implements WebKit.WKScriptMessageHandler {
+  page: Weak<Page>;
+  app: Weak<App>;
+
+  function receive(
+    in controller: WebKit.WKUserContentController,
+    in message: WebKit.WKScriptMessage
+  ): void as "userContentController:didReceiveScriptMessage:" {
+    const frame = message.frameInfo;
+    const origin = frame.securityOrigin;
+    const scheme: String = origin.protocol;
+    const host: String = origin.host;
+    if (!frame.mainFrame || scheme != "zapp" || host != "app") return;
+    const body = message.body;
+    if (body instanceof WebKit.NSString) {
+      const text: String = body;
+      const link = this.page;
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(page) => {
+          page.receive(in text);
+        }
+        failure(error) => {}
+      }
+      const app = this.app;
+      settleApp(in app);
+    }
+  }
+}
+
+// The main frame stays on the app origin; web links open in the default
+// browser. Each main-frame load on the app origin gets a fresh snapshot.
+class Navigation on thread.main implements WebKit.WKNavigationDelegate {
+  page: Weak<Page>;
+
+  function decide(
+    in webView: WebKit.WKWebView,
+    in action: WebKit.WKNavigationAction,
+    in decisionHandler: (policy: WebKit.WKNavigationActionPolicy) => void
+  ): void as "webView:decidePolicyForNavigationAction:decisionHandler:" {
+    const url = action.request.URL;
+    if (url == null) {
+      decisionHandler(WebKit.WKNavigationActionPolicyCancel);
+      return;
+    }
+    const scheme = url.scheme;
+    const host = url.host;
+    const onApp = scheme != null && host != null && scheme.isEqualToString("zapp") && host.isEqualToString("app");
+    const target = action.targetFrame;
+    if (target != null && !target.mainFrame) {
+      decisionHandler(WebKit.WKNavigationActionPolicyAllow);  // iframes can't reach the bridge
+      return;
+    }
+    if (target != null && onApp) {
+      const link = this.page;
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(page) => {
+          page.refresh();
+        }
+        failure(error) => {}
+      }
+      decisionHandler(WebKit.WKNavigationActionPolicyAllow);
+      return;
+    }
+    if (scheme != null && (scheme.isEqualToString("https") || scheme.isEqualToString("http") || scheme.isEqualToString("mailto"))) {
+      const opened = WebKit.NSWorkspace.sharedWorkspace.openURL(url);
+    }
+    decisionHandler(WebKit.WKNavigationActionPolicyCancel);
+  }
+}
+
+// Serves zapp://app/<path> from the entry's folder. shortcut: files come from
+// the working directory; embedded builds (std/embed) and the Vite dev server
+// come with the web tooling.
+class Files on thread.main implements WebKit.WKURLSchemeHandler {
+  root: String;
+
+  function start(
+    in webView: WebKit.WKWebView,
+    in task: WebKit.WKURLSchemeTask
+  ): void as "webView:startURLSchemeTask:" {
+    const url = task.request.URL;
+    if (url == null) {
+      refuse(task, 400);
+      return;
+    }
+    const host = url.host;
+    const requested = url.path;
+    if (host == null || requested == null || !host.isEqualToString("app") || requested.containsString("..")) {
+      refuse(task, 403);
+      return;
+    }
+    const path: String = requested;
+    const file: WebKit.NSString = `${this.root}${path}`;
+    const data = WebKit.NSData.dataWithContentsOfFile(file);
+    if (data == null) {
+      refuse(task, 404);
+      return;
+    }
+    const response = WebKit.NSURLResponse.alloc().initWithURL(
+      url,
+      MIMEType: mimeType(requested),
+      expectedContentLength: isize(data.length),
+      textEncodingName: "utf-8"
+    );
+    task.didReceiveResponse(response);
+    task.didReceiveData(data);
+    task.didFinish();
+  }
+
+  function stop(
+    in webView: WebKit.WKWebView,
+    in task: WebKit.WKURLSchemeTask
+  ): void as "webView:stopURLSchemeTask:" {}
+}
+
+// WebKit needs exact types for module scripts and stylesheets; it sniffs the rest.
+function mimeType(in path: WebKit.NSString): WebKit.NSString on thread.main {
+  if (path.hasSuffix(".html")) return "text/html";
+  if (path.hasSuffix(".js") || path.hasSuffix(".mjs")) return "text/javascript";
+  if (path.hasSuffix(".css")) return "text/css";
+  if (path.hasSuffix(".json")) return "application/json";
+  if (path.hasSuffix(".svg")) return "image/svg+xml";
+  if (path.hasSuffix(".wasm")) return "application/wasm";
+  return "application/octet-stream";
+}
+
+function refuse(in task: WebKit.WKURLSchemeTask, status: isize): void on thread.main {
+  task.didFailWithError(WebKit.NSError.errorWithDomain("zapp", code: status, userInfo: null));
 }
