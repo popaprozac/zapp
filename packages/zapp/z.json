@@ -8,6 +8,9 @@
     "signals": { "path": "../signals" }
   },
   "library": {
-    "entry": "src/zapp.zs"
+    "entry": "src/zapp.zs",
+    "native": {
+      "link": { "frameworks": ["AppKit", "WebKit"] }
+    }
   }
 }

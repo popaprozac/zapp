@@ -33,10 +33,59 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
 
 - Zapp is a library, not a runtime that owns the process. The application's
   entry point is `export function main(): i32` in `app.zs`.
-- The UI is a view tree built with struct-literal constructors such as
-  `Window({ ... })`, `Split({ ... })`, `Sidebar({ ... })`, and `WebView({ ... })`.
+- `App.create()` sets up the AppKit application and a signals `Runtime`.
+  `app.open(Window({ title, width, height, content }))` opens a window, and
+  `app.run()` returns when the last window closes (0) or after
+  `app.quit(code)`.
+- A window's `content` is a `View`, one enum so children of mixed kinds fit
+  in one `Array<View>`. Payloads are built from object literals:
+
+  ```z
+  View.column({
+    style: Style({ padding: Insets.all(8), gap: 8 }),
+    children: Array<View>(
+      View.button({ title: () => "Save", onPress: move () => save() }),
+      View.split({ panes: Array<View>(
+        View.sidebar({ style: Style({ width: Length.fixed(220) }) }),
+        View.webView({ entry: "web/index.html" })
+      ) }),
+      View.text({ value: move () => status.get() })
+    ),
+  })
+  ```
+
+- Reactive props are closures that Zapp reads in effects (`value: () =>
+  String`; a static value is `() => "Notes"`). `TextField` takes a
+  `Signal<String>`: edits set it, and sets show in the field. Style is static.
+- Each view gets a layout `Node` and, except `spacer`, one AppKit view:
+
+  | View | AppKit | Default size |
+  | --- | --- | --- |
+  | `row`, `column`, `overlay` | flipped NSView | fit (layout) |
+  | `spacer` | none | grow on both axes |
+  | `text` | wrapping NSTextField label | fit, wrapped to the proposed width |
+  | `button` | push NSButton | fit |
+  | `textField` | NSTextField | grow in width, fit in height |
+  | `webView` | WKWebView | grow on both axes |
+  | `split` | NSSplitView | grow on both axes |
+  | `sidebar` | NSVisualEffectView, sidebar material | a column |
+
+- The window's content and each split pane are layout roots, laid out at
+  their view's size; their `fit` axes grow. A split's first pane, if it is a
+  `sidebar`, starts at its fixed width (else 200 points) and keeps it when the
+  split resizes; the other panes share the rest in proportion, equally at
+  first. AppKit drags the dividers.
+- After each callback Zapp dispatches (a button action, a text edit, Return
+  in a field, `open`, `run`), it runs `rt.flush()` and lays out every window.
+  A resize lays out synchronously. Signal writes made outside those
+  callbacks show at the next one.
 - A WebView is a leaf view. It has no special status beyond the bridge rules
-  below.
+  below. It loads `entry` as a file relative to the working directory.
+- Closing a window disposes its effects and action connections.
+- `packages/zapp/smoke` drives a window through AppKit (layout, a button, a
+  text edit, a divider drag, a resize, close): `cd packages/zapp/smoke && z
+  run main.zs` exits 0 when every check passes. It needs z-lang fixes that
+  are not on z-lang main yet.
 
 ## Reactivity (`packages/signals`)
 

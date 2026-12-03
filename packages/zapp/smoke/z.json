@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "layout": { "path": "../../layout" },
+    "signals": { "path": "../../signals" },
+    "zapp": { "path": ".." }
+  },
+  "target": {
+    "name": "zapp-smoke",
+    "entry": "main.zs",
+    "platform": "macos",
+    "minimumVersion": "14.0"
+  }
+}

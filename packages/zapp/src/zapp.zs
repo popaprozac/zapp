@@ -1,1 +1,758 @@
 // Zapp: native host, view DSL, and webview bridge. See docs/architecture.md.
+//
+// An app describes each window's views once as a `View` value. Zapp mounts it
+// into retained AppKit views, one layout node per view, and binds reactive
+// props with effects. After every callback Zapp dispatches (an action, an
+// edit, a resize), it flushes the runtime and lays out what changed.
+
+import objc from "std/objc";
+import { thread } from "std/thread";
+import { Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
+import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
+// WebKit.h includes AppKit. One import, because a C struct reached through
+// two imports (AppKit.NSRect, WebKit.NSRect) is two different Z types.
+import WebKit from "WebKit/WebKit.h";
+
+// One type for every view, so children of mixed kinds fit in one Array. Each
+// payload is built from a bare object literal: View.text({ value: () => "Hi" }).
+export enum View {
+  row Stack,          // children left to right
+  column Stack,       // children top to bottom
+  overlay Stack,      // children on top of one another
+  spacer,             // grows along its parent's stack; no native view
+  text Text,
+  button Button,
+  textField TextField,
+  webView WebView,
+  split Split,        // side-by-side panes with draggable dividers
+  sidebar Stack,      // a split's first pane: a column with sidebar material
+}
+
+export struct Stack {
+  style: Style = Style();          // Zapp sets style.stack from the variant
+  children: Array<View> = Array<View>();
+}
+
+export struct Text {
+  value: () => String;             // read in an effect; wraps to its width
+  style: Style = Style();
+}
+
+export struct Button {
+  title: () => String;
+  onPress: () => void;
+  enabled: () => boolean = () => true;
+  style: Style = Style();
+}
+
+export struct TextField {
+  value: Signal<String>;           // two-way: edits set it, sets show up
+  placeholder: String = "";
+  onSubmit?: () => void;           // Return in the field
+  style: Style = Style({ width: Length.grow(1) });
+}
+
+export struct WebView {
+  entry: String;                   // "web/index.html", never a URL
+  style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
+}
+
+export struct Split {
+  panes: Array<View> = Array<View>();   // a sidebar, if any, comes first
+}
+
+export struct Window {
+  title: () => String;
+  width: f32 = 800;                // initial content size in points
+  height: f32 = 600;
+  content: View;
+}
+
+export class App on thread.main {
+  private rt: Runtime;
+  private windows: Array<WindowHost>;
+  private code: i32;
+
+  private constructor(rt: Runtime) {
+    this.rt = rt;
+    this.windows = Array<WindowHost>();
+    this.code = 0;
+  }
+
+  // The AppKit application and a runtime. Zapp flushes it after each callback
+  // it dispatches, then lays out the windows.
+  static function create(): App {
+    const application = WebKit.NSApplication.sharedApplication;
+    application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
+    return new App(new Runtime(RuntimeOptions()));
+  }
+
+  function runtime(): Runtime {
+    return this.rt;
+  }
+
+  function open(inout this, window: Window): void {
+    const host = openWindow(this, this.rt, window);
+    this.windows.push(host);
+    this.settle();
+  }
+
+  // Runs until the last window closes or quit(); returns the quit code.
+  function run(inout this): i32 {
+    this.settle();
+    const application = WebKit.NSApplication.sharedApplication;
+    application.activate();
+    application.run();
+    return this.code;
+  }
+
+  function quit(inout this, code: i32): void {
+    this.code = code;
+    stopRunLoop();
+  }
+
+  // Applies queued signal writes, runs effects, and lays out every window.
+  internal function settle(): void {
+    this.rt.flush();
+    let index: usize = 0;
+    while (index < this.windows.length) {
+      const host = this.windows[index];
+      host.arrange();
+      index = index + 1;
+    }
+  }
+
+  internal function closed(inout this, closing: WindowHost): void {
+    let kept = Array<WindowHost>();
+    let index: usize = 0;
+    while (index < this.windows.length) {
+      const host = this.windows[index];
+      if (host == closing) {
+        host.dispose();
+      } else {
+        kept.push(host);
+      }
+      index = index + 1;
+    }
+    this.windows = kept;
+    if (this.windows.length == 0) this.quit(0);
+  }
+}
+
+// app.stop takes effect after the current event, so post one to end the loop.
+function stopRunLoop(): void on thread.main {
+  const application = WebKit.NSApplication.sharedApplication;
+  application.stop(null);
+  const noModifiers = WebKit.NSEventModifierFlagCapsLock ^ WebKit.NSEventModifierFlagCapsLock;
+  const wake = WebKit.NSEvent.otherEventWithType(
+    WebKit.NSEventTypeApplicationDefined,
+    location: WebKit.NSMakePoint(0, 0), modifierFlags: noModifiers,
+    timestamp: 0, windowNumber: 0, context: null, subtype: 0, data1: 0, data2: 0
+  );
+  if (wake != null) application.postEvent(wake, atStart: true);
+}
+
+function settleApp(in link: Weak<App>): void on thread.main {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      app.settle();
+    }
+    failure(error) => {}
+  }
+}
+
+// The effects a mount collects, created under the window's root owner once
+// the tree is built. A plain class, so the root's closure may hold it.
+class Effects {
+  items: Array<() => void>;
+}
+
+// A mounted view: its layout node, its native view, and the frame last set on
+// it, so a pass sets only frames that changed.
+struct Placed {
+  node: Node;
+  view: WebKit.NSView;
+  applied: Frame;
+}
+
+// A tree laid out at its view's full size: the window's content, or a split
+// pane, whose size AppKit sets.
+struct LayoutRoot {
+  node: Node;
+  view: HostView;
+}
+
+// Everything Z owns for one window. Native views hold it only weakly.
+class WindowHost on thread.main {
+  window: AppWindow;
+  roots: Array<LayoutRoot>;        // the content first, then panes, outer first
+  placed: Array<Placed>;
+  effects: Effects;
+  connections: Array<objc.Connection>;
+  fields: Array<FieldEdits>;
+  owner: Option<Owner>;
+  app: Weak<App>;
+  arranging: boolean;
+
+  // Lays out each root at its view's size and the backing scale, then sets
+  // the frames that changed. Setting a split's frame makes AppKit size its
+  // panes, so a pane is laid out after the root holding its split.
+  function arrange(inout this): void {
+    if (this.arranging) return;    // a pane resized by the frames this pass sets
+    this.arranging = true;
+    const scale = f32(this.window.backingScaleFactor);
+    let index: usize = 0;
+    while (index < this.roots.length) {
+      const size = this.roots[index].view.bounds.size;
+      layout(this.roots[index].node, Proposal({ width: f32(size.width), height: f32(size.height) }), scale);
+      this.apply();
+      index = index + 1;
+    }
+    this.arranging = false;
+  }
+
+  // Frames are relative to the parent node, and every node with children has
+  // a native view, so they apply directly.
+  function apply(inout this): void {
+    let index: usize = 0;
+    while (index < this.placed.length) {
+      const frame = this.placed[index].node.frame();
+      if (!sameFrame(frame, this.placed[index].applied)) {
+        this.placed[index].view.frame = WebKit.NSMakeRect(f64(frame.x), f64(frame.y), f64(frame.width), f64(frame.height));
+        this.placed[index].applied = frame;
+      }
+      index = index + 1;
+    }
+  }
+
+  function dispose(inout this): void {
+    match (this.owner) {
+      some(owner) => {
+        owner.dispose();
+      }
+      none => {}
+    }
+    this.owner = Option.none;
+    this.connections = Array<objc.Connection>();
+    this.fields = Array<FieldEdits>();
+  }
+
+  // From AppWindow.close: the window is going away.
+  function closed(): void {
+    const upgraded = attempt this.app.upgrade();
+    match (upgraded) {
+      success(app) => {
+        app.closed(this);
+      }
+      failure(error) => {}
+    }
+  }
+
+  function mount(inout this, in view: View, parent: WebKit.NSView): Node {
+    match (in view) {
+      row(stack) => {
+        return this.mountStack(in stack, Direction.row, parent);
+      }
+      column(stack) => {
+        return this.mountStack(in stack, Direction.column, parent);
+      }
+      overlay(stack) => {
+        return this.mountStack(in stack, Direction.overlay, parent);
+      }
+      spacer => {
+        return Node.leaf(Style({ width: Length.grow(1), height: Length.grow(1) }), measureNothing());
+      }
+      text(text) => {
+        return this.mountText(in text, parent);
+      }
+      button(button) => {
+        return this.mountButton(in button, parent);
+      }
+      textField(field) => {
+        return this.mountTextField(in field, parent);
+      }
+      webView(web) => {
+        return this.mountWebView(in web, parent);
+      }
+      split(split) => {
+        return this.mountSplit(in split, parent);
+      }
+      sidebar(stack) => {
+        const material = new SidebarView(WebKit.NSMakeRect(0, 0, 0, 0));
+        return this.mountContainer(in stack, Direction.column, material, parent);
+      }
+    }
+  }
+
+  function mountStack(inout this, in stack: Stack, direction: Direction, parent: WebKit.NSView): Node {
+    const container = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
+    return this.mountContainer(in stack, direction, container, parent);
+  }
+
+  // container is flipped and leaves its subviews where layout puts them.
+  function mountContainer(inout this, in stack: Stack, direction: Direction, container: WebKit.NSView, parent: WebKit.NSView): Node {
+    parent.addSubview(container);
+    const style = stack.style;
+    let node = Node.container(Style({ ...style, stack: direction }));
+    this.place(node, container);
+    let index: usize = 0;
+    while (index < stack.children.length) {
+      const child = this.mount(in stack.children[index], container);
+      node.append(child);
+      index = index + 1;
+    }
+    return node;
+  }
+
+  function mountText(inout this, in text: Text, parent: WebKit.NSView): Node {
+    const label = WebKit.NSTextField.wrappingLabelWithString("");
+    parent.addSubview(label);
+    const node = Node.leaf(text.style, measureText(label));
+    this.place(node, label);
+    const value = text.value;
+    this.effects.items.push(move (): void => {
+      const next = value();
+      const shown: String = label.stringValue;
+      if (shown != next) {
+        label.stringValue = next;
+        node.invalidate();
+      }
+    });
+    return node;
+  }
+
+  function mountButton(inout this, in button: Button, parent: WebKit.NSView): Node {
+    const control = WebKit.NSButton.alloc().init();
+    control.bezelStyle = WebKit.NSBezelStylePush;
+    parent.addSubview(control);
+    const node = Node.leaf(button.style, measureFitting(control));
+    this.place(node, control);
+    const title = button.title;
+    this.effects.items.push(move (): void => {
+      const next = title();
+      const shown: String = control.title;
+      if (shown != next) {
+        control.title = next;
+        node.invalidate();
+      }
+    });
+    const enabled = button.enabled;
+    this.effects.items.push(move (): void => {
+      control.enabled = enabled();
+    });
+    const press = button.onPress;
+    const link = this.app;
+    this.connections.push(objc.connect(control, move (): void => {
+      press();
+      settleApp(in link);
+    }));
+    return node;
+  }
+
+  function mountTextField(inout this, in field: TextField, parent: WebKit.NSView): Node {
+    let control = new EditableField(WebKit.NSMakeRect(0, 0, 0, 0));
+    control.placeholderString = field.placeholder;
+    parent.addSubview(control);
+    const node = Node.leaf(field.style, measureFitting(control));
+    this.place(node, control);
+    const value = field.value;
+    const shownField: WebKit.NSTextField = control;
+    this.effects.items.push(move (): void => {
+      const next = value.get();
+      const shown: String = shownField.stringValue;
+      if (shown != next) shownField.stringValue = next;
+    });
+    const edits = new FieldEdits({ control: control, value: value, app: this.app });
+    control.attach(edits);
+    this.fields.push(edits);
+    match (field.onSubmit) {
+      some(submit) => {
+        const link = this.app;
+        this.connections.push(objc.connect(control, move (): void => {
+          submit();
+          settleApp(in link);
+        }));
+      }
+      none => {}
+    }
+    return node;
+  }
+
+  function mountWebView(inout this, in web: WebView, parent: WebKit.NSView): Node {
+    const configuration = WebKit.WKWebViewConfiguration.new();
+    const webview = WebKit.WKWebView.alloc().initWithFrame(WebKit.CGRectMake(0, 0, 0, 0), configuration: configuration);
+    // shortcut: loads the entry from the working directory; zapp:// with
+    // std/embed and the Vite dev server come with the web tooling.
+    const file = WebKit.NSURL.fileURLWithPath(web.entry);
+    const folder = file.URLByDeletingLastPathComponent;
+    if (folder != null) webview.loadFileURL(file, allowingReadAccessToURL: folder);
+    parent.addSubview(webview);
+    const node = Node.leaf(web.style, measureNothing());
+    this.place(node, webview);
+    return node;
+  }
+
+  // The split fills its parent; SplitView sizes the panes, AppKit drags the dividers.
+  function mountSplit(inout this, in split: Split, parent: WebKit.NSView): Node {
+    const holdsFirst = split.panes.length > 0 && isSidebar(in split.panes[0]);
+    const splitView = new SplitView(holdsFirst);
+    parent.addSubview(splitView);
+    const node = Node.leaf(Style({ width: Length.grow(1), height: Length.grow(1) }), measureNothing());
+    this.place(node, splitView);
+    let index: usize = 0;
+    while (index < split.panes.length) {
+      this.mountPane(in split.panes[index], splitView, index == 0 && holdsFirst);
+      index = index + 1;
+    }
+    return node;
+  }
+
+  // A pane is its own layout root, and its view fills it. A leading sidebar
+  // starts at its fixed width, else 200; other panes start at 0 and share
+  // what's left.
+  function mountPane(inout this, in view: View, splitView: WebKit.NSSplitView, held: boolean): void {
+    let pane = new HostView(WebKit.NSMakeRect(0, 0, 0, 0));
+    pane.attach(this);
+    let top = this.mount(in view, pane);
+    const style = top.style();
+    let width: f32 = 0;
+    if (held) {
+      width = fixedPoints(style.width);
+      if (width == 0) width = 200;
+    }
+    const filled = filling(style);
+    top.setStyle(Style({ ...filled, width: Length.grow(1) }));
+    let root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
+    root.append(top);
+    this.roots.push(LayoutRoot({ node: root, view: pane }));
+    pane.frame = WebKit.NSMakeRect(0, 0, f64(width), 0);
+    splitView.addSubview(pane);
+  }
+
+  function place(inout this, node: Node, view: WebKit.NSView): void {
+    this.placed.push(Placed({ node: node, view: view, applied: Frame({ x: -1, y: -1, width: -1, height: -1 }) }));
+  }
+}
+
+function openWindow(app: App, rt: Runtime, window: Window): WindowHost on thread.main {
+  const rect = WebKit.NSMakeRect(0, 0, f64(window.width), f64(window.height));
+  let native = new AppWindow(rect);
+  native.releasedWhenClosed = false;
+  const content = new HostView(rect);
+  native.contentView = content;
+  // The window's content fills it: its fit axes grow.
+  const root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
+  let host = new WindowHost({
+    window: native,
+    roots: Array<LayoutRoot>(),
+    placed: Array<Placed>(),
+    effects: new Effects({ items: Array<() => void>() }),
+    connections: Array<objc.Connection>(),
+    fields: Array<FieldEdits>(),
+    owner: Option.none,
+    app: weak app,
+    arranging: false,
+  });
+  content.attach(host);
+  native.attach(host);
+  host.roots.push(LayoutRoot({ node: root, view: content }));
+  let top = host.mount(in window.content, content);
+  top.setStyle(filling(top.style()));
+  root.append(top);
+  // Effects reach native views through their imported AppKit types.
+  const titled: WebKit.NSWindow = native;
+  const title = window.title;
+  host.effects.items.push(move (): void => {
+    titled.title = title();
+  });
+  const effects = host.effects;
+  host.owner = Option.some(rt.root(move (): void => {
+    let index: usize = 0;
+    while (index < effects.items.length) {
+      rt.effect(effects.items[index]);
+      index = index + 1;
+    }
+  }));
+  native.center();
+  native.makeKeyAndOrderFront(null);
+  return host;
+}
+
+function filling(style: Style): Style {
+  return Style({
+    ...style,
+    width: isFit(style.width) ? Length.grow(1) : style.width,
+    height: isFit(style.height) ? Length.grow(1) : style.height,
+  });
+}
+
+function isFit(length: Length): boolean {
+  match (length) {
+    fit => {
+      return true;
+    }
+    fixed(points) => {
+      return false;
+    }
+    grow(weight) => {
+      return false;
+    }
+  }
+}
+
+function fixedPoints(length: Length): f32 {
+  match (length) {
+    fixed(points) => {
+      return points;
+    }
+    fit => {
+      return 0;
+    }
+    grow(weight) => {
+      return 0;
+    }
+  }
+}
+
+function isSidebar(in view: View): boolean {
+  match (in view) {
+    sidebar(stack) => {
+      return true;
+    }
+    _ => {
+      return false;
+    }
+  }
+}
+
+function sameFrame(left: Frame, right: Frame): boolean {
+  return left.x == right.x && left.y == right.y && left.width == right.width && left.height == right.height;
+}
+
+function measureNothing(): Measure {
+  return Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 }));
+}
+
+// A control's fitting size; an empty text field reports width 0.
+function measureFitting(view: WebKit.NSView): Measure {
+  return Measure.create(move (proposal: Proposal): Size => {
+    const fitting = view.fittingSize;
+    return Size({ width: f32(fitting.width), height: f32(fitting.height) });
+  });
+}
+
+// A wrapping label's size at the proposed width; none asks for one line.
+function measureText(label: WebKit.NSTextField): Measure {
+  return Measure.create(move (proposal: Proposal): Size => {
+    let width: f64 = 0;
+    match (proposal.width) {
+      some(proposed) => {
+        width = f64(proposed);
+      }
+      none => {}
+    }
+    label.preferredMaxLayoutWidth = width;
+    const fitting = label.fittingSize;
+    return Size({ width: f32(fitting.width), height: f32(fitting.height) });
+  });
+}
+
+// A layout root's view (a window's content or a split pane): top-left origin
+// like layout's Frame, and lays the window out when AppKit resizes it. Native
+// subclasses hold Z state weakly and keep none of their own, because AppKit
+// calls back into them.
+class HostView extends WebKit.NSView on thread.main {
+  private host: Option<Weak<WindowHost>>;
+
+  constructor(frame: WebKit.NSRect) {
+    super.initWithFrame(frame);
+    this.host = Option.none;
+  }
+
+  function attach(inout this, host: WindowHost): void {
+    this.host = Option.some(weak host);
+  }
+
+  override function isFlipped(): boolean as "isFlipped" {
+    return true;
+  }
+
+  override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {
+    match (in this.host) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(host) => {
+            host.arrange();
+          }
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+  }
+}
+
+// A container's view: top-left origin; layout places its children.
+class FlippedView extends WebKit.NSView on thread.main {
+  constructor(frame: WebKit.NSRect) {
+    super.initWithFrame(frame);
+  }
+
+  override function isFlipped(): boolean as "isFlipped" {
+    return true;
+  }
+
+  override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {}
+}
+
+// A sidebar's container: flipped like FlippedView, drawn with the sidebar
+// material behind the window.
+class SidebarView extends WebKit.NSVisualEffectView on thread.main {
+  constructor(frame: WebKit.NSRect) {
+    super.initWithFrame(frame);
+    this.material = WebKit.NSVisualEffectMaterialSidebar;
+    this.blendingMode = WebKit.NSVisualEffectBlendingModeBehindWindow;
+  }
+
+  override function isFlipped(): boolean as "isFlipped" {
+    return true;
+  }
+
+  override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {}
+}
+
+// Side-by-side panes. When the split resizes, a leading sidebar keeps its
+// width and the other panes share the rest in proportion, or equally while
+// they are all 0 wide. AppKit drags the dividers. Holding priorities would
+// do this, but only under Auto Layout, which Zapp doesn't use.
+class SplitView extends WebKit.NSSplitView on thread.main {
+  private holdsFirst: boolean;
+
+  constructor(holdsFirst: boolean) {
+    super.initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
+    this.holdsFirst = holdsFirst;
+    this.vertical = true;
+    this.dividerStyle = WebKit.NSSplitViewDividerStyleThin;
+  }
+
+  override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {
+    const panes = this.subviews;
+    const count = panes.count;
+    if (count == 0) return;
+    const size = this.bounds.size;
+    const divider = this.dividerThickness;
+    let available = size.width - divider * f64(count - 1);
+    if (available < 0) available = 0;
+    let held: f64 = 0;
+    let flexible: f64 = 0;
+    let index: usize = 0;
+    while (index < count) {
+      const pane = panes.objectAtIndex(index);
+      if (pane instanceof WebKit.NSView) {
+        if (index == 0 && this.holdsFirst) held = pane.frame.size.width;
+        else flexible = flexible + pane.frame.size.width;
+      }
+      index = index + 1;
+    }
+    // A sidebar alone fills the split, and shrinks when the split is narrower.
+    if (count == 1 || held > available) held = available;
+    const rest = available - held;
+    const shares = f64(this.holdsFirst ? count - 1 : count);
+    let x: f64 = 0;
+    index = 0;
+    while (index < count) {
+      const pane = panes.objectAtIndex(index);
+      if (pane instanceof WebKit.NSView) {
+        let width = held;
+        if (index > 0 || !this.holdsFirst) {
+          width = flexible > 0 ? pane.frame.size.width * rest / flexible : rest / shares;
+        }
+        pane.frame = this.backingAlignedRect(WebKit.NSMakeRect(x, 0, width, size.height), options: WebKit.NSAlignAllEdgesNearest);
+        x = x + width + divider;
+      }
+      index = index + 1;
+    }
+  }
+}
+
+// A window that tells its host when it closes; the last one ends run().
+class AppWindow extends WebKit.NSWindow on thread.main {
+  private host: Option<Weak<WindowHost>>;
+
+  constructor(rect: WebKit.NSRect) {
+    super.initWithContentRect(
+      rect,
+      styleMask: WebKit.NSWindowStyleMaskTitled | WebKit.NSWindowStyleMaskClosable
+        | WebKit.NSWindowStyleMaskMiniaturizable | WebKit.NSWindowStyleMaskResizable,
+      backing: WebKit.NSBackingStoreBuffered,
+      defer: false
+    );
+    this.host = Option.none;
+  }
+
+  function attach(inout this, host: WindowHost): void {
+    this.host = Option.some(weak host);
+  }
+
+  override function close(): void as "close" {
+    super.close();
+    match (in this.host) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(host) => {
+            host.closed();
+          }
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+  }
+}
+
+// A text field that reports each edit.
+class EditableField extends WebKit.NSTextField on thread.main {
+  private edits: Option<Weak<FieldEdits>>;
+
+  constructor(frame: WebKit.NSRect) {
+    super.initWithFrame(frame);
+    this.edits = Option.none;
+  }
+
+  function attach(inout this, edits: FieldEdits): void {
+    this.edits = Option.some(weak edits);
+  }
+
+  override function textDidChange(in notification: WebKit.NSNotification): void as "textDidChange:" {
+    super.textDidChange(notification);
+    match (in this.edits) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(edits) => {
+            edits.changed();
+          }
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+  }
+}
+
+// Writes a text field's edits to its signal as they happen.
+class FieldEdits on thread.main {
+  control: EditableField;
+  value: Signal<String>;
+  app: Weak<App>;
+
+  function changed(): void {
+    const edited: String = this.control.stringValue;
+    this.value.set(edited);
+    const link = this.app;
+    settleApp(in link);
+  }
+}
