@@ -45,6 +45,11 @@ class Found on thread.main {
   }
 }
 
+// Long enough that the status label has to wrap at 400 points.
+function pressed(): String {
+  return "Pressed: this status line is now long enough that it has to wrap onto more lines.";
+}
+
 function describe(rect: WebKit.NSRect): String {
   return `${rect.origin.x},${rect.origin.y},${rect.size.width},${rect.size.height}`;
 }
@@ -116,7 +121,7 @@ function step(found: Found): boolean on thread.main {
     console.log("2 after pressing the button");
     found.report();
     const shown: String = found.status.stringValue;
-    found.check(shown.startsWith("Pressed"), "onPress wrote the status signal and the label shows it");
+    found.check(shown == `${pressed()} · `, "onPress wrote the status signal and the label shows it");
     const status = found.place(found.status);
     found.check(status.size.height > 20, "the longer status wraps taller");
     // Type through the field editor, as a key press would.
@@ -131,7 +136,7 @@ function step(found: Found): boolean on thread.main {
   if (found.step == 3) {
     console.log("3 after editing the text field");
     const shown: String = found.status.stringValue;
-    found.check(shown.endsWith("· zapp"), "the edit reached the query signal and the status label");
+    found.check(shown == `${pressed()} · zapp`, "the edit reached the query signal and the status label");
     found.split.setPosition(200, ofDividerAtIndex: 0);
     return true;
   }
@@ -207,7 +212,7 @@ function run(): i32 on thread.main {
           children: Array<View>(
             View.button({
               title: () => "Grow status",
-              onPress: move () => status.set("Pressed: this status line is now long enough that it has to wrap onto more lines."),
+              onPress: move () => status.set(pressed()),
             }),
             View.spacer,
             View.textField({ value: query, style: Style({ width: Length.grow(1), maxWidth: 200 }) })
