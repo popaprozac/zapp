@@ -297,6 +297,7 @@ Values on the wire (Z's derived JSON codecs):
 | `i8`–`i32`, `u8`–`u32`, `f64` | number |
 | `Array<T>` | array |
 | `Option<T>` | the value, or `null` |
+| `Nothing` (from `zapp/bridge`) | `{}`: a command with no input or result |
 | `enum` | not yet: derived codecs have no enums |
 | `u64`, `i64` | not supported: JSON numbers round above 2^53 |
 
@@ -323,7 +324,7 @@ JS contract (`@zapp/client`):
 ## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`)
 
 Z modules for native code. Every function runs on the main thread
-(`on thread.main`); pages can't reach them yet (bridges will grant them).
+(`on thread.main`). Pages reach them only through grants (below).
 
 - `zapp/clipboard`: `readText()` returns `Option<String>`, `writeText(text)`
   replaces the clipboard's contents and throws `ClipboardError`, `clear()`.
@@ -337,7 +338,21 @@ Z modules for native code. Every function runs on the main thread
   returns none when the user cancels. `message(MessageOptions { message,
   detail, buttons, critical })` returns the pressed button's index. All are
   app-modal; sheets wait on a z-lang fix.
-- `packages/zapp/tests/{clipboard,shell,dialog}.test.zs` use
+- `zapp/grants` turns them into commands a bridge lists in `commands`, one
+  per call so a bridge grants exactly what its page needs:
+  `clipboardReadText()`, `clipboardWriteText()`, `shellOpenURL()`,
+  `dialogOpenFile()`, `dialogOpenFiles()`, `dialogOpenDirectory()`,
+  `dialogSaveFile()`, `dialogMessage()`. Each is named `zapp.<module>.<call>`
+  on the wire. `shellOpenURL` opens only http, https, and mailto links;
+  `openPath`, `reveal`, and `trash` have no grant, since a page could name any
+  file. Dialogs need no limit: the user picks every path.
+- The page calls them through `@zapp/client/clipboard` (`readText`,
+  `writeText`), `@zapp/client/shell` (`openURL`), and `@zapp/client/dialog`
+  (`openFile`, `openFiles`, `openDirectory`, `saveFile`, `message`). Each
+  returns a promise; dialogs resolve to `null` when the user cancels. A call
+  the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
+  refused one with `CommandError`.
+- `packages/zapp/tests/{clipboard,shell,dialog,grants}.test.zs` use
   `test "..." on thread.main`, which native `z test` doesn't run yet. They
   never touch the user's clipboard, open an app, or show a panel.
 

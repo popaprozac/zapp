@@ -21,6 +21,9 @@ export struct Wire<T> {
   value: T;
 }
 
+// A command input or result that carries nothing; on the wire, {}.
+export struct Nothing {}
+
 // A signal as the bridge sees it: no T in the type.
 export class BridgeSignal {
   name: String;

@@ -1,0 +1,76 @@
+import { afterEach, expect, test } from "bun:test";
+import { BridgeError, CommandError, disconnectForTesting } from "../src/index.ts";
+import { readText, writeText } from "../src/clipboard.ts";
+import { message, openFile } from "../src/dialog.ts";
+import { openURL } from "../src/shell.ts";
+
+const scope = globalThis as Record<string, unknown>;
+
+// A page whose bridge grants `commands`; returns what the page sent.
+function page(commands: string[]) {
+  const sent: string[] = [];
+  scope.__zapp = { bridge: { name: "app", signals: {}, commands, channels: {} }, b() {} };
+  scope.webkit = { messageHandlers: { zapp: { postMessage: (text: string) => sent.push(text) } } };
+  return sent;
+}
+
+function deliver(id: number, result: object) {
+  (scope.__zapp as { b(batch: object): void }).b({ patches: [], results: [{ id, result }], messages: [], errors: [] });
+}
+
+afterEach(() => {
+  disconnectForTesting();
+  delete scope.__zapp;
+  delete scope.webkit;
+});
+
+test("clipboard calls go out as granted commands", async () => {
+  const sent = page(["zapp.clipboard.readText", "zapp.clipboard.writeText"]);
+  const read = readText();
+  const wrote = writeText("hi");
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.clipboard.readText","id":1}\n{"value":{}}`,
+    `{"kind":"call","name":"zapp.clipboard.writeText","id":2}\n{"value":"hi"}`,
+  ]);
+  deliver(1, { ok: { value: null } });
+  deliver(2, { ok: { value: {} } });
+  expect(await read).toBeNull();
+  expect(await wrote).toBeUndefined();
+});
+
+test("a call the bridge doesn't grant rejects without sending", async () => {
+  const sent = page(["zapp.clipboard.readText"]);
+  const error = (await writeText("hi").catch((error) => error)) as BridgeError;
+  expect(error).toBeInstanceOf(BridgeError);
+  expect(error.code).toBe("absent");
+  expect(error.message).toBe("this page's bridge doesn't grant zapp.clipboard.writeText");
+  expect(sent.slice(1)).toEqual([]);
+});
+
+test("a refused link rejects with the shell's error", async () => {
+  page(["zapp.shell.openURL"]);
+  const opened = openURL("file:///etc/hosts");
+  deliver(1, { error: { value: { message: "pages may open only http, https, and mailto links, not file:///etc/hosts" } } });
+  const error = (await opened.catch((error) => error)) as CommandError<{ message: string }>;
+  expect(error).toBeInstanceOf(CommandError);
+  expect(error.error.message).toContain("only http, https, and mailto");
+});
+
+test("dialogs send their options and resolve to the answer", async () => {
+  const sent = page(["zapp.dialog.openFile", "zapp.dialog.message"]);
+  const chosen = openFile({ title: "Open", filters: [{ extensions: ["md"] }] });
+  const pressed = message({ message: "Delete?", buttons: ["Delete", "Cancel"] });
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.dialog.openFile","id":1}\n{"value":{"title":"Open","filters":[{"extensions":["md"]}]}}`,
+    `{"kind":"call","name":"zapp.dialog.message","id":2}\n{"value":{"message":"Delete?","buttons":["Delete","Cancel"]}}`,
+  ]);
+  deliver(1, { ok: { value: "/notes/a.md" } });
+  deliver(2, { ok: { value: 1 } });
+  expect(await chosen).toBe("/notes/a.md");
+  expect(await pressed).toBe(1);
+});
+
+test("without a bridge, platform calls reject as absent", async () => {
+  const error = (await openFile().catch((error) => error)) as BridgeError;
+  expect(error.code).toBe("absent");
+});
