@@ -8,6 +8,7 @@
 // Native answers once per tick with one batch script (BridgeSession.batch).
 
 import json from "std/json";
+import { thread } from "std/thread";
 import { Memo, Signal } from "signals";
 
 // Larger page messages are dropped; big data goes through commands that read
@@ -115,14 +116,14 @@ function unwrap(in text: String): String throws json.JsonError {
 }
 
 // A command as the bridge sees it: a page's {"value":input} to a result.
-export class BridgeCommand {
+export class BridgeCommand on thread.main {
   name: String;
-  call: (in input: String) => String;   // {"ok":...}, {"error":...} or {"bridge":...}
+  call: (in input: String) => String on thread.main;   // {"ok":...}, {"error":...} or {"bridge":...}
 
-  // Runs on main inside the message callback, so it is for short work.
-  // Until Z infers I, O and E from `handler`, name them:
+  // Runs on main inside the message callback, so it may use AppKit and is for
+  // short work. Until Z infers I, O and E from `handler`, name them:
   // BridgeCommand.sync<Note, i32, SaveError>("save", save).
-  static function sync<I, O, E>(name: String, handler: (in input: I) => O throws E): BridgeCommand {
+  static function sync<I, O, E>(name: String, handler: (in input: I) => O throws E on thread.main): BridgeCommand {
     return new BridgeCommand({
       name: name,
       call: move (in text: String): String => {
@@ -173,11 +174,11 @@ function quote(text: String): String {
 }
 
 // Stops what `listen` started.
-export class Subscription {
+export class Subscription on thread.main {
   internal id: i32;
-  private stop: () => void;
+  private stop: () => void on thread.main;
 
-  internal constructor(id: i32, stop: () => void) {
+  internal constructor(id: i32, stop: () => void on thread.main) {
     this.id = id;
     this.stop = stop;
   }
@@ -188,10 +189,10 @@ export class Subscription {
   }
 }
 
-class Listener<T> {
+class Listener<T> on thread.main {
   id: i32;
   active: boolean;
-  handler: (in message: T) => void;
+  handler: (in message: T) => void on thread.main;
 
   function stop(inout this): void {
     this.active = false;
@@ -199,8 +200,9 @@ class Listener<T> {
 }
 
 // Messages without state, between Z and pages. T is a struct: the derived
-// codecs take only a struct at the top level. Main thread only, like signals.
-export class Channel<T> {
+// codecs take only a struct at the top level. Listeners run on main and may
+// use AppKit.
+export class Channel<T> on thread.main {
   private listeners: Array<Listener<T>>;
   private nextId: i32;
 
@@ -210,7 +212,7 @@ export class Channel<T> {
   }
 
   // Hears every post until the subscription is disposed.
-  function listen(inout this, handler: (in message: T) => void): Subscription {
+  function listen(inout this, handler: (in message: T) => void on thread.main): Subscription {
     this.compact();
     const listener = new Listener<T>({ id: this.nextId, active: true, handler: handler });
     this.nextId = this.nextId + 1;
@@ -250,12 +252,12 @@ export class Channel<T> {
 }
 
 // A channel as the bridge sees it.
-export class BridgeChannel {
+export class BridgeChannel on thread.main {
   name: String;
   pageListens: boolean;
   pagePosts: boolean;
-  accept: (skip: i32, in text: String) => void throws json.JsonError;   // a page's post, JSON
-  forward: (session: Weak<BridgeSession>) => Subscription;               // each post, as JSON, to the page
+  accept: (skip: i32, in text: String) => void throws json.JsonError on thread.main;   // a page's post, JSON
+  forward: (session: Weak<BridgeSession>) => Subscription on thread.main;               // each post, as JSON, to the page
 
   // The page receives posts.
   static function listen<T>(name: String, channel: Channel<T>): BridgeChannel {
@@ -321,14 +323,24 @@ struct Header {
   id: i32 = 0;                     // call: echoed in the result
 }
 
+// Which signals need a patch. Not main-isolated: the signals runtime runs the
+// effects that mark it.
+class Dirty {
+  flags: Array<boolean>;
+
+  function mark(inout this, index: usize): void {
+    this.flags[index] = true;
+  }
+}
+
 // One page's end of a bridge: routes its messages and queues what goes back.
 // A patch carries a signal's whole value (no keyed diffs yet).
-export class BridgeSession {
+export class BridgeSession on thread.main {
   private name: String;
   private signals: Array<BridgeSignal>;
   private commands: Array<BridgeCommand>;
   private channels: Array<BridgeChannel>;
-  private dirty: Array<boolean>;          // per signal: send a patch
+  private dirty: Dirty;                   // per signal: send a patch
   private acks: Array<i32>;               // per signal: the page's latest set, 0 for none
   private skips: Array<i32>;              // per channel: the page's own listener, 0 for none
   private forwarding: Array<Subscription>;
@@ -338,7 +350,7 @@ export class BridgeSession {
   private connected: boolean;             // the page said hello; until then nothing is sent
 
   private constructor(in bridge: Bridge) {
-    this.dirty = Array<boolean>();
+    this.dirty = new Dirty({ flags: Array<boolean>() });
     this.acks = Array<i32>();
     this.skips = Array<i32>();
     this.forwarding = Array<Subscription>();
@@ -350,7 +362,7 @@ export class BridgeSession {
     this.errors = joinAll(in problems);
     let index: usize = 0;
     while (index < bridge.signals.length) {
-      this.dirty.push(false);
+      this.dirty.flags.push(false);
       this.acks.push(0);
       index = index + 1;
     }
@@ -397,11 +409,11 @@ export class BridgeSession {
     while (index < this.signals.length) {
       const handle = this.signals[index];
       const track = handle.track;
-      const session = this;
+      const dirty = this.dirty;
       const at = index;
       items.push(move (): void => {
         track();
-        session.changed(at);
+        dirty.mark(at);
       });
       index = index + 1;
     }
@@ -473,10 +485,10 @@ export class BridgeSession {
     if (!this.connected) return "";
     let patches = "";
     let index: usize = 0;
-    while (index < this.dirty.length) {
-      if (this.dirty[index]) {
+    while (index < this.dirty.flags.length) {
+      if (this.dirty.flags[index]) {
         patches = join(patches, this.patch(index));
-        this.dirty[index] = false;
+        this.dirty.flags[index] = false;
         this.acks[index] = 0;
       }
       index = index + 1;
@@ -502,10 +514,6 @@ export class BridgeSession {
   private function report(inout this, message: String): void {
     const item = quote(message);
     this.errors = this.errors == "" ? item : `${this.errors},${item}`;
-  }
-
-  internal function changed(inout this, index: usize): void {
-    this.dirty[index] = true;
   }
 
   // A page that hasn't said hello misses messages, like a late BroadcastChannel.
@@ -538,8 +546,8 @@ export class BridgeSession {
       // A new document: send every value, since the page may have missed patches.
       this.connected = true;
       let index: usize = 0;
-      while (index < this.dirty.length) {
-        this.dirty[index] = true;
+      while (index < this.dirty.flags.length) {
+        this.dirty.mark(index);
         index = index + 1;
       }
       return;
@@ -570,7 +578,7 @@ export class BridgeSession {
       this.report(`no signal ${name}`);
       return;
     }
-    this.dirty[index] = true;
+    this.dirty.mark(index);
     this.acks[index] = seq;
     const handle = this.signals[index];
     if (!handle.writable) {
@@ -638,7 +646,7 @@ export class BridgeSession {
   }
 }
 
-function deliverTo(in link: Weak<BridgeSession>, in name: String, in text: String): void {
+function deliverTo(in link: Weak<BridgeSession>, in name: String, in text: String): void on thread.main {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(session) => {
@@ -649,7 +657,7 @@ function deliverTo(in link: Weak<BridgeSession>, in name: String, in text: Strin
 }
 
 // A repeated name hides the later entry from the page.
-function duplicates(in bridge: Bridge, inout errors: Array<String>): void {
+function duplicates(in bridge: Bridge, inout errors: Array<String>): void on thread.main {
   let index: usize = 0;
   while (index < bridge.signals.length) {
     let other: usize = 0;

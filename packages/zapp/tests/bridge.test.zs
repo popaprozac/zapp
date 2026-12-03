@@ -1,4 +1,5 @@
 import { expect } from "std/test";
+import { thread } from "std/thread";
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Channel } from "../src/bridge.zs";
 
@@ -25,13 +26,22 @@ class Heard {
   }
 }
 
-function save(in note: Note): i32 throws SaveError {
+function save(in note: Note): i32 throws SaveError on thread.main {
   if (note.title == "") throw SaveError({ reason: "empty title" });
   return 7;
 }
 
+// Stands in for AppKit: callable only on the main thread.
+function mainOnly(): String on thread.main {
+  return "main";
+}
+
+function stamp(in note: Note): String throws SaveError on thread.main {
+  return `${mainOnly()} ${note.title}`;
+}
+
 // Runs the session's effects under a root, as a window does.
-function watch(rt: Runtime, session: BridgeSession): Owner {
+function watch(rt: Runtime, session: BridgeSession): Owner on thread.main {
   const effects = session.effects();
   return rt.root(move (): void => {
     let index: usize = 0;
@@ -42,7 +52,7 @@ function watch(rt: Runtime, session: BridgeSession): Owner {
   });
 }
 
-test "the snapshot carries the shape and every value" {
+test "the snapshot carries the shape and every value" on thread.main {
   const rt = new Runtime(RuntimeOptions());
   const title = rt.signal("Draft");
   const count = rt.signal(2);
@@ -58,7 +68,7 @@ test "the snapshot carries the shape and every value" {
   expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"editor","signals":{"title":{"writable":true,"wire":{"value":"Draft"}},"count":{"writable":false,"wire":{"value":2}},"doubled":{"writable":false,"wire":{"value":4}}},"commands":["save"],"channels":{"presence":{"listen":true,"post":true}}},b(batch){}};`);
 }
 
-test "a set is acked with the flushed value, and other pages get the patch" {
+test "a set is acked with the flushed value, and other pages get the patch" on thread.main {
   const rt = new Runtime(RuntimeOptions());
   const note = rt.signal(Note({ title: "a" }));
   const editor = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.write("note", note)) }));
@@ -79,7 +89,7 @@ test "a set is acked with the flushed value, and other pages get the patch" {
   expect(editor.batch()).toEqual("");
 }
 
-test "a rejected set is acked with the current value and an error" {
+test "a rejected set is acked with the current value and an error" on thread.main {
   const rt = new Runtime(RuntimeOptions());
   const count = rt.signal(2);
   const session = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.read("count", count), BridgeSignal.write("other", count)) }));
@@ -91,7 +101,7 @@ test "a rejected set is acked with the current value and an error" {
   expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"count","ack":1,"wire":{"value":2}},{"name":"other","ack":2,"wire":{"value":2}}],"results":[],"messages":[],"errors":["signal count is read-only","signal other: expected signed JSON integer"]})`);
 }
 
-test "a call answers ok, a typed error, bad input, or unknown" {
+test "a call answers ok, a typed error, bad input, or unknown" on thread.main {
   const rt = new Runtime(RuntimeOptions());
   const session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.sync<Note, i32, SaveError>("save", save)) }));
   session.receive("{\"kind\":\"hello\"}");
@@ -102,7 +112,7 @@ test "a call answers ok, a typed error, bad input, or unknown" {
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}},{"id":3,"result":{"bridge":{"code":"bad-input","message":"expected JSON object"}}},{"id":4,"result":{"bridge":{"code":"unknown","message":"no command load"}}}],"messages":[],"errors":[]})`);
 }
 
-test "a page's post reaches Z and other pages, not itself" {
+test "a page's post reaches Z and other pages, not itself" on thread.main {
   const rt = new Runtime(RuntimeOptions());
   const presence = new Channel<Cursor>();
   const heard = new Heard({ lines: Array<String>() });
@@ -125,7 +135,7 @@ test "a page's post reaches Z and other pages, not itself" {
   expect(heard.lines.length).toEqual(3);
 }
 
-test "untyped signals hold JSON text and refuse anything else" {
+test "untyped signals hold JSON text and refuse anything else" on thread.main {
   const rt = new Runtime(RuntimeOptions());
   const layout = rt.signal("null");
   const session = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.untyped("layout", layout)) }));
@@ -137,7 +147,7 @@ test "untyped signals hold JSON text and refuse anything else" {
   expect(layout.get()).toEqual("{\"panes\":[0.3,0.7]}");
 }
 
-test "hello resends every value; junk and oversize messages are reported" {
+test "hello resends every value; junk and oversize messages are reported" on thread.main {
   const rt = new Runtime(RuntimeOptions());
   const title = rt.signal("a");
   const session = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.read("title", title), BridgeSignal.read("title", title)) }));
@@ -149,4 +159,19 @@ test "hello resends every value; junk and oversize messages are reported" {
   }
   session.receive(big);
   expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"title","wire":{"value":"a"}},{"name":"title","wire":{"value":"a"}}],"results":[],"messages":[],"errors":["signal title is listed twice","bad message header: expected JSON object","message of 16777216 bytes dropped: the limit is 8388608"]})`);
+}
+
+test "command handlers and channel listeners may call main-thread code" on thread.main {
+  const presence = new Channel<Cursor>();
+  const heard = new Heard({ lines: Array<String>() });
+  const listening = presence.listen(move (in cursor: Cursor): void => heard.add(`${mainOnly()} ${cursor.line}`));
+  const session = BridgeSession.create(Bridge({
+    commands: Array<BridgeCommand>(BridgeCommand.sync<Note, String, SaveError>("stamp", stamp)),
+    channels: Array<BridgeChannel>(BridgeChannel.post("presence", presence)),
+  }));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"stamp\",\"id\":1}\n{\"value\":{\"title\":\"t\"}}");
+  session.receive("{\"kind\":\"post\",\"name\":\"presence\"}\n{\"line\":2,\"column\":0}");
+  expect(heard.lines[0]).toEqual("main 2");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":"main t"}}}],"messages":[],"errors":[]})`);
 }

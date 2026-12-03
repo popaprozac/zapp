@@ -245,14 +245,17 @@ View.webView({
 
 - Signals mirror into the page. `untyped` holds JSON text that pages own and
   share; a write must be JSON, and the page sees `unknown`.
-- Commands are synchronous: `(in input: I) => O throws E` runs on main inside
-  the message callback, so it suits short work. Name the type arguments until
-  Z infers them. Commands that run as tasks come with Z's native async.
+- Bridges are built on the main thread, and their entries run there.
+- Commands are synchronous: `(in input: I) => O throws E on thread.main` runs
+  inside the message callback, so it may use AppKit and suits short work. A
+  named handler must be declared `on thread.main` (Z doesn't yet accept a
+  plain function there). Name the type arguments until Z infers them.
+  Commands that run as tasks come with Z's native async.
 - `new Channel<T>()` carries messages without state; `T` is a struct.
   `channel.post(message)` reaches Z listeners and pages that listen;
   `listen(handler)` returns a `Subscription`. A page's post reaches every
   listener except that page. Bridges choose `listen`, `post`, or `both`.
-  Listeners, like effects, are plain closures.
+  Listeners run on main and may use AppKit; effects are still plain closures.
 - WebViews share state and messages through native: give two bridges the same
   signal or channel. Same-origin browser APIs (BroadcastChannel, storage) also
   work, outside the bridge.
@@ -280,10 +283,10 @@ View.webView({
 - TypeScript types are to be generated from the bridge declarations into
   `zapp.gen.ts`; not yet, because it needs call-site end offsets from
   `z metadata`.
-- `packages/zapp/tests/bridge.test.zs` covers the session natively
-  (`cd packages/zapp && z test tests/bridge.test.zs`); it needs a z-lang fix
-  for derived codecs of generic structs across modules. `packages/js/client`
-  tests with `bun test`.
+- `packages/zapp/tests/bridge.test.zs` covers the session with
+  `test "..." on thread.main` blocks. `z test` can't run it yet: it needs
+  that test form and a fix for derived codecs of generic structs across
+  modules, both coming in z-lang. `packages/js/client` tests with `bun test`.
 
 Values on the wire (Z's derived JSON codecs):
 
