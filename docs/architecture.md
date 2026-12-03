@@ -15,6 +15,7 @@ native UI elements) is archived at the git tag `archive/tauri-model`.
 docs/architecture.md   this document
 packages/
   signals/             standalone Z reactive library; knows nothing about Zapp
+  layout/              standalone Z stack layout library; knows nothing about Zapp
   zapp/                native host, view DSL, and webview bridge
   js/
     client/            @zapp/client: bridge client and the ZSignal contract
@@ -22,10 +23,10 @@ templates/
   hybrid/              native app with a Vite-built webview (z.json, app.zs, web/)
 ```
 
-Dependencies point one way: `zapp` depends on `signals` through a path
-dependency in its `z.json`, and applications depend on `zapp` the same way.
-`signals` depends on nothing in this repository, so it can move to its own
-repository once its API is stable. Framework adapters (`js/solid`, `js/react`,
+Dependencies point one way: `zapp` depends on `signals` and `layout` through
+path dependencies in its `z.json`, and applications depend on `zapp` the same
+way. `signals` and `layout` depend on nothing in this repository, so each can
+move to its own repository once its API is stable. Framework adapters (`js/solid`, `js/react`,
 `js/svelte`, `js/vue`) and a `js/vite` plugin are added beside `js/client`.
 
 ## Application model
@@ -111,6 +112,61 @@ const user = rt.asyncMemo(move (scope: AsyncScope<User, FetchError>) => {
   and `error()`. Z has no user generic enums, so this is not a single
   `pending | ready(T) | failed(E)` value.
 - Async-closure sugar may come later; it must lower to this form.
+
+## Layout (`packages/layout`)
+
+Native views are placed by a stack layout written in Z. Each view owns a
+`Node`, and `layout` gives every node a frame relative to its parent.
+
+```z
+const root = Node.container(Style({
+  stack: Stack.column,
+  width: Length.grow(1),
+  height: Length.grow(1),
+  padding: Insets.all(8),
+  gap: 8,
+}));
+const search = Node.leaf(
+  Style({ width: Length.grow(1), maxWidth: 200 }),
+  Measure.create(move (proposal: Proposal): Size => field.fittingSize(proposal)),
+);
+root.append(search);
+layout(root, Proposal({ width: 400, height: 300 }), 2);  // available size, backing scale
+const placed = search.frame();
+```
+
+- A container stacks its children in a `row`, a `column`, or an `overlay`.
+  Each axis of a node is `fit` (its content, or a leaf's measured size),
+  `fixed(points)`, or `grow(weight)`. Along the stack, growing children share
+  the free space by weight; across it, and in an overlay, `grow` fills the
+  parent.
+- A parent proposes a size per axis, or none to ask for the ideal size, and
+  the child answers. A leaf answers through its `Measure`, which must not
+  change the tree. `layout` proposes the available size to the root the same
+  way, so a `fit` root takes its content size.
+- `minWidth`, `maxWidth`, `minHeight`, and `maxHeight` clamp a node's size. A
+  growing child they clamp keeps that size and the rest of the space is shared
+  again. A content width they clamp is measured again, so text wraps to it.
+  In a container whose length along its stack is not proposed, growing
+  children take their content size.
+- `alignX` and `alignY` on the container place its children: the one along
+  the stack positions the group when space is left over, and the other
+  positions each child across the stack. `gap` separates the children of a
+  row or column; `padding` insets all children.
+- Nothing shrinks. When content exceeds the box, growing children get their
+  minimum and the content overflows at the end; the host clips.
+- Edges snap to 1/scale points, and frames come from snapped edges, so
+  siblings never gap or overlap.
+- `append` and `insert` move a node from its previous parent. A leaf's
+  children are never laid out, and nothing detects a node appended under its
+  own descendant.
+- `setStyle`, `append`, `insert`, `remove`, and `invalidate` mark the node and
+  its ancestors dirty. Each node remembers its last four sizes by proposal,
+  and a container keeps its children's frames until it changes or is placed
+  at a different size or pixel phase. A pass therefore recomputes the changed
+  nodes, their ancestors, and subtrees moved by a fraction of a device pixel.
+- Not supported yet: right-to-left, wrapping, grid, baseline or per-child
+  alignment, aspect ratio, and shrinking.
 
 ## Bridge (webview and Z)
 

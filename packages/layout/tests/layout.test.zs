@@ -1,0 +1,406 @@
+import { expect } from "std/test";
+import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack, Style, layout } from "../src/layout.zs";
+
+// Measure closures own their captures, so they read sizes from and count
+// calls on a shared class.
+class Probe {
+  width: f32;
+  height: f32;
+  calls: i32;
+
+  static function create(width: f32, height: f32): Probe {
+    return new Probe({ width: width, height: height, calls: 0 });
+  }
+
+  function resize(inout this, height: f32): void {
+    this.height = height;
+  }
+
+  function count(inout this): void {
+    this.calls = this.calls + 1;
+  }
+
+  function take(inout this): i32 {
+    const calls = this.calls;
+    this.calls = 0;
+    return calls;
+  }
+}
+
+// A leaf of the probe's size.
+function box(style: Style, probe: Probe): Node {
+  return Node.leaf(style, Measure.create(move (proposal: Proposal): Size => {
+    probe.count();
+    return Size({ width: probe.width, height: probe.height });
+  }));
+}
+
+// A leaf as wide as proposed, or the probe's width when not proposed.
+function stretchy(style: Style, probe: Probe): Node {
+  return Node.leaf(style, Measure.create(move (proposal: Proposal): Size => {
+    probe.count();
+    return Size({ width: widthOr(proposal, probe.width), height: probe.height });
+  }));
+}
+
+function widthOr(proposal: Proposal, fallback: f32): f32 {
+  return match (proposal.width) {
+    some(width) => width;
+    none => fallback;
+  };
+}
+
+function fixed(width: f32, height: f32): Node {
+  return Node.container(Style({ width: Length.fixed(width), height: Length.fixed(height) }));
+}
+
+function framed(node: Node): String {
+  const placed = node.frame();
+  return `${f64(placed.x)},${f64(placed.y)},${f64(placed.width)},${f64(placed.height)}`;
+}
+
+// The pane both layout spikes laid out: a toolbar row, a content row
+// (sidebar and webview) that takes the remaining height, and a status line.
+class Pane {
+  root: Node;
+  toolbar: Node;
+  spacer: Node;
+  search: Node;
+  content: Node;
+  sidebar: Node;
+  webview: Node;
+  label: Node;
+  status: Probe;
+  probe: Probe;
+}
+
+function pane(): Pane {
+  const probe = Probe.create(60, 24);
+  const status = Probe.create(0, 16);
+  const root = Node.container(Style({
+    stack: Stack.column,
+    width: Length.grow(1),
+    height: Length.grow(1),
+    padding: Insets.all(8),
+    gap: 8,
+  }));
+  const toolbar = Node.container(Style({ stack: Stack.row, width: Length.grow(1), gap: 8, alignY: Align.center }));
+  const button = Node.leaf(Style(), Measure.create(move (proposal: Proposal): Size => {
+    probe.count();
+    return Size({ width: 60, height: 24 });
+  }));
+  const spacer = Node.container(Style({ width: Length.grow(1) }));
+  const search = Node.leaf(Style({ width: Length.grow(1), maxWidth: 200 }), Measure.create(move (proposal: Proposal): Size => {
+    probe.count();
+    return Size({ width: widthOr(proposal, 0), height: 22 });
+  }));
+  const content = Node.container(Style({ stack: Stack.row, width: Length.grow(1), height: Length.grow(1) }));
+  const sidebar = Node.container(Style({ width: Length.fixed(120), height: Length.grow(1) }));
+  const webview = Node.container(Style({ width: Length.grow(1), height: Length.grow(1) }));
+  const label = Node.leaf(Style({ width: Length.grow(1) }), Measure.create(move (proposal: Proposal): Size => {
+    probe.count();
+    return Size({ width: widthOr(proposal, 0), height: status.height });
+  }));
+  toolbar.append(button);
+  toolbar.append(spacer);
+  toolbar.append(search);
+  content.append(sidebar);
+  content.append(webview);
+  root.append(toolbar);
+  root.append(content);
+  root.append(label);
+  return new Pane({
+    root: root,
+    toolbar: toolbar,
+    spacer: spacer,
+    search: search,
+    content: content,
+    sidebar: sidebar,
+    webview: webview,
+    label: label,
+    status: status,
+    probe: probe,
+  });
+}
+
+test "the pane gets the frames Yoga gave it" {
+  const view = pane();
+  const size = layout(view.root, Proposal({ width: 400, height: 300 }), 1);
+  expect(size.width).toEqual(400);
+  expect(size.height).toEqual(300);
+  const probe = view.probe;
+  const calls = probe.take();
+  expect(calls).toEqual(3);
+  const got = `${framed(view.toolbar)} ${framed(view.spacer)} ${framed(view.search)} ${framed(view.content)} ${framed(view.sidebar)} ${framed(view.webview)} ${framed(view.label)}`;
+  expect(got).toEqual("8,8,384,24 68,12,154,0 230,1,154,22 8,40,384,228 0,0,120,228 120,0,264,228 8,276,384,16");
+}
+
+test "an unchanged pass does nothing and a resize measures only what it changes" {
+  const view = pane();
+  const probe = view.probe;
+  const root = view.root;
+  layout(root, Proposal({ width: 400, height: 300 }), 1);
+  probe.take();
+  root.takeRecomputed();
+  layout(root, Proposal({ width: 400, height: 300 }), 1);
+  const unchangedCalls = probe.take();
+  expect(unchangedCalls).toEqual(0);
+  const unchangedWork = root.takeRecomputed();
+  expect(unchangedWork).toEqual(0);
+  layout(root, Proposal({ width: 800, height: 300 }), 1);
+  const resizedCalls = probe.take();
+  expect(resizedCalls).toEqual(2);
+  const got = `${framed(view.toolbar)} ${framed(view.spacer)} ${framed(view.search)} ${framed(view.webview)} ${framed(view.label)}`;
+  expect(got).toEqual("8,8,784,24 68,12,508,0 584,1,200,22 120,0,664,228 8,276,784,16");
+}
+
+test "an invalidated leaf is measured again and the column reflows" {
+  const view = pane();
+  const probe = view.probe;
+  layout(view.root, Proposal({ width: 800, height: 300 }), 1);
+  probe.take();
+  const status = view.status;
+  status.resize(32);
+  const label = view.label;
+  label.invalidate();
+  layout(view.root, Proposal({ width: 800, height: 300 }), 1);
+  const calls = probe.take();
+  expect(calls).toEqual(1);
+  const got = `${framed(view.content)} ${framed(view.sidebar)} ${framed(view.label)}`;
+  expect(got).toEqual("8,40,784,212 0,0,120,212 8,260,784,32");
+}
+
+test "growing children share free space by weight" {
+  const row = Node.container(Style({ stack: Stack.row, width: Length.fixed(300), height: Length.fixed(10) }));
+  const one = Node.container(Style({ width: Length.grow(1) }));
+  const two = Node.container(Style({ width: Length.grow(2) }));
+  row.append(one);
+  row.append(two);
+  layout(row, Proposal(), 1);
+  const got = `${framed(one)} ${framed(two)}`;
+  expect(got).toEqual("0,0,100,0 100,0,200,0");
+}
+
+test "a share clamped by max or min is frozen and the rest is shared again" {
+  const row = Node.container(Style({ stack: Stack.row, width: Length.fixed(300), height: Length.fixed(10) }));
+  const capped = Node.container(Style({ width: Length.grow(1), maxWidth: 50 }));
+  const free = Node.container(Style({ width: Length.grow(1) }));
+  row.append(capped);
+  row.append(free);
+  layout(row, Proposal(), 1);
+  const cappedGot = `${framed(capped)} ${framed(free)}`;
+  expect(cappedGot).toEqual("0,0,50,0 50,0,250,0");
+  capped.setStyle(Style({ width: Length.grow(1), minWidth: 200 }));
+  layout(row, Proposal(), 1);
+  const floorGot = `${framed(capped)} ${framed(free)}`;
+  expect(floorGot).toEqual("0,0,200,0 200,0,100,0");
+}
+
+test "alignment positions the group along the stack and each child across it" {
+  const column = Node.container(Style({
+    stack: Stack.column,
+    width: Length.fixed(100),
+    height: Length.fixed(100),
+    alignX: Align.center,
+    alignY: Align.end,
+  }));
+  const narrow = fixed(20, 10);
+  const wide = fixed(40, 10);
+  column.append(narrow);
+  column.append(wide);
+  layout(column, Proposal(), 1);
+  const got = `${framed(narrow)} ${framed(wide)}`;
+  expect(got).toEqual("40,80,20,10 30,90,40,10");
+}
+
+test "an overlay aligns each child in its padded box" {
+  const overlay = Node.container(Style({
+    stack: Stack.overlay,
+    width: Length.fixed(100),
+    height: Length.fixed(50),
+    padding: Insets.all(10),
+    alignX: Align.end,
+    alignY: Align.center,
+  }));
+  const badge = fixed(20, 10);
+  const fill = Node.container(Style({ width: Length.grow(1), height: Length.grow(1) }));
+  overlay.append(fill);
+  overlay.append(badge);
+  layout(overlay, Proposal(), 1);
+  const got = `${framed(fill)} ${framed(badge)}`;
+  expect(got).toEqual("10,10,80,30 70,20,20,10");
+}
+
+test "a fit row gives growing children their content size" {
+  const row = Node.container(Style({ stack: Stack.row, padding: Insets.axes(4, 2) }));
+  const grower = box(Style({ width: Length.grow(1) }), Probe.create(30, 10));
+  const other = fixed(20, 6);
+  row.append(grower);
+  row.append(other);
+  const size = layout(row, Proposal({ width: 500 }), 1);
+  expect(size.width).toEqual(58);
+  expect(size.height).toEqual(14);
+  const got = `${framed(grower)} ${framed(other)}`;
+  expect(got).toEqual("4,2,30,10 34,2,20,6");
+}
+
+test "content larger than the box overflows at the end" {
+  const row = Node.container(Style({
+    stack: Stack.row,
+    width: Length.fixed(100),
+    height: Length.fixed(10),
+    alignX: Align.end,
+    alignY: Align.end,
+  }));
+  const first = fixed(80, 20);
+  const grower = Node.container(Style({ width: Length.grow(1), minWidth: 30 }));
+  const last = fixed(10, 10);
+  row.append(first);
+  row.append(grower);
+  row.append(last);
+  layout(row, Proposal(), 1);
+  const got = `${framed(first)} ${framed(grower)} ${framed(last)}`;
+  expect(got).toEqual("0,0,80,20 80,10,30,0 110,0,10,10");
+}
+
+test "a leaf its max width clamps is measured again at that width" {
+  const text = Node.leaf(Style({ maxWidth: 150 }), Measure.create(move (proposal: Proposal): Size => {
+    const width = widthOr(proposal, 300);
+    if (width >= 300) return Size({ width: width, height: 20 });
+    return Size({ width: width, height: 40 });
+  }));
+  const size = layout(text, Proposal(), 1);
+  expect(size.width).toEqual(150);
+  expect(size.height).toEqual(40);
+}
+
+test "edges snap to device pixels without gaps or overlaps" {
+  const row = Node.container(Style({ stack: Stack.row, width: Length.fixed(100), height: Length.fixed(10) }));
+  const first = Node.container(Style({ width: Length.grow(1) }));
+  const second = Node.container(Style({ width: Length.grow(1) }));
+  const third = Node.container(Style({ width: Length.grow(1) }));
+  row.append(first);
+  row.append(second);
+  row.append(third);
+  layout(row, Proposal(), 2);
+  const retina = `${framed(first)} ${framed(second)} ${framed(third)}`;
+  expect(retina).toEqual("0,0,33.5,0 33.5,0,33,0 66.5,0,33.5,0");
+  layout(row, Proposal(), 1);
+  const standard = `${framed(first)} ${framed(second)} ${framed(third)}`;
+  expect(standard).toEqual("0,0,33,0 33,0,34,0 67,0,33,0");
+}
+
+test "insert, remove, append, and setStyle change the next layout" {
+  const column = Node.container(Style({ stack: Stack.column }));
+  const other = Node.container(Style({ stack: Stack.column }));
+  const a = fixed(10, 10);
+  const b = fixed(10, 20);
+  const c = fixed(10, 30);
+  column.append(a);
+  column.append(b);
+  column.insert(c, 0);
+  layout(column, Proposal(), 1);
+  const inserted = `${framed(c)} ${framed(a)} ${framed(b)}`;
+  expect(inserted).toEqual("0,0,10,30 0,30,10,10 0,40,10,20");
+  other.append(a);
+  column.remove(other);
+  column.setStyle(Style({ stack: Stack.column, gap: 5 }));
+  const size = layout(column, Proposal(), 1);
+  expect(size.height).toEqual(55);
+  const moved = `${framed(c)} ${framed(b)}`;
+  expect(moved).toEqual("0,0,10,30 0,35,10,20");
+  column.insert(a, 1);
+  layout(column, Proposal(), 1);
+  const back = `${framed(c)} ${framed(a)} ${framed(b)}`;
+  expect(back).toEqual("0,0,10,30 0,35,10,10 0,50,10,20");
+  const empty = layout(other, Proposal(), 1);
+  expect(empty.height).toEqual(0);
+}
+
+test "a subtree moved by whole pixels keeps its placement" {
+  const column = Node.container(Style({ stack: Stack.column, width: Length.fixed(100) }));
+  const header = fixed(100, 10);
+  const body = Node.container(Style({ stack: Stack.row, width: Length.grow(1), gap: 4 }));
+  const left = fixed(30, 20);
+  const right = fixed(30, 20);
+  body.append(left);
+  body.append(right);
+  column.append(header);
+  column.append(body);
+  layout(column, Proposal(), 2);
+  body.takeRecomputed();
+  header.setStyle(Style({ width: Length.fixed(100), height: Length.fixed(11) }));
+  layout(column, Proposal(), 2);
+  const wholeWork = body.takeRecomputed();
+  expect(wholeWork).toEqual(0);
+  const whole = `${framed(body)} ${framed(right)}`;
+  expect(whole).toEqual("0,11,100,20 34,0,30,20");
+  header.setStyle(Style({ width: Length.fixed(100), height: Length.fixed(11.25) }));
+  layout(column, Proposal(), 2);
+  const partWork = body.takeRecomputed();
+  expect(partWork).toEqual(1);
+  const part = `${framed(body)} ${framed(right)}`;
+  expect(part).toEqual("0,11.5,100,20 34,0,30,20");
+}
+
+test "changing one leaf of 1,111 nodes recomputes only its ancestors" {
+  const root = Node.container(Style({ stack: Stack.column, width: Length.fixed(1000) }));
+  const shared = Probe.create(10, 10);
+  const changing = Probe.create(10, 10);
+  let containers = Array<Node>();
+  let target = root;
+  let section: usize = 0;
+  while (section < 10) {
+    const group = Node.container(Style({ stack: Stack.column, width: Length.grow(1) }));
+    let line: usize = 0;
+    while (line < 10) {
+      const row = Node.container(Style({ stack: Stack.row, width: Length.grow(1) }));
+      let cell: usize = 0;
+      while (cell < 10) {
+        if (section == 4 && line == 5 && cell == 6) {
+          const leaf = box(Style(), changing);
+          row.append(leaf);
+          target = leaf;
+        } else {
+          row.append(box(Style(), shared));
+        }
+        cell = cell + 1;
+      }
+      group.append(row);
+      containers.push(row);
+      line = line + 1;
+    }
+    root.append(group);
+    containers.push(group);
+    section = section + 1;
+  }
+  const first = layout(root, Proposal(), 2);
+  expect(first.height).toEqual(1000);
+  const sharedCalls = shared.take();
+  expect(sharedCalls).toEqual(999);
+  changing.take();
+  root.takeRecomputed();
+  let index: usize = 0;
+  while (index < containers.length) {
+    const node = containers[index];
+    node.takeRecomputed();
+    index = index + 1;
+  }
+  changing.resize(20);
+  target.invalidate();
+  const second = layout(root, Proposal(), 2);
+  expect(second.height).toEqual(1010);
+  const remeasured = changing.take();
+  expect(remeasured).toEqual(1);
+  const unchanged = shared.take();
+  expect(unchanged).toEqual(0);
+  let work = root.takeRecomputed();
+  index = 0;
+  while (index < containers.length) {
+    const node = containers[index];
+    work = work + node.takeRecomputed();
+    index = index + 1;
+  }
+  // Root, section, and row each size their content and place their children.
+  expect(work).toEqual(6);
+}
