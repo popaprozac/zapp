@@ -16,7 +16,7 @@ docs/architecture.md   this document
 packages/
   signals/             standalone Z reactive library; knows nothing about Zapp
   layout/              standalone Z stack layout library; knows nothing about Zapp
-  zapp/                native host, view DSL, and webview bridge
+  zapp/                native host, view DSL, webview bridge, platform modules
   js/
     client/            @zapp/client: bridge client and the ZSignal contract
 templates/
@@ -319,6 +319,27 @@ JS contract (`@zapp/client`):
 - Framework adapters are thin wrappers over that contract: Svelte
   `createSubscriber`, React `useSyncExternalStore`, Solid `from()`, Vue
   `customRef`.
+
+## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`)
+
+Z modules for native code. Every function runs on the main thread
+(`on thread.main`); pages can't reach them yet (bridges will grant them).
+
+- `zapp/clipboard`: `readText()` returns `Option<String>`, `writeText(text)`
+  replaces the clipboard's contents and throws `ClipboardError`, `clear()`.
+  Text only.
+- `zapp/shell`: `openURL(address)` opens it in the default app for its scheme
+  and refuses text without one; `openPath(path)`, `reveal(path)` (Finder), and
+  `trash(path)` refuse a missing file. Each throws `ShellError { message }`.
+- `zapp/dialog`: `openFile`, `openFiles`, and `openDirectory` take
+  `OpenDialogOptions { title, defaultPath, filters }`; `saveFile` takes
+  `SaveDialogOptions`, which adds `defaultName`, and writes nothing. Each
+  returns none when the user cancels. `message(MessageOptions { message,
+  detail, buttons, critical })` returns the pressed button's index. All are
+  app-modal; sheets wait on a z-lang fix.
+- `packages/zapp/tests/{clipboard,shell,dialog}.test.zs` use
+  `test "..." on thread.main`, which native `z test` doesn't run yet. They
+  never touch the user's clipboard, open an app, or show a panel.
 
 ## Events
 

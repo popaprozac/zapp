@@ -9,9 +9,14 @@
   },
   "library": {
     "entry": "src/zapp.zs",
-    "exports": { "./bridge": "src/bridge.zs" },
+    "exports": {
+      "./bridge": "src/bridge.zs",
+      "./clipboard": "src/clipboard.zs",
+      "./dialog": "src/dialog.zs",
+      "./shell": "src/shell.zs"
+    },
     "native": {
-      "link": { "frameworks": ["AppKit", "WebKit"] }
+      "link": { "frameworks": ["AppKit", "UniformTypeIdentifiers", "WebKit"] }
     }
   }
 }
