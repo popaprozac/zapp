@@ -98,8 +98,8 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
 - Closing a window disposes its effects and action connections.
 - `packages/zapp/smoke` drives a window through AppKit (layout, a button, a
   text edit, a divider drag, a resize, close): `cd packages/zapp/smoke && z
-  run main.zs` exits 0 when every check passes. It needs z-lang fixes that
-  are not on z-lang main yet.
+  run main.zs` exits 0 when every check passes. It needs z-lang 1258a480
+  or later.
 
 ## Reactivity (`packages/signals`)
 
@@ -149,7 +149,8 @@ view.dispose();  // disposes the effect and runs its cleanups
   tick.
 - A runtime and everything it creates belong to the main thread. Work may run
   anywhere; its results are written to signals on main. The compiler does not
-  enforce this yet: `on thread.main` types cannot be built in `z test` bodies.
+  enforce this yet. A test that builds main-thread types runs on main:
+  `test "..." on thread.main { ... }`.
 
 ### Async memos
 
@@ -292,12 +293,11 @@ View.webView({
   values decode strictly with Z's derived codecs; messages over 8 MiB are
   dropped. Pages have no OS API of their own, only the bridge's entries.
 - TypeScript types are to be generated from the bridge declarations into
-  `zapp.gen.ts`; not yet, because it needs call-site end offsets from
-  `z metadata`.
+  `zapp.gen.ts`; not built yet. It needs the call-site end offsets from
+  `z metadata`, which z-lang 1258a480 adds.
 - `packages/zapp/tests/bridge.test.zs` covers the session with
-  `test "..." on thread.main` blocks. `z test` can't run it yet: it needs
-  that test form and a fix for derived codecs of generic structs across
-  modules, both coming in z-lang. `packages/js/client` tests with `bun test`.
+  `test "..." on thread.main` blocks; `z test` runs it with z-lang 1258a480
+  or later. `packages/js/client` tests with `bun test`.
 
 Values on the wire (Z's derived JSON codecs):
 
@@ -348,7 +348,7 @@ Z modules for native code. Every function runs on the main thread
   `SaveDialogOptions`, which adds `defaultName`, and writes nothing. Each
   returns none when the user cancels. `message(MessageOptions { message,
   detail, buttons, critical })` returns the pressed button's index. All are
-  app-modal; sheets wait on a z-lang fix.
+  app-modal; there are no sheets yet.
 - `zapp/grants` turns them into commands a bridge lists in `commands`, one
   per call so a bridge grants exactly what its page needs:
   `clipboardReadText()`, `clipboardWriteText()`, `shellOpenURL()`,
@@ -363,9 +363,12 @@ Z modules for native code. Every function runs on the main thread
   returns a promise; dialogs resolve to `null` when the user cancels. A call
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
-- `packages/zapp/tests/{clipboard,shell,dialog,grants}.test.zs` use
-  `test "..." on thread.main`, which native `z test` doesn't run yet. They
-  never touch the user's clipboard, open an app, or show a panel.
+- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads}.test.zs`
+  use `test "..." on thread.main`. `z test` runs shell and grants. The other
+  three import an Objective-C header, and z-lang's header import doesn't yet
+  accept that test form in the same file, so they don't run yet. None touch
+  the user's clipboard, open an app, or show a panel; downloads works in a
+  temporary folder.
 
 ## Events
 
