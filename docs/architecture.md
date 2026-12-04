@@ -87,6 +87,12 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
 - `window.open` opens http, https, and mailto links in the default browser
   and never a new WebView. Only a click can open one: Zapp turns off
   WebKit's `javaScriptCanOpenWindowsAutomatically`, which macOS defaults on.
+- `alert()`, `confirm()`, and `prompt()` show as sheets on the page's window
+  (OK, and Cancel for the last two); the page's script waits for the
+  answer. Only pages on `zapp://app` get them; an embedded site gets the
+  answer a dismissed dialog gives. `<input type=file>` opens an open panel as
+  a sheet from any frame, since the user picks every file; it honors
+  `multiple` and `webkitdirectory`, not `accept`.
 - `<a download>` of a `blob:` or `data:` URL in the main frame saves to
   `~/Downloads` under the page's file name (last path component only),
   numbered like Finder ("report 2.csv") instead of replacing a file. To save

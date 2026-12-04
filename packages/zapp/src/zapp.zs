@@ -11,6 +11,7 @@ import { Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
 import { Bridge, BridgeSession, isEmpty } from "./bridge.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
+import { PageUI, openOutside } from "./pageui.zs";
 // WebKit.h includes AppKit. One import, because a C struct reached through
 // two imports (AppKit.NSRect, WebKit.NSRect) is two different Z types.
 import WebKit from "WebKit/WebKit.h";
@@ -196,7 +197,7 @@ class WindowHost on thread.main {
   connections: Array<objc.Connection>;
   registrations: Array<objc.Registration>;
   delegates: Array<objc.Adapter<WebKit.WKNavigationDelegate>>;   // WebKit holds delegates weakly
-  popups: Array<objc.Adapter<WebKit.WKUIDelegate>>;
+  interfaces: Array<objc.Adapter<WebKit.WKUIDelegate>>;
   fields: Array<FieldEdits>;
   pages: Array<Page>;
   owner: Option<Owner>;
@@ -251,7 +252,7 @@ class WindowHost on thread.main {
     this.connections = Array<objc.Connection>();
     this.registrations = Array<objc.Registration>();
     this.delegates = Array<objc.Adapter<WebKit.WKNavigationDelegate>>();
-    this.popups = Array<objc.Adapter<WebKit.WKUIDelegate>>();
+    this.interfaces = Array<objc.Adapter<WebKit.WKUIDelegate>>();
     this.fields = Array<FieldEdits>();
   }
 
@@ -426,10 +427,10 @@ class WindowHost on thread.main {
     const delegate = objc.adapt<WebKit.WKNavigationDelegate>(navigation);
     webview.navigationDelegate = delegate;
     this.delegates.push(delegate);
-    const opener = new Popups({});
-    const popups = objc.adapt<WebKit.WKUIDelegate>(opener);
-    webview.UIDelegate = popups;
-    this.popups.push(popups);
+    const ui = new PageUI({});
+    const asked = objc.adapt<WebKit.WKUIDelegate>(ui);
+    webview.UIDelegate = asked;
+    this.interfaces.push(asked);
     this.pages.push(page);
     const name: String = entry.lastPathComponent;
     const address: WebKit.NSString = `zapp://app/${name}`;
@@ -517,7 +518,7 @@ function openWindow(app: App, rt: Runtime, window: Window): WindowHost on thread
     connections: Array<objc.Connection>(),
     registrations: Array<objc.Registration>(),
     delegates: Array<objc.Adapter<WebKit.WKNavigationDelegate>>(),
-    popups: Array<objc.Adapter<WebKit.WKUIDelegate>>(),
+    interfaces: Array<objc.Adapter<WebKit.WKUIDelegate>>(),
     fields: Array<FieldEdits>(),
     pages: Array<Page>(),
     owner: Option.none,
@@ -979,29 +980,6 @@ class Navigation on thread.main implements WebKit.WKNavigationDelegate {
     in download: WebKit.WKDownload
   ): void as "webView:navigationAction:didBecomeDownload:" {
     download.delegate = this.downloads;
-  }
-}
-
-// window.open: web and mail links open outside, like navigation. A page
-// can't open another WebView window.
-class Popups on thread.main implements WebKit.WKUIDelegate {
-  function create(
-    in webView: WebKit.WKWebView,
-    in configuration: WebKit.WKWebViewConfiguration,
-    in action: WebKit.WKNavigationAction,
-    in features: WebKit.WKWindowFeatures
-  ): WebKit.WKWebView | null as "webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:" {
-    const url = action.request.URL;
-    if (url != null) openOutside(in url);
-    return null;
-  }
-}
-
-// Web and mail links go to the user's browser or mail app; others are dropped.
-function openOutside(in url: WebKit.NSURL): void on thread.main {
-  const scheme = url.scheme;
-  if (scheme != null && (scheme.isEqualToString("https") || scheme.isEqualToString("http") || scheme.isEqualToString("mailto"))) {
-    const opened = WebKit.NSWorkspace.sharedWorkspace.openURL(url);
   }
 }
 
