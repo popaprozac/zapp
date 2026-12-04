@@ -37,6 +37,12 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   `app.open(Window({ title, width, height, content }))` opens a window, and
   `app.run()` returns when the last window closes (0) or after
   `app.quit(code)`.
+- A window's other options are set once, when it opens. `minWidth` and
+  `minHeight` limit the user's resizing (a smaller `width` or `height` starts
+  at the minimum), and `resizable: false` removes resizing. `titleBar:
+  TitleBar.hidden` hides the title and makes the title bar transparent, so the
+  content runs under the traffic lights. The content must leave room for
+  them.
 - A window's `content` is a `View`, one enum so children of mixed kinds fit
   in one `Array<View>`. Payloads are built from object literals:
 

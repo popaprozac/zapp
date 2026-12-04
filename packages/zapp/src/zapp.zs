@@ -69,7 +69,16 @@ export struct Window {
   title: () => String;
   width: f32 = 800;                // initial content size in points
   height: f32 = 600;
+  minWidth: f32 = 0;               // smallest content size the user can drag to
+  minHeight: f32 = 0;
+  resizable: boolean = true;
+  titleBar: TitleBar = TitleBar.standard;
   content: View;
+}
+
+export enum TitleBar {
+  standard,
+  hidden,          // no title text; the content runs under the traffic lights
 }
 
 export class App on thread.main {
@@ -503,10 +512,8 @@ class WindowHost on thread.main {
 }
 
 function openWindow(app: App, rt: Runtime, window: Window): WindowHost on thread.main {
-  const rect = WebKit.NSMakeRect(0, 0, f64(window.width), f64(window.height));
-  let native = new AppWindow(rect);
-  native.releasedWhenClosed = false;
-  const content = new HostView(rect);
+  let native = makeWindow(in window);
+  const content = new HostView(WebKit.NSMakeRect(0, 0, f64(window.width), f64(window.height)));   // AppKit resizes it to the content area
   native.contentView = content;
   // The window's content fills it: its fit axes grow.
   const root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
@@ -548,6 +555,30 @@ function openWindow(app: App, rt: Runtime, window: Window): WindowHost on thread
   native.center();
   native.makeKeyAndOrderFront(null);
   return host;
+}
+
+// The native window for `window`'s options, not yet shown.
+internal function makeWindow(in window: Window): AppWindow on thread.main {
+  const minWidth = f64(window.minWidth);
+  const minHeight = f64(window.minHeight);
+  // AppKit applies the minimum only to the user's resizing.
+  const width = f64(window.width) < minWidth ? minWidth : f64(window.width);
+  const height = f64(window.height) < minHeight ? minHeight : f64(window.height);
+  let style = WebKit.NSWindowStyleMaskTitled | WebKit.NSWindowStyleMaskClosable | WebKit.NSWindowStyleMaskMiniaturizable;
+  if (window.resizable) style = style | WebKit.NSWindowStyleMaskResizable;
+  const hidden = match (window.titleBar) {
+    standard => false;
+    hidden => true;
+  };
+  if (hidden) style = style | WebKit.NSWindowStyleMaskFullSizeContentView;
+  let native = new AppWindow(WebKit.NSMakeRect(0, 0, width, height), style);
+  native.releasedWhenClosed = false;
+  native.contentMinSize = WebKit.NSMakeSize(minWidth, minHeight);
+  if (hidden) {
+    native.titlebarAppearsTransparent = true;
+    native.titleVisibility = WebKit.NSWindowTitleHidden;
+  }
+  return native;
 }
 
 function filling(style: Style): Style {
@@ -752,11 +783,10 @@ class SplitView extends WebKit.NSSplitView on thread.main {
 class AppWindow extends WebKit.NSWindow on thread.main {
   private host: Option<Weak<WindowHost>>;
 
-  constructor(rect: WebKit.NSRect) {
+  constructor(rect: WebKit.NSRect, style: WebKit.NSWindowStyleMask) {
     super.initWithContentRect(
       rect,
-      styleMask: WebKit.NSWindowStyleMaskTitled | WebKit.NSWindowStyleMaskClosable
-        | WebKit.NSWindowStyleMaskMiniaturizable | WebKit.NSWindowStyleMaskResizable,
+      styleMask: style,
       backing: WebKit.NSBackingStoreBuffered,
       defer: false
     );
