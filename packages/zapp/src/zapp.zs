@@ -11,7 +11,7 @@ import { Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
-import { Menu, MenuBar, buildMenu, defaultMenu } from "./menu.zs";
+import { Menu, MenuItem, NativeMenu, attachContextMenu, buildMenu, defaultMenu } from "./menu.zs";
 import { PageUI, openOutside } from "./pageui.zs";
 import { WindowEvents } from "./windowstate.zs";
 // WebKit.h includes AppKit. One import, because a C struct reached through
@@ -36,11 +36,13 @@ export enum View {
 export struct Stack {
   style: Style = Style();          // Zapp sets style.stack from the variant
   children: Array<View> = Array<View>();
+  contextMenu?: () => Array<MenuItem> on thread.main;   // built each time it opens
 }
 
 export struct Text {
   value: () => String;             // read in an effect; wraps to its width
   style: Style = Style();
+  contextMenu?: () => Array<MenuItem> on thread.main;
 }
 
 export struct Button {
@@ -48,6 +50,7 @@ export struct Button {
   onPress: () => void on thread.main;   // AppKit calls handlers on main
   enabled: () => boolean = () => true;
   style: Style = Style();
+  contextMenu?: () => Array<MenuItem> on thread.main;
 }
 
 export struct TextField {
@@ -156,7 +159,7 @@ export class App on thread.main {
   private rt: Runtime;
   private windows: Array<WindowHost>;
   private code: i32;
-  private bar: Option<MenuBar>;
+  private bar: Option<NativeMenu>;
 
   private constructor(rt: Runtime) {
     this.rt = rt;
@@ -251,7 +254,7 @@ function stopRunLoop(): void on thread.main {
 }
 
 // Items settle the app after they run; Quit quits it, so run() returns.
-function installMenu(app: App, in menu: Menu): MenuBar on thread.main {
+function installMenu(app: App, in menu: Menu): NativeMenu on thread.main {
   const settles = weak app;
   const quits = weak app;
   const bar = buildMenu(in menu, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
@@ -312,6 +315,7 @@ class WindowHost on thread.main {
   delegates: Array<objc.Adapter<WebKit.WKNavigationDelegate>>;   // WebKit holds delegates weakly
   interfaces: Array<objc.Adapter<WebKit.WKUIDelegate>>;
   events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
+  menus: Array<objc.Adapter<WebKit.NSMenuDelegate>>;       // context menus hold theirs weakly
   fields: Array<FieldEdits>;
   pages: Array<Page>;
   owner: Option<Owner>;
@@ -368,6 +372,7 @@ class WindowHost on thread.main {
     this.delegates = Array<objc.Adapter<WebKit.WKNavigationDelegate>>();
     this.interfaces = Array<objc.Adapter<WebKit.WKUIDelegate>>();
     this.events = Option.none;
+    this.menus = Array<objc.Adapter<WebKit.NSMenuDelegate>>();
     this.fields = Array<FieldEdits>();
   }
 
@@ -435,6 +440,10 @@ class WindowHost on thread.main {
   // container is flipped and leaves its subviews where layout puts them.
   function mountContainer(inout this, in stack: Stack, direction: Direction, container: WebKit.NSView, parent: WebKit.NSView): Node {
     parent.addSubview(container);
+    match (stack.contextMenu) {
+      some(items) => this.attachMenu(container, items);
+      none => {}
+    }
     const style = stack.style;
     let node = Node.container(Style({ ...style, stack: direction }));
     this.place(node, container);
@@ -450,6 +459,10 @@ class WindowHost on thread.main {
   function mountText(inout this, in text: Text, parent: WebKit.NSView): Node {
     const label = WebKit.NSTextField.wrappingLabelWithString("");
     parent.addSubview(label);
+    match (text.contextMenu) {
+      some(items) => this.attachMenu(label, items);
+      none => {}
+    }
     const node = Node.leaf(text.style, measureText(label));
     this.place(node, label);
     const value = text.value;
@@ -468,6 +481,10 @@ class WindowHost on thread.main {
     const control = WebKit.NSButton.alloc().init();
     control.bezelStyle = WebKit.NSBezelStylePush;
     parent.addSubview(control);
+    match (button.contextMenu) {
+      some(items) => this.attachMenu(control, items);
+      none => {}
+    }
     const node = Node.leaf(button.style, measureFitting(control));
     this.place(node, control);
     const title = button.title;
@@ -614,6 +631,14 @@ class WindowHost on thread.main {
     splitView.addSubview(pane);
   }
 
+  // A view without a menu passes the right-click to its parent, so a
+  // container's menu covers its children.
+  function attachMenu(inout this, view: WebKit.NSView, items: () => Array<MenuItem> on thread.main): void {
+    const settles = this.app;
+    const quits = this.app;
+    this.menus.push(attachContextMenu(view, items, move (): void => settleApp(in settles), move (): void => quitApp(in quits)));
+  }
+
   function place(inout this, node: Node, view: WebKit.NSView): void {
     this.placed.push(Placed({ node: node, view: view, applied: Frame({ x: -1, y: -1, width: -1, height: -1 }) }));
   }
@@ -635,6 +660,7 @@ function openWindow(app: App, rt: Runtime, window: Window): WindowHost on thread
     delegates: Array<objc.Adapter<WebKit.WKNavigationDelegate>>(),
     interfaces: Array<objc.Adapter<WebKit.WKUIDelegate>>(),
     events: Option.none,
+    menus: Array<objc.Adapter<WebKit.NSMenuDelegate>>(),
     fields: Array<FieldEdits>(),
     pages: Array<Page>(),
     owner: Option.none,

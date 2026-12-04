@@ -100,6 +100,20 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   name AppKit's responder-chain actions and to let Zapp answer item
   validation, so they aren't there yet. Until then Cmd-C/V/X/A/Z, Cmd-W, and
   Cmd-M do nothing, in pages and native text fields alike.
+- `row`, `column`, `overlay`, `sidebar`, `text`, and `button` take
+  `contextMenu: () => Array<MenuItem>`. Zapp calls it each time the menu
+  opens (right-click or Control-click), so the items follow whatever state
+  it reads, a signal or a plain field; build the Array with `if`s to add or
+  leave out items. A view without one passes the click to its parent, so a
+  container's menu covers its children. Text fields keep AppKit's edit
+  menu, and a page's menu is WebKit's.
+
+  ```z
+  View.row({
+    contextMenu: move () => noteItems(session),   // built each time it opens
+    children: Array<View>(View.text({ value: move () => title.get() })),
+  })
+  ```
 - A window's `content` is a `View`, one enum so children of mixed kinds fit
   in one `Array<View>`. Payloads are built from object literals:
 

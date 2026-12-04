@@ -3,7 +3,8 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { Key, Menu, MenuItem, MenuRole, Shortcut, buildMenu, defaultMenu } from "../src/menu.zs";
+import objc from "std/objc";
+import { ContextMenu, Key, Menu, MenuHooks, MenuItem, MenuRole, NativeMenu, Shortcut, attachContextMenu, buildMenu, defaultMenu } from "../src/menu.zs";
 
 class Calls {
   selected: i32;
@@ -175,4 +176,62 @@ test "the default menu is an app menu with Quit" on thread.main {
   const app = submenu(in native, 0);
   const key: String = item(in app, 0).keyEquivalent;
   expect(key).toEqual("q");
+}
+
+// Plain app state, no signals.
+class Session on thread.main {
+  signedIn: boolean;
+
+  function signIn(inout this): void {
+    this.signedIn = true;
+  }
+}
+
+function rowItems(session: Session, calls: Calls): Array<MenuItem> on thread.main {
+  let items = Array<MenuItem>(MenuItem.item({ title: () => "Rename", onSelect: move () => calls.chose() }));
+  if (session.signedIn) items.push(MenuItem.item({ title: () => "Share", onSelect: () => {} }));
+  return items;
+}
+
+function menuOf(in view: WebKit.NSView): WebKit.NSMenu on thread.main {
+  const menu = view.menu;
+  if (menu != null) return menu;
+  return WebKit.NSMenu.alloc().initWithTitle("missing");
+}
+
+test "a view gets a context menu that AppKit asks to build" on thread.main {
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const session = new Session({ signedIn: false });
+  const view = WebKit.NSView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 10, 10));
+  const delegate = attachContextMenu(view, move () => rowItems(session, calls), move () => calls.settle(), move () => calls.quit());
+  expect(view.menu != null).toEqual(true);
+  const menu = menuOf(in view);
+  expect(menu.delegate != null).toEqual(true);
+  expect(menu.numberOfItems).toEqual(0);
+}
+
+test "a context menu is built from its closure each time it opens" on thread.main {
+  const application = WebKit.NSApplication.sharedApplication;
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const session = new Session({ signedIn: false });
+  const menu = WebKit.NSMenu.alloc().initWithTitle("");
+  const source = new ContextMenu({
+    items: move () => rowItems(session, calls),
+    built: new NativeMenu({
+      native: menu,
+      connections: Array<objc.Connection>(),
+      hooks: new MenuHooks({ settle: move () => calls.settle(), quit: move () => calls.quit() }),
+    }),
+  });
+  source.needsUpdate(in menu);
+  expect(menu.numberOfItems).toEqual(1);
+  let live = session;
+  live.signIn();
+  source.needsUpdate(in menu);
+  expect(menu.numberOfItems).toEqual(2);
+  const shared: String = item(in menu, 1).title;
+  expect(shared).toEqual("Share");
+  menu.performActionForItemAtIndex(0);
+  expect(calls.selected).toEqual(1);
+  expect(calls.settled).toEqual(1);
 }

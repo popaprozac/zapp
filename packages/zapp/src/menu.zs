@@ -77,8 +77,9 @@ internal class MenuHooks on thread.main {
   }
 }
 
-// A built menu bar and the connections that keep its items working.
-internal class MenuBar on thread.main {
+// A built menu (the bar or a context menu) and the connections that keep its
+// items working.
+internal class NativeMenu on thread.main {
   native: WebKit.NSMenu;
   connections: Array<objc.Connection>;
   hooks: MenuHooks;
@@ -149,8 +150,8 @@ internal function buildMenu(
   in menu: Menu,
   settle: () => void on thread.main,
   quit: () => void on thread.main
-): MenuBar on thread.main {
-  let bar = new MenuBar({
+): NativeMenu on thread.main {
+  let bar = new NativeMenu({
     native: WebKit.NSMenu.alloc().initWithTitle(""),
     connections: Array<objc.Connection>(),
     hooks: new MenuHooks({ settle: settle, quit: quit }),
@@ -158,6 +159,43 @@ internal function buildMenu(
   const native = bar.native;
   bar.add(in menu.items, native);
   return bar;
+}
+
+// A view's context menu. AppKit asks for its items each time it opens, so
+// they follow whatever state the closure reads: a signal or a plain field.
+internal class ContextMenu on thread.main implements WebKit.NSMenuDelegate {
+  items: () => Array<MenuItem> on thread.main;
+  built: NativeMenu;
+
+  function needsUpdate(in menu: WebKit.NSMenu): void as "menuNeedsUpdate:" {
+    menu.removeAllItems();
+    let built = this.built;
+    built.connections = Array<objc.Connection>();
+    const build = this.items;
+    const items = build();
+    built.add(in items, menu);
+  }
+}
+
+// Gives `view` a context menu built from `items` each time it opens. The
+// menu holds its delegate weakly: keep the returned adapter.
+internal function attachContextMenu(
+  view: WebKit.NSView,
+  items: () => Array<MenuItem> on thread.main,
+  settle: () => void on thread.main,
+  quit: () => void on thread.main
+): objc.Adapter<WebKit.NSMenuDelegate> on thread.main {
+  const menu = WebKit.NSMenu.alloc().initWithTitle("");
+  const built = new NativeMenu({
+    native: menu,
+    connections: Array<objc.Connection>(),
+    hooks: new MenuHooks({ settle: settle, quit: quit }),
+  });
+  const source = new ContextMenu({ items: items, built: built });
+  const delegate = objc.adapt<WebKit.NSMenuDelegate>(source);
+  menu.delegate = delegate;
+  view.menu = menu;
+  return delegate;
 }
 
 // What an app gets when it sets no menu. shortcut: only Quit for now; the
