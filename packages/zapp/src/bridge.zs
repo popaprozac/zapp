@@ -118,10 +118,16 @@ function unwrap(in text: String): String throws json.JsonError {
   return value;
 }
 
+// Where a command call came from. `window` is the platform's number for the
+// page's window (NSWindow.windowNumber), 0 when the session isn't in one.
+export struct Caller {
+  window: isize = 0;
+}
+
 // A command as the bridge sees it: a page's {"value":input} to a result.
 export class BridgeCommand on thread.main {
   name: String;
-  call: (in input: String) => String on thread.main;   // {"ok":...}, {"error":...} or {"bridge":...}
+  call: (in caller: Caller, in input: String) => String on thread.main;   // {"ok":...}, {"error":...} or {"bridge":...}
 
   // Runs on main inside the message callback, so it may use AppKit and is for
   // short work. Until Z infers I, O and E from `handler`, name them:
@@ -129,29 +135,42 @@ export class BridgeCommand on thread.main {
   static function sync<I, O, E>(name: String, handler: (in input: I) => O throws E on thread.main): BridgeCommand {
     return new BridgeCommand({
       name: name,
-      call: move (in text: String): String => {
+      call: move (in caller: Caller, in text: String): String => {
         const decoded = attempt json.decode<Wire<I>>(in text);
         return match (decoded) {
-          success(input) => {
-            const ran = attempt handler(in input.value);
-            select match (ran) {
-              success(output) => {
-                const wire = Wire<O>({ value: output });
-                select fragment("ok", attempt json.encode(in wire));
-              }
-              failure(error) => {
-                const wire = Wire<E>({ value: error });
-                select fragment("error", attempt json.encode(in wire));
-              }
-            };
-          }
-          failure(error) => {
-            select bridgeFailure("bad-input", copy error.message);
-          }
+          success(input) => respond<O, E>(attempt handler(in input.value));
+          failure(error) => bridgeFailure("bad-input", copy error.message);
         };
       },
     });
   }
+
+  // Like `sync`, for handlers that act on the calling page's window.
+  static function withCaller<I, O, E>(name: String, handler: (in caller: Caller, in input: I) => O throws E on thread.main): BridgeCommand {
+    return new BridgeCommand({
+      name: name,
+      call: move (in caller: Caller, in text: String): String => {
+        const decoded = attempt json.decode<Wire<I>>(in text);
+        return match (decoded) {
+          success(input) => respond<O, E>(attempt handler(in caller, in input.value));
+          failure(error) => bridgeFailure("bad-input", copy error.message);
+        };
+      },
+    });
+  }
+}
+
+function respond<O, E>(ran: Result<O, E>): String {
+  return match (ran) {
+    success(output) => {
+      const wire = Wire<O>({ value: output });
+      select fragment("ok", attempt json.encode(in wire));
+    }
+    failure(error) => {
+      const wire = Wire<E>({ value: error });
+      select fragment("error", attempt json.encode(in wire));
+    }
+  };
 }
 
 function fragment(key: String, encoded: Result<String, json.JsonEncodeError>): String {
@@ -351,6 +370,7 @@ export class BridgeSession on thread.main {
   private messages: String;
   private errors: String;                 // joined JSON strings; the page logs them
   private connected: boolean;             // the page said hello; until then nothing is sent
+  private caller: Caller;
 
   private constructor(in bridge: Bridge) {
     this.dirty = new Dirty({ flags: Array<boolean>() });
@@ -360,6 +380,7 @@ export class BridgeSession on thread.main {
     this.results = "";
     this.messages = "";
     this.connected = false;
+    this.caller = Caller();
     let problems = Array<String>();
     duplicates(in bridge, inout problems);
     this.errors = joinAll(in problems);
@@ -505,6 +526,11 @@ export class BridgeSession on thread.main {
   }
 
   // Stops forwarding channel posts to the page. The window is closing.
+  // The page's window, once it has one; commands get it as their caller.
+  function bind(inout this, caller: Caller): void {
+    this.caller = caller;
+  }
+
   function dispose(inout this): void {
     let index: usize = 0;
     while (index < this.forwarding.length) {
@@ -608,7 +634,8 @@ export class BridgeSession on thread.main {
       result = bridgeFailure("unknown", `no command ${name}`);
     } else {
       const call = this.commands[index].call;
-      result = call(in body);
+      const caller = copy this.caller;
+      result = call(in caller, in body);
     }
     const item = `{"id":${id},"result":${result}}`;
     this.results = this.results == "" ? item : `${this.results},${item}`;

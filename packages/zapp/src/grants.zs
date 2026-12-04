@@ -1,10 +1,10 @@
 // Platform calls a bridge may grant its page. Each function returns one
 // command for a bridge's `commands`, named `zapp.<module>.<call>`; the page
-// calls it through @zapp/client/clipboard, /shell, or /dialog.
+// calls it through @zapp/client/clipboard, /shell, /dialog, or /window.
 
 import AppKit from "AppKit/AppKit.h";
 import { thread } from "std/thread";
-import { BridgeCommand, Nothing } from "./bridge.zs";
+import { BridgeCommand, Caller, Nothing } from "./bridge.zs";
 import { ClipboardError, readText, writeText } from "./clipboard.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, message, openDirectory, openFile, openFiles, saveFile } from "./dialog.zs";
 import { ShellError, openURL } from "./shell.zs";
@@ -42,6 +42,19 @@ export function dialogSaveFile(): BridgeCommand on thread.main {
 
 export function dialogMessage(): BridgeCommand on thread.main {
   return BridgeCommand.sync<MessageOptions, Option<i32>, Nothing>("zapp.dialog.message", pageMessage);
+}
+
+// The calling page's own window, and no other.
+export function windowMinimize(): BridgeCommand on thread.main {
+  return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.minimize", pageMinimize);
+}
+
+export function windowZoom(): BridgeCommand on thread.main {
+  return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.zoom", pageZoom);
+}
+
+export function windowClose(): BridgeCommand on thread.main {
+  return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.close", pageClose);
 }
 
 // Handlers are named and `on thread.main`: Z doesn't yet accept a plain
@@ -91,4 +104,27 @@ function pageMessage(in options: MessageOptions): Option<i32> throws Nothing on 
     some(index) => Option.some(i32(index));
     none => Option<i32>.none;
   };
+}
+
+// A window that's gone is left alone.
+function pageMinimize(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
+  const window = AppKit.NSApplication.sharedApplication.windowWithWindowNumber(caller.window);
+  if (window != null) window.miniaturize(null);
+  return Nothing({});
+}
+
+function pageZoom(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
+  const window = AppKit.NSApplication.sharedApplication.windowWithWindowNumber(caller.window);
+  if (window != null) window.zoom(null);
+  return Nothing({});
+}
+
+// Like the close button. After this message: closing tears down the page's
+// WebView, which is still delivering it.
+function pageClose(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
+  const window = AppKit.NSApplication.sharedApplication.windowWithWindowNumber(caller.window);
+  if (window != null) {
+    AppKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => window.performClose(null));
+  }
+  return Nothing({});
 }

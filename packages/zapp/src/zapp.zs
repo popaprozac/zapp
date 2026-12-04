@@ -9,7 +9,7 @@ import objc from "std/objc";
 import { thread } from "std/thread";
 import { Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
-import { Bridge, BridgeSession, isEmpty } from "./bridge.zs";
+import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
 import { PageUI, openOutside } from "./pageui.zs";
 // WebKit.h includes AppKit. One import, because a C struct reached through
@@ -454,6 +454,8 @@ class WindowHost on thread.main {
   // Gives a page its bridge session: the effects that queue its patches, and
   // the message handler.
   function connect(inout this, page: Page, session: BridgeSession): void {
+    let bound = session;
+    bound.bind(Caller({ window: this.window.windowNumber }));   // a page stays in the window it mounted in
     const effects = session.effects();
     let index: usize = 0;
     while (index < effects.length) {

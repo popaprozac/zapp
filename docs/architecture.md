@@ -275,6 +275,10 @@ View.webView({
   named handler must be declared `on thread.main` (Z doesn't yet accept a
   plain function there). Name the type arguments until Z infers them.
   Commands that run as tasks come with Z's native async.
+- `BridgeCommand.withCaller` handlers also get a `Caller`: `window` is the
+  page's window number (`NSWindow.windowNumber`), set when the page mounts,
+  or 0 when its session isn't in a window. `bridge.zs` stays free of WebKit;
+  the handler looks the window up.
 - `new Channel<T>()` carries messages without state; `T` is a struct.
   `channel.post(message)` reaches Z listeners and pages that listen;
   `listen(handler)` returns a `Subscription`. A page's post reaches every
@@ -344,7 +348,7 @@ JS contract (`@zapp/client`):
   `createSubscriber`, React `useSyncExternalStore`, Solid `from()`, Vue
   `customRef`.
 
-## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`)
+## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`, window grants)
 
 Z modules for native code. Every function runs on the main thread
 (`on thread.main`). Pages reach them only through grants (below).
@@ -369,16 +373,23 @@ Z modules for native code. Every function runs on the main thread
   on the wire. `shellOpenURL` opens only http, https, and mailto links;
   `openPath`, `reveal`, and `trash` have no grant, since a page could name any
   file. Dialogs need no limit: the user picks every path.
+- Window grants act on the calling page's own window, never another:
+  `windowMinimize()`, `windowZoom()`, and `windowClose()`. Close works like
+  the close button and runs after the message that asked for it, since
+  closing tears down the page's WebView. A call whose window is gone does
+  nothing.
 - The page calls them through `@zapp/client/clipboard` (`readText`,
   `writeText`), `@zapp/client/shell` (`openURL`), and `@zapp/client/dialog`
-  (`openFile`, `openFiles`, `openDirectory`, `saveFile`, `message`). Each
+  (`openFile`, `openFiles`, `openDirectory`, `saveFile`, `message`), and
+  `@zapp/client/window` (`currentWindow()`, a handle with `minimize`,
+  `zoom`, and `close`; its calls carry no window id). Each
   returns a promise; dialogs resolve to `null` when the user cancels. A call
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
-- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads}.test.zs`
+- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window}.test.zs`
   use `test "..." on thread.main`; `z test` runs them with z-lang 1edbc2ae
-  or later. None touch the user's clipboard, open an app, or show a panel;
-  downloads works in a temporary folder.
+  or later. None touch the user's clipboard, open an app, show a panel, or
+  show a window; downloads works in a temporary folder.
 
 ## Events
 

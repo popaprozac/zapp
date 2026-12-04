@@ -3,6 +3,7 @@ import { BridgeError, CommandError, disconnectForTesting } from "../src/index.ts
 import { readText, writeText } from "../src/clipboard.ts";
 import { message, openFile } from "../src/dialog.ts";
 import { openURL } from "../src/shell.ts";
+import { currentWindow } from "../src/window.ts";
 
 const scope = globalThis as Record<string, unknown>;
 
@@ -72,5 +73,24 @@ test("dialogs send their options and resolve to the answer", async () => {
 
 test("without a bridge, platform calls reject as absent", async () => {
   const error = (await openFile().catch((error) => error)) as BridgeError;
+  expect(error.code).toBe("absent");
+});
+
+test("the current window's calls go out as granted commands with no input", async () => {
+  const sent = page(["zapp.window.minimize", "zapp.window.zoom", "zapp.window.close"]);
+  const window = currentWindow();
+  const calls = [window.minimize(), window.zoom(), window.close()];
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.window.minimize","id":1}\n{"value":{}}`,
+    `{"kind":"call","name":"zapp.window.zoom","id":2}\n{"value":{}}`,
+    `{"kind":"call","name":"zapp.window.close","id":3}\n{"value":{}}`,
+  ]);
+  for (const id of [1, 2, 3]) deliver(id, { ok: { value: {} } });
+  expect(await Promise.all(calls)).toEqual([undefined, undefined, undefined]);
+});
+
+test("a window call the bridge doesn't grant rejects as absent", async () => {
+  page(["zapp.window.minimize"]);
+  const error = (await currentWindow().close().catch((error) => error)) as BridgeError;
   expect(error.code).toBe("absent");
 });

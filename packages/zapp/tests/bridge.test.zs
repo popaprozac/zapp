@@ -1,7 +1,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
-import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Channel } from "../src/bridge.zs";
+import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Caller, Channel, Nothing } from "../src/bridge.zs";
 
 export struct Note {
   title: String;
@@ -41,6 +41,10 @@ function stamp(in note: Note): String throws SaveError on thread.main {
 }
 
 // Runs the session's effects under a root, as a window does.
+function windowOf(in caller: Caller, in input: Nothing): i32 throws Nothing on thread.main {
+  return i32(caller.window);
+}
+
 function watch(rt: Runtime, session: BridgeSession): Owner on thread.main {
   const effects = session.effects();
   return rt.root(move (): void => {
@@ -174,4 +178,15 @@ test "command handlers and channel listeners may call main-thread code" on threa
   session.receive("{\"kind\":\"post\",\"name\":\"presence\"}\n{\"line\":2,\"column\":0}");
   expect(heard.lines[0]).toEqual("main 2");
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":"main t"}}}],"messages":[],"errors":[]})`);
+}
+
+test "a withCaller command gets the window its session is bound to" on thread.main {
+  let session = BridgeSession.create(Bridge({
+    commands: Array<BridgeCommand>(BridgeCommand.withCaller<Nothing, i32, Nothing>("window", windowOf)),
+  }));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"window\",\"id\":1}\n{\"value\":{}}");
+  session.bind(Caller({ window: 42 }));
+  session.receive("{\"kind\":\"call\",\"name\":\"window\",\"id\":2}\n{\"value\":{}}");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":0}}},{"id":2,"result":{"ok":{"value":42}}}],"messages":[],"errors":[]})`);
 }

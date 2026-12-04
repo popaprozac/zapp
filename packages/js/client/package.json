@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./clipboard": "./src/clipboard.ts",
     "./dialog": "./src/dialog.ts",
-    "./shell": "./src/shell.ts"
+    "./shell": "./src/shell.ts",
+    "./window": "./src/window.ts"
   }
 }
