@@ -2,7 +2,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { TitleBar, View, Window, makeWindow } from "../src/zapp.zs";
+import { TitleBar, View, Window, WindowRef, makeWindow } from "../src/zapp.zs";
 
 function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean on thread.main {
   return (window.styleMask & mask) == mask;
@@ -43,4 +43,16 @@ test "a hidden title bar puts the content under it and hides the title" on threa
   expect(has(in native, WebKit.NSWindowStyleMaskFullSizeContentView)).toEqual(true);
   expect(native.titlebarAppearsTransparent).toEqual(true);
   expect(native.titleVisibility == WebKit.NSWindowTitleHidden).toEqual(true);
+}
+
+// Bound refs act on a shown window, so they're checked on screen.
+test "a ref does nothing before its window opens" on thread.main {
+  const ref = new WindowRef();
+  ref.minimize();
+  ref.zoom();
+  ref.center();
+  ref.focus();
+  ref.close();
+  const options = Window({ title: () => "", ref: ref, content: View.spacer });
+  expect(options.width).toEqual(800.0);
 }

@@ -44,7 +44,7 @@ export struct Text {
 
 export struct Button {
   title: () => String;
-  onPress: () => void;
+  onPress: () => void on thread.main;   // AppKit calls handlers on main
   enabled: () => boolean = () => true;
   style: Style = Style();
 }
@@ -52,7 +52,7 @@ export struct Button {
 export struct TextField {
   value: Signal<String>;           // two-way: edits set it, sets show up
   placeholder: String = "";
-  onSubmit?: () => void;           // Return in the field
+  onSubmit?: () => void on thread.main;   // Return in the field
   style: Style = Style({ width: Length.grow(1) });
 }
 
@@ -79,7 +79,71 @@ export struct Window {
   minimized?: Signal<boolean>;
   zoomed?: Signal<boolean>;
   focused?: Signal<boolean>;       // the window is key; set by the window only
+  ref?: WindowRef;                 // for actions on this window, from any callback
   content: View;
+}
+
+// A handle for acting on a window: make one, pass it as Window.ref, and call
+// it from callbacks, including the window's own views. Before its window
+// opens and after it closes, its calls do nothing.
+export class WindowRef on thread.main {
+  private host: Option<Weak<WindowHost>>;
+
+  constructor() {
+    this.host = Option.none;
+  }
+
+  internal function bind(inout this, host: WindowHost): void {
+    this.host = Option.some(weak host);
+  }
+
+  // Like the close button, after the current event: closing tears down the
+  // views whose callback may be calling this.
+  function close(): void {
+    const window = this.native();
+    if (window != null) {
+      WebKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => window.performClose(null));
+    }
+  }
+
+  function minimize(): void {
+    const window = this.native();
+    if (window != null) window.miniaturize(null);
+  }
+
+  function zoom(): void {
+    const window = this.native();
+    if (window != null) window.zoom(null);
+  }
+
+  function center(): void {
+    const window = this.native();
+    if (window != null) window.center();
+  }
+
+  // Brings the window to the front of the app's windows. Doesn't bring the
+  // app in front of other apps.
+  function focus(): void {
+    const window = this.native();
+    if (window != null) window.makeKeyAndOrderFront(null);
+  }
+
+  private function native(): WebKit.NSWindow | null {
+    match (in this.host) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(host) => {
+            const native: WebKit.NSWindow = host.window;
+            return native;
+          }
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+    return null;
+  }
 }
 
 export enum TitleBar {
@@ -556,7 +620,14 @@ function openWindow(app: App, rt: Runtime, window: Window): WindowHost on thread
     titled.title = title();
   });
   const link = weak app;
-  const { fullscreen, minimized, zoomed, focused } = move window;
+  const { fullscreen, minimized, zoomed, focused, ref } = move window;
+  match (ref) {
+    some(handle) => {
+      let bound = handle;
+      bound.bind(host);
+    }
+    none => {}
+  }
   const events = new WindowEvents({
     window: titled,
     fullscreen: fullscreen,

@@ -50,6 +50,23 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   Setting `focused` does nothing. A page gets the state through the same
   signals in its bridge (`BridgeSignal.write("fullscreen", fullscreen)`).
   A `Window(...)` that leaves them out needs z-lang 2662b448 or later.
+- Actions on a window go through a `WindowRef`: make one, pass it as
+  `Window({ ref })`, and call `close`, `minimize`, `zoom`, `center`, or
+  `focus` from any callback, including the window's own views (a value
+  `app.open` returned couldn't be named inside the window it builds). Before
+  the window opens and after it closes, the calls do nothing. `close` works
+  like the close button, after the current event; `focus` orders the window
+  front among the app's windows without activating the app. The ref holds
+  the window weakly.
+
+  ```z
+  const main = new WindowRef();
+  app.open(Window({
+    title: () => "Notes",
+    ref: main,
+    content: View.button({ title: () => "Close", onPress: move () => main.close() }),
+  }));
+  ```
 - A window's `content` is a `View`, one enum so children of mixed kinds fit
   in one `Array<View>`. Payloads are built from object literals:
 
@@ -401,7 +418,9 @@ Z modules for native code. Every function runs on the main thread
 ## Events
 
 - Native event handlers are owned Z closures (`move () => ...`) with semantic
-  names such as `onPress` and `onSelect`, not `onClick` or `onTap`.
+  names such as `onPress` and `onSelect`, not `onClick` or `onTap`. They are
+  typed `on thread.main`, where AppKit calls them, so they may use main-only
+  code such as a `WindowRef`.
 - JS hears native events only through bridge signals (the default) or bridge
   channels.
 - JS never attaches handlers to native views directly.
