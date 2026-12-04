@@ -69,37 +69,50 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   }));
   ```
 - `app.menu(Menu({ items }))` (from `zapp/menu`) sets the menu bar; the last
-  call wins. An app that sets none gets the default when it runs: for now an
-  app menu holding only Quit. The top-level items are submenus; on macOS the
-  first is the app menu and shows the app's name whatever its title.
-  `MenuItem` is one enum like `View`: `item({ title, shortcut, onSelect })`,
-  `submenu({ title, items })`, `separator`, and `role(MenuRole.quit)`, which
-  is "Quit <app>" on Cmd-Q and calls `app.quit(0)`. `onSelect` runs on the
-  main thread, then Zapp settles, like a button. `title` is read once, when
-  the menu is set. Shortcuts are typed: `Shortcut({ key: Key.d, shift:
-  true })`, where `command` defaults to true and `Key` names letters,
-  `digit0`–`digit9`, punctuation, `enter`, `tab`, `space`, `escape`,
-  `delete`, `forwardDelete`, arrows, `home`/`end`/`pageUp`/`pageDown`, and
-  `f1`–`f12`.
+  call wins. An app that sets none gets the default when it runs:
+  `MenuItem.app`, `MenuItem.edit`, `MenuItem.window`. The top-level items are
+  submenus; on macOS the first is the app menu and shows the app's name
+  whatever its title. `MenuItem` is one enum like `View`:
+  `item({ title, shortcut, onSelect })`, `submenu({ title, items })`,
+  `separator`, `role(MenuRole.x)`, and the standard sections `app` (About,
+  Services, Hide, Hide Others, Show All, Quit), `edit` (Undo, Redo, Cut,
+  Copy, Paste, Select All), and `window` (Minimize, Zoom, Bring All to Front,
+  and AppKit's window list). `onSelect` runs on the main thread, then Zapp
+  settles, like a button. `title` is read once, when the menu is set.
+  Shortcuts are typed: `Shortcut({ key: Key.d, shift: true })`, where
+  `command` defaults to true and `Key` names letters, `digit0`–`digit9`,
+  punctuation, `enter`, `tab`, `space`, `escape`, `delete`, `forwardDelete`,
+  arrows, `home`/`end`/`pageUp`/`pageDown`, and `f1`–`f12`.
 
   ```z
   app.menu(Menu({ items: Array<MenuItem>(
-    MenuItem.submenu({ title: "Notes", items: Array<MenuItem>(MenuItem.role(MenuRole.quit)) }),
+    MenuItem.app,
     MenuItem.submenu({ title: "File", items: Array<MenuItem>(
       MenuItem.item({
         title: () => "New Note",
         shortcut: Shortcut({ key: Key.n }),
         onSelect: move () => notes.create(),
-      })
-    )})
+      }),
+      MenuItem.separator,
+      MenuItem.role(MenuRole.close)
+    )}),
+    MenuItem.edit,
+    MenuItem.window
   )}));
   ```
 
-  AppKit's standard items (About, Hide, Services, the Edit menu, Close,
-  Minimize, Zoom, the window list) and item `enabled`/`checked` need Z to
-  name AppKit's responder-chain actions and to let Zapp answer item
-  validation, so they aren't there yet. Until then Cmd-C/V/X/A/Z, Cmd-W, and
-  Cmd-M do nothing, in pages and native text fields alike.
+  A `MenuRole` is one standard item with AppKit's title and shortcut:
+  `about`, `services`, `hide` (Cmd-H), `hideOthers` (Option-Cmd-H),
+  `showAll`, `quit` (Cmd-Q), `undo` (Cmd-Z), `redo` (Shift-Cmd-Z), `cut`,
+  `copy`, `paste`, `selectAll` (Cmd-X/C/V/A), `close` (Cmd-W), `minimize`
+  (Cmd-M), `zoom`, `bringAllToFront`. `quit` calls `app.quit(0)`, so
+  `app.run()` returns. The rest have no target: AppKit sends the action to
+  whatever has focus, a page or a native text field, and disables the item
+  when nothing there handles it. Write a custom app or Edit menu from roles
+  instead of a section to reorder or drop items; only `MenuItem.window`
+  gets the window list. The standard items need z-lang 90e5c905 or later
+  (`objc.action`). Item `enabled`/`checked` wait on Z letting Zapp answer
+  AppKit's item validation.
 - `row`, `column`, `overlay`, `sidebar`, `text`, and `button` take
   `contextMenu: () => Array<MenuItem>`. Zapp calls it each time the menu
   opens (right-click or Control-click), so the items follow whatever state
@@ -464,8 +477,8 @@ Z modules for native code. Every function runs on the main thread
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
 - `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window,windowstate,menu}.test.zs`
-  use `test "..." on thread.main`; `z test` runs them with z-lang 2662b448
-  or later. None touch the user's clipboard, open an app, show a panel, or
+  use `test "..." on thread.main`; `z test` runs them with z-lang 90e5c905
+  or later (menu needs `objc.action`; the rest run on 2662b448). None touch the user's clipboard, open an app, show a panel, or
   show a window, and menus are built without being installed; downloads
   works in a temporary folder.
 

@@ -167,15 +167,141 @@ test "quit is titled for the app, takes Cmd-Q, and quits through the app" on thr
   expect(calls.settled).toEqual(0);
 }
 
-test "the default menu is an app menu with Quit" on thread.main {
+function keyText(item: WebKit.NSMenuItem): String on thread.main {
+  const key: String = item.keyEquivalent;
+  return key;
+}
+
+function titleOf(item: WebKit.NSMenuItem): String on thread.main {
+  const title: String = item.title;
+  return title;
+}
+
+test "the default bar is the app, Edit, and Window menus with AppKit's shortcuts" on thread.main {
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const menu = defaultMenu();
   const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
   const native = bar.native;
-  expect(native.numberOfItems).toEqual(1);
+  expect(native.numberOfItems).toEqual(3);
+  const name: String = WebKit.NSProcessInfo.processInfo.processName;
+
   const app = submenu(in native, 0);
-  const key: String = item(in app, 0).keyEquivalent;
-  expect(key).toEqual("q");
+  expect(app.numberOfItems).toEqual(9);
+  expect(titleOf(item(in app, 0))).toEqual(`About ${name}`);
+  expect(titleOf(item(in app, 2))).toEqual("Services");
+  const hide = item(in app, 4);
+  expect(titleOf(hide)).toEqual(`Hide ${name}`);
+  expect(keyText(hide)).toEqual("h");
+  const others = item(in app, 5);
+  expect(keyText(others)).toEqual("h");
+  expect(others.keyEquivalentModifierMask == (command() | WebKit.NSEventModifierFlagOption)).toEqual(true);
+  expect(titleOf(item(in app, 6))).toEqual("Show All");
+  expect(keyText(item(in app, 8))).toEqual("q");
+
+  const edit = submenu(in native, 1);
+  const editTitle: String = edit.title;
+  expect(editTitle).toEqual("Edit");
+  expect(edit.numberOfItems).toEqual(7);
+  const undo = item(in edit, 0);
+  expect(keyText(undo)).toEqual("z");
+  expect(undo.keyEquivalentModifierMask == command()).toEqual(true);
+  const redo = item(in edit, 1);
+  expect(keyText(redo)).toEqual("z");
+  expect(redo.keyEquivalentModifierMask == (command() | WebKit.NSEventModifierFlagShift)).toEqual(true);
+  expect(item(in edit, 2).separatorItem).toEqual(true);
+  expect(keyText(item(in edit, 3))).toEqual("x");
+  expect(keyText(item(in edit, 4))).toEqual("c");
+  expect(keyText(item(in edit, 5))).toEqual("v");
+  expect(keyText(item(in edit, 6))).toEqual("a");
+
+  const window = submenu(in native, 2);
+  const windowTitle: String = window.title;
+  expect(windowTitle).toEqual("Window");
+  expect(window.numberOfItems).toEqual(4);
+  expect(keyText(item(in window, 0))).toEqual("m");
+  expect(titleOf(item(in window, 1))).toEqual("Zoom");
+  expect(titleOf(item(in window, 3))).toEqual("Bring All to Front");
+}
+
+// Selectors are compared into a boolean first: inside expect(...) the
+// comparison doesn't compile yet.
+test "standard items have no target and send AppKit's actions" on thread.main {
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const menu = Menu({ items: Array<MenuItem>(
+    MenuItem.app,
+    MenuItem.edit,
+    MenuItem.submenu({ title: "File", items: Array<MenuItem>(MenuItem.role(MenuRole.close)) }),
+    MenuItem.window
+  )});
+  const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
+  const native = bar.native;
+  const app = submenu(in native, 0);
+  const edit = submenu(in native, 1);
+  const file = submenu(in native, 2);
+  const window = submenu(in native, 3);
+  const copy = item(in edit, 4);
+  expect(copy.target == null).toEqual(true);
+  const close = item(in file, 0);
+  expect(keyText(close)).toEqual("w");
+  const sends: Array<boolean> = Array<boolean>(
+    item(in app, 0).action == objc.action("orderFrontStandardAboutPanel:"),
+    item(in app, 4).action == objc.action("hide:"),
+    item(in app, 5).action == objc.action("hideOtherApplications:"),
+    item(in app, 6).action == objc.action("unhideAllApplications:"),
+    item(in edit, 0).action == objc.action("undo:"),
+    item(in edit, 1).action == objc.action("redo:"),
+    item(in edit, 3).action == objc.action("cut:"),
+    copy.action == objc.action("copy:"),
+    item(in edit, 5).action == objc.action("paste:"),
+    item(in edit, 6).action == objc.action("selectAll:"),
+    close.action == objc.action("performClose:"),
+    item(in window, 0).action == objc.action("performMiniaturize:"),
+    item(in window, 1).action == objc.action("performZoom:"),
+    item(in window, 3).action == objc.action("arrangeInFront:")
+  );
+  let index: usize = 0;
+  while (index < sends.length) {
+    expect(sends[index]).toEqual(true);
+    index = index + 1;
+  }
+  const wrong: boolean = copy.action == objc.action("paste:");
+  expect(wrong).toEqual(false);
+}
+
+test "the bar keeps its Services and Window menus for AppKit to fill" on thread.main {
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const plain = notes(calls);
+  const without = buildMenu(in plain, move () => calls.settle(), move () => calls.quit());
+  expect(without.services == null).toEqual(true);
+  expect(without.windows == null).toEqual(true);
+  const menu = defaultMenu();
+  const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
+  const services = bar.services;
+  const windows = bar.windows;
+  expect(services != null).toEqual(true);
+  expect(windows != null).toEqual(true);
+  if (services != null) {
+    const title: String = services.title;
+    expect(title).toEqual("Services");
+  }
+  if (windows != null) {
+    const title: String = windows.title;
+    expect(title).toEqual("Window");
+  }
+}
+
+test "AppKit enables a standard item only when something handles its action" on thread.main {
+  const application = WebKit.NSApplication.sharedApplication;
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const menu = defaultMenu();
+  const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
+  const native = bar.native;
+  const app = submenu(in native, 0);
+  const edit = submenu(in native, 1);
+  app.update();
+  edit.update();
+  expect(item(in app, 0).enabled).toEqual(true);    // NSApplication answers About
+  expect(item(in edit, 4).enabled).toEqual(false);  // nothing to copy from
 }
 
 // Plain app state, no signals.
@@ -221,6 +347,8 @@ test "a context menu is built from its closure each time it opens" on thread.mai
       native: menu,
       connections: Array<objc.Connection>(),
       hooks: new MenuHooks({ settle: move () => calls.settle(), quit: move () => calls.quit() }),
+      services: null,
+      windows: null,
     }),
   });
   source.needsUpdate(in menu);

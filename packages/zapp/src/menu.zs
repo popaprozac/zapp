@@ -16,6 +16,9 @@ export enum MenuItem {
   submenu Submenu,
   separator,
   role MenuRole,
+  app,      // the app menu: About, Services, Hide, Hide Others, Show All, Quit
+  edit,     // Edit: Undo, Redo, Cut, Copy, Paste, Select All
+  window,   // Window: Minimize, Zoom, Bring All to Front, and the window list
 }
 
 export struct MenuEntry {
@@ -31,10 +34,26 @@ export struct Submenu {
   items: Array<MenuItem> = Array<MenuItem>();
 }
 
-// Standard items. The rest (About, Hide, Edit, Window, Close) wait on Z: they
-// are AppKit actions sent down the responder chain, which Z can't name yet.
+// Standard items. Each but quit sends AppKit's action down the responder
+// chain, so it acts on whatever has focus (a page or a text field) and AppKit
+// disables it when nothing there handles it.
 export enum MenuRole {
-  quit,       // "Quit <app>", Cmd-Q, through app.quit(0) so run() returns
+  about,            // "About <app>"
+  services,         // the Services submenu
+  hide,             // "Hide <app>", Cmd-H
+  hideOthers,       // Option-Cmd-H
+  showAll,
+  quit,             // "Quit <app>", Cmd-Q, through app.quit(0) so run() returns
+  undo,             // Cmd-Z
+  redo,             // Shift-Cmd-Z
+  cut,              // Cmd-X
+  copy,             // Cmd-C
+  paste,            // Cmd-V
+  selectAll,        // Cmd-A
+  close,            // Cmd-W, the key window
+  minimize,         // Cmd-M
+  zoom,
+  bringAllToFront,
 }
 
 // A key and its modifiers. command means the platform's primary modifier.
@@ -78,11 +97,14 @@ internal class MenuHooks on thread.main {
 }
 
 // A built menu (the bar or a context menu) and the connections that keep its
-// items working.
+// items working. services and windows are the submenus AppKit fills in once
+// the bar is installed.
 internal class NativeMenu on thread.main {
   native: WebKit.NSMenu;
   connections: Array<objc.Connection>;
   hooks: MenuHooks;
+  services: WebKit.NSMenu | null;
+  windows: WebKit.NSMenu | null;
 
   function add(inout this, in items: Array<MenuItem>, menu: WebKit.NSMenu): void {
     let index: usize = 0;
@@ -113,13 +135,7 @@ internal class NativeMenu on thread.main {
         menu.addItem(native);
       }
       submenu(submenu) => {
-        const name: WebKit.NSString = copy submenu.title;
-        const child = WebKit.NSMenu.alloc().initWithTitle(name);
-        this.add(in submenu.items, child);
-        const holder = WebKit.NSMenuItem.alloc().init();
-        holder.title = name;
-        holder.submenu = child;
-        menu.addItem(holder);
+        const added = this.addSubmenu(in submenu, menu);
       }
       separator => {
         menu.addItem(WebKit.NSMenuItem.separatorItem());
@@ -127,22 +143,140 @@ internal class NativeMenu on thread.main {
       role(role) => {
         this.addRole(role, menu);
       }
+      app => {
+        const section = Submenu({ title: appName(), items: Array<MenuItem>(
+          MenuItem.role(MenuRole.about),
+          MenuItem.separator,
+          MenuItem.role(MenuRole.services),
+          MenuItem.separator,
+          MenuItem.role(MenuRole.hide),
+          MenuItem.role(MenuRole.hideOthers),
+          MenuItem.role(MenuRole.showAll),
+          MenuItem.separator,
+          MenuItem.role(MenuRole.quit)
+        )});
+        const added = this.addSubmenu(in section, menu);
+      }
+      edit => {
+        const section = Submenu({ title: "Edit", items: Array<MenuItem>(
+          MenuItem.role(MenuRole.undo),
+          MenuItem.role(MenuRole.redo),
+          MenuItem.separator,
+          MenuItem.role(MenuRole.cut),
+          MenuItem.role(MenuRole.copy),
+          MenuItem.role(MenuRole.paste),
+          MenuItem.role(MenuRole.selectAll)
+        )});
+        const added = this.addSubmenu(in section, menu);
+      }
+      window => {
+        const section = Submenu({ title: "Window", items: Array<MenuItem>(
+          MenuItem.role(MenuRole.minimize),
+          MenuItem.role(MenuRole.zoom),
+          MenuItem.separator,
+          MenuItem.role(MenuRole.bringAllToFront)
+        )});
+        this.windows = this.addSubmenu(in section, menu);
+      }
     }
+  }
+
+  function addSubmenu(inout this, in submenu: Submenu, menu: WebKit.NSMenu): WebKit.NSMenu {
+    const name: WebKit.NSString = copy submenu.title;
+    const child = WebKit.NSMenu.alloc().initWithTitle(name);
+    this.add(in submenu.items, child);
+    const holder = WebKit.NSMenuItem.alloc().init();
+    holder.title = name;
+    holder.submenu = child;
+    menu.addItem(holder);
+    return child;
   }
 
   function addRole(inout this, role: MenuRole, menu: WebKit.NSMenu): void {
     match (role) {
+      about => {
+        const item = addTitled(menu, `About ${appName()}`);
+        item.action = objc.action("orderFrontStandardAboutPanel:");
+      }
+      services => {
+        const services = WebKit.NSMenu.alloc().initWithTitle("Services");
+        const holder = addTitled(menu, "Services");
+        holder.submenu = services;
+        this.services = services;
+      }
+      hide => {
+        const item = addKeyed(menu, `Hide ${appName()}`, Shortcut({ key: Key.h }));
+        item.action = objc.action("hide:");
+      }
+      hideOthers => {
+        const item = addKeyed(menu, "Hide Others", Shortcut({ key: Key.h, option: true }));
+        item.action = objc.action("hideOtherApplications:");
+      }
+      showAll => {
+        const item = addTitled(menu, "Show All");
+        item.action = objc.action("unhideAllApplications:");
+      }
       quit => {
-        const native = WebKit.NSMenuItem.alloc().init();
-        native.title = `Quit ${appName()}`;
-        const shortcut = Shortcut({ key: Key.q });
-        applyShortcut(in shortcut, native);
+        const item = addKeyed(menu, `Quit ${appName()}`, Shortcut({ key: Key.q }));
         const hooks = this.hooks;
-        this.connections.push(objc.connect(native, move (): void => hooks.quitting()));
-        menu.addItem(native);
+        this.connections.push(objc.connect(item, move (): void => hooks.quitting()));
+      }
+      undo => {
+        const item = addKeyed(menu, "Undo", Shortcut({ key: Key.z }));
+        item.action = objc.action("undo:");
+      }
+      redo => {
+        const item = addKeyed(menu, "Redo", Shortcut({ key: Key.z, shift: true }));
+        item.action = objc.action("redo:");
+      }
+      cut => {
+        const item = addKeyed(menu, "Cut", Shortcut({ key: Key.x }));
+        item.action = objc.action("cut:");
+      }
+      copy => {
+        const item = addKeyed(menu, "Copy", Shortcut({ key: Key.c }));
+        item.action = objc.action("copy:");
+      }
+      paste => {
+        const item = addKeyed(menu, "Paste", Shortcut({ key: Key.v }));
+        item.action = objc.action("paste:");
+      }
+      selectAll => {
+        const item = addKeyed(menu, "Select All", Shortcut({ key: Key.a }));
+        item.action = objc.action("selectAll:");
+      }
+      close => {
+        const item = addKeyed(menu, "Close", Shortcut({ key: Key.w }));
+        item.action = objc.action("performClose:");
+      }
+      minimize => {
+        const item = addKeyed(menu, "Minimize", Shortcut({ key: Key.m }));
+        item.action = objc.action("performMiniaturize:");
+      }
+      zoom => {
+        const item = addTitled(menu, "Zoom");
+        item.action = objc.action("performZoom:");
+      }
+      bringAllToFront => {
+        const item = addTitled(menu, "Bring All to Front");
+        item.action = objc.action("arrangeInFront:");
       }
     }
   }
+}
+
+// An item with no target: AppKit sends its action to whatever responds.
+function addTitled(menu: WebKit.NSMenu, title: String): WebKit.NSMenuItem on thread.main {
+  const item = WebKit.NSMenuItem.alloc().init();
+  item.title = title;
+  menu.addItem(item);
+  return item;
+}
+
+function addKeyed(menu: WebKit.NSMenu, title: String, shortcut: Shortcut): WebKit.NSMenuItem on thread.main {
+  const item = addTitled(menu, title);
+  applyShortcut(in shortcut, item);
+  return item;
 }
 
 // The native menu bar for `menu`, not yet installed.
@@ -155,6 +289,8 @@ internal function buildMenu(
     native: WebKit.NSMenu.alloc().initWithTitle(""),
     connections: Array<objc.Connection>(),
     hooks: new MenuHooks({ settle: settle, quit: quit }),
+    services: null,
+    windows: null,
   });
   const native = bar.native;
   bar.add(in menu.items, native);
@@ -190,6 +326,8 @@ internal function attachContextMenu(
     native: menu,
     connections: Array<objc.Connection>(),
     hooks: new MenuHooks({ settle: settle, quit: quit }),
+    services: null,
+    windows: null,
   });
   const source = new ContextMenu({ items: items, built: built });
   const delegate = objc.adapt<WebKit.NSMenuDelegate>(source);
@@ -198,12 +336,9 @@ internal function attachContextMenu(
   return delegate;
 }
 
-// What an app gets when it sets no menu. shortcut: only Quit for now; the
-// standard app, Edit, and Window menus come when Z can name AppKit actions.
+// What an app gets when it sets no menu.
 internal function defaultMenu(): Menu on thread.main {
-  return Menu({ items: Array<MenuItem>(
-    MenuItem.submenu({ title: appName(), items: Array<MenuItem>(MenuItem.role(MenuRole.quit)) })
-  )});
+  return Menu({ items: Array<MenuItem>(MenuItem.app, MenuItem.edit, MenuItem.window) });
 }
 
 function appName(): String on thread.main {

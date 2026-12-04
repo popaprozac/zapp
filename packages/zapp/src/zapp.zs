@@ -258,7 +258,10 @@ function installMenu(app: App, in menu: Menu): NativeMenu on thread.main {
   const settles = weak app;
   const quits = weak app;
   const bar = buildMenu(in menu, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
-  WebKit.NSApplication.sharedApplication.mainMenu = bar.native;
+  const application = WebKit.NSApplication.sharedApplication;
+  application.mainMenu = bar.native;
+  application.servicesMenu = bar.services;   // AppKit fills these in
+  application.windowsMenu = bar.windows;
   return bar;
 }
 
