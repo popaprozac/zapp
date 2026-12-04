@@ -11,6 +11,7 @@ import { Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
+import { Menu, MenuBar, buildMenu, defaultMenu } from "./menu.zs";
 import { PageUI, openOutside } from "./pageui.zs";
 import { WindowEvents } from "./windowstate.zs";
 // WebKit.h includes AppKit. One import, because a C struct reached through
@@ -155,11 +156,13 @@ export class App on thread.main {
   private rt: Runtime;
   private windows: Array<WindowHost>;
   private code: i32;
+  private bar: Option<MenuBar>;
 
   private constructor(rt: Runtime) {
     this.rt = rt;
     this.windows = Array<WindowHost>();
     this.code = 0;
+    this.bar = Option.none;
   }
 
   // The AppKit application and a runtime. Zapp flushes it after each callback
@@ -180,8 +183,19 @@ export class App on thread.main {
     this.settle();
   }
 
+  // Sets the menu bar; the last call wins. An app that sets none gets the
+  // default when it runs.
+  function menu(inout this, menu: Menu): void {
+    this.bar = Option.some(installMenu(this, in menu));
+  }
+
   // Runs until the last window closes or quit(); returns the quit code.
   function run(inout this): i32 {
+    const unset = match (in this.bar) {
+      some(bar) => false;
+      none => true;
+    };
+    if (unset) this.menu(defaultMenu());
     this.settle();
     const application = WebKit.NSApplication.sharedApplication;
     application.activate();
@@ -234,6 +248,26 @@ function stopRunLoop(): void on thread.main {
     timestamp: 0, windowNumber: 0, context: null, subtype: 0, data1: 0, data2: 0
   );
   if (wake != null) application.postEvent(wake, atStart: true);
+}
+
+// Items settle the app after they run; Quit quits it, so run() returns.
+function installMenu(app: App, in menu: Menu): MenuBar on thread.main {
+  const settles = weak app;
+  const quits = weak app;
+  const bar = buildMenu(in menu, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
+  WebKit.NSApplication.sharedApplication.mainMenu = bar.native;
+  return bar;
+}
+
+function quitApp(in link: Weak<App>): void on thread.main {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.quit(0);
+    }
+    failure(error) => {}
+  }
 }
 
 function settleApp(in link: Weak<App>): void on thread.main {

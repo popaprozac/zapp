@@ -14,6 +14,7 @@
       "./clipboard": "src/clipboard.zs",
       "./dialog": "src/dialog.zs",
       "./grants": "src/grants.zs",
+      "./menu": "src/menu.zs",
       "./shell": "src/shell.zs"
     },
     "native": {

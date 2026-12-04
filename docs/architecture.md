@@ -68,6 +68,38 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
     content: View.button({ title: () => "Close", onPress: move () => main.close() }),
   }));
   ```
+- `app.menu(Menu({ items }))` (from `zapp/menu`) sets the menu bar; the last
+  call wins. An app that sets none gets the default when it runs: for now an
+  app menu holding only Quit. The top-level items are submenus; on macOS the
+  first is the app menu and shows the app's name whatever its title.
+  `MenuItem` is one enum like `View`: `item({ title, shortcut, onSelect })`,
+  `submenu({ title, items })`, `separator`, and `role(MenuRole.quit)`, which
+  is "Quit <app>" on Cmd-Q and calls `app.quit(0)`. `onSelect` runs on the
+  main thread, then Zapp settles, like a button. `title` is read once, when
+  the menu is set. Shortcuts are typed: `Shortcut({ key: Key.d, shift:
+  true })`, where `command` defaults to true and `Key` names letters,
+  `digit0`–`digit9`, punctuation, `enter`, `tab`, `space`, `escape`,
+  `delete`, `forwardDelete`, arrows, `home`/`end`/`pageUp`/`pageDown`, and
+  `f1`–`f12`.
+
+  ```z
+  app.menu(Menu({ items: Array<MenuItem>(
+    MenuItem.submenu({ title: "Notes", items: Array<MenuItem>(MenuItem.role(MenuRole.quit)) }),
+    MenuItem.submenu({ title: "File", items: Array<MenuItem>(
+      MenuItem.item({
+        title: () => "New Note",
+        shortcut: Shortcut({ key: Key.n }),
+        onSelect: move () => notes.create(),
+      })
+    )})
+  )}));
+  ```
+
+  AppKit's standard items (About, Hide, Services, the Edit menu, Close,
+  Minimize, Zoom, the window list) and item `enabled`/`checked` need Z to
+  name AppKit's responder-chain actions and to let Zapp answer item
+  validation, so they aren't there yet. Until then Cmd-C/V/X/A/Z, Cmd-W, and
+  Cmd-M do nothing, in pages and native text fields alike.
 - A window's `content` is a `View`, one enum so children of mixed kinds fit
   in one `Array<View>`. Payloads are built from object literals:
 
@@ -417,10 +449,11 @@ Z modules for native code. Every function runs on the main thread
   returns a promise; dialogs resolve to `null` when the user cancels. A call
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
-- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window,windowstate}.test.zs`
+- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window,windowstate,menu}.test.zs`
   use `test "..." on thread.main`; `z test` runs them with z-lang 2662b448
   or later. None touch the user's clipboard, open an app, show a panel, or
-  show a window; downloads works in a temporary folder.
+  show a window, and menus are built without being installed; downloads
+  works in a temporary folder.
 
 ## Events
 
