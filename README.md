@@ -16,7 +16,6 @@ z check packages/signals/src/signals.zs
 z test packages/signals/tests/signals.test.zs
 z check packages/layout/src/layout.zs
 z test packages/layout/tests/layout.test.zs
-z test packages/zapp/tests/bridge.test.zs
-z test packages/zapp/tests/grants.test.zs
+for t in bridge grants shell clipboard dialog downloads; do z test packages/zapp/tests/$t.test.zs; done
 z check templates/hybrid/app.zs   # resolves zapp, signals, and layout through z.json
 ```

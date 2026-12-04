@@ -364,11 +364,9 @@ Z modules for native code. Every function runs on the main thread
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
 - `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads}.test.zs`
-  use `test "..." on thread.main`. `z test` runs shell and grants. The other
-  three import an Objective-C header, and z-lang's header import doesn't yet
-  accept that test form in the same file, so they don't run yet. None touch
-  the user's clipboard, open an app, or show a panel; downloads works in a
-  temporary folder.
+  use `test "..." on thread.main`; `z test` runs them with z-lang 1edbc2ae
+  or later. None touch the user's clipboard, open an app, or show a panel;
+  downloads works in a temporary folder.
 
 ## Events
 
