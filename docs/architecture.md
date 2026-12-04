@@ -42,7 +42,8 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   at the minimum), and `resizable: false` removes resizing. `titleBar:
   TitleBar.hidden` hides the title and makes the title bar transparent, so the
   content runs under the traffic lights. The content must leave room for
-  them.
+  them. A page draws its own title bar by marking elements `data-zapp-drag`
+  (see window grants below).
 - A window's state can be two-way `Signal<boolean>`s, like
   `TextField.value`: `fullscreen`, `minimized`, and `zoomed` move the window
   when set, and the window sets them, and `focused`, when the user changes it.
@@ -398,15 +399,21 @@ Z modules for native code. Every function runs on the main thread
   `openPath`, `reveal`, and `trash` have no grant, since a page could name any
   file. Dialogs need no limit: the user picks every path.
 - Window grants act on the calling page's own window, never another:
-  `windowMinimize()`, `windowZoom()`, and `windowClose()`. Close works like
-  the close button and runs after the message that asked for it, since
-  closing tears down the page's WebView. A call whose window is gone does
-  nothing.
+  `windowMinimize()`, `windowZoom()`, `windowClose()`, and
+  `windowStartDragging()`. Close works like the close button and runs after
+  the message that asked for it, since closing tears down the page's
+  WebView. Dragging hands the app's current mouse event to the window server
+  (`performWindowDragWithEvent`), so it moves the window only while the user
+  holds the button. A call whose window is gone does nothing.
 - The page calls them through `@zapp/client/clipboard` (`readText`,
   `writeText`), `@zapp/client/shell` (`openURL`), and `@zapp/client/dialog`
   (`openFile`, `openFiles`, `openDirectory`, `saveFile`, `message`), and
   `@zapp/client/window` (`currentWindow()`, a handle with `minimize`,
-  `zoom`, and `close`; its calls carry no window id). Each
+  `zoom`, `close`, and `startDragging`; its calls carry no window id).
+  Importing `@zapp/client/window` also makes a primary-button press inside
+  an element marked `data-zapp-drag` start a drag, unless the press is on a
+  control (`button`, `input`, `select`, `textarea`, `a`, contenteditable) or
+  is a double click. Each
   returns a promise; dialogs resolve to `null` when the user cancels. A call
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.

@@ -4,7 +4,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Bridge, BridgeCommand, BridgeSession } from "../src/bridge.zs";
-import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, shellOpenURL, windowClose, windowMinimize, windowZoom } from "../src/grants.zs";
+import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, shellOpenURL, windowClose, windowMinimize, windowStartDragging, windowZoom } from "../src/grants.zs";
 
 function granting(): BridgeSession on thread.main {
   return BridgeSession.create(Bridge({
@@ -20,7 +20,8 @@ function granting(): BridgeSession on thread.main {
       dialogMessage(),
       windowMinimize(),
       windowZoom(),
-      windowClose()
+      windowClose(),
+      windowStartDragging()
     ),
   }));
 }
@@ -28,7 +29,7 @@ function granting(): BridgeSession on thread.main {
 test "a bridge lists the platform commands it grants" on thread.main {
   const session = granting();
   const script = session.snapshot();
-  expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"app","signals":{},"commands":["zapp.clipboard.readText","zapp.clipboard.writeText","zapp.shell.openURL","zapp.dialog.openFile","zapp.dialog.openFiles","zapp.dialog.openDirectory","zapp.dialog.saveFile","zapp.dialog.message","zapp.window.minimize","zapp.window.zoom","zapp.window.close"],"channels":{}},b(batch){}};`);
+  expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"app","signals":{},"commands":["zapp.clipboard.readText","zapp.clipboard.writeText","zapp.shell.openURL","zapp.dialog.openFile","zapp.dialog.openFiles","zapp.dialog.openDirectory","zapp.dialog.saveFile","zapp.dialog.message","zapp.window.minimize","zapp.window.zoom","zapp.window.close","zapp.window.startDragging"],"channels":{}},b(batch){}};`);
 }
 
 test "a page may open only web and mail links" on thread.main {
@@ -56,5 +57,6 @@ test "window calls from a page with no window do nothing" on thread.main {
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.minimize\",\"id\":1}\n{\"value\":{}}");
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.zoom\",\"id\":2}\n{\"value\":{}}");
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.close\",\"id\":3}\n{\"value\":{}}");
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":{}}}},{"id":2,"result":{"ok":{"value":{}}}},{"id":3,"result":{"ok":{"value":{}}}}],"messages":[],"errors":[]})`);
+  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.startDragging\",\"id\":4}\n{\"value\":{}}");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":{}}}},{"id":2,"result":{"ok":{"value":{}}}},{"id":3,"result":{"ok":{"value":{}}}},{"id":4,"result":{"ok":{"value":{}}}}],"messages":[],"errors":[]})`);
 }

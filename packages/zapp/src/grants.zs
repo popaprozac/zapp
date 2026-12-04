@@ -57,6 +57,12 @@ export function windowClose(): BridgeCommand on thread.main {
   return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.close", pageClose);
 }
 
+// Moves the window with the mouse, like its title bar. Only while the user
+// holds the button: the window server drags from the mouse-down.
+export function windowStartDragging(): BridgeCommand on thread.main {
+  return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.startDragging", pageStartDragging);
+}
+
 // Handlers are named and `on thread.main`: Z doesn't yet accept a plain
 // function where a main-thread one is expected.
 function pageReadText(in input: Nothing): Option<String> throws ClipboardError on thread.main {
@@ -125,6 +131,20 @@ function pageClose(in caller: Caller, in input: Nothing): Nothing throws Nothing
   const window = AppKit.NSApplication.sharedApplication.windowWithWindowNumber(caller.window);
   if (window != null) {
     AppKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => window.performClose(null));
+  }
+  return Nothing({});
+}
+
+// The page asks on mouse-down. By the time its message arrives, the app's
+// current event is the press or, after a quick move, a drag; once the button
+// is up there's nothing to drag.
+function pageStartDragging(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
+  const application = AppKit.NSApplication.sharedApplication;
+  const window = application.windowWithWindowNumber(caller.window);
+  const event = application.currentEvent;
+  if (window == null || event == null) return Nothing({});
+  if (event.type == AppKit.NSEventTypeLeftMouseDown || event.type == AppKit.NSEventTypeLeftMouseDragged) {
+    window.performWindowDragWithEvent(event);
   }
   return Nothing({});
 }

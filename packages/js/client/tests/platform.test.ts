@@ -3,7 +3,7 @@ import { BridgeError, CommandError, disconnectForTesting } from "../src/index.ts
 import { readText, writeText } from "../src/clipboard.ts";
 import { message, openFile } from "../src/dialog.ts";
 import { openURL } from "../src/shell.ts";
-import { currentWindow } from "../src/window.ts";
+import { currentWindow, dragsWindow } from "../src/window.ts";
 
 const scope = globalThis as Record<string, unknown>;
 
@@ -93,4 +93,28 @@ test("a window call the bridge doesn't grant rejects as absent", async () => {
   page(["zapp.window.minimize"]);
   const error = (await currentWindow().close().catch((error) => error)) as BridgeError;
   expect(error.code).toBe("absent");
+});
+
+test("startDragging goes out as a granted command", () => {
+  const sent = page(["zapp.window.startDragging"]);
+  void currentWindow().startDragging();
+  expect(sent.slice(1)).toEqual([`{"kind":"call","name":"zapp.window.startDragging","id":1}\n{"value":{}}`]);
+});
+
+// A stand-in element: `closest` finds the first selector part this chain has.
+function element(...chain: string[]) {
+  return {
+    closest: (selectors: string) =>
+      selectors.split(",").map((part) => part.trim()).some((part) => chain.includes(part)) ? {} : null,
+  };
+}
+
+test("a press inside data-zapp-drag drags, except on controls, other buttons, or a double click", () => {
+  const press = (target: object, button = 0, detail = 1) => dragsWindow({ target: target as Element, button, detail });
+  expect(press(element("[data-zapp-drag]"))).toBe(true);
+  expect(press(element("[data-zapp-drag]", "button"))).toBe(false);
+  expect(press(element("[data-zapp-drag]", "input"))).toBe(false);
+  expect(press(element("[data-zapp-drag]"), 2)).toBe(false);
+  expect(press(element("[data-zapp-drag]"), 0, 2)).toBe(false);
+  expect(press(element("div"))).toBe(false);
 });
