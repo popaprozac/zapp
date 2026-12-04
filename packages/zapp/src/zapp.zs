@@ -12,6 +12,7 @@ import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
 import { PageUI, openOutside } from "./pageui.zs";
+import { WindowEvents } from "./windowstate.zs";
 // WebKit.h includes AppKit. One import, because a C struct reached through
 // two imports (AppKit.NSRect, WebKit.NSRect) is two different Z types.
 import WebKit from "WebKit/WebKit.h";
@@ -73,6 +74,11 @@ export struct Window {
   minHeight: f32 = 0;
   resizable: boolean = true;
   titleBar: TitleBar = TitleBar.standard;
+  // Two-way: the user's changes set them, and setting them moves the window.
+  fullscreen?: Signal<boolean>;
+  minimized?: Signal<boolean>;
+  zoomed?: Signal<boolean>;
+  focused?: Signal<boolean>;       // the window is key; set by the window only
   content: View;
 }
 
@@ -207,6 +213,7 @@ class WindowHost on thread.main {
   registrations: Array<objc.Registration>;
   delegates: Array<objc.Adapter<WebKit.WKNavigationDelegate>>;   // WebKit holds delegates weakly
   interfaces: Array<objc.Adapter<WebKit.WKUIDelegate>>;
+  events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
   fields: Array<FieldEdits>;
   pages: Array<Page>;
   owner: Option<Owner>;
@@ -262,6 +269,7 @@ class WindowHost on thread.main {
     this.registrations = Array<objc.Registration>();
     this.delegates = Array<objc.Adapter<WebKit.WKNavigationDelegate>>();
     this.interfaces = Array<objc.Adapter<WebKit.WKUIDelegate>>();
+    this.events = Option.none;
     this.fields = Array<FieldEdits>();
   }
 
@@ -528,6 +536,7 @@ function openWindow(app: App, rt: Runtime, window: Window): WindowHost on thread
     registrations: Array<objc.Registration>(),
     delegates: Array<objc.Adapter<WebKit.WKNavigationDelegate>>(),
     interfaces: Array<objc.Adapter<WebKit.WKUIDelegate>>(),
+    events: Option.none,
     fields: Array<FieldEdits>(),
     pages: Array<Page>(),
     owner: Option.none,
@@ -546,6 +555,25 @@ function openWindow(app: App, rt: Runtime, window: Window): WindowHost on thread
   host.effects.items.push(move (): void => {
     titled.title = title();
   });
+  const link = weak app;
+  const { fullscreen, minimized, zoomed, focused } = move window;
+  const events = new WindowEvents({
+    window: titled,
+    fullscreen: fullscreen,
+    minimized: minimized,
+    zoomed: zoomed,
+    focused: focused,
+    settle: move (): void => settleApp(in link),
+  });
+  const moves = events.effects();
+  const delegate = objc.adapt<WebKit.NSWindowDelegate>(events);
+  native.delegate = delegate;
+  host.events = Option.some(delegate);
+  let item: usize = 0;
+  while (item < moves.length) {
+    host.effects.items.push(moves[item]);
+    item = item + 1;
+  }
   const effects = host.effects;
   host.owner = Option.some(rt.root(move (): void => {
     let index: usize = 0;

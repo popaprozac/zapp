@@ -43,6 +43,13 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   TitleBar.hidden` hides the title and makes the title bar transparent, so the
   content runs under the traffic lights. The content must leave room for
   them.
+- A window's state can be two-way `Signal<boolean>`s, like
+  `TextField.value`: `fullscreen`, `minimized`, and `zoomed` move the window
+  when set, and the window sets them, and `focused`, when the user changes it.
+  The window wins: after a change, each signal holds what the window shows.
+  Setting `focused` does nothing. A page gets the state through the same
+  signals in its bridge (`BridgeSignal.write("fullscreen", fullscreen)`).
+  A `Window(...)` that leaves them out needs z-lang 2662b448 or later.
 - A window's `content` is a `View`, one enum so children of mixed kinds fit
   in one `Array<View>`. Payloads are built from object literals:
 
@@ -110,7 +117,7 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
 - Closing a window disposes its effects and action connections.
 - `packages/zapp/smoke` drives a window through AppKit (layout, a button, a
   text edit, a divider drag, a resize, close): `cd packages/zapp/smoke && z
-  run main.zs` exits 0 when every check passes. It needs z-lang 1258a480
+  run main.zs` exits 0 when every check passes. It needs z-lang 2662b448
   or later.
 
 ## Reactivity (`packages/signals`)
@@ -386,8 +393,8 @@ Z modules for native code. Every function runs on the main thread
   returns a promise; dialogs resolve to `null` when the user cancels. A call
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
-- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window}.test.zs`
-  use `test "..." on thread.main`; `z test` runs them with z-lang 1edbc2ae
+- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window,windowstate}.test.zs`
+  use `test "..." on thread.main`; `z test` runs them with z-lang 2662b448
   or later. None touch the user's clipboard, open an app, show a panel, or
   show a window; downloads works in a temporary folder.
 
