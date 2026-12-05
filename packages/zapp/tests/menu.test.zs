@@ -223,8 +223,6 @@ test "the default bar is the app, Edit, and Window menus with AppKit's shortcuts
   expect(titleOf(item(in window, 3))).toEqual("Bring All to Front");
 }
 
-// Selectors are compared into a boolean first: inside expect(...) the
-// comparison doesn't compile yet.
 test "standard items have no target and send AppKit's actions" on thread.main {
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const menu = Menu({ items: Array<MenuItem>(
@@ -243,29 +241,21 @@ test "standard items have no target and send AppKit's actions" on thread.main {
   expect(copy.target == null).toEqual(true);
   const close = item(in file, 0);
   expect(keyText(close)).toEqual("w");
-  const sends: Array<boolean> = Array<boolean>(
-    item(in app, 0).action == objc.action("orderFrontStandardAboutPanel:"),
-    item(in app, 4).action == objc.action("hide:"),
-    item(in app, 5).action == objc.action("hideOtherApplications:"),
-    item(in app, 6).action == objc.action("unhideAllApplications:"),
-    item(in edit, 0).action == objc.action("undo:"),
-    item(in edit, 1).action == objc.action("redo:"),
-    item(in edit, 3).action == objc.action("cut:"),
-    copy.action == objc.action("copy:"),
-    item(in edit, 5).action == objc.action("paste:"),
-    item(in edit, 6).action == objc.action("selectAll:"),
-    close.action == objc.action("performClose:"),
-    item(in window, 0).action == objc.action("performMiniaturize:"),
-    item(in window, 1).action == objc.action("performZoom:"),
-    item(in window, 3).action == objc.action("arrangeInFront:")
-  );
-  let index: usize = 0;
-  while (index < sends.length) {
-    expect(sends[index]).toEqual(true);
-    index = index + 1;
-  }
-  const wrong: boolean = copy.action == objc.action("paste:");
-  expect(wrong).toEqual(false);
+  expect(item(in app, 0).action == objc.action("orderFrontStandardAboutPanel:")).toEqual(true);
+  expect(item(in app, 4).action == objc.action("hide:")).toEqual(true);
+  expect(item(in app, 5).action == objc.action("hideOtherApplications:")).toEqual(true);
+  expect(item(in app, 6).action == objc.action("unhideAllApplications:")).toEqual(true);
+  expect(item(in edit, 0).action == objc.action("undo:")).toEqual(true);
+  expect(item(in edit, 1).action == objc.action("redo:")).toEqual(true);
+  expect(item(in edit, 3).action == objc.action("cut:")).toEqual(true);
+  expect(copy.action == objc.action("copy:")).toEqual(true);
+  expect(item(in edit, 5).action == objc.action("paste:")).toEqual(true);
+  expect(item(in edit, 6).action == objc.action("selectAll:")).toEqual(true);
+  expect(close.action == objc.action("performClose:")).toEqual(true);
+  expect(item(in window, 0).action == objc.action("performMiniaturize:")).toEqual(true);
+  expect(item(in window, 1).action == objc.action("performZoom:")).toEqual(true);
+  expect(item(in window, 3).action == objc.action("arrangeInFront:")).toEqual(true);
+  expect(copy.action == objc.action("paste:")).toEqual(false);
 }
 
 test "the bar keeps its Services and Window menus for AppKit to fill" on thread.main {
@@ -362,4 +352,93 @@ test "a context menu is built from its closure each time it opens" on thread.mai
   menu.performActionForItemAtIndex(0);
   expect(calls.selected).toEqual(1);
   expect(calls.settled).toEqual(1);
+}
+
+// Plain app state, no signals: AppKit asks the closures each time.
+class Doc on thread.main {
+  name: String;
+  dirty: boolean;
+  pinned: boolean;
+  advanced: boolean;
+
+  function edit(inout this, name: String): void {
+    this.name = name;
+    this.dirty = true;
+    this.pinned = true;
+  }
+
+  function showAdvanced(inout this, shown: boolean): void {
+    this.advanced = shown;
+  }
+}
+
+function docMenu(doc: Doc, calls: Calls): Menu on thread.main {
+  return Menu({ items: Array<MenuItem>(
+    MenuItem.submenu({ title: "File", items: Array<MenuItem>(
+      MenuItem.item({ title: move () => `Save ${doc.name}`, enabled: move () => doc.dirty, shortcut: Shortcut({ key: Key.s }), onSelect: move () => calls.chose() }),
+      MenuItem.item({ title: () => "Pinned", checked: move () => doc.pinned, onSelect: () => {} }),
+      MenuItem.item({ title: () => "Debug", visible: move () => doc.advanced, shortcut: Shortcut({ key: Key.d }), onSelect: move () => calls.chose() })
+    )})
+  )});
+}
+
+test "an item's title, checkmark, and enabled state follow its closures each time the menu opens" on thread.main {
+  const application = WebKit.NSApplication.sharedApplication;
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const doc = new Doc({ name: "Notes", dirty: false, pinned: false, advanced: false });
+  const menu = docMenu(doc, calls);
+  const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
+  const native = bar.native;
+  const file = submenu(in native, 0);
+  file.update();
+  const save = item(in file, 0);
+  const pinned = item(in file, 1);
+  expect(titleOf(save)).toEqual("Save Notes");
+  expect(save.enabled).toEqual(false);
+  expect(pinned.state == WebKit.NSControlStateValueOff).toEqual(true);
+  let live = doc;
+  live.edit("Todo");
+  file.update();
+  expect(titleOf(save)).toEqual("Save Todo");
+  expect(save.enabled).toEqual(true);
+  expect(pinned.state == WebKit.NSControlStateValueOn).toEqual(true);
+}
+
+test "a hidden item comes back when its visible closure turns true" on thread.main {
+  const application = WebKit.NSApplication.sharedApplication;
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const doc = new Doc({ name: "Notes", dirty: false, pinned: false, advanced: false });
+  const menu = docMenu(doc, calls);
+  const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
+  const native = bar.native;
+  const file = submenu(in native, 0);
+  const debug = item(in file, 2);
+  expect(debug.hidden).toEqual(true);
+  let live = doc;
+  live.showAdvanced(true);
+  file.update();
+  expect(debug.hidden).toEqual(false);
+  live.showAdvanced(false);
+  file.update();
+  expect(debug.hidden).toEqual(true);
+}
+
+test "a disabled or hidden item's shortcut does nothing" on thread.main {
+  const application = WebKit.NSApplication.sharedApplication;
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const doc = new Doc({ name: "Notes", dirty: false, pinned: false, advanced: false });
+  const menu = docMenu(doc, calls);
+  const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
+  const native = bar.native;
+  const file = submenu(in native, 0);
+  const saveDisabled = pressKey(in file, "s", command());
+  const debugHidden = pressKey(in file, "d", command());
+  expect(calls.selected).toEqual(0);
+  let live = doc;
+  live.edit("Todo");
+  live.showAdvanced(true);
+  expect(pressKey(in file, "s", command())).toEqual(true);
+  expect(calls.selected).toEqual(1);
+  expect(pressKey(in file, "d", command())).toEqual(true);
+  expect(calls.selected).toEqual(2);
 }

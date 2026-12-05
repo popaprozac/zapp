@@ -22,9 +22,13 @@ export enum MenuItem {
 }
 
 export struct MenuEntry {
-  // shortcut: read once when the menu is set; read when the menu opens once
-  // Z lets Zapp answer AppKit's item validation.
-  title: () => String;
+  // title, enabled, checked, and visible are read each time the menu opens
+  // and before the shortcut runs, so they follow any state: a signal or a
+  // plain field. The shortcut is set once, when the menu is built.
+  title: () => String on thread.main;
+  enabled?: () => boolean on thread.main;   // default true
+  checked?: () => boolean on thread.main;   // a checkmark; default false
+  visible?: () => boolean on thread.main;   // default true; a hidden item's shortcut does nothing
   shortcut?: Shortcut;
   onSelect: () => void on thread.main;   // then Zapp settles, like Button.onPress
 }
@@ -96,6 +100,36 @@ internal class MenuHooks on thread.main {
   }
 }
 
+// A custom item's closures. AppKit asks before showing the menu and before
+// matching the item's shortcut; the answer is whether the item may run.
+internal class ItemState on thread.main {
+  title: () => String on thread.main;
+  enabled: Option<() => boolean on thread.main>;
+  checked: Option<() => boolean on thread.main>;
+  visible: Option<() => boolean on thread.main>;
+
+  function apply(in item: WebKit.NSMenuItem): boolean {
+    const title = this.title;
+    item.title = title();
+    let shown = true;
+    match (this.visible) {
+      some(read) => shown = read();
+      none => {}
+    }
+    item.hidden = !shown;
+    match (this.checked) {
+      some(read) => item.state = read() ? WebKit.NSControlStateValueOn : WebKit.NSControlStateValueOff;
+      none => {}
+    }
+    let enabled = true;
+    match (this.enabled) {
+      some(read) => enabled = read();
+      none => {}
+    }
+    return enabled && shown;
+  }
+}
+
 // A built menu (the bar or a context menu) and the connections that keep its
 // items working. services and windows are the submenus AppKit fills in once
 // the bar is installed.
@@ -118,8 +152,6 @@ internal class NativeMenu on thread.main {
     match (in item) {
       item(entry) => {
         const native = WebKit.NSMenuItem.alloc().init();
-        const title = entry.title;
-        native.title = title();
         match (in entry.shortcut) {
           some(shortcut) => {
             applyShortcut(in shortcut, native);
@@ -128,10 +160,12 @@ internal class NativeMenu on thread.main {
         }
         const run = entry.onSelect;
         const hooks = this.hooks;
+        const state = new ItemState({ title: entry.title, enabled: entry.enabled, checked: entry.checked, visible: entry.visible });
+        const ready = state.apply(in native);   // title and state before the first validation
         this.connections.push(objc.connect(native, move (): void => {
           run();
           hooks.selected();
-        }));
+        }, validate: move (in asked) => state.apply(in asked)));
         menu.addItem(native);
       }
       submenu(submenu) => {

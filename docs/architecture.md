@@ -80,7 +80,11 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   Services, Hide, Hide Others, Show All, Quit), `edit` (Undo, Redo, Cut,
   Copy, Paste, Select All), and `window` (Minimize, Zoom, Bring All to Front,
   and AppKit's window list). `onSelect` runs on the main thread, then Zapp
-  settles, like a button. `title` is read once, when the menu is set.
+  settles, like a button. An item's `title` and its optional `enabled`,
+  `checked` (a checkmark), and `visible` closures are read each time the
+  menu opens and before its shortcut runs, so they follow any state, a
+  signal or a plain field; a disabled or hidden item's shortcut does
+  nothing. The shortcut is set once, when the menu is built.
   Shortcuts are typed: `Shortcut({ key: Key.d, shift: true })`, where
   `command` defaults to true and `Key` names letters, `digit0`–`digit9`,
   punctuation, `enter`, `tab`, `space`, `escape`, `delete`, `forwardDelete`,
@@ -94,6 +98,12 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
         title: () => "New Note",
         shortcut: Shortcut({ key: Key.n }),
         onSelect: move () => notes.create(),
+      }),
+      MenuItem.item({
+        title: move () => `Save ${notes.current().name}`,
+        enabled: move () => notes.current().dirty,   // read each time the menu opens
+        shortcut: Shortcut({ key: Key.s }),
+        onSelect: move () => notes.save(),
       }),
       MenuItem.separator,
       MenuItem.role(MenuRole.close)
@@ -112,9 +122,8 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   whatever has focus, a page or a native text field, and disables the item
   when nothing there handles it. Write a custom app or Edit menu from roles
   instead of a section to reorder or drop items; only `MenuItem.window`
-  gets the window list. The standard items need z-lang 90e5c905 or later
-  (`objc.action`). Item `enabled`/`checked` wait on Z letting Zapp answer
-  AppKit's item validation.
+  gets the window list. Menus need z-lang f01da0c8 or later (`objc.action`,
+  and `objc.connect`'s `validate:` for item state).
 - `row`, `column`, `overlay`, `sidebar`, `text`, and `button` take
   `contextMenu: () => Array<MenuItem>`. Zapp calls it each time the menu
   opens (right-click or Control-click), so the items follow whatever state
@@ -479,8 +488,9 @@ Z modules for native code. Every function runs on the main thread
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
 - `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window,windowstate,menu}.test.zs`
-  use `test "..." on thread.main`; `z test` runs them with z-lang 90e5c905
-  or later (menu needs `objc.action`; the rest run on 2662b448). None touch the user's clipboard, open an app, show a panel, or
+  use `test "..." on thread.main`; `z test` runs them with z-lang f01da0c8
+  or later (menu needs `objc.action` and `validate:`; the rest run on
+  2662b448). None touch the user's clipboard, open an app, show a panel, or
   show a window, and menus are built without being installed; downloads
   works in a temporary folder.
 
