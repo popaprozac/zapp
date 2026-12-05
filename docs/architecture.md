@@ -57,8 +57,10 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   `app.open` returned couldn't be named inside the window it builds). Before
   the window opens and after it closes, the calls do nothing. `close` works
   like the close button, after the current event; `focus` orders the window
-  front among the app's windows without activating the app. The ref holds
-  the window weakly.
+  front among the app's windows without activating the app; `center` moves
+  it, animated, to the middle of its screen's area outside the menu bar and
+  Dock, like Window > Center (a new window opens a little above the middle,
+  where AppKit puts Mac windows). The ref holds the window weakly.
 
   ```z
   const main = new WindowRef();

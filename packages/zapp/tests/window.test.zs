@@ -2,7 +2,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { TitleBar, View, Window, WindowRef, makeWindow } from "../src/zapp.zs";
+import { TitleBar, View, Window, WindowRef, centeredFrame, makeWindow } from "../src/zapp.zs";
 
 function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean on thread.main {
   return (window.styleMask & mask) == mask;
@@ -55,4 +55,18 @@ test "a ref does nothing before its window opens" on thread.main {
   ref.close();
   const options = Window({ title: () => "", ref: ref, content: View.spacer });
   expect(options.width).toEqual(800.0);
+}
+
+test "center puts a window in the middle of the area outside the menu bar and Dock" on thread.main {
+  // A 1440x900 screen with a 25-point menu bar on top and a 75-point Dock below.
+  const area = WebKit.NSMakeRect(0, 75, 1440, 800);
+  const centered = centeredFrame(WebKit.NSMakeRect(10, 10, 400, 300), area);
+  expect(centered.origin.x).toEqual(520.0);
+  expect(centered.origin.y).toEqual(325.0);
+  expect(centered.size.width).toEqual(400.0);
+  expect(centered.size.height).toEqual(300.0);
+  // Taller than the area: the top edge stays at the area's top.
+  const tall = centeredFrame(WebKit.NSMakeRect(0, 0, 400, 1000), area);
+  expect(tall.origin.y).toEqual(-125.0);
+  expect(tall.origin.y + tall.size.height).toEqual(875.0);
 }

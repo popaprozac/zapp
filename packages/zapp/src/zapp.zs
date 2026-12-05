@@ -120,9 +120,25 @@ export class WindowRef on thread.main {
     if (window != null) window.zoom(null);
   }
 
+  // Like Window > Center: the middle of the screen's area outside the menu
+  // bar and Dock, animated. (A new window opens where NSWindow.center puts
+  // it, a little above the middle, as Mac windows do.) The system's Center
+  // has no public API; this copies it.
   function center(): void {
     const window = this.native();
-    if (window != null) window.center();
+    if (window != null) {
+      let screen = window.screen;
+      if (screen == null) screen = WebKit.NSScreen.mainScreen;
+      if (screen != null) {
+        const target = centeredFrame(window.frame, screen.visibleFrame);
+        // A fixed time, by eye against Window > Center; AppKit's default
+        // grows with the distance moved.
+        WebKit.NSAnimationContext.runAnimationGroup(move (context: WebKit.NSAnimationContext): void => {
+          context.duration = 0.2;
+          window.animator().setFrame(target, display: true);
+        });
+      }
+    }
   }
 
   // Brings the window to the front of the app's windows. Doesn't bring the
@@ -254,6 +270,17 @@ function stopRunLoop(): void on thread.main {
 }
 
 // Items settle the app after they run; Quit quits it, so run() returns.
+// `frame` moved to the middle of `area`. A window taller than the area keeps
+// its top edge at the area's top, so its title bar stays reachable.
+internal function centeredFrame(frame: WebKit.NSRect, area: WebKit.NSRect): WebKit.NSRect {
+  const width = frame.size.width;
+  const height = frame.size.height;
+  const x = area.origin.x + (area.size.width - width) / 2;
+  let y = area.origin.y + (area.size.height - height) / 2;
+  if (height > area.size.height) y = area.origin.y + area.size.height - height;
+  return WebKit.NSMakeRect(x, y, width, height);
+}
+
 function installMenu(app: App, in menu: Menu): NativeMenu on thread.main {
   const settles = weak app;
   const quits = weak app;
