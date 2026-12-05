@@ -414,3 +414,158 @@ function keyPoint(key: Key): u32 {
     f9 => 0xF70C; f10 => 0xF70D; f11 => 0xF70E; f12 => 0xF70F;
   };
 }
+
+// What a page sends to show a native menu (@zapp/client/menu). Items nest for
+// submenus; `id` is the page's own, sent back when the item is chosen (0 for
+// none). enabled and checked are the page's values when it asks.
+internal struct PageMenuItem {
+  id: i32 = 0;
+  title: String = "";
+  separator: boolean = false;
+  enabled: boolean = true;
+  checked: boolean = false;
+  items: Array<PageMenuItem> = Array<PageMenuItem>();
+}
+
+internal struct PagePopup {
+  items: Array<PageMenuItem> = Array<PageMenuItem>();
+  positioned: boolean = false;   // else at the mouse
+  x: f64 = 0;                    // in the page's viewport, CSS pixels
+  y: f64 = 0;
+}
+
+// Which item of a page's menu was chosen; 0 for none.
+internal class PageChoice on thread.main {
+  id: i32;
+}
+
+// A page's menu, built natively. The items' closures hold only the choice,
+// so the menu and its connections free together.
+internal class PageMenu on thread.main {
+  native: WebKit.NSMenu;
+  connections: Array<objc.Connection>;
+  choice: PageChoice;
+
+  function add(inout this, in items: Array<PageMenuItem>, menu: WebKit.NSMenu): void {
+    menu.autoenablesItems = false;   // the page already said what's enabled
+    let index: usize = 0;
+    while (index < items.length) {
+      this.addItem(in items[index], menu);
+      index = index + 1;
+    }
+  }
+
+  function addItem(inout this, in item: PageMenuItem, menu: WebKit.NSMenu): void {
+    if (item.separator) {
+      menu.addItem(WebKit.NSMenuItem.separatorItem());
+      return;
+    }
+    const native = addTitled(menu, copy item.title);
+    native.enabled = item.enabled;
+    if (item.checked) native.state = WebKit.NSControlStateValueOn;
+    if (item.items.length > 0) {
+      const title: WebKit.NSString = copy item.title;
+      const child = WebKit.NSMenu.alloc().initWithTitle(title);
+      this.add(in item.items, child);
+      native.submenu = child;
+      return;
+    }
+    const id = item.id;
+    const choice = this.choice;
+    this.connections.push(objc.connect(native, move (): void => {
+      let chosen = choice;
+      chosen.id = id;
+    }));
+  }
+}
+
+internal function buildPageMenu(in items: Array<PageMenuItem>): PageMenu on thread.main {
+  let menu = new PageMenu({ native: WebKit.NSMenu.alloc().initWithTitle(""), connections: Array<objc.Connection>(), choice: new PageChoice({ id: 0 }) });
+  const native = menu.native;
+  menu.add(in items, native);
+  return menu;
+}
+
+// Shows a page's menu in window `window` until it closes; the chosen item's
+// id, if any. At the mouse, or at (x, y) in the page under the mouse: AppKit
+// picks a context menu's view the same way.
+// shortcut: x/y ignore the page's zoom; scale them once WebView has a zoom option.
+internal function popUpPageMenu(window: isize, in popup: PagePopup): Option<i32> on thread.main {
+  const found = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window);
+  if (found == null) return Option<i32>.none;
+  const content = found.contentView;
+  if (content == null) return Option<i32>.none;
+  const mouse = found.mouseLocationOutsideOfEventStream;
+  let view: WebKit.NSView = content;
+  let point = content.convertPoint(mouse, fromView: null);
+  if (popup.positioned) {
+    const page = pageAt(content, mouse);
+    if (page != null) {
+      view = page;
+      const height = page.bounds.size.height;
+      point = WebKit.NSMakePoint(popup.x, page.flipped ? popup.y : height - popup.y);
+    }
+  }
+  const menu = buildPageMenu(in popup.items);
+  const native = menu.native;
+  const picked = native.popUpMenuPositioningItem(null, atLocation: point, inView: view);
+  const chosen = menu.choice.id;
+  if (!picked || chosen == 0) return Option<i32>.none;
+  return Option.some(chosen);
+}
+
+// The WebView under `location` (window coordinates), if any.
+function pageAt(content: WebKit.NSView, location: WebKit.NSPoint): WebKit.NSView | null on thread.main {
+  const frame = content.superview;
+  if (frame == null) return null;
+  let view = frame.hitTest(location);
+  while (true) {
+    const current = view;
+    if (current == null) return null;
+    if (current instanceof WebKit.WKWebView) return current;
+    view = current.superview;
+  }
+}
+
+// WebKit's own page menu keeps copy, paste, spelling, and link items; Reload
+// and Back/Forward would reload or navigate the app's page away. Matched by
+// WebKit's item identifiers, never by translated titles.
+internal function dropPageNavigation(in menu: WebKit.NSMenu): void on thread.main {
+  let index = menu.numberOfItems;
+  while (index > 0) {
+    index = index - 1;
+    const item = menu.itemAtIndex(index);
+    if (item != null) {
+      const identifier = item.identifier;
+      if (identifier != null) {
+        const name: String = identifier;
+        if (name == "WKMenuItemIdentifierReload" || name == "WKMenuItemIdentifierGoBack" || name == "WKMenuItemIdentifierGoForward") {
+          menu.removeItemAtIndex(index);
+        }
+      }
+    }
+  }
+  tidySeparators(in menu);
+}
+
+// No separator first, last, or next to another.
+function tidySeparators(in menu: WebKit.NSMenu): void on thread.main {
+  let index = menu.numberOfItems;
+  let afterSeparator = true;   // walking back from the end
+  while (index > 0) {
+    index = index - 1;
+    const item = menu.itemAtIndex(index);
+    if (item != null) {
+      if (item.separatorItem) {
+        if (afterSeparator) menu.removeItemAtIndex(index);
+        afterSeparator = true;
+      } else {
+        afterSeparator = false;
+      }
+    }
+  }
+  if (menu.numberOfItems > 0) {
+    const first = menu.itemAtIndex(0);
+    if (first != null && first.separatorItem) menu.removeItemAtIndex(0);
+  }
+}

@@ -4,7 +4,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import objc from "std/objc";
-import { ContextMenu, Key, Menu, MenuHooks, MenuItem, MenuRole, NativeMenu, Shortcut, attachContextMenu, buildMenu, defaultMenu } from "../src/menu.zs";
+import { ContextMenu, Key, Menu, MenuHooks, MenuItem, MenuRole, NativeMenu, PageMenuItem, Shortcut, attachContextMenu, buildMenu, buildPageMenu, defaultMenu, dropPageNavigation } from "../src/menu.zs";
 
 class Calls {
   selected: i32;
@@ -441,4 +441,53 @@ test "a disabled or hidden item's shortcut does nothing" on thread.main {
   expect(calls.selected).toEqual(1);
   expect(pressKey(in file, "d", command())).toEqual(true);
   expect(calls.selected).toEqual(2);
+}
+
+test "a page's menu has its titles, separators, submenus, checkmarks, and disabled items, and records the choice" on thread.main {
+  const items = Array<PageMenuItem>(
+    PageMenuItem({ id: 1, title: "Rename" }),
+    PageMenuItem({ separator: true }),
+    PageMenuItem({ title: "Sort", items: Array<PageMenuItem>(PageMenuItem({ id: 2, title: "By Name", checked: true })) }),
+    PageMenuItem({ id: 3, title: "Delete", enabled: false })
+  );
+  const page = buildPageMenu(in items);
+  const menu = page.native;
+  expect(menu.numberOfItems).toEqual(4);
+  expect(titleOf(item(in menu, 0))).toEqual("Rename");
+  expect(item(in menu, 1).separatorItem).toEqual(true);
+  const sort = submenu(in menu, 2);
+  expect(titleOf(item(in sort, 0))).toEqual("By Name");
+  expect(item(in sort, 0).state == WebKit.NSControlStateValueOn).toEqual(true);
+  expect(item(in menu, 0).state == WebKit.NSControlStateValueOn).toEqual(false);
+  expect(item(in menu, 3).enabled).toEqual(false);
+  expect(page.choice.id).toEqual(0);
+  sort.performActionForItemAtIndex(0);
+  expect(page.choice.id).toEqual(2);
+  menu.performActionForItemAtIndex(0);
+  expect(page.choice.id).toEqual(1);
+}
+
+function identified(in menu: WebKit.NSMenu, title: String, identifier: String): void on thread.main {
+  const added = WebKit.NSMenuItem.alloc().init();
+  added.title = title;
+  added.identifier = identifier;
+  menu.addItem(added);
+}
+
+test "WebKit's page menu loses Reload, Back, and Forward, and the separators left around them" on thread.main {
+  const menu = WebKit.NSMenu.alloc().initWithTitle("");
+  identified(in menu, "Back", "WKMenuItemIdentifierGoBack");
+  identified(in menu, "Forward", "WKMenuItemIdentifierGoForward");
+  identified(in menu, "Reload", "WKMenuItemIdentifierReload");
+  menu.addItem(WebKit.NSMenuItem.separatorItem());
+  identified(in menu, "Copy", "WKMenuItemIdentifierCopy");
+  menu.addItem(WebKit.NSMenuItem.separatorItem());
+  menu.addItem(WebKit.NSMenuItem.separatorItem());
+  identified(in menu, "Inspect Element", "WKMenuItemIdentifierInspectElement");
+  menu.addItem(WebKit.NSMenuItem.separatorItem());
+  dropPageNavigation(in menu);
+  expect(menu.numberOfItems).toEqual(3);
+  expect(titleOf(item(in menu, 0))).toEqual("Copy");
+  expect(item(in menu, 1).separatorItem).toEqual(true);
+  expect(titleOf(item(in menu, 2))).toEqual("Inspect Element");
 }

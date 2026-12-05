@@ -1,12 +1,13 @@
 // Platform calls a bridge may grant its page. Each function returns one
 // command for a bridge's `commands`, named `zapp.<module>.<call>`; the page
-// calls it through @zapp/client/clipboard, /shell, /dialog, or /window.
+// calls it through @zapp/client/clipboard, /shell, /dialog, /window, or /menu.
 
 import AppKit from "AppKit/AppKit.h";
 import { thread } from "std/thread";
 import { BridgeCommand, Caller, Nothing } from "./bridge.zs";
 import { ClipboardError, readText, writeText } from "./clipboard.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, message, openDirectory, openFile, openFiles, saveFile } from "./dialog.zs";
+import { PagePopup, popUpPageMenu } from "./menu.zs";
 import { ShellError, openURL } from "./shell.zs";
 
 export function clipboardReadText(): BridgeCommand on thread.main {
@@ -61,6 +62,13 @@ export function windowClose(): BridgeCommand on thread.main {
 // holds the button: the window server drags from the mouse-down.
 export function windowStartDragging(): BridgeCommand on thread.main {
   return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.startDragging", pageStartDragging);
+}
+
+// A native menu the page describes, in the calling page's window, at the
+// mouse or at a point in the page. Answers the chosen item's id, if any; the
+// page runs that item's callback.
+export function menuPopup(): BridgeCommand on thread.main {
+  return BridgeCommand.withCaller<PagePopup, Option<i32>, Nothing>("zapp.menu.popup", pagePopup);
 }
 
 // Handlers are named and `on thread.main`: Z doesn't yet accept a plain
@@ -147,4 +155,8 @@ function pageStartDragging(in caller: Caller, in input: Nothing): Nothing throws
     window.performWindowDragWithEvent(event);
   }
   return Nothing({});
+}
+
+function pagePopup(in caller: Caller, in popup: PagePopup): Option<i32> throws Nothing on thread.main {
+  return popUpPageMenu(caller.window, in popup);
 }

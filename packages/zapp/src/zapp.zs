@@ -11,7 +11,7 @@ import { Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
-import { Menu, MenuItem, NativeMenu, attachContextMenu, buildMenu, defaultMenu } from "./menu.zs";
+import { Menu, MenuItem, NativeMenu, attachContextMenu, buildMenu, defaultMenu, dropPageNavigation } from "./menu.zs";
 import { PageUI, openOutside } from "./pageui.zs";
 import { WindowEvents } from "./windowstate.zs";
 // WebKit.h includes AppKit. One import, because a C struct reached through
@@ -580,7 +580,7 @@ class WindowHost on thread.main {
     const files = objc.adapt<WebKit.WKURLSchemeHandler>(server);
     configuration.setURLSchemeHandler(files, forURLScheme: "zapp");
     const controller = configuration.userContentController;
-    const webview = WebKit.WKWebView.alloc().initWithFrame(WebKit.CGRectMake(0, 0, 0, 0), configuration: configuration);
+    const webview = new PageWebView(WebKit.CGRectMake(0, 0, 0, 0), configuration);
     let page = new Page({ view: webview, controller: controller, files: files, session: Option.none });
     if (!isEmpty(in web.bridge)) this.connect(page, BridgeSession.create(in web.bridge));
     page.refresh();
@@ -898,6 +898,19 @@ class FlippedView extends WebKit.NSView on thread.main {
   }
 
   override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {}
+}
+
+// A page's WebView. WebKit's own context menu loses Reload and Back/Forward,
+// which would reload or navigate the app's page away.
+class PageWebView extends WebKit.WKWebView on thread.main {
+  constructor(frame: WebKit.NSRect, configuration: WebKit.WKWebViewConfiguration) {
+    super.initWithFrame(frame, configuration: configuration);
+  }
+
+  override function willOpenMenu(in menu: WebKit.NSMenu, in event: WebKit.NSEvent): void as "willOpenMenu:withEvent:" {
+    super.willOpenMenu(menu, withEvent: event);
+    dropPageNavigation(in menu);
+  }
 }
 
 // A sidebar's container: flipped like FlippedView, drawn with the sidebar

@@ -130,7 +130,9 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   it reads, a signal or a plain field; build the Array with `if`s to add or
   leave out items. A view without one passes the click to its parent, so a
   container's menu covers its children. Text fields keep AppKit's edit
-  menu, and a page's menu is WebKit's.
+  menu, and a page's menu is WebKit's without Reload, Back, and Forward,
+  which would reload or navigate the app's page away (matched by WebKit's
+  item identifiers). A page shows its own menu with the `menuPopup` grant.
 
   ```z
   View.row({
@@ -443,7 +445,7 @@ JS contract (`@zapp/client`):
   `createSubscriber`, React `useSyncExternalStore`, Solid `from()`, Vue
   `customRef`.
 
-## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`, window grants)
+## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`, window and menu grants)
 
 Z modules for native code. Every function runs on the main thread
 (`on thread.main`). Pages reach them only through grants (below).
@@ -475,11 +477,20 @@ Z modules for native code. Every function runs on the main thread
   WebView. Dragging hands the app's current mouse event to the window server
   (`performWindowDragWithEvent`), so it moves the window only while the user
   holds the button. A call whose window is gone does nothing.
+- `menuPopup()` shows a native menu the page describes in the calling page's
+  window: titles, separators, submenus, checkmarks, and disabled items. It
+  opens at the mouse, or at a point in the page under the mouse, and answers
+  with the chosen item's id until the menu closes. The page runs that item's
+  callback.
 - The page calls them through `@zapp/client/clipboard` (`readText`,
   `writeText`), `@zapp/client/shell` (`openURL`), and `@zapp/client/dialog`
   (`openFile`, `openFiles`, `openDirectory`, `saveFile`, `message`), and
   `@zapp/client/window` (`currentWindow()`, a handle with `minimize`,
-  `zoom`, `close`, and `startDragging`; its calls carry no window id).
+  `zoom`, `close`, and `startDragging`; its calls carry no window id), and
+  `@zapp/client/menu` (`showContextMenu(items, at?)`: items are `{ title,
+  onSelect?, enabled?, checked?, items? }` or `{ separator: true }`; `at` is
+  `{ x, y }` in viewport CSS pixels, else the mouse; it resolves once the
+  menu closes, after running the chosen `onSelect`).
   Importing `@zapp/client/window` also makes a primary-button press inside
   an element marked `data-zapp-drag` start a drag, unless the press is on a
   control (`button`, `input`, `select`, `textarea`, `a`, contenteditable) or

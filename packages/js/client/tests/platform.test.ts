@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { BridgeError, CommandError, disconnectForTesting } from "../src/index.ts";
 import { readText, writeText } from "../src/clipboard.ts";
 import { message, openFile } from "../src/dialog.ts";
+import { showContextMenu } from "../src/menu.ts";
 import { openURL } from "../src/shell.ts";
 import { currentWindow, dragsWindow } from "../src/window.ts";
 
@@ -69,6 +70,38 @@ test("dialogs send their options and resolve to the answer", async () => {
   deliver(2, { ok: { value: 1 } });
   expect(await chosen).toBe("/notes/a.md");
   expect(await pressed).toBe(1);
+});
+
+test("a context menu sends its items with ids and runs the chosen one's onSelect", async () => {
+  const sent = page(["zapp.menu.popup"]);
+  const ran: string[] = [];
+  const shown = showContextMenu([
+    { title: "Rename", onSelect: () => ran.push("rename") },
+    { separator: true },
+    { title: "Sort", items: [{ title: "By Name", checked: true, onSelect: () => ran.push("name") }] },
+    { title: "Delete", enabled: false, onSelect: () => ran.push("delete") },
+  ]);
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.menu.popup","id":1}\n{"value":{"items":[` +
+      `{"id":1,"title":"Rename"},{"separator":true},` +
+      `{"title":"Sort","items":[{"id":2,"title":"By Name","checked":true}]},` +
+      `{"id":3,"title":"Delete","enabled":false}]}}`,
+  ]);
+  deliver(1, { ok: { value: 2 } });
+  await shown;
+  expect(ran).toEqual(["name"]);
+});
+
+test("a context menu at a point sends it; closing with no choice runs nothing", async () => {
+  const sent = page(["zapp.menu.popup"]);
+  let ran = false;
+  const shown = showContextMenu([{ title: "Copy", onSelect: () => (ran = true) }], { x: 12, y: 40 });
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.menu.popup","id":1}\n{"value":{"items":[{"id":1,"title":"Copy"}],"positioned":true,"x":12,"y":40}}`,
+  ]);
+  deliver(1, { ok: { value: null } });
+  await shown;
+  expect(ran).toBe(false);
 });
 
 test("without a bridge, platform calls reject as absent", async () => {
