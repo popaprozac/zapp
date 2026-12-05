@@ -58,11 +58,11 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   the window opens and after it closes, the calls do nothing. `close` works
   like the close button, after the current event; `focus` orders the window
   front among the app's windows without activating the app;
-  `center(CenterOptions)` moves it to the middle of its screen's area outside
-  the menu bar and Dock, like Window > Center (a new window opens a little
-  above the middle, where AppKit puts Mac windows). It jumps there unless
-  `animate` is true: `main.center(CenterOptions({ animate: true }))`. The ref
-  holds the window weakly.
+  `center()` moves it to the middle of its screen's area outside the menu bar
+  and Dock, like Window > Center (a new window opens a little above the
+  middle, where AppKit puts Mac windows). It jumps there unless `animate` is
+  true: `main.center({ animate: true })`. Leaving the options out needs
+  z-lang 555c4cba or later. The ref holds the window weakly.
 
   ```z
   const main = new WindowRef();

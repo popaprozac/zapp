@@ -142,7 +142,7 @@ export class WindowRef on thread.main {
   // bar and Dock. (A new window opens where NSWindow.center puts it, a little
   // above the middle, as Mac windows do.) The system's Center has no public
   // API; this copies it.
-  function center(options: CenterOptions): void {
+  function center(options: CenterOptions = CenterOptions()): void {
     const window = this.native();
     if (window != null) {
       let screen = window.screen;

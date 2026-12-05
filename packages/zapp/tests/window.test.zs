@@ -3,7 +3,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { CenterOptions, Color, TitleBar, TitleBarAction, View, WebView, Window, WindowRef, centeredFrame, makeWebView, makeWindow, titleBarAction } from "../src/zapp.zs";
+import { Color, TitleBar, TitleBarAction, View, WebView, Window, WindowRef, centeredFrame, makeWebView, makeWindow, titleBarAction } from "../src/zapp.zs";
 
 function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean on thread.main {
   return (window.styleMask & mask) == mask;
@@ -51,7 +51,8 @@ test "a ref does nothing before its window opens" on thread.main {
   const ref = new WindowRef();
   ref.minimize();
   ref.zoom();
-  ref.center(CenterOptions({ animate: true }));
+  ref.center();
+  ref.center({ animate: true });
   ref.focus();
   ref.close();
   const options = Window({ title: () => "", ref: ref, content: View.spacer });
