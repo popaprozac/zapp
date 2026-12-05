@@ -57,10 +57,12 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   `app.open` returned couldn't be named inside the window it builds). Before
   the window opens and after it closes, the calls do nothing. `close` works
   like the close button, after the current event; `focus` orders the window
-  front among the app's windows without activating the app; `center` moves
-  it, animated, to the middle of its screen's area outside the menu bar and
-  Dock, like Window > Center (a new window opens a little above the middle,
-  where AppKit puts Mac windows). The ref holds the window weakly.
+  front among the app's windows without activating the app;
+  `center(CenterOptions)` moves it to the middle of its screen's area outside
+  the menu bar and Dock, like Window > Center (a new window opens a little
+  above the middle, where AppKit puts Mac windows). It jumps there unless
+  `animate` is true: `main.center(CenterOptions({ animate: true }))`. The ref
+  holds the window weakly.
 
   ```z
   const main = new WindowRef();
@@ -187,6 +189,22 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   folder relative to the working directory. Its main frame stays on
   `zapp://app`; http, https, and mailto links open in the default browser.
   All WebViews share the default persistent data store.
+- `WebView` options, set once when the view is built: `inspectable` (Safari's
+  Web Inspector can attach through its Develop menu; macOS 13.3+; default
+  off), `zoom` (page zoom, default 1), `pinchToZoom` (trackpad
+  magnification, default off), `underPageColor` (a `Color` in sRGB, 0 to 1,
+  shown past the page's edges when it scrolls beyond them; default the
+  page's own background), `userAgent` (replaces WebKit's), and
+  `userAgentSuffix` (added to the end of WebKit's, such as `"Notes/1.0"`).
+
+  ```z
+  View.webView({
+    entry: "web/index.html",
+    inspectable: true,
+    zoom: 1.25,
+    underPageColor: Color({ red: 0.12, green: 0.12, blue: 0.13 }),
+  })
+  ```
 - `window.open` opens http, https, and mailto links in the default browser
   and never a new WebView. Only a click can open one: Zapp turns off
   WebKit's `javaScriptCanOpenWindowsAutomatically`, which macOS defaults on.

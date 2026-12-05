@@ -489,7 +489,8 @@ internal function buildPageMenu(in items: Array<PageMenuItem>): PageMenu on thre
 // Shows a page's menu in window `window` until it closes; the chosen item's
 // id, if any. At the mouse, or at (x, y) in the page under the mouse: AppKit
 // picks a context menu's view the same way.
-// shortcut: x/y ignore the page's zoom; scale them once WebView has a zoom option.
+// shortcut: x/y follow WebView.zoom but not a pinch's magnification and
+// scroll; handle those if a pinch-zoomed page needs placed menus.
 internal function popUpPageMenu(window: isize, in popup: PagePopup): Option<i32> on thread.main {
   const found = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window);
   if (found == null) return Option<i32>.none;
@@ -502,8 +503,9 @@ internal function popUpPageMenu(window: isize, in popup: PagePopup): Option<i32>
     const page = pageAt(content, mouse);
     if (page != null) {
       view = page;
+      const zoom = page.pageZoom;   // CSS pixels to points
       const height = page.bounds.size.height;
-      point = WebKit.NSMakePoint(popup.x, page.flipped ? popup.y : height - popup.y);
+      point = WebKit.NSMakePoint(popup.x * zoom, page.flipped ? popup.y * zoom : height - popup.y * zoom);
     }
   }
   const menu = buildPageMenu(in popup.items);
@@ -515,7 +517,7 @@ internal function popUpPageMenu(window: isize, in popup: PagePopup): Option<i32>
 }
 
 // The WebView under `location` (window coordinates), if any.
-function pageAt(content: WebKit.NSView, location: WebKit.NSPoint): WebKit.NSView | null on thread.main {
+function pageAt(content: WebKit.NSView, location: WebKit.NSPoint): WebKit.WKWebView | null on thread.main {
   const frame = content.superview;
   if (frame == null) return null;
   let view = frame.hitTest(location);

@@ -1,8 +1,9 @@
-// Windows are built but never ordered front, so nothing shows on screen.
+// Windows are built but never ordered front, and WebViews load nothing, so
+// nothing shows on screen.
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { TitleBar, View, Window, WindowRef, centeredFrame, makeWindow } from "../src/zapp.zs";
+import { CenterOptions, Color, TitleBar, View, WebView, Window, WindowRef, centeredFrame, makeWebView, makeWindow } from "../src/zapp.zs";
 
 function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean on thread.main {
   return (window.styleMask & mask) == mask;
@@ -50,7 +51,7 @@ test "a ref does nothing before its window opens" on thread.main {
   const ref = new WindowRef();
   ref.minimize();
   ref.zoom();
-  ref.center();
+  ref.center(CenterOptions({ animate: true }));
   ref.focus();
   ref.close();
   const options = Window({ title: () => "", ref: ref, content: View.spacer });
@@ -69,4 +70,74 @@ test "center puts a window in the middle of the area outside the menu bar and Do
   const tall = centeredFrame(WebKit.NSMakeRect(0, 0, 400, 1000), area);
   expect(tall.origin.y).toEqual(-125.0);
   expect(tall.origin.y + tall.size.height).toEqual(875.0);
+}
+
+test "a default WebView isn't inspectable, unzoomed, unpinchable, and keeps WebKit's user agent" on thread.main {
+  const web = WebView({ entry: "web/index.html" });
+  const configuration = WebKit.WKWebViewConfiguration.new();
+  const view: WebKit.WKWebView = makeWebView(in web, configuration);
+  expect(view.inspectable).toEqual(false);
+  expect(view.pageZoom).toEqual(1.0);
+  expect(view.allowsMagnification).toEqual(false);
+  const agent = view.customUserAgent;   // WebKit's default is empty: no override
+  if (agent != null) {
+    const text: String = agent;
+    expect(text).toEqual("");
+  }
+  const kept = configuration.applicationNameForUserAgent;
+  const fresh = WebKit.WKWebViewConfiguration.new().applicationNameForUserAgent;
+  if (kept != null && fresh != null) {
+    const text: String = kept;
+    const expected: String = fresh;
+    expect(text).toEqual(expected);
+  } else {
+    expect(kept == null && fresh == null).toEqual(true);
+  }
+}
+
+// WebKit keeps 8 bits a channel.
+function near(value: f64, expected: f64): boolean {
+  const difference = value - expected;
+  return difference < 0.005 && difference > -0.005;
+}
+
+test "WebView options reach the WebView and its configuration" on thread.main {
+  const web = WebView({
+    entry: "web/index.html",
+    inspectable: true,
+    zoom: 1.25,
+    pinchToZoom: true,
+    underPageColor: Color({ red: 0.25, green: 0.5, blue: 0.75 }),
+    userAgent: "Notes/2.0",
+    userAgentSuffix: "Notes/1.0",
+  });
+  const configuration = WebKit.WKWebViewConfiguration.new();
+  const view: WebKit.WKWebView = makeWebView(in web, configuration);
+  expect(view.inspectable).toEqual(true);
+  expect(view.pageZoom).toEqual(1.25);
+  expect(view.allowsMagnification).toEqual(true);
+  const agent = view.customUserAgent;
+  expect(agent != null).toEqual(true);
+  if (agent != null) {
+    const text: String = agent;
+    expect(text).toEqual("Notes/2.0");
+  }
+  const suffix = configuration.applicationNameForUserAgent;
+  expect(suffix != null).toEqual(true);
+  if (suffix != null) {
+    const text: String = suffix;
+    expect(text).toEqual("Notes/1.0");
+  }
+  const under = view.underPageBackgroundColor;
+  expect(under != null).toEqual(true);
+  if (under != null) {
+    const color = under.colorUsingColorSpace(WebKit.NSColorSpace.sRGBColorSpace);
+    expect(color != null).toEqual(true);
+    if (color != null) {
+      expect(near(color.redComponent, 0.25)).toEqual(true);
+      expect(near(color.greenComponent, 0.5)).toEqual(true);
+      expect(near(color.blueComponent, 0.75)).toEqual(true);
+      expect(near(color.alphaComponent, 1.0)).toEqual(true);
+    }
+  }
 }

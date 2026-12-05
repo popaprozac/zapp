@@ -64,6 +64,20 @@ export struct WebView {
   entry: String;                   // "web/index.html", never a URL
   bridge: Bridge = Bridge();       // what the page may reach in native; empty installs nothing
   style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
+  inspectable: boolean = false;    // Safari's Web Inspector may attach (Develop menu); macOS 13.3+
+  zoom: f64 = 1;                   // page zoom, like View > Zoom In in Safari
+  pinchToZoom: boolean = false;    // a trackpad pinch magnifies the page
+  underPageColor?: Color;          // past the page's edges when it scrolls beyond them; else the page's background
+  userAgent?: String;              // replaces WebKit's user agent
+  userAgentSuffix?: String;        // added to the end of WebKit's: "MyApp/1.0"
+}
+
+// An sRGB color, each part from 0 to 1.
+export struct Color {
+  red: f64;
+  green: f64;
+  blue: f64;
+  alpha: f64 = 1;
 }
 
 export struct Split {
@@ -85,6 +99,10 @@ export struct Window {
   focused?: Signal<boolean>;       // the window is key; set by the window only
   ref?: WindowRef;                 // for actions on this window, from any callback
   content: View;
+}
+
+export struct CenterOptions {
+  animate: boolean = false;   // slide there, like Window > Center
 }
 
 // A handle for acting on a window: make one, pass it as Window.ref, and call
@@ -121,16 +139,20 @@ export class WindowRef on thread.main {
   }
 
   // Like Window > Center: the middle of the screen's area outside the menu
-  // bar and Dock, animated. (A new window opens where NSWindow.center puts
-  // it, a little above the middle, as Mac windows do.) The system's Center
-  // has no public API; this copies it.
-  function center(): void {
+  // bar and Dock. (A new window opens where NSWindow.center puts it, a little
+  // above the middle, as Mac windows do.) The system's Center has no public
+  // API; this copies it.
+  function center(options: CenterOptions): void {
     const window = this.native();
     if (window != null) {
       let screen = window.screen;
       if (screen == null) screen = WebKit.NSScreen.mainScreen;
       if (screen != null) {
         const target = centeredFrame(window.frame, screen.visibleFrame);
+        if (!options.animate) {
+          window.setFrame(target, display: true);
+          return;
+        }
         // A fixed time, by eye against Window > Center; AppKit's default
         // grows with the distance moved.
         WebKit.NSAnimationContext.runAnimationGroup(move (context: WebKit.NSAnimationContext): void => {
@@ -580,7 +602,7 @@ class WindowHost on thread.main {
     const files = objc.adapt<WebKit.WKURLSchemeHandler>(server);
     configuration.setURLSchemeHandler(files, forURLScheme: "zapp");
     const controller = configuration.userContentController;
-    const webview = new PageWebView(WebKit.CGRectMake(0, 0, 0, 0), configuration);
+    const webview = makeWebView(in web, configuration);
     let page = new Page({ view: webview, controller: controller, files: files, session: Option.none });
     if (!isEmpty(in web.bridge)) this.connect(page, BridgeSession.create(in web.bridge));
     page.refresh();
@@ -898,6 +920,27 @@ class FlippedView extends WebKit.NSView on thread.main {
   }
 
   override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {}
+}
+
+// A page's WebView with its options; loads nothing.
+internal function makeWebView(in web: WebView, configuration: WebKit.WKWebViewConfiguration): PageWebView on thread.main {
+  match (in web.userAgentSuffix) {
+    some(suffix) => configuration.applicationNameForUserAgent = copy suffix;
+    none => {}
+  }
+  const webview = new PageWebView(WebKit.CGRectMake(0, 0, 0, 0), configuration);
+  webview.inspectable = web.inspectable;
+  webview.pageZoom = web.zoom;
+  webview.allowsMagnification = web.pinchToZoom;
+  match (in web.underPageColor) {
+    some(color) => webview.underPageBackgroundColor = WebKit.NSColor.colorWithSRGBRed(color.red, green: color.green, blue: color.blue, alpha: color.alpha);
+    none => {}
+  }
+  match (in web.userAgent) {
+    some(agent) => webview.customUserAgent = copy agent;
+    none => {}
+  }
+  return webview;
 }
 
 // A page's WebView. WebKit's own context menu loses Reload and Back/Forward,
