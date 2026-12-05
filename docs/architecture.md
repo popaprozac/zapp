@@ -492,9 +492,12 @@ Z modules for native code. Every function runs on the main thread
   `windowMinimize()`, `windowZoom()`, `windowClose()`, and
   `windowStartDragging()`. Close works like the close button and runs after
   the message that asked for it, since closing tears down the page's
-  WebView. Dragging hands the app's current mouse event to the window server
+  WebView. Dragging hands the press to the window server
   (`performWindowDragWithEvent`), so it moves the window only while the user
-  holds the button. A call whose window is gone does nothing.
+  holds the button. The press is the app's current event if that's still the
+  press or a drag; by the time the page's message arrives it can be another
+  event, and then Zapp makes a press at the mouse, as tao does. A call whose
+  window is gone does nothing.
 - `menuPopup()` shows a native menu the page describes in the calling page's
   window: titles, separators, submenus, checkmarks, and disabled items. It
   opens at the mouse, or at a point in the page under the mouse, and answers

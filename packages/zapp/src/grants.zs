@@ -144,16 +144,30 @@ function pageClose(in caller: Caller, in input: Nothing): Nothing throws Nothing
 }
 
 // The page asks on mouse-down. By the time its message arrives, the app's
-// current event is the press or, after a quick move, a drag; once the button
-// is up there's nothing to drag.
+// current event is usually the press or a drag, but it can be another event
+// while the button is still down. Then the drag starts from a press made at
+// the mouse, as tao does. Once the button is up there's nothing to drag.
 function pageStartDragging(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
   const application = AppKit.NSApplication.sharedApplication;
   const window = application.windowWithWindowNumber(caller.window);
+  if (window == null || (AppKit.NSEvent.pressedMouseButtons & 1) == 0) return Nothing({});
   const event = application.currentEvent;
-  if (window == null || event == null) return Nothing({});
-  if (event.type == AppKit.NSEventTypeLeftMouseDown || event.type == AppKit.NSEventTypeLeftMouseDragged) {
+  if (event != null && (event.type == AppKit.NSEventTypeLeftMouseDown || event.type == AppKit.NSEventTypeLeftMouseDragged)) {
     window.performWindowDragWithEvent(event);
+    return Nothing({});
   }
+  const press = AppKit.NSEvent.mouseEventWithType(
+    AppKit.NSEventTypeLeftMouseDown,
+    location: window.mouseLocationOutsideOfEventStream,
+    modifierFlags: AppKit.NSEvent.modifierFlags,
+    timestamp: AppKit.NSProcessInfo.processInfo.systemUptime,
+    windowNumber: window.windowNumber,
+    context: null,
+    eventNumber: 0,
+    clickCount: 1,
+    pressure: 1
+  );
+  if (press != null) window.performWindowDragWithEvent(press);
   return Nothing({});
 }
 
