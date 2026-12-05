@@ -80,13 +80,13 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   `item({ title, shortcut, onSelect })`, `submenu({ title, items })`,
   `separator`, `role(MenuRole.x)`, and the standard sections `app` (About,
   Services, Hide, Hide Others, Show All, Quit), `edit` (Undo, Redo, Cut,
-  Copy, Paste, Select All), and `window` (Minimize, Zoom, Bring All to Front,
-  and AppKit's window list). `onSelect` runs on the main thread, then Zapp
-  settles, like a button. An item's `title` and its optional `enabled`,
-  `checked` (a checkmark), and `visible` closures are read each time the
-  menu opens and before its shortcut runs, so they follow any state, a
-  signal or a plain field; a disabled or hidden item's shortcut does
-  nothing. The shortcut is set once, when the menu is built.
+  Copy, Paste, Select All), and `window` (Close, Minimize, Zoom, Bring All to
+  Front, and AppKit's window list). `onSelect` runs on the main thread,
+  then Zapp settles, like a button. An item's `title` and its optional
+  `enabled`, `checked` (a checkmark), and `visible` closures are read each
+  time the menu opens and before its shortcut runs, so they follow any
+  state, a signal or a plain field; a disabled or hidden item's shortcut
+  does nothing. The shortcut is set once, when the menu is built.
   Shortcuts are typed: `Shortcut({ key: Key.d, shift: true })`, where
   `command` defaults to true and `Key` names letters, `digit0`–`digit9`,
   punctuation, `enter`, `tab`, `space`, `escape`, `delete`, `forwardDelete`,
@@ -124,7 +124,8 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   whatever has focus, a page or a native text field, and disables the item
   when nothing there handles it. Write a custom app or Edit menu from roles
   instead of a section to reorder or drop items; only `MenuItem.window`
-  gets the window list. Menus need z-lang f01da0c8 or later (`objc.action`,
+  gets the window list, so an app with its own File > Close shows Close in
+  both (the same action). Menus need z-lang f01da0c8 or later (`objc.action`,
   and `objc.connect`'s `validate:` for item state).
 - `row`, `column`, `overlay`, `sidebar`, `text`, and `button` take
   `contextMenu: () => Array<MenuItem>`. Zapp calls it each time the menu

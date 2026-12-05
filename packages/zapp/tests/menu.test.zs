@@ -217,10 +217,12 @@ test "the default bar is the app, Edit, and Window menus with AppKit's shortcuts
   const window = submenu(in native, 2);
   const windowTitle: String = window.title;
   expect(windowTitle).toEqual("Window");
-  expect(window.numberOfItems).toEqual(4);
-  expect(keyText(item(in window, 0))).toEqual("m");
-  expect(titleOf(item(in window, 1))).toEqual("Zoom");
-  expect(titleOf(item(in window, 3))).toEqual("Bring All to Front");
+  expect(window.numberOfItems).toEqual(5);
+  expect(titleOf(item(in window, 0))).toEqual("Close");
+  expect(keyText(item(in window, 0))).toEqual("w");
+  expect(keyText(item(in window, 1))).toEqual("m");
+  expect(titleOf(item(in window, 2))).toEqual("Zoom");
+  expect(titleOf(item(in window, 4))).toEqual("Bring All to Front");
 }
 
 test "standard items have no target and send AppKit's actions" on thread.main {
@@ -252,9 +254,10 @@ test "standard items have no target and send AppKit's actions" on thread.main {
   expect(item(in edit, 5).action == objc.action("paste:")).toEqual(true);
   expect(item(in edit, 6).action == objc.action("selectAll:")).toEqual(true);
   expect(close.action == objc.action("performClose:")).toEqual(true);
-  expect(item(in window, 0).action == objc.action("performMiniaturize:")).toEqual(true);
-  expect(item(in window, 1).action == objc.action("performZoom:")).toEqual(true);
-  expect(item(in window, 3).action == objc.action("arrangeInFront:")).toEqual(true);
+  expect(item(in window, 0).action == objc.action("performClose:")).toEqual(true);
+  expect(item(in window, 1).action == objc.action("performMiniaturize:")).toEqual(true);
+  expect(item(in window, 2).action == objc.action("performZoom:")).toEqual(true);
+  expect(item(in window, 4).action == objc.action("arrangeInFront:")).toEqual(true);
   expect(copy.action == objc.action("paste:")).toEqual(false);
 }
 

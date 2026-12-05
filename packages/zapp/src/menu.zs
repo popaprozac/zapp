@@ -18,7 +18,7 @@ export enum MenuItem {
   role MenuRole,
   app,      // the app menu: About, Services, Hide, Hide Others, Show All, Quit
   edit,     // Edit: Undo, Redo, Cut, Copy, Paste, Select All
-  window,   // Window: Minimize, Zoom, Bring All to Front, and the window list
+  window,   // Window: Close, Minimize, Zoom, Bring All to Front, and the window list
 }
 
 export struct MenuEntry {
@@ -205,6 +205,7 @@ internal class NativeMenu on thread.main {
       }
       window => {
         const section = Submenu({ title: "Window", items: Array<MenuItem>(
+          MenuItem.role(MenuRole.close),   // the traffic lights' order: close, minimize, zoom
           MenuItem.role(MenuRole.minimize),
           MenuItem.role(MenuRole.zoom),
           MenuItem.separator,
