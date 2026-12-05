@@ -149,16 +149,11 @@ export class WindowRef on thread.main {
       if (screen == null) screen = WebKit.NSScreen.mainScreen;
       if (screen != null) {
         const target = centeredFrame(window.frame, screen.visibleFrame);
-        if (!options.animate) {
+        if (options.animate) {
+          slide(window, target);
+        } else {
           window.setFrame(target, display: true);
-          return;
         }
-        // A fixed time, by eye against Window > Center; AppKit's default
-        // grows with the distance moved.
-        WebKit.NSAnimationContext.runAnimationGroup(move (context: WebKit.NSAnimationContext): void => {
-          context.duration = 0.2;
-          window.animator().setFrame(target, display: true);
-        });
       }
     }
   }
@@ -301,6 +296,55 @@ internal function centeredFrame(frame: WebKit.NSRect, area: WebKit.NSRect): WebK
   let y = area.origin.y + (area.size.height - height) / 2;
   if (height > area.size.height) y = area.origin.y + area.size.height - height;
   return WebKit.NSMakeRect(x, y, width, height);
+}
+
+// Moves a window to `frame` in a fixed time, by eye against Window > Center;
+// AppKit's default grows with the distance moved.
+function slide(window: WebKit.NSWindow, frame: WebKit.NSRect): void on thread.main {
+  WebKit.NSAnimationContext.runAnimationGroup(move (context: WebKit.NSAnimationContext): void => {
+    context.duration = 0.2;
+    window.animator().setFrame(frame, display: true);
+  });
+}
+
+// What double-clicking a title bar does, as set in System Settings > Desktop
+// & Dock.
+internal enum TitleBarAction {
+  zoom,
+  fill,
+  minimize,
+  nothing,
+}
+
+// The action for an AppleActionOnDoubleClick value. Any other value zooms,
+// as in Chromium and Zed.
+internal function titleBarAction(setting: String): TitleBarAction {
+  if (setting == "Fill") return TitleBarAction.fill;
+  if (setting == "Minimize") return TitleBarAction.minimize;
+  if (setting == "None") return TitleBarAction.nothing;
+  return TitleBarAction.zoom;
+}
+
+// Does what double-clicking window number `window`'s title bar does. Fill
+// has no public API, so this copies Window > Fill as center copies Center.
+internal function doubleClickTitleBar(window: isize): void on thread.main {
+  const found = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window);
+  if (found == null) return;
+  let setting: String = "";   // unset zooms
+  const stored = WebKit.NSUserDefaults.standardUserDefaults.stringForKey("AppleActionOnDoubleClick");
+  if (stored != null) setting = stored;
+  match (titleBarAction(setting)) {
+    zoom => found.zoom(null);
+    minimize => found.miniaturize(null);
+    nothing => {}
+    fill => {
+      let screen = found.screen;
+      if (screen == null) screen = WebKit.NSScreen.mainScreen;
+      // shortcut: ignores "Tiled windows have margins"; inset by the margin
+      // if Fill looks off next to the system's.
+      if (screen != null) slide(found, screen.visibleFrame);
+    }
+  }
 }
 
 function installMenu(app: App, in menu: Menu): NativeMenu on thread.main {

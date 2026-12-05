@@ -9,6 +9,7 @@ import { ClipboardError, readText, writeText } from "./clipboard.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, message, openDirectory, openFile, openFiles, saveFile } from "./dialog.zs";
 import { PagePopup, popUpPageMenu } from "./menu.zs";
 import { ShellError, openURL } from "./shell.zs";
+import { doubleClickTitleBar } from "./zapp.zs";
 
 export function clipboardReadText(): BridgeCommand on thread.main {
   return BridgeCommand.sync<Nothing, Option<String>, ClipboardError>("zapp.clipboard.readText", pageReadText);
@@ -62,6 +63,12 @@ export function windowClose(): BridgeCommand on thread.main {
 // holds the button: the window server drags from the mouse-down.
 export function windowStartDragging(): BridgeCommand on thread.main {
   return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.startDragging", pageStartDragging);
+}
+
+// Does what double-clicking the title bar does, as set in System Settings:
+// zoom, fill, minimize, or nothing. data-zapp-drag regions call it.
+export function windowDoubleClickTitleBar(): BridgeCommand on thread.main {
+  return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.doubleClickTitleBar", pageDoubleClickTitleBar);
 }
 
 // A native menu the page describes, in the calling page's window, at the
@@ -168,6 +175,11 @@ function pageStartDragging(in caller: Caller, in input: Nothing): Nothing throws
     pressure: 1
   );
   if (press != null) window.performWindowDragWithEvent(press);
+  return Nothing({});
+}
+
+function pageDoubleClickTitleBar(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
+  doubleClickTitleBar(caller.window);
   return Nothing({});
 }
 

@@ -489,14 +489,19 @@ Z modules for native code. Every function runs on the main thread
   `openPath`, `reveal`, and `trash` have no grant, since a page could name any
   file. Dialogs need no limit: the user picks every path.
 - Window grants act on the calling page's own window, never another:
-  `windowMinimize()`, `windowZoom()`, `windowClose()`, and
-  `windowStartDragging()`. Close works like the close button and runs after
-  the message that asked for it, since closing tears down the page's
-  WebView. Dragging hands the press to the window server
-  (`performWindowDragWithEvent`), so it moves the window only while the user
-  holds the button. The press is the app's current event if that's still the
-  press or a drag; by the time the page's message arrives it can be another
-  event, and then Zapp makes a press at the mouse, as tao does. A call whose
+  `windowMinimize()`, `windowZoom()`, `windowClose()`,
+  `windowStartDragging()`, and `windowDoubleClickTitleBar()`. Close works like
+  the close button and runs after the message that asked for it, since
+  closing tears down the page's WebView. Dragging hands the press to the
+  window server (`performWindowDragWithEvent`), so it moves the window only
+  while the user holds the button. The press is the app's current event if
+  that's still the press or a drag; by the time the page's message arrives
+  it can be another event, and then Zapp makes a press at the mouse, as tao
+  does. The double click does what System Settings > Desktop & Dock says for
+  title bars (`AppleActionOnDoubleClick`): `Minimize` minimizes, `Fill`
+  slides the window to the screen's area outside the menu bar and Dock (Fill
+  has no public API; this copies it), `None` does nothing, and `Maximize`,
+  unset, or any other value zooms, as in Chromium and Zed. A call whose
   window is gone does nothing.
 - `menuPopup()` shows a native menu the page describes in the calling page's
   window: titles, separators, submenus, checkmarks, and disabled items. It
@@ -507,15 +512,21 @@ Z modules for native code. Every function runs on the main thread
   `writeText`), `@zapp/client/shell` (`openURL`), and `@zapp/client/dialog`
   (`openFile`, `openFiles`, `openDirectory`, `saveFile`, `message`), and
   `@zapp/client/window` (`currentWindow()`, a handle with `minimize`,
-  `zoom`, `close`, and `startDragging`; its calls carry no window id), and
+  `zoom`, `close`, `startDragging`, and `doubleClickTitleBar`; its calls
+  carry no window id), and
   `@zapp/client/menu` (`showContextMenu(items, at?)`: items are `{ title,
   onSelect?, enabled?, checked?, items? }` or `{ separator: true }`; `at` is
   `{ x, y }` in viewport CSS pixels, else the mouse; it resolves once the
   menu closes, after running the chosen `onSelect`).
-  Importing `@zapp/client/window` also makes a primary-button press inside
-  an element marked `data-zapp-drag` start a drag, unless the press is on a
-  control (`button`, `input`, `select`, `textarea`, `a`, contenteditable) or
-  is a double click. Each
+  Importing `@zapp/client/window` also makes an element marked
+  `data-zapp-drag` act like a title bar for primary-button presses that
+  aren't on a control (`button`, `input`, `select`, `textarea`, `a`,
+  contenteditable): a press starts a drag, and a double click calls
+  `doubleClickTitleBar` on release if the mouse didn't move. The press's
+  default is cancelled, so focus stays where it was and no text selection
+  or image drag starts. A style with zero specificity makes the region's
+  text unselectable, except in text fields; any rule the page writes wins.
+  Each
   returns a promise; dialogs resolve to `null` when the user cancels. A call
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.

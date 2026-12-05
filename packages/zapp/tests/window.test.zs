@@ -3,7 +3,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { CenterOptions, Color, TitleBar, View, WebView, Window, WindowRef, centeredFrame, makeWebView, makeWindow } from "../src/zapp.zs";
+import { CenterOptions, Color, TitleBar, TitleBarAction, View, WebView, Window, WindowRef, centeredFrame, makeWebView, makeWindow, titleBarAction } from "../src/zapp.zs";
 
 function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean on thread.main {
   return (window.styleMask & mask) == mask;
@@ -70,6 +70,15 @@ test "center puts a window in the middle of the area outside the menu bar and Do
   const tall = centeredFrame(WebKit.NSMakeRect(0, 0, 400, 1000), area);
   expect(tall.origin.y).toEqual(-125.0);
   expect(tall.origin.y + tall.size.height).toEqual(875.0);
+}
+
+test "a title bar double click follows the System Settings value; anything else zooms" on thread.main {
+  expect(titleBarAction("Fill") == TitleBarAction.fill).toEqual(true);
+  expect(titleBarAction("Minimize") == TitleBarAction.minimize).toEqual(true);
+  expect(titleBarAction("None") == TitleBarAction.nothing).toEqual(true);
+  expect(titleBarAction("Maximize") == TitleBarAction.zoom).toEqual(true);
+  expect(titleBarAction("") == TitleBarAction.zoom).toEqual(true);
+  expect(titleBarAction("Squish") == TitleBarAction.zoom).toEqual(true);
 }
 
 test "a default WebView isn't inspectable, unzoomed, unpinchable, and keeps WebKit's user agent" on thread.main {

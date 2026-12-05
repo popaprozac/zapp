@@ -4,7 +4,7 @@ import { readText, writeText } from "../src/clipboard.ts";
 import { message, openFile } from "../src/dialog.ts";
 import { showContextMenu } from "../src/menu.ts";
 import { openURL } from "../src/shell.ts";
-import { currentWindow, dragsWindow } from "../src/window.ts";
+import { currentWindow, inDragRegion } from "../src/window.ts";
 
 const scope = globalThis as Record<string, unknown>;
 
@@ -128,10 +128,14 @@ test("a window call the bridge doesn't grant rejects as absent", async () => {
   expect(error.code).toBe("absent");
 });
 
-test("startDragging goes out as a granted command", () => {
-  const sent = page(["zapp.window.startDragging"]);
+test("startDragging and doubleClickTitleBar go out as granted commands", () => {
+  const sent = page(["zapp.window.startDragging", "zapp.window.doubleClickTitleBar"]);
   void currentWindow().startDragging();
-  expect(sent.slice(1)).toEqual([`{"kind":"call","name":"zapp.window.startDragging","id":1}\n{"value":{}}`]);
+  void currentWindow().doubleClickTitleBar();
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.window.startDragging","id":1}\n{"value":{}}`,
+    `{"kind":"call","name":"zapp.window.doubleClickTitleBar","id":2}\n{"value":{}}`,
+  ]);
 });
 
 // A stand-in element: `closest` finds the first selector part this chain has.
@@ -142,12 +146,11 @@ function element(...chain: string[]) {
   };
 }
 
-test("a press inside data-zapp-drag drags, except on controls, other buttons, or a double click", () => {
-  const press = (target: object, button = 0, detail = 1) => dragsWindow({ target: target as Element, button, detail });
+test("a primary press inside data-zapp-drag is in the drag region, except on controls", () => {
+  const press = (target: object, button = 0) => inDragRegion({ target: target as Element, button });
   expect(press(element("[data-zapp-drag]"))).toBe(true);
   expect(press(element("[data-zapp-drag]", "button"))).toBe(false);
   expect(press(element("[data-zapp-drag]", "input"))).toBe(false);
   expect(press(element("[data-zapp-drag]"), 2)).toBe(false);
-  expect(press(element("[data-zapp-drag]"), 0, 2)).toBe(false);
   expect(press(element("div"))).toBe(false);
 });
