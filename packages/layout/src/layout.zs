@@ -1,0 +1,763 @@
+// Stack layout for retained views: rows, columns, and overlays. A node's size
+// comes from its style and, for a leaf, from a measure callback; `layout`
+// leaves every node a frame relative to its parent. Nodes cache their sizes
+// and placements until they or a descendant change, so a pass recomputes
+// only the changed path and what it moves.
+
+import math from "std/math";
+
+export enum Stack {
+  row,      // children left to right
+  column,   // children top to bottom
+  overlay,  // children on top of one another, each aligned in the box
+}
+
+// The size of one axis of a node.
+export enum Length {
+  fit,        // content size, or the measured size for a leaf
+  fixed f32,  // points
+  grow f32,   // weight of the parent's free space along its stack; across
+              // the stack, and in an overlay, it fills the parent
+}
+
+export enum Align {
+  start,
+  center,
+  end,
+}
+
+export struct Insets {
+  top: f32 = 0;
+  right: f32 = 0;
+  bottom: f32 = 0;
+  left: f32 = 0;
+
+  static function all(value: f32): Insets {
+    return Insets({ top: value, right: value, bottom: value, left: value });
+  }
+
+  static function axes(horizontal: f32, vertical: f32): Insets {
+    return Insets({ top: vertical, right: horizontal, bottom: vertical, left: horizontal });
+  }
+}
+
+export struct Style {
+  stack: Stack = Stack.column;
+  width: Length = Length.fit;
+  height: Length = Length.fit;
+  minWidth: f32 = 0;
+  minHeight: f32 = 0;
+  maxWidth?: f32;
+  maxHeight?: f32;
+  padding: Insets = Insets();
+  gap: f32 = 0;                 // between children of a row or column
+  alignX: Align = Align.start;  // where children sit horizontally
+  alignY: Align = Align.start;  // where children sit vertically
+}
+
+// What a parent offers a child; none on an axis asks for the ideal size.
+export struct Proposal {
+  width?: f32;
+  height?: f32;
+}
+
+export struct Size {
+  width: f32;
+  height: f32;
+}
+
+// Relative to the parent's top-left corner, in points.
+export struct Frame {
+  x: f32;
+  y: f32;
+  width: f32;
+  height: f32;
+}
+
+// Answers a leaf's size for a proposal: a native control's fitting size, or
+// text wrapped to the proposed width. It must not change the tree.
+export class Measure {
+  private size: (proposal: Proposal) => Size;
+
+  private constructor(size: (proposal: Proposal) => Size) {
+    this.size = size;
+  }
+
+  static function create(size: (proposal: Proposal) => Size): Measure {
+    return new Measure(size);
+  }
+
+  internal function run(proposal: Proposal): Size {
+    const size = this.size;
+    return size(proposal);
+  }
+}
+
+struct Remembered {
+  proposal: Proposal;
+  size: Size;
+}
+
+// shortcut: a node remembers its last four sizes, enough for the sizing and
+// placement proposals of one pass; raise it if profiling shows misses.
+const rememberedLimit: usize = 4;
+
+// Where a node sits on the pixel grid while it is placed.
+struct Placement {
+  x: f32;          // absolute, before snapping
+  y: f32;
+  snappedX: f32;   // absolute, snapped
+  snappedY: f32;
+  scale: f32;
+}
+
+export class Node {
+  internal styled: Style;
+  internal measure: Option<Measure>;
+  internal children: Array<Node>;
+  internal parent: Option<Weak<Node>>;
+  internal placed: Frame;
+  // Set when the node or a descendant changed since it was last placed; its
+  // ancestors are then dirty too, so marking stops at the first dirty one.
+  internal dirty: boolean;
+  internal remembered: Array<Remembered>;
+  internal rememberedNext: usize;
+  // The placement whose child frames are current: size and pixel phase.
+  internal arranged: boolean;
+  internal arrangedSize: Size;
+  internal arrangedPhaseX: f32;
+  internal arrangedPhaseY: f32;
+  internal arrangedScale: f32;
+  // Times this container sized its content or placed its children; tests
+  // read it to check what a pass skipped.
+  internal recomputed: i32;
+
+  private constructor(style: Style, measure: Option<Measure>) {
+    this.styled = style;
+    this.measure = measure;
+    this.children = Array<Node>();
+    this.parent = Option.none;
+    this.placed = Frame({ x: 0, y: 0, width: 0, height: 0 });
+    this.dirty = true;
+    this.remembered = Array<Remembered>();
+    this.rememberedNext = 0;
+    this.arranged = false;
+    this.arrangedSize = Size({ width: 0, height: 0 });
+    this.arrangedPhaseX = 0;
+    this.arrangedPhaseY = 0;
+    this.arrangedScale = 0;
+    this.recomputed = 0;
+  }
+
+  static function container(style: Style): Node {
+    return new Node(style, Option.none);
+  }
+
+  // A leaf's children are not laid out; its measure decides its size.
+  static function leaf(style: Style, measure: Measure): Node {
+    return new Node(style, Option.some(measure));
+  }
+
+  function style(): Style {
+    return this.styled;
+  }
+
+  // Applies at the next layout.
+  function setStyle(inout this, style: Style): void {
+    this.styled = style;
+    this.markDirty();
+  }
+
+  function append(inout this, child: Node): void {
+    this.insert(child, this.children.length);
+  }
+
+  // Moves the child here from any previous parent. An index past the end
+  // appends.
+  function insert(inout this, child: Node, index: usize): void {
+    let kept = Array<Node>();
+    let position: usize = 0;
+    while (position < this.children.length) {
+      const current = this.children[position];
+      if (current != child) kept.push(current);
+      position = position + 1;
+    }
+    const previous = child.owner();
+    match (previous) {
+      some(owner) => {
+        if (owner != this) owner.remove(child);
+      }
+      none => {}
+    }
+    let next = Array<Node>();
+    position = 0;
+    while (position < kept.length) {
+      if (position == index) next.push(child);
+      next.push(kept[position]);
+      position = position + 1;
+    }
+    if (index >= kept.length) next.push(child);
+    this.children = move next;
+    child.adopt(weak this);
+    this.markDirty();
+  }
+
+  // Does nothing when the child is not here.
+  function remove(inout this, child: Node): void {
+    let kept = Array<Node>();
+    let found = false;
+    let position: usize = 0;
+    while (position < this.children.length) {
+      const current = this.children[position];
+      if (current == child) found = true;
+      else kept.push(current);
+      position = position + 1;
+    }
+    if (!found) return;
+    this.children = move kept;
+    child.orphan();
+    this.markDirty();
+  }
+
+  // The leaf's content changed: measure it again at the next layout.
+  function invalidate(inout this): void {
+    this.markDirty();
+  }
+
+  // From the last layout pass.
+  function frame(): Frame {
+    return this.placed;
+  }
+
+  internal function markDirty(inout this): void {
+    this.remembered.clear();
+    this.rememberedNext = 0;
+    this.arranged = false;
+    if (this.dirty) return;
+    this.dirty = true;
+    const owner = this.owner();
+    match (owner) {
+      some(parent) => {
+        parent.markDirty();
+      }
+      none => {}
+    }
+  }
+
+  internal function owner(): Option<Node> {
+    let found: Option<Node> = Option.none;
+    match (in this.parent) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(parent) => {
+            found = Option.some(parent);
+          }
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+    return found;
+  }
+
+  internal function adopt(inout this, parent: Weak<Node>): void {
+    this.parent = Option.some(parent);
+  }
+
+  internal function orphan(inout this): void {
+    this.parent = Option.none;
+  }
+
+  internal function recall(proposal: Proposal): Option<Size> {
+    let position: usize = 0;
+    while (position < this.remembered.length) {
+      const entry = this.remembered[position];
+      if (sameProposal(entry.proposal, proposal)) return Option.some(entry.size);
+      position = position + 1;
+    }
+    return Option.none;
+  }
+
+  internal function remember(inout this, proposal: Proposal, size: Size): void {
+    const entry = Remembered({ proposal: proposal, size: size });
+    if (this.remembered.length < rememberedLimit) {
+      this.remembered.push(entry);
+      return;
+    }
+    this.remembered[this.rememberedNext] = entry;
+    this.rememberedNext = (this.rememberedNext + 1) % rememberedLimit;
+  }
+
+  internal function setPlaced(inout this, frame: Frame): void {
+    this.placed = frame;
+  }
+
+  internal function isArranged(size: Size, at: Placement): boolean {
+    return this.arranged
+      && this.arrangedSize.width == size.width
+      && this.arrangedSize.height == size.height
+      && this.arrangedPhaseX == phase(at.x, at.scale)
+      && this.arrangedPhaseY == phase(at.y, at.scale)
+      && this.arrangedScale == at.scale;
+  }
+
+  internal function setArranged(inout this, size: Size, at: Placement): void {
+    this.arranged = true;
+    this.arrangedSize = size;
+    this.arrangedPhaseX = phase(at.x, at.scale);
+    this.arrangedPhaseY = phase(at.y, at.scale);
+    this.arrangedScale = at.scale;
+    this.countRecompute();
+  }
+
+  internal function countRecompute(inout this): void {
+    this.recomputed = this.recomputed + 1;
+  }
+
+  internal function setClean(inout this): void {
+    this.dirty = false;
+  }
+
+  internal function takeRecomputed(inout this): i32 {
+    const count = this.recomputed;
+    this.recomputed = 0;
+    return count;
+  }
+}
+
+// Lays out the tree in the available space; none on an axis means "as large
+// as the content". Returns the root's size. Edges snap to 1/scale points, so
+// frames land on device pixels.
+export function layout(root: Node, available: Proposal, scale: f32): Size {
+  const style = root.styled;
+  const proposal = Proposal({
+    width: proposed(style.width, available.width),
+    height: proposed(style.height, available.height),
+  });
+  const size = sizeOf(root, proposal);
+  const origin = Placement({ x: 0, y: 0, snappedX: 0, snappedY: 0, scale: scale });
+  place(root, origin, 0, 0, size);
+  const frame = root.placed;
+  return Size({ width: frame.width, height: frame.height });
+}
+
+// The node's size when its parent assigns the proposed axes; unproposed axes
+// take the content or measured size. Min and max clamp both, and a content
+// width they change is measured again, so text wraps to it.
+function sizeOf(node: Node, proposal: Proposal): Size {
+  const recalled = node.recall(proposal);
+  match (recalled) {
+    some(size) => {
+      return size;
+    }
+    none => {}
+  }
+  const style = node.styled;
+  const assigned = Proposal({
+    width: clampSet(own(style.width, proposal.width), style.minWidth, style.maxWidth),
+    height: clampSet(own(style.height, proposal.height), style.minHeight, style.maxHeight),
+  });
+  let content = contentOf(node, assigned);
+  const width = clamp(valueOr(assigned.width, content.width), style.minWidth, style.maxWidth);
+  if (!isSet(assigned.width) && width != content.width) {
+    content = contentOf(node, Proposal({ width: width, height: assigned.height }));
+  }
+  const height = clamp(valueOr(assigned.height, content.height), style.minHeight, style.maxHeight);
+  const size = Size({ width: width, height: height });
+  node.remember(proposal, size);
+  return size;
+}
+
+// Content size including padding, for a node of the given size.
+function contentOf(node: Node, size: Proposal): Size {
+  let measured: Option<Size> = Option.none;
+  match (in node.measure) {
+    some(measure) => {
+      measured = Option.some(measure.run(size));
+    }
+    none => {}
+  }
+  match (measured) {
+    some(result) => {
+      return result;
+    }
+    none => {}
+  }
+  node.countRecompute();
+  const style = node.styled;
+  const padding = style.padding;
+  const horizontal = padding.left + padding.right;
+  const vertical = padding.top + padding.bottom;
+  const innerWidth = shrink(size.width, horizontal);
+  const innerHeight = shrink(size.height, vertical);
+  let widths = Array<f32>();
+  let heights = Array<f32>();
+  if (style.stack == Stack.overlay) {
+    sizeOverlay(node, innerWidth, innerHeight, inout widths, inout heights);
+    return Size({ width: largest(widths) + horizontal, height: largest(heights) + vertical });
+  }
+  const row = style.stack == Stack.row;
+  sizeStack(node, row, row ? innerWidth : innerHeight, row ? innerHeight : innerWidth, inout widths, inout heights);
+  const along = total(widths) + gapTotal(style.gap, node.children.length);
+  const across = largest(heights);
+  if (row) return Size({ width: along + horizontal, height: across + vertical });
+  return Size({ width: across + horizontal, height: along + vertical });
+}
+
+// Sizes the children of a row or column: mains along the stack, crosses
+// across it.
+function sizeStack(
+  node: Node,
+  row: boolean,
+  innerMain: Option<f32>,
+  innerCross: Option<f32>,
+  inout mains: Array<f32>,
+  inout crosses: Array<f32>
+): void {
+  const count = node.children.length;
+  let growing = Array<boolean>();
+  let used: f32 = 0;
+  let index: usize = 0;
+  while (index < count) {
+    const child = node.children[index];
+    const childStyle = child.styled;
+    const mainLength = row ? childStyle.width : childStyle.height;
+    const crossLength = row ? childStyle.height : childStyle.width;
+    // Without a proposed main size there is no free space, so growing
+    // children take their content size.
+    const grows = isGrow(mainLength) && isSet(innerMain);
+    let main: f32 = 0;
+    let cross: f32 = 0;
+    if (!grows) {
+      const size = sizeOf(child, oriented(row, Option.none, proposed(crossLength, innerCross)));
+      main = row ? size.width : size.height;
+      cross = row ? size.height : size.width;
+      used = used + main;
+    }
+    mains.push(main);
+    crosses.push(cross);
+    growing.push(grows);
+    index = index + 1;
+  }
+  match (innerMain) {
+    some(space) => {
+      distribute(node, row, inout mains, growing, space - gapTotal(node.styled.gap, count) - used);
+    }
+    none => {}
+  }
+  index = 0;
+  while (index < count) {
+    if (growing[index]) {
+      const child = node.children[index];
+      const crossLength = row ? child.styled.height : child.styled.width;
+      const size = sizeOf(child, oriented(row, Option.some(mains[index]), proposed(crossLength, innerCross)));
+      mains[index] = row ? size.width : size.height;
+      crosses[index] = row ? size.height : size.width;
+    }
+    index = index + 1;
+  }
+}
+
+// Shares free main space among growing children by weight. A child its min
+// or max clamps keeps that size and the rest is shared again. Without free
+// space, growing children get their minimum.
+function distribute(node: Node, row: boolean, inout mains: Array<f32>, in growing: Array<boolean>, free: f32): void {
+  const count = node.children.length;
+  let frozen = Array<boolean>();
+  let index: usize = 0;
+  while (index < count) {
+    frozen.push(!growing[index]);
+    index = index + 1;
+  }
+  let remaining = free;
+  let settled = false;
+  while (!settled) {
+    const weight = unfrozenWeight(node, row, frozen);
+    settled = true;
+    index = 0;
+    while (index < count && settled) {
+      if (!frozen[index]) {
+        const childStyle = node.children[index].styled;
+        const share = shareOf(remaining, growOf(row ? childStyle.width : childStyle.height), weight);
+        const clamped = clamp(share, row ? childStyle.minWidth : childStyle.minHeight, row ? childStyle.maxWidth : childStyle.maxHeight);
+        if (clamped != share) {
+          mains[index] = clamped;
+          frozen[index] = true;
+          remaining = remaining - clamped;
+          settled = false;
+        }
+      }
+      index = index + 1;
+    }
+  }
+  const weight = unfrozenWeight(node, row, frozen);
+  index = 0;
+  while (index < count) {
+    if (!frozen[index]) {
+      const childStyle = node.children[index].styled;
+      mains[index] = shareOf(remaining, growOf(row ? childStyle.width : childStyle.height), weight);
+    }
+    index = index + 1;
+  }
+}
+
+function unfrozenWeight(node: Node, row: boolean, in frozen: Array<boolean>): f32 {
+  let weight: f32 = 0;
+  let index: usize = 0;
+  while (index < frozen.length) {
+    if (!frozen[index]) {
+      const childStyle = node.children[index].styled;
+      weight = weight + growOf(row ? childStyle.width : childStyle.height);
+    }
+    index = index + 1;
+  }
+  return weight;
+}
+
+function shareOf(space: f32, grow: f32, weight: f32): f32 {
+  if (space <= 0 || weight <= 0) return 0;
+  return space * grow / weight;
+}
+
+// Sizes each child of an overlay against the inner box.
+function sizeOverlay(
+  node: Node,
+  innerWidth: Option<f32>,
+  innerHeight: Option<f32>,
+  inout widths: Array<f32>,
+  inout heights: Array<f32>
+): void {
+  let index: usize = 0;
+  while (index < node.children.length) {
+    const child = node.children[index];
+    const size = sizeOf(child, Proposal({
+      width: proposed(child.styled.width, innerWidth),
+      height: proposed(child.styled.height, innerHeight),
+    }));
+    widths.push(size.width);
+    heights.push(size.height);
+    index = index + 1;
+  }
+}
+
+// Gives the node its frame, then places its children unless the same size
+// and pixel phase were placed last time and nothing changed since.
+function place(node: Node, parent: Placement, x: f32, y: f32, size: Size): void {
+  const absoluteX = parent.x + x;
+  const absoluteY = parent.y + y;
+  const scale = parent.scale;
+  const left = snap(absoluteX, scale);
+  const top = snap(absoluteY, scale);
+  const right = snap(absoluteX + size.width, scale);
+  const bottom = snap(absoluteY + size.height, scale);
+  node.setPlaced(Frame({
+    x: left - parent.snappedX,
+    y: top - parent.snappedY,
+    width: right - left,
+    height: bottom - top,
+  }));
+  const at = Placement({ x: absoluteX, y: absoluteY, snappedX: left, snappedY: top, scale: scale });
+  if (isLeaf(node) || node.isArranged(size, at)) {
+    node.setClean();
+    return;
+  }
+  const style = node.styled;
+  if (style.stack == Stack.overlay) placeOverlay(node, size, at);
+  else placeStack(node, style.stack == Stack.row, size, at);
+  node.setArranged(size, at);
+  node.setClean();
+}
+
+function placeStack(node: Node, row: boolean, size: Size, at: Placement): void {
+  const style = node.styled;
+  const padding = style.padding;
+  const innerWidth = size.width - padding.left - padding.right;
+  const innerHeight = size.height - padding.top - padding.bottom;
+  const innerMain = row ? innerWidth : innerHeight;
+  const innerCross = row ? innerHeight : innerWidth;
+  let mains = Array<f32>();
+  let crosses = Array<f32>();
+  sizeStack(node, row, Option.some(innerMain), Option.some(innerCross), inout mains, inout crosses);
+  const count = node.children.length;
+  const free = innerMain - total(mains) - gapTotal(style.gap, count);
+  let offset = alignOffset(row ? style.alignX : style.alignY, free);
+  let index: usize = 0;
+  while (index < count) {
+    const child = node.children[index];
+    const main = mains[index];
+    const cross = crosses[index];
+    const crossOffset = alignOffset(row ? style.alignY : style.alignX, innerCross - cross);
+    if (row) place(child, at, padding.left + offset, padding.top + crossOffset, Size({ width: main, height: cross }));
+    else place(child, at, padding.left + crossOffset, padding.top + offset, Size({ width: cross, height: main }));
+    offset = offset + main + style.gap;
+    index = index + 1;
+  }
+}
+
+function placeOverlay(node: Node, size: Size, at: Placement): void {
+  const style = node.styled;
+  const padding = style.padding;
+  const innerWidth = size.width - padding.left - padding.right;
+  const innerHeight = size.height - padding.top - padding.bottom;
+  let widths = Array<f32>();
+  let heights = Array<f32>();
+  sizeOverlay(node, Option.some(innerWidth), Option.some(innerHeight), inout widths, inout heights);
+  let index: usize = 0;
+  while (index < node.children.length) {
+    const child = node.children[index];
+    const width = widths[index];
+    const height = heights[index];
+    const x = padding.left + alignOffset(style.alignX, innerWidth - width);
+    const y = padding.top + alignOffset(style.alignY, innerHeight - height);
+    place(child, at, x, y, Size({ width: width, height: height }));
+    index = index + 1;
+  }
+}
+
+function isLeaf(node: Node): boolean {
+  return match (in node.measure) {
+    some(measure) => true;
+    none => false;
+  };
+}
+
+// The proposal a parent makes for one axis of a child: a fixed length, the
+// parent's space for grow, and none (the ideal size) for fit.
+function proposed(length: Length, space: Option<f32>): Option<f32> {
+  return match (length) {
+    fit => Option.none;
+    fixed(value) => Option.some(value);
+    grow(weight) => space;
+  };
+}
+
+// A node's own fixed length overrides what its parent proposed.
+function own(length: Length, proposal: Option<f32>): Option<f32> {
+  return match (length) {
+    fixed(value) => Option.some(value);
+    _ => proposal;
+  };
+}
+
+function isGrow(length: Length): boolean {
+  return match (length) {
+    grow(weight) => true;
+    _ => false;
+  };
+}
+
+function growOf(length: Length): f32 {
+  return match (length) {
+    grow(weight) => weight;
+    _ => f32(0);
+  };
+}
+
+function oriented(row: boolean, main: Option<f32>, cross: Option<f32>): Proposal {
+  if (row) return Proposal({ width: main, height: cross });
+  return Proposal({ width: cross, height: main });
+}
+
+function isSet(value: Option<f32>): boolean {
+  return match (value) {
+    some(number) => true;
+    none => false;
+  };
+}
+
+function valueOr(value: Option<f32>, fallback: f32): f32 {
+  return match (value) {
+    some(number) => number;
+    none => fallback;
+  };
+}
+
+function sameAxis(first: Option<f32>, second: Option<f32>): boolean {
+  const set = isSet(first);
+  if (set != isSet(second)) return false;
+  return !set || valueOr(first, 0) == valueOr(second, 0);
+}
+
+function sameProposal(first: Proposal, second: Proposal): boolean {
+  return sameAxis(first.width, second.width) && sameAxis(first.height, second.height);
+}
+
+function shrink(size: Option<f32>, by: f32): Option<f32> {
+  return match (size) {
+    some(value) => Option.some(value - by);
+    none => Option.none;
+  };
+}
+
+function clampSet(value: Option<f32>, min: f32, max: Option<f32>): Option<f32> {
+  return match (value) {
+    some(number) => Option.some(clamp(number, min, max));
+    none => Option.none;
+  };
+}
+
+function clamp(value: f32, min: f32, max: Option<f32>): f32 {
+  let result = value;
+  match (max) {
+    some(limit) => {
+      if (result > limit) result = limit;
+    }
+    none => {}
+  }
+  if (result < min) result = min;
+  return result;
+}
+
+// Content that overflows stays at the start, so its end is what overflows.
+function alignOffset(align: Align, space: f32): f32 {
+  if (space <= 0) return 0;
+  return match (align) {
+    start => f32(0);
+    center => space / 2;
+    end => space;
+  };
+}
+
+function gapTotal(gap: f32, count: usize): f32 {
+  if (count < 2) return 0;
+  return gap * f32(count - 1);
+}
+
+function total(in values: Array<f32>): f32 {
+  let sum: f32 = 0;
+  let index: usize = 0;
+  while (index < values.length) {
+    sum = sum + values[index];
+    index = index + 1;
+  }
+  return sum;
+}
+
+function largest(in values: Array<f32>): f32 {
+  let result: f32 = 0;
+  let index: usize = 0;
+  while (index < values.length) {
+    if (values[index] > result) result = values[index];
+    index = index + 1;
+  }
+  return result;
+}
+
+function floor(value: f32): f32 {
+  const truncated = math.trunc(value);
+  if (truncated > value) return truncated - 1;
+  return truncated;
+}
+
+// Rounds to the nearest device pixel.
+function snap(value: f32, scale: f32): f32 {
+  return floor(value * scale + 0.5) / scale;
+}
+
+// How far a point sits past a device-pixel boundary. Shifting a subtree by
+// whole pixels keeps the phase, so its snapped child frames stay the same.
+function phase(value: f32, scale: f32): f32 {
+  const scaled = value * scale;
+  return scaled - floor(scaled);
+}

@@ -1,0 +1,156 @@
+import { afterEach, expect, test } from "bun:test";
+import { BridgeError, CommandError, disconnectForTesting } from "../src/index.ts";
+import { readText, writeText } from "../src/clipboard.ts";
+import { message, openFile } from "../src/dialog.ts";
+import { showContextMenu } from "../src/menu.ts";
+import { openURL } from "../src/shell.ts";
+import { currentWindow, inDragRegion } from "../src/window.ts";
+
+const scope = globalThis as Record<string, unknown>;
+
+// A page whose bridge grants `commands`; returns what the page sent.
+function page(commands: string[]) {
+  const sent: string[] = [];
+  scope.__zapp = { bridge: { name: "app", signals: {}, commands, channels: {} }, b() {} };
+  scope.webkit = { messageHandlers: { zapp: { postMessage: (text: string) => sent.push(text) } } };
+  return sent;
+}
+
+function deliver(id: number, result: object) {
+  (scope.__zapp as { b(batch: object): void }).b({ patches: [], results: [{ id, result }], messages: [], errors: [] });
+}
+
+afterEach(() => {
+  disconnectForTesting();
+  delete scope.__zapp;
+  delete scope.webkit;
+});
+
+test("clipboard calls go out as granted commands", async () => {
+  const sent = page(["zapp.clipboard.readText", "zapp.clipboard.writeText"]);
+  const read = readText();
+  const wrote = writeText("hi");
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.clipboard.readText","id":1}\n{"value":{}}`,
+    `{"kind":"call","name":"zapp.clipboard.writeText","id":2}\n{"value":"hi"}`,
+  ]);
+  deliver(1, { ok: { value: null } });
+  deliver(2, { ok: { value: {} } });
+  expect(await read).toBeNull();
+  expect(await wrote).toBeUndefined();
+});
+
+test("a call the bridge doesn't grant rejects without sending", async () => {
+  const sent = page(["zapp.clipboard.readText"]);
+  const error = (await writeText("hi").catch((error) => error)) as BridgeError;
+  expect(error).toBeInstanceOf(BridgeError);
+  expect(error.code).toBe("absent");
+  expect(error.message).toBe("this page's bridge doesn't grant zapp.clipboard.writeText");
+  expect(sent.slice(1)).toEqual([]);
+});
+
+test("a refused link rejects with the shell's error", async () => {
+  page(["zapp.shell.openURL"]);
+  const opened = openURL("file:///etc/hosts");
+  deliver(1, { error: { value: { message: "pages may open only http, https, and mailto links, not file:///etc/hosts" } } });
+  const error = (await opened.catch((error) => error)) as CommandError<{ message: string }>;
+  expect(error).toBeInstanceOf(CommandError);
+  expect(error.error.message).toContain("only http, https, and mailto");
+});
+
+test("dialogs send their options and resolve to the answer", async () => {
+  const sent = page(["zapp.dialog.openFile", "zapp.dialog.message"]);
+  const chosen = openFile({ title: "Open", filters: [{ extensions: ["md"] }] });
+  const pressed = message({ message: "Delete?", buttons: ["Delete", "Cancel"] });
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.dialog.openFile","id":1}\n{"value":{"title":"Open","filters":[{"extensions":["md"]}]}}`,
+    `{"kind":"call","name":"zapp.dialog.message","id":2}\n{"value":{"message":"Delete?","buttons":["Delete","Cancel"]}}`,
+  ]);
+  deliver(1, { ok: { value: "/notes/a.md" } });
+  deliver(2, { ok: { value: 1 } });
+  expect(await chosen).toBe("/notes/a.md");
+  expect(await pressed).toBe(1);
+});
+
+test("a context menu sends its items with ids and runs the chosen one's onSelect", async () => {
+  const sent = page(["zapp.menu.popup"]);
+  const ran: string[] = [];
+  const shown = showContextMenu([
+    { title: "Rename", onSelect: () => ran.push("rename") },
+    { separator: true },
+    { title: "Sort", items: [{ title: "By Name", checked: true, onSelect: () => ran.push("name") }] },
+    { title: "Delete", enabled: false, onSelect: () => ran.push("delete") },
+  ]);
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.menu.popup","id":1}\n{"value":{"items":[` +
+      `{"id":1,"title":"Rename"},{"separator":true},` +
+      `{"title":"Sort","items":[{"id":2,"title":"By Name","checked":true}]},` +
+      `{"id":3,"title":"Delete","enabled":false}]}}`,
+  ]);
+  deliver(1, { ok: { value: 2 } });
+  await shown;
+  expect(ran).toEqual(["name"]);
+});
+
+test("a context menu at a point sends it; closing with no choice runs nothing", async () => {
+  const sent = page(["zapp.menu.popup"]);
+  let ran = false;
+  const shown = showContextMenu([{ title: "Copy", onSelect: () => (ran = true) }], { x: 12, y: 40 });
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.menu.popup","id":1}\n{"value":{"items":[{"id":1,"title":"Copy"}],"positioned":true,"x":12,"y":40}}`,
+  ]);
+  deliver(1, { ok: { value: null } });
+  await shown;
+  expect(ran).toBe(false);
+});
+
+test("without a bridge, platform calls reject as absent", async () => {
+  const error = (await openFile().catch((error) => error)) as BridgeError;
+  expect(error.code).toBe("absent");
+});
+
+test("the current window's calls go out as granted commands with no input", async () => {
+  const sent = page(["zapp.window.minimize", "zapp.window.zoom", "zapp.window.close"]);
+  const window = currentWindow();
+  const calls = [window.minimize(), window.zoom(), window.close()];
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.window.minimize","id":1}\n{"value":{}}`,
+    `{"kind":"call","name":"zapp.window.zoom","id":2}\n{"value":{}}`,
+    `{"kind":"call","name":"zapp.window.close","id":3}\n{"value":{}}`,
+  ]);
+  for (const id of [1, 2, 3]) deliver(id, { ok: { value: {} } });
+  expect(await Promise.all(calls)).toEqual([undefined, undefined, undefined]);
+});
+
+test("a window call the bridge doesn't grant rejects as absent", async () => {
+  page(["zapp.window.minimize"]);
+  const error = (await currentWindow().close().catch((error) => error)) as BridgeError;
+  expect(error.code).toBe("absent");
+});
+
+test("startDragging and doubleClickTitleBar go out as granted commands", () => {
+  const sent = page(["zapp.window.startDragging", "zapp.window.doubleClickTitleBar"]);
+  void currentWindow().startDragging();
+  void currentWindow().doubleClickTitleBar();
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.window.startDragging","id":1}\n{"value":{}}`,
+    `{"kind":"call","name":"zapp.window.doubleClickTitleBar","id":2}\n{"value":{}}`,
+  ]);
+});
+
+// A stand-in element: `closest` finds the first selector part this chain has.
+function element(...chain: string[]) {
+  return {
+    closest: (selectors: string) =>
+      selectors.split(",").map((part) => part.trim()).some((part) => chain.includes(part)) ? {} : null,
+  };
+}
+
+test("a primary press inside data-zapp-drag is in the drag region, except on controls", () => {
+  const press = (target: object, button = 0) => inDragRegion({ target: target as Element, button });
+  expect(press(element("[data-zapp-drag]"))).toBe(true);
+  expect(press(element("[data-zapp-drag]", "button"))).toBe(false);
+  expect(press(element("[data-zapp-drag]", "input"))).toBe(false);
+  expect(press(element("[data-zapp-drag]"), 2)).toBe(false);
+  expect(press(element("div"))).toBe(false);
+});

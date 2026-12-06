@@ -1,0 +1,314 @@
+// A Host for tests: it records what core code asks of the platform, one line
+// per call, and lets a test act as the user (press, edit, submit, resize,
+// close, change the window's state). Nothing here touches AppKit.
+
+import { thread } from "std/thread";
+import { Frame, Measure, Proposal, Size } from "layout";
+import { BridgeSession } from "../src/bridge.zs";
+import { Host, NativeWindow, PageSpec, ViewId, WindowSpec, WindowState } from "../src/host.zs";
+import { Menu, MenuItem } from "../src/menu.zs";
+
+// The calls in order. A host and its windows share one.
+export class Log {
+  lines: Array<String>;
+
+  function add(inout this, line: String): void {
+    this.lines.push(line);
+  }
+
+  // The lines since the last take or clear, joined with newlines.
+  function take(inout this): String {
+    let joined = "";
+    let index: usize = 0;
+    while (index < this.lines.length) {
+      joined = index == 0 ? `${this.lines[index]}` : `${joined}\n${this.lines[index]}`;
+      index = index + 1;
+    }
+    this.lines = Array<String>();
+    return joined;
+  }
+
+  function clear(inout this): void {
+    this.lines = Array<String>();
+  }
+}
+
+export class RecordingHost on thread.main implements Host {
+  log: Log;
+  windows: Array<RecordingWindow>;   // in the order opened
+
+  constructor(log: Log) {
+    this.log = log;
+    this.windows = Array<RecordingWindow>();
+  }
+
+  function setMenuBar(inout this, in menu: Menu, settle: () => void on thread.main, quit: () => void on thread.main): void {
+    this.log.add(`menu bar, ${menu.items.length} menus`);
+  }
+
+  function openWindow(inout this, in spec: WindowSpec): NativeWindow {
+    this.log.add(`open ${i32(spec.width)}x${i32(spec.height)}`);
+    const window = new RecordingWindow(this.log, spec.width, spec.height);
+    this.windows.push(window);
+    return window;
+  }
+
+  function run(): void {
+    let log = this.log;
+    log.add("run");
+  }
+
+  function stop(): void {
+    let log = this.log;
+    log.add("stop");
+  }
+}
+
+// A callback core code gave the window: what fires it, and for which view
+// (its ViewId's index; 0 for the window's own).
+struct Hook {
+  event: String;    // "press", "submit", "resize", "close", or "change"
+  view: usize;
+  run: () => void on thread.main;
+}
+
+struct EditHook {
+  view: usize;
+  run: (in text: String) => void on thread.main;
+}
+
+// What the window shows, by ViewId: a class, so calls that aren't inout can
+// change it.
+class Shown {
+  texts: Array<String>;
+  sizes: Array<Size>;
+  state: WindowState;
+}
+
+// Every view measures 100 by 20 and the scale is 1, so frames are whole
+// points. Pages aren't loaded, and sendPages isn't recorded: every settle
+// calls it.
+export class RecordingWindow on thread.main implements NativeWindow {
+  private log: Log;
+  private shown: Shown;
+  private hooks: Array<Hook>;
+  private edits: Array<EditHook>;
+
+  constructor(log: Log, width: f32, height: f32) {
+    this.log = log;
+    this.shown = new Shown({
+      texts: Array<String>(""),
+      sizes: Array<Size>(Size({ width: width, height: height })),
+      state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
+    });
+    this.hooks = Array<Hook>();
+    this.edits = Array<EditHook>();
+  }
+
+  // Acting as the user. A view is its ViewId's index, as the log shows it.
+  function press(view: usize): void {
+    this.fire("press", view);
+  }
+
+  function submit(view: usize): void {
+    this.fire("submit", view);
+  }
+
+  function edit(view: usize, text: String): void {
+    let index: usize = 0;
+    while (index < this.edits.length) {
+      if (this.edits[index].view == view) {
+        const run = this.edits[index].run;
+        run(in text);
+      }
+      index = index + 1;
+    }
+  }
+
+  // The content's new size, as when the user drags the window's edge.
+  function resize(width: f32, height: f32): void {
+    let shown = this.shown;
+    shown.sizes[0] = Size({ width: width, height: height });
+    this.fire("resize", 0);
+  }
+
+  function close(): void {
+    this.fire("close", 0);
+  }
+
+  // The window's state as the user changed it: full screen, Dock, and so on.
+  function change(state: WindowState): void {
+    let shown = this.shown;
+    shown.state = state;
+    this.fire("change", 0);
+  }
+
+  function listen(inout this, resized: () => void on thread.main, closed: () => void on thread.main, changed: () => void on thread.main): void {
+    this.hooks.push(Hook({ event: "resize", view: 0, run: resized }));
+    this.hooks.push(Hook({ event: "close", view: 0, run: closed }));
+    this.hooks.push(Hook({ event: "change", view: 0, run: changed }));
+  }
+
+  function number(): isize {
+    return 1;
+  }
+
+  function scale(): f32 {
+    return 1;
+  }
+
+  function setTitle(in title: String): void {
+    this.record(`title ${title}`);
+  }
+
+  function show(): void {
+    this.record("show");
+  }
+
+  function state(): WindowState {
+    return this.shown.state;
+  }
+
+  // A real window reports its new state later; this one has it at once.
+  function setFullscreen(value: boolean): void {
+    this.record(`fullscreen ${value}`);
+    let shown = this.shown;
+    shown.state.fullscreen = value;
+  }
+
+  function setMinimized(value: boolean): void {
+    this.record(`minimized ${value}`);
+    let shown = this.shown;
+    shown.state.minimized = value;
+  }
+
+  function setZoomed(value: boolean): void {
+    this.record(`zoomed ${value}`);
+    let shown = this.shown;
+    shown.state.zoomed = value;
+  }
+
+  function content(): ViewId {
+    return ViewId({ index: 0 });
+  }
+
+  function release(inout this): void {
+    this.record("release");
+  }
+
+  function addContainer(inout this, parent: ViewId, sidebar: boolean): ViewId {
+    const view = this.add();
+    if (sidebar) {
+      this.record(`sidebar ${view.index} in ${parent.index}`);
+    } else {
+      this.record(`container ${view.index} in ${parent.index}`);
+    }
+    return view;
+  }
+
+  function addText(inout this, parent: ViewId): ViewId {
+    const view = this.add();
+    this.record(`text ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function addButton(inout this, parent: ViewId, pressed: () => void on thread.main): ViewId {
+    const view = this.add();
+    this.hooks.push(Hook({ event: "press", view: view.index, run: pressed }));
+    this.record(`button ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function addTextField(inout this, parent: ViewId, in placeholder: String, edited: (in text: String) => void on thread.main, submitted: Option<() => void on thread.main>): ViewId {
+    const view = this.add();
+    this.edits.push(EditHook({ view: view.index, run: edited }));
+    match (submitted) {
+      some(submit) => this.hooks.push(Hook({ event: "submit", view: view.index, run: submit }));
+      none => {}
+    }
+    this.record(`field ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId {
+    const view = this.add();
+    if (holdsFirst) {
+      this.record(`split ${view.index} in ${parent.index}, holds first`);
+    } else {
+      this.record(`split ${view.index} in ${parent.index}`);
+    }
+    return view;
+  }
+
+  function addPane(inout this, split: ViewId, width: f32, resized: () => void on thread.main): ViewId {
+    const view = this.add();
+    this.shown.sizes[view.index] = Size({ width: width, height: 0 });
+    this.hooks.push(Hook({ event: "resize", view: view.index, run: resized }));
+    this.record(`pane ${view.index} in ${split.index}, ${i32(width)} wide`);
+    return view;
+  }
+
+  function addWebView(inout this, parent: ViewId, in page: PageSpec, session: Option<BridgeSession>, settle: () => void on thread.main): ViewId {
+    const view = this.add();
+    this.record(`page ${view.index} in ${parent.index}: ${page.entry}`);
+    return view;
+  }
+
+  function setContextMenu(inout this, view: ViewId, items: () => Array<MenuItem> on thread.main, settle: () => void on thread.main, quit: () => void on thread.main): void {
+    this.record(`context menu on ${view.index}`);
+  }
+
+  function setText(view: ViewId, in text: String): boolean {
+    this.record(`text ${view.index} = ${text}`);
+    if (this.shown.texts[view.index] == text) return false;
+    let shown = this.shown;
+    shown.texts[view.index] = copy text;
+    return true;
+  }
+
+  function setEnabled(view: ViewId, enabled: boolean): void {
+    this.record(`enabled ${view.index} = ${enabled}`);
+  }
+
+  function setFieldText(view: ViewId, in text: String): void {
+    this.record(`field ${view.index} = ${text}`);
+  }
+
+  function size(view: ViewId): Size {
+    return this.shown.sizes[view.index];
+  }
+
+  function setFrame(view: ViewId, frame: Frame): void {
+    this.record(`frame ${view.index} = ${i32(frame.x)},${i32(frame.y)} ${i32(frame.width)}x${i32(frame.height)}`);
+    let shown = this.shown;
+    shown.sizes[view.index] = Size({ width: frame.width, height: frame.height });
+  }
+
+  function measure(view: ViewId): Measure {
+    return Measure.create((proposal: Proposal): Size => Size({ width: 100, height: 20 }));
+  }
+
+  function sendPages(): void {}
+
+  private function add(inout this): ViewId {
+    this.shown.texts.push("");
+    this.shown.sizes.push(Size({ width: 0, height: 0 }));
+    return ViewId({ index: this.shown.texts.length - 1 });
+  }
+
+  private function fire(event: String, view: usize): void {
+    let index: usize = 0;
+    while (index < this.hooks.length) {
+      if (this.hooks[index].view == view && this.hooks[index].event == event) {
+        const run = this.hooks[index].run;
+        run();
+      }
+      index = index + 1;
+    }
+  }
+
+  private function record(line: String): void {
+    let log = this.log;
+    log.add(line);
+  }
+}

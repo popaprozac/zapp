@@ -1,2 +1,565 @@
 // Standalone reactive core: signals, memos, effects, ownership, and batching.
 // It must not depend on Zapp; see docs/architecture.md#reactivity.
+//
+// Graph edges live on the internal non-generic Node class: an observer holds
+// its sources strongly, a source holds its observers weakly, and an owner holds
+// the computations created while it ran. Typed values live in Cell<T> and
+// MemoCell<T>, reached through closures stored on the Node.
+
+// The host's flush trigger. A named type so it can become a trait once Z
+// stores trait values; callers never see the closure.
+export class Scheduler {
+  private request: () => void;
+
+  private constructor(request: () => void) {
+    this.request = request;
+  }
+
+  // `requestFlush` runs once after the first write queued since the last
+  // flush. The host answers by calling Runtime.flush() later.
+  static function create(requestFlush: () => void): Scheduler {
+    return new Scheduler(requestFlush);
+  }
+
+  // Never requests a flush; the caller flushes. Tests use this.
+  static function manual(): Scheduler {
+    return new Scheduler((): void => {});
+  }
+
+  function requestFlush(): void {
+    const request = this.request;
+    request();
+  }
+}
+
+export struct RuntimeOptions {
+  scheduler: Scheduler = Scheduler.manual();
+}
+
+enum NodeState {
+  clean,
+  check,
+  dirty,
+}
+
+class Node {
+  state: NodeState;
+  isEffect: boolean;
+  disposed: boolean;
+  sources: Array<Node>;
+  observers: Array<Weak<Node>>;
+  owned: Array<Node>;
+  cleanups: Array<() => void>;
+  // Memo: recompute and report whether the value changed. Effect: run, false.
+  run: () => boolean;
+
+  static function create(state: NodeState, isEffect: boolean): Node {
+    const run: () => boolean = move (): boolean => false;
+    return new Node({
+      state: state,
+      isEffect: isEffect,
+      disposed: false,
+      sources: Array<Node>(),
+      observers: Array<Weak<Node>>(),
+      owned: Array<Node>(),
+      cleanups: Array<() => void>(),
+      run: run,
+    });
+  }
+
+  function hasSource(source: Node): boolean {
+    let index: usize = 0;
+    while (index < this.sources.length) {
+      if (this.sources[index] == source) return true;
+      index = index + 1;
+    }
+    return false;
+  }
+
+  function addSource(inout this, source: Node): void {
+    this.sources.push(source);
+  }
+
+  function addObserver(inout this, observer: Node): void {
+    this.observers.push(weak observer);
+  }
+
+  function addOwned(inout this, child: Node): void {
+    this.owned.push(child);
+  }
+
+  function addCleanup(inout this, cleanup: () => void): void {
+    this.cleanups.push(cleanup);
+  }
+
+  // Observers still alive, as strong references the caller can iterate while
+  // the graph changes underneath.
+  function liveObservers(): Array<Node> {
+    let live = Array<Node>();
+    let index: usize = 0;
+    while (index < this.observers.length) {
+      const upgraded = attempt this.observers[index].upgrade();
+      match (upgraded) {
+        success(observer) => live.push(observer);
+        failure(expired) => {}
+      }
+      index = index + 1;
+    }
+    return live;
+  }
+
+  // Drops `observer` and any expired entries.
+  function removeObserver(inout this, observer: Node): void {
+    let kept = Array<Weak<Node>>();
+    let index: usize = 0;
+    while (index < this.observers.length) {
+      const upgraded = attempt this.observers[index].upgrade();
+      match (upgraded) {
+        success(live) => {
+          if (live != observer) kept.push(weak live);
+        }
+        failure(expired) => {}
+      }
+      index = index + 1;
+    }
+    this.observers = move kept;
+  }
+
+  function clearSources(inout this): void {
+    this.sources.clear();
+  }
+
+  function clearOwned(inout this): void {
+    this.owned.clear();
+  }
+
+  function clearCleanups(inout this): void {
+    this.cleanups.clear();
+  }
+}
+
+class Cell<T> {
+  value: T;
+  // Writes since the last flush; the last one wins at commit.
+  pending: Array<T>;
+  equals: (in previous: T, in next: T) => boolean;
+
+  // Stages a write. Returns true for the first write since the last commit.
+  function stage(inout this, value: T): boolean {
+    const first = this.pending.length == 0;
+    this.pending.push(value);
+    return first;
+  }
+
+  // The value an update applies to: the newest staged write, else the value.
+  function latest(change: (in current: T) => T): T {
+    if (this.pending.length > 0) return change(this.pending[this.pending.length - 1]);
+    return change(this.value);
+  }
+
+  // Applies the newest staged write. Returns true when the value changed.
+  function commit(inout this): boolean {
+    const next = this.pending.pop();
+    this.pending.clear();
+    match (next) {
+      some(value) => {
+        const equals = this.equals;
+        const same = equals(this.value, value);
+        this.value = value;
+        return !same;
+      }
+      none => return false;
+    }
+  }
+}
+
+class MemoCell<T> {
+  value: T;
+  compute: () => T;
+  equals: (in previous: T, in next: T) => boolean;
+
+  function recompute(inout this): boolean {
+    const compute = this.compute;
+    const next = compute();
+    const equals = this.equals;
+    if (equals(this.value, next)) return false;
+    this.value = next;
+    return true;
+  }
+}
+
+struct PendingWrite {
+  node: Node;
+  commit: () => boolean;
+}
+
+// shortcut: an effect that keeps writing what it reads stops after this many
+// rounds and continues at the next flush; upgrade to a reported error once Z
+// has a trap or the runtime grows an error channel.
+const maxFlushRounds: i32 = 100;
+
+// Mutable runtime state. Runtime methods reach it through a const binding,
+// so a closure the runtime runs can call back into the runtime.
+class RuntimeState {
+  scheduler: Scheduler;
+  writes: Array<PendingWrite>;
+  effects: Array<Node>;
+  // Owns computations created outside any root.
+  top: Node;
+  // The computation reading signals now; `top` means nothing is tracking.
+  observer: Node;
+  // Where new computations and cleanups are registered.
+  owner: Node;
+  flushRequested: boolean;
+  flushing: boolean;
+
+  function pushWrite(inout this, write: PendingWrite): void {
+    this.writes.push(move write);
+  }
+
+  function pushEffect(inout this, effect: Node): void {
+    this.effects.push(effect);
+  }
+
+  function clearWrites(inout this): void {
+    this.writes.clear();
+  }
+
+  function clearEffects(inout this): void {
+    this.effects.clear();
+  }
+
+  function hasWork(): boolean {
+    return this.writes.length > 0 || this.effects.length > 0;
+  }
+}
+
+// One reactive graph and its scheduler. Not thread-safe: a runtime stays on
+// the thread that created it (Zapp creates it on main).
+export class Runtime {
+  private state: RuntimeState;
+
+  constructor(options: RuntimeOptions) {
+    const top = Node.create(NodeState.clean, false);
+    this.state = new RuntimeState({
+      scheduler: options.scheduler,
+      writes: Array<PendingWrite>(),
+      effects: Array<Node>(),
+      top: top,
+      observer: top,
+      owner: top,
+      flushRequested: false,
+      flushing: false,
+    });
+  }
+
+  // Every write notifies. Use signalWith to skip writes of an equal value.
+  function signal<T>(value: T): Signal<T> {
+    return this.signalWith(value, (in previous: T, in next: T): boolean => false);
+  }
+
+  function signalWith<T>(value: T, equals: (in previous: T, in next: T) => boolean): Signal<T> {
+    const cell = new Cell<T>({ value: value, pending: Array<T>(), equals: equals });
+    return new Signal<T>(this, Node.create(NodeState.clean, false), cell);
+  }
+
+  // Every recompute notifies. Use memoWith to stop at an equal value.
+  function memo<T>(compute: () => T): Memo<T> {
+    return this.memoWith(compute, (in previous: T, in next: T): boolean => false);
+  }
+
+  function memoWith<T>(compute: () => T, equals: (in previous: T, in next: T) => boolean): Memo<T> {
+    const node = Node.create(NodeState.clean, false);
+    const owner = this.state.owner;
+    owner.addOwned(node);
+    const first = this.runTracked<T>(node, compute);
+    const cell = new MemoCell<T>({ value: first, compute: compute, equals: equals });
+    node.run = move (): boolean => cell.recompute();
+    return new Memo<T>(this, node, cell);
+  }
+
+  // Runs at the next flush, then again after each flush that changed what it
+  // read. Owned by the current root or computation, else by the runtime;
+  // dispose it through that owner.
+  function effect(run: () => void): void {
+    const state = this.state;
+    const node = Node.create(NodeState.dirty, true);
+    node.run = move (): boolean => {
+      run();
+      return false;
+    };
+    const owner = state.owner;
+    owner.addOwned(node);
+    state.pushEffect(node);
+    this.requestFlush();
+  }
+
+  // Runs `body` untracked, owning what it creates until the Owner is disposed.
+  function root(body: () => void): Owner {
+    const state = this.state;
+    const node = Node.create(NodeState.clean, false);
+    const previousObserver = state.observer;
+    const previousOwner = state.owner;
+    state.observer = state.top;
+    state.owner = node;
+    body();
+    state.observer = previousObserver;
+    state.owner = previousOwner;
+    return new Owner(this, node);
+  }
+
+  // Runs when the current computation re-runs or its owner is disposed.
+  function onCleanup(cleanup: () => void): void {
+    const owner = this.state.owner;
+    owner.addCleanup(cleanup);
+  }
+
+  function untrack<T>(read: () => T): T {
+    const state = this.state;
+    const previousObserver = state.observer;
+    state.observer = state.top;
+    const result = read();
+    state.observer = previousObserver;
+    return result;
+  }
+
+  // Applies queued writes, then runs the effects they made stale. Writes made
+  // by those effects are applied in the same flush.
+  function flush(): void {
+    const state = this.state;
+    if (state.flushing) return;
+    state.flushing = true;
+    state.flushRequested = false;
+    let rounds: i32 = 0;
+    while (state.hasWork() && rounds < maxFlushRounds) {
+      rounds = rounds + 1;
+      this.commitWrites();
+      this.runEffects();
+    }
+    state.flushing = false;
+    if (state.hasWork()) this.requestFlush();
+  }
+
+  internal function track(source: Node): void {
+    const observer = this.state.observer;
+    if (observer == this.state.top || observer.hasSource(source)) return;
+    observer.addSource(source);
+    source.addObserver(observer);
+  }
+
+  internal function queueWrite(node: Node, commit: () => boolean): void {
+    const state = this.state;
+    state.pushWrite(PendingWrite({ node: node, commit: commit }));
+    this.requestFlush();
+  }
+
+  // Brings a memo or effect up to date if anything it read has changed.
+  internal function refresh(node: Node): void {
+    if (node.disposed) return;
+    if (node.state == NodeState.check) {
+      let index: usize = 0;
+      while (index < node.sources.length && node.state == NodeState.check) {
+        this.refresh(node.sources[index]);
+        index = index + 1;
+      }
+      if (node.state == NodeState.check) node.state = NodeState.clean;
+    }
+    if (node.state == NodeState.dirty) this.recompute(node);
+  }
+
+  internal function dispose(node: Node): void {
+    if (node.disposed) return;
+    this.clean(node);
+    node.disposed = true;
+  }
+
+  private function requestFlush(): void {
+    const state = this.state;
+    if (state.flushRequested || state.flushing) return;
+    state.flushRequested = true;
+    state.scheduler.requestFlush();
+  }
+
+  private function commitWrites(): void {
+    const state = this.state;
+    let index: usize = 0;
+    while (index < state.writes.length) {
+      const node = state.writes[index].node;
+      const commit = state.writes[index].commit;
+      if (commit()) {
+        const observers = node.liveObservers();
+        let next: usize = 0;
+        while (next < observers.length) {
+          this.stale(observers[next], NodeState.dirty);
+          next = next + 1;
+        }
+      }
+      index = index + 1;
+    }
+    state.clearWrites();
+  }
+
+  // Effects queued while this runs are appended and run in the same pass.
+  private function runEffects(): void {
+    const state = this.state;
+    let index: usize = 0;
+    while (index < state.effects.length) {
+      this.refresh(state.effects[index]);
+      index = index + 1;
+    }
+    state.clearEffects();
+  }
+
+  // Marks `node` and everything downstream; queues effects that were clean.
+  private function stale(node: Node, state: NodeState): void {
+    if (node.state == NodeState.dirty || node.state == state) return;
+    if (node.isEffect && node.state == NodeState.clean) {
+      const runtimeState = this.state;
+      runtimeState.pushEffect(node);
+    }
+    node.state = state;
+    const observers = node.liveObservers();
+    let index: usize = 0;
+    while (index < observers.length) {
+      this.stale(observers[index], NodeState.check);
+      index = index + 1;
+    }
+  }
+
+  private function recompute(node: Node): void {
+    this.clean(node);
+    const changed = this.runTracked<boolean>(node, node.run);
+    node.state = NodeState.clean;
+    if (!changed) return;
+    const observers = node.liveObservers();
+    let index: usize = 0;
+    while (index < observers.length) {
+      const observer = observers[index];
+      observer.state = NodeState.dirty;
+      index = index + 1;
+    }
+  }
+
+  private function runTracked<T>(node: Node, run: () => T): T {
+    const state = this.state;
+    const previousObserver = state.observer;
+    const previousOwner = state.owner;
+    state.observer = node;
+    state.owner = node;
+    const result = run();
+    state.observer = previousObserver;
+    state.owner = previousOwner;
+    return result;
+  }
+
+  // Disposes what `node` owns (newest first), runs its cleanups (newest
+  // first), and unsubscribes it from its sources.
+  private function clean(node: Node): void {
+    let owned = node.owned.length;
+    while (owned > 0) {
+      owned = owned - 1;
+      this.dispose(node.owned[owned]);
+    }
+    node.clearOwned();
+    let cleanups = node.cleanups.length;
+    while (cleanups > 0) {
+      cleanups = cleanups - 1;
+      const cleanup = node.cleanups[cleanups];
+      cleanup();
+    }
+    node.clearCleanups();
+    let index: usize = 0;
+    while (index < node.sources.length) {
+      const source = node.sources[index];
+      source.removeObserver(node);
+      index = index + 1;
+    }
+    node.clearSources();
+  }
+}
+
+export class Signal<T> {
+  internal runtime: Runtime;
+  internal node: Node;
+  internal cell: Cell<T>;
+
+  internal constructor(runtime: Runtime, node: Node, cell: Cell<T>) {
+    this.runtime = runtime;
+    this.node = node;
+    this.cell = cell;
+  }
+
+  // Tracked read: the value as of the last flush.
+  function get(): T {
+    const runtime = this.runtime;
+    runtime.track(this.node);
+    return copy this.cell.value;
+  }
+
+  // Untracked read.
+  function peek(): T {
+    return copy this.cell.value;
+  }
+
+  // Queued until the next flush; the last write wins.
+  function set(value: T): void {
+    const cell = this.cell;
+    if (cell.stage(value)) {
+      const runtime = this.runtime;
+      runtime.queueWrite(this.node, move (): boolean => cell.commit());
+    }
+  }
+
+  // Queued like set. Updates apply in order, each to the previous one's result.
+  function update(change: (in current: T) => T): void {
+    const next = this.cell.latest(change);
+    this.set(next);
+  }
+}
+
+export class Memo<T> {
+  internal runtime: Runtime;
+  internal node: Node;
+  internal cell: MemoCell<T>;
+
+  internal constructor(runtime: Runtime, node: Node, cell: MemoCell<T>) {
+    this.runtime = runtime;
+    this.node = node;
+    this.cell = cell;
+  }
+
+  function get(): T {
+    this.runtime.refresh(this.node);
+    const runtime = this.runtime;
+    runtime.track(this.node);
+    return copy this.cell.value;
+  }
+
+  function peek(): T {
+    const runtime = this.runtime;
+    runtime.refresh(this.node);
+    return copy this.cell.value;
+  }
+
+  function dispose(): void {
+    const runtime = this.runtime;
+    runtime.dispose(this.node);
+  }
+}
+
+export class Owner {
+  internal runtime: Runtime;
+  internal node: Node;
+
+  internal constructor(runtime: Runtime, node: Node) {
+    this.runtime = runtime;
+    this.node = node;
+  }
+
+  // Disposes everything created under this root, newest first, and runs
+  // their cleanups.
+  function dispose(): void {
+    const runtime = this.runtime;
+    runtime.dispose(this.node);
+  }
+}

@@ -1,0 +1,108 @@
+// What a platform backend implements for calls that need no state of Zapp's,
+// and the types they take. host.zs has the rest. Code outside src/macos/
+// reaches the operating system only through these traits, so a backend that
+// misses a call doesn't compile. target.zs picks the backend; nothing else
+// names one.
+
+import { thread } from "std/thread";
+
+export struct ClipboardError {
+  message: String;
+}
+
+export struct ShellError {
+  message: String;
+}
+
+// `name` keeps the shape pages send; macOS panels don't show it.
+export struct FileFilter {
+  name: String = "";
+  extensions: Array<String>;   // without the dot: "png"
+}
+
+export struct OpenDialogOptions {
+  title: String = "";
+  defaultPath: String = "";    // the folder shown first
+  filters: Array<FileFilter> = Array<FileFilter>();
+}
+
+export struct SaveDialogOptions {
+  title: String = "";
+  defaultPath: String = "";
+  defaultName: String = "";
+  filters: Array<FileFilter> = Array<FileFilter>();
+}
+
+export struct MessageOptions {
+  message: String;
+  detail: String = "";
+  buttons: Array<String> = Array<String>("OK");   // the first is the default
+  critical: boolean = false;
+}
+
+// What a page sends to show a native menu (@zapp/client/menu). Items nest for
+// submenus; `id` is the page's own, sent back when the item is chosen (0 for
+// none). enabled and checked are the page's values when it asks.
+internal struct PageMenuItem {
+  id: i32 = 0;
+  title: String = "";
+  separator: boolean = false;
+  enabled: boolean = true;
+  checked: boolean = false;
+  items: Array<PageMenuItem> = Array<PageMenuItem>();
+}
+
+internal struct PagePopup {
+  items: Array<PageMenuItem> = Array<PageMenuItem>();
+  positioned: boolean = false;   // else at the mouse
+  x: f64 = 0;                    // in the page's viewport, CSS pixels
+  y: f64 = 0;
+}
+
+// Calls that need no state of Zapp's. A window is the platform's number for
+// it, which the platform can look up anywhere; a window that's gone is left
+// alone.
+export trait Platform on thread.main {
+  // The clipboard's text, or none when it holds no text.
+  function readClipboardText(): Option<String>;
+  // Replaces everything on the clipboard with `text`.
+  function writeClipboardText(in text: String): void throws ClipboardError;
+  function clearClipboard(): void;
+
+  // Opens `address` in its default app: web URLs in the browser, mailto in mail.
+  function openURL(in address: String): void throws ShellError;
+  // `address`'s scheme in lowercase, or none when it isn't a URL.
+  function urlScheme(in address: String): Option<String>;
+  // Opens a file or folder in its default app.
+  function openPath(in path: String): void throws ShellError;
+  // Shows the file or folder selected in the file manager.
+  function reveal(in path: String): void throws ShellError;
+  // Moves the file or folder to the trash.
+  function trash(in path: String): void throws ShellError;
+
+  // App-modal; each returns when the user answers: a path, or none on cancel.
+  function openFile(in options: OpenDialogOptions): Option<String>;
+  function openFiles(in options: OpenDialogOptions): Option<Array<String>>;
+  function openDirectory(in options: OpenDialogOptions): Option<String>;
+  function saveFile(in options: SaveDialogOptions): Option<String>;   // writes nothing
+  // The index of the button pressed, or none when the app closed the alert.
+  function message(in options: MessageOptions): Option<usize>;
+
+  function minimizeWindow(window: isize): void;
+  function zoomWindow(window: isize): void;
+  // Like the close button, after the current event: closing tears down views
+  // whose callback may be the caller.
+  function closeWindow(window: isize): void;
+  // To the front of the app's windows, without bringing the app forward.
+  function focusWindow(window: isize): void;
+  // To the middle of its screen's area outside the menu bar and Dock.
+  function centerWindow(window: isize, animate: boolean): void;
+  // Moves the window with the mouse while the user holds the button.
+  function startDraggingWindow(window: isize): void;
+  // Does what double-clicking the window's title bar does, as the user set it.
+  function doubleClickTitleBar(window: isize): void;
+  // Shows a page's menu in the window until it closes: the chosen item's id,
+  // or none.
+  function popUpMenu(window: isize, in popup: PagePopup): Option<i32>;
+}
+

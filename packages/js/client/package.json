@@ -3,5 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts"
+  "exports": {
+    ".": "./src/index.ts",
+    "./clipboard": "./src/clipboard.ts",
+    "./dialog": "./src/dialog.ts",
+    "./menu": "./src/menu.ts",
+    "./shell": "./src/shell.ts",
+    "./window": "./src/window.ts"
+  }
 }

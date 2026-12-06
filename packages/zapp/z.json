@@ -4,9 +4,21 @@
     "version": "0.0.0"
   },
   "dependencies": {
+    "layout": { "path": "../layout" },
     "signals": { "path": "../signals" }
   },
   "library": {
-    "entry": "src/zapp.zs"
+    "entry": "src/zapp.zs",
+    "exports": {
+      "./bridge": "src/bridge.zs",
+      "./clipboard": "src/clipboard.zs",
+      "./dialog": "src/dialog.zs",
+      "./grants": "src/grants.zs",
+      "./menu": "src/menu.zs",
+      "./shell": "src/shell.zs"
+    },
+    "native": {
+      "link": { "frameworks": ["AppKit", "UniformTypeIdentifiers", "WebKit"] }
+    }
   }
 }

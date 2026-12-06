@@ -1,1 +1,288 @@
 // Zapp: native host, view DSL, and webview bridge. See docs/architecture.md.
+//
+// An app describes each window's views once as a `View` value. Zapp mounts it
+// through the platform's Host (mount.zs), one native view and layout node per
+// view, and binds reactive props with effects. After every callback Zapp
+// dispatches (an action, an edit, a resize), it flushes the runtime and lays
+// out what changed.
+
+import { thread } from "std/thread";
+import { Runtime, RuntimeOptions, Signal } from "signals";
+import { Color as PageColor, Host, NativeWindow, WindowSpec } from "./host.zs";
+import { Menu, defaultMenu } from "./menu.zs";
+import { View as AnyView, WindowTree } from "./mount.zs";
+import { platform, platformHost } from "./target.zs";
+import {
+  Button as ButtonView,
+  Column as ColumnView,
+  Overlay as OverlayView,
+  Row as RowView,
+  Sidebar as SidebarView,
+  Spacer as SpacerView,
+  Split as SplitView,
+  Text as TextView,
+  TextField as TextFieldView,
+  WebView as WebViewView,
+} from "./view.zs";
+
+// The view DSL: the View trait (mount.zs) and its kinds (view.zs).
+export type View = AnyView;
+export type Row = RowView;
+export type Column = ColumnView;
+export type Overlay = OverlayView;
+export type Sidebar = SidebarView;
+export type Spacer = SpacerView;
+export type Text = TextView;
+export type Button = ButtonView;
+export type TextField = TextFieldView;
+export type WebView = WebViewView;
+export type Split = SplitView;
+export type Color = PageColor;
+
+export struct Window {
+  title: () => String;
+  width: f32 = 800;                // initial content size in points
+  height: f32 = 600;
+  minWidth: f32 = 0;               // smallest content size the user can drag to
+  minHeight: f32 = 0;
+  resizable: boolean = true;
+  titleBar: TitleBar = TitleBar.standard;
+  // Two-way: the user's changes set them, and setting them moves the window.
+  fullscreen?: Signal<boolean>;
+  minimized?: Signal<boolean>;
+  zoomed?: Signal<boolean>;
+  focused?: Signal<boolean>;       // the window is key; set by the window only
+  ref?: WindowRef;                 // for actions on this window, from any callback
+  content: View;
+}
+
+export struct CenterOptions {
+  animate: boolean = false;   // slide there, like Window > Center
+}
+
+// A handle for acting on a window: make one, pass it as Window.ref, and call
+// it from callbacks, including the window's own views. Before its window
+// opens and after it closes, its calls do nothing.
+export class WindowRef on thread.main {
+  private tree: Option<Weak<WindowTree>>;
+
+  constructor() {
+    this.tree = Option.none;
+  }
+
+  internal function bind(inout this, tree: WindowTree): void {
+    this.tree = Option.some(weak tree);
+  }
+
+  // Like the close button, after the current event: closing tears down the
+  // views whose callback may be calling this.
+  function close(): void {
+    platform().closeWindow(this.number());
+  }
+
+  function minimize(): void {
+    platform().minimizeWindow(this.number());
+  }
+
+  function zoom(): void {
+    platform().zoomWindow(this.number());
+  }
+
+  // Like Window > Center: the middle of the screen's area outside the menu
+  // bar and Dock. (A new window opens a little above the middle, as Mac
+  // windows do.)
+  function center(options: CenterOptions = CenterOptions()): void {
+    platform().centerWindow(this.number(), options.animate);
+  }
+
+  // Brings the window to the front of the app's windows. Doesn't bring the
+  // app in front of other apps.
+  function focus(): void {
+    platform().focusWindow(this.number());
+  }
+
+  // The platform's number for the window; 0, which names none, when it isn't
+  // open.
+  private function number(): isize {
+    match (in this.tree) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(tree) => {
+            return tree.native.number();
+          }
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+    return 0;
+  }
+}
+
+export enum TitleBar {
+  standard,
+  hidden,          // no title text; the content runs under the traffic lights
+}
+
+export class App on thread.main {
+  private rt: Runtime;
+  private windows: Array<WindowTree>;
+  private code: i32;
+  private host: Host;
+  private menuSet: boolean;
+
+  private constructor(rt: Runtime, host: Host) {
+    this.rt = rt;
+    this.windows = Array<WindowTree>();
+    this.code = 0;
+    this.host = host;
+    this.menuSet = false;
+  }
+
+  // The platform's application and a runtime. Zapp flushes it after each
+  // callback it dispatches, then lays out the windows.
+  static function create(): App {
+    return App.withHost(platformHost());
+  }
+
+  // An app on `host`: tests pass one that records.
+  internal static function withHost(host: Host): App {
+    return new App(new Runtime(RuntimeOptions()), host);
+  }
+
+  function runtime(): Runtime {
+    return this.rt;
+  }
+
+  function open(inout this, window: Window): void {
+    const spec = specOf(in window);
+    const native = this.host.openWindow(in spec);
+    const tree = openWindow(this, this.rt, window, native);
+    this.windows.push(tree);
+    this.settle();    // effects run at a flush: the title, props, and layout
+    tree.show();
+  }
+
+  // Sets the menu bar; the last call wins. An app that sets none gets the
+  // default when it runs. Items settle the app after they run; Quit quits it,
+  // so run() returns.
+  function menu(inout this, menu: Menu): void {
+    const settles = weak this;
+    const quits = weak this;
+    this.host.setMenuBar(in menu, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
+    this.menuSet = true;
+  }
+
+  // Runs until the last window closes or quit(); returns the quit code.
+  function run(inout this): i32 {
+    if (!this.menuSet) this.menu(defaultMenu());
+    this.settle();
+    this.host.run();
+    return this.code;
+  }
+
+  function quit(inout this, code: i32): void {
+    this.code = code;
+    this.host.stop();
+  }
+
+  // Applies queued signal writes, runs effects, and lays out every window.
+  internal function settle(): void {
+    this.rt.flush();
+    let index: usize = 0;
+    while (index < this.windows.length) {
+      let tree = this.windows[index];
+      tree.update();
+      tree.arrange();
+      tree.send();
+      index = index + 1;
+    }
+  }
+
+  internal function closed(inout this, closing: WindowTree): void {
+    let kept = Array<WindowTree>();
+    let index: usize = 0;
+    while (index < this.windows.length) {
+      let tree = this.windows[index];
+      if (tree == closing) {
+        tree.dispose();
+      } else {
+        kept.push(tree);
+      }
+      index = index + 1;
+    }
+    this.windows = kept;
+    if (this.windows.length == 0) this.quit(0);
+  }
+}
+
+function quitApp(in link: Weak<App>): void on thread.main {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.quit(0);
+    }
+    failure(error) => {}
+  }
+}
+
+function settleApp(in link: Weak<App>): void on thread.main {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      app.settle();
+    }
+    failure(error) => {}
+  }
+}
+
+function closeWindow(in link: Weak<App>, closing: WindowTree): void on thread.main {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.closed(closing);
+    }
+    failure(error) => {}
+  }
+}
+
+// Mounts `window` into its native window, not yet shown.
+function openWindow(app: App, rt: Runtime, window: Window, native: NativeWindow): WindowTree on thread.main {
+  const settles = weak app;
+  const quits = weak app;
+  let tree = WindowTree.create(native, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
+  tree.mountContent(in window.content);
+  tree.bindTitle(window.title);
+  const { fullscreen, minimized, zoomed, focused, ref } = move window;
+  match (ref) {
+    some(handle) => {
+      let bound = handle;
+      bound.bind(tree);
+    }
+    none => {}
+  }
+  tree.bindState(fullscreen, minimized, zoomed, focused);
+  const closes = weak app;
+  tree.listen(move (closing: WindowTree): void => closeWindow(in closes, closing));
+  tree.start(rt);
+  return tree;
+}
+
+// What the platform makes `window`'s native window from.
+internal function specOf(in window: Window): WindowSpec {
+  const hidden = match (window.titleBar) {
+    standard => false;
+    hidden => true;
+  };
+  return WindowSpec({
+    width: window.width,
+    height: window.height,
+    minWidth: window.minWidth,
+    minHeight: window.minHeight,
+    resizable: window.resizable,
+    hiddenTitleBar: hidden,
+  });
+}
