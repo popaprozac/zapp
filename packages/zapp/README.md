@@ -1,0 +1,50 @@
+# zapp
+
+Native desktop apps in Z. An app is a tree of native views, and a WebView is
+one kind of view, with a typed bridge to its page. macOS (AppKit and WebKit)
+is the one backend so far. Depends on `signals` and `layout`.
+
+```z
+import { App, Button, Column, Text, View, Window } from "zapp";
+
+export function main(): i32 {
+  let app = App.create();
+  const rt = app.runtime();
+  const count = rt.signal(0);
+  const shown = count;
+  const content: View = Column({
+    children: Array<View>(
+      Text({ value: move () => `Pressed ${shown.get()} times` }),
+      Button({ title: () => "Press", onPress: move () => count.set(count.get() + 1) })
+    ),
+  });
+  app.open(Window({ title: () => "Counter", content: content }));
+  return app.run();
+}
+```
+
+## Modules
+
+| Import | What it has |
+|---|---|
+| `zapp` | `App`, `Window`, `WindowRef`, and the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Text`, `Button`, `TextField`, `WebView`, `Split` |
+| `zapp/bridge` | `Bridge` and its signals, commands, and channels, for a WebView's page |
+| `zapp/grants` | Commands a bridge can grant its page: clipboard, links, dialogs, window actions, menus |
+| `zapp/menu` | `Menu`, `MenuItem`, `Shortcut`, and `defaultMenu()`, for the menu bar and context menus |
+| `zapp/clipboard`, `zapp/dialog`, `zapp/shell` | The same calls for Z code |
+
+Core code is in `src/`; everything that calls AppKit or WebKit is in
+`src/macos/`, behind the traits in `src/host.zs` and `src/platform.zs`. The
+full contract is in [docs/architecture.md](../../docs/architecture.md).
+
+## Tests
+
+```sh
+cd packages/zapp
+for t in bridge grants shell clipboard dialog downloads pageui navigation mount app window windowstate menu; do z test tests/$t.test.zs; done
+(cd smoke && z run main.zs)   # opens a window and drives it; exits 0 when every check passes
+```
+
+`tests/recording.zs` has `RecordingHost`, a fake backend that logs each call,
+so core tests run without AppKit. None of the tests show a window or touch
+the clipboard.

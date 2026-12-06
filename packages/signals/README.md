@@ -1,0 +1,30 @@
+# signals
+
+Reactive state for Z: signals, memos, and effects in an explicit `Runtime`.
+Zapp binds every reactive view prop and window state through it. No UI and no
+dependencies.
+
+```z
+import console from "std/console";
+import { Runtime, RuntimeOptions } from "signals";
+
+const rt = new Runtime(RuntimeOptions());   // manual scheduler: the caller flushes
+const count = rt.signal(1);
+const doubled = rt.memo<i32>(move (): i32 => count.get() * 2);
+const view = rt.root(move (): void => {
+  rt.effect(move (): void => console.log(`${doubled.get()}`));
+});
+count.set(2);    // queued; count.get() is still 1
+rt.flush();      // count 2, doubled 4, the effect logs 4
+view.dispose();  // disposes the effect and runs its cleanups
+```
+
+Writes are applied at `rt.flush()`, and the runtime never decides when to
+flush: the caller does, or the `Scheduler` in its options. The full contract is
+in [docs/architecture.md](../../docs/architecture.md#reactivity-packagessignals).
+
+## Tests
+
+```sh
+cd packages/signals && z test tests/signals.test.zs
+```
