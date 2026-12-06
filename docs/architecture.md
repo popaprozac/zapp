@@ -17,8 +17,17 @@ packages/
   signals/             standalone Z reactive library; knows nothing about Zapp
   layout/              standalone Z stack layout library; knows nothing about Zapp
   zapp/                native host, view DSL, webview bridge, platform modules
+    src/platform.zs    what a platform backend implements: stateless calls and their types
+    src/host.zs        what it implements for the app's native side (Host, NativeWindow)
+    src/target.zs      the one file that picks the backend
+    src/view.zs        the view kinds (Row, Text, WebView, ...); each mounts itself
+    src/mount.zs       the View trait and WindowTree, a window's mounted views
+    src/navigation.zs  where a page may go: navigationPolicy
+    src/macos/         the macOS backend
   js/
     client/            @zapp/client: bridge client and the ZSignal contract
+scripts/
+  check-platform.ts    fails on platform code outside a backend
 templates/
   hybrid/              native app with a Vite-built webview (z.json, app.zs, web/)
 ```
@@ -29,12 +38,51 @@ way. `signals` and `layout` depend on nothing in this repository, so each can
 move to its own repository once its API is stable. Framework adapters (`js/solid`, `js/react`,
 `js/svelte`, `js/vue`) and a `js/vite` plugin are added beside `js/client`.
 
+## Platform backends
+
+Code outside `packages/zapp/src/macos/` reaches the operating system only
+through the traits in `src/platform.zs` and `src/host.zs`. `src/target.zs` is
+the one other file that names a backend: `platform()` and `platformHost()`
+return the macOS ones. A backend that misses a requirement doesn't compile,
+so a new platform's work list is the traits.
+
+- `Platform` holds calls that need no state of Zapp's: the clipboard, shell,
+  dialogs, and window actions by the platform's number for a window
+  (`NSWindow.windowNumber` on macOS). `zapp/clipboard`, `zapp/shell`,
+  `zapp/dialog`, `zapp/grants`, and `WindowRef` call it. Its types
+  (`ClipboardError`, `ShellError`, `FileFilter`, the dialog options, a page's
+  pop-up menu) are declared in `platform.zs`, and the public modules export them under the
+  same names. Building one by that name inside a call, as in
+  `message(MessageOptions({ ... }))`, needs z-lang 74be9d80 or later; a bare
+  `{ ... }` works before that. `zapp/grants` also shows pages' pop-up menus
+  through it.
+- `Host` is the app's native side: what it builds and keeps alive. `App`
+  holds the one `platformHost()` makes. It sets the menu bar, runs and stops
+  the event loop, and opens windows: `openWindow` returns a `NativeWindow`,
+  which the window owns. A `NativeWindow` makes the window's views and
+  pages, names each by a `ViewId`, sets their text, state, and frames, and
+  gives each view's layout `Measure`. `src/macos/host.zs`, `views.zs`, and
+  `page.zs` implement them; `src/macos/menu.zs` builds the menus from
+  `zapp/menu`'s values.
+- `WindowTree` in `src/mount.zs` is the platform-free part of a window. Each
+  view kind mounts itself into it (`View.mount`): a native view through the
+  tree's `NativeWindow`, a layout node, and effects for its props. The tree
+  lays the views out and keeps the window-state signals in sync. Effects
+  don't call the backend; they queue updates (a title, a text, a button's
+  enabled state, a field's value, a window state) that the tree applies on
+  main after each flush, before layout. The backend gets a page's options as
+  a `PageSpec`, as it gets a window's as a `WindowSpec`.
+- `bun scripts/check-platform.ts` fails when a package source file outside
+  `src/macos/` and `target.zs` imports a native header or `std/objc`, has a
+  `raw` native body, or imports `macos/`.
+
 ## Application model
 
 - Zapp is a library, not a runtime that owns the process. The application's
   entry point is `export function main(): i32` in `app.zs`.
 - `App.create()` sets up the AppKit application and a signals `Runtime`.
-  `app.open(Window({ title, width, height, content }))` opens a window, and
+  `app.open(Window({ title, width, height, content }))` opens a window,
+  shown once its title, props, and first layout are set, and
   `app.run()` returns when the last window closes (0) or after
   `app.quit(code)`.
 - A window's other options are set once, when it opens. `minWidth` and
@@ -69,14 +117,14 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   app.open(Window({
     title: () => "Notes",
     ref: main,
-    content: View.button({ title: () => "Close", onPress: move () => main.close() }),
+    content: Button({ title: () => "Close", onPress: move () => main.close() }),
   }));
   ```
 - `app.menu(Menu({ items }))` (from `zapp/menu`) sets the menu bar; the last
   call wins. An app that sets none gets the default when it runs:
   `MenuItem.app`, `MenuItem.edit`, `MenuItem.window`. The top-level items are
   submenus; on macOS the first is the app menu and shows the app's name
-  whatever its title. `MenuItem` is one enum like `View`:
+  whatever its title. `MenuItem` is one enum:
   `item({ title, shortcut, onSelect })`, `submenu({ title, items })`,
   `separator`, `role(MenuRole.x)`, and the standard sections `app` (About,
   Services, Hide, Hide Others, Show All, Quit), `edit` (Undo, Redo, Cut,
@@ -127,7 +175,7 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   gets the window list, so an app with its own File > Close shows Close in
   both (the same action). Menus need z-lang f01da0c8 or later (`objc.action`,
   and `objc.connect`'s `validate:` for item state).
-- `row`, `column`, `overlay`, `sidebar`, `text`, and `button` take
+- `Row`, `Column`, `Overlay`, `Sidebar`, `Text`, and `Button` take
   `contextMenu: () => Array<MenuItem>`. Zapp calls it each time the menu
   opens (right-click or Control-click), so the items follow whatever state
   it reads, a signal or a plain field; build the Array with `if`s to add or
@@ -138,47 +186,53 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   item identifiers). A page shows its own menu with the `menuPopup` grant.
 
   ```z
-  View.row({
+  Row({
     contextMenu: move () => noteItems(session),   // built each time it opens
-    children: Array<View>(View.text({ value: move () => title.get() })),
+    children: Array<View>(Text({ value: move () => title.get() })),
   })
   ```
-- A window's `content` is a `View`, one enum so children of mixed kinds fit
-  in one `Array<View>`. Payloads are built from object literals:
+- A window's `content` is a `View`, a trait (`trait View on thread.main`)
+  that each kind implements, so children of mixed kinds fit in one
+  `Array<View>`. Each kind is a struct built from an object literal. Writing
+  them inline in `Array<View>(...)` needs z-lang 69d14022 or later:
 
   ```z
-  View.column({
+  Column({
     style: Style({ padding: Insets.all(8), gap: 8 }),
     children: Array<View>(
-      View.button({ title: () => "Save", onPress: move () => save() }),
-      View.split({ panes: Array<View>(
-        View.sidebar({ style: Style({ width: Length.fixed(220) }) }),
-        View.webView({ entry: "web/index.html" })
+      Button({ title: () => "Save", onPress: move () => save() }),
+      Split({ panes: Array<View>(
+        Sidebar({ style: Style({ width: Length.fixed(220) }) }),
+        WebView({ entry: "web/index.html" })
       ) }),
-      View.text({ value: move () => status.get() })
+      Text({ value: move () => status.get() })
     ),
   })
   ```
 
 - Reactive props are closures that Zapp reads in effects (`value: () =>
-  String`; a static value is `() => "Notes"`). `TextField` takes a
+  String`; a static value is `() => "Notes"`). Reading a signal inside the
+  closure is what subscribes the view to it: `value: move () => name.get()`
+  follows `name`, while a value read from `name` before the view is built
+  stays fixed. The closure is the explicit form of the getter Solid's JSX
+  compiler writes around a prop expression. `TextField` takes a
   `Signal<String>`: edits set it, and sets show in the field. Style is static.
-- Each view gets a layout `Node` and, except `spacer`, one AppKit view:
+- Each view gets a layout `Node` and, except `Spacer`, one AppKit view:
 
   | View | AppKit | Default size |
   | --- | --- | --- |
-  | `row`, `column`, `overlay` | flipped NSView | fit (layout) |
-  | `spacer` | none | grow on both axes |
-  | `text` | wrapping NSTextField label | fit, wrapped to the proposed width |
-  | `button` | push NSButton | fit |
-  | `textField` | NSTextField | grow in width, fit in height |
-  | `webView` | WKWebView | grow on both axes |
-  | `split` | NSSplitView | grow on both axes |
-  | `sidebar` | NSVisualEffectView, sidebar material | a column |
+  | `Row`, `Column`, `Overlay` | flipped NSView | fit (layout) |
+  | `Spacer` | none | grow on both axes |
+  | `Text` | wrapping NSTextField label | fit, wrapped to the proposed width |
+  | `Button` | push NSButton | fit |
+  | `TextField` | NSTextField | grow in width, fit in height |
+  | `WebView` | WKWebView | grow on both axes |
+  | `Split` | NSSplitView | grow on both axes |
+  | `Sidebar` | NSVisualEffectView, sidebar material | a column |
 
 - The window's content and each split pane are layout roots, laid out at
   their view's size; their `fit` axes grow. A split's first pane, if it is a
-  `sidebar`, starts at its fixed width (else 200 points) and keeps it when the
+  `Sidebar`, starts at its fixed width (else 200 points) and keeps it when the
   split resizes; the other panes share the rest in proportion, equally at
   first. AppKit drags the dividers.
 - After each callback Zapp dispatches (a button action, a text edit, Return
@@ -189,7 +243,9 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   below. It loads `zapp://app/<entry's file name>`, served from the entry's
   folder relative to the working directory. Its main frame stays on
   `zapp://app`; http, https, and mailto links open in the default browser.
-  All WebViews share the default persistent data store.
+  `navigationPolicy` in `src/navigation.zs` decides each navigation without
+  WebKit; the backend reports it (scheme, host, target frame, download) and
+  acts on the answer. All WebViews share the default persistent data store.
 - `WebView` options, set once when the view is built: `inspectable` (Safari's
   Web Inspector can attach through its Develop menu; macOS 13.3+; default
   off), `zoom` (page zoom, default 1), `pinchToZoom` (trackpad
@@ -199,7 +255,7 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
   `userAgentSuffix` (added to the end of WebKit's, such as `"Notes/1.0"`).
 
   ```z
-  View.webView({
+  WebView({
     entry: "web/index.html",
     inspectable: true,
     zoom: 1.25,
@@ -226,7 +282,7 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
 - Closing a window disposes its effects and action connections.
 - `packages/zapp/smoke` drives a window through AppKit (layout, a button, a
   text edit, a divider drag, a resize, close): `cd packages/zapp/smoke && z
-  run main.zs` exits 0 when every check passes. It needs z-lang 2662b448
+  run main.zs` exits 0 when every check passes. It needs z-lang eedb00b9
   or later.
 
 ## Reactivity (`packages/signals`)
@@ -367,7 +423,7 @@ Each WebView declares what its page may reach in native. The types come from
 handler and no script.
 
 ```z
-View.webView({
+WebView({
   entry: "web/editor.html",
   bridge: Bridge({
     name: "editor",                                // the page connects by this name
@@ -466,8 +522,9 @@ JS contract (`@zapp/client`):
 
 ## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`, window and menu grants)
 
-Z modules for native code. Every function runs on the main thread
-(`on thread.main`). Pages reach them only through grants (below).
+Z modules for native code, each a thin layer over `Platform` (above).
+Every function runs on the main thread (`on thread.main`). Pages reach them
+only through grants (below).
 
 - `zapp/clipboard`: `readText()` returns `Option<String>`, `writeText(text)`
   replaces the clipboard's contents and throws `ClipboardError`, `clear()`.
@@ -531,12 +588,18 @@ Z modules for native code. Every function runs on the main thread
   returns a promise; dialogs resolve to `null` when the user cancels. A call
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
-- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window,windowstate,menu}.test.zs`
-  use `test "..." on thread.main`; `z test` runs them with z-lang f01da0c8
-  or later (menu needs `objc.action` and `validate:`; the rest run on
-  2662b448). None touch the user's clipboard, open an app, show a panel, or
+- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window,menu}.test.zs`
+  use `test "..." on thread.main`, and `navigation.test.zs` tests the policy
+  without WebKit; `z test` runs them with z-lang 74be9d80 or later. None touch the user's clipboard, open an app, show a panel, or
   show a window, and menus are built without being installed; downloads
   works in a temporary folder.
+- `mount.test.zs`, `windowstate.test.zs`, and `app.test.zs` test core code
+  without AppKit, against `RecordingHost` and `RecordingWindow` in
+  `tests/recording.zs`. They implement `Host` and `NativeWindow` by logging
+  each call as a line (`text 2 in 1`, `frame 2 = 0,0 120x20`) and act as the
+  user: press, edit, submit, resize, close, and change the window's state.
+  `App.withHost` (internal) makes an app on one. They need z-lang 69d14022
+  or later.
 
 ## Events
 

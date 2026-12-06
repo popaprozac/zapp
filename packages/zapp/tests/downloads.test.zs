@@ -2,7 +2,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { uniqueDestination } from "../src/downloads.zs";
+import { uniqueDestination } from "../src/macos/downloads.zs";
 
 function scratchFolder(): String on thread.main {
   const base: String = WebKit.NSTemporaryDirectory();

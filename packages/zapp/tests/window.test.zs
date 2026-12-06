@@ -2,16 +2,22 @@
 // nothing shows on screen.
 import { expect } from "std/test";
 import { thread } from "std/thread";
+import AppKit from "AppKit/AppKit.h";
 import WebKit from "WebKit/WebKit.h";
-import { Color, TitleBar, TitleBarAction, View, WebView, Window, WindowRef, centeredFrame, makeWebView, makeWindow, titleBarAction } from "../src/zapp.zs";
+import { makeWebView } from "../src/macos/page.zs";
+import { pageSpecOf } from "../src/view.zs";
+import { makeWindow } from "../src/macos/views.zs";
+import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
+import { Color, Spacer, TitleBar, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
 
 function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean on thread.main {
   return (window.styleMask & mask) == mask;
 }
 
 test "a default window is titled, resizable, and has no minimum" on thread.main {
-  const options = Window({ title: () => "", content: View.spacer });
-  const native: WebKit.NSWindow = makeWindow(in options);
+  const options = Window({ title: () => "", content: Spacer() });
+  const spec = specOf(in options);
+  const native: WebKit.NSWindow = makeWindow(in spec);
   expect(has(in native, WebKit.NSWindowStyleMaskTitled)).toEqual(true);
   expect(has(in native, WebKit.NSWindowStyleMaskResizable)).toEqual(true);
   expect(has(in native, WebKit.NSWindowStyleMaskFullSizeContentView)).toEqual(false);
@@ -22,8 +28,9 @@ test "a default window is titled, resizable, and has no minimum" on thread.main 
 }
 
 test "minWidth and minHeight set the content's minimum and grow a smaller start" on thread.main {
-  const options = Window({ title: () => "", width: 300, height: 500, minWidth: 480, minHeight: 320, content: View.spacer });
-  const native: WebKit.NSWindow = makeWindow(in options);
+  const options = Window({ title: () => "", width: 300, height: 500, minWidth: 480, minHeight: 320, content: Spacer() });
+  const spec = specOf(in options);
+  const native: WebKit.NSWindow = makeWindow(in spec);
   expect(native.contentMinSize.width).toEqual(480.0);
   expect(native.contentMinSize.height).toEqual(320.0);
   const content = native.contentRectForFrameRect(native.frame);
@@ -32,15 +39,17 @@ test "minWidth and minHeight set the content's minimum and grow a smaller start"
 }
 
 test "resizable: false drops the resize style" on thread.main {
-  const options = Window({ title: () => "", resizable: false, content: View.spacer });
-  const native: WebKit.NSWindow = makeWindow(in options);
+  const options = Window({ title: () => "", resizable: false, content: Spacer() });
+  const spec = specOf(in options);
+  const native: WebKit.NSWindow = makeWindow(in spec);
   expect(has(in native, WebKit.NSWindowStyleMaskResizable)).toEqual(false);
   expect(has(in native, WebKit.NSWindowStyleMaskClosable)).toEqual(true);
 }
 
 test "a hidden title bar puts the content under it and hides the title" on thread.main {
-  const options = Window({ title: () => "", titleBar: TitleBar.hidden, content: View.spacer });
-  const native: WebKit.NSWindow = makeWindow(in options);
+  const options = Window({ title: () => "", titleBar: TitleBar.hidden, content: Spacer() });
+  const spec = specOf(in options);
+  const native: WebKit.NSWindow = makeWindow(in spec);
   expect(has(in native, WebKit.NSWindowStyleMaskFullSizeContentView)).toEqual(true);
   expect(native.titlebarAppearsTransparent).toEqual(true);
   expect(native.titleVisibility == WebKit.NSWindowTitleHidden).toEqual(true);
@@ -55,20 +64,20 @@ test "a ref does nothing before its window opens" on thread.main {
   ref.center({ animate: true });
   ref.focus();
   ref.close();
-  const options = Window({ title: () => "", ref: ref, content: View.spacer });
+  const options = Window({ title: () => "", ref: ref, content: Spacer() });
   expect(options.width).toEqual(800.0);
 }
 
 test "center puts a window in the middle of the area outside the menu bar and Dock" on thread.main {
   // A 1440x900 screen with a 25-point menu bar on top and a 75-point Dock below.
-  const area = WebKit.NSMakeRect(0, 75, 1440, 800);
-  const centered = centeredFrame(WebKit.NSMakeRect(10, 10, 400, 300), area);
+  const area = AppKit.NSMakeRect(0, 75, 1440, 800);
+  const centered = centeredFrame(AppKit.NSMakeRect(10, 10, 400, 300), area);
   expect(centered.origin.x).toEqual(520.0);
   expect(centered.origin.y).toEqual(325.0);
   expect(centered.size.width).toEqual(400.0);
   expect(centered.size.height).toEqual(300.0);
   // Taller than the area: the top edge stays at the area's top.
-  const tall = centeredFrame(WebKit.NSMakeRect(0, 0, 400, 1000), area);
+  const tall = centeredFrame(AppKit.NSMakeRect(0, 0, 400, 1000), area);
   expect(tall.origin.y).toEqual(-125.0);
   expect(tall.origin.y + tall.size.height).toEqual(875.0);
 }
@@ -85,7 +94,8 @@ test "a title bar double click follows the System Settings value; anything else 
 test "a default WebView isn't inspectable, unzoomed, unpinchable, and keeps WebKit's user agent" on thread.main {
   const web = WebView({ entry: "web/index.html" });
   const configuration = WebKit.WKWebViewConfiguration.new();
-  const view: WebKit.WKWebView = makeWebView(in web, configuration);
+  const spec = pageSpecOf(in web);
+  const view: WebKit.WKWebView = makeWebView(in spec, configuration);
   expect(view.inspectable).toEqual(false);
   expect(view.pageZoom).toEqual(1.0);
   expect(view.allowsMagnification).toEqual(false);
@@ -122,7 +132,8 @@ test "WebView options reach the WebView and its configuration" on thread.main {
     userAgentSuffix: "Notes/1.0",
   });
   const configuration = WebKit.WKWebViewConfiguration.new();
-  const view: WebKit.WKWebView = makeWebView(in web, configuration);
+  const spec = pageSpecOf(in web);
+  const view: WebKit.WKWebView = makeWebView(in spec, configuration);
   expect(view.inspectable).toEqual(true);
   expect(view.pageZoom).toEqual(1.25);
   expect(view.allowsMagnification).toEqual(true);

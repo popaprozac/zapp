@@ -2,14 +2,13 @@
 // command for a bridge's `commands`, named `zapp.<module>.<call>`; the page
 // calls it through @zapp/client/clipboard, /shell, /dialog, /window, or /menu.
 
-import AppKit from "AppKit/AppKit.h";
 import { thread } from "std/thread";
 import { BridgeCommand, Caller, Nothing } from "./bridge.zs";
 import { ClipboardError, readText, writeText } from "./clipboard.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, message, openDirectory, openFile, openFiles, saveFile } from "./dialog.zs";
-import { PagePopup, popUpPageMenu } from "./menu.zs";
+import { PagePopup } from "./platform.zs";
 import { ShellError, openURL } from "./shell.zs";
-import { doubleClickTitleBar } from "./zapp.zs";
+import { platform } from "./target.zs";
 
 export function clipboardReadText(): BridgeCommand on thread.main {
   return BridgeCommand.sync<Nothing, Option<String>, ClipboardError>("zapp.clipboard.readText", pageReadText);
@@ -90,13 +89,14 @@ function pageWriteText(in text: String): Nothing throws ClipboardError on thread
 }
 
 function pageOpenURL(in address: String): Nothing throws ShellError on thread.main {
-  const url = AppKit.NSURL.URLWithString(copy address);
-  if (url == null) throw ShellError({ message: `not a URL: ${address}` });
-  const scheme = url.scheme;
-  if (scheme == null) throw ShellError({ message: `not a URL: ${address}` });
-  const lower = scheme.lowercaseString;
-  if (!lower.isEqualToString("https") && !lower.isEqualToString("http") && !lower.isEqualToString("mailto")) {
-    throw ShellError({ message: `pages may open only http, https, and mailto links, not ${address}` });
+  const scheme = platform().urlScheme(in address);
+  match (scheme) {
+    some(name) => {
+      if (name != "https" && name != "http" && name != "mailto") {
+        throw ShellError({ message: `pages may open only http, https, and mailto links, not ${address}` });
+      }
+    }
+    none => throw ShellError({ message: `not a URL: ${address}` });
   }
   try openURL(in address);
   return Nothing({});
@@ -127,62 +127,34 @@ function pageMessage(in options: MessageOptions): Option<i32> throws Nothing on 
   };
 }
 
-// A window that's gone is left alone.
+// The calling page's own window; one that's gone is left alone.
 function pageMinimize(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
-  const window = AppKit.NSApplication.sharedApplication.windowWithWindowNumber(caller.window);
-  if (window != null) window.miniaturize(null);
+  platform().minimizeWindow(caller.window);
   return Nothing({});
 }
 
 function pageZoom(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
-  const window = AppKit.NSApplication.sharedApplication.windowWithWindowNumber(caller.window);
-  if (window != null) window.zoom(null);
+  platform().zoomWindow(caller.window);
   return Nothing({});
 }
 
-// Like the close button. After this message: closing tears down the page's
-// WebView, which is still delivering it.
+// After this message: closing tears down the page's WebView, which is still
+// delivering it.
 function pageClose(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
-  const window = AppKit.NSApplication.sharedApplication.windowWithWindowNumber(caller.window);
-  if (window != null) {
-    AppKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => window.performClose(null));
-  }
+  platform().closeWindow(caller.window);
   return Nothing({});
 }
 
-// The page asks on mouse-down. By the time its message arrives, the app's
-// current event is usually the press or a drag, but it can be another event
-// while the button is still down. Then the drag starts from a press made at
-// the mouse, as tao does. Once the button is up there's nothing to drag.
 function pageStartDragging(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
-  const application = AppKit.NSApplication.sharedApplication;
-  const window = application.windowWithWindowNumber(caller.window);
-  if (window == null || (AppKit.NSEvent.pressedMouseButtons & 1) == 0) return Nothing({});
-  const event = application.currentEvent;
-  if (event != null && (event.type == AppKit.NSEventTypeLeftMouseDown || event.type == AppKit.NSEventTypeLeftMouseDragged)) {
-    window.performWindowDragWithEvent(event);
-    return Nothing({});
-  }
-  const press = AppKit.NSEvent.mouseEventWithType(
-    AppKit.NSEventTypeLeftMouseDown,
-    location: window.mouseLocationOutsideOfEventStream,
-    modifierFlags: AppKit.NSEvent.modifierFlags,
-    timestamp: AppKit.NSProcessInfo.processInfo.systemUptime,
-    windowNumber: window.windowNumber,
-    context: null,
-    eventNumber: 0,
-    clickCount: 1,
-    pressure: 1
-  );
-  if (press != null) window.performWindowDragWithEvent(press);
+  platform().startDraggingWindow(caller.window);
   return Nothing({});
 }
 
 function pageDoubleClickTitleBar(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
-  doubleClickTitleBar(caller.window);
+  platform().doubleClickTitleBar(caller.window);
   return Nothing({});
 }
 
 function pagePopup(in caller: Caller, in popup: PagePopup): Option<i32> throws Nothing on thread.main {
-  return popUpPageMenu(caller.window, in popup);
+  return platform().popUpMenu(caller.window, in popup);
 }

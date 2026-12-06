@@ -4,6 +4,7 @@
 
 import WebKit from "WebKit/WebKit.h";
 import { thread } from "std/thread";
+import { opensOutside } from "../navigation.zs";
 
 export class PageUI on thread.main implements WebKit.WKUIDelegate {
   // Web and mail links open outside, like navigation. A page can't open
@@ -105,7 +106,9 @@ export class PageUI on thread.main implements WebKit.WKUIDelegate {
 // Web and mail links go to the user's browser or mail app; others are dropped.
 export function openOutside(in url: WebKit.NSURL): void on thread.main {
   const scheme = url.scheme;
-  if (scheme != null && (scheme.isEqualToString("https") || scheme.isEqualToString("http") || scheme.isEqualToString("mailto"))) {
+  if (scheme == null) return;
+  const name: String = scheme;
+  if (opensOutside(in name)) {
     const opened = WebKit.NSWorkspace.sharedWorkspace.openURL(url);
   }
 }

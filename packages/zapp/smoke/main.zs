@@ -8,7 +8,7 @@ import console from "std/console";
 import objc from "std/objc";
 import { thread } from "std/thread";
 import { Align, Insets, Length, Style } from "layout";
-import { App, View, Window } from "zapp";
+import { App, Button, Column, Row, Sidebar, Spacer, Split, Text, TextField, View, WebView, Window } from "zapp";
 import WebKit from "WebKit/WebKit.h";
 
 // The views the script finds in the window, by AppKit class.
@@ -204,27 +204,27 @@ function run(): i32 on thread.main {
     title: () => "Notes",
     width: 400,
     height: 300,
-    content: View.column({
+    content: Column({
       style: Style({ padding: Insets.all(8), gap: 8 }),
       children: Array<View>(
-        View.row({
+        Row({
           style: Style({ width: Length.grow(1), gap: 8, alignY: Align.center }),
           children: Array<View>(
-            View.button({
+            Button({
               title: () => "Grow status",
               onPress: move () => status.set(pressed()),
             }),
-            View.spacer,
-            View.textField({ value: query, style: Style({ width: Length.grow(1), maxWidth: 200 }) })
+            Spacer(),
+            TextField({ value: query, style: Style({ width: Length.grow(1), maxWidth: 200 }) })
           ),
         }),
-        View.split({
+        Split({
           panes: Array<View>(
-            View.sidebar({ style: Style({ width: Length.fixed(120) }) }),
-            View.webView({ entry: "web/index.html" })
+            Sidebar({ style: Style({ width: Length.fixed(120) }) }),
+            WebView({ entry: "web/index.html" })
           ),
         }),
-        View.text({ value: move () => `${status.get()} · ${query.get()}`, style: Style({ width: Length.grow(1) }) })
+        Text({ value: move () => `${status.get()} · ${query.get()}`, style: Style({ width: Length.grow(1) }) })
       ),
     }),
   }));

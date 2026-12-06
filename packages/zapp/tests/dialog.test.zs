@@ -2,7 +2,8 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
-import { FileFilter, MessageOptions, alertFor, configure } from "../src/dialog.zs";
+import { FileFilter, MessageOptions } from "../src/dialog.zs";
+import { alertFor, configure } from "../src/macos/dialog.zs";
 
 function text(in value: AppKit.NSString | null): String {
   if (value == null) return "<none>";

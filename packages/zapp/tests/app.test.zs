@@ -1,0 +1,41 @@
+// App over a RecordingHost: windows opening and closing, and the menu bar,
+// with no AppKit.
+import { expect } from "std/test";
+import { thread } from "std/thread";
+import { View } from "../src/mount.zs";
+import { Text } from "../src/view.zs";
+import { App, Window } from "../src/zapp.zs";
+import { Log, RecordingHost } from "./recording.zs";
+
+test "a window shows once its title, props, and layout are set" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const content: View = Text({ value: () => "Hello" });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  expect(log.take()).toEqual("open 300x200\ntext 1 in 0\ntext 1 = Hello\ntitle Main\nframe 1 = 0,0 300x200\nshow");
+}
+
+test "closing a window releases it; closing the last one stops the host" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const first: View = Text({ value: () => "One" });
+  const second: View = Text({ value: () => "Two" });
+  app.open(Window({ title: () => "First", content: first }));
+  app.open(Window({ title: () => "Second", content: second }));
+  log.clear();
+  host.windows[0].close();
+  expect(log.take()).toEqual("release");
+  host.windows[1].close();
+  expect(log.take()).toEqual("release\nstop");
+}
+
+test "an app that sets no menu bar gets the default when it runs" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const code = app.run();
+  expect(log.take()).toEqual("menu bar, 3 menus\nrun");
+  expect(code).toEqual(0);
+}

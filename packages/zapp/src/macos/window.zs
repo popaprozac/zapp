@@ -1,0 +1,139 @@
+// Window actions by NSWindow.windowNumber. A window that's gone is left alone.
+
+import AppKit from "AppKit/AppKit.h";
+import { thread } from "std/thread";
+
+function found(window: isize): AppKit.NSWindow | null on thread.main {
+  return AppKit.NSApplication.sharedApplication.windowWithWindowNumber(window);
+}
+
+export function minimize(window: isize): void on thread.main {
+  const native = found(window);
+  if (native != null) native.miniaturize(null);
+}
+
+export function zoom(window: isize): void on thread.main {
+  const native = found(window);
+  if (native != null) native.zoom(null);
+}
+
+// Like the close button, after the current event: closing tears down views
+// whose callback may be the caller.
+export function close(window: isize): void on thread.main {
+  const native = found(window);
+  if (native != null) {
+    AppKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => native.performClose(null));
+  }
+}
+
+// Brings the window to the front of the app's windows. Doesn't bring the
+// app in front of other apps.
+export function focus(window: isize): void on thread.main {
+  const native = found(window);
+  if (native != null) native.makeKeyAndOrderFront(null);
+}
+
+// Like Window > Center: the middle of the screen's area outside the menu
+// bar and Dock. (A new window opens where NSWindow.center puts it, a little
+// above the middle, as Mac windows do.) The system's Center has no public
+// API; this copies it.
+export function center(window: isize, animate: boolean): void on thread.main {
+  const native = found(window);
+  if (native == null) return;
+  let screen = native.screen;
+  if (screen == null) screen = AppKit.NSScreen.mainScreen;
+  if (screen == null) return;
+  const target = centeredFrame(native.frame, screen.visibleFrame);
+  if (animate) {
+    slide(native, target);
+  } else {
+    native.setFrame(target, display: true);
+  }
+}
+
+// `frame` moved to the middle of `area`. A window taller than the area keeps
+// its top edge at the area's top, so its title bar stays reachable.
+internal function centeredFrame(frame: AppKit.NSRect, area: AppKit.NSRect): AppKit.NSRect {
+  const width = frame.size.width;
+  const height = frame.size.height;
+  const x = area.origin.x + (area.size.width - width) / 2;
+  let y = area.origin.y + (area.size.height - height) / 2;
+  if (height > area.size.height) y = area.origin.y + area.size.height - height;
+  return AppKit.NSMakeRect(x, y, width, height);
+}
+
+// Moves a window to `frame` in a fixed time, by eye against Window > Center;
+// AppKit's default grows with the distance moved.
+function slide(window: AppKit.NSWindow, frame: AppKit.NSRect): void on thread.main {
+  AppKit.NSAnimationContext.runAnimationGroup(move (context: AppKit.NSAnimationContext): void => {
+    context.duration = 0.2;
+    window.animator().setFrame(frame, display: true);
+  });
+}
+
+// A page asks on mouse-down. By the time its message arrives, the app's
+// current event is usually the press or a drag, but it can be another event
+// while the button is still down. Then the drag starts from a press made at
+// the mouse, as tao does. Once the button is up there's nothing to drag.
+export function startDragging(window: isize): void on thread.main {
+  const application = AppKit.NSApplication.sharedApplication;
+  const native = found(window);
+  if (native == null || (AppKit.NSEvent.pressedMouseButtons & 1) == 0) return;
+  const event = application.currentEvent;
+  if (event != null && (event.type == AppKit.NSEventTypeLeftMouseDown || event.type == AppKit.NSEventTypeLeftMouseDragged)) {
+    native.performWindowDragWithEvent(event);
+    return;
+  }
+  const press = AppKit.NSEvent.mouseEventWithType(
+    AppKit.NSEventTypeLeftMouseDown,
+    location: native.mouseLocationOutsideOfEventStream,
+    modifierFlags: AppKit.NSEvent.modifierFlags,
+    timestamp: AppKit.NSProcessInfo.processInfo.systemUptime,
+    windowNumber: native.windowNumber,
+    context: null,
+    eventNumber: 0,
+    clickCount: 1,
+    pressure: 1
+  );
+  if (press != null) native.performWindowDragWithEvent(press);
+}
+
+// What double-clicking a title bar does, as set in System Settings > Desktop
+// & Dock.
+internal enum TitleBarAction {
+  zoom,
+  fill,
+  minimize,
+  nothing,
+}
+
+// The action for an AppleActionOnDoubleClick value. Any other value zooms,
+// as in Chromium and Zed.
+internal function titleBarAction(setting: String): TitleBarAction {
+  if (setting == "Fill") return TitleBarAction.fill;
+  if (setting == "Minimize") return TitleBarAction.minimize;
+  if (setting == "None") return TitleBarAction.nothing;
+  return TitleBarAction.zoom;
+}
+
+// Fill has no public API, so this copies Window > Fill as center copies
+// Center.
+export function doubleClickTitleBar(window: isize): void on thread.main {
+  const native = found(window);
+  if (native == null) return;
+  let setting: String = "";   // unset zooms
+  const stored = AppKit.NSUserDefaults.standardUserDefaults.stringForKey("AppleActionOnDoubleClick");
+  if (stored != null) setting = stored;
+  match (titleBarAction(setting)) {
+    zoom => native.zoom(null);
+    minimize => native.miniaturize(null);
+    nothing => {}
+    fill => {
+      let screen = native.screen;
+      if (screen == null) screen = AppKit.NSScreen.mainScreen;
+      // shortcut: ignores "Tiled windows have margins"; inset by the margin
+      // if Fill looks off next to the system's.
+      if (screen != null) slide(native, screen.visibleFrame);
+    }
+  }
+}

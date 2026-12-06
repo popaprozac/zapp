@@ -16,6 +16,7 @@ z check packages/signals/src/signals.zs
 z test packages/signals/tests/signals.test.zs
 z check packages/layout/src/layout.zs
 z test packages/layout/tests/layout.test.zs
-for t in bridge grants shell clipboard dialog downloads pageui window windowstate menu; do z test packages/zapp/tests/$t.test.zs; done
+for t in bridge grants shell clipboard dialog downloads pageui navigation mount app window windowstate menu; do z test packages/zapp/tests/$t.test.zs; done
 z check templates/hybrid/app.zs   # resolves zapp, signals, and layout through z.json
+bun scripts/check-platform.ts     # platform code only in src/macos/ and target.zs
 ```

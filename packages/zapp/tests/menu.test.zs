@@ -4,7 +4,9 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import objc from "std/objc";
-import { ContextMenu, Key, Menu, MenuHooks, MenuItem, MenuRole, NativeMenu, PageMenuItem, Shortcut, attachContextMenu, buildMenu, buildPageMenu, defaultMenu, dropPageNavigation } from "../src/menu.zs";
+import { ContextMenu, MenuHooks, NativeMenu, attachContextMenu, buildMenu, buildPageMenu, dropPageNavigation } from "../src/macos/menu.zs";
+import { Key, Menu, MenuItem, MenuRole, Shortcut, defaultMenu } from "../src/menu.zs";
+import { PageMenuItem } from "../src/platform.zs";
 
 class Calls {
   selected: i32;

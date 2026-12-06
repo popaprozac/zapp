@@ -2,7 +2,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { pageAlert, promptField } from "../src/pageui.zs";
+import { pageAlert, promptField } from "../src/macos/pageui.zs";
 
 function titles(in box: WebKit.NSAlert): String on thread.main {
   let joined = "";

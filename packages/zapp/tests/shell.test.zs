@@ -1,7 +1,8 @@
 // Only refusals are tested: success opens a browser, Finder, or the Trash.
 import { expect } from "std/test";
 import { thread } from "std/thread";
-import { ShellError, existing, openPath, openURL, reveal, trash } from "../src/shell.zs";
+import { existing } from "../src/macos/shell.zs";
+import { ShellError, openPath, openURL, reveal, trash } from "../src/shell.zs";
 
 function why(in result: Result<void, ShellError>): String {
   return match (in result) {

@@ -1,7 +1,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
-import { putText, textOf } from "../src/clipboard.zs";
+import { putText, textOf } from "../src/macos/clipboard.zs";
 
 function shown(in text: Option<String>): String {
   return match (in text) {
