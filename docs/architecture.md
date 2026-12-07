@@ -52,10 +52,9 @@ so a new platform's work list is the traits.
   `zapp/dialog`, `zapp/grants`, and `WindowRef` call it. Its types
   (`ClipboardError`, `ShellError`, `FileFilter`, the dialog options, a page's
   pop-up menu) are declared in `platform.zs`, and the public modules export them under the
-  same names. Building one by that name inside a call, as in
-  `message(MessageOptions({ ... }))`, needs z-lang 74be9d80 or later; a bare
-  `{ ... }` works before that. `zapp/grants` also shows pages' pop-up menus
-  through it.
+  same names. A call takes one by name, as in
+  `message(MessageOptions({ ... }))`, or as a bare `{ ... }`. `zapp/grants` also
+  shows pages' pop-up menus through it.
 - `Host` is the app's native side: what it builds and keeps alive. `App`
   holds the one `platformHost()` makes. It sets the menu bar, runs and stops
   the event loop, and opens windows: `openWindow` returns a `NativeWindow`,
@@ -98,7 +97,7 @@ so a new platform's work list is the traits.
   The window wins: after a change, each signal holds what the window shows.
   Setting `focused` does nothing. A page gets the state through the same
   signals in its bridge (`BridgeSignal.write("fullscreen", fullscreen)`).
-  A `Window(...)` that leaves them out needs z-lang 2662b448 or later.
+  A `Window(...)` can leave them out.
 - Actions on a window go through a `WindowRef`: make one, pass it as
   `Window({ ref })`, and call `close`, `minimize`, `zoom`, `center`, or
   `focus` from any callback, including the window's own views (a value
@@ -109,8 +108,7 @@ so a new platform's work list is the traits.
   `center()` moves it to the middle of its screen's area outside the menu bar
   and Dock, like Window > Center (a new window opens a little above the
   middle, where AppKit puts Mac windows). It jumps there unless `animate` is
-  true: `main.center({ animate: true })`. Leaving the options out needs
-  z-lang 555c4cba or later. The ref holds the window weakly.
+  true: `main.center({ animate: true })`. The ref holds the window weakly.
 
   ```z
   const main = new WindowRef();
@@ -173,8 +171,8 @@ so a new platform's work list is the traits.
   when nothing there handles it. Write a custom app or Edit menu from roles
   instead of a section to reorder or drop items; only `MenuItem.window`
   gets the window list, so an app with its own File > Close shows Close in
-  both (the same action). Menus need z-lang f01da0c8 or later (`objc.action`,
-  and `objc.connect`'s `validate:` for item state).
+  both (the same action). Menus use `objc.action`, and `objc.connect`'s
+  `validate:` for item state.
 - `Row`, `Column`, `Overlay`, `Sidebar`, `Text`, and `Button` take
   `contextMenu: () => Array<MenuItem>`. Zapp calls it each time the menu
   opens (right-click or Control-click), so the items follow whatever state
@@ -193,8 +191,8 @@ so a new platform's work list is the traits.
   ```
 - A window's `content` is a `View`, a trait (`trait View on thread.main`)
   that each kind implements, so children of mixed kinds fit in one
-  `Array<View>`. Each kind is a struct built from an object literal. Writing
-  them inline in `Array<View>(...)` needs z-lang 69d14022 or later:
+  `Array<View>`. Each kind is a struct built from an object literal, and
+  they can be written inline in `Array<View>(...)`:
 
   ```z
   Column({
@@ -282,8 +280,7 @@ so a new platform's work list is the traits.
 - Closing a window disposes its effects and action connections.
 - `packages/zapp/smoke` drives a window through AppKit (layout, a button, a
   text edit, a divider drag, a resize, close): `cd packages/zapp/smoke && z
-  run main.zs` exits 0 when every check passes. It needs z-lang eedb00b9
-  or later.
+  run main.zs` exits 0 when every check passes.
 
 ## Reactivity (`packages/signals`)
 
@@ -294,7 +291,7 @@ builds its own.
 ```z
 const rt = new Runtime(RuntimeOptions());   // manual scheduler: the caller flushes
 const count = rt.signal(1);
-const doubled = rt.memo<i32>(move (): i32 => count.get() * 2);
+const doubled = rt.memo(move (): i32 => count.get() * 2);
 const view = rt.root(move (): void => {
   rt.effect(move (): void => console.log(`${doubled.get()}`));
 });
@@ -433,7 +430,7 @@ WebView({
       BridgeSignal.memo("words", words),
       BridgeSignal.untyped("layout", layout)       // Signal<String> of JSON text
     ),
-    commands: Array<BridgeCommand>(BridgeCommand.sync<Note, i32, SaveError>("save", save)),
+    commands: Array<BridgeCommand>(BridgeCommand.sync("save", save)),
     channels: Array<BridgeChannel>(BridgeChannel.both("presence", presence)),
   }),
 })
@@ -445,7 +442,7 @@ WebView({
 - Commands are synchronous: `(in input: I) => O throws E on thread.main` runs
   inside the message callback, so it may use AppKit and suits short work. A
   named handler must be declared `on thread.main` (Z doesn't yet accept a
-  plain function there). Name the type arguments until Z infers them.
+  plain function there). Z infers the type arguments from the handler.
   Commands that run as tasks come with Z's native async.
 - `BridgeCommand.withCaller` handlers also get a `Caller`: `window` is the
   page's window number (`NSWindow.windowNumber`), set when the page mounts,
@@ -484,8 +481,7 @@ WebView({
   `zapp.gen.ts`; not built yet. It needs the call-site end offsets from
   `z metadata`, which z-lang 1258a480 adds.
 - `packages/zapp/tests/bridge.test.zs` covers the session with
-  `test "..." on thread.main` blocks; `z test` runs it with z-lang 1258a480
-  or later. `packages/js/client` tests with `bun test`.
+  `test "..." on thread.main` blocks. `packages/js/client` tests with `bun test`.
 
 Values on the wire (Z's derived JSON codecs):
 
@@ -590,7 +586,7 @@ only through grants (below).
   refused one with `CommandError`.
 - `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window,menu}.test.zs`
   use `test "..." on thread.main`, and `navigation.test.zs` tests the policy
-  without WebKit; `z test` runs them with z-lang 74be9d80 or later. None touch the user's clipboard, open an app, show a panel, or
+  without WebKit. None touch the user's clipboard, open an app, show a panel, or
   show a window, and menus are built without being installed; downloads
   works in a temporary folder.
 - `mount.test.zs`, `windowstate.test.zs`, and `app.test.zs` test core code
@@ -598,8 +594,7 @@ only through grants (below).
   `tests/recording.zs`. They implement `Host` and `NativeWindow` by logging
   each call as a line (`text 2 in 1`, `frame 2 = 0,0 120x20`) and act as the
   user: press, edit, submit, resize, close, and change the window's state.
-  `App.withHost` (internal) makes an app on one. They need z-lang 69d14022
-  or later.
+  `App.withHost` (internal) makes an app on one.
 
 ## Events
 

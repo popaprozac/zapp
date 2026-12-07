@@ -2,17 +2,21 @@
 
 Native desktop apps in Z. An app is a tree of native views, and a WebView is
 one kind of view, with a typed bridge to its page. macOS (AppKit and WebKit)
-is the one backend so far. Depends on `signals` and `layout`.
+is the one backend so far. Views take their state from `signals` and their
+style from `layout`, so an app imports from all three.
 
 ```z
+import { Length, Style } from "layout";
+import { Signal } from "signals";
 import { App, Button, Column, Text, View, Window } from "zapp";
 
 export function main(): i32 {
   let app = App.create();
   const rt = app.runtime();
-  const count = rt.signal(0);
+  const count: Signal<i32> = rt.signal(0);
   const shown = count;
   const content: View = Column({
+    style: Style({ width: Length.grow(1), gap: 8 }),
     children: Array<View>(
       Text({ value: move () => `Pressed ${shown.get()} times` }),
       Button({ title: () => "Press", onPress: move () => count.set(count.get() + 1) })

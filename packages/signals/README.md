@@ -10,7 +10,7 @@ import { Runtime, RuntimeOptions } from "signals";
 
 const rt = new Runtime(RuntimeOptions());   // manual scheduler: the caller flushes
 const count = rt.signal(1);
-const doubled = rt.memo<i32>(move (): i32 => count.get() * 2);
+const doubled = rt.memo(move (): i32 => count.get() * 2);
 const view = rt.root(move (): void => {
   rt.effect(move (): void => console.log(`${doubled.get()}`));
 });

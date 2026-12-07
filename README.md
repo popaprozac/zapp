@@ -16,7 +16,8 @@ The previous Tauri-style implementation is archived at the tag
 
 ## Checking the packages
 
-The packages build with the `z` compiler from z-lang. From the repository root:
+The packages build with the `z` compiler from z-lang 5b54e4b8 or later. From
+the repository root:
 
 ```sh
 z check packages/signals/src/signals.zs

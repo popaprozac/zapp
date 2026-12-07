@@ -130,8 +130,7 @@ export class BridgeCommand on thread.main {
   call: (in caller: Caller, in input: String) => String on thread.main;   // {"ok":...}, {"error":...} or {"bridge":...}
 
   // Runs on main inside the message callback, so it may use AppKit and is for
-  // short work. Until Z infers I, O and E from `handler`, name them:
-  // BridgeCommand.sync<Note, i32, SaveError>("save", save).
+  // short work.
   static function sync<I, O, E>(name: String, handler: (in input: I) => O throws E on thread.main): BridgeCommand {
     return new BridgeCommand({
       name: name,

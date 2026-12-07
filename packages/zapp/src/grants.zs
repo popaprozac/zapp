@@ -11,70 +11,70 @@ import { ShellError, openURL } from "./shell.zs";
 import { platform } from "./target.zs";
 
 export function clipboardReadText(): BridgeCommand on thread.main {
-  return BridgeCommand.sync<Nothing, Option<String>, ClipboardError>("zapp.clipboard.readText", pageReadText);
+  return BridgeCommand.sync("zapp.clipboard.readText", pageReadText);
 }
 
 export function clipboardWriteText(): BridgeCommand on thread.main {
-  return BridgeCommand.sync<String, Nothing, ClipboardError>("zapp.clipboard.writeText", pageWriteText);
+  return BridgeCommand.sync("zapp.clipboard.writeText", pageWriteText);
 }
 
 // Web and mail links only. Path actions (open, reveal, trash) have no grant:
 // a page could name any file.
 export function shellOpenURL(): BridgeCommand on thread.main {
-  return BridgeCommand.sync<String, Nothing, ShellError>("zapp.shell.openURL", pageOpenURL);
+  return BridgeCommand.sync("zapp.shell.openURL", pageOpenURL);
 }
 
 // The user picks every path, so a page learns only what the user chose.
 export function dialogOpenFile(): BridgeCommand on thread.main {
-  return BridgeCommand.sync<OpenDialogOptions, Option<String>, Nothing>("zapp.dialog.openFile", pageOpenFile);
+  return BridgeCommand.sync("zapp.dialog.openFile", pageOpenFile);
 }
 
 export function dialogOpenFiles(): BridgeCommand on thread.main {
-  return BridgeCommand.sync<OpenDialogOptions, Option<Array<String>>, Nothing>("zapp.dialog.openFiles", pageOpenFiles);
+  return BridgeCommand.sync("zapp.dialog.openFiles", pageOpenFiles);
 }
 
 export function dialogOpenDirectory(): BridgeCommand on thread.main {
-  return BridgeCommand.sync<OpenDialogOptions, Option<String>, Nothing>("zapp.dialog.openDirectory", pageOpenDirectory);
+  return BridgeCommand.sync("zapp.dialog.openDirectory", pageOpenDirectory);
 }
 
 export function dialogSaveFile(): BridgeCommand on thread.main {
-  return BridgeCommand.sync<SaveDialogOptions, Option<String>, Nothing>("zapp.dialog.saveFile", pageSaveFile);
+  return BridgeCommand.sync("zapp.dialog.saveFile", pageSaveFile);
 }
 
 export function dialogMessage(): BridgeCommand on thread.main {
-  return BridgeCommand.sync<MessageOptions, Option<i32>, Nothing>("zapp.dialog.message", pageMessage);
+  return BridgeCommand.sync("zapp.dialog.message", pageMessage);
 }
 
 // The calling page's own window, and no other.
 export function windowMinimize(): BridgeCommand on thread.main {
-  return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.minimize", pageMinimize);
+  return BridgeCommand.withCaller("zapp.window.minimize", pageMinimize);
 }
 
 export function windowZoom(): BridgeCommand on thread.main {
-  return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.zoom", pageZoom);
+  return BridgeCommand.withCaller("zapp.window.zoom", pageZoom);
 }
 
 export function windowClose(): BridgeCommand on thread.main {
-  return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.close", pageClose);
+  return BridgeCommand.withCaller("zapp.window.close", pageClose);
 }
 
 // Moves the window with the mouse, like its title bar. Only while the user
 // holds the button: the window server drags from the mouse-down.
 export function windowStartDragging(): BridgeCommand on thread.main {
-  return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.startDragging", pageStartDragging);
+  return BridgeCommand.withCaller("zapp.window.startDragging", pageStartDragging);
 }
 
 // Does what double-clicking the title bar does, as set in System Settings:
 // zoom, fill, minimize, or nothing. data-zapp-drag regions call it.
 export function windowDoubleClickTitleBar(): BridgeCommand on thread.main {
-  return BridgeCommand.withCaller<Nothing, Nothing, Nothing>("zapp.window.doubleClickTitleBar", pageDoubleClickTitleBar);
+  return BridgeCommand.withCaller("zapp.window.doubleClickTitleBar", pageDoubleClickTitleBar);
 }
 
 // A native menu the page describes, in the calling page's window, at the
 // mouse or at a point in the page. Answers the chosen item's id, if any; the
 // page runs that item's callback.
 export function menuPopup(): BridgeCommand on thread.main {
-  return BridgeCommand.withCaller<PagePopup, Option<i32>, Nothing>("zapp.menu.popup", pagePopup);
+  return BridgeCommand.withCaller("zapp.menu.popup", pagePopup);
 }
 
 // Handlers are named and `on thread.main`: Z doesn't yet accept a plain

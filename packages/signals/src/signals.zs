@@ -272,7 +272,7 @@ export class Runtime {
     const node = Node.create(NodeState.clean, false);
     const owner = this.state.owner;
     owner.addOwned(node);
-    const first = this.runTracked<T>(node, compute);
+    const first = this.runTracked(node, compute);
     const cell = new MemoCell<T>({ value: first, compute: compute, equals: equals });
     node.run = move (): boolean => cell.recompute();
     return new Memo<T>(this, node, cell);
@@ -428,7 +428,7 @@ export class Runtime {
 
   private function recompute(node: Node): void {
     this.clean(node);
-    const changed = this.runTracked<boolean>(node, node.run);
+    const changed = this.runTracked(node, node.run);
     node.state = NodeState.clean;
     if (!changed) return;
     const observers = node.liveObservers();
