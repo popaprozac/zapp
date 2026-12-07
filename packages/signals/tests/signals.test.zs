@@ -67,7 +67,7 @@ test "updates apply in order at flush" {
 test "a memo follows its signals after flush" {
   const rt = manual();
   const count = rt.signal(2);
-  const doubled = rt.memo<i32>(move (): i32 => count.get() * 2);
+  const doubled = rt.memo(move (): i32 => count.get() * 2);
   expect(doubled.get()).toEqual(4);
   count.set(5);
   expect(doubled.get()).toEqual(4);
@@ -100,8 +100,8 @@ test "a diamond runs its effect once with consistent values" {
   const rt = manual();
   const log = Log.create();
   const base = rt.signal(1);
-  const left = rt.memo<i32>(move (): i32 => base.get() + 1);
-  const right = rt.memo<i32>(move (): i32 => base.get() * 10);
+  const left = rt.memo(move (): i32 => base.get() + 1);
+  const right = rt.memo(move (): i32 => base.get() * 10);
   const view = rt.root(move (): void => {
     rt.effect(move (): void => log.add(left.get() + right.get()));
   });
@@ -132,7 +132,7 @@ test "memoWith stops propagation at an equal value" {
   const rt = manual();
   const log = Log.create();
   const count = rt.signal(1);
-  const parity = rt.memoWith<i32>(
+  const parity = rt.memoWith(
     move (): i32 => count.get() % 2,
     (in previous: i32, in next: i32): boolean => previous == next
   );
@@ -197,7 +197,7 @@ test "untrack reads without subscribing" {
   const ignored = rt.signal(10);
   const view = rt.root(move (): void => {
     rt.effect(move (): void => {
-      log.add(tracked.get() + rt.untrack<i32>(move (): i32 => ignored.get()));
+      log.add(tracked.get() + rt.untrack(move (): i32 => ignored.get()));
     });
   });
   rt.flush();
@@ -270,7 +270,7 @@ test "struct values with owned fields copy out and replace on flush" {
     Note({ title: "Draft", pinned: false }),
     (in previous: Note, in next: Note): boolean => previous.title == next.title && previous.pinned == next.pinned
   );
-  const title = rt.memo<String>(move (): String => {
+  const title = rt.memo(move (): String => {
     const current = note.get();
     return copy current.title;
   });

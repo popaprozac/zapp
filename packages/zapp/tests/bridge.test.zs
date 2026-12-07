@@ -60,12 +60,12 @@ test "the snapshot carries the shape and every value" on thread.main {
   const rt = new Runtime(RuntimeOptions());
   const title = rt.signal("Draft");
   const count = rt.signal(2);
-  const doubled = rt.memo<i32>(move (): i32 => count.get() * 2);
+  const doubled = rt.memo(move (): i32 => count.get() * 2);
   const presence = new Channel<Cursor>();
   const session = BridgeSession.create(Bridge({
     name: "editor",
     signals: Array<BridgeSignal>(BridgeSignal.write("title", title), BridgeSignal.read("count", count), BridgeSignal.memo("doubled", doubled)),
-    commands: Array<BridgeCommand>(BridgeCommand.sync<Note, i32, SaveError>("save", save)),
+    commands: Array<BridgeCommand>(BridgeCommand.sync("save", save)),
     channels: Array<BridgeChannel>(BridgeChannel.both("presence", presence)),
   }));
   const script = session.snapshot();
@@ -107,7 +107,7 @@ test "a rejected set is acked with the current value and an error" on thread.mai
 
 test "a call answers ok, a typed error, bad input, or unknown" on thread.main {
   const rt = new Runtime(RuntimeOptions());
-  const session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.sync<Note, i32, SaveError>("save", save)) }));
+  const session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.sync("save", save)) }));
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":1}\n{\"value\":{\"title\":\"t\"}}");
   session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":2}\n{\"value\":{\"title\":\"\"}}");
@@ -170,7 +170,7 @@ test "command handlers and channel listeners may call main-thread code" on threa
   const heard = new Heard({ lines: Array<String>() });
   const listening = presence.listen(move (in cursor: Cursor): void => heard.add(`${mainOnly()} ${cursor.line}`));
   const session = BridgeSession.create(Bridge({
-    commands: Array<BridgeCommand>(BridgeCommand.sync<Note, String, SaveError>("stamp", stamp)),
+    commands: Array<BridgeCommand>(BridgeCommand.sync("stamp", stamp)),
     channels: Array<BridgeChannel>(BridgeChannel.post("presence", presence)),
   }));
   session.receive("{\"kind\":\"hello\"}");
@@ -182,7 +182,7 @@ test "command handlers and channel listeners may call main-thread code" on threa
 
 test "a withCaller command gets the window its session is bound to" on thread.main {
   let session = BridgeSession.create(Bridge({
-    commands: Array<BridgeCommand>(BridgeCommand.withCaller<Nothing, i32, Nothing>("window", windowOf)),
+    commands: Array<BridgeCommand>(BridgeCommand.withCaller("window", windowOf)),
   }));
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"window\",\"id\":1}\n{\"value\":{}}");
