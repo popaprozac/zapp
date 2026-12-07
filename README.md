@@ -7,6 +7,13 @@ first.
 The previous Tauri-style implementation is archived at the tag
 `archive/tauri-model`.
 
+## Packages
+
+- [`packages/signals`](packages/signals): reactive state (signals, memos, effects)
+- [`packages/layout`](packages/layout): the stack layout engine
+- [`packages/zapp`](packages/zapp): apps, windows, views, menus, and the WebView bridge
+- [`packages/js/client`](packages/js/client): `@zapp/client`, what a page imports to reach native code
+
 ## Checking the packages
 
 The packages build with the `z` compiler from z-lang. From the repository root:
