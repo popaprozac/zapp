@@ -7,7 +7,7 @@ import { Runtime, RuntimeOptions } from "signals";
 import { Border, Box, ButtonKind, Color, ControlSize, Font, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Button, Column, Overlay, PressState, Pressable, Row, Sidebar, Spacer, Split, Text, TextField } from "../src/view.zs";
+import { Button, Column, Overlay, PressState, Pressable, Row, Show, Sidebar, Spacer, Split, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -280,4 +280,65 @@ test "a split's leading sidebar starts at its fixed width, else 200; other panes
   const none: View = Split({ panes: Array<View>(Column(), Column()) });
   const noneAdds = adds(in none);
   expect(noneAdds).toEqual("split 1 in 0\npane 2 in 1, 0 wide\ncontainer 3 in 2\npane 4 in 1, 0 wide\ncontainer 5 in 4");
+}
+
+test "a shown child mounts in its parent's stack; hidden, its views go and its effects stop" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const open = rt.signal(false);
+  const label = rt.signal("B");
+  const content: View = Column({
+    children: Array<View>(
+      Text({ value: () => "A" }),
+      Show({ when: move () => open.get(), child: move (): View => Text({ value: move () => label.get() }) }),
+      Text({ value: () => "C" })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  log.clear();
+  open.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("text 4 in 1\ntext 4 = B\nframe 3 = 0,40 100x20\nframe 4 = 0,20 100x20");
+  label.set("B2");
+  rt.flush();
+  expect(log.take()).toEqual("text 4 = B2");
+  open.set(false);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("remove 4\nframe 3 = 0,20 100x20");
+  label.set("B3");
+  rt.flush();
+  expect(log.take()).toEqual("");
+  open.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("text 5 in 1\ntext 5 = B3\nframe 3 = 0,40 100x20\nframe 5 = 0,20 100x20");
+}
+
+test "hiding a child hides what it shows; closing the window takes shown children out" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const outer = rt.signal(true);
+  const inner = rt.signal(true);
+  const content: View = Column({
+    children: Array<View>(
+      Show({
+        when: move () => outer.get(),
+        child: move (): View => Row({
+          children: Array<View>(Show({ when: move () => inner.get(), child: (): View => Text({ value: () => "inner" }) })),
+        }),
+      }),
+      Show({ when: () => true, child: (): View => Text({ value: () => "kept" }) })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.take()).toEqual("container 1 in 0\ncontainer 2 in 1\ntext 3 in 1\ntext 4 in 2\ntext 3 = kept\ntext 4 = inner\nframe 1 = 0,0 400x300\nframe 2 = 0,0 100x20\nframe 3 = 0,20 100x20\nframe 4 = 0,0 100x20");
+  outer.set(false);
+  rt.flush();
+  expect(log.take()).toEqual("remove 4\nremove 2");
+  tree.dispose();
+  expect(log.take()).toEqual("remove 3\nrelease");
 }

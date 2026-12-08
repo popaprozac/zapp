@@ -114,6 +114,10 @@ export class Node {
   internal styled: Style;
   internal measure: Option<Measure>;
   internal children: Array<Node>;
+  // What layout places: the children, with each fragment's children in its
+  // place. Kept current by insert and remove.
+  internal laid: Array<Node>;
+  internal isFragment: boolean;
   internal parent: Option<Weak<Node>>;
   internal placed: Frame;
   // Set when the node or a descendant changed since it was last placed; its
@@ -135,6 +139,8 @@ export class Node {
     this.styled = style;
     this.measure = measure;
     this.children = Array<Node>();
+    this.laid = Array<Node>();
+    this.isFragment = false;
     this.parent = Option.none;
     this.placed = Frame({ x: 0, y: 0, width: 0, height: 0 });
     this.dirty = true;
@@ -150,6 +156,15 @@ export class Node {
 
   static function container(style: Style): Node {
     return new Node(style, Option.none);
+  }
+
+  // A node without a box of its own: its children lay out as children of its
+  // nearest ancestor that isn't a fragment, like CSS display: contents. Its
+  // style and frame are unused.
+  static function fragment(): Node {
+    let node = new Node(Style(), Option.none);
+    node.isFragment = true;
+    return node;
   }
 
   // A leaf's children are not laid out; its measure decides its size.
@@ -198,6 +213,7 @@ export class Node {
     if (index >= kept.length) next.push(child);
     this.children = move next;
     child.adopt(weak this);
+    this.relay();
     this.markDirty();
   }
 
@@ -215,6 +231,7 @@ export class Node {
     if (!found) return;
     this.children = move kept;
     child.orphan();
+    this.relay();
     this.markDirty();
   }
 
@@ -232,7 +249,8 @@ export class Node {
     this.remembered.clear();
     this.rememberedNext = 0;
     this.arranged = false;
-    if (this.dirty) return;
+    // A fragment is never placed, so never clean: it always passes it on.
+    if (this.dirty && !this.isFragment) return;
     this.dirty = true;
     const owner = this.owner();
     match (owner) {
@@ -258,6 +276,24 @@ export class Node {
       none => {}
     }
     return found;
+  }
+
+  // Rebuilds the laid children of the node that places this one's: itself,
+  // or for a fragment its nearest ancestor that isn't one.
+  internal function relay(inout this): void {
+    if (this.isFragment) {
+      const owner = this.owner();
+      match (owner) {
+        some(parent) => {
+          parent.relay();
+        }
+        none => {}
+      }
+      return;
+    }
+    let laid = Array<Node>();
+    collectLaid(this, inout laid);
+    this.laid = move laid;
   }
 
   internal function adopt(inout this, parent: Weak<Node>): void {
@@ -400,7 +436,7 @@ function contentOf(node: Node, size: Proposal): Size {
   }
   const row = style.stack == Stack.row;
   sizeStack(node, row, row ? innerWidth : innerHeight, row ? innerHeight : innerWidth, inout widths, inout heights);
-  const along = total(widths) + gapTotal(style.gap, node.children.length);
+  const along = total(widths) + gapTotal(style.gap, node.laid.length);
   const across = largest(heights);
   if (row) return Size({ width: along + horizontal, height: across + vertical });
   return Size({ width: across + horizontal, height: along + vertical });
@@ -416,12 +452,12 @@ function sizeStack(
   inout mains: Array<f32>,
   inout crosses: Array<f32>
 ): void {
-  const count = node.children.length;
+  const count = node.laid.length;
   let growing = Array<boolean>();
   let reserved: f32 = 0;   // the growing children's minimums
   let index: usize = 0;
   while (index < count) {
-    const child = node.children[index];
+    const child = node.laid[index];
     const childStyle = child.styled;
     // Without a proposed main size there is no free space, so growing
     // children take their content size.
@@ -451,7 +487,7 @@ function sizeStack(
   index = 0;
   while (index < count) {
     if (growing[index]) {
-      const size = sizeChild(node.children[index], row, Option.some(mains[index]), innerCross);
+      const size = sizeChild(node.laid[index], row, Option.some(mains[index]), innerCross);
       mains[index] = row ? size.width : size.height;
       crosses[index] = row ? size.height : size.width;
     }
@@ -491,11 +527,11 @@ function shrinkFits(
   inout mains: Array<f32>,
   inout crosses: Array<f32>
 ): void {
-  const count = node.children.length;
+  const count = node.laid.length;
   let frozen = Array<boolean>();
   let index: usize = 0;
   while (index < count) {
-    const childStyle = node.children[index].styled;
+    const childStyle = node.laid[index].styled;
     frozen.push(growing[index] || !isFit(row ? childStyle.width : childStyle.height));
     index = index + 1;
   }
@@ -518,7 +554,7 @@ function shrinkFits(
     while (index < count && settled) {
       if (!frozen[index]) {
         const share = scaled(mains[index], available, basis);
-        const size = sizeChild(node.children[index], row, Option.some(share), innerCross);
+        const size = sizeChild(node.laid[index], row, Option.some(share), innerCross);
         const got = row ? size.width : size.height;
         if (got > share) {
           mains[index] = got;
@@ -533,7 +569,7 @@ function shrinkFits(
   index = 0;
   while (index < count) {
     if (!frozen[index]) {
-      const size = sizeChild(node.children[index], row, Option.some(scaled(mains[index], available, basis)), innerCross);
+      const size = sizeChild(node.laid[index], row, Option.some(scaled(mains[index], available, basis)), innerCross);
       mains[index] = row ? size.width : size.height;
       crosses[index] = row ? size.height : size.width;
     }
@@ -551,7 +587,7 @@ function scaled(ideal: f32, available: f32, basis: f32): f32 {
 // or max clamps keeps that size and the rest is shared again. Without free
 // space, growing children get their minimum.
 function distribute(node: Node, row: boolean, inout mains: Array<f32>, in growing: Array<boolean>, free: f32): void {
-  const count = node.children.length;
+  const count = node.laid.length;
   let frozen = Array<boolean>();
   let index: usize = 0;
   while (index < count) {
@@ -566,7 +602,7 @@ function distribute(node: Node, row: boolean, inout mains: Array<f32>, in growin
     index = 0;
     while (index < count && settled) {
       if (!frozen[index]) {
-        const childStyle = node.children[index].styled;
+        const childStyle = node.laid[index].styled;
         const share = shareOf(remaining, growOf(row ? childStyle.width : childStyle.height), weight);
         const clamped = clamp(share, row ? childStyle.minWidth : childStyle.minHeight, row ? childStyle.maxWidth : childStyle.maxHeight);
         if (clamped != share) {
@@ -583,7 +619,7 @@ function distribute(node: Node, row: boolean, inout mains: Array<f32>, in growin
   index = 0;
   while (index < count) {
     if (!frozen[index]) {
-      const childStyle = node.children[index].styled;
+      const childStyle = node.laid[index].styled;
       mains[index] = shareOf(remaining, growOf(row ? childStyle.width : childStyle.height), weight);
     }
     index = index + 1;
@@ -595,7 +631,7 @@ function unfrozenWeight(node: Node, row: boolean, in frozen: Array<boolean>): f3
   let index: usize = 0;
   while (index < frozen.length) {
     if (!frozen[index]) {
-      const childStyle = node.children[index].styled;
+      const childStyle = node.laid[index].styled;
       weight = weight + growOf(row ? childStyle.width : childStyle.height);
     }
     index = index + 1;
@@ -617,8 +653,8 @@ function sizeOverlay(
   inout heights: Array<f32>
 ): void {
   let index: usize = 0;
-  while (index < node.children.length) {
-    const child = node.children[index];
+  while (index < node.laid.length) {
+    const child = node.laid[index];
     const size = sizeWithin(child, Proposal({
       width: proposed(child.styled.width, innerWidth),
       height: proposed(child.styled.height, innerHeight),
@@ -667,12 +703,12 @@ function placeStack(node: Node, row: boolean, size: Size, at: Placement): void {
   let mains = Array<f32>();
   let crosses = Array<f32>();
   sizeStack(node, row, Option.some(innerMain), Option.some(innerCross), inout mains, inout crosses);
-  const count = node.children.length;
+  const count = node.laid.length;
   const free = innerMain - total(mains) - gapTotal(style.gap, count);
   let offset = alignOffset(row ? style.alignX : style.alignY, free);
   let index: usize = 0;
   while (index < count) {
-    const child = node.children[index];
+    const child = node.laid[index];
     const main = mains[index];
     const cross = crosses[index];
     const crossOffset = alignOffset(row ? style.alignY : style.alignX, innerCross - cross);
@@ -692,8 +728,8 @@ function placeOverlay(node: Node, size: Size, at: Placement): void {
   let heights = Array<f32>();
   sizeOverlay(node, Option.some(innerWidth), Option.some(innerHeight), inout widths, inout heights);
   let index: usize = 0;
-  while (index < node.children.length) {
-    const child = node.children[index];
+  while (index < node.laid.length) {
+    const child = node.laid[index];
     const width = widths[index];
     const height = heights[index];
     const x = padding.left + alignOffset(style.alignX, innerWidth - width);
@@ -854,6 +890,17 @@ function largest(in values: Array<f32>): f32 {
     index = index + 1;
   }
   return result;
+}
+
+// The children, with each fragment's children in its place.
+function collectLaid(node: Node, inout into: Array<Node>): void {
+  let index: usize = 0;
+  while (index < node.children.length) {
+    const child = node.children[index];
+    if (child.isFragment) collectLaid(child, inout into);
+    else into.push(child);
+    index = index + 1;
+  }
 }
 
 // Rounds to the nearest device pixel.

@@ -8,7 +8,7 @@ import { Runtime, Signal } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Box, ButtonKind, Color, ControlSize, Font, Interaction, PageSpec, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
-import { View, WindowTree } from "./mount.zs";
+import { Mounted, View, WindowTree } from "./mount.zs";
 
 // Children left to right.
 export struct Row on thread.main implements View {
@@ -61,6 +61,79 @@ export struct Sidebar on thread.main implements View {
 export struct Spacer on thread.main implements View {
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     return Node.leaf(Style({ width: Length.grow(1), height: Length.grow(1) }), measureNothing());
+  }
+}
+
+// What `child` makes, while `when` is true. It sits in the parent's stack as
+// the parent's own child would, with its gaps and alignment, and adds no view
+// of its own. Each time `when` turns true, `child` builds it anew; when it
+// turns false, its views go and their effects stop.
+export struct Show on thread.main implements View {
+  when: () => boolean on thread.main;
+  child: () => View on thread.main;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const fragment = Node.fragment();
+    const showing = new Showing({ mounted: Option.none });
+    const link = weak tree;
+    const when = this.when;
+    const build = this.child;
+    const holder = fragment;
+    const shows = showing;
+    tree.addEffect(move (): void => {
+      const wanted = when();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(live) => {
+          let window = live;
+          let state = shows;
+          if (wanted && !state.shown()) {
+            state.mounted = Option.some(window.mountLater(build, parent, holder, 0));
+          } else if (!wanted) {
+            state.hide(inout window);
+          }
+        }
+        failure(error) => {}
+      }
+    });
+    // Never re-runs: its cleanup runs when the views around it go.
+    const rt = tree.runtime();
+    const hides = weak tree;
+    const hidden = showing;
+    tree.addEffect(move (): void => {
+      rt.onCleanup(move (): void => {
+        const upgraded = attempt hides.upgrade();
+        match (upgraded) {
+          success(live) => {
+            let window = live;
+            let state = hidden;
+            state.hide(inout window);
+          }
+          failure(error) => {}
+        }
+      });
+    });
+    return fragment;
+  }
+}
+
+// A Show's child, while it's shown.
+class Showing on thread.main {
+  mounted: Option<Mounted>;
+
+  function shown(): boolean {
+    match (in this.mounted) {
+      some(mounted) => return true;
+      none => return false;
+    }
+  }
+
+  function hide(inout this, inout tree: WindowTree): void {
+    match (this.mounted) {
+      some(mounted) => tree.unmount(in mounted);
+      none => {}
+    }
+    this.mounted = Option.none;
   }
 }
 

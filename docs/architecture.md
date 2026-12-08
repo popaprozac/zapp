@@ -61,7 +61,9 @@ so a new platform's work list is the traits.
   the event loop, and opens windows: `openWindow` returns a `NativeWindow`,
   which the window owns. A `NativeWindow` makes the window's views and
   pages, names each by a `ViewId`, sets their text, state, and frames, and
-  gives each view's layout `Measure`. `src/macos/host.zs`, `views.zs`, and
+  gives each view's layout `Measure`. `removeView` takes a view and the
+  views inside it out of the window and drops what each kept (targets,
+  listeners, a context menu, a page); their ids aren't reused. `src/macos/host.zs`, `views.zs`, and
   `page.zs` implement them; `src/macos/menu.zs` builds the menus from
   `zapp/menu`'s values.
 - `WindowTree` in `src/mount.zs` is the platform-free part of a window. Each
@@ -70,8 +72,11 @@ so a new platform's work list is the traits.
   lays the views out and keeps the window-state signals in sync. Effects set
   the native views through the tree's `NativeWindow` during the flush (a
   title, a text, a button's enabled state, a field's value, a window state);
-  the tree lays out after it. The backend gets a page's options as a
-  `PageSpec`, as it gets a window's as a `WindowSpec`.
+  the tree lays out after it. A view mounted after the window opens (by
+  `Show`) gets its effects under an owner of its own, built and mounted
+  untracked, so they stop when it's taken out, not when the effect that
+  mounted it re-runs. The backend gets a page's options as a `PageSpec`, as
+  it gets a window's as a `WindowSpec`.
 - `bun scripts/check-platform.ts` fails when a package source file outside
   `src/macos/` and `target.zs` imports a native header or `std/objc`, has a
   `raw` native body, or imports `macos/`.
@@ -358,12 +363,29 @@ so a new platform's work list is the traits.
   })
   ```
 
-- Each view gets a layout `Node` and, except `Spacer`, one AppKit view:
+- `Show` holds what its `child` builder makes while `when: () => boolean` is
+  true. The child sits in the parent's stack as the parent's own child would,
+  with its gaps and alignment; `Show` adds no view. Each time `when` turns
+  true, `child` builds it anew, so state its views made starts over. When
+  `when` turns false, or the views around the `Show` go, the child's native
+  views are removed and their effects stop. A removed WebView's page closes.
+  A child mounted later is drawn above its siblings in an `Overlay`.
+
+  ```z
+  Show({
+    when: move () => editing.get(),
+    child: move (): View => TextField({ value: draft, placeholder: "Title" }),
+  })
+  ```
+
+- Each view gets a layout `Node` and, except `Spacer` and `Show`, one AppKit
+  view:
 
   | View | AppKit | Default size |
   | --- | --- | --- |
   | `Row`, `Column`, `Overlay` | flipped NSView; a custom NSBox behind its children when painted | fit (layout) |
   | `Spacer` | none | grow on both axes |
+  | `Show` | none: its child's views sit in its parent | its child's |
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
   | `Button` | push NSButton; borderless when plain | fit |
   | `Pressable` | NSView holding a flipped NSView that fills it | fit (layout) |
@@ -562,6 +584,12 @@ const placed = search.frame();
   overlay, is offered that space the same way.
 - Edges snap to 1/scale points, and frames come from snapped edges, so
   siblings never gap or overlap.
+- `Node.fragment()` holds children that lay out as its parent's own, like
+  CSS `display: contents`: they take part in the parent's stack, gaps, and
+  alignment, and an empty fragment adds no gap. A fragment has no frame of
+  its own, and its children's frames are relative to the parent. Fragments
+  nest. Adding to, removing from, or changing a fragment's children marks
+  the parent dirty.
 - `append` and `insert` move a node from its previous parent. A leaf's
   children are never laid out, and nothing detects a node appended under its
   own descendant.

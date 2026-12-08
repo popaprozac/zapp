@@ -195,6 +195,9 @@ export trait NativeWindow on thread.main {
   function content(): ViewId;
   // Drops every view and page: the window is closing.
   function release(inout this): void;
+  // Takes `view` and every view inside it out of the window, and drops what
+  // each kept: its targets, listeners, menu, page. Returns them all.
+  function removeView(inout this, view: ViewId): Array<ViewId>;
 
   // Each add puts a new view last in `parent` and returns it.
   // A container: top-left origin; layout places its children.
