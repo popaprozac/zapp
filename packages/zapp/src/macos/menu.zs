@@ -14,13 +14,11 @@ internal class MenuHooks on thread.main {
   quit: () => void on thread.main;
 
   function selected(): void {
-    const settle = this.settle;
-    settle();
+    this.settle();
   }
 
   function quitting(): void {
-    const quit = this.quit;
-    quit();
+    this.quit();
   }
 }
 
@@ -33,8 +31,7 @@ internal class ItemState on thread.main {
   visible: Option<() => boolean on thread.main>;
 
   function apply(in item: WebKit.NSMenuItem): boolean {
-    const title = this.title;
-    item.title = title();
+    item.title = this.title();
     let shown = true;
     match (this.visible) {
       some(read) => shown = read();
@@ -281,8 +278,7 @@ internal class ContextMenu on thread.main implements WebKit.NSMenuDelegate {
     menu.removeAllItems();
     let built = this.built;
     built.connections = Array<objc.Connection>();
-    const build = this.items;
-    const items = build();
+    const items = this.items();
     built.add(in items, menu);
   }
 }
@@ -310,7 +306,15 @@ internal function attachContextMenu(
   return delegate;
 }
 
+// The bundle's name when the app runs from a .app, as the menu bar shows it;
+// else the process name.
 function appName(): String on thread.main {
+  const key: WebKit.NSString = "CFBundleName";
+  const bundled = WebKit.NSBundle.mainBundle.objectForInfoDictionaryKey(key);
+  if (bundled instanceof WebKit.NSString) {
+    const name: String = bundled;
+    return name;
+  }
   const name: String = WebKit.NSProcessInfo.processInfo.processName;
   return name;
 }
@@ -446,9 +450,10 @@ function pageAt(content: WebKit.NSView, location: WebKit.NSPoint): WebKit.WKWebV
 }
 
 // WebKit's own page menu keeps copy, paste, spelling, and link items; Reload
-// and Back/Forward would reload or navigate the app's page away. Matched by
-// WebKit's item identifiers, never by translated titles.
-internal function dropPageNavigation(in menu: WebKit.NSMenu): void on thread.main {
+// and Back/Forward would reload or navigate the app's page away, so only dev
+// mode keeps Reload. Matched by WebKit's item identifiers, never by
+// translated titles.
+internal function dropPageNavigation(in menu: WebKit.NSMenu, keepReload: boolean): void on thread.main {
   let index = menu.numberOfItems;
   while (index > 0) {
     index = index - 1;
@@ -457,7 +462,8 @@ internal function dropPageNavigation(in menu: WebKit.NSMenu): void on thread.mai
       const identifier = item.identifier;
       if (identifier != null) {
         const name: String = identifier;
-        if (name == "WKMenuItemIdentifierReload" || name == "WKMenuItemIdentifierGoBack" || name == "WKMenuItemIdentifierGoForward") {
+        const reload = name == "WKMenuItemIdentifierReload" && !keepReload;
+        if (reload || name == "WKMenuItemIdentifierGoBack" || name == "WKMenuItemIdentifierGoForward") {
           menu.removeItemAtIndex(index);
         }
       }

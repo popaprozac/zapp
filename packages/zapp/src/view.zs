@@ -4,9 +4,9 @@
 
 import { thread } from "std/thread";
 import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
-import { Signal } from "signals";
+import { Runtime, Signal } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Color, PageSpec, ViewId } from "./host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, Interaction, PageSpec, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { View, WindowTree } from "./mount.zs";
 
@@ -14,10 +14,11 @@ import { View, WindowTree } from "./mount.zs";
 export struct Row on thread.main implements View {
   style: Style = Style();          // Zapp sets style.stack
   children: Array<View> = Array<View>();
+  box?: () => Box on thread.main;   // paint; layout stays in style
   contextMenu?: () => Array<MenuItem> on thread.main;   // built each time it opens
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.contextMenu, Direction.row, parent, false);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.row, parent, false);
   }
 }
 
@@ -25,10 +26,11 @@ export struct Row on thread.main implements View {
 export struct Column on thread.main implements View {
   style: Style = Style();
   children: Array<View> = Array<View>();
+  box?: () => Box on thread.main;
   contextMenu?: () => Array<MenuItem> on thread.main;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.contextMenu, Direction.column, parent, false);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.column, parent, false);
   }
 }
 
@@ -36,10 +38,11 @@ export struct Column on thread.main implements View {
 export struct Overlay on thread.main implements View {
   style: Style = Style();
   children: Array<View> = Array<View>();
+  box?: () => Box on thread.main;
   contextMenu?: () => Array<MenuItem> on thread.main;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.contextMenu, Direction.overlay, parent, false);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.overlay, parent, false);
   }
 }
 
@@ -50,7 +53,7 @@ export struct Sidebar on thread.main implements View {
   contextMenu?: () => Array<MenuItem> on thread.main;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.contextMenu, Direction.column, parent, true);
+    return tree.mountStack(in this.children, this.style, Option.none, this.contextMenu, Direction.column, parent, true);
   }
 }
 
@@ -62,7 +65,12 @@ export struct Spacer on thread.main implements View {
 }
 
 export struct Text on thread.main implements View {
-  value: () => String;             // read in an effect; wraps to its width
+  value: () => String on thread.main;             // read in an effect; wraps to its width
+  font?: () => Font on thread.main;               // body text when unset
+  color?: () => Color on thread.main;             // Color.label when unset
+  align?: () => TextAlign on thread.main;         // the platform's natural alignment when unset
+  lines?: () => u32 on thread.main;               // most lines; 0 or unset: no limit
+  selectable?: () => boolean on thread.main;      // the user can select and copy it; unset: not
   style: Style = Style();
   contextMenu?: () => Array<MenuItem> on thread.main;
 
@@ -72,14 +80,37 @@ export struct Text on thread.main implements View {
     const node = Node.leaf(this.style, tree.native.measure(label));
     tree.place(node, label);
     tree.bindText(label, node, this.value);
+    match (this.font) {
+      some(font) => tree.bindFont(label, node, font);
+      none => {}
+    }
+    match (this.color) {
+      some(color) => tree.bindTextColor(label, color);
+      none => {}
+    }
+    match (this.align) {
+      some(align) => tree.bindTextAlign(label, align);
+      none => {}
+    }
+    match (this.lines) {
+      some(lines) => tree.bindLines(label, node, lines);
+      none => {}
+    }
+    match (this.selectable) {
+      some(selectable) => tree.bindSelectable(label, selectable);
+      none => {}
+    }
     return node;
   }
 }
 
 export struct Button on thread.main implements View {
-  title: () => String;
+  title: () => String on thread.main;
   onPress: () => void on thread.main;   // AppKit calls handlers on main
-  enabled: () => boolean = () => true;
+  enabled: () => boolean on thread.main = () => true;
+  kind?: () => ButtonKind on thread.main;      // standard when unset
+  size?: () => ControlSize on thread.main;     // regular when unset
+  tint?: () => Color on thread.main;           // the platform's when unset
   style: Style = Style();
   contextMenu?: () => Array<MenuItem> on thread.main;
 
@@ -95,14 +126,119 @@ export struct Button on thread.main implements View {
     tree.place(node, control);
     tree.bindText(control, node, this.title);
     tree.bindEnabled(control, this.enabled);
+    match (this.kind) {
+      some(kind) => tree.bindButtonKind(control, node, kind);
+      none => {}
+    }
+    match (this.size) {
+      some(size) => tree.bindControlSize(control, node, size);
+      none => {}
+    }
+    match (this.tint) {
+      some(tint) => tree.bindTint(control, tint);
+      none => {}
+    }
     return node;
+  }
+}
+
+// A container that takes every click inside it, for a look Button doesn't
+// give: a chip, an outline button, a clickable card or row. Zapp keeps its
+// state and hands it to the box and the content, which follow it. Its content
+// isn't interactive, like a button's title.
+export struct Pressable on thread.main implements View {
+  onPress: () => void on thread.main;
+  content: (state: PressState) => View on thread.main;   // one view, inside the padding
+  box?: (state: PressState) => Box on thread.main;
+  label?: () => String on thread.main;          // what a screen reader says; unset: its content
+  enabled: () => boolean on thread.main = () => true;
+  style: Style = Style();
+  contextMenu?: () => Array<MenuItem> on thread.main;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const state = new PressState(tree.runtime());
+    const reported = state;
+    const press = this.onPress;
+    const settle = tree.settle;
+    const settles = tree.settle;
+    const pressable = tree.native.addPressable(parent, move (): void => {
+      press();
+      settle();
+    }, move (interaction: Interaction): void => {
+      if (reported.apply(interaction)) settles();
+    });
+    tree.attachMenu(pressable, this.contextMenu);
+    const surface = tree.native.addContainer(pressable, false);
+    match (this.box) {
+      some(paint) => {
+        const painted = state;
+        tree.bindBox(surface, move (): Box => paint(painted));
+      }
+      none => {}
+    }
+    match (this.label) {
+      some(label) => tree.bindLabel(pressable, label);
+      none => {}
+    }
+    tree.bindEnabled(pressable, this.enabled);
+    const style = this.style;
+    let node = Node.container(Style({ ...style, stack: Direction.overlay }));
+    tree.place(node, pressable);
+    const build = this.content;
+    const content = build(state);
+    node.append(content.mount(inout tree, surface));
+    return node;
+  }
+}
+
+// A Pressable's state, which its view sets. Reading it in the box or the
+// content subscribes them to it.
+export class PressState on thread.main {
+  private hoveredSignal: Signal<boolean>;
+  private pressedSignal: Signal<boolean>;
+  private focusedSignal: Signal<boolean>;
+
+  constructor(rt: Runtime) {
+    this.hoveredSignal = rt.signal(false);
+    this.pressedSignal = rt.signal(false);
+    this.focusedSignal = rt.signal(false);
+  }
+
+  function hovered(): boolean {      // the pointer is over it
+    return this.hoveredSignal.get();
+  }
+
+  function pressed(): boolean {      // the mouse is down on it, and inside it
+    return this.pressedSignal.get();
+  }
+
+  function focused(): boolean {      // it has keyboard focus
+    return this.focusedSignal.get();
+  }
+
+  // Sets each signal that differs; whether any did.
+  internal function apply(state: Interaction): boolean {
+    let changed = false;
+    if (this.hoveredSignal.get() != state.hovered) {
+      this.hoveredSignal.set(state.hovered);
+      changed = true;
+    }
+    if (this.pressedSignal.get() != state.pressed) {
+      this.pressedSignal.set(state.pressed);
+      changed = true;
+    }
+    if (this.focusedSignal.get() != state.focused) {
+      this.focusedSignal.set(state.focused);
+      changed = true;
+    }
+    return changed;
   }
 }
 
 export struct TextField on thread.main implements View {
   value: Signal<String>;           // two-way: edits set it, sets show up
   placeholder: String = "";
-  onSubmit?: () => void on thread.main;   // Return in the field
+  onSubmit?: () => void on thread.main;   // Return in the field; unset, Return presses the window's primary button
   style: Style = Style({ width: Length.grow(1) });
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {

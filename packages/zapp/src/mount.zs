@@ -1,13 +1,13 @@
 // A window's mounted views. Each View mounts itself into the tree: a native
 // view through the window's NativeWindow, one layout node, and effects for
 // its reactive props. After every callback Zapp dispatches, the app flushes
-// the runtime, and each tree applies what its effects asked of the window and
-// lays out what changed.
+// the runtime, whose effects set the native views, and each tree lays out
+// what changed.
 
 import { thread } from "std/thread";
 import { Frame, Length, Node, Proposal, Stack as Direction, Style, layout } from "layout";
 import { Owner, Runtime, Signal } from "signals";
-import { NativeWindow, ViewId } from "./host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, NativeWindow, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 
 // What an app describes a window's content with. A kind makes its native
@@ -20,41 +20,8 @@ export trait View on thread.main {
 
 // The effects a mount collects, created under the window's root owner once
 // the tree is built. A plain class, so the root's closure may hold it.
-class Effects {
-  items: Array<() => void>;
-}
-
-// What an effect asks of the window. Effects run in the signals runtime,
-// which has no main-thread proof, so they queue these and the tree applies
-// them on the main thread after the flush.
-enum Update {
-  title String,
-  text TextUpdate,          // a text's value or a button's title
-  enabled EnabledUpdate,
-  field FieldUpdate,
-  fullscreen boolean,
-  minimized boolean,
-  zoomed boolean,
-}
-
-struct TextUpdate {
-  view: ViewId;
-  text: String;
-  node: Node;               // remeasured when the text changes
-}
-
-struct EnabledUpdate {
-  view: ViewId;
-  enabled: boolean;
-}
-
-struct FieldUpdate {
-  view: ViewId;
-  text: String;
-}
-
-class Updates {
-  items: Array<Update>;
+class Effects on thread.main {
+  items: Array<() => void on thread.main>;
 }
 
 // A mounted view: its layout node, its native view, and the frame last set on
@@ -79,7 +46,6 @@ export class WindowTree on thread.main {
   roots: Array<LayoutRoot>;        // the content first, then panes, outer first
   placed: Array<Placed>;
   effects: Effects;
-  updates: Updates;
   owner: Option<Owner>;
   settle: () => void on thread.main;   // after any callback that may have written signals
   quit: () => void on thread.main;
@@ -88,14 +54,14 @@ export class WindowTree on thread.main {
   zoomed: Option<Signal<boolean>>;
   focused: Option<Signal<boolean>>;
   arranging: boolean;
+  rt: Runtime;                     // the app's: views that keep state make their signals in it
 
-  static function create(native: NativeWindow, settle: () => void on thread.main, quit: () => void on thread.main): WindowTree {
+  static function create(native: NativeWindow, rt: Runtime, settle: () => void on thread.main, quit: () => void on thread.main): WindowTree {
     return new WindowTree({
       native: native,
       roots: Array<LayoutRoot>(),
       placed: Array<Placed>(),
-      effects: new Effects({ items: Array<() => void>() }),
-      updates: new Updates({ items: Array<Update>() }),
+      effects: new Effects({ items: Array<() => void on thread.main>() }),
       owner: Option.none,
       settle: settle,
       quit: quit,
@@ -104,6 +70,7 @@ export class WindowTree on thread.main {
       zoomed: Option.none,
       focused: Option.none,
       arranging: false,
+      rt: rt,
     });
   }
 
@@ -117,26 +84,36 @@ export class WindowTree on thread.main {
     root.append(top);
   }
 
-  function bindTitle(inout this, title: () => String): void {
-    const updates = this.updates;
+  // Effects reach the tree through a weak link, as native callbacks do.
+  function bindTitle(inout this, title: () => String on thread.main): void {
+    const link = weak this;
     this.effects.items.push(move (): void => {
-      let queue = updates;
-      queue.items.push(Update.title(title()));
+      const text = title();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setTitle(in text);
+        failure(error) => {}
+      }
     });
   }
 
   // Two-way: the window writes each signal when the user changes it, and
-  // setting one moves the window. focused has no effect: setting it doesn't
-  // take focus.
+  // setting one moves the window, when it differs from what the window shows.
+  // focused has no effect: setting it doesn't take focus.
   function bindState(inout this, fullscreen: Option<Signal<boolean>>, minimized: Option<Signal<boolean>>, zoomed: Option<Signal<boolean>>, focused: Option<Signal<boolean>>): void {
-    const updates = this.updates;
     match (in fullscreen) {
       some(signal) => {
         const wanted = signal;
-        const queue = updates;
+        const link = weak this;
         this.effects.items.push(move (): void => {
-          let pending = queue;
-          pending.items.push(Update.fullscreen(wanted.get()));
+          const want = wanted.get();
+          const upgraded = attempt link.upgrade();
+          match (upgraded) {
+            success(tree) => {
+              if (want != tree.native.state().fullscreen) tree.native.setFullscreen(want);
+            }
+            failure(error) => {}
+          }
         });
       }
       none => {}
@@ -144,10 +121,16 @@ export class WindowTree on thread.main {
     match (in minimized) {
       some(signal) => {
         const wanted = signal;
-        const queue = updates;
+        const link = weak this;
         this.effects.items.push(move (): void => {
-          let pending = queue;
-          pending.items.push(Update.minimized(wanted.get()));
+          const want = wanted.get();
+          const upgraded = attempt link.upgrade();
+          match (upgraded) {
+            success(tree) => {
+              if (want != tree.native.state().minimized) tree.native.setMinimized(want);
+            }
+            failure(error) => {}
+          }
         });
       }
       none => {}
@@ -155,10 +138,16 @@ export class WindowTree on thread.main {
     match (in zoomed) {
       some(signal) => {
         const wanted = signal;
-        const queue = updates;
+        const link = weak this;
         this.effects.items.push(move (): void => {
-          let pending = queue;
-          pending.items.push(Update.zoomed(wanted.get()));
+          const want = wanted.get();
+          const upgraded = attempt link.upgrade();
+          match (upgraded) {
+            success(tree) => {
+              if (want != tree.native.state().zoomed) tree.native.setZoomed(want);
+            }
+            failure(error) => {}
+          }
         });
       }
       none => {}
@@ -195,8 +184,9 @@ export class WindowTree on thread.main {
   }
 
   // Creates the collected effects under one root owner.
-  function start(inout this, rt: Runtime): void {
+  function start(inout this): void {
     const effects = this.effects;
+    const rt = this.rt;
     this.owner = Option.some(rt.root(move (): void => {
       let index: usize = 0;
       while (index < effects.items.length) {
@@ -208,41 +198,6 @@ export class WindowTree on thread.main {
 
   function show(): void {
     this.native.show();
-  }
-
-  // Applies what the effects asked of the window since the last call. Window
-  // state moves only when it differs from what the window shows.
-  function update(inout this): void {
-    let index: usize = 0;
-    while (index < this.updates.items.length) {
-      this.apply(in this.updates.items[index]);
-      index = index + 1;
-    }
-    let queue = this.updates;
-    queue.items = Array<Update>();
-  }
-
-  function apply(in update: Update): void {
-    match (in update) {
-      title(text) => this.native.setTitle(in text);
-      text(change) => {
-        if (this.native.setText(change.view, in change.text)) {
-          let node = change.node;
-          node.invalidate();
-        }
-      }
-      enabled(change) => this.native.setEnabled(change.view, change.enabled);
-      field(change) => this.native.setFieldText(change.view, in change.text);
-      fullscreen(want) => {
-        if (want != this.native.state().fullscreen) this.native.setFullscreen(want);
-      }
-      minimized(want) => {
-        if (want != this.native.state().minimized) this.native.setMinimized(want);
-      }
-      zoomed(want) => {
-        if (want != this.native.state().zoomed) this.native.setZoomed(want);
-      }
-    }
   }
 
   // Sets each state signal that differs from the window, then settles once.
@@ -275,8 +230,7 @@ export class WindowTree on thread.main {
       none => {}
     }
     if (changed) {
-      const settle = this.settle;
-      settle();
+      this.settle();
     }
   }
 
@@ -328,9 +282,13 @@ export class WindowTree on thread.main {
   }
 
   // A sidebar is a column drawn with the sidebar material.
-  function mountStack(inout this, in children: Array<View>, style: Style, contextMenu: Option<() => Array<MenuItem> on thread.main>, direction: Direction, parent: ViewId, sidebar: boolean): Node {
+  function mountStack(inout this, in children: Array<View>, style: Style, box: Option<() => Box on thread.main>, contextMenu: Option<() => Array<MenuItem> on thread.main>, direction: Direction, parent: ViewId, sidebar: boolean): Node {
     const container = this.native.addContainer(parent, sidebar);
     this.attachMenu(container, contextMenu);
+    match (box) {
+      some(paint) => this.bindBox(container, paint);
+      none => {}
+    }
     let node = Node.container(Style({ ...style, stack: direction }));
     this.place(node, container);
     let index: usize = 0;
@@ -344,33 +302,195 @@ export class WindowTree on thread.main {
 
   // Sets the view's text to each value: a text's value or a button's title.
   // The node is remeasured when it changes.
-  function bindText(inout this, view: ViewId, node: Node, value: () => String): void {
-    const updates = this.updates;
+  function bindText(inout this, view: ViewId, node: Node, value: () => String on thread.main): void {
+    const link = weak this;
     this.effects.items.push(move (): void => {
-      let queue = updates;
-      queue.items.push(Update.text(TextUpdate({ view: view, text: value(), node: node })));
+      const text = value();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => {
+          if (tree.native.setText(view, in text)) {
+            let changed = node;
+            changed.invalidate();
+          }
+        }
+        failure(error) => {}
+      }
     });
   }
 
-  function bindEnabled(inout this, view: ViewId, enabled: () => boolean): void {
-    const updates = this.updates;
+  function bindEnabled(inout this, view: ViewId, enabled: () => boolean on thread.main): void {
+    const link = weak this;
     this.effects.items.push(move (): void => {
-      let queue = updates;
-      queue.items.push(Update.enabled(EnabledUpdate({ view: view, enabled: enabled() })));
+      const value = enabled();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setEnabled(view, value);
+        failure(error) => {}
+      }
     });
   }
 
   // Shows the signal's value in a text field.
   function bindField(inout this, view: ViewId, value: Signal<String>): void {
-    const updates = this.updates;
+    const link = weak this;
     this.effects.items.push(move (): void => {
-      let queue = updates;
-      queue.items.push(Update.field(FieldUpdate({ view: view, text: value.get() })));
+      const text = value.get();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setFieldText(view, in text);
+        failure(error) => {}
+      }
+    });
+  }
+
+  // Paints a container with each box.
+  function bindBox(inout this, view: ViewId, box: () => Box on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const paint = box();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setBox(view, in paint);
+        failure(error) => {}
+      }
+    });
+  }
+
+  // Sets a text's font to each value; the node is remeasured.
+  function bindFont(inout this, view: ViewId, node: Node, font: () => Font on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const value = font();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => {
+          tree.native.setFont(view, in value);
+          let changed = node;
+          changed.invalidate();
+        }
+        failure(error) => {}
+      }
+    });
+  }
+
+  function bindTextColor(inout this, view: ViewId, color: () => Color on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const value = color();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setTextColor(view, in value);
+        failure(error) => {}
+      }
+    });
+  }
+
+  function bindTextAlign(inout this, view: ViewId, align: () => TextAlign on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const value = align();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setTextAlign(view, value);
+        failure(error) => {}
+      }
+    });
+  }
+
+  function bindSelectable(inout this, view: ViewId, selectable: () => boolean on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const value = selectable();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setSelectable(view, value);
+        failure(error) => {}
+      }
+    });
+  }
+
+  function runtime(): Runtime {
+    return this.rt;
+  }
+
+  // What a screen reader calls the view.
+  function bindLabel(inout this, view: ViewId, label: () => String on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const value = label();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setAccessibilityLabel(view, in value);
+        failure(error) => {}
+      }
+    });
+  }
+
+  // A line limit changes the text's measured size.
+  function bindLines(inout this, view: ViewId, node: Node, lines: () => u32 on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const value = lines();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => {
+          tree.native.setLines(view, value);
+          let changed = node;
+          changed.invalidate();
+        }
+        failure(error) => {}
+      }
+    });
+  }
+
+  // A button's kind and size change its measured size.
+  function bindButtonKind(inout this, view: ViewId, node: Node, kind: () => ButtonKind on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const value = kind();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => {
+          tree.native.setButtonKind(view, value);
+          let changed = node;
+          changed.invalidate();
+        }
+        failure(error) => {}
+      }
+    });
+  }
+
+  function bindControlSize(inout this, view: ViewId, node: Node, size: () => ControlSize on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const value = size();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => {
+          tree.native.setControlSize(view, value);
+          let changed = node;
+          changed.invalidate();
+        }
+        failure(error) => {}
+      }
+    });
+  }
+
+  function bindTint(inout this, view: ViewId, color: () => Color on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const value = color();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setTint(view, in value);
+        failure(error) => {}
+      }
     });
   }
 
   // An effect created with the window's, under its root owner.
-  function addEffect(inout this, effect: () => void): void {
+  function addEffect(inout this, effect: () => void on thread.main): void {
     this.effects.items.push(effect);
   }
 

@@ -1,30 +1,43 @@
 // The macOS pages: a WebView per page, its zapp:// files, navigation policy,
 // and bridge messages.
 
+import { build } from "std/build";
+import console from "std/console";
 import objc from "std/objc";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { BridgeSession } from "../bridge.zs";
+import { devServer, forwardedAddress } from "../devserver.zs";
 import { PageSpec } from "../host.zs";
 import { NavigationPolicy, NavigationRequest, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
 import { PageUI, openOutside } from "./pageui.zs";
+import { nsColor } from "./color.zs";
 import { dropPageNavigation } from "./menu.zs";
+
+// Dev builds (no --release): a page's menu keeps Reload and adds Inspect
+// Element, Safari's Develop menu can attach, and pages come from the dev
+// server in ZAPP_DEV_URL when `zapp dev` sets it. Release builds compile none
+// of it in.
+const DEV = !build.release;
 
 // A page for `spec`, loading from zapp://app/, served from the entry's folder.
 // Every WebView shares the default persistent data store, so pages share
 // storage.
 internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, settle: () => void on thread.main): Page on thread.main {
   const entry: WebKit.NSString = copy spec.entry;
-  let root: String = entry.stringByDeletingLastPathComponent;
-  if (root == "") root = ".";
+  const root = pageFolder(in spec.entry, bundleResources());
   const configuration = WebKit.WKWebViewConfiguration.new();
   configuration.preferences.javaScriptCanOpenWindowsAutomatically = false;   // macOS defaults it on
-  const server = new Files({ root: root });
+  let upstream: Option<DevServer> = Option.none;
+  if comptime (DEV) {
+    upstream = devServerFromEnvironment();
+  }
+  const server = new Files({ root: root, upstream: upstream });
   const files = objc.adapt<WebKit.WKURLSchemeHandler>(server);
   configuration.setURLSchemeHandler(files, forURLScheme: "zapp");
   const controller = configuration.userContentController;
-  const webview = makeWebView(in spec, configuration);
+  const webview = makeWebView(in spec, configuration, DEV);
   let page = new Page({
     view: webview,
     controller: controller,
@@ -55,18 +68,22 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
   return page;
 }
 
-// A page's WebView with its options; loads nothing.
-internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebViewConfiguration): PageWebView on thread.main {
+// A page's WebView with its options, and dev mode's when `dev`; loads nothing.
+internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebViewConfiguration, dev: boolean): PageWebView on thread.main {
+  if comptime (DEV) {
+    // WebKit's private key for Inspect Element; read when the WebView is made.
+    if (dev) configuration.preferences.setValue(WebKit.NSNumber.numberWithBool(true), forKey: "developerExtrasEnabled");
+  }
   match (in spec.userAgentSuffix) {
     some(suffix) => configuration.applicationNameForUserAgent = copy suffix;
     none => {}
   }
-  const webview = new PageWebView(WebKit.CGRectMake(0, 0, 0, 0), configuration);
-  webview.inspectable = spec.inspectable;
+  const webview = new PageWebView(WebKit.CGRectMake(0, 0, 0, 0), configuration, dev);
+  webview.inspectable = spec.inspectable || dev;
   webview.pageZoom = spec.zoom;
   webview.allowsMagnification = spec.pinchToZoom;
   match (in spec.underPageColor) {
-    some(color) => webview.underPageBackgroundColor = WebKit.NSColor.colorWithSRGBRed(color.red, green: color.green, blue: color.blue, alpha: color.alpha);
+    some(color) => webview.underPageBackgroundColor = nsColor(in color);
     none => {}
   }
   match (in spec.userAgent) {
@@ -76,16 +93,19 @@ internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebView
   return webview;
 }
 
-// A page's WebView. WebKit's own context menu loses Reload and Back/Forward,
-// which would reload or navigate the app's page away.
+// A page's WebView. WebKit's own context menu loses Back/Forward, which would
+// navigate the app's page away, and Reload outside dev mode.
 class PageWebView extends WebKit.WKWebView on thread.main {
-  constructor(frame: WebKit.NSRect, configuration: WebKit.WKWebViewConfiguration) {
+  private dev: boolean;
+
+  constructor(frame: WebKit.NSRect, configuration: WebKit.WKWebViewConfiguration, dev: boolean) {
     super.initWithFrame(frame, configuration: configuration);
+    this.dev = dev;
   }
 
   override function willOpenMenu(in menu: WebKit.NSMenu, in event: WebKit.NSEvent): void as "willOpenMenu:withEvent:" {
     super.willOpenMenu(menu, withEvent: event);
-    dropPageNavigation(in menu);
+    dropPageNavigation(in menu, this.dev);
   }
 }
 
@@ -189,8 +209,7 @@ class Messages on thread.main implements WebKit.WKScriptMessageHandler {
         }
         failure(error) => {}
       }
-      const settle = this.settle;
-      settle();
+      this.settle();
     }
   }
 }
@@ -257,11 +276,11 @@ function navigationRequest(in action: WebKit.WKNavigationAction): NavigationRequ
   return NavigationRequest({ scheme: scheme, host: host, target: target, download: action.shouldPerformDownload });
 }
 
-// Serves zapp://app/<path> from the entry's folder. shortcut: files come from
-// the working directory; embedded builds (std/embed) and the Vite dev server
-// come with the web tooling.
+// Serves zapp://app/<path> from the entry's folder (see pageFolder), or from
+// the dev server in a dev build that has one.
 class Files on thread.main implements WebKit.WKURLSchemeHandler {
   root: String;
+  upstream: Option<DevServer>;
 
   function start(
     in webView: WebKit.WKWebView,
@@ -277,6 +296,15 @@ class Files on thread.main implements WebKit.WKURLSchemeHandler {
     if (host == null || requested == null || !host.isEqualToString("app") || requested.containsString("..")) {
       refuse(task, 403);
       return;
+    }
+    if comptime (DEV) {
+      match (in this.upstream) {
+        some(server) => {
+          server.forward(in task, url);
+          return;
+        }
+        none => {}
+      }
     }
     const path: String = requested;
     const file: WebKit.NSString = `${this.root}${path}`;
@@ -299,7 +327,119 @@ class Files on thread.main implements WebKit.WKURLSchemeHandler {
   function stop(
     in webView: WebKit.WKWebView,
     in task: WebKit.WKURLSchemeTask
-  ): void as "webView:stopURLSchemeTask:" {}
+  ): void as "webView:stopURLSchemeTask:" {
+    if comptime (DEV) {
+      match (in this.upstream) {
+        some(server) => server.stop(in task);
+        none => {}
+      }
+    }
+  }
+}
+
+// Where a page's files come from: the entry's folder, inside the app bundle's
+// Resources when there is one, else relative to the working directory.
+internal function pageFolder(in entry: String, resources: Option<String>): String {
+  const path: WebKit.NSString = copy entry;
+  const folder: String = path.stringByDeletingLastPathComponent;
+  match (resources) {
+    some(base) => return folder == "" ? base : `${base}/${folder}`;
+    none => return folder == "" ? "." : folder;
+  }
+}
+
+// The Resources folder of the .app the app runs from, if it runs from one.
+internal function bundleResources(): Option<String> on thread.main {
+  const bundle = WebKit.NSBundle.mainBundle;
+  const resources = bundle.resourcePath;
+  if (resources == null || !bundle.bundlePath.pathExtension.isEqualToString("app")) return Option.none;
+  const path: String = resources;
+  return Option.some(path);
+}
+
+// The dev server `zapp dev` names in ZAPP_DEV_URL, when it is plain http on
+// this machine. One per page.
+function devServerFromEnvironment(): Option<DevServer> on thread.main {
+  const key: WebKit.NSString = "ZAPP_DEV_URL";
+  const value = WebKit.NSProcessInfo.processInfo.environment.objectForKey(key);
+  if (!(value instanceof WebKit.NSString)) return Option.none;
+  const text: String = value;
+  match (devServer(in text)) {
+    some(base) => {
+      const configuration = WebKit.NSURLSessionConfiguration.ephemeralSessionConfiguration;
+      // Answers arrive on the main queue, where WebKit's scheme tasks live.
+      const session = WebKit.NSURLSession.sessionWithConfiguration(configuration, delegate: null, delegateQueue: WebKit.NSOperationQueue.mainQueue);
+      return Option.some(new DevServer({ base: base, session: session, stopped: WebKit.NSMutableSet.new() }));
+    }
+    none => {
+      console.log(`ZAPP_DEV_URL isn't plain http on this machine, so pages load their files: ${text}`);
+      return Option.none;
+    }
+  }
+}
+
+// Forwards a page's requests to the dev server with their method, headers,
+// and body, and answers with its status, headers, and body under the
+// zapp://app URL, so the page keeps the app origin. Its live-update socket
+// connects to the dev server directly. shortcut: a request WebKit stops still
+// runs to the end and its answer is dropped; fine for a local server.
+class DevServer on thread.main {
+  base: String;
+  session: WebKit.NSURLSession;
+  stopped: WebKit.NSMutableSet;   // tasks WebKit stopped: answering one throws
+
+  function forward(in task: WebKit.WKURLSchemeTask, url: WebKit.NSURL): void {
+    let target = "";
+    const absolute = url.absoluteString;
+    if (absolute != null) {
+      const text: String = absolute;
+      const base = copy this.base;
+      match (forwardedAddress(in base, in text)) {
+        some(address) => target = address;
+        none => {}
+      }
+    }
+    const address: WebKit.NSString = copy target;
+    const remote = WebKit.NSURL.URLWithString(address);
+    if (target == "" || remote == null) {
+      refuse(task, 400);
+      return;
+    }
+    const original = task.request;
+    const request = WebKit.NSMutableURLRequest.requestWithURL(remote);
+    const method = original.HTTPMethod;
+    if (method != null) request.HTTPMethod = method;
+    request.allHTTPHeaderFields = original.allHTTPHeaderFields;
+    request.HTTPBody = original.HTTPBody;
+    const held = task;
+    const stopped = this.stopped;
+    const job = this.session.dataTaskWithRequest(request, completionHandler: move (data, response, error): void => {
+      if (stopped.containsObject(held)) {
+        stopped.removeObject(held);
+        return;
+      }
+      if (error != null) {
+        console.log(`The dev server didn't answer ${target}`);
+        held.didFailWithError(error);
+        return;
+      }
+      if (response instanceof WebKit.NSHTTPURLResponse) {
+        const answer = WebKit.NSHTTPURLResponse.alloc().initWithURL(url, statusCode: response.statusCode, HTTPVersion: "HTTP/1.1", headerFields: response.allHeaderFields);
+        if (answer != null) {
+          held.didReceiveResponse(answer);
+          if (data != null) held.didReceiveData(data);
+          held.didFinish();
+          return;
+        }
+      }
+      refuse(held, 502);
+    });
+    job.resume();
+  }
+
+  function stop(in task: WebKit.WKURLSchemeTask): void {
+    this.stopped.addObject(task);
+  }
 }
 
 // WebKit needs exact types for module scripts and stylesheets; it sniffs the rest.

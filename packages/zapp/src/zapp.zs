@@ -8,7 +8,24 @@
 
 import { thread } from "std/thread";
 import { Runtime, RuntimeOptions, Signal } from "signals";
-import { Color as PageColor, Host, NativeWindow, WindowSpec } from "./host.zs";
+import {
+  Adaptive as AdaptiveColor,
+  Border as BoxBorder,
+  Box as PaintBox,
+  ButtonKind as ButtonRole,
+  Color as PageColor,
+  ControlSize as ControlScale,
+  CustomFont as FamilyFont,
+  Font as TextFont,
+  Host,
+  NativeWindow,
+  Rgb as RgbColor,
+  Shadow as BoxShadow,
+  SystemFont as SystemTextFont,
+  TextAlign as TextAlignment,
+  TextStyle as FontTextStyle,
+  WindowSpec,
+} from "./host.zs";
 import { Menu, defaultMenu } from "./menu.zs";
 import { View as AnyView, WindowTree } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
@@ -16,6 +33,8 @@ import {
   Button as ButtonView,
   Column as ColumnView,
   Overlay as OverlayView,
+  PressState as PressableState,
+  Pressable as PressableView,
   Row as RowView,
   Sidebar as SidebarView,
   Spacer as SpacerView,
@@ -30,6 +49,8 @@ export type View = AnyView;
 export type Row = RowView;
 export type Column = ColumnView;
 export type Overlay = OverlayView;
+export type Pressable = PressableView;
+export type PressState = PressableState;
 export type Sidebar = SidebarView;
 export type Spacer = SpacerView;
 export type Text = TextView;
@@ -38,9 +59,21 @@ export type TextField = TextFieldView;
 export type WebView = WebViewView;
 export type Split = SplitView;
 export type Color = PageColor;
+export type Rgb = RgbColor;
+export type Adaptive = AdaptiveColor;
+export type Box = PaintBox;
+export type Border = BoxBorder;
+export type Shadow = BoxShadow;
+export type Font = TextFont;
+export type TextStyle = FontTextStyle;
+export type SystemFont = SystemTextFont;
+export type CustomFont = FamilyFont;
+export type TextAlign = TextAlignment;
+export type ButtonKind = ButtonRole;
+export type ControlSize = ControlScale;
 
 export struct Window {
-  title: () => String;
+  title: () => String on thread.main;
   width: f32 = 800;                // initial content size in points
   height: f32 = 600;
   minWidth: f32 = 0;               // smallest content size the user can drag to
@@ -174,6 +207,18 @@ export class App on thread.main {
     this.menuSet = true;
   }
 
+  // Font files whose families text can name with Font.custom, before the
+  // windows that use them open. Each path is like a page's entry: from the
+  // working folder, or the app's Resources once bundled (ship them with
+  // build.resources). A file that can't be added logs a line.
+  function fonts(files: Array<String>): void {
+    let index: usize = 0;
+    while (index < files.length) {
+      this.host.addFont(in files[index]);
+      index = index + 1;
+    }
+  }
+
   // Runs until the last window closes or quit(); returns the quit code.
   function run(inout this): i32 {
     if (!this.menuSet) this.menu(defaultMenu());
@@ -193,7 +238,6 @@ export class App on thread.main {
     let index: usize = 0;
     while (index < this.windows.length) {
       let tree = this.windows[index];
-      tree.update();
       tree.arrange();
       tree.send();
       index = index + 1;
@@ -253,7 +297,7 @@ function closeWindow(in link: Weak<App>, closing: WindowTree): void on thread.ma
 function openWindow(app: App, rt: Runtime, window: Window, native: NativeWindow): WindowTree on thread.main {
   const settles = weak app;
   const quits = weak app;
-  let tree = WindowTree.create(native, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
+  let tree = WindowTree.create(native, rt, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
   tree.mountContent(in window.content);
   tree.bindTitle(window.title);
   const { fullscreen, minimized, zoomed, focused, ref } = move window;
@@ -267,7 +311,7 @@ function openWindow(app: App, rt: Runtime, window: Window, native: NativeWindow)
   tree.bindState(fullscreen, minimized, zoomed, focused);
   const closes = weak app;
   tree.listen(move (closing: WindowTree): void => closeWindow(in closes, closing));
-  tree.start(rt);
+  tree.start();
   return tree;
 }
 

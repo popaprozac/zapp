@@ -20,8 +20,11 @@ view.dispose();  // disposes the effect and runs its cleanups
 ```
 
 Writes are applied at `rt.flush()`, and the runtime never decides when to
-flush: the caller does, or the `Scheduler` in its options. The full contract is
-in [docs/architecture.md](../../docs/architecture.md#reactivity-packagessignals).
+flush: the caller does, or the `Scheduler` in its options. Everything runs on
+the main thread (`on thread.main`), so effects may touch main-only state; work
+on another thread writes back with `await on thread.main { ... }`. The full
+contract is in
+[docs/architecture.md](../../docs/architecture.md#reactivity-packagessignals).
 
 ## Tests
 

@@ -5,6 +5,7 @@ import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { Host, NativeWindow, WindowSpec } from "../host.zs";
 import { Menu } from "../menu.zs";
+import { addFontFile } from "./font.zs";
 import { NativeMenu, installMenuBar } from "./menu.zs";
 import { MacWindow } from "./views.zs";
 
@@ -23,6 +24,10 @@ export class MacHost on thread.main implements Host {
 
   function openWindow(inout this, in spec: WindowSpec): NativeWindow {
     return new MacWindow(spec);
+  }
+
+  function addFont(in path: String): void {
+    addFontFile(in path);
   }
 
   function run(): void {

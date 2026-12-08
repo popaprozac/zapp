@@ -68,8 +68,7 @@ class Driver extends WebKit.NSView on thread.main {
   }
 
   function next(): void {
-    const loop = WebKit.NSRunLoop.mainRunLoop;
-    loop.performSelector(
+    WebKit.NSRunLoop.mainRunLoop.performSelector(
       objc.selector(Driver.tick),
       target: this,
       argument: this,

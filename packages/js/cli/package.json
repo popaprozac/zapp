@@ -1,0 +1,9 @@
+{
+  "name": "@zapp/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "zapp": "./src/zapp.ts"
+  }
+}

@@ -26,6 +26,7 @@ packages/
     src/macos/         the macOS backend
   js/
     client/            @zapp/client: bridge client and the ZSignal contract
+    cli/               @zapp/cli: the zapp command (zapp dev, zapp build)
 scripts/
   check-platform.ts    fails on platform code outside a backend
 templates/
@@ -66,11 +67,11 @@ so a new platform's work list is the traits.
 - `WindowTree` in `src/mount.zs` is the platform-free part of a window. Each
   view kind mounts itself into it (`View.mount`): a native view through the
   tree's `NativeWindow`, a layout node, and effects for its props. The tree
-  lays the views out and keeps the window-state signals in sync. Effects
-  don't call the backend; they queue updates (a title, a text, a button's
-  enabled state, a field's value, a window state) that the tree applies on
-  main after each flush, before layout. The backend gets a page's options as
-  a `PageSpec`, as it gets a window's as a `WindowSpec`.
+  lays the views out and keeps the window-state signals in sync. Effects set
+  the native views through the tree's `NativeWindow` during the flush (a
+  title, a text, a button's enabled state, a field's value, a window state);
+  the tree lays out after it. The backend gets a page's options as a
+  `PageSpec`, as it gets a window's as a `WindowSpec`.
 - `bun scripts/check-platform.ts` fails when a package source file outside
   `src/macos/` and `target.zs` imports a native header or `std/objc`, has a
   `raw` native body, or imports `macos/`.
@@ -90,7 +91,10 @@ so a new platform's work list is the traits.
   TitleBar.hidden` hides the title and makes the title bar transparent, so the
   content runs under the traffic lights. The content must leave room for
   them. A page draws its own title bar by marking elements `data-zapp-drag`
-  (see window grants below).
+  (see window grants below). Dragging such a window by its top strip makes
+  AppKit print "Warning: Window move completed without beginning" when the
+  drag ends. AppKit prints it for any window whose title bar is transparent
+  and whose title is hidden, without Zapp, and Zapp leaves it as is.
 - A window's state can be two-way `Signal<boolean>`s, like
   `TextField.value`: `fullscreen`, `minimized`, and `zoomed` move the window
   when set, and the window sets them, and `focused`, when the user changes it.
@@ -98,6 +102,18 @@ so a new platform's work list is the traits.
   Setting `focused` does nothing. A page gets the state through the same
   signals in its bridge (`BridgeSignal.write("fullscreen", fullscreen)`).
   A `Window(...)` can leave them out.
+- Zooming, from any source (the green button, the title bar, Window > Zoom,
+  `zoom`, the `zoomed` signal), animates a frame at a time: AppKit picks the
+  target, then a display link on the window's screen sets a plain frame on
+  each refresh, eased, over AppKit's duration. Layout and a WebView follow
+  every step; AppKit's own animation leaves a WebView at its old size until
+  the end. Any other animated frame change (`setFrame:display:animate:`) is
+  run the same way. While a zoom runs, the window reports the state it is
+  zooming to. A zoom that interrupts one picks its target from where the
+  first was going, and unzooming returns to the frame from before the first
+  zoom. Moving or resizing the window by hand stops a transition where it is.
+  Reduce Motion, a hidden window, and fullscreen (which AppKit animates)
+  change the frame at once.
 - Actions on a window go through a `WindowRef`: make one, pass it as
   `Window({ ref })`, and call `close`, `minimize`, `zoom`, `center`, or
   `focus` from any callback, including the window's own views (a value
@@ -179,9 +195,10 @@ so a new platform's work list is the traits.
   it reads, a signal or a plain field; build the Array with `if`s to add or
   leave out items. A view without one passes the click to its parent, so a
   container's menu covers its children. Text fields keep AppKit's edit
-  menu, and a page's menu is WebKit's without Reload, Back, and Forward,
-  which would reload or navigate the app's page away (matched by WebKit's
-  item identifiers). A page shows its own menu with the `menuPopup` grant.
+  menu, and a page's menu is WebKit's without Back and Forward, which would
+  navigate the app's page away, and without Reload outside dev mode
+  (matched by WebKit's item identifiers). A page shows its own menu with the
+  `menuPopup` grant.
 
   ```z
   Row({
@@ -215,14 +232,141 @@ so a new platform's work list is the traits.
   stays fixed. The closure is the explicit form of the getter Solid's JSX
   compiler writes around a prop expression. `TextField` takes a
   `Signal<String>`: edits set it, and sets show in the field. Style is static.
+- `Row`, `Column`, and `Overlay` take an optional `box: () => Box`, how the
+  container is painted: `background`, `border` (width and color), `radius`,
+  and `shadow` (`none`, `small`, `medium`, `large`). The border draws inside
+  the frame and the shadow outside; neither changes layout, which stays in
+  `style`. `clip: true` cuts the children to the box's shape inside its
+  border, like CSS's `overflow: hidden`; the shadow isn't cut. `opacity`
+  (0 to 1) fades the container, its shadow, and its children as one, like
+  CSS's `opacity`; at 0 it still takes clicks. Without a box, a container
+  paints nothing and gets no effect. Native controls take no box: they keep
+  the platform's own drawing.
+
+  ```z
+  const card = Box({ background: Color.surface, border: Border({ width: 1 }), radius: 10, shadow: Shadow.small, clip: true });
+  Column({ style: Style({ padding: Insets.all(16) }), box: () => card, children: ... })
+  Row({ box: move () => Box({ background: selected.get() ? Color.selection : Color.clear }) })
+  ```
+
+- A `Color` is a role or an exact color. Roles (`label`, `secondaryLabel`,
+  `tertiaryLabel`, `accent`, `onAccent`, `background`, `surface`,
+  `selection`, `separator`, `fill`, `danger`, `success`, `warning`, `link`,
+  `clear`) are drawn the platform's way and follow light and dark mode.
+  `Color.rgb(Rgb({ ... }))` is the same sRGB color in both; `Color.adaptive(
+  Adaptive({ light, dark }))` is one sRGB color in each. On macOS each role
+  is a dynamic NSColor (`surface` is `textBackgroundColor`; `fill` is
+  `systemFillColor`, macOS 14+), and a painted container has a custom NSBox
+  behind its children, which resolves those colors whenever the appearance
+  changes. Once its box clips, the children move into a layer-backed view
+  above the NSBox, inset by the border, that clips to bounds with the inner
+  corner radius; the NSBox and its shadow stay outside it. Opacity is the
+  container's `alphaValue`, which a layer-backed view applies to its subviews
+  as one group.
+- `Text` takes an optional `font: () => Font` and `color: () => Color`;
+  unset, it is body text in `Color.label`. A `Font` is a text style
+  (`largeTitle`, `title`, `subtitle`, `headline`, `body`, `callout`,
+  `caption`), which each platform sizes its own way, or the system font at a
+  size, plain or monospaced: `Font.system(SystemFont({ size: 15 }))`,
+  `Font.monospaced(SystemFont({ size: 12 }))`, or a family, in its regular
+  face: `Font.custom(CustomFont({ family: "Georgia", size: 15 }))`. The
+  family is one installed on the machine or one the app added; it matches in
+  any case; when there is none the text uses the system font at that size,
+  and Zapp logs a line saying so. An app adds font files before opening the
+  windows that use them: `app.fonts(Array<String>("fonts/Archivo.ttf"))`.
+  Each path is like a WebView entry: from the working folder, or the app's
+  `Resources` once bundled, so ship the folder with `build.resources`
+  (`{ "fonts": "fonts" }`). A file that's missing, isn't a font, or was
+  already added logs a line. A font change remeasures the text. On macOS a
+  text style is `NSFont.preferredFontForTextStyle` (`title` is Title1,
+  `subtitle` Title2, `caption` Caption1), monospaced is the system font's
+  monospaced design, a family is `NSFontManager`'s `fontWithFamily` at
+  weight 5, and `app.fonts` registers each file for the process with
+  CoreText's `CTFontManagerRegisterFontsForURL`. There are no font weights
+  yet.
+  `align: () => TextAlign` places the lines across the text's frame:
+  `leading`, `center`, or `trailing`, which follow the layout direction
+  (leading is the left in English, the right in Hebrew); unset, it is the
+  platform's natural alignment. `lines: () => u32` caps the lines, the last
+  cut short with an ellipsis; 0 or unset is no limit. A limit remeasures the
+  text, and a limited text cuts itself short rather than grow past its width.
+  On macOS the limit is `maximumNumberOfLines` with `truncatesLastVisibleLine`.
+  A text can't be selected, like a native label, unless `selectable: () =>
+  boolean` says so. On macOS a selected text drops its ellipsis: AppKit
+  edits the whole text while you select in it.
+
+  ```z
+  Text({ value: () => "Inbox", font: () => Font.text(TextStyle.title) })
+  Text({ value: move () => `${unread.get()} unread`, color: () => Color.secondaryLabel })
+  Text({ value: () => summary, lines: () => 2, align: () => TextAlign.center })
+  ```
+
+- `Button` takes an optional `kind: () => ButtonKind`, `size: () =>
+  ControlSize`, and `tint: () => Color`; unset, it is a standard, regular
+  button in the platform's colors. A kind is `standard`, `primary` (the
+  window's default action: Return presses it, unless a focused text field
+  with `onSubmit` takes Return), `destructive` (deletes or
+  discards the user's data), or `plain` (no bezel). A size is `small`,
+  `regular`, or `large`. A kind or size change remeasures the button. On macOS
+  a primary button is the default button (key equivalent Return), so AppKit
+  draws it in the accent color; give one per window. Return in a focused
+  text field goes to its `onSubmit`; a field without one passes Return to
+  the primary button, as in a dialog. Return in a WebView stays in the page,
+  even when the page doesn't use it: WebKit hands such a key back up the
+  responder chain, and Zapp's window drops Return and Enter from a WebView
+  instead of pressing the default button. Destructive sets
+  `hasDestructiveAction`, which AppKit may draw or guard in its own way; for
+  a red button, tint it. Plain is borderless. The size is the control size,
+  and AppKit sizes the title's font to match. The tint is a bordered
+  button's bezel color or a plain button's title color.
+
+  ```z
+  Button({ title: () => "Save", kind: () => ButtonKind.primary, onPress: save })
+  Button({ title: () => "Delete", kind: () => ButtonKind.destructive, tint: () => Color.danger, onPress: remove })
+  ```
+
+- `Pressable` is a container you press, for a look `Button` doesn't give: a
+  chip, an outline button, a clickable card or row. Zapp keeps its state:
+  `hovered` (the pointer is over it), `pressed` (the mouse is down on it and
+  inside it, as a button highlights), and `focused` (keyboard focus). It
+  hands a `PressState` to `box` and to `content`, a builder for its one
+  view; reading `state.pressed()` in a closure follows it. `onPress` runs on
+  a release inside it, Space while it has keyboard focus, or a screen
+  reader's press, then the app settles. `label` is what a screen reader says
+  (unset, it reads the content), and `enabled` turns off press, hover, and
+  focus; how a disabled one looks is the box's. The content isn't
+  interactive, like a button's title: put no Button or TextField inside. On
+  macOS the Pressable is a view a screen reader sees as a button, with an
+  NSTrackingArea for hover; it takes keyboard focus as a button does, with
+  Keyboard navigation on, and its focus ring follows the box's corners. Its
+  content's views pass clicks up to it. Z can't yet override `hitTest:` (an
+  object-returning override), so a control inside would keep its clicks.
+
+  ```z
+  Pressable({
+    onPress: move () => open.set(true),
+    label: () => "Inbox",
+    style: Style({ padding: Insets.all(10) }),
+    box: (state: PressState) => Box({
+      background: state.pressed() ? Color.accent : state.hovered() ? Color.selection : Color.surface,
+      radius: 8,
+    }),
+    content: (state: PressState) => Text({
+      value: () => "Inbox",
+      color: move () => state.pressed() ? Color.onAccent : Color.label,
+    }),
+  })
+  ```
+
 - Each view gets a layout `Node` and, except `Spacer`, one AppKit view:
 
   | View | AppKit | Default size |
   | --- | --- | --- |
-  | `Row`, `Column`, `Overlay` | flipped NSView | fit (layout) |
+  | `Row`, `Column`, `Overlay` | flipped NSView; a custom NSBox behind its children when painted | fit (layout) |
   | `Spacer` | none | grow on both axes |
-  | `Text` | wrapping NSTextField label | fit, wrapped to the proposed width |
-  | `Button` | push NSButton | fit |
+  | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
+  | `Button` | push NSButton; borderless when plain | fit |
+  | `Pressable` | NSView holding a flipped NSView that fills it | fit (layout) |
   | `TextField` | NSTextField | grow in width, fit in height |
   | `WebView` | WKWebView | grow on both axes |
   | `Split` | NSSplitView | grow on both axes |
@@ -239,17 +383,19 @@ so a new platform's work list is the traits.
   callbacks show at the next one.
 - A WebView is a leaf view. It has no special status beyond the bridge rules
   below. It loads `zapp://app/<entry's file name>`, served from the entry's
-  folder relative to the working directory. Its main frame stays on
+  folder: inside the bundle's `Contents/Resources` when the app runs from a
+  `.app`, else relative to the working directory. Its main frame stays on
   `zapp://app`; http, https, and mailto links open in the default browser.
   `navigationPolicy` in `src/navigation.zs` decides each navigation without
   WebKit; the backend reports it (scheme, host, target frame, download) and
   acts on the answer. All WebViews share the default persistent data store.
 - `WebView` options, set once when the view is built: `inspectable` (Safari's
   Web Inspector can attach through its Develop menu; macOS 13.3+; default
-  off), `zoom` (page zoom, default 1), `pinchToZoom` (trackpad
-  magnification, default off), `underPageColor` (a `Color` in sRGB, 0 to 1,
-  shown past the page's edges when it scrolls beyond them; default the
-  page's own background), `userAgent` (replaces WebKit's), and
+  off, and on in dev mode), `zoom` (page zoom, default 1), `pinchToZoom` (trackpad
+  magnification, default off), `underPageColor` (a `Color`,
+  shown past the page's edges when it scrolls beyond them, and in the strip a
+  live resize uncovers before WebKit redraws the page; default the page's own
+  background, which hides that strip), `userAgent` (replaces WebKit's), and
   `userAgentSuffix` (added to the end of WebKit's, such as `"Notes/1.0"`).
 
   ```z
@@ -257,9 +403,15 @@ so a new platform's work list is the traits.
     entry: "web/index.html",
     inspectable: true,
     zoom: 1.25,
-    underPageColor: Color({ red: 0.12, green: 0.12, blue: 0.13 }),
+    underPageColor: Color.rgb(Rgb({ red: 0.12, green: 0.12, blue: 0.13 })),
   })
   ```
+- Dev mode is any build without `--release`, `z test` included. Every
+  WebView is inspectable, its page menu keeps Reload, and it adds WebKit's
+  Inspect Element (the private `developerExtrasEnabled` preference). A
+  `--release` build compiles none of it in (`if comptime` on `std/build`'s
+  `build.release`), so the private key isn't in a release binary. A dev
+  build's pages can also come from a dev server (see Web tooling).
 - `window.open` opens http, https, and mailto links in the default browser
   and never a new WebView. Only a click can open one: Zapp turns off
   WebKit's `javaScriptCanOpenWindowsAutomatically`, which macOS defaults on.
@@ -323,15 +475,17 @@ view.dispose();  // disposes the effect and runs its cleanups
 - A flush applies queued writes, then runs stale effects, and repeats while
   effects queue more writes. After 100 rounds it stops and asks the scheduler
   for another flush, so a cycle of effects cannot hold the thread.
-- The library never decides when to flush. `RuntimeOptions.scheduler` is asked
-  once after the first write queued since the last flush. `Scheduler.manual()`,
-  the default, never asks: tests call `rt.flush()`. Zapp passes
-  `Scheduler.create(...)` with a request that flushes once per main-thread
-  tick.
-- A runtime and everything it creates belong to the main thread. Work may run
-  anywhere; its results are written to signals on main. The compiler does not
-  enforce this yet. A test that builds main-thread types runs on main:
-  `test "..." on thread.main { ... }`.
+- The library never decides when to flush. `RuntimeOptions.scheduler`, a
+  `Scheduler` trait value, is asked once after the first write queued since
+  the last flush. `ManualScheduler()`, the default, never asks: tests call
+  `rt.flush()`. Zapp uses the manual scheduler too and flushes after each
+  callback it dispatches (see Application model), so a write made outside
+  those callbacks shows at the next one.
+- Every type in the package is bound to the main thread (`on thread.main`),
+  and so is every closure it takes, so effects may set views and other
+  main-only state. Work may run on another thread, with `thread.spawn` or
+  async, and writes its result back with `await on thread.main { ... }`. A
+  test that builds signals runs on main: `test "..." on thread.main { ... }`.
 
 ### Async memos
 
@@ -398,8 +552,14 @@ const placed = search.frame();
   the stack positions the group when space is left over, and the other
   positions each child across the stack. `gap` separates the children of a
   row or column; `padding` insets all children.
-- Nothing shrinks. When content exceeds the box, growing children get their
-  minimum and the content overflows at the end; the host clips.
+- When the children of a row or column overflow it, growing children get
+  their minimum and the `fit` children shrink: each is offered a share of
+  the space left, by its ideal size, and text wraps to its share. A child
+  whose content can't fit its share, such as a button, keeps its content
+  size and the rest share again. `fixed` children never shrink; what still
+  doesn't fit overflows at the end, and the host clips.
+- A `fit` child larger than the space across its row or column, or in an
+  overlay, is offered that space the same way.
 - Edges snap to 1/scale points, and frames come from snapped edges, so
   siblings never gap or overlap.
 - `append` and `insert` move a node from its previous parent. A leaf's
@@ -411,7 +571,7 @@ const placed = search.frame();
   at a different size or pixel phase. A pass therefore recomputes the changed
   nodes, their ancestors, and subtrees moved by a fraction of a device pixel.
 - Not supported yet: right-to-left, wrapping, grid, baseline or per-child
-  alignment, aspect ratio, and shrinking.
+  alignment, and aspect ratio.
 
 ## Bridge (webview and Z)
 
@@ -610,10 +770,50 @@ only through grants (below).
 
 - A WebView's entry is a path relative to the application (`"web/index.html"`),
   never a URL.
-- Development loads the page from the Vite dev server. Production serves the
-  built `dist` from the `zapp://` protocol, with the files embedded in the
-  executable through `std/embed`.
-- Both single-page apps (history fallback to the entry) and multi-page apps
-  (several Vite inputs) are supported.
-- The `@zapp/vite` plugin generates `zapp.gen.ts`, performs the dev-server URL
-  handshake with the host, and produces the embedding for production builds.
+- In dev mode a page's files can come from a dev server such as Vite. When
+  `ZAPP_DEV_URL` is an http address on this machine (`localhost`,
+  `127.0.0.1`, or `[::1]`, with an optional port), each `zapp://app` request
+  goes to the same path and query there, with its method, headers, and body,
+  and the dev server's status, headers, and body come back as the answer. The
+  dev server must serve the entry's folder at its root, as `zapp://app` does.
+  The page's origin stays `zapp://app`, so the bridge, grants, and navigation
+  rules don't change. Any other value is logged and ignored. A `--release`
+  build compiles none of it in. A dev server's live-reload socket (Vite's HMR
+  WebSocket) connects to the dev server directly.
+- `zapp dev` (`packages/js/cli`) starts the dev server named in the app's
+  `zapp.json`, waits until it answers, then runs `z run` on `z.json`'s target
+  with `ZAPP_DEV_URL` set:
+
+  ```json
+  { "dev": { "command": "bunx vite web", "url": "http://localhost:5173" } }
+  ```
+
+  `dev.command` runs in the app's folder through `sh -c`. `dev.url` is
+  optional; without it, `zapp dev` uses the first local http address the
+  command prints. Unknown fields are errors. When the app quits, `zapp dev`
+  stops the dev server and exits with the app's code; when the dev server
+  stops first, the app stops too. A change to a `.zs` file or `z.json`, in
+  the app's folder or a path dependency, rebuilds and restarts the app while
+  the dev server keeps running; an app that fails to build or exits with an
+  error starts again at the next change.
+- `zapp build` makes a macOS app bundle, `build/<name>.app`. It runs
+  `build.command`, then `z build --release`, and copies the executable to
+  `Contents/MacOS` and each `build.resources` folder to `Contents/Resources`:
+
+  ```json
+  {
+    "app": { "id": "com.example.notes", "name": "Notes" },
+    "build": { "command": "bunx vite build web", "resources": { "web": "web/dist" } }
+  }
+  ```
+
+  A `build.resources` key is a folder in `Resources` and matches the WebView
+  entry's folder, so `"web/index.html"` loads the built
+  `web/dist/index.html`. `Info.plist` gets `app.id`, `app.name` (z.json's
+  target name when left out; the menu bar and the app menu use it), and
+  z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
+  signature seals `Resources`: an edited file fails `codesign --verify`.
+  Anyone can still read the files by opening the bundle.
+- Not built yet: an app icon, Info.plist usage strings, Developer ID signing
+  and notarization, history fallback for single-page apps, and a `@zapp/vite`
+  plugin that generates `zapp.gen.ts`.

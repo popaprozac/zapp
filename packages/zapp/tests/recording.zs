@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Host, NativeWindow, PageSpec, ViewId, WindowSpec, WindowState } from "../src/host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, Host, Interaction, NativeWindow, PageSpec, Shadow, TextAlign, TextStyle, ViewId, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -53,6 +53,11 @@ export class RecordingHost on thread.main implements Host {
     return window;
   }
 
+  function addFont(in path: String): void {
+    let log = this.log;
+    log.add(`font ${path}`);
+  }
+
   function run(): void {
     let log = this.log;
     log.add("run");
@@ -70,6 +75,11 @@ struct Hook {
   event: String;    // "press", "submit", "resize", "close", or "change"
   view: usize;
   run: () => void on thread.main;
+}
+
+struct PressHook {
+  view: usize;
+  run: (state: Interaction) => void on thread.main;
 }
 
 struct EditHook {
@@ -93,6 +103,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
   private shown: Shown;
   private hooks: Array<Hook>;
   private edits: Array<EditHook>;
+  private interactions: Array<PressHook>;
 
   constructor(log: Log, width: f32, height: f32) {
     this.log = log;
@@ -103,11 +114,25 @@ export class RecordingWindow on thread.main implements NativeWindow {
     });
     this.hooks = Array<Hook>();
     this.edits = Array<EditHook>();
+    this.interactions = Array<PressHook>();
   }
 
   // Acting as the user. A view is its ViewId's index, as the log shows it.
   function press(view: usize): void {
     this.fire("press", view);
+  }
+
+  // What a pressable reports: the pointer over it, the mouse down on it,
+  // keyboard focus.
+  function interact(view: usize, hovered: boolean, pressed: boolean, focused: boolean): void {
+    let index: usize = 0;
+    while (index < this.interactions.length) {
+      if (this.interactions[index].view == view) {
+        const run = this.interactions[index].run;
+        run(Interaction({ hovered: hovered, pressed: pressed, focused: focused }));
+      }
+      index = index + 1;
+    }
   }
 
   function submit(view: usize): void {
@@ -274,6 +299,54 @@ export class RecordingWindow on thread.main implements NativeWindow {
     this.record(`field ${view.index} = ${text}`);
   }
 
+  function setBox(view: ViewId, in box: Box): void {
+    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}`);
+  }
+
+  function setFont(view: ViewId, in font: Font): void {
+    this.record(`font ${view.index} = ${fontName(in font)}`);
+  }
+
+  function setTextColor(view: ViewId, in color: Color): void {
+    this.record(`color ${view.index} = ${colorName(in color)}`);
+  }
+
+  function addPressable(inout this, parent: ViewId, pressed: () => void on thread.main, changed: (state: Interaction) => void on thread.main): ViewId {
+    const view = this.add();
+    this.hooks.push(Hook({ event: "press", view: view.index, run: pressed }));
+    this.interactions.push(PressHook({ view: view.index, run: changed }));
+    this.record(`pressable ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function setAccessibilityLabel(view: ViewId, in label: String): void {
+    this.record(`label ${view.index} = ${label}`);
+  }
+
+  function setTextAlign(view: ViewId, align: TextAlign): void {
+    this.record(`align ${view.index} = ${alignName(align)}`);
+  }
+
+  function setSelectable(view: ViewId, selectable: boolean): void {
+    this.record(`selectable ${view.index} = ${selectable}`);
+  }
+
+  function setLines(view: ViewId, lines: u32): void {
+    this.record(`lines ${view.index} = ${lines}`);
+  }
+
+  function setButtonKind(view: ViewId, kind: ButtonKind): void {
+    this.record(`kind ${view.index} = ${kindName(kind)}`);
+  }
+
+  function setControlSize(view: ViewId, size: ControlSize): void {
+    this.record(`size ${view.index} = ${sizeName(size)}`);
+  }
+
+  function setTint(view: ViewId, in color: Color): void {
+    this.record(`tint ${view.index} = ${colorName(in color)}`);
+  }
+
   function size(view: ViewId): Size {
     return this.shown.sizes[view.index];
   }
@@ -310,5 +383,82 @@ export class RecordingWindow on thread.main implements NativeWindow {
   private function record(line: String): void {
     let log = this.log;
     log.add(line);
+  }
+}
+
+function colorName(in color: Color): String {
+  match (in color) {
+    label => return "label";
+    secondaryLabel => return "secondaryLabel";
+    tertiaryLabel => return "tertiaryLabel";
+    accent => return "accent";
+    onAccent => return "onAccent";
+    background => return "background";
+    surface => return "surface";
+    selection => return "selection";
+    separator => return "separator";
+    fill => return "fill";
+    danger => return "danger";
+    success => return "success";
+    warning => return "warning";
+    link => return "link";
+    clear => return "clear";
+    rgb(value) => return "rgb";
+    adaptive(value) => return "adaptive";
+  }
+}
+
+function fontName(in font: Font): String {
+  match (in font) {
+    text(style) => return textStyleName(style);
+    system(spec) => return `system ${i32(spec.size)}`;
+    monospaced(spec) => return `monospaced ${i32(spec.size)}`;
+    custom(spec) => return `${spec.family} ${i32(spec.size)}`;
+  }
+}
+
+function textStyleName(style: TextStyle): String {
+  match (style) {
+    largeTitle => return "largeTitle";
+    title => return "title";
+    subtitle => return "subtitle";
+    headline => return "headline";
+    body => return "body";
+    callout => return "callout";
+    caption => return "caption";
+  }
+}
+
+function shadowName(shadow: Shadow): String {
+  match (shadow) {
+    none => return "none";
+    small => return "small";
+    medium => return "medium";
+    large => return "large";
+  }
+}
+
+function kindName(kind: ButtonKind): String {
+  match (kind) {
+    standard => return "standard";
+    primary => return "primary";
+    destructive => return "destructive";
+    plain => return "plain";
+  }
+}
+
+function sizeName(size: ControlSize): String {
+  match (size) {
+    small => return "small";
+    regular => return "regular";
+    large => return "large";
+  }
+}
+
+function alignName(align: TextAlign): String {
+  match (align) {
+    leading => return "leading";
+    center => return "center";
+    trailing => return "trailing";
   }
 }

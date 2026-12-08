@@ -25,12 +25,12 @@ export struct Wire<T> {
 export struct Nothing {}
 
 // A signal as the bridge sees it: no T in the type.
-export class BridgeSignal {
+export class BridgeSignal on thread.main {
   name: String;
   writable: boolean;
-  encode: () => String throws json.JsonEncodeError;          // {"value":...}, untracked
-  assign: (in text: String) => void throws json.JsonError;   // queues a set from {"value":...}
-  track: () => void;                                         // subscribes the running effect
+  encode: () => String throws json.JsonEncodeError on thread.main;          // {"value":...}, untracked
+  assign: (in text: String) => void throws json.JsonError on thread.main;   // queues a set from {"value":...}
+  track: () => void on thread.main;                                         // subscribes the running effect
 
   // The page may get and subscribe.
   static function read<T>(name: String, signal: Signal<T>): BridgeSignal {
@@ -44,18 +44,16 @@ export class BridgeSignal {
 
   // The page may get and subscribe.
   static function memo<T>(name: String, memo: Memo<T>): BridgeSignal {
-    const reader = memo;
-    const tracker = memo;
     return new BridgeSignal({
       name: name,
       writable: false,
       encode: move (): String throws json.JsonEncodeError => {
-        const wire = Wire<T>({ value: reader.peek() });
+        const wire = Wire<T>({ value: memo.peek() });
         return try json.encode(in wire);
       },
       assign: move (in text: String): void throws json.JsonError => {},  // read-only: never called
       track: move (): void => {
-        const seen = tracker.get();
+        const seen = memo.get();
       },
     });
   }
@@ -63,43 +61,37 @@ export class BridgeSignal {
   // Writable JSON text that pages own and share, with no Z struct for it. A
   // write must be JSON; the page sees `unknown`. Z reads the text.
   static function untyped(name: String, signal: Signal<String>): BridgeSignal {
-    const reader = signal;
-    const writer = signal;
-    const tracker = signal;
     return new BridgeSignal({
       name: name,
       writable: true,
       encode: move (): String throws json.JsonEncodeError => {
-        const text = reader.peek();
+        const text = signal.peek();
         return `{"value":${text}}`;
       },
       assign: move (in text: String): void throws json.JsonError => {
         const value = try unwrap(in text);
-        writer.set(value);
+        signal.set(value);
       },
       track: move (): void => {
-        const seen = tracker.get();
+        const seen = signal.get();
       },
     });
   }
 
   static function typed<T>(name: String, writable: boolean, signal: Signal<T>): BridgeSignal {
-    const reader = signal;
-    const writer = signal;
-    const tracker = signal;
     return new BridgeSignal({
       name: name,
       writable: writable,
       encode: move (): String throws json.JsonEncodeError => {
-        const wire = Wire<T>({ value: reader.peek() });
+        const wire = Wire<T>({ value: signal.peek() });
         return try json.encode(in wire);
       },
       assign: move (in text: String): void throws json.JsonError => {
         const wire = try json.decode<Wire<T>>(in text);
-        writer.set(copy wire.value);
+        signal.set(copy wire.value);
       },
       track: move (): void => {
-        const seen = tracker.get();
+        const seen = signal.get();
       },
     });
   }
@@ -110,7 +102,7 @@ export class BridgeSignal {
 function unwrap(in text: String): String throws json.JsonError {
   const prefix = `{"value":`;
   const size = text.byteLength;
-  if (size <= prefix.byteLength || text.copyBytes(0, prefix.byteLength) != prefix || text.byteAt(size - 1) != 125) {
+  if (size <= prefix.byteLength || !text.startsWith(prefix) || !text.endsWith("}")) {
     throw json.JsonError({ message: "expected {\"value\":...}", offset: 0, line: 1, column: 1 });
   }
   const value = text.copyBytes(prefix.byteLength, size - 1);
@@ -205,8 +197,7 @@ export class Subscription on thread.main {
   }
 
   function dispose(): void {
-    const stop = this.stop;
-    stop();
+    this.stop();
   }
 }
 
@@ -238,8 +229,7 @@ export class Channel<T> on thread.main {
     const listener = new Listener<T>({ id: this.nextId, active: true, handler: handler });
     this.nextId = this.nextId + 1;
     this.listeners.push(listener);
-    const stopping = listener;
-    return new Subscription(listener.id, move (): void => stopping.stop());
+    return new Subscription(listener.id, move (): void => listener.stop());
   }
 
   // To every listener, Z's and pages', now.
@@ -253,8 +243,7 @@ export class Channel<T> on thread.main {
     while (index < this.listeners.length) {
       const listener = this.listeners[index];
       if (listener.active && listener.id != skip) {
-        const handler = listener.handler;
-        handler(in message);
+        listener.handler(in message);
       }
       index = index + 1;
     }
@@ -295,8 +284,6 @@ export class BridgeChannel on thread.main {
   }
 
   static function typed<T>(name: String, pageListens: boolean, pagePosts: boolean, channel: Channel<T>): BridgeChannel {
-    const poster = channel;
-    const listener = channel;
     const label = copy name;
     return new BridgeChannel({
       name: name,
@@ -304,18 +291,18 @@ export class BridgeChannel on thread.main {
       pagePosts: pagePosts,
       accept: move (skip: i32, in text: String): void throws json.JsonError => {
         const message = try json.decode<T>(in text);
-        poster.postSkipping(skip, in message);
+        channel.postSkipping(skip, in message);
       },
       forward: move (session: Weak<BridgeSession>): Subscription => {
         const link = session;
-        const channel = copy label;
-        return listener.listen(move (in message: T): void => {
+        const named = copy label;
+        return channel.listen(move (in message: T): void => {
           const encoded = attempt json.encode(in message);
           match (encoded) {
-            success(text) => deliverTo(in link, in channel, in text);
+            success(text) => deliverTo(in link, in named, in text);
             failure(error) => {
               const nothing = "";             // JSON text is never empty
-              deliverTo(in link, in channel, in nothing);
+              deliverTo(in link, in named, in nothing);
             }
           }
         });
@@ -346,7 +333,7 @@ struct Header {
 
 // Which signals need a patch. Not main-isolated: the signals runtime runs the
 // effects that mark it.
-class Dirty {
+class Dirty on thread.main {
   flags: Array<boolean>;
 
   function mark(inout this, index: usize): void {
@@ -426,8 +413,8 @@ export class BridgeSession on thread.main {
 
   // Effects for the window's owner: each marks its signal for a patch when
   // the signal changes, so every page holding it gets the new value.
-  function effects(): Array<() => void> {
-    let items = Array<() => void>();
+  function effects(): Array<() => void on thread.main> {
+    let items = Array<() => void on thread.main>();
     let index: usize = 0;
     while (index < this.signals.length) {
       const handle = this.signals[index];
@@ -451,8 +438,7 @@ export class BridgeSession on thread.main {
     let index: usize = 0;
     while (index < this.signals.length) {
       const handle = this.signals[index];
-      const encode = handle.encode;
-      const encoded = attempt encode();
+      const encoded = attempt handle.encode();
       const wire = match (encoded) {
         success(text) => text;
         failure(error) => "null";
@@ -560,8 +546,7 @@ export class BridgeSession on thread.main {
     while (index < this.channels.length) {
       const channel = this.channels[index];
       if (channel.pageListens) {
-        const forward = channel.forward;
-        const subscription = forward(weak this);
+        const subscription = channel.forward(weak this);
         this.skips[index] = subscription.id;
         this.forwarding.push(subscription);
       }
@@ -613,8 +598,7 @@ export class BridgeSession on thread.main {
       this.report(`signal ${name} is read-only`);
       return;
     }
-    const assign = handle.assign;
-    const assigned = attempt assign(in body);
+    const assigned = attempt handle.assign(in body);
     match (assigned) {
       success => {}
       failure(error) => {
@@ -663,8 +647,7 @@ export class BridgeSession on thread.main {
     const handle = this.signals[index];
     let ack = "";
     if (this.acks[index] > 0) ack = `,"ack":${this.acks[index]}`;
-    const encode = handle.encode;
-    const encoded = attempt encode();
+    const encoded = attempt handle.encode();
     return match (encoded) {
       success(text) => `{"name":${quote(copy handle.name)}${ack},"wire":${text}}`;
       failure(error) => {

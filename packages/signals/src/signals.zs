@@ -6,34 +6,22 @@
 // the computations created while it ran. Typed values live in Cell<T> and
 // MemoCell<T>, reached through closures stored on the Node.
 
-// The host's flush trigger. A named type so it can become a trait once Z
-// stores trait values; callers never see the closure.
-export class Scheduler {
-  private request: () => void;
+import { thread } from "std/thread";
 
-  private constructor(request: () => void) {
-    this.request = request;
-  }
+// The host's flush trigger. `requestFlush` runs once after the first write
+// queued since the last flush; the host answers by calling Runtime.flush()
+// later.
+export trait Scheduler on thread.main {
+  function requestFlush(): void;
+}
 
-  // `requestFlush` runs once after the first write queued since the last
-  // flush. The host answers by calling Runtime.flush() later.
-  static function create(requestFlush: () => void): Scheduler {
-    return new Scheduler(requestFlush);
-  }
-
-  // Never requests a flush; the caller flushes. Tests use this.
-  static function manual(): Scheduler {
-    return new Scheduler((): void => {});
-  }
-
-  function requestFlush(): void {
-    const request = this.request;
-    request();
-  }
+// Never requests a flush; the caller flushes. Zapp and the tests use this.
+export struct ManualScheduler implements Scheduler {
+  function requestFlush(): void {}
 }
 
 export struct RuntimeOptions {
-  scheduler: Scheduler = Scheduler.manual();
+  scheduler: Scheduler = ManualScheduler();
 }
 
 enum NodeState {
@@ -42,19 +30,18 @@ enum NodeState {
   dirty,
 }
 
-class Node {
+class Node on thread.main {
   state: NodeState;
   isEffect: boolean;
   disposed: boolean;
   sources: Array<Node>;
   observers: Array<Weak<Node>>;
   owned: Array<Node>;
-  cleanups: Array<() => void>;
+  cleanups: Array<() => void on thread.main>;
   // Memo: recompute and report whether the value changed. Effect: run, false.
-  run: () => boolean;
+  run: () => boolean on thread.main;
 
   static function create(state: NodeState, isEffect: boolean): Node {
-    const run: () => boolean = move (): boolean => false;
     return new Node({
       state: state,
       isEffect: isEffect,
@@ -62,8 +49,8 @@ class Node {
       sources: Array<Node>(),
       observers: Array<Weak<Node>>(),
       owned: Array<Node>(),
-      cleanups: Array<() => void>(),
-      run: run,
+      cleanups: Array<() => void on thread.main>(),
+      run: move (): boolean => false,
     });
   }
 
@@ -88,7 +75,7 @@ class Node {
     this.owned.push(child);
   }
 
-  function addCleanup(inout this, cleanup: () => void): void {
+  function addCleanup(inout this, cleanup: () => void on thread.main): void {
     this.cleanups.push(cleanup);
   }
 
@@ -138,11 +125,11 @@ class Node {
   }
 }
 
-class Cell<T> {
+class Cell<T> on thread.main {
   value: T;
   // Writes since the last flush; the last one wins at commit.
   pending: Array<T>;
-  equals: (in previous: T, in next: T) => boolean;
+  equals: (in previous: T, in next: T) => boolean on thread.main;
 
   // Stages a write. Returns true for the first write since the last commit.
   function stage(inout this, value: T): boolean {
@@ -152,7 +139,7 @@ class Cell<T> {
   }
 
   // The value an update applies to: the newest staged write, else the value.
-  function latest(change: (in current: T) => T): T {
+  function latest(change: (in current: T) => T on thread.main): T {
     if (this.pending.length > 0) return change(this.pending[this.pending.length - 1]);
     return change(this.value);
   }
@@ -163,8 +150,7 @@ class Cell<T> {
     this.pending.clear();
     match (next) {
       some(value) => {
-        const equals = this.equals;
-        const same = equals(this.value, value);
+        const same = this.equals(this.value, value);
         this.value = value;
         return !same;
       }
@@ -173,16 +159,14 @@ class Cell<T> {
   }
 }
 
-class MemoCell<T> {
+class MemoCell<T> on thread.main {
   value: T;
-  compute: () => T;
-  equals: (in previous: T, in next: T) => boolean;
+  compute: () => T on thread.main;
+  equals: (in previous: T, in next: T) => boolean on thread.main;
 
   function recompute(inout this): boolean {
-    const compute = this.compute;
-    const next = compute();
-    const equals = this.equals;
-    if (equals(this.value, next)) return false;
+    const next = this.compute();
+    if (this.equals(this.value, next)) return false;
     this.value = next;
     return true;
   }
@@ -190,7 +174,7 @@ class MemoCell<T> {
 
 struct PendingWrite {
   node: Node;
-  commit: () => boolean;
+  commit: () => boolean on thread.main;
 }
 
 // shortcut: an effect that keeps writing what it reads stops after this many
@@ -200,7 +184,7 @@ const maxFlushRounds: i32 = 100;
 
 // Mutable runtime state. Runtime methods reach it through a const binding,
 // so a closure the runtime runs can call back into the runtime.
-class RuntimeState {
+class RuntimeState on thread.main {
   scheduler: Scheduler;
   writes: Array<PendingWrite>;
   effects: Array<Node>;
@@ -234,15 +218,17 @@ class RuntimeState {
   }
 }
 
-// One reactive graph and its scheduler. Not thread-safe: a runtime stays on
-// the thread that created it (Zapp creates it on main).
-export class Runtime {
+// One reactive graph and its scheduler, bound to the main thread like every
+// type here, so effects may touch main-thread state such as views. Work off
+// the main thread writes its result back with `await on thread.main { ... }`.
+export class Runtime on thread.main {
   private state: RuntimeState;
 
   constructor(options: RuntimeOptions) {
+    const { scheduler } = move options;
     const top = Node.create(NodeState.clean, false);
     this.state = new RuntimeState({
-      scheduler: options.scheduler,
+      scheduler: move scheduler,
       writes: Array<PendingWrite>(),
       effects: Array<Node>(),
       top: top,
@@ -258,17 +244,17 @@ export class Runtime {
     return this.signalWith(value, (in previous: T, in next: T): boolean => false);
   }
 
-  function signalWith<T>(value: T, equals: (in previous: T, in next: T) => boolean): Signal<T> {
+  function signalWith<T>(value: T, equals: (in previous: T, in next: T) => boolean on thread.main): Signal<T> {
     const cell = new Cell<T>({ value: value, pending: Array<T>(), equals: equals });
     return new Signal<T>(this, Node.create(NodeState.clean, false), cell);
   }
 
   // Every recompute notifies. Use memoWith to stop at an equal value.
-  function memo<T>(compute: () => T): Memo<T> {
+  function memo<T>(compute: () => T on thread.main): Memo<T> {
     return this.memoWith(compute, (in previous: T, in next: T): boolean => false);
   }
 
-  function memoWith<T>(compute: () => T, equals: (in previous: T, in next: T) => boolean): Memo<T> {
+  function memoWith<T>(compute: () => T on thread.main, equals: (in previous: T, in next: T) => boolean on thread.main): Memo<T> {
     const node = Node.create(NodeState.clean, false);
     const owner = this.state.owner;
     owner.addOwned(node);
@@ -281,7 +267,7 @@ export class Runtime {
   // Runs at the next flush, then again after each flush that changed what it
   // read. Owned by the current root or computation, else by the runtime;
   // dispose it through that owner.
-  function effect(run: () => void): void {
+  function effect(run: () => void on thread.main): void {
     const state = this.state;
     const node = Node.create(NodeState.dirty, true);
     node.run = move (): boolean => {
@@ -295,7 +281,7 @@ export class Runtime {
   }
 
   // Runs `body` untracked, owning what it creates until the Owner is disposed.
-  function root(body: () => void): Owner {
+  function root(body: () => void on thread.main): Owner {
     const state = this.state;
     const node = Node.create(NodeState.clean, false);
     const previousObserver = state.observer;
@@ -309,12 +295,12 @@ export class Runtime {
   }
 
   // Runs when the current computation re-runs or its owner is disposed.
-  function onCleanup(cleanup: () => void): void {
+  function onCleanup(cleanup: () => void on thread.main): void {
     const owner = this.state.owner;
     owner.addCleanup(cleanup);
   }
 
-  function untrack<T>(read: () => T): T {
+  function untrack<T>(read: () => T on thread.main): T {
     const state = this.state;
     const previousObserver = state.observer;
     state.observer = state.top;
@@ -347,7 +333,7 @@ export class Runtime {
     source.addObserver(observer);
   }
 
-  internal function queueWrite(node: Node, commit: () => boolean): void {
+  internal function queueWrite(node: Node, commit: () => boolean on thread.main): void {
     const state = this.state;
     state.pushWrite(PendingWrite({ node: node, commit: commit }));
     this.requestFlush();
@@ -440,7 +426,7 @@ export class Runtime {
     }
   }
 
-  private function runTracked<T>(node: Node, run: () => T): T {
+  private function runTracked<T>(node: Node, run: () => T on thread.main): T {
     const state = this.state;
     const previousObserver = state.observer;
     const previousOwner = state.owner;
@@ -478,7 +464,7 @@ export class Runtime {
   }
 }
 
-export class Signal<T> {
+export class Signal<T> on thread.main {
   internal runtime: Runtime;
   internal node: Node;
   internal cell: Cell<T>;
@@ -511,13 +497,13 @@ export class Signal<T> {
   }
 
   // Queued like set. Updates apply in order, each to the previous one's result.
-  function update(change: (in current: T) => T): void {
+  function update(change: (in current: T) => T on thread.main): void {
     const next = this.cell.latest(change);
     this.set(next);
   }
 }
 
-export class Memo<T> {
+export class Memo<T> on thread.main {
   internal runtime: Runtime;
   internal node: Node;
   internal cell: MemoCell<T>;
@@ -547,7 +533,7 @@ export class Memo<T> {
   }
 }
 
-export class Owner {
+export class Owner on thread.main {
   internal runtime: Runtime;
   internal node: Node;
 
