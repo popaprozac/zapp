@@ -30,7 +30,7 @@ export function main(): i32 {
 
 | Import | What it has |
 |---|---|
-| `zapp` | `App`, `Window`, `WindowRef`, the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Show`, `Text`, `Button`, `Pressable` (and its `PressState`), `TextField`, `WebView`, `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
+| `zapp` | `App`, `Window`, `WindowRef`, the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Show`, `Scroll` (and its `ScrollAnchor`), `Text`, `Button`, `Pressable` (and its `PressState`), `TextField`, `WebView`, `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
 | `zapp/bridge` | `Bridge` and its signals, commands, and channels, for a WebView's page |
 | `zapp/grants` | Commands a bridge can grant its page: clipboard, links, dialogs, window actions, menus |
 | `zapp/menu` | `Menu`, `MenuItem`, `Shortcut`, and `defaultMenu()`, for the menu bar and context menus |

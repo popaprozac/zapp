@@ -378,6 +378,28 @@ so a new platform's work list is the traits.
   })
   ```
 
+- `Scroll` scrolls its `content` vertically when it's taller than the
+  scroll. The content is as wide as the scroll's visible area (a fit width
+  fills it) and as tall as it needs, at least the visible height. `anchor`
+  is the edge it holds: at that edge, the scroll stays there as the content
+  or the window changes; scrolled away from it, the view at the top of what's
+  on screen stays put, so content added above or below doesn't move what the
+  user is reading. `ScrollAnchor.top` is the default. `ScrollAnchor.bottom`
+  starts at the end and keeps the newest in view, as a chat does, and puts
+  content shorter than the scroll at its bottom. The scroll has no size of
+  its own: its default style grows on both axes. The content is its own
+  layout root; after each pass Zapp reads how far it's scrolled and scrolls
+  to hold the anchor, so the user's scrolling needs no callback. On macOS it
+  is an NSScrollView whose document view is a flipped NSView, with the
+  system's scrollers and no automatic insets under a hidden title bar.
+
+  ```z
+  Scroll({
+    anchor: ScrollAnchor.bottom,
+    content: Column({ style: Style({ padding: Insets.all(8), gap: 6 }), children: messages }),
+  })
+  ```
+
 - Each view gets a layout `Node` and, except `Spacer` and `Show`, one AppKit
   view:
 
@@ -386,6 +408,7 @@ so a new platform's work list is the traits.
   | `Row`, `Column`, `Overlay` | flipped NSView; a custom NSBox behind its children when painted | fit (layout) |
   | `Spacer` | none | grow on both axes |
   | `Show` | none: its child's views sit in its parent | its child's |
+  | `Scroll` | NSScrollView; a flipped NSView as its document view | grow on both axes |
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
   | `Button` | push NSButton; borderless when plain | fit |
   | `Pressable` | NSView holding a flipped NSView that fills it | fit (layout) |
@@ -395,7 +418,9 @@ so a new platform's work list is the traits.
   | `Sidebar` | NSVisualEffectView, sidebar material | a column |
 
 - The window's content and each split pane are layout roots, laid out at
-  their view's size; their `fit` axes grow. A split's first pane, if it is a
+  their view's size; their `fit` axes grow. A scroll's content is one too,
+  laid out at the scroll's visible width and its own height. A root inside
+  another is laid out after it, in the same pass. A split's first pane, if it is a
   `Sidebar`, starts at its fixed width (else 200 points) and keeps it when the
   split resizes; the other panes share the rest in proportion, equally at
   first. AppKit drags the dividers.
@@ -589,7 +614,8 @@ const placed = search.frame();
   alignment, and an empty fragment adds no gap. A fragment has no frame of
   its own, and its children's frames are relative to the parent. Fragments
   nest. Adding to, removing from, or changing a fragment's children marks
-  the parent dirty.
+  the parent dirty. `laidChildren()` lists the children a node places, with
+  each fragment's in its place.
 - `append` and `insert` move a node from its previous parent. A leaf's
   children are never laid out, and nothing detects a node appended under its
   own descendant.

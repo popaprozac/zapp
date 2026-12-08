@@ -213,6 +213,16 @@ export trait NativeWindow on thread.main {
   // A pane `width` wide in `split`, laid out on its own: `resized` after its
   // size changes.
   function addPane(inout this, split: ViewId, width: f32, resized: () => void on thread.main): ViewId;
+  // A view that scrolls its content vertically; addScrollContent makes the
+  // content. Its insets don't follow the title bar.
+  function addScroll(inout this, parent: ViewId): ViewId;
+  // What `scroll` scrolls: a container with a top-left origin, which setFrame
+  // sizes.
+  function addScrollContent(inout this, scroll: ViewId): ViewId;
+  // The part of a scroll's content on screen; y is how far it's scrolled.
+  function visibleRect(scroll: ViewId): Frame;
+  // Scrolls so the content's `y` is at the top, within what the content allows.
+  function scrollTo(scroll: ViewId, y: f32): void;
   // A view that takes every click inside it and holds one container, which
   // fills it: `pressed` on a press (a click released inside it, Space while
   // it has keyboard focus, or a screen reader's), `changed` when what it

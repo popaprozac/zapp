@@ -36,6 +36,8 @@ import {
   PressState as PressableState,
   Pressable as PressableView,
   Row as RowView,
+  Scroll as ScrollView,
+  ScrollAnchor as ScrollEdge,
   Show as ShowView,
   Sidebar as SidebarView,
   Spacer as SpacerView,
@@ -48,6 +50,8 @@ import {
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
 export type View = AnyView;
 export type Row = RowView;
+export type Scroll = ScrollView;
+export type ScrollAnchor = ScrollEdge;
 export type Show = ShowView;
 export type Column = ColumnView;
 export type Overlay = OverlayView;

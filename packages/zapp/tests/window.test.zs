@@ -523,6 +523,24 @@ class Presses on thread.main {
   count: i32;
 }
 
+test "a scroll shows its content from the offset it's scrolled to, within the content, with no inset under a hidden title bar" on thread.main {
+  const options = Window({ title: () => "", titleBar: TitleBar.hidden, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const scroll = window.addScroll(window.content());
+  const content = window.addScrollContent(scroll);
+  window.setFrame(scroll, Frame({ x: 0, y: 0, width: 200, height: 100 }));
+  window.setFrame(content, Frame({ x: 0, y: 0, width: 200, height: 500 }));
+  const start = window.visibleRect(scroll);
+  expect(start.y).toEqual(0.0);
+  expect(start.height).toEqual(100.0);
+  window.scrollTo(scroll, 150);
+  expect(window.visibleRect(scroll).y).toEqual(150.0);
+  window.scrollTo(scroll, 1000);
+  expect(window.visibleRect(scroll).y).toEqual(400.0);
+  window.setFrame(content, Frame({ x: 0, y: 0, width: 200, height: 300 }));
+  expect(window.visibleRect(scroll).y).toEqual(200.0);
+}
+
 test "removing a view takes it and the views inside it out of the window, and drops their targets" on thread.main {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));

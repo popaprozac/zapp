@@ -28,6 +28,24 @@ export class Log {
     return joined;
   }
 
+  // Like take, keeping only the lines that start with one of `prefixes`.
+  function takeStarting(inout this, in prefixes: Array<String>): String {
+    let joined = "";
+    let index: usize = 0;
+    while (index < this.lines.length) {
+      let kept = false;
+      let prefix: usize = 0;
+      while (prefix < prefixes.length) {
+        if (this.lines[index].startsWith(prefixes[prefix])) kept = true;
+        prefix = prefix + 1;
+      }
+      if (kept) joined = joined == "" ? `${this.lines[index]}` : `${joined}\n${this.lines[index]}`;
+      index = index + 1;
+    }
+    this.lines = Array<String>();
+    return joined;
+  }
+
   function clear(inout this): void {
     this.lines = Array<String>();
   }
@@ -94,6 +112,8 @@ class Shown {
   sizes: Array<Size>;
   parents: Array<usize>;     // by view; the content's is itself
   removed: Array<boolean>;   // by view
+  offsets: Array<f32>;       // by view: a scroll's
+  contents: Array<usize>;    // by view: a scroll's content view
   state: WindowState;
 }
 
@@ -114,6 +134,8 @@ export class RecordingWindow on thread.main implements NativeWindow {
       sizes: Array<Size>(Size({ width: width, height: height })),
       parents: Array<usize>(0),
       removed: Array<boolean>(false),
+      offsets: Array<f32>(0),
+      contents: Array<usize>(0),
       state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
     });
     this.hooks = Array<Hook>();
@@ -152,6 +174,12 @@ export class RecordingWindow on thread.main implements NativeWindow {
       }
       index = index + 1;
     }
+  }
+
+  // Scrolls `view`, a scroll, as the user's wheel or trackpad does.
+  function scroll(view: usize, y: f32): void {
+    let shown = this.shown;
+    shown.offsets[view] = y;
   }
 
   // The content's new size, as when the user drags the window's edge.
@@ -295,6 +323,36 @@ export class RecordingWindow on thread.main implements NativeWindow {
     return view;
   }
 
+  function addScroll(inout this, parent: ViewId): ViewId {
+    const view = this.add(parent);
+    this.record(`scroll ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function addScrollContent(inout this, scroll: ViewId): ViewId {
+    const view = this.add(scroll);
+    let shown = this.shown;
+    shown.contents[scroll.index] = view.index;
+    this.record(`scroll content ${view.index} in ${scroll.index}`);
+    return view;
+  }
+
+  // As AppKit does, the offset stays within what the content allows.
+  function visibleRect(scroll: ViewId): Frame {
+    const size = this.shown.sizes[scroll.index];
+    const content = this.shown.sizes[this.shown.contents[scroll.index]];
+    let y = this.shown.offsets[scroll.index];
+    if (y > content.height - size.height) y = content.height - size.height;
+    if (y < 0) y = 0;
+    return Frame({ x: 0, y: y, width: size.width, height: size.height });
+  }
+
+  function scrollTo(scroll: ViewId, y: f32): void {
+    this.record(`scroll ${scroll.index} to ${i32(y)}`);
+    let shown = this.shown;
+    shown.offsets[scroll.index] = y;
+  }
+
   function addWebView(inout this, parent: ViewId, in page: PageSpec, session: Option<BridgeSession>, settle: () => void on thread.main): ViewId {
     const view = this.add(parent);
     this.record(`page ${view.index} in ${parent.index}: ${page.entry}`);
@@ -390,6 +448,8 @@ export class RecordingWindow on thread.main implements NativeWindow {
     this.shown.sizes.push(Size({ width: 0, height: 0 }));
     this.shown.parents.push(parent.index);
     this.shown.removed.push(false);
+    this.shown.offsets.push(0);
+    this.shown.contents.push(0);
     return ViewId({ index: this.shown.texts.length - 1 });
   }
 

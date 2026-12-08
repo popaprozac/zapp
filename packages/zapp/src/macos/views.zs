@@ -252,6 +252,49 @@ export class MacWindow on thread.main implements NativeWindow {
     return this.add(parent, new SplitView(holdsFirst), false);
   }
 
+  function addScroll(inout this, parent: ViewId): ViewId {
+    const scroll = WebKit.NSScrollView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
+    scroll.hasVerticalScroller = true;
+    scroll.drawsBackground = false;
+    // Under a hidden title bar AppKit would inset the content by the bar.
+    scroll.automaticallyAdjustsContentInsets = false;
+    return this.add(parent, scroll, false);
+  }
+
+  // The scroll's document view, not a subview of it.
+  function addScrollContent(inout this, scroll: ViewId): ViewId {
+    const content = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
+    const view = this.views[scroll.index];
+    if (view instanceof WebKit.NSScrollView) view.documentView = content;
+    this.views.push(content);
+    this.wraps.push(false);
+    this.containers.push(Option.none);
+    return ViewId({ index: this.views.length - 1 });
+  }
+
+  function visibleRect(scroll: ViewId): Frame {
+    const view = this.views[scroll.index];
+    if (view instanceof WebKit.NSScrollView) {
+      const bounds = view.contentView.bounds;
+      return Frame({
+        x: math.toF32(bounds.origin.x),
+        y: math.toF32(bounds.origin.y),
+        width: math.toF32(bounds.size.width),
+        height: math.toF32(bounds.size.height),
+      });
+    }
+    return Frame({ x: 0, y: 0, width: 0, height: 0 });
+  }
+
+  function scrollTo(scroll: ViewId, y: f32): void {
+    const view = this.views[scroll.index];
+    if (view instanceof WebKit.NSScrollView) {
+      const clip = view.contentView;
+      clip.scrollToPoint(clip.constrainBoundsRect(WebKit.NSMakeRect(0, f64(y), clip.bounds.size.width, clip.bounds.size.height)).origin);
+      view.reflectScrolledClipView(clip);
+    }
+  }
+
   function addPane(inout this, split: ViewId, width: f32, resized: () => void on thread.main): ViewId {
     let pane = new HostView(WebKit.NSMakeRect(0, 0, f64(width), 0));
     const id = this.add(split, pane, false);

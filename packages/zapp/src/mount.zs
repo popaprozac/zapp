@@ -5,7 +5,7 @@
 // what changed.
 
 import { thread } from "std/thread";
-import { Frame, Length, Node, Proposal, Stack as Direction, Style, layout } from "layout";
+import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { Owner, Runtime, Signal } from "signals";
 import { Box, ButtonKind, Color, ControlSize, Font, NativeWindow, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
@@ -48,10 +48,24 @@ class Built on thread.main {
 }
 
 // A tree laid out at its view's full size: the window's content, or a split
-// pane, whose size the platform sets.
+// pane, whose size the platform sets. Or a scroll's content, laid out at the
+// scroll's visible width and its own height.
 struct LayoutRoot {
   node: Node;
   view: ViewId;
+  scroll: Option<Scrolling>;
+}
+
+// A scroll whose content is a layout root, and what arrange keeps to hold
+// its anchor: at the anchor edge, the scroll stays there; scrolled away, the
+// view at the top of what's on screen stays put.
+class Scrolling on thread.main {
+  scroll: ViewId;
+  content: ViewId;
+  bottom: boolean;   // anchored at the bottom, else the top
+  width: f32;        // the content's size last set
+  height: f32;
+  visible: f32;      // the visible height the root's style was last set for
 }
 
 // Everything Z owns for one window. Native views reach it only through
@@ -93,7 +107,7 @@ export class WindowTree on thread.main {
   function mountContent(inout this, in view: View): void {
     const content = this.native.content();
     const root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
-    this.roots.push(LayoutRoot({ node: root, view: content }));
+    this.roots.push(LayoutRoot({ node: root, view: content, scroll: Option.none }));
     let top = view.mount(inout this, content);
     top.setStyle(filling(top.style()));
     root.append(top);
@@ -258,12 +272,69 @@ export class WindowTree on thread.main {
     const scale = this.native.scale();
     let index: usize = 0;
     while (index < this.roots.length) {
-      const size = this.native.size(this.roots[index].view);
-      layout(this.roots[index].node, Proposal({ width: size.width, height: size.height }), scale);
-      this.applyFrames();
+      const root = this.roots[index].node;
+      const scroll = this.roots[index].scroll;
+      match (scroll) {
+        some(scrolling) => this.arrangeScroll(root, scrolling, scale);
+        none => {
+          const size = this.native.size(this.roots[index].view);
+          layout(root, Proposal({ width: size.width, height: size.height }), scale);
+          this.applyFrames();
+        }
+      }
       index = index + 1;
     }
     this.arranging = false;
+  }
+
+  // Lays out a scroll's content at its visible width and its own height, at
+  // least the visible height, then scrolls to hold the anchor.
+  function arrangeScroll(inout this, root: Node, scrolling: Scrolling, scale: f32): void {
+    const visible = this.native.visibleRect(scrolling.scroll);
+    // Where the bottom was before a resize moved it: the top stays put.
+    const shown = scrolling.visible < 0 ? visible.height : scrolling.visible;
+    const atEdge = scrolling.bottom ? visible.y + shown >= scrolling.height - 0.5 : visible.y <= 0.5;
+    let anchor = Array<Node>();
+    let below: f32 = 0;    // the anchor's distance below the visible top
+    if (!atEdge) {
+      anchor = anchorChain(root, visible.y);
+      match (chainY(in anchor)) {
+        some(y) => below = y - visible.y;
+        none => {}
+      }
+    }
+    let state = scrolling;
+    if (visible.height != scrolling.visible) {
+      let content = root;
+      content.setStyle(Style({
+        stack: Direction.column,
+        width: Length.grow(1),
+        minHeight: visible.height,
+        alignY: scrolling.bottom ? Align.end : Align.start,
+      }));
+      state.visible = visible.height;
+    }
+    const size = layout(root, Proposal({ width: visible.width }), scale);
+    if (size.width != scrolling.width || size.height != scrolling.height) {
+      this.native.setFrame(scrolling.content, Frame({ x: 0, y: 0, width: size.width, height: size.height }));
+      state.width = size.width;
+      state.height = size.height;
+    }
+    this.applyFrames();
+    const most: f32 = size.height > visible.height ? size.height - visible.height : f32(0);
+    let target = visible.y;
+    if (atEdge) {
+      if (scrolling.bottom) target = most;
+    } else {
+      match (chainY(in anchor)) {
+        some(y) => target = y - below;
+        none => {}
+      }
+    }
+    if (target > most) target = most;
+    if (target < 0) target = 0;
+    const now = this.native.visibleRect(scrolling.scroll).y;
+    if (target - now > 0.5 || now - target > 0.5) this.native.scrollTo(scrolling.scroll, target);
   }
 
   // Frames are relative to the parent node, and every node with children has
@@ -564,7 +635,7 @@ export class WindowTree on thread.main {
         let roots = Array<LayoutRoot>();
         index = 0;
         while (index < this.roots.length) {
-          if (!among(this.roots[index].view, in removed)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view }));
+          if (!among(this.roots[index].view, in removed)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view, scroll: this.roots[index].scroll }));
           index = index + 1;
         }
         this.roots = move roots;
@@ -578,12 +649,31 @@ export class WindowTree on thread.main {
   function mountPane(inout this, in view: View, splitView: ViewId, width: f32): void {
     const arranges = weak this;
     const pane = this.native.addPane(splitView, width, move (): void => arrangeTree(in arranges));
+    // Before the view mounts: a root inside it is laid out after this one.
+    let root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
+    this.roots.push(LayoutRoot({ node: root, view: pane, scroll: Option.none }));
     let top = view.mount(inout this, pane);
     const filled = filling(top.style());
     top.setStyle(Style({ ...filled, width: Length.grow(1) }));
-    let root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
     root.append(top);
-    this.roots.push(LayoutRoot({ node: root, view: pane }));
+  }
+
+  // A scroll in `parent`, sized by `style`, and `content` in it. The content
+  // is its own layout root, as wide as the scroll's visible area; a fit width
+  // fills it.
+  function mountScroll(inout this, in content: View, bottom: boolean, style: Style, parent: ViewId): Node {
+    const scroll = this.native.addScroll(parent);
+    const node = Node.leaf(style, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })));
+    this.place(node, scroll);
+    const document = this.native.addScrollContent(scroll);
+    let root = Node.container(Style({ stack: Direction.column, width: Length.grow(1) }));
+    const scrolling = new Scrolling({ scroll: scroll, content: document, bottom: bottom, width: -1, height: 0, visible: -1 });
+    this.roots.push(LayoutRoot({ node: root, view: document, scroll: Option.some(scrolling) }));
+    let top = content.mount(inout this, document);
+    const own = top.style();
+    top.setStyle(Style({ ...own, width: isFit(own.width) ? Length.grow(1) : own.width }));
+    root.append(top);
+    return node;
   }
 
   function attachMenu(inout this, view: ViewId, items: Option<() => Array<MenuItem> on thread.main>): void {
@@ -621,6 +711,52 @@ function among(view: ViewId, in views: Array<ViewId>): boolean {
     index = index + 1;
   }
   return false;
+}
+
+// From `root` down, at each level the first child that reaches below `y`:
+// the most specific view at the top of what's on screen.
+function anchorChain(root: Node, y: f32): Array<Node> on thread.main {
+  let chain = Array<Node>(root);
+  let node = root;
+  let origin: f32 = 0;
+  let deeper = true;
+  while (deeper) {
+    deeper = false;
+    const children = node.laidChildren();
+    let index: usize = 0;
+    while (index < children.length && !deeper) {
+      const frame = children[index].frame();
+      if (origin + frame.y + frame.height > y) {
+        node = children[index];
+        chain.push(node);
+        origin = origin + frame.y;
+        deeper = true;
+      }
+      index = index + 1;
+    }
+  }
+  return chain;
+}
+
+// Where the chain's last node is in its root now; none once a layout has
+// taken it out from under the one before it.
+function chainY(in chain: Array<Node>): Option<f32> on thread.main {
+  if (chain.length < 2) return Option.none;
+  let y: f32 = 0;
+  let index: usize = 1;
+  while (index < chain.length) {
+    const children = chain[index - 1].laidChildren();
+    let found = false;
+    let child: usize = 0;
+    while (child < children.length && !found) {
+      found = children[child] == chain[index];
+      child = child + 1;
+    }
+    if (!found) return Option.none;
+    y = y + chain[index].frame().y;
+    index = index + 1;
+  }
+  return Option.some(y);
 }
 
 function report(in signal: Signal<boolean>, actual: boolean): boolean on thread.main {
