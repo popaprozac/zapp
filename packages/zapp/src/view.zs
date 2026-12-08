@@ -64,6 +64,32 @@ export struct Spacer on thread.main implements View {
   }
 }
 
+// Its content, scrolled vertically when it's taller than the scroll. The
+// content is as wide as the scroll's visible area and as tall as it needs. At
+// its anchor edge the scroll stays there as the content or the window
+// changes; scrolled away from it, the view at the top of what's on screen
+// stays put. ScrollAnchor.bottom starts at the end and keeps the newest in
+// view, as a chat does, and puts content shorter than the scroll at its
+// bottom. It has no size of its own: its default style grows on both axes.
+export struct Scroll on thread.main implements View {
+  content: View;
+  anchor: ScrollAnchor = ScrollAnchor.top;
+  style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const bottom = match (this.anchor) {
+      top => false;
+      bottom => true;
+    };
+    return tree.mountScroll(in this.content, bottom, this.style, parent);
+  }
+}
+
+export enum ScrollAnchor {
+  top,
+  bottom,
+}
+
 // What `child` makes, while `when` is true. It sits in the parent's stack as
 // the parent's own child would, with its gaps and alignment, and adds no view
 // of its own. Each time `when` turns true, `child` builds it anew; when it

@@ -245,6 +245,18 @@ export class Node {
     return this.placed;
   }
 
+  // The children layout places, in order: a fragment's children in its place
+  // and not the fragment. Their frames are relative to this node.
+  function laidChildren(): Array<Node> {
+    let all = Array<Node>();
+    let index: usize = 0;
+    while (index < this.laid.length) {
+      all.push(this.laid[index]);
+      index = index + 1;
+    }
+    return all;
+  }
+
   internal function markDirty(inout this): void {
     this.remembered.clear();
     this.rememberedNext = 0;

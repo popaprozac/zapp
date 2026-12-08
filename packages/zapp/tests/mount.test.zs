@@ -3,11 +3,11 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
-import { Runtime, RuntimeOptions } from "signals";
+import { Runtime, RuntimeOptions, Signal } from "signals";
 import { Border, Box, ButtonKind, Color, ControlSize, Font, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Button, Column, Overlay, PressState, Pressable, Row, Show, Sidebar, Spacer, Split, Text, TextField } from "../src/view.zs";
+import { Button, Column, Overlay, PressState, Pressable, Row, Scroll, ScrollAnchor, Show, Sidebar, Spacer, Split, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -341,4 +341,82 @@ test "hiding a child hides what it shows; closing the window takes shown childre
   expect(log.take()).toEqual("remove 4\nremove 2");
   tree.dispose();
   expect(log.take()).toEqual("remove 3\nrelease");
+}
+
+// Twenty texts, each 20 tall, under an "older" text shown while `older` is.
+function history(older: Signal<boolean>): Array<View> on thread.main {
+  let children = Array<View>(Show({ when: move () => older.get(), child: (): View => Text({ value: () => "older" }) }));
+  let index = 0;
+  while (index < 20) {
+    children.push(Text({ value: () => "message" }));
+    index = index + 1;
+  }
+  return children;
+}
+
+test "a scroll's content is as wide as the scroll and as tall as it needs; scrolled down, what's on screen stays put when content comes above it" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const older = rt.signal(false);
+  const content: View = Scroll({ content: Column({ children: history(older) }) });
+  let tree = mount(window, rt, in content, (): void => {});
+  const watched = Array<String>("scroll", "frame 1 ", "frame 2 ", "frame 3 ", "frame 4 ");
+  expect(log.takeStarting(in watched)).toEqual("scroll 1 in 0\nscroll content 2 in 1\nframe 1 = 0,0 400x300\nframe 3 = 0,0 0x0\nframe 4 = 0,0 0x0\nframe 2 = 0,0 400x400\nframe 3 = 0,0 400x400\nframe 4 = 0,0 100x20");
+  window.scroll(1, 100);
+  older.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in watched)).toEqual("frame 2 = 0,0 400x420\nframe 3 = 0,0 400x420\nframe 4 = 0,20 100x20\nscroll 1 to 120");
+  window.scroll(1, 0);
+  older.set(false);
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in watched)).toEqual("frame 2 = 0,0 400x400\nframe 3 = 0,0 400x400\nframe 4 = 0,0 100x20");
+  older.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in watched)).toEqual("frame 2 = 0,0 400x420\nframe 3 = 0,0 400x420\nframe 4 = 0,20 100x20");
+}
+
+// Up to 25 messages, the first `count` shown, under an "older" text shown
+// while `older` is.
+function chat(older: Signal<boolean>, count: Signal<i32>): Array<View> on thread.main {
+  let children = Array<View>(Show({ when: move () => older.get(), child: (): View => Text({ value: () => "older" }) }));
+  let index: i32 = 1;
+  while (index <= 25) {
+    const at = index;
+    const counts = count;
+    children.push(Show({ when: move () => counts.get() >= at, child: (): View => Text({ value: () => "message" }) }));
+    index = index + 1;
+  }
+  return children;
+}
+
+test "a bottom-anchored scroll starts at the end and stays there; scrolled up, new messages and older ones don't move what's on screen" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const older = rt.signal(false);
+  const count = rt.signal(i32(3));
+  const content: View = Scroll({ anchor: ScrollAnchor.bottom, content: Column({ children: chat(older, count) }) });
+  let tree = mount(window, rt, in content, (): void => {});
+  const watched = Array<String>("scroll 1", "frame 2 ", "frame 3 ");
+  expect(log.takeStarting(in watched)).toEqual("scroll 1 in 0\nframe 3 = 0,0 0x0\nframe 2 = 0,0 400x300\nframe 3 = 0,240 400x60");
+  count.set(20);
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in watched)).toEqual("frame 2 = 0,0 400x400\nframe 3 = 0,0 400x400\nscroll 1 to 100");
+  window.scroll(1, 40);
+  count.set(21);
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in watched)).toEqual("frame 2 = 0,0 400x420\nframe 3 = 0,0 400x420");
+  older.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in watched)).toEqual("frame 2 = 0,0 400x440\nframe 3 = 0,0 400x440\nscroll 1 to 60");
+  window.scroll(1, 140);
+  window.resize(400, 200);
+  expect(log.takeStarting(in watched)).toEqual("scroll 1 to 240");
 }
