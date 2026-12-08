@@ -7,7 +7,7 @@ import { Runtime, RuntimeOptions, Signal } from "signals";
 import { Border, Box, ButtonKind, Color, ControlSize, Font, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Button, Column, Overlay, PressState, Pressable, Row, Scroll, ScrollAnchor, Show, Sidebar, Spacer, Split, Text, TextField } from "../src/view.zs";
+import { Button, Checkbox, Column, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -419,4 +419,111 @@ test "a bottom-anchored scroll starts at the end and stays there; scrolled up, n
   window.scroll(1, 140);
   window.resize(400, 200);
   expect(log.takeStarting(in watched)).toEqual("scroll 1 to 240");
+}
+
+// Mounts `content` in `window` with a settle that logs, and runs its
+// effects: the log has what mounting asked, then what the effects did.
+function started(window: RecordingWindow, log: Log, rt: Runtime, in content: View): WindowTree on thread.main {
+  let tree = WindowTree.create(window, rt, move (): void => {
+    let into = log;
+    into.add("settled");
+  }, (): void => {});
+  tree.mountContent(in content);
+  tree.start();
+  rt.flush();
+  return tree;
+}
+
+test "a checkbox's and a switch's clicks set their signal and settle; setting the signal shows in them" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const agreed = rt.signal(false);
+  const live = rt.signal(true);
+  const content: View = Column({
+    children: Array<View>(
+      Checkbox({ value: agreed, title: () => "I agree" }),
+      Switch({ value: live, label: () => "Live", size: () => ControlSize.small }),
+    ),
+  });
+  let tree = started(window, log, rt, in content);
+  expect(log.take()).toEqual("container 1 in 0\ncheckbox 2 in 1\nswitch 3 in 1\ntext 2 = I agree\non 2 = false\nenabled 2 = true\nlabel 3 = Live\non 3 = true\nenabled 3 = true\nsize 3 = small");
+  window.toggle(2, true);
+  rt.flush();
+  expect(agreed.get()).toEqual(true);
+  expect(log.take()).toEqual("settled\non 2 = true");
+  live.set(false);
+  rt.flush();
+  expect(log.take()).toEqual("on 3 = false");
+}
+
+test "a slider starts in its range; dragging sets its signal and settles, and setting the signal moves it" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const volume = rt.signal(f64(2.5));
+  const content: View = Slider({ value: volume, max: 10.0 });
+  let tree = started(window, log, rt, in content);
+  expect(log.take()).toEqual("slider 1 in 0\nrange 1 = 0 to 10\nvalue 1 = 2.5\nenabled 1 = true");
+  window.slide(1, 7.5);
+  rt.flush();
+  expect(volume.get()).toEqual(7.5);
+  expect(log.take()).toEqual("settled\nvalue 1 = 7.5");
+  volume.set(1.0);
+  rt.flush();
+  expect(log.take()).toEqual("value 1 = 1");
+}
+
+test "a picker and a segmented control show their options and the selection; picking sets it and settles; new options show" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const chosen = rt.signal(usize(1));
+  const more = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      Picker({
+        selection: chosen,
+        options: move (): Array<String> => {
+          if (more.get()) return Array<String>("Small", "Medium", "Large", "Huge");
+          return Array<String>("Small", "Medium", "Large");
+        },
+      }),
+      Segmented({ selection: chosen, options: () => Array<String>("S", "M", "L") }),
+    ),
+  });
+  let tree = started(window, log, rt, in content);
+  expect(log.take()).toEqual("container 1 in 0\npopup 2 in 1\nsegmented 3 in 1\noptions 2 = Small, Medium, Large\nselection 2 = 1\nenabled 2 = true\noptions 3 = S, M, L\nselection 3 = 1\nenabled 3 = true");
+  window.choose(3, 2);
+  rt.flush();
+  expect(chosen.get()).toEqual(usize(2));
+  expect(log.take()).toEqual("settled\nselection 2 = 2\nselection 3 = 2");
+  more.set(true);
+  rt.flush();
+  expect(log.take()).toEqual("options 2 = Small, Medium, Large, Huge\nselection 2 = 2");
+  // Past the segmented control's options: it shows none, and the signal keeps 3.
+  // The picker's effect re-ran last, so it runs last now.
+  chosen.set(3);
+  rt.flush();
+  expect(log.take()).toEqual("selection 3 = 3\nselection 2 = 3");
+  expect(chosen.get()).toEqual(usize(3));
+}
+
+test "a progress shows its value, or is indeterminate without one; a bar grows across and a spinner takes its own size" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const done = rt.signal(f64(0.5));
+  const content: View = Column({
+    children: Array<View>(
+      Progress({ value: move () => done.get() }),
+      Progress({ kind: ProgressKind.spinner }),
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const watched = Array<String>("bar", "indeterminate", "value", "frame 2 ", "frame 3 ");
+  expect(log.takeStarting(in watched)).toEqual("bar 2 in 1\nindeterminate spinner 3 in 1\nvalue 2 = 0.5\nframe 2 = 0,0 400x20\nframe 3 = 0,20 100x20");
+  done.set(0.75);
+  rt.flush();
+  expect(log.take()).toEqual("value 2 = 0.75");
 }

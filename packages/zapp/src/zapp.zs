@@ -31,17 +31,24 @@ import { View as AnyView, WindowTree } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 import {
   Button as ButtonView,
+  Checkbox as CheckboxView,
   Column as ColumnView,
   Overlay as OverlayView,
+  Picker as PickerView,
   PressState as PressableState,
   Pressable as PressableView,
+  Progress as ProgressView,
+  ProgressKind as ProgressStyle,
   Row as RowView,
   Scroll as ScrollView,
   ScrollAnchor as ScrollEdge,
+  Segmented as SegmentedView,
   Show as ShowView,
   Sidebar as SidebarView,
+  Slider as SliderView,
   Spacer as SpacerView,
   Split as SplitView,
+  Switch as SwitchView,
   Text as TextView,
   TextField as TextFieldView,
   WebView as WebViewView,
@@ -62,6 +69,13 @@ export type Spacer = SpacerView;
 export type Text = TextView;
 export type Button = ButtonView;
 export type TextField = TextFieldView;
+export type Checkbox = CheckboxView;
+export type Switch = SwitchView;
+export type Slider = SliderView;
+export type Picker = PickerView;
+export type Segmented = SegmentedView;
+export type Progress = ProgressView;
+export type ProgressKind = ProgressStyle;
 export type WebView = WebViewView;
 export type Split = SplitView;
 export type Color = PageColor;

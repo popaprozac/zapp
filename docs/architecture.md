@@ -236,7 +236,16 @@ so a new platform's work list is the traits.
   follows `name`, while a value read from `name` before the view is built
   stays fixed. The closure is the explicit form of the getter Solid's JSX
   compiler writes around a prop expression. `TextField` takes a
-  `Signal<String>`: edits set it, and sets show in the field. Style is static.
+  `Signal<String>`: edits set it, and sets show in the field. The form
+  controls are two-way the same way: `Checkbox` and `Switch` take a
+  `Signal<boolean>`, `Slider` a `Signal<f64>` between its `min` and `max`
+  (0 to 1 by default) that updates as the knob drags, and `Picker` (a pop-up
+  button) and `Segmented` a `Signal<usize>`, the index of the chosen entry in
+  their reactive `options`. A selection past the options shows none chosen;
+  Zapp leaves the signal as it is. A `Switch` has no title of its own: its
+  `label` is for screen readers, and a Text beside it shows one. `Progress`
+  only displays: `value: () => f64` from 0 to 1, or, without one, an
+  indeterminate bar or spinner (`kind`) that animates. Style is static.
 - `Row`, `Column`, and `Overlay` take an optional `box: () => Box`, how the
   container is painted: `background`, `border` (width and color), `radius`,
   and `shadow` (`none`, `small`, `medium`, `large`). The border draws inside
@@ -312,7 +321,8 @@ so a new platform's work list is the traits.
   window's default action: Return presses it, unless a focused text field
   with `onSubmit` takes Return), `destructive` (deletes or
   discards the user's data), or `plain` (no bezel). A size is `small`,
-  `regular`, or `large`. A kind or size change remeasures the button. On macOS
+  `regular`, or `large`, and the form controls but `Progress` take a `size`
+  too. A kind or size change remeasures the control. On macOS
   a primary button is the default button (key equivalent Return), so AppKit
   draws it in the accent color; give one per window. Return in a focused
   text field goes to its `onSubmit`; a field without one passes Return to
@@ -413,6 +423,12 @@ so a new platform's work list is the traits.
   | `Button` | push NSButton; borderless when plain | fit |
   | `Pressable` | NSView holding a flipped NSView that fills it | fit (layout) |
   | `TextField` | NSTextField | grow in width, fit in height |
+  | `Checkbox` | NSButton, switch type | fit |
+  | `Switch` | NSSwitch | fit |
+  | `Slider` | horizontal, continuous NSSlider | grow in width, fit in height |
+  | `Picker` | NSPopUpButton; its items added through its menu, so repeated titles stay | fit |
+  | `Segmented` | NSSegmentedControl, one selected | fit |
+  | `Progress` | NSProgressIndicator, bar or spinning style | a bar grows in width; a spinner fits |
   | `WebView` | WKWebView | grow on both axes |
   | `Split` | NSSplitView | grow on both axes |
   | `Sidebar` | NSVisualEffectView, sidebar material | a column |

@@ -242,6 +242,44 @@ export class MacWindow on thread.main implements NativeWindow {
     return id;
   }
 
+  function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: (checked: boolean) => void on thread.main): ViewId {
+    const control = makeToggle(isSwitch);
+    const id = this.add(parent, control, false);
+    this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => toggled(isOn(control))) }));
+    return id;
+  }
+
+  function addSlider(inout this, parent: ViewId, slid: (value: f64) => void on thread.main): ViewId {
+    const control = WebKit.NSSlider.alloc().init();
+    control.setVertical(false);
+    control.continuous = true;
+    control.minValue = 0;
+    control.maxValue = 1;
+    const id = this.add(parent, control, false);
+    this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => slid(control.doubleValue)) }));
+    return id;
+  }
+
+  function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: (index: usize) => void on thread.main): ViewId {
+    const control = makeChoice(segmented);
+    const id = this.add(parent, control, false);
+    this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => {
+      const index = chosenIndex(control);
+      if (index >= 0) chosen(usize(index));
+    }) }));
+    return id;
+  }
+
+  function addProgress(inout this, parent: ViewId, spinner: boolean, indeterminate: boolean): ViewId {
+    const control = WebKit.NSProgressIndicator.alloc().init();
+    control.style = spinner ? WebKit.NSProgressIndicatorStyleSpinning : WebKit.NSProgressIndicatorStyleBar;
+    control.minValue = 0;
+    control.maxValue = 1;
+    control.indeterminate = indeterminate;
+    if (indeterminate) control.startAnimation(null);
+    return this.add(parent, control, false);
+  }
+
   function addPressable(inout this, parent: ViewId, pressed: () => void on thread.main, changed: (state: Interaction) => void on thread.main): ViewId {
     const listener = PressListener.create(this.views.length, pressed, changed);
     this.presses.push(listener);
@@ -361,6 +399,76 @@ export class MacWindow on thread.main implements NativeWindow {
     }
   }
 
+  function setOn(view: ViewId, checked: boolean): void {
+    const native = this.views[view.index];
+    const state = checked ? WebKit.NSControlStateValueOn : WebKit.NSControlStateValueOff;
+    if (native instanceof WebKit.NSButton) {
+      if (native.state != state) native.state = state;
+    }
+    if (native instanceof WebKit.NSSwitch) {
+      if (native.state != state) native.state = state;
+    }
+  }
+
+  function setRange(view: ViewId, min: f64, max: f64): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSSlider) {
+      native.minValue = min;
+      native.maxValue = max;
+    }
+  }
+
+  function setValue(view: ViewId, value: f64): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSSlider) {
+      if (native.doubleValue != value) native.doubleValue = value;
+    }
+    if (native instanceof WebKit.NSProgressIndicator) {
+      if (native.doubleValue != value) native.doubleValue = value;
+    }
+  }
+
+  function setOptions(view: ViewId, in options: Array<String>): boolean {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSPopUpButton) {
+      if (popUpShows(native, in options)) return false;
+      // Items go in through the menu: addItemWithTitle drops a repeated title.
+      native.removeAllItems();
+      const menu = native.menu;
+      let index: usize = 0;
+      while (index < options.length) {
+        const item = WebKit.NSMenuItem.alloc().init();
+        item.title = copy options[index];
+        if (menu != null) menu.addItem(item);
+        index = index + 1;
+      }
+      return true;
+    }
+    if (native instanceof WebKit.NSSegmentedControl) {
+      if (segmentsShow(native, in options)) return false;
+      native.segmentCount = isize(options.length);
+      let index: usize = 0;
+      while (index < options.length) {
+        native.setLabel(copy options[index], forSegment: isize(index));
+        index = index + 1;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function setSelection(view: ViewId, index: usize): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSPopUpButton) {
+      const shown = index < usize(native.numberOfItems) ? isize(index) : isize(-1);
+      if (native.indexOfSelectedItem != shown) native.selectItemAtIndex(shown);
+    }
+    if (native instanceof WebKit.NSSegmentedControl) {
+      const shown = index < usize(native.segmentCount) ? isize(index) : isize(-1);
+      if (native.selectedSegment != shown) native.selectedSegment = shown;
+    }
+  }
+
   function setBox(view: ViewId, in box: Box): void {
     match (this.containers[view.index]) {
       some(container) => paintContainer(container, in box);
@@ -400,7 +508,7 @@ export class MacWindow on thread.main implements NativeWindow {
 
   function setControlSize(view: ViewId, size: ControlSize): void {
     const native = this.views[view.index];
-    if (native instanceof WebKit.NSButton) native.controlSize = nsControlSize(size);
+    if (native instanceof WebKit.NSControl) native.controlSize = nsControlSize(size);
   }
 
   function setTint(view: ViewId, in color: Color): void {
@@ -451,6 +559,63 @@ export class MacWindow on thread.main implements NativeWindow {
 class Kept<T> on thread.main {
   view: usize;
   item: T;
+}
+
+// A checkbox or a switch, off.
+function makeToggle(isSwitch: boolean): WebKit.NSControl on thread.main {
+  if (isSwitch) return WebKit.NSSwitch.alloc().init();
+  const checkbox = WebKit.NSButton.alloc().init();
+  checkbox.setButtonType(WebKit.NSButtonTypeSwitch);
+  return checkbox;
+}
+
+function isOn(control: WebKit.NSControl): boolean on thread.main {
+  if (control instanceof WebKit.NSButton) return control.state == WebKit.NSControlStateValueOn;
+  if (control instanceof WebKit.NSSwitch) return control.state == WebKit.NSControlStateValueOn;
+  return false;
+}
+
+// A pop-up button or a segmented control of one selection, with no options.
+function makeChoice(segmented: boolean): WebKit.NSControl on thread.main {
+  if (segmented) {
+    const control = WebKit.NSSegmentedControl.alloc().init();
+    control.trackingMode = WebKit.NSSegmentSwitchTrackingSelectOne;
+    return control;
+  }
+  const popUp = WebKit.NSPopUpButton.alloc().init();
+  popUp.pullsDown = false;
+  return popUp;
+}
+
+// The option a choice shows as selected; -1: none.
+function chosenIndex(control: WebKit.NSControl): isize on thread.main {
+  if (control instanceof WebKit.NSPopUpButton) return control.indexOfSelectedItem;
+  if (control instanceof WebKit.NSSegmentedControl) return control.selectedSegment;
+  return -1;
+}
+
+function popUpShows(popUp: WebKit.NSPopUpButton, in options: Array<String>): boolean on thread.main {
+  if (usize(popUp.numberOfItems) != options.length) return false;
+  let index: usize = 0;
+  while (index < options.length) {
+    const title: String = popUp.itemTitleAtIndex(isize(index));
+    if (title != options[index]) return false;
+    index = index + 1;
+  }
+  return true;
+}
+
+function segmentsShow(control: WebKit.NSSegmentedControl, in options: Array<String>): boolean on thread.main {
+  if (usize(control.segmentCount) != options.length) return false;
+  let index: usize = 0;
+  while (index < options.length) {
+    const label = control.labelForSegment(isize(index));
+    if (label == null) return false;
+    const shown: String = label;
+    if (shown != options[index]) return false;
+    index = index + 1;
+  }
+  return true;
 }
 
 // The native window for `spec`, not yet shown.

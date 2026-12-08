@@ -430,6 +430,62 @@ export class WindowTree on thread.main {
     });
   }
 
+  // Shows the signal's value in a toggle.
+  function bindOn(inout this, view: ViewId, value: Signal<boolean>): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const checked = value.get();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setOn(view, checked);
+        failure(error) => {}
+      }
+    });
+  }
+
+  // Shows each value in a slider or a progress.
+  function bindValue(inout this, view: ViewId, value: () => f64 on thread.main): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const shown = value();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => tree.native.setValue(view, shown);
+        failure(error) => {}
+      }
+    });
+  }
+
+  // Shows each list of options in a choice, with the signal's selection;
+  // new options remeasure it.
+  function bindChoice(inout this, view: ViewId, node: Node, options: () => Array<String> on thread.main, selection: Signal<usize>): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const list = options();
+      const index = selection.get();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => {
+          if (tree.native.setOptions(view, in list)) {
+            let changed = node;
+            changed.invalidate();
+          }
+          tree.native.setSelection(view, index);
+        }
+        failure(error) => {}
+      }
+    });
+  }
+
+  // A control's enabled state and, when given, its size.
+  function bindControl(inout this, view: ViewId, node: Node, enabled: () => boolean on thread.main, size: Option<() => ControlSize on thread.main>): void {
+    this.bindEnabled(view, enabled);
+    match (size) {
+      some(read) => this.bindControlSize(view, node, read);
+      none => {}
+    }
+  }
+
   // Paints a container with each box.
   function bindBox(inout this, view: ViewId, box: () => Box on thread.main): void {
     const link = weak this;

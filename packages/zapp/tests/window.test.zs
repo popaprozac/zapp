@@ -750,3 +750,140 @@ test "an adaptive color resolves to its light or its dark color" on thread.main 
     expect(near(inDark.red, 0) && near(inDark.green, 0.25) && near(inDark.blue, 1)).toEqual(true);
   }
 }
+
+// What controls reported, in order.
+class Reported on thread.main {
+  text: String;
+}
+
+test "a checkbox and a switch report a click's new state; setOn shows a state without reporting it" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const seen = new Reported({ text: "" });
+  const boxes = seen;
+  const switches = seen;
+  const checkbox = window.addToggle(window.content(), false, move (checked: boolean): void => {
+    let into = boxes;
+    into.text = `${into.text}checkbox ${checked}; `;
+  });
+  const toggle = window.addToggle(window.content(), true, move (checked: boolean): void => {
+    let into = switches;
+    into.text = `${into.text}switch ${checked}; `;
+  });
+  const title = "Agree";
+  expect(window.setText(checkbox, in title)).toEqual(true);
+  const box = viewAt(window, Array<usize>(0));
+  const flip = viewAt(window, Array<usize>(1));
+  expect(box instanceof WebKit.NSButton).toEqual(true);
+  expect(flip instanceof WebKit.NSSwitch).toEqual(true);
+  objc.pool((): void => {
+    if (box instanceof WebKit.NSButton) box.performClick(null);
+    if (flip instanceof WebKit.NSSwitch) flip.performClick(null);
+  });
+  expect(seen.text).toEqual("checkbox true; switch true; ");
+  window.setOn(checkbox, false);
+  window.setOn(toggle, false);
+  if (box instanceof WebKit.NSButton) expect(box.state == WebKit.NSControlStateValueOff).toEqual(true);
+  if (flip instanceof WebKit.NSSwitch) expect(flip.state == WebKit.NSControlStateValueOff).toEqual(true);
+  expect(seen.text).toEqual("checkbox true; switch true; ");
+}
+
+test "a slider is horizontal in its range, shows a value set on it, and reports the user's" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const seen = new Reported({ text: "" });
+  const slides = seen;
+  const slider = window.addSlider(window.content(), move (value: f64): void => {
+    let into = slides;
+    into.text = `${into.text}${value}; `;
+  });
+  window.setRange(slider, 0, 10);
+  window.setValue(slider, 5);
+  const found = viewAt(window, Array<usize>(0));
+  expect(found instanceof WebKit.NSSlider).toEqual(true);
+  if (found instanceof WebKit.NSSlider) {
+    expect(found.vertical).toEqual(false);
+    expect(found.maxValue).toEqual(10.0);
+    expect(found.doubleValue).toEqual(5.0);
+    expect(found.fittingSize.width < found.fittingSize.height * 10).toEqual(true);
+    objc.pool((): void => {
+      found.accessibilityPerformIncrement();
+    });
+    expect(seen.text).toEqual(`${found.doubleValue}; `);
+    expect(found.doubleValue > 5.0).toEqual(true);
+  }
+}
+
+test "a pop-up and a segmented control show their options, repeats included, and a selection past them shows none" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const seen = new Reported({ text: "" });
+  const pops = seen;
+  const segments = seen;
+  const popUp = window.addChoice(window.content(), false, move (index: usize): void => {
+    let into = pops;
+    into.text = `${into.text}pop-up ${index}; `;
+  });
+  const segmented = window.addChoice(window.content(), true, move (index: usize): void => {
+    let into = segments;
+    into.text = `${into.text}segmented ${index}; `;
+  });
+  const names = Array<String>("One", "Two", "One");
+  expect(window.setOptions(popUp, in names)).toEqual(true);
+  expect(window.setOptions(popUp, in names)).toEqual(false);
+  expect(window.setOptions(segmented, in names)).toEqual(true);
+  expect(window.setOptions(segmented, in names)).toEqual(false);
+  window.setSelection(popUp, 2);
+  window.setSelection(segmented, 1);
+  const menu = viewAt(window, Array<usize>(0));
+  const bar = viewAt(window, Array<usize>(1));
+  expect(menu instanceof WebKit.NSPopUpButton).toEqual(true);
+  expect(bar instanceof WebKit.NSSegmentedControl).toEqual(true);
+  if (menu instanceof WebKit.NSPopUpButton) {
+    expect(menu.numberOfItems).toEqual(isize(3));
+    expect(menu.indexOfSelectedItem).toEqual(isize(2));
+    const items = menu.menu;
+    if (items != null) {
+      objc.pool((): void => {
+        items.performActionForItemAtIndex(1);
+      });
+    }
+    expect(menu.indexOfSelectedItem).toEqual(isize(1));
+    window.setSelection(popUp, 7);
+    expect(menu.indexOfSelectedItem).toEqual(isize(-1));
+  }
+  if (bar instanceof WebKit.NSSegmentedControl) {
+    expect(bar.segmentCount).toEqual(isize(3));
+    expect(bar.selectedSegment).toEqual(isize(1));
+    bar.selectedSegment = 2;
+    objc.pool((): void => {
+      bar.performClick(null);
+    });
+    window.setSelection(segmented, 7);
+    expect(bar.selectedSegment).toEqual(isize(-1));
+  }
+  expect(seen.text).toEqual("pop-up 1; segmented 2; ");
+}
+
+test "a progress is a bar or a spinner from 0 to 1; an indeterminate one has no value" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const bar = window.addProgress(window.content(), false, false);
+  const spinner = window.addProgress(window.content(), true, true);
+  window.setValue(bar, 0.25);
+  const shownBar = viewAt(window, Array<usize>(0));
+  const shownSpinner = viewAt(window, Array<usize>(1));
+  expect(shownBar instanceof WebKit.NSProgressIndicator).toEqual(true);
+  expect(shownSpinner instanceof WebKit.NSProgressIndicator).toEqual(true);
+  if (shownBar instanceof WebKit.NSProgressIndicator) {
+    expect(shownBar.style == WebKit.NSProgressIndicatorStyleBar).toEqual(true);
+    expect(shownBar.indeterminate).toEqual(false);
+    expect(shownBar.maxValue).toEqual(1.0);
+    expect(shownBar.doubleValue).toEqual(0.25);
+  }
+  if (shownSpinner instanceof WebKit.NSProgressIndicator) {
+    expect(shownSpinner.style == WebKit.NSProgressIndicatorStyleSpinning).toEqual(true);
+    expect(shownSpinner.indeterminate).toEqual(true);
+    expect(shownSpinner.fittingSize.width > 0.0).toEqual(true);
+  }
+}
