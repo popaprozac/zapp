@@ -207,6 +207,18 @@ export trait NativeWindow on thread.main {
   // Return in it calls `submitted`; without one, Return presses the window's
   // primary button.
   function addTextField(inout this, parent: ViewId, in placeholder: String, edited: (in text: String) => void on thread.main, submitted: Option<() => void on thread.main>): ViewId;
+  // A checkbox, which setText titles, or a switch: `toggled` when the user
+  // turns it on or off.
+  function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: (checked: boolean) => void on thread.main): ViewId;
+  // A horizontal slider from 0 to 1 until setRange: `slid` with each value as
+  // the user drags it.
+  function addSlider(inout this, parent: ViewId, slid: (value: f64) => void on thread.main): ViewId;
+  // A pop-up button, or a segmented control: `chosen` with the index of the
+  // option the user picks.
+  function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: (index: usize) => void on thread.main): ViewId;
+  // A bar or a spinner that shows how much is done, from 0 to 1, or,
+  // indeterminate, animates while work goes on.
+  function addProgress(inout this, parent: ViewId, spinner: boolean, indeterminate: boolean): ViewId;
   // Side-by-side panes; when it resizes, a leading sidebar (holdsFirst)
   // keeps its width.
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId;
@@ -239,6 +251,12 @@ export trait NativeWindow on thread.main {
   function setEnabled(view: ViewId, enabled: boolean): void;      // a control's or a pressable's
   function setAccessibilityLabel(view: ViewId, in label: String): void;   // a pressable's
   function setFieldText(view: ViewId, in text: String): void;   // a text field's, when it differs
+  function setOn(view: ViewId, checked: boolean): void;              // a toggle's, when it differs
+  function setRange(view: ViewId, min: f64, max: f64): void;    // a slider's
+  function setValue(view: ViewId, value: f64): void;            // a slider's or a progress's, when it differs
+  // A choice's options, when they differ; whether they did.
+  function setOptions(view: ViewId, in options: Array<String>): boolean;
+  function setSelection(view: ViewId, index: usize): void;      // a choice's; past its options, none
   function setBox(view: ViewId, in box: Box): void;              // a container's paint
   function setFont(view: ViewId, in font: Font): void;           // a text's
   function setTextColor(view: ViewId, in color: Color): void;    // a text's
@@ -247,7 +265,7 @@ export trait NativeWindow on thread.main {
   // A text's most lines, the last cut short with an ellipsis; 0: no limit.
   function setLines(view: ViewId, lines: u32): void;
   function setButtonKind(view: ViewId, kind: ButtonKind): void;  // a button's
-  function setControlSize(view: ViewId, size: ControlSize): void;   // a button's
+  function setControlSize(view: ViewId, size: ControlSize): void;   // a control's
   // A button's bezel color, or a plain button's title color.
   function setTint(view: ViewId, in color: Color): void;
   function size(view: ViewId): Size;

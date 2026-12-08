@@ -365,6 +365,166 @@ export struct TextField on thread.main implements View {
   }
 }
 
+// A checkbox with its title. Two-way, as a text field's value is: the user's
+// clicks set `value`, and setting it shows in the checkbox.
+export struct Checkbox on thread.main implements View {
+  value: Signal<boolean>;
+  title: () => String on thread.main;
+  enabled: () => boolean on thread.main = () => true;
+  size?: () => ControlSize on thread.main;     // regular when unset
+  style: Style = Style();
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const value = this.value;
+    const settle = tree.settle;
+    const control = tree.native.addToggle(parent, false, move (checked: boolean): void => {
+      value.set(checked);
+      settle();
+    });
+    const node = Node.leaf(this.style, tree.native.measure(control));
+    tree.place(node, control);
+    tree.bindText(control, node, this.title);
+    tree.bindOn(control, this.value);
+    tree.bindControl(control, node, this.enabled, this.size);
+    return node;
+  }
+}
+
+// An on/off switch, two-way as a checkbox is. It shows no title: put a Text
+// beside it. `label` names it to screen readers.
+export struct Switch on thread.main implements View {
+  value: Signal<boolean>;
+  label: () => String on thread.main;
+  enabled: () => boolean on thread.main = () => true;
+  size?: () => ControlSize on thread.main;     // regular when unset
+  style: Style = Style();
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const value = this.value;
+    const settle = tree.settle;
+    const control = tree.native.addToggle(parent, true, move (checked: boolean): void => {
+      value.set(checked);
+      settle();
+    });
+    const node = Node.leaf(this.style, tree.native.measure(control));
+    tree.place(node, control);
+    tree.bindLabel(control, this.label);
+    tree.bindOn(control, this.value);
+    tree.bindControl(control, node, this.enabled, this.size);
+    return node;
+  }
+}
+
+// A horizontal slider from `min` to `max`. Two-way: dragging sets `value` as
+// it goes, and setting it moves the knob.
+export struct Slider on thread.main implements View {
+  value: Signal<f64>;
+  min: f64 = 0.0;
+  max: f64 = 1.0;
+  enabled: () => boolean on thread.main = () => true;
+  size?: () => ControlSize on thread.main;     // regular when unset
+  style: Style = Style({ width: Length.grow(1) });
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const value = this.value;
+    const settle = tree.settle;
+    const control = tree.native.addSlider(parent, move (dragged: f64): void => {
+      value.set(dragged);
+      settle();
+    });
+    tree.native.setRange(control, this.min, this.max);
+    const node = Node.leaf(this.style, tree.native.measure(control));
+    tree.place(node, control);
+    const shown = this.value;
+    tree.bindValue(control, move (): f64 => shown.get());
+    tree.bindControl(control, node, this.enabled, this.size);
+    return node;
+  }
+}
+
+// A pop-up button of `options`. `selection` is the index of the one chosen,
+// two-way; past the options, none shows as chosen.
+export struct Picker on thread.main implements View {
+  selection: Signal<usize>;
+  options: () => Array<String> on thread.main;
+  enabled: () => boolean on thread.main = () => true;
+  size?: () => ControlSize on thread.main;     // regular when unset
+  style: Style = Style();
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    return mountChoice(inout tree, parent, false, this.selection, this.options, this.enabled, this.size, this.style);
+  }
+}
+
+// A segmented control of `options`, one selected, as a Picker is.
+export struct Segmented on thread.main implements View {
+  selection: Signal<usize>;
+  options: () => Array<String> on thread.main;
+  enabled: () => boolean on thread.main = () => true;
+  size?: () => ControlSize on thread.main;     // regular when unset
+  style: Style = Style();
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    return mountChoice(inout tree, parent, true, this.selection, this.options, this.enabled, this.size, this.style);
+  }
+}
+
+function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: () => Array<String> on thread.main, enabled: () => boolean on thread.main, size: Option<() => ControlSize on thread.main>, style: Style): Node on thread.main {
+  const chosen = selection;
+  const settle = tree.settle;
+  const control = tree.native.addChoice(parent, segmented, move (index: usize): void => {
+    chosen.set(index);
+    settle();
+  });
+  const node = Node.leaf(style, tree.native.measure(control));
+  tree.place(node, control);
+  tree.bindChoice(control, node, options, selection);
+  tree.bindControl(control, node, enabled, size);
+  return node;
+}
+
+// How much of a task is done, from 0 to 1. Without a value it's
+// indeterminate and animates while it's shown.
+export struct Progress on thread.main implements View {
+  value?: () => f64 on thread.main;
+  kind: ProgressKind = ProgressKind.bar;
+  style?: Style;    // unset: a bar grows across, a spinner takes its own size
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const spinner = match (this.kind) {
+      bar => false;
+      spinner => true;
+    };
+    const value = this.value;
+    // Borrowed: only the match below takes the closure.
+    const indeterminate = match (in value) {
+      some(read) => false;
+      none => true;
+    };
+    const control = tree.native.addProgress(parent, spinner, indeterminate);
+    let style = spinner ? Style() : Style({ width: Length.grow(1) });
+    const given = this.style;
+    match (given) {
+      some(chosen) => {
+        style = chosen;
+      }
+      none => {}
+    }
+    const node = Node.leaf(style, tree.native.measure(control));
+    tree.place(node, control);
+    match (value) {
+      some(read) => tree.bindValue(control, read);
+      none => {}
+    }
+    return node;
+  }
+}
+
+export enum ProgressKind {
+  bar,
+  spinner,
+}
+
 export struct WebView on thread.main implements View {
   entry: String;                   // "web/index.html", never a URL
   bridge: Bridge = Bridge();       // what the page may reach in native; empty installs nothing

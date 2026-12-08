@@ -105,6 +105,21 @@ struct EditHook {
   run: (in text: String) => void on thread.main;
 }
 
+struct ToggleHook {
+  view: usize;
+  run: (checked: boolean) => void on thread.main;
+}
+
+struct SlideHook {
+  view: usize;
+  run: (value: f64) => void on thread.main;
+}
+
+struct ChoiceHook {
+  view: usize;
+  run: (index: usize) => void on thread.main;
+}
+
 // What the window shows, by ViewId: a class, so calls that aren't inout can
 // change it.
 class Shown {
@@ -114,6 +129,7 @@ class Shown {
   removed: Array<boolean>;   // by view
   offsets: Array<f32>;       // by view: a scroll's
   contents: Array<usize>;    // by view: a scroll's content view
+  options: Array<String>;    // by view: a choice's, joined with ", "
   state: WindowState;
 }
 
@@ -126,6 +142,9 @@ export class RecordingWindow on thread.main implements NativeWindow {
   private hooks: Array<Hook>;
   private edits: Array<EditHook>;
   private interactions: Array<PressHook>;
+  private toggles: Array<ToggleHook>;
+  private slides: Array<SlideHook>;
+  private choices: Array<ChoiceHook>;
 
   constructor(log: Log, width: f32, height: f32) {
     this.log = log;
@@ -136,11 +155,15 @@ export class RecordingWindow on thread.main implements NativeWindow {
       removed: Array<boolean>(false),
       offsets: Array<f32>(0),
       contents: Array<usize>(0),
+      options: Array<String>(""),
       state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
     });
     this.hooks = Array<Hook>();
     this.edits = Array<EditHook>();
     this.interactions = Array<PressHook>();
+    this.toggles = Array<ToggleHook>();
+    this.slides = Array<SlideHook>();
+    this.choices = Array<ChoiceHook>();
   }
 
   // Acting as the user. A view is its ViewId's index, as the log shows it.
@@ -171,6 +194,42 @@ export class RecordingWindow on thread.main implements NativeWindow {
       if (this.edits[index].view == view && !this.shown.removed[view]) {
         const run = this.edits[index].run;
         run(in text);
+      }
+      index = index + 1;
+    }
+  }
+
+  // The user turning a toggle on or off.
+  function toggle(view: usize, checked: boolean): void {
+    let index: usize = 0;
+    while (index < this.toggles.length) {
+      if (this.toggles[index].view == view && !this.shown.removed[view]) {
+        const run = this.toggles[index].run;
+        run(checked);
+      }
+      index = index + 1;
+    }
+  }
+
+  // The user dragging a slider to `value`.
+  function slide(view: usize, value: f64): void {
+    let index: usize = 0;
+    while (index < this.slides.length) {
+      if (this.slides[index].view == view && !this.shown.removed[view]) {
+        const run = this.slides[index].run;
+        run(value);
+      }
+      index = index + 1;
+    }
+  }
+
+  // The user picking a choice's option.
+  function choose(view: usize, option: usize): void {
+    let index: usize = 0;
+    while (index < this.choices.length) {
+      if (this.choices[index].view == view && !this.shown.removed[view]) {
+        const run = this.choices[index].run;
+        run(option);
       }
       index = index + 1;
     }
@@ -305,6 +364,37 @@ export class RecordingWindow on thread.main implements NativeWindow {
     return view;
   }
 
+  function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: (checked: boolean) => void on thread.main): ViewId {
+    const view = this.add(parent);
+    this.toggles.push(ToggleHook({ view: view.index, run: toggled }));
+    if (isSwitch) this.record(`switch ${view.index} in ${parent.index}`);
+    else this.record(`checkbox ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function addSlider(inout this, parent: ViewId, slid: (value: f64) => void on thread.main): ViewId {
+    const view = this.add(parent);
+    this.slides.push(SlideHook({ view: view.index, run: slid }));
+    this.record(`slider ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: (index: usize) => void on thread.main): ViewId {
+    const view = this.add(parent);
+    this.choices.push(ChoiceHook({ view: view.index, run: chosen }));
+    if (segmented) this.record(`segmented ${view.index} in ${parent.index}`);
+    else this.record(`popup ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function addProgress(inout this, parent: ViewId, spinner: boolean, indeterminate: boolean): ViewId {
+    const view = this.add(parent);
+    const kind = spinner ? "spinner" : "bar";
+    if (indeterminate) this.record(`indeterminate ${kind} ${view.index} in ${parent.index}`);
+    else this.record(`${kind} ${view.index} in ${parent.index}`);
+    return view;
+  }
+
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId {
     const view = this.add(parent);
     if (holdsFirst) {
@@ -379,6 +469,37 @@ export class RecordingWindow on thread.main implements NativeWindow {
     this.record(`field ${view.index} = ${text}`);
   }
 
+  function setOn(view: ViewId, checked: boolean): void {
+    this.record(`on ${view.index} = ${checked}`);
+  }
+
+  function setRange(view: ViewId, min: f64, max: f64): void {
+    this.record(`range ${view.index} = ${min} to ${max}`);
+  }
+
+  function setValue(view: ViewId, value: f64): void {
+    this.record(`value ${view.index} = ${value}`);
+  }
+
+  function setOptions(view: ViewId, in options: Array<String>): boolean {
+    let joined = "";
+    let index: usize = 0;
+    while (index < options.length) {
+      if (index > 0) joined = `${joined}, `;
+      joined = `${joined}${options[index]}`;
+      index = index + 1;
+    }
+    if (this.shown.options[view.index] == joined) return false;
+    this.record(`options ${view.index} = ${joined}`);
+    let shown = this.shown;
+    shown.options[view.index] = move joined;
+    return true;
+  }
+
+  function setSelection(view: ViewId, index: usize): void {
+    this.record(`selection ${view.index} = ${index}`);
+  }
+
   function setBox(view: ViewId, in box: Box): void {
     this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}`);
   }
@@ -450,6 +571,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
     this.shown.removed.push(false);
     this.shown.offsets.push(0);
     this.shown.contents.push(0);
+    this.shown.options.push("");
     return ViewId({ index: this.shown.texts.length - 1 });
   }
 
