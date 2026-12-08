@@ -1,4 +1,5 @@
 // Names only: files are created in a fresh temporary folder, then removed.
+import fs from "std/fs";
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
@@ -8,16 +9,11 @@ function scratchFolder(): String on thread.main {
   const base: String = WebKit.NSTemporaryDirectory();
   const id: String = WebKit.NSUUID.UUID().UUIDString;
   const folder = `${base}zapp-downloads-${id}`;
-  const path: WebKit.NSString = copy folder;
-  makeFolder(in path);
+  const made = attempt fs.createDirectories(folder);
   return folder;
 }
 
-// NSError** methods aren't imported, so these two are Objective-C.
-function makeFolder(in folder: WebKit.NSString): void on thread.main = raw objc {
-  [[NSFileManager defaultManager] createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
-}
-
+// NSError** methods aren't imported, so this one is Objective-C.
 function touch(in path: String): void on thread.main {
   const created = WebKit.NSFileManager.defaultManager.createFileAtPath(copy path, contents: null, attributes: null);
 }

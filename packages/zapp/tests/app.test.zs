@@ -39,3 +39,11 @@ test "an app that sets no menu bar gets the default when it runs" on thread.main
   expect(log.take()).toEqual("menu bar, 3 menus\nrun");
   expect(code).toEqual(0);
 }
+
+test "fonts hands each file to the host, in order" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  app.fonts(Array<String>("fonts/Archivo-Regular.ttf", "fonts/Archivo-Bold.ttf"));
+  expect(log.take()).toEqual("font fonts/Archivo-Regular.ttf\nfont fonts/Archivo-Bold.ttf");
+}

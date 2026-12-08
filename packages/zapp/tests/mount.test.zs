@@ -4,27 +4,27 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
 import { Runtime, RuntimeOptions } from "signals";
+import { Border, Box, ButtonKind, Color, ControlSize, Font, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Button, Column, Row, Sidebar, Spacer, Split, Text, TextField } from "../src/view.zs";
+import { Button, Column, Overlay, PressState, Pressable, Row, Sidebar, Spacer, Split, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
 function adds(in content: View): String on thread.main {
   let log = new Log({ lines: Array<String>() });
-  let tree = WindowTree.create(new RecordingWindow(log, 400, 300), (): void => {}, (): void => {});
+  let tree = WindowTree.create(new RecordingWindow(log, 400, 300), new Runtime(RuntimeOptions()), (): void => {}, (): void => {});
   tree.mountContent(in content);
   return log.take();
 }
 
 // Mounts `content` as App.open does, without showing it, and lays it out.
 function mount(window: RecordingWindow, rt: Runtime, in content: View, settle: () => void on thread.main): WindowTree on thread.main {
-  let tree = WindowTree.create(window, settle, (): void => {});
+  let tree = WindowTree.create(window, rt, settle, (): void => {});
   tree.mountContent(in content);
   tree.listen((closing: WindowTree): void => {});
-  tree.start(rt);
+  tree.start();
   rt.flush();
-  tree.update();
   tree.arrange();
   return tree;
 }
@@ -52,24 +52,120 @@ test "props reach their views when the effects run, and again when a signal chan
   const rt = new Runtime(RuntimeOptions());
   const name = rt.signal("Ada");
   const ready = rt.signal(false);
-  const shown = name;
   const content: View = Column({
     children: Array<View>(
-      Text({ value: move () => shown.get() }),
+      Text({ value: move () => name.get() }),
       Button({ title: () => "Go", onPress: (): void => {}, enabled: move () => ready.get() })
     ),
   });
-  let tree = WindowTree.create(window, (): void => {}, (): void => {});
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
   tree.mountContent(in content);
   log.clear();
-  tree.start(rt);
+  tree.start();
   rt.flush();
-  tree.update();
   expect(log.take()).toEqual("text 2 = Ada\ntext 3 = Go\nenabled 3 = false");
   name.set("Grace");
   rt.flush();
-  tree.update();
   expect(log.take()).toEqual("text 2 = Grace");
+}
+
+test "a container's box is painted when the effects run, and again when a signal changes; no box paints nothing" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const selected = rt.signal(false);
+  const content: View = Column({
+    box: () => Box({ background: Color.surface, border: Border({ width: 1 }), radius: 10, shadow: Shadow.small }),
+    children: Array<View>(
+      Row({ box: move () => Box({ background: selected.get() ? Color.selection : Color.clear }) }),
+      Overlay(),
+    ),
+  });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  log.clear();
+  tree.start();
+  rt.flush();
+  expect(log.take()).toEqual("box 1 = surface, border 1 separator, radius 10, shadow small\nbox 2 = clear, border 0 separator, radius 0, shadow none");
+  selected.set(true);
+  rt.flush();
+  expect(log.take()).toEqual("box 2 = selection, border 0 separator, radius 0, shadow none");
+}
+
+test "a text's font and color reach it when the effects run, and again when a signal changes" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const late = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      Text({
+        value: () => "Inbox",
+        font: () => Font.text(TextStyle.title),
+        color: move () => late.get() ? Color.danger : Color.secondaryLabel,
+      }),
+      Text({ value: () => "12:00", font: () => Font.monospaced(SystemFont({ size: 11 })) }),
+    ),
+  });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  log.clear();
+  tree.start();
+  rt.flush();
+  expect(log.take()).toEqual("text 2 = Inbox\nfont 2 = title\ncolor 2 = secondaryLabel\ntext 3 = 12:00\nfont 3 = monospaced 11");
+  late.set(true);
+  rt.flush();
+  expect(log.take()).toEqual("color 2 = danger");
+}
+
+test "a text's alignment, line limit, and selectability reach it when the effects run, and again when a signal changes" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const expanded = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      Text({ value: () => "Title", align: () => TextAlign.center, selectable: () => true }),
+      Text({ value: () => "A long summary", lines: move () => expanded.get() ? u32(0) : u32(2) }),
+    ),
+  });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  log.clear();
+  tree.start();
+  rt.flush();
+  expect(log.take()).toEqual("text 2 = Title\nalign 2 = center\nselectable 2 = true\ntext 3 = A long summary\nlines 3 = 2");
+  expanded.set(true);
+  rt.flush();
+  expect(log.take()).toEqual("lines 3 = 0");
+}
+
+test "a button's kind, size, and tint reach it when the effects run, and again when a signal changes" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const armed = rt.signal(false);
+  const tinted = armed;
+  const content: View = Column({
+    children: Array<View>(
+      Button({ title: () => "Save", onPress: (): void => {}, kind: () => ButtonKind.primary, size: () => ControlSize.large }),
+      Button({
+        title: () => "Delete",
+        onPress: (): void => {},
+        kind: move () => armed.get() ? ButtonKind.destructive : ButtonKind.plain,
+        tint: move () => tinted.get() ? Color.danger : Color.accent,
+      }),
+    ),
+  });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  log.clear();
+  tree.start();
+  rt.flush();
+  expect(log.take()).toEqual("text 2 = Save\nenabled 2 = true\nkind 2 = primary\nsize 2 = large\ntext 3 = Delete\nenabled 3 = true\nkind 3 = plain\ntint 3 = accent");
+  armed.set(true);
+  rt.flush();
+  expect(log.take()).toEqual("kind 3 = destructive\ntint 3 = danger");
 }
 
 test "a pass sets only the frames that changed" on thread.main {
@@ -91,20 +187,58 @@ test "a press runs onPress, then settles" on thread.main {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
-  const presses = log;
-  const settles = log;
   const content: View = Button({
     title: () => "Go",
     onPress: move (): void => {
-      let into = presses;
+      let into = log;
       into.add("pressed");
     },
   });
   let tree = mount(window, rt, in content, move (): void => {
-    let into = settles;
+    let into = log;
     into.add("settled");
   });
   log.clear();
+  window.press(1);
+  expect(log.take()).toEqual("pressed\nsettled");
+}
+
+function inbox(log: Log): View on thread.main {
+  return Pressable({
+    onPress: move (): void => {
+      let into = log;
+      into.add("pressed");
+    },
+    label: () => "Inbox",
+    box: (state: PressState) => Box({ background: state.pressed() ? Color.accent : state.hovered() ? Color.selection : Color.surface }),
+    content: (state: PressState) => Text({ value: () => "Inbox", color: move () => state.pressed() ? Color.onAccent : Color.label }),
+  });
+}
+
+test "a pressable holds a container, which holds its content" on thread.main {
+  const content = inbox(new Log({ lines: Array<String>() }));
+  expect(adds(in content)).toEqual("pressable 1 in 0\ncontainer 2 in 1\ntext 3 in 2");
+}
+
+test "a pressable's box and content follow its state; a change settles, and a press runs onPress, then settles" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const content = inbox(log);
+  let tree = mount(window, rt, in content, move (): void => {
+    let into = log;
+    into.add("settled");
+  });
+  log.clear();
+  window.interact(1, true, false, false);
+  rt.flush();
+  expect(log.take()).toEqual("settled\nbox 2 = selection, border 0 separator, radius 0, shadow none");
+  window.interact(1, true, true, false);
+  rt.flush();
+  expect(log.take()).toEqual("settled\ncolor 3 = onAccent\nbox 2 = accent, border 0 separator, radius 0, shadow none");
+  window.interact(1, true, true, false);
+  rt.flush();
+  expect(log.take()).toEqual("");
   window.press(1);
   expect(log.take()).toEqual("pressed\nsettled");
 }
@@ -114,29 +248,25 @@ test "a field's edits set its signal and settle; setting the signal shows in the
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
   const draft = rt.signal("draft");
-  const submits = log;
-  const settles = log;
   const content: View = TextField({
     value: draft,
     onSubmit: move (): void => {
-      let into = submits;
+      let into = log;
       into.add("submitted");
     },
   });
   let tree = mount(window, rt, in content, move (): void => {
-    let into = settles;
+    let into = log;
     into.add("settled");
   });
   log.clear();
   window.edit(1, "hi");
   rt.flush();
   expect(draft.get()).toEqual("hi");
-  tree.update();
   window.submit(1);
   expect(log.take()).toEqual("settled\nfield 1 = hi\nsubmitted\nsettled");
   draft.set("bye");
   rt.flush();
-  tree.update();
   expect(log.take()).toEqual("field 1 = bye");
 }
 

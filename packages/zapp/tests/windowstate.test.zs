@@ -22,7 +22,7 @@ test "a state change sets each signal that differs from the window, then settles
   const focused = rt.signal(false);
   const settles = new Settles({ count: 0 });
   const window = new RecordingWindow(new Log({ lines: Array<String>() }), 200, 100);
-  let tree = WindowTree.create(window, move (): void => settles.add(), (): void => {});
+  let tree = WindowTree.create(window, rt, move (): void => settles.add(), (): void => {});
   tree.bindState(Option.some(fullscreen), Option.some(minimized), Option.none, Option.some(focused));
   tree.stateChanged();
   rt.flush();
@@ -41,20 +41,17 @@ test "setting a state signal moves the window when it differs, and the window's 
   const rt = new Runtime(RuntimeOptions());
   const fullscreen = rt.signal(false);
   const zoomed = rt.signal(false);
-  let tree = WindowTree.create(window, (): void => {}, (): void => {});
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
   tree.bindState(Option.some(fullscreen), Option.none, Option.some(zoomed), Option.none);
   tree.listen((closing: WindowTree): void => {});
-  tree.start(rt);
+  tree.start();
   rt.flush();
-  tree.update();
   expect(log.take()).toEqual("");
   fullscreen.set(true);
   rt.flush();
-  tree.update();
   expect(log.take()).toEqual("fullscreen true");
   window.change(WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }));
   rt.flush();
-  tree.update();
   expect(fullscreen.get()).toEqual(false);
   expect(log.take()).toEqual("");
 }

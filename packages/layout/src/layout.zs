@@ -88,8 +88,7 @@ export class Measure {
   }
 
   internal function run(proposal: Proposal): Size {
-    const size = this.size;
-    return size(proposal);
+    return this.size(proposal);
   }
 }
 
@@ -343,8 +342,9 @@ export function layout(root: Node, available: Proposal, scale: f32): Size {
 }
 
 // The node's size when its parent assigns the proposed axes; unproposed axes
-// take the content or measured size. Min and max clamp both, and a content
-// width they change is measured again, so text wraps to it.
+// take the content or measured size, and a fit axis proposed less than its
+// content takes the content. Min and max clamp both, and a width other than
+// the one measured is measured again, so text wraps to it.
 function sizeOf(node: Node, proposal: Proposal): Size {
   const recalled = node.recall(proposal);
   match (recalled) {
@@ -359,11 +359,12 @@ function sizeOf(node: Node, proposal: Proposal): Size {
     height: clampSet(own(style.height, proposal.height), style.minHeight, style.maxHeight),
   });
   let content = contentOf(node, assigned);
-  const width = clamp(valueOr(assigned.width, content.width), style.minWidth, style.maxWidth);
-  if (!isSet(assigned.width) && width != content.width) {
+  const measuredAt = valueOr(assigned.width, content.width);
+  const width = clamp(atLeast(style.width, measuredAt, content.width), style.minWidth, style.maxWidth);
+  if (width != measuredAt) {
     content = contentOf(node, Proposal({ width: width, height: assigned.height }));
   }
-  const height = clamp(valueOr(assigned.height, content.height), style.minHeight, style.maxHeight);
+  const height = clamp(atLeast(style.height, valueOr(assigned.height, content.height), content.height), style.minHeight, style.maxHeight);
   const size = Size({ width: width, height: height });
   node.remember(proposal, size);
   return size;
@@ -417,23 +418,22 @@ function sizeStack(
 ): void {
   const count = node.children.length;
   let growing = Array<boolean>();
-  let used: f32 = 0;
+  let reserved: f32 = 0;   // the growing children's minimums
   let index: usize = 0;
   while (index < count) {
     const child = node.children[index];
     const childStyle = child.styled;
-    const mainLength = row ? childStyle.width : childStyle.height;
-    const crossLength = row ? childStyle.height : childStyle.width;
     // Without a proposed main size there is no free space, so growing
     // children take their content size.
-    const grows = isGrow(mainLength) && isSet(innerMain);
+    const grows = isGrow(row ? childStyle.width : childStyle.height) && isSet(innerMain);
     let main: f32 = 0;
     let cross: f32 = 0;
-    if (!grows) {
-      const size = sizeOf(child, oriented(row, Option.none, proposed(crossLength, innerCross)));
+    if (grows) {
+      reserved = reserved + (row ? childStyle.minWidth : childStyle.minHeight);
+    } else {
+      const size = sizeChild(child, row, Option.none, innerCross);
       main = row ? size.width : size.height;
       cross = row ? size.height : size.width;
-      used = used + main;
     }
     mains.push(main);
     crosses.push(cross);
@@ -442,21 +442,109 @@ function sizeStack(
   }
   match (innerMain) {
     some(space) => {
-      distribute(node, row, inout mains, growing, space - gapTotal(node.styled.gap, count) - used);
+      const free = space - gapTotal(node.styled.gap, count);
+      shrinkFits(node, row, growing, free - reserved, innerCross, inout mains, inout crosses);
+      distribute(node, row, inout mains, growing, free - total(mains));
     }
     none => {}
   }
   index = 0;
   while (index < count) {
     if (growing[index]) {
-      const child = node.children[index];
-      const crossLength = row ? child.styled.height : child.styled.width;
-      const size = sizeOf(child, oriented(row, Option.some(mains[index]), proposed(crossLength, innerCross)));
+      const size = sizeChild(node.children[index], row, Option.some(mains[index]), innerCross);
       mains[index] = row ? size.width : size.height;
       crosses[index] = row ? size.height : size.width;
     }
     index = index + 1;
   }
+}
+
+// Sizes a child of a row or column at `main` along the stack; a fit cross
+// larger than the stack's is sized again at the stack's.
+function sizeChild(child: Node, row: boolean, main: Option<f32>, innerCross: Option<f32>): Size {
+  const crossLength = row ? child.styled.height : child.styled.width;
+  return sizeWithin(child, oriented(row, main, proposed(crossLength, innerCross)), oriented(row, Option.none, innerCross));
+}
+
+// Sizes a child at `proposal`. A fit axis larger than the parent's `space` is
+// sized again at the space: text wraps to it, and a view whose content can't
+// fit keeps its content size.
+function sizeWithin(child: Node, proposal: Proposal, space: Proposal): Size {
+  const size = sizeOf(child, proposal);
+  const style = child.styled;
+  const width = overflowed(style.width, size.width, space.width);
+  const height = overflowed(style.height, size.height, space.height);
+  if (!isSet(width) && !isSet(height)) return size;
+  return sizeOf(child, Proposal({ width: either(width, proposal.width), height: either(height, proposal.height) }));
+}
+
+// Shrinks the fit children when the children overflow `space` along the
+// stack. Each is offered a share of what the others leave, by its ideal
+// size; one whose content needs more keeps what it needs, and the rest share
+// again. Growing children are sized after, and fixed ones never shrink.
+function shrinkFits(
+  node: Node,
+  row: boolean,
+  in growing: Array<boolean>,
+  space: f32,
+  innerCross: Option<f32>,
+  inout mains: Array<f32>,
+  inout crosses: Array<f32>
+): void {
+  const count = node.children.length;
+  let frozen = Array<boolean>();
+  let index: usize = 0;
+  while (index < count) {
+    const childStyle = node.children[index].styled;
+    frozen.push(growing[index] || !isFit(row ? childStyle.width : childStyle.height));
+    index = index + 1;
+  }
+  let available: f32 = 0;
+  let basis: f32 = 0;
+  let settled = false;
+  while (!settled) {
+    let held: f32 = 0;
+    basis = 0;
+    index = 0;
+    while (index < count) {
+      if (frozen[index]) held = held + mains[index];
+      else basis = basis + mains[index];
+      index = index + 1;
+    }
+    available = space - held;
+    if (basis <= available) return;
+    settled = true;
+    index = 0;
+    while (index < count && settled) {
+      if (!frozen[index]) {
+        const share = scaled(mains[index], available, basis);
+        const size = sizeChild(node.children[index], row, Option.some(share), innerCross);
+        const got = row ? size.width : size.height;
+        if (got > share) {
+          mains[index] = got;
+          crosses[index] = row ? size.height : size.width;
+          frozen[index] = true;
+          settled = false;
+        }
+      }
+      index = index + 1;
+    }
+  }
+  index = 0;
+  while (index < count) {
+    if (!frozen[index]) {
+      const size = sizeChild(node.children[index], row, Option.some(scaled(mains[index], available, basis)), innerCross);
+      mains[index] = row ? size.width : size.height;
+      crosses[index] = row ? size.height : size.width;
+    }
+    index = index + 1;
+  }
+}
+
+// An ideal size scaled down by available over basis, the ideal sizes' sum.
+function scaled(ideal: f32, available: f32, basis: f32): f32 {
+  if (available <= 0) return 0;
+  return ideal * available / basis;
 }
 
 // Shares free main space among growing children by weight. A child its min
@@ -531,10 +619,10 @@ function sizeOverlay(
   let index: usize = 0;
   while (index < node.children.length) {
     const child = node.children[index];
-    const size = sizeOf(child, Proposal({
+    const size = sizeWithin(child, Proposal({
       width: proposed(child.styled.width, innerWidth),
       height: proposed(child.styled.height, innerHeight),
-    }));
+    }), Proposal({ width: innerWidth, height: innerHeight }));
     widths.push(size.width);
     heights.push(size.height);
     index = index + 1;
@@ -638,6 +726,30 @@ function own(length: Length, proposal: Option<f32>): Option<f32> {
     fixed(value) => Option.some(value);
     _ => proposal;
   };
+}
+
+function isFit(length: Length): boolean {
+  return match (length) {
+    fit => true;
+    _ => false;
+  };
+}
+
+// A fit axis takes at least its content, even when proposed less.
+function atLeast(length: Length, proposed: f32, content: f32): f32 {
+  if (isFit(length) && content > proposed) return content;
+  return proposed;
+}
+
+// The space a fit axis is offered when its size overflows it, else none.
+function overflowed(length: Length, size: f32, space: Option<f32>): Option<f32> {
+  if (isFit(length) && size > valueOr(space, size)) return space;
+  return Option.none;
+}
+
+function either(first: Option<f32>, second: Option<f32>): Option<f32> {
+  if (isSet(first)) return first;
+  return second;
 }
 
 function isGrow(length: Length): boolean {
@@ -744,20 +856,14 @@ function largest(in values: Array<f32>): f32 {
   return result;
 }
 
-function floor(value: f32): f32 {
-  const truncated = math.trunc(value);
-  if (truncated > value) return truncated - 1;
-  return truncated;
-}
-
 // Rounds to the nearest device pixel.
 function snap(value: f32, scale: f32): f32 {
-  return floor(value * scale + 0.5) / scale;
+  return math.floor(value * scale + 0.5) / scale;
 }
 
 // How far a point sits past a device-pixel boundary. Shifting a subtree by
 // whole pixels keeps the phase, so its snapped child frames stay the same.
 function phase(value: f32, scale: f32): f32 {
   const scaled = value * scale;
-  return scaled - floor(scaled);
+  return scaled - math.floor(scaled);
 }

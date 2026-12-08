@@ -14,11 +14,10 @@ export function main(): i32 {
   let app = App.create();
   const rt = app.runtime();
   const count: Signal<i32> = rt.signal(0);
-  const shown = count;
   const content: View = Column({
     style: Style({ width: Length.grow(1), gap: 8 }),
     children: Array<View>(
-      Text({ value: move () => `Pressed ${shown.get()} times` }),
+      Text({ value: move () => `Pressed ${count.get()} times` }),
       Button({ title: () => "Press", onPress: move () => count.set(count.get() + 1) })
     ),
   });
@@ -31,7 +30,7 @@ export function main(): i32 {
 
 | Import | What it has |
 |---|---|
-| `zapp` | `App`, `Window`, `WindowRef`, and the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Text`, `Button`, `TextField`, `WebView`, `Split` |
+| `zapp` | `App`, `Window`, `WindowRef`, the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Text`, `Button`, `Pressable` (and its `PressState`), `TextField`, `WebView`, `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
 | `zapp/bridge` | `Bridge` and its signals, commands, and channels, for a WebView's page |
 | `zapp/grants` | Commands a bridge can grant its page: clipboard, links, dialogs, window actions, menus |
 | `zapp/menu` | `Menu`, `MenuItem`, `Shortcut`, and `defaultMenu()`, for the menu bar and context menus |
@@ -45,7 +44,7 @@ full contract is in [docs/architecture.md](../../docs/architecture.md).
 
 ```sh
 cd packages/zapp
-for t in bridge grants shell clipboard dialog downloads pageui navigation mount app window windowstate menu; do z test tests/$t.test.zs; done
+for t in bridge grants shell clipboard dialog downloads pageui navigation mount app window windowstate menu devserver; do z test tests/$t.test.zs; done
 (cd smoke && z run main.zs)   # opens a window and drives it; exits 0 when every check passes
 ```
 

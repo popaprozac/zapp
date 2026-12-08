@@ -1,14 +1,21 @@
 // Windows are built but never ordered front, and WebViews load nothing, so
 // nothing shows on screen.
+import objc from "std/objc";
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
 import WebKit from "WebKit/WebKit.h";
-import { makeWebView } from "../src/macos/page.zs";
+import { Frame, Length, Node, Proposal, Stack, Style, layout } from "layout";
+import { makeWebView, pageFolder } from "../src/macos/page.zs";
 import { pageSpecOf } from "../src/view.zs";
-import { makeWindow } from "../src/macos/views.zs";
+import { nsColor } from "../src/macos/color.zs";
+import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
+import { addFontFile, appFile, nsFont } from "../src/macos/font.zs";
+import { FlippedView, MacWindow, interpolateFrame, makeWindow, paintContainer } from "../src/macos/views.zs";
+import { nsTextAlignment } from "../src/macos/text.zs";
+import { Interaction } from "../src/host.zs";
 import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
-import { Color, Spacer, TitleBar, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
+import { Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, TextAlign, TextStyle, TitleBar, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
 
 function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean on thread.main {
   return (window.styleMask & mask) == mask;
@@ -56,6 +63,65 @@ test "a hidden title bar puts the content under it and hides the title" on threa
 }
 
 // Bound refs act on a shown window, so they're checked on screen.
+test "a zoom transition eases from its start frame to its target" on thread.main {
+  const start = WebKit.NSMakeRect(0, 0, 400, 300);
+  const target = WebKit.NSMakeRect(100, 50, 800, 700);
+  expect(interpolateFrame(start, target, -0.5).size.width).toEqual(400.0);
+  expect(interpolateFrame(start, target, 0.25).size.width).toEqual(425.0);   // eased: a sixteenth of the way
+  const middle = interpolateFrame(start, target, 0.5);
+  expect(middle.origin.x).toEqual(50.0);
+  expect(middle.origin.y).toEqual(25.0);
+  expect(middle.size.width).toEqual(600.0);
+  expect(middle.size.height).toEqual(500.0);
+  expect(interpolateFrame(start, target, 0.75).size.width).toEqual(775.0);
+  expect(interpolateFrame(start, target, 1.5).size.height).toEqual(700.0);
+}
+
+test "a hidden window zooms and unzooms at once, back to its own frame" on thread.main {
+  const options = Window({ title: () => "Zoom", content: Spacer() });
+  const spec = specOf(in options);
+  const native: WebKit.NSWindow = makeWindow(in spec);
+  native.setFrame(WebKit.NSMakeRect(120, 140, 400, 300), display: false);
+  const before = native.frame;
+  native.zoom(null);
+  expect(native.zoomed).toEqual(true);
+  expect(native.frame.size.width > before.size.width).toEqual(true);
+  native.zoom(null);
+  expect(native.zoomed).toEqual(false);
+  const after = native.frame;
+  expect(after.origin.x).toEqual(before.origin.x);
+  expect(after.origin.y).toEqual(before.origin.y);
+  expect(after.size.width).toEqual(before.size.width);
+  expect(after.size.height).toEqual(before.size.height);
+  native.close();
+}
+
+// The animated path runs only on screen; Zach checks it there.
+test "a hidden window moved after a zoom and unzoom unzooms back to where it was moved" on thread.main {
+  const options = Window({ title: () => "Zoom", content: Spacer() });
+  const spec = specOf(in options);
+  const native: WebKit.NSWindow = makeWindow(in spec);
+  native.setFrame(WebKit.NSMakeRect(120, 140, 400, 300), display: false);
+  native.zoom(null);
+  native.zoom(null);
+  native.setFrameOrigin(WebKit.NSMakePoint(300, 200));
+  native.zoom(null);
+  native.zoom(null);
+  expect(native.frame.origin.x).toEqual(300.0);
+  expect(native.frame.origin.y).toEqual(200.0);
+  native.close();
+}
+
+test "an animated frame change on a hidden window applies at once" on thread.main {
+  const options = Window({ title: () => "Resize", content: Spacer() });
+  const spec = specOf(in options);
+  const native: WebKit.NSWindow = makeWindow(in spec);
+  native.setFrame(WebKit.NSMakeRect(100, 100, 500, 400), display: false, animate: true);
+  expect(native.frame.size.width).toEqual(500.0);
+  expect(native.frame.size.height).toEqual(400.0);
+  native.close();
+}
+
 test "a ref does nothing before its window opens" on thread.main {
   const ref = new WindowRef();
   ref.minimize();
@@ -91,12 +157,34 @@ test "a title bar double click follows the System Settings value; anything else 
   expect(titleBarAction("Squish") == TitleBarAction.zoom).toEqual(true);
 }
 
+test "an app's font file is in Resources when bundled, else in the working folder" on thread.main {
+  const path = "fonts/Archivo.ttf";
+  expect(appFile(in path, Option.none)).toEqual("fonts/Archivo.ttf");
+  expect(appFile(in path, Option.some("/Applications/Demo.app/Contents/Resources"))).toEqual("/Applications/Demo.app/Contents/Resources/fonts/Archivo.ttf");
+}
+
+test "a missing font file adds nothing, and its family stays the system font" on thread.main {
+  const missing = "fonts/No Such Font.ttf";
+  addFontFile(in missing);
+  const custom = Font.custom(CustomFont({ family: "No Such Font", size: 14 }));
+  const font = nsFont(in custom);
+  expect(font.isEqual(WebKit.NSFont.systemFontOfSize(14))).toEqual(true);
+}
+
+// WebKit's private Inspect Element preference.
+function developerExtras(configuration: WebKit.WKWebViewConfiguration): boolean on thread.main {
+  const value = configuration.preferences.valueForKey("developerExtrasEnabled");
+  if (value instanceof WebKit.NSNumber) return value.boolValue;
+  return false;
+}
+
 test "a default WebView isn't inspectable, unzoomed, unpinchable, and keeps WebKit's user agent" on thread.main {
   const web = WebView({ entry: "web/index.html" });
   const configuration = WebKit.WKWebViewConfiguration.new();
   const spec = pageSpecOf(in web);
-  const view: WebKit.WKWebView = makeWebView(in spec, configuration);
+  const view: WebKit.WKWebView = makeWebView(in spec, configuration, false);
   expect(view.inspectable).toEqual(false);
+  expect(developerExtras(configuration)).toEqual(false);
   expect(view.pageZoom).toEqual(1.0);
   expect(view.allowsMagnification).toEqual(false);
   const agent = view.customUserAgent;   // WebKit's default is empty: no override
@@ -115,6 +203,15 @@ test "a default WebView isn't inspectable, unzoomed, unpinchable, and keeps WebK
   }
 }
 
+test "in dev mode a default WebView is inspectable and has Inspect Element" on thread.main {
+  const web = WebView({ entry: "web/index.html" });
+  const configuration = WebKit.WKWebViewConfiguration.new();
+  const spec = pageSpecOf(in web);
+  const view: WebKit.WKWebView = makeWebView(in spec, configuration, true);
+  expect(view.inspectable).toEqual(true);
+  expect(developerExtras(configuration)).toEqual(true);
+}
+
 // WebKit keeps 8 bits a channel.
 function near(value: f64, expected: f64): boolean {
   const difference = value - expected;
@@ -127,13 +224,13 @@ test "WebView options reach the WebView and its configuration" on thread.main {
     inspectable: true,
     zoom: 1.25,
     pinchToZoom: true,
-    underPageColor: Color({ red: 0.25, green: 0.5, blue: 0.75 }),
+    underPageColor: Color.rgb(Rgb({ red: 0.25, green: 0.5, blue: 0.75 })),
     userAgent: "Notes/2.0",
     userAgentSuffix: "Notes/1.0",
   });
   const configuration = WebKit.WKWebViewConfiguration.new();
   const spec = pageSpecOf(in web);
-  const view: WebKit.WKWebView = makeWebView(in spec, configuration);
+  const view: WebKit.WKWebView = makeWebView(in spec, configuration, false);
   expect(view.inspectable).toEqual(true);
   expect(view.pageZoom).toEqual(1.25);
   expect(view.allowsMagnification).toEqual(true);
@@ -160,5 +257,449 @@ test "WebView options reach the WebView and its configuration" on thread.main {
       expect(near(color.blueComponent, 0.75)).toEqual(true);
       expect(near(color.alphaComponent, 1.0)).toEqual(true);
     }
+  }
+}
+
+test "a page's files come from its entry's folder, inside the bundle's Resources when there is one" {
+  const nested = "web/index.html";
+  const top = "index.html";
+  expect(pageFolder(in nested, Option.none)).toEqual("web");
+  expect(pageFolder(in top, Option.none)).toEqual(".");
+  expect(pageFolder(in nested, Option.some("/Applications/Demo.app/Contents/Resources"))).toEqual("/Applications/Demo.app/Contents/Resources/web");
+  expect(pageFolder(in top, Option.some("/Applications/Demo.app/Contents/Resources"))).toEqual("/Applications/Demo.app/Contents/Resources");
+}
+
+test "a box paints a container's backdrop below its children with AppKit's colors" on thread.main {
+  const view = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
+  view.addSubview(WebKit.NSTextField.labelWithString("Inbox"));
+  const card = Box({ background: Color.surface, border: Border({ width: 1 }), radius: 10, shadow: Shadow.small });
+  paintContainer(view, in card);
+  view.frame = WebKit.NSMakeRect(0, 0, 200, 100);
+  expect(view.subviews.count).toEqual(2);
+  const first = view.subviews.objectAtIndex(0);
+  expect(first instanceof WebKit.NSBox).toEqual(true);
+  if (first instanceof WebKit.NSBox) {
+    expect(first.boxType == WebKit.NSBoxCustom).toEqual(true);
+    expect(first.fillColor.isEqual(WebKit.NSColor.textBackgroundColor)).toEqual(true);
+    expect(first.borderColor.isEqual(WebKit.NSColor.separatorColor)).toEqual(true);
+    expect(first.borderWidth).toEqual(1.0);
+    expect(first.cornerRadius).toEqual(10.0);
+    expect(first.shadow != null).toEqual(true);
+    expect(first.frame.size.width).toEqual(200.0);
+    expect(first.frame.size.height).toEqual(100.0);
+  }
+  const plain = Box();
+  paintContainer(view, in plain);
+  expect(view.subviews.count).toEqual(2);
+  const again = view.subviews.objectAtIndex(0);
+  if (again instanceof WebKit.NSBox) {
+    expect(again.fillColor.isEqual(WebKit.NSColor.clearColor)).toEqual(true);
+    expect(again.shadow == null).toEqual(true);
+  }
+}
+
+test "a box's opacity fades the container with its children" on thread.main {
+  const view = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
+  view.addSubview(WebKit.NSTextField.labelWithString("Inbox"));
+  const faded = Box({ background: Color.surface, opacity: 0.5 });
+  paintContainer(view, in faded);
+  expect(view.alphaValue).toEqual(0.5);
+  const solid = Box({ background: Color.surface });
+  paintContainer(view, in solid);
+  expect(view.alphaValue).toEqual(1.0);
+}
+
+test "a clipping box cuts its children inside its border, and its shadow stays outside the cut" on thread.main {
+  const view = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
+  const header = WebKit.NSTextField.labelWithString("Header");
+  view.addSubview(header);
+  header.frame = WebKit.NSMakeRect(0, 0, 200, 20);
+  const card = Box({ border: Border({ width: 2 }), radius: 10, shadow: Shadow.small, clip: true });
+  paintContainer(view, in card);
+  view.frame = WebKit.NSMakeRect(0, 0, 200, 100);
+  expect(view.clipsToBounds).toEqual(false);
+  expect(view.subviews.count).toEqual(2);
+  expect(view.subviews.objectAtIndex(0) instanceof WebKit.NSBox).toEqual(true);
+  const clipper = view.subviews.objectAtIndex(1);
+  expect(clipper instanceof WebKit.NSView).toEqual(true);
+  if (clipper instanceof WebKit.NSView) {
+    expect(clipper.subviews.count).toEqual(1);
+    expect(clipper.clipsToBounds).toEqual(true);
+    expect(clipper.frame.origin.x).toEqual(2.0);
+    expect(clipper.frame.size.width).toEqual(196.0);
+    expect(clipper.frame.size.height).toEqual(96.0);
+    const layer = clipper.layer;
+    expect(layer != null).toEqual(true);
+    if (layer != null) {
+      expect(layer.masksToBounds).toEqual(true);
+      expect(layer.cornerRadius).toEqual(8.0);
+    }
+    // The child keeps its place in the container.
+    const placed = view.convertRect(header.frame, fromView: clipper);
+    expect(placed.origin.x).toEqual(0.0);
+    expect(placed.origin.y).toEqual(0.0);
+    expect(placed.size.width).toEqual(200.0);
+  }
+  const open = Box({ border: Border({ width: 2 }), radius: 10 });
+  paintContainer(view, in open);
+  if (clipper instanceof WebKit.NSView) {
+    expect(clipper.clipsToBounds).toEqual(false);
+    expect(clipper.frame.origin.x).toEqual(0.0);
+    expect(clipper.frame.size.width).toEqual(200.0);
+    const placed = view.convertRect(header.frame, fromView: clipper);
+    expect(placed.origin.x).toEqual(0.0);
+  }
+}
+
+// A color's sRGB parts as drawn in some appearance.
+class Parts {
+  red: f64;
+  green: f64;
+  blue: f64;
+}
+
+function resolve(appearance: WebKit.NSAppearance, color: WebKit.NSColor): Parts on thread.main {
+  const parts = new Parts({ red: -1, green: -1, blue: -1 });
+  appearance.performAsCurrentDrawingAppearance(move (): void => {
+    const resolved = color.colorUsingColorSpace(WebKit.NSColorSpace.sRGBColorSpace);
+    if (resolved != null) {
+      let seen = parts;
+      seen.red = resolved.redComponent;
+      seen.green = resolved.greenComponent;
+      seen.blue = resolved.blueComponent;
+    }
+  });
+  return parts;
+}
+
+test "a font is AppKit's for its text style, the system font at its size, or its monospaced design" on thread.main {
+  const titleFont = Font.text(TextStyle.title);
+  const title = nsFont(in titleFont);
+  expect(title.isEqual(WebKit.NSFont.preferredFontForTextStyle(WebKit.NSFontTextStyleTitle1, options: WebKit.NSDictionary.dictionary()))).toEqual(true);
+  const systemFont = Font.system(SystemFont({ size: 15 }));
+  const system = nsFont(in systemFont);
+  expect(system.isEqual(WebKit.NSFont.systemFontOfSize(15))).toEqual(true);
+  const monoFont = Font.monospaced(SystemFont({ size: 12 }));
+  const mono = nsFont(in monoFont);
+  expect(mono.pointSize).toEqual(12.0);
+  expect(mono.fixedPitch).toEqual(true);
+}
+
+test "a custom font is its installed family in any case, or the system font when it isn't installed" on thread.main {
+  const georgiaFont = Font.custom(CustomFont({ family: "georgia", size: 15 }));
+  const georgia = nsFont(in georgiaFont);
+  const family = georgia.familyName;
+  expect(family != null).toEqual(true);
+  if (family != null) {
+    const name: String = family;
+    expect(name).toEqual("Georgia");
+  }
+  expect(georgia.pointSize).toEqual(15.0);
+  const missingFont = Font.custom(CustomFont({ family: "No Such Family", size: 14 }));
+  const missing = nsFont(in missingFont);
+  expect(missing.isEqual(WebKit.NSFont.systemFontOfSize(14))).toEqual(true);
+}
+
+test "leading and trailing follow the layout direction" on thread.main {
+  const ltr = WebKit.NSUserInterfaceLayoutDirectionLeftToRight;
+  const rtl = WebKit.NSUserInterfaceLayoutDirectionRightToLeft;
+  expect(nsTextAlignment(TextAlign.leading, ltr) == WebKit.NSTextAlignmentLeft).toEqual(true);
+  expect(nsTextAlignment(TextAlign.trailing, ltr) == WebKit.NSTextAlignmentRight).toEqual(true);
+  expect(nsTextAlignment(TextAlign.leading, rtl) == WebKit.NSTextAlignmentRight).toEqual(true);
+  expect(nsTextAlignment(TextAlign.trailing, rtl) == WebKit.NSTextAlignmentLeft).toEqual(true);
+  expect(nsTextAlignment(TextAlign.center, rtl) == WebKit.NSTextAlignmentCenter).toEqual(true);
+}
+
+test "a text can't be selected unless it opts in" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const label = window.addText(window.content());
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native != null) {
+    const content = native.contentView;
+    expect(content != null).toEqual(true);
+    if (content != null) {
+      const view = content.subviews.objectAtIndex(0);
+      expect(view instanceof WebKit.NSTextField).toEqual(true);
+      if (view instanceof WebKit.NSTextField) {
+        expect(view.selectable).toEqual(false);
+        window.setSelectable(label, true);
+        expect(view.selectable).toEqual(true);
+      }
+    }
+  }
+}
+
+test "a line limit caps a text's height, and a one-line text cuts itself short at its width" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const label = window.addText(window.content());
+  const text = "The quick brown fox jumps over the lazy dog, then runs back across the field again.";
+  const shown = window.setText(label, in text);
+  let node = Node.leaf(Style(), window.measure(label));
+  let column = Node.container(Style({ width: Length.fixed(120), stack: Stack.column }));
+  column.append(node);
+  layout(column, Proposal({ width: 120 }), 2);
+  const free = node.frame();
+  window.setLines(label, 2);
+  node.invalidate();
+  layout(column, Proposal({ width: 120 }), 2);
+  const two = node.frame();
+  window.setLines(label, 1);
+  node.invalidate();
+  layout(column, Proposal({ width: 120 }), 2);
+  const one = node.frame();
+  expect(shown).toEqual(true);
+  expect(two.height < free.height).toEqual(true);
+  expect(one.height < two.height).toEqual(true);
+  expect(one.width == 120).toEqual(true);
+}
+
+class Tally on thread.main {
+  presses: i32;
+  pressed: boolean;
+}
+
+function mouse(type: WebKit.NSEventType, in view: WebKit.NSView, x: f64, y: f64): WebKit.NSEvent | null on thread.main {
+  const point = view.convertPoint(WebKit.NSMakePoint(x, y), toView: null);
+  const window = view.window;
+  let number: isize = 0;
+  if (window != null) number = window.windowNumber;
+  return WebKit.NSEvent.mouseEventWithType(type, location: point,
+    modifierFlags: WebKit.NSEventModifierFlagCapsLock ^ WebKit.NSEventModifierFlagCapsLock,
+    timestamp: 0, windowNumber: number, context: null, eventNumber: 0, clickCount: 1, pressure: 1);
+}
+
+class Returns on thread.main {
+  primary: i32;
+  submits: i32;
+}
+
+// Return, typed into whatever has keyboard focus in `window`.
+function typeReturn(window: MacWindow, in focus: WebKit.NSView): void on thread.main {
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  if (native == null) return;
+  native.makeFirstResponder(focus);
+  const event = WebKit.NSEvent.keyEventWithType(WebKit.NSEventTypeKeyDown, location: WebKit.NSMakePoint(0, 0),
+    modifierFlags: WebKit.NSEventModifierFlagCapsLock ^ WebKit.NSEventModifierFlagCapsLock,
+    timestamp: 0, windowNumber: native.windowNumber, context: null, characters: "\r",
+    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36);
+  if (event != null) native.sendEvent(event);
+}
+
+test "Return in a field submits it; in a field without onSubmit, it presses the primary button" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const tally = new Returns({ primary: 0, submits: 0 });
+  const presses = tally;
+  const submits = tally;
+  const button = window.addButton(window.content(), move (): void => {
+    let into = presses;
+    into.primary = into.primary + 1;
+  });
+  window.setButtonKind(button, ButtonKind.primary);
+  const empty = "";
+  const own = window.addTextField(window.content(), in empty, (in text: String): void => {}, Option.some(move (): void => {
+    let into = submits;
+    into.submits = into.submits + 1;
+  }));
+  const plain = window.addTextField(window.content(), in empty, (in text: String): void => {}, Option.none);
+  const submitting = viewAt(window, Array<usize>(1));
+  const passing = viewAt(window, Array<usize>(2));
+  expect(submitting != null && passing != null).toEqual(true);
+  if (submitting != null) typeReturn(window, in submitting);
+  expect(tally.submits).toEqual(1);
+  expect(tally.primary).toEqual(0);
+  if (passing != null) typeReturn(window, in passing);
+  expect(tally.submits).toEqual(1);
+  expect(tally.primary).toEqual(1);
+  window.setEnabled(button, false);
+  if (passing != null) typeReturn(window, in passing);
+  expect(tally.primary).toEqual(1);
+}
+
+class Presses on thread.main {
+  count: i32;
+}
+
+// Return that reaches the window from `focus`, as a key the focus didn't use.
+function returnReaching(window: WebKit.NSWindow, focus: WebKit.NSView | null): void on thread.main {
+  window.makeFirstResponder(focus);
+  const event = WebKit.NSEvent.keyEventWithType(WebKit.NSEventTypeKeyDown, location: WebKit.NSMakePoint(0, 0),
+    modifierFlags: WebKit.NSEventModifierFlagCapsLock ^ WebKit.NSEventModifierFlagCapsLock,
+    timestamp: 0, windowNumber: window.windowNumber, context: null, characters: "\r",
+    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36);
+  if (event != null) window.keyDown(event);
+}
+
+test "Return a page didn't use stays in it; from elsewhere it presses the primary button" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  const spec = specOf(in options);
+  const native: WebKit.NSWindow = makeWindow(in spec);
+  const presses = new Presses({ count: 0 });
+  const counted = presses;
+  const button = WebKit.NSButton.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 100, 30));
+  button.keyEquivalent = "\r";
+  const link = objc.connect(button, move (): void => {
+    let into = counted;
+    into.count = into.count + 1;
+  });
+  const page = WebKit.WKWebView.alloc().initWithFrame(WebKit.NSMakeRect(0, 40, 200, 100), configuration: WebKit.WKWebViewConfiguration.alloc().init());
+  const content = native.contentView;
+  if (content != null) {
+    content.addSubview(button);
+    content.addSubview(page);
+  }
+  returnReaching(native, page);
+  expect(presses.count).toEqual(0);
+  returnReaching(native, null);
+  expect(presses.count).toEqual(1);
+}
+
+// The view at `path`, each step a subview index, from the window's content.
+function viewAt(window: MacWindow, path: Array<usize>): WebKit.NSView | null on thread.main {
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  if (native == null) return null;
+  let view = native.contentView;
+  let index: usize = 0;
+  while (index < path.length) {
+    if (view == null) return null;
+    const children = view.subviews;
+    if (path[index] >= children.count) return null;
+    const child = children.objectAtIndex(path[index]);
+    if (child instanceof WebKit.NSView) view = child;
+    else return null;
+    index = index + 1;
+  }
+  return view;
+}
+
+test "a click on a pressable's label reaches it: pressed while down and inside, a press on release inside" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const tally = new Tally({ presses: 0, pressed: false });
+  const counts = tally;
+  const reports = tally;
+  const pressable = window.addPressable(window.content(), move (): void => {
+    let into = counts;
+    into.presses = into.presses + 1;
+  }, move (state: Interaction): void => {
+    let into = reports;
+    into.pressed = state.pressed;
+  });
+  const surface = window.addContainer(pressable, false);
+  const label = window.addText(surface);
+  const text = "Inbox";
+  const shown = window.setText(label, in text);
+  window.setFrame(pressable, Frame({ x: 0, y: 0, width: 200, height: 40 }));
+  window.setFrame(label, Frame({ x: 10, y: 10, width: 100, height: 20 }));
+  const found = viewAt(window, Array<usize>(0, 0, 0));
+  expect(found != null).toEqual(true);
+  if (found != null) {
+    const target = found;
+    const down = mouse(WebKit.NSEventTypeLeftMouseDown, in target, 20, 10);
+    if (down != null) target.mouseDown(down);
+    expect(tally.pressed).toEqual(true);
+    const away = mouse(WebKit.NSEventTypeLeftMouseDragged, in target, 500, 10);
+    if (away != null) target.mouseDragged(away);
+    expect(tally.pressed).toEqual(false);
+    const back = mouse(WebKit.NSEventTypeLeftMouseDragged, in target, 20, 10);
+    if (back != null) target.mouseDragged(back);
+    expect(tally.pressed).toEqual(true);
+    const up = mouse(WebKit.NSEventTypeLeftMouseUp, in target, 20, 10);
+    if (up != null) target.mouseUp(up);
+    expect(tally.pressed).toEqual(false);
+    expect(tally.presses).toEqual(1);
+    const outsideDown = mouse(WebKit.NSEventTypeLeftMouseDown, in target, 20, 10);
+    if (outsideDown != null) target.mouseDown(outsideDown);
+    const outsideUp = mouse(WebKit.NSEventTypeLeftMouseUp, in target, 500, 10);
+    if (outsideUp != null) target.mouseUp(outsideUp);
+    expect(tally.presses).toEqual(1);
+    window.setEnabled(pressable, false);
+    const disabledDown = mouse(WebKit.NSEventTypeLeftMouseDown, in target, 20, 10);
+    if (disabledDown != null) target.mouseDown(disabledDown);
+    const disabledUp = mouse(WebKit.NSEventTypeLeftMouseUp, in target, 20, 10);
+    if (disabledUp != null) target.mouseUp(disabledUp);
+    expect(tally.presses).toEqual(1);
+  }
+  expect(shown).toEqual(true);
+}
+
+test "a pressable is a button to accessibility, with its label, and a screen reader's press presses it" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const tally = new Tally({ presses: 0, pressed: false });
+  const counts = tally;
+  const pressable = window.addPressable(window.content(), move (): void => {
+    let into = counts;
+    into.presses = into.presses + 1;
+  }, (state: Interaction): void => {});
+  const name = "Inbox";
+  window.setAccessibilityLabel(pressable, in name);
+  const found = viewAt(window, Array<usize>(0));
+  expect(found != null).toEqual(true);
+  if (found != null) {
+    expect(found.accessibilityRole == WebKit.NSAccessibilityButtonRole).toEqual(true);
+    const label = found.accessibilityLabel;
+    expect(label != null).toEqual(true);
+    if (label != null) {
+      const said: String = label;
+      expect(said).toEqual("Inbox");
+    }
+    expect(found.accessibilityPerformPress()).toEqual(true);
+    expect(tally.presses).toEqual(1);
+  }
+}
+
+test "a kind sets the default key, the destructive flag, or the border; the tint follows the border" on thread.main {
+  const button = WebKit.NSButton.alloc().init();
+  button.bezelStyle = WebKit.NSBezelStylePush;
+  styleButton(button, ButtonKind.primary);
+  const primaryKey: String = button.keyEquivalent;
+  expect(primaryKey).toEqual("\r");
+  expect(button.bordered).toEqual(true);
+  styleButton(button, ButtonKind.destructive);
+  const destructiveKey: String = button.keyEquivalent;
+  expect(destructiveKey).toEqual("");
+  expect(button.hasDestructiveAction).toEqual(true);
+  const danger = Color.danger;
+  const red = nsColor(in danger);
+  tintButton(button, red);
+  expect(button.bezelColor != null).toEqual(true);
+  expect(button.contentTintColor == null).toEqual(true);
+  styleButton(button, ButtonKind.plain);
+  expect(button.bordered).toEqual(false);
+  expect(button.hasDestructiveAction).toEqual(false);
+  expect(button.bezelColor == null).toEqual(true);
+  const moved = button.contentTintColor;
+  expect(moved != null).toEqual(true);
+  if (moved != null) expect(moved.isEqual(red)).toEqual(true);
+}
+
+test "a small button is smaller than a regular one, its title's font included" on thread.main {
+  const button = WebKit.NSButton.alloc().init();
+  button.bezelStyle = WebKit.NSBezelStylePush;
+  button.title = "Archive all";
+  const regular = button.fittingSize;
+  button.controlSize = nsControlSize(ControlSize.small);
+  const small = button.fittingSize;
+  expect(small.height < regular.height).toEqual(true);
+  expect(small.width < regular.width).toEqual(true);
+  button.controlSize = nsControlSize(ControlSize.large);
+  expect(button.fittingSize.height > regular.height).toEqual(true);
+}
+
+test "an adaptive color resolves to its light or its dark color" on thread.main {
+  const pair = Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0.5, blue: 0 }), dark: Rgb({ red: 0, green: 0.25, blue: 1 }) }));
+  const color = nsColor(in pair);
+  const light = WebKit.NSAppearance.appearanceNamed(WebKit.NSAppearanceNameAqua);
+  const dark = WebKit.NSAppearance.appearanceNamed(WebKit.NSAppearanceNameDarkAqua);
+  expect(light != null && dark != null).toEqual(true);
+  if (light != null && dark != null) {
+    const inLight = resolve(light, color);
+    expect(near(inLight.red, 1) && near(inLight.green, 0.5) && near(inLight.blue, 0)).toEqual(true);
+    const inDark = resolve(dark, color);
+    expect(near(inDark.red, 0) && near(inDark.green, 0.25) && near(inDark.blue, 1)).toEqual(true);
   }
 }

@@ -18,7 +18,7 @@
       "./shell": "src/shell.zs"
     },
     "native": {
-      "link": { "frameworks": ["AppKit", "UniformTypeIdentifiers", "WebKit"] }
+      "link": { "frameworks": ["AppKit", "CoreText", "QuartzCore", "UniformTypeIdentifiers", "WebKit"] }
     }
   }
 }

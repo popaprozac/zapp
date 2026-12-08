@@ -1,0 +1,113 @@
+// zapp.json: Zapp's settings, next to the app's z.json (which Z keeps to its
+// own fields). Unknown fields are errors, so a typo doesn't pass silently.
+
+export type DevSettings = {
+  command: string; // starts the dev server, run by the shell from zapp.json's folder
+  url?: string; // where it serves; found in its output when left out
+};
+
+export type AppSettings = {
+  id: string; // the bundle identifier, like "com.example.notes"
+  name?: string; // shown in the menu bar and Finder; z.json's target name when left out
+};
+
+export type BuildSettings = {
+  command?: string; // builds the pages, run by the shell from zapp.json's folder
+  resources?: Record<string, string>; // folder in the app's Resources <- folder here, like { "web": "web/dist" }
+};
+
+export type Settings = { app?: AppSettings; build?: BuildSettings; dev?: DevSettings };
+
+export class SettingsError extends Error {}
+
+// Plain http on this machine, as the app accepts it in ZAPP_DEV_URL.
+export const localURL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/;
+
+export function parseSettings(text: string): Settings {
+  let root: unknown;
+  try {
+    root = JSON.parse(text);
+  } catch (error) {
+    throw new SettingsError(`zapp.json isn't JSON: ${(error as Error).message}`);
+  }
+  const settings = record(root, "zapp.json");
+  only(settings, ["app", "build", "dev"], "");
+  const parsed: Settings = {};
+  if (settings.app !== undefined) parsed.app = parseApp(record(settings.app, "app"));
+  if (settings.build !== undefined) parsed.build = parseBuild(record(settings.build, "build"));
+  if (settings.dev !== undefined) parsed.dev = parseDev(record(settings.dev, "dev"));
+  return parsed;
+}
+
+export const bundleID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+
+function parseApp(app: Record<string, unknown>): AppSettings {
+  only(app, ["id", "name"], "app.");
+  if (typeof app.id !== "string" || !bundleID.test(app.id)) {
+    throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
+  }
+  if (app.name === undefined) return { id: app.id };
+  if (typeof app.name !== "string" || app.name.trim() === "" || app.name.includes("/")) {
+    throw new SettingsError(`zapp.json: "app.name" must be the app's name, without "/"`);
+  }
+  return { id: app.id, name: app.name };
+}
+
+function parseBuild(build: Record<string, unknown>): BuildSettings {
+  only(build, ["command", "resources"], "build.");
+  const parsed: BuildSettings = {};
+  if (build.command !== undefined) {
+    if (typeof build.command !== "string" || build.command.trim() === "") {
+      throw new SettingsError(`zapp.json: "build.command" must be the command that builds the pages`);
+    }
+    parsed.command = build.command;
+  }
+  if (build.resources !== undefined) {
+    const resources = record(build.resources, "build.resources");
+    for (const [to, from] of Object.entries(resources)) {
+      if (!inside(to) || typeof from !== "string" || !inside(from)) {
+        throw new SettingsError(
+          `zapp.json: "build.resources" maps folders in the app's Resources to folders here, like { "web": "web/dist" }, with relative paths and no ".."`,
+        );
+      }
+    }
+    parsed.resources = resources as Record<string, string>;
+  }
+  return parsed;
+}
+
+function parseDev(dev: Record<string, unknown>): DevSettings {
+  only(dev, ["command", "url"], "dev.");
+  if (typeof dev.command !== "string" || dev.command.trim() === "") {
+    throw new SettingsError(`zapp.json: "dev.command" must be the command that starts the dev server`);
+  }
+  if (dev.url === undefined) return { command: dev.command };
+  if (typeof dev.url !== "string" || !localURL.test(dev.url)) {
+    throw new SettingsError(`zapp.json: "dev.url" must be plain http on this machine, like "http://localhost:5173"`);
+  }
+  return { command: dev.command, url: dev.url.replace(/\/$/, "") };
+}
+
+// A relative path that stays inside its folder.
+function inside(path: string): boolean {
+  return path !== "" && !path.startsWith("/") && !path.split("/").includes("..");
+}
+
+export async function readSettings(folder: string): Promise<Settings> {
+  const file = Bun.file(`${folder}/zapp.json`);
+  if (!(await file.exists())) throw new SettingsError(`no zapp.json in ${folder}`);
+  return parseSettings(await file.text());
+}
+
+function record(value: unknown, name: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new SettingsError(`zapp.json: "${name}" must be an object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function only(value: Record<string, unknown>, known: string[], prefix: string) {
+  for (const key of Object.keys(value)) {
+    if (!known.includes(key)) throw new SettingsError(`zapp.json: unknown field "${prefix}${key}"`);
+  }
+}

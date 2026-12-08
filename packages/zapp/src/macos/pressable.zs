@@ -1,0 +1,277 @@
+// A pressable on macOS: a view that holds one container, which fills it. A
+// click on its content reaches it, since a container or label passes a click
+// it doesn't handle up to its superview; a control inside would keep its own
+// (Z can't yet override hitTest:, which returns an object). The view forwards
+// events to a PressListener, which MacWindow keeps; the listener holds the
+// state and calls core code.
+
+import { thread } from "std/thread";
+import WebKit from "WebKit/WebKit.h";
+import { Interaction } from "../host.zs";
+
+// What a PressListener changes from calls that aren't inout, so a callback it
+// makes can call it again: a press that disables the pressable, say.
+class Pressing on thread.main {
+  state: Interaction;     // what it last reported
+  tracking: boolean;      // the mouse went down on it and isn't up yet
+  enabled: boolean;
+}
+
+internal class PressListener on thread.main {
+  view: usize;            // its ViewId's index
+  pressed: () => void on thread.main;
+  changed: (state: Interaction) => void on thread.main;
+  now: Pressing;
+
+  static function create(view: usize, pressed: () => void on thread.main, changed: (state: Interaction) => void on thread.main): PressListener {
+    return new PressListener({
+      view: view,
+      pressed: pressed,
+      changed: changed,
+      now: new Pressing({ state: Interaction({ hovered: false, pressed: false, focused: false }), tracking: false, enabled: true }),
+    });
+  }
+
+  function enabled(): boolean {
+    return this.now.enabled;
+  }
+
+  function enter(): void {
+    if (this.now.enabled) this.report(true, this.now.state.pressed, this.now.state.focused);
+  }
+
+  function exit(): void {
+    this.report(false, this.now.state.pressed, this.now.state.focused);
+  }
+
+  function down(): void {
+    if (!this.now.enabled) return;
+    let now = this.now;
+    now.tracking = true;
+    this.report(this.now.state.hovered, true, this.now.state.focused);
+  }
+
+  // Pressed only while the mouse is inside, as a button highlights.
+  function drag(inside: boolean): void {
+    if (this.now.tracking) this.report(this.now.state.hovered, inside, this.now.state.focused);
+  }
+
+  function up(inside: boolean): void {
+    if (!this.now.tracking) return;
+    let now = this.now;
+    now.tracking = false;
+    this.report(this.now.state.hovered, false, this.now.state.focused);
+    if (inside) this.press();
+  }
+
+  function focus(focused: boolean): void {
+    this.report(this.now.state.hovered, this.now.state.pressed, focused);
+  }
+
+  function press(): void {
+    if (!this.now.enabled) return;
+    const run = this.pressed;
+    run();
+  }
+
+  // Disabled, it drops its hover and press.
+  function enable(enabled: boolean): void {
+    let now = this.now;
+    now.enabled = enabled;
+    if (enabled) return;
+    now.tracking = false;
+    this.report(false, false, this.now.state.focused);
+  }
+
+  private function report(hovered: boolean, pressed: boolean, focused: boolean): void {
+    const last = this.now.state;
+    if (last.hovered == hovered && last.pressed == pressed && last.focused == focused) return;
+    let now = this.now;
+    now.state = Interaction({ hovered: hovered, pressed: pressed, focused: focused });
+    const run = this.changed;
+    run(Interaction({ hovered: hovered, pressed: pressed, focused: focused }));
+  }
+}
+
+internal class PressableView extends WebKit.NSView on thread.main {
+  private link: Option<Weak<PressListener>>;
+
+  constructor(frame: WebKit.NSRect) {
+    super.initWithFrame(frame);
+    this.link = Option.none;
+  }
+
+  function listen(inout this, listener: PressListener): void {
+    this.link = Option.some(weak listener);
+  }
+
+  override function isFlipped(): boolean as "isFlipped" {
+    return true;
+  }
+
+  // Its container fills it.
+  override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {
+    const children = this.subviews;
+    let index: usize = 0;
+    while (index < children.count) {
+      const child = children.objectAtIndex(index);
+      if (child instanceof WebKit.NSView) child.frame = this.bounds;
+      index = index + 1;
+    }
+  }
+
+  override function mouseDown(in event: WebKit.NSEvent): void as "mouseDown:" {
+    match (this.listener()) {
+      some(listener) => listener.down();
+      none => {}
+    }
+  }
+
+  override function mouseDragged(in event: WebKit.NSEvent): void as "mouseDragged:" {
+    const inside = this.contains(event);
+    match (this.listener()) {
+      some(listener) => listener.drag(inside);
+      none => {}
+    }
+  }
+
+  override function mouseUp(in event: WebKit.NSEvent): void as "mouseUp:" {
+    const inside = this.contains(event);
+    match (this.listener()) {
+      some(listener) => listener.up(inside);
+      none => {}
+    }
+  }
+
+  override function mouseEntered(in event: WebKit.NSEvent): void as "mouseEntered:" {
+    match (this.listener()) {
+      some(listener) => listener.enter();
+      none => {}
+    }
+  }
+
+  override function mouseExited(in event: WebKit.NSEvent): void as "mouseExited:" {
+    match (this.listener()) {
+      some(listener) => listener.exit();
+      none => {}
+    }
+  }
+
+  // Like a button: focusable with Keyboard navigation on, while enabled.
+  override function acceptsFirstResponder(): boolean as "acceptsFirstResponder" {
+    return this.focusable();
+  }
+
+  override function canBecomeKeyView(): boolean as "canBecomeKeyView" {
+    return this.focusable();
+  }
+
+  override function becomeFirstResponder(): boolean as "becomeFirstResponder" {
+    const became = super.becomeFirstResponder();
+    if (became) {
+      match (this.listener()) {
+        some(listener) => listener.focus(true);
+        none => {}
+      }
+    }
+    return became;
+  }
+
+  override function resignFirstResponder(): boolean as "resignFirstResponder" {
+    const resigned = super.resignFirstResponder();
+    if (resigned) {
+      match (this.listener()) {
+        some(listener) => listener.focus(false);
+        none => {}
+      }
+    }
+    return resigned;
+  }
+
+  // Space presses it, as it does a button.
+  override function keyDown(in event: WebKit.NSEvent): void as "keyDown:" {
+    const typed = event.charactersIgnoringModifiers;
+    if (typed != null) {
+      const text: String = typed;
+      if (text == " ") {
+        match (this.listener()) {
+          some(listener) => listener.press();
+          none => {}
+        }
+        return;
+      }
+    }
+    super.keyDown(event);
+  }
+
+  override function accessibilityPerformPress(): boolean as "accessibilityPerformPress" {
+    match (this.listener()) {
+      some(listener) => listener.press();
+      none => {}
+    }
+    return true;
+  }
+
+  // The focus ring follows the corners of the box painted on its container.
+  override function drawFocusRingMask(): void as "drawFocusRingMask" {
+    const radius = this.cornerRadius();
+    WebKit.NSBezierPath.bezierPathWithRoundedRect(this.bounds, xRadius: radius, yRadius: radius).fill();
+  }
+
+  override function focusRingMaskBounds(): WebKit.NSRect as "focusRingMaskBounds" {
+    return this.bounds;
+  }
+
+  private function listener(): Option<PressListener> {
+    match (in this.link) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(listener) => return Option.some(listener);
+          failure(error) => return Option.none;
+        }
+      }
+      none => return Option.none;
+    }
+  }
+
+  private function focusable(): boolean {
+    match (this.listener()) {
+      some(listener) => return listener.enabled() && WebKit.NSApplication.sharedApplication.fullKeyboardAccessEnabled;
+      none => return false;
+    }
+  }
+
+  private function contains(in event: WebKit.NSEvent): boolean {
+    const point = this.convertPoint(event.locationInWindow, fromView: null);
+    return this.mouse(point, inRect: this.bounds);
+  }
+
+  // A painted container's backdrop is its first subview.
+  private function cornerRadius(): f64 {
+    const children = this.subviews;
+    if (children.count == 0) return 0;
+    const surface = children.objectAtIndex(0);
+    if (surface instanceof WebKit.NSView) {
+      const painted = surface.subviews;
+      if (painted.count > 0) {
+        const backdrop = painted.objectAtIndex(0);
+        if (backdrop instanceof WebKit.NSBox) return backdrop.cornerRadius;
+      }
+    }
+    return 0;
+  }
+}
+
+// A pressable for `listener`: hovered across its visible part while the app
+// is active and while the mouse is dragged, and a button to accessibility.
+internal function makePressable(listener: PressListener): PressableView on thread.main {
+  let view = new PressableView(WebKit.NSMakeRect(0, 0, 0, 0));
+  view.listen(listener);
+  const options = WebKit.NSTrackingMouseEnteredAndExited | WebKit.NSTrackingActiveInActiveApp | WebKit.NSTrackingInVisibleRect | WebKit.NSTrackingEnabledDuringMouseDrag;
+  const area = WebKit.NSTrackingArea.alloc().initWithRect(WebKit.NSMakeRect(0, 0, 0, 0), options: options, owner: view, userInfo: null);
+  view.addTrackingArea(area);
+  view.accessibilityElement = true;
+  view.accessibilityRole = WebKit.NSAccessibilityButtonRole;
+  return view;
+}

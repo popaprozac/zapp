@@ -1,0 +1,43 @@
+// The dev server `zapp dev` names in ZAPP_DEV_URL. A dev build forwards its
+// pages' zapp://app requests there, so pages keep the app origin while the
+// dev server serves them. Release builds never read it.
+
+// The address without a trailing slash, when it is plain http on this
+// machine: localhost, 127.0.0.1, or [::1], with an optional port. Anything
+// else, such as another host or a path, is refused, so a dev build never
+// forwards a page to another machine.
+export function devServer(in value: String): Option<String> {
+  const hostEnd = localHostEnd(in value);
+  if (hostEnd == 0) return Option.none;
+  let end = value.byteLength;
+  if (end > hostEnd && value.byteAt(end - 1) == 47) end = end - 1;   // "/"
+  let index = hostEnd;
+  if (index < end) {
+    if (value.byteAt(index) != 58) return Option.none;               // ":"
+    index = index + 1;
+    if (index == end) return Option.none;
+    while (index < end) {
+      const byte = value.byteAt(index);
+      if (byte < 48 || byte > 57) return Option.none;                // a digit
+      index = index + 1;
+    }
+  }
+  return Option.some(value.copyBytes(0, end));
+}
+
+// Where the dev server at `server` serves `address`, a zapp://app URL: the
+// same path and query on the server.
+export function forwardedAddress(in server: String, in address: String): Option<String> {
+  const origin = "zapp://app";
+  if (!address.startsWith(origin)) return Option.none;
+  const rest = address.copyBytes(origin.byteLength, address.byteLength);
+  if (!rest.isEmpty && !rest.startsWith("/")) return Option.none;
+  return Option.some(`${server}${rest}`);
+}
+
+function localHostEnd(in value: String): usize {
+  if (value.startsWith("http://localhost")) return 16;
+  if (value.startsWith("http://127.0.0.1")) return 16;
+  if (value.startsWith("http://[::1]")) return 12;
+  return 0;
+}

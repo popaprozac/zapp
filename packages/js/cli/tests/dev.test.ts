@@ -1,0 +1,125 @@
+// zapp dev end to end, with a small Bun server as the dev server and a
+// shell script standing in for `z` on PATH.
+import { afterEach, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DevError, dev } from "../src/dev.ts";
+
+const path = process.env.PATH;
+let folder = "";
+
+afterEach(() => {
+  process.env.PATH = path;
+  rmSync(folder, { recursive: true, force: true });
+});
+
+// An app folder: z.json, zapp.json with `command`, a dev server, and a fake z.
+function app(command: string, z: string) {
+  folder = mkdtempSync(join(tmpdir(), "zapp-dev-"));
+  writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "app", entry: "main.zs" } }));
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ dev: { command } }));
+  writeFileSync(
+    join(folder, "server.ts"),
+    `const server = Bun.serve({ port: 0, fetch: () => new Response("ok") });
+console.log("  Local:   \\x1b[36mhttp://localhost:" + server.port + "/\\x1b[39m");
+if (process.argv[2]) setTimeout(() => process.exit(0), Number(process.argv[2]));`,
+  );
+  mkdirSync(join(folder, "bin"));
+  writeFileSync(join(folder, "bin", "z"), `#!/bin/sh\n${z}\n`);
+  chmodSync(join(folder, "bin", "z"), 0o755);
+  process.env.PATH = `${join(folder, "bin")}:${path}`;
+}
+
+async function down(url: string) {
+  for (let tries = 0; tries < 20; tries++) {
+    try {
+      await fetch(url, { signal: AbortSignal.timeout(200) });
+      await Bun.sleep(100);
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+test("runs the app's target with the URL the dev server printed, then stops the server", async () => {
+  app("bun server.ts", `echo "ran $1 $2 with $ZAPP_DEV_URL"; exit 0`);
+  const lines: string[] = [];
+  const code = await dev(folder, { log: (line) => lines.push(line) });
+  expect(code).toBe(0);
+  const ran = lines.find((line) => line.startsWith("[app] ran run main.zs with http://localhost:"));
+  expect(ran).toBeDefined();
+  expect(lines.some((line) => line.includes("[dev]   Local:"))).toBe(true);
+  expect(await down(ran!.slice(ran!.indexOf("http://")))).toBe(true);
+});
+
+test("the app stops when the dev server does", async () => {
+  app("bun server.ts 800", "sleep 10");
+  const lines: string[] = [];
+  const started = Date.now();
+  expect(await dev(folder, { log: (line) => lines.push(line) })).toBe(1);
+  expect(lines).toContain("[dev] the dev server exited (0), so the app stops too");
+  expect(Date.now() - started).toBeLessThan(5000);
+});
+
+// A stand-in z that counts its runs in ./count and exits 0 on the second.
+const counted = (first: string) =>
+  `n=$(cat count 2>/dev/null || echo 0); n=$((n+1)); echo $n > count; echo "run $n"; [ $n -ge 2 ] && exit 0; ${first}`;
+
+test("a change to a .zs file restarts the app, and the dev server keeps running", async () => {
+  app("bun server.ts", counted("sleep 10"));
+  const lines: string[] = [];
+  const code = await dev(folder, {
+    log: (line) => {
+      lines.push(line);
+      if (line === "[app] run 1") writeFileSync(join(folder, "main.zs"), "// changed\n");
+    },
+  });
+  expect(code).toBe(0);
+  expect(lines).toContain("[dev] main.zs changed, so the app restarts");
+  expect(lines).toContain("[app] run 2");
+  expect(lines.filter((line) => line.includes("Local:")).length).toBe(1);
+});
+
+test("a change in a path dependency outside the app's folder restarts it too", async () => {
+  app("bun server.ts", counted("sleep 10"));
+  const library = mkdtempSync(join(tmpdir(), "zapp-lib-"));
+  writeFileSync(join(library, "z.json"), "{}");
+  writeFileSync(join(folder, "z.json"), JSON.stringify({ dependencies: { lib: { path: library } }, target: { name: "app", entry: "main.zs" } }));
+  const lines: string[] = [];
+  try {
+    const code = await dev(folder, {
+      log: (line) => {
+        lines.push(line);
+        if (line === "[app] run 1") writeFileSync(join(library, "lib.zs"), "// changed\n");
+      },
+    });
+    expect(code).toBe(0);
+    expect(lines.some((line) => line.endsWith("lib.zs changed, so the app restarts"))).toBe(true);
+  } finally {
+    rmSync(library, { recursive: true, force: true });
+  }
+});
+
+test("an app that fails to build starts again at the next change", async () => {
+  app("bun server.ts", counted("exit 3"));
+  const lines: string[] = [];
+  const code = await dev(folder, {
+    log: (line) => {
+      lines.push(line);
+      if (line.startsWith("[dev] the app exited (3)")) writeFileSync(join(folder, "main.zs"), "// fixed\n");
+    },
+  });
+  expect(code).toBe(0);
+  expect(lines).toContain("[dev] the app exited (3); it starts again when a .zs file changes");
+  expect(lines).toContain("[app] run 2");
+});
+
+test("a dev server that exits, or prints no address, is an error", async () => {
+  app("echo starting; exit 4", "exit 0");
+  await expect(dev(folder, { log: () => {} })).rejects.toThrow("the dev server exited (4) before printing a local http address");
+  rmSync(folder, { recursive: true, force: true });
+  app("echo starting; sleep 10", "exit 0");
+  await expect(dev(folder, { log: () => {}, timeout: 300 })).rejects.toThrow(DevError);
+});

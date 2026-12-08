@@ -1,0 +1,9 @@
+declare module "CoreText/CoreText.h" {
+  export function CFStringCreateWithCString(alloc: null, cStr: _, encoding: _): _ | null {
+    deinit CFRelease;
+  }
+  export function CFURLCreateWithFileSystemPath(allocator: null, in filePath: _, pathStyle: _, isDirectory: _): _ | null {
+    deinit CFRelease;
+  }
+  export function CTFontManagerRegisterFontsForURL(in fontURL: _, scope: _, error: null): _;
+}

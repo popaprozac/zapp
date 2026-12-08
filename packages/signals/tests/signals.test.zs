@@ -1,4 +1,5 @@
 import { expect } from "std/test";
+import { thread } from "std/thread";
 import { Runtime, RuntimeOptions, Scheduler } from "../src/signals.zs";
 
 // Closures stored in the runtime own their captures, so tests record through
@@ -27,16 +28,26 @@ class Log {
   }
 }
 
+// Counts flush requests.
+class CountingScheduler implements Scheduler {
+  log: Log;
+
+  function requestFlush(): void {
+    let log = this.log;
+    log.add(1);
+  }
+}
+
 struct Note {
   title: String;
   pinned: boolean;
 }
 
-function manual(): Runtime {
+function manual(): Runtime on thread.main {
   return new Runtime(RuntimeOptions());
 }
 
-test "writes are batched until flush" {
+test "writes are batched until flush" on thread.main {
   const rt = manual();
   const count = rt.signal(1);
   count.set(2);
@@ -45,7 +56,7 @@ test "writes are batched until flush" {
   expect(count.get()).toEqual(2);
 }
 
-test "the last write before a flush wins" {
+test "the last write before a flush wins" on thread.main {
   const rt = manual();
   const count = rt.signal(1);
   count.set(2);
@@ -54,7 +65,7 @@ test "the last write before a flush wins" {
   expect(count.get()).toEqual(3);
 }
 
-test "updates apply in order at flush" {
+test "updates apply in order at flush" on thread.main {
   const rt = manual();
   const count = rt.signal(1);
   count.update((in current: i32): i32 => current + 1);
@@ -64,7 +75,7 @@ test "updates apply in order at flush" {
   expect(count.get()).toEqual(20);
 }
 
-test "a memo follows its signals after flush" {
+test "a memo follows its signals after flush" on thread.main {
   const rt = manual();
   const count = rt.signal(2);
   const doubled = rt.memo(move (): i32 => count.get() * 2);
@@ -75,7 +86,7 @@ test "a memo follows its signals after flush" {
   expect(doubled.get()).toEqual(10);
 }
 
-test "an effect runs at flush and again when what it read changes" {
+test "an effect runs at flush and again when what it read changes" on thread.main {
   const rt = manual();
   const log = Log.create();
   const count = rt.signal(1);
@@ -96,7 +107,7 @@ test "an effect runs at flush and again when what it read changes" {
   view.dispose();
 }
 
-test "a diamond runs its effect once with consistent values" {
+test "a diamond runs its effect once with consistent values" on thread.main {
   const rt = manual();
   const log = Log.create();
   const base = rt.signal(1);
@@ -114,7 +125,7 @@ test "a diamond runs its effect once with consistent values" {
   view.dispose();
 }
 
-test "signalWith skips a write of an equal value" {
+test "signalWith skips a write of an equal value" on thread.main {
   const rt = manual();
   const log = Log.create();
   const count = rt.signalWith(1, (in previous: i32, in next: i32): boolean => previous == next);
@@ -128,7 +139,7 @@ test "signalWith skips a write of an equal value" {
   view.dispose();
 }
 
-test "memoWith stops propagation at an equal value" {
+test "memoWith stops propagation at an equal value" on thread.main {
   const rt = manual();
   const log = Log.create();
   const count = rt.signal(1);
@@ -150,7 +161,7 @@ test "memoWith stops propagation at an equal value" {
   view.dispose();
 }
 
-test "disposing a root stops its effects and runs cleanups newest first" {
+test "disposing a root stops its effects and runs cleanups newest first" on thread.main {
   const rt = manual();
   const log = Log.create();
   const count = rt.signal(1);
@@ -171,7 +182,7 @@ test "disposing a root stops its effects and runs cleanups newest first" {
   expect(log.count()).toEqual(2);
 }
 
-test "a re-run disposes what the previous run created" {
+test "a re-run disposes what the previous run created" on thread.main {
   const rt = manual();
   const log = Log.create();
   const count = rt.signal(1);
@@ -190,7 +201,7 @@ test "a re-run disposes what the previous run created" {
   expect(log.last()).toEqual(2);
 }
 
-test "untrack reads without subscribing" {
+test "untrack reads without subscribing" on thread.main {
   const rt = manual();
   const log = Log.create();
   const tracked = rt.signal(1);
@@ -210,7 +221,7 @@ test "untrack reads without subscribing" {
   view.dispose();
 }
 
-test "dependencies follow the branch the last run took" {
+test "dependencies follow the branch the last run took" on thread.main {
   const rt = manual();
   const log = Log.create();
   const useLeft = rt.signal(1);
@@ -235,7 +246,7 @@ test "dependencies follow the branch the last run took" {
   view.dispose();
 }
 
-test "a write from an effect is applied in the same flush" {
+test "a write from an effect is applied in the same flush" on thread.main {
   const rt = manual();
   const source = rt.signal(1);
   const mirror = rt.signal(0);
@@ -250,10 +261,10 @@ test "a write from an effect is applied in the same flush" {
   view.dispose();
 }
 
-test "the scheduler is asked once per batch of writes" {
+test "the scheduler is asked once per batch of writes" on thread.main {
   const log = Log.create();
   const rt = new Runtime(RuntimeOptions({
-    scheduler: Scheduler.create(move (): void => log.add(1)),
+    scheduler: new CountingScheduler({ log: log }),
   }));
   const count = rt.signal(1);
   count.set(2);
@@ -264,7 +275,7 @@ test "the scheduler is asked once per batch of writes" {
   expect(log.count()).toEqual(2);
 }
 
-test "struct values with owned fields copy out and replace on flush" {
+test "struct values with owned fields copy out and replace on flush" on thread.main {
   const rt = manual();
   const note = rt.signalWith(
     Note({ title: "Draft", pinned: false }),

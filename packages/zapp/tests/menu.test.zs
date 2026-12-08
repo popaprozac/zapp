@@ -490,9 +490,23 @@ test "WebKit's page menu loses Reload, Back, and Forward, and the separators lef
   menu.addItem(WebKit.NSMenuItem.separatorItem());
   identified(in menu, "Inspect Element", "WKMenuItemIdentifierInspectElement");
   menu.addItem(WebKit.NSMenuItem.separatorItem());
-  dropPageNavigation(in menu);
+  dropPageNavigation(in menu, false);
   expect(menu.numberOfItems).toEqual(3);
   expect(titleOf(item(in menu, 0))).toEqual("Copy");
   expect(item(in menu, 1).separatorItem).toEqual(true);
   expect(titleOf(item(in menu, 2))).toEqual("Inspect Element");
+}
+
+test "dev mode keeps Reload in WebKit's page menu, without Back and Forward" on thread.main {
+  const menu = WebKit.NSMenu.alloc().initWithTitle("");
+  identified(in menu, "Back", "WKMenuItemIdentifierGoBack");
+  identified(in menu, "Forward", "WKMenuItemIdentifierGoForward");
+  identified(in menu, "Reload", "WKMenuItemIdentifierReload");
+  menu.addItem(WebKit.NSMenuItem.separatorItem());
+  identified(in menu, "Copy", "WKMenuItemIdentifierCopy");
+  dropPageNavigation(in menu, true);
+  expect(menu.numberOfItems).toEqual(3);
+  expect(titleOf(item(in menu, 0))).toEqual("Reload");
+  expect(item(in menu, 1).separatorItem).toEqual(true);
+  expect(titleOf(item(in menu, 2))).toEqual("Copy");
 }

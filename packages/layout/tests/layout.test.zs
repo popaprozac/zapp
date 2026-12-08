@@ -50,6 +50,20 @@ function widthOr(proposal: Proposal, fallback: f32): f32 {
   };
 }
 
+// A leaf like text: one line `ideal` wide, wrapped into as many lines as a
+// narrower proposal needs. Zero, like none, asks for one line.
+function wrapping(ideal: f32, line: f32): Node {
+  return Node.leaf(Style(), Measure.create(move (proposal: Proposal): Size => {
+    const width = widthOr(proposal, ideal);
+    if (width <= 0 || width >= ideal) return Size({ width: ideal, height: line });
+    let lines: f32 = 1;
+    while (lines * width < ideal) {
+      lines = lines + 1;
+    }
+    return Size({ width: width, height: line * lines });
+  }));
+}
+
 function fixed(width: f32, height: f32): Node {
   return Node.container(Style({ width: Length.fixed(width), height: Length.fixed(height) }));
 }
@@ -261,6 +275,55 @@ test "content larger than the box overflows at the end" {
   layout(row, Proposal(), 1);
   const got = `${framed(first)} ${framed(grower)} ${framed(last)}`;
   expect(got).toEqual("0,0,80,20 80,10,30,0 110,0,10,10");
+}
+
+test "fit children that overflow a row shrink by their size, and text wraps to its share" {
+  const row = Node.container(Style({ stack: Stack.row, width: Length.fixed(100) }));
+  const long = wrapping(150, 10);
+  const short = wrapping(50, 10);
+  row.append(long);
+  row.append(short);
+  const size = layout(row, Proposal(), 1);
+  expect(size.height).toEqual(20);
+  const got = `${framed(long)} ${framed(short)}`;
+  expect(got).toEqual("0,0,75,20 75,0,25,20");
+}
+
+test "a child that can't shrink keeps its size, a growing child its minimum, and text takes the rest" {
+  const row = Node.container(Style({ stack: Stack.row, width: Length.fixed(100) }));
+  const button = box(Style(), Probe.create(60, 10));
+  const text = wrapping(120, 10);
+  const grower = Node.container(Style({ width: Length.grow(1), minWidth: 20 }));
+  row.append(button);
+  row.append(text);
+  row.append(grower);
+  layout(row, Proposal(), 1);
+  const got = `${framed(button)} ${framed(text)} ${framed(grower)}`;
+  expect(got).toEqual("0,0,60,10 60,0,20,60 80,0,20,0");
+}
+
+test "a fit row in an overflowing row shrinks its own children" {
+  const outer = Node.container(Style({ stack: Stack.row, width: Length.fixed(100) }));
+  const inner = Node.container(Style({ stack: Stack.row }));
+  const text = wrapping(150, 10);
+  const button = box(Style(), Probe.create(30, 10));
+  inner.append(text);
+  outer.append(inner);
+  outer.append(button);
+  layout(outer, Proposal(), 1);
+  const got = `${framed(inner)} ${framed(text)} ${framed(button)}`;
+  expect(got).toEqual("0,0,70,30 0,0,70,30 70,0,30,10");
+}
+
+test "a fit child wider than its column wraps to the column's width" {
+  const column = Node.container(Style({ stack: Stack.column, width: Length.fixed(100) }));
+  const long = wrapping(250, 10);
+  const short = wrapping(40, 10);
+  column.append(long);
+  column.append(short);
+  layout(column, Proposal(), 1);
+  const got = `${framed(long)} ${framed(short)}`;
+  expect(got).toEqual("0,0,100,30 0,30,40,10");
 }
 
 test "a leaf its max width clamps is measured again at that width" {

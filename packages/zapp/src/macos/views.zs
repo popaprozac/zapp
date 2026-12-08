@@ -2,25 +2,35 @@
 // by its ViewId. Native subclasses keep no Z state of their own: they reach
 // core code's callbacks through weak links to listeners MacWindow keeps.
 
+import math from "std/math";
 import objc from "std/objc";
 import { thread } from "std/thread";
+import QuartzCore from "QuartzCore/CADisplayLink.h";
+import clock from "QuartzCore/CABase.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { NativeWindow, PageSpec, ViewId, WindowSpec, WindowState } from "../host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, Interaction, NativeWindow, PageSpec, Shadow, TextAlign, ViewId, WindowSpec, WindowState } from "../host.zs";
+import { nsControlSize, styleButton, tintButton } from "./button.zs";
+import { nsColor } from "./color.zs";
+import { nsFont } from "./font.zs";
 import { MenuItem } from "../menu.zs";
 import { attachContextMenu } from "./menu.zs";
 import { Page, openPage } from "./page.zs";
+import { PressListener, makePressable } from "./pressable.zs";
+import { limitLines, nsTextAlignment } from "./text.zs";
 
 export class MacWindow on thread.main implements NativeWindow {
   private window: AppWindow;
   private root: HostView;
   private views: Array<WebKit.NSView>;        // by ViewId; the content view first
   private wraps: Array<boolean>;              // by ViewId: a text, measured wrapped
+  private containers: Array<Option<FlippedView>>;   // by ViewId: a container, which setBox paints
   private connections: Array<objc.Connection>;
   private menus: Array<objc.Adapter<WebKit.NSMenuDelegate>>;   // context menus hold theirs weakly
   private listeners: Array<Listener>;         // native views hold them weakly
   private edits: Array<EditListener>;
+  private presses: Array<PressListener>;      // pressables hold them weakly
   private pages: Array<Page>;
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
 
@@ -32,10 +42,12 @@ export class MacWindow on thread.main implements NativeWindow {
     this.views = Array<WebKit.NSView>();
     this.views.push(this.root);
     this.wraps = Array<boolean>(false);
+    this.containers = Array<Option<FlippedView>>(Option.none);
     this.connections = Array<objc.Connection>();
     this.menus = Array<objc.Adapter<WebKit.NSMenuDelegate>>();
     this.listeners = Array<Listener>();
     this.edits = Array<EditListener>();
+    this.presses = Array<PressListener>();
     this.pages = Array<Page>();
     this.events = Option.none;
   }
@@ -45,7 +57,7 @@ export class MacWindow on thread.main implements NativeWindow {
     content.listen(this.keep(resized));
     let window = this.window;
     window.listen(this.keep(closed));
-    const events = new WindowEvents({ changed: changed });
+    const events = new WindowEvents({ window: this.window, changed: changed });
     const delegate = objc.adapt<WebKit.NSWindowDelegate>(events);
     window.delegate = delegate;
     this.events = Option.some(delegate);
@@ -112,15 +124,22 @@ export class MacWindow on thread.main implements NativeWindow {
     this.events = Option.none;
     this.listeners = Array<Listener>();
     this.edits = Array<EditListener>();
+    this.presses = Array<PressListener>();
   }
 
   function addContainer(inout this, parent: ViewId, sidebar: boolean): ViewId {
     if (sidebar) return this.add(parent, new SidebarView(WebKit.NSMakeRect(0, 0, 0, 0)), false);
-    return this.add(parent, new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0)), false);
+    const container = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
+    const id = this.add(parent, container, false);
+    this.containers[id.index] = Option.some(container);
+    return id;
   }
 
+  // AppKit's wrapping label is selectable; a selected one drops its ellipsis.
   function addText(inout this, parent: ViewId): ViewId {
-    return this.add(parent, WebKit.NSTextField.wrappingLabelWithString(""), true);
+    const label = WebKit.NSTextField.wrappingLabelWithString("");
+    label.selectable = false;
+    return this.add(parent, label, true);
   }
 
   function addButton(inout this, parent: ViewId, pressed: () => void on thread.main): ViewId {
@@ -136,11 +155,22 @@ export class MacWindow on thread.main implements NativeWindow {
     const listener = new EditListener({ run: edited });
     control.listen(listener);
     this.edits.push(listener);
+    // AppKit sends a field's action on Return only. Without onSubmit, Return
+    // presses the window's primary button, as in a dialog.
     match (submitted) {
       some(submit) => this.connections.push(objc.connect(control, move (): void => submit()));
-      none => {}
+      none => {
+        const field = control;
+        this.connections.push(objc.connect(control, move (): void => pressPrimary(field)));
+      }
     }
     return this.add(parent, control, false);
+  }
+
+  function addPressable(inout this, parent: ViewId, pressed: () => void on thread.main, changed: (state: Interaction) => void on thread.main): ViewId {
+    const listener = PressListener.create(this.views.length, pressed, changed);
+    this.presses.push(listener);
+    return this.add(parent, makePressable(listener), false);
   }
 
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId {
@@ -184,6 +214,23 @@ export class MacWindow on thread.main implements NativeWindow {
   function setEnabled(view: ViewId, enabled: boolean): void {
     const native = this.views[view.index];
     if (native instanceof WebKit.NSControl) native.enabled = enabled;
+    let index: usize = 0;
+    while (index < this.presses.length) {
+      if (this.presses[index].view == view.index) {
+        this.presses[index].enable(enabled);
+        native.accessibilityEnabled = enabled;
+        // A disabled pressable gives up keyboard focus.
+        const window = native.window;
+        if (!enabled && window != null && window.firstResponder == native) {
+          const resigned = window.makeFirstResponder(null);
+        }
+      }
+      index = index + 1;
+    }
+  }
+
+  function setAccessibilityLabel(view: ViewId, in label: String): void {
+    this.views[view.index].accessibilityLabel = copy label;
   }
 
   function setFieldText(view: ViewId, in text: String): void {
@@ -194,9 +241,56 @@ export class MacWindow on thread.main implements NativeWindow {
     }
   }
 
+  function setBox(view: ViewId, in box: Box): void {
+    match (this.containers[view.index]) {
+      some(container) => paintContainer(container, in box);
+      none => {}
+    }
+  }
+
+  function setFont(view: ViewId, in font: Font): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSTextField) native.font = nsFont(in font);
+  }
+
+  function setTextColor(view: ViewId, in color: Color): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSTextField) native.textColor = nsColor(in color);
+  }
+
+  function setTextAlign(view: ViewId, align: TextAlign): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSTextField) native.alignment = nsTextAlignment(align, native.userInterfaceLayoutDirection);
+  }
+
+  function setSelectable(view: ViewId, selectable: boolean): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSTextField) native.selectable = selectable;
+  }
+
+  function setLines(view: ViewId, lines: u32): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSTextField) limitLines(native, lines);
+  }
+
+  function setButtonKind(view: ViewId, kind: ButtonKind): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSButton) styleButton(native, kind);
+  }
+
+  function setControlSize(view: ViewId, size: ControlSize): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSButton) native.controlSize = nsControlSize(size);
+  }
+
+  function setTint(view: ViewId, in color: Color): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSButton) tintButton(native, nsColor(in color));
+  }
+
   function size(view: ViewId): Size {
     const size = this.views[view.index].bounds.size;
-    return Size({ width: f32(size.width), height: f32(size.height) });
+    return Size({ width: math.toF32(size.width), height: math.toF32(size.height) });
   }
 
   function setFrame(view: ViewId, frame: Frame): void {
@@ -228,6 +322,7 @@ export class MacWindow on thread.main implements NativeWindow {
     this.views[parent.index].addSubview(view);
     this.views.push(view);
     this.wraps.push(wraps);
+    this.containers.push(Option.none);
     return ViewId({ index: this.views.length - 1 });
   }
 }
@@ -261,11 +356,13 @@ function isFullscreen(in window: WebKit.NSWindow): boolean on thread.main {
 function measureFitting(view: WebKit.NSView): Measure on thread.main {
   return Measure.create(move (proposal: Proposal): Size => {
     const fitting = view.fittingSize;
-    return Size({ width: f32(fitting.width), height: f32(fitting.height) });
+    return Size({ width: math.toF32(fitting.width), height: math.toF32(fitting.height) });
   });
 }
 
-// A wrapping label's size at the proposed width; none asks for one line.
+// A wrapping label's size at the proposed width; none asks for one line. A
+// text with a line limit cuts its last line short rather than grow past the
+// width: AppKit reports a one-line limit's whole line.
 function measureText(label: WebKit.NSTextField): Measure on thread.main {
   return Measure.create(move (proposal: Proposal): Size => {
     let width: f64 = 0;
@@ -277,14 +374,38 @@ function measureText(label: WebKit.NSTextField): Measure on thread.main {
     }
     label.preferredMaxLayoutWidth = width;
     const fitting = label.fittingSize;
-    return Size({ width: f32(fitting.width), height: f32(fitting.height) });
+    let fitted = fitting.width;
+    if (label.maximumNumberOfLines > 0 && width > 0 && fitted > width) fitted = width;
+    return Size({ width: math.toF32(fitted), height: math.toF32(fitting.height) });
   });
 }
 
 // Tells the window's tree when its fullscreen, minimized, zoomed, or key
-// state may have changed.
+// state may have changed. The user moving or resizing the window ends its
+// zoom transition, and fullscreen owns its frame.
 class WindowEvents on thread.main implements WebKit.NSWindowDelegate {
+  window: AppWindow;
   changed: () => void on thread.main;
+
+  function willMove(in notification: WebKit.NSNotification): void as "windowWillMove:" {
+    let window = this.window;
+    window.cancelTransition();
+  }
+
+  function willStartLiveResize(in notification: WebKit.NSNotification): void as "windowWillStartLiveResize:" {
+    let window = this.window;
+    window.cancelTransition();
+  }
+
+  function willEnterFullScreen(in notification: WebKit.NSNotification): void as "windowWillEnterFullScreen:" {
+    let window = this.window;
+    window.setSystemResize(true);
+  }
+
+  function didFailToEnterFullScreen(in failed: WebKit.NSWindow): void as "windowDidFailToEnterFullScreen:" {
+    let window = this.window;
+    window.setSystemResize(false);
+  }
 
   function didMiniaturize(in notification: WebKit.NSNotification): void as "windowDidMiniaturize:" {
     this.report();
@@ -299,6 +420,8 @@ class WindowEvents on thread.main implements WebKit.NSWindowDelegate {
   }
 
   function didExitFullScreen(in notification: WebKit.NSNotification): void as "windowDidExitFullScreen:" {
+    let window = this.window;
+    window.setSystemResize(false);
     this.report();
   }
 
@@ -316,8 +439,7 @@ class WindowEvents on thread.main implements WebKit.NSWindowDelegate {
   }
 
   function report(): void {
-    const changed = this.changed;
-    changed();
+    this.changed();
   }
 }
 
@@ -326,8 +448,7 @@ class Listener on thread.main {
   run: () => void on thread.main;
 
   function call(): void {
-    const run = this.run;
-    run();
+    this.run();
   }
 }
 
@@ -335,8 +456,7 @@ class EditListener on thread.main {
   run: (in text: String) => void on thread.main;
 
   function call(in text: String): void {
-    const run = this.run;
-    run(in text);
+    this.run(in text);
   }
 }
 
@@ -372,17 +492,157 @@ class HostView extends WebKit.NSView on thread.main {
   }
 }
 
-// A container's view: top-left origin; layout places its children.
-class FlippedView extends WebKit.NSView on thread.main {
+// A container's view: top-left origin; layout places its children. A painted
+// one has a backdrop below its children: a custom NSBox, which paints with
+// layer properties and resolves its colors for the view's appearance, light
+// or dark, again whenever it changes. Once its box clips, the children sit in
+// a clipper above the backdrop, so the clip doesn't cut the backdrop's shadow.
+internal class FlippedView extends WebKit.NSView on thread.main {
+  private backdrop: WebKit.NSBox | null;
+  private clipper: WebKit.NSView | null;
+  private inset: f64;       // the clipper's, from each edge: a clipping box's border
+
   constructor(frame: WebKit.NSRect) {
     super.initWithFrame(frame);
+    this.backdrop = null;
+    this.clipper = null;
+    this.inset = 0;
+  }
+
+  function backdropView(): WebKit.NSBox | null {
+    return this.backdrop;
+  }
+
+  function clipperView(): WebKit.NSView | null {
+    return this.clipper;
+  }
+
+  // These only keep what they're given: AppKit calls back into the view,
+  // which an inout method must not be in.
+  function adopt(inout this, backdrop: WebKit.NSBox): void {
+    this.backdrop = backdrop;
+  }
+
+  function adoptClipper(inout this, clipper: WebKit.NSView): void {
+    this.clipper = clipper;
+  }
+
+  function setInset(inout this, inset: f64): void {
+    this.inset = inset;
   }
 
   override function isFlipped(): boolean as "isFlipped" {
     return true;
   }
 
-  override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {}
+  // Layout places the children; only the backdrop and clipper follow the
+  // view's size.
+  override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {
+    this.fit();
+  }
+
+  // The clipper's bounds start at its inset, so the children keep the view's
+  // coordinates.
+  function fit(): void {
+    const backdrop = this.backdrop;
+    if (backdrop != null) backdrop.frame = this.bounds;
+    const clipper = this.clipper;
+    if (clipper != null) {
+      const inset = this.inset;
+      const size = this.bounds.size;
+      const width = size.width - inset * 2;
+      const height = size.height - inset * 2;
+      clipper.frame = WebKit.NSMakeRect(inset, inset, width > 0 ? width : 0, height > 0 ? height : 0);
+      clipper.setBoundsOrigin(WebKit.NSMakePoint(inset, inset));
+    }
+  }
+}
+
+// Paints `view` with `box`, adding its backdrop the first time.
+internal function paintContainer(view: FlippedView, in box: Box): void on thread.main {
+  let backdrop = view.backdropView();
+  if (backdrop == null) {
+    const made = makeBackdrop(view.bounds);
+    view.addSubview(made, positioned: WebKit.NSWindowBelow, relativeTo: null);
+    let owner = view;
+    owner.adopt(made);
+    backdrop = made;
+  }
+  if (backdrop != null) {
+    backdrop.fillColor = nsColor(in box.background);
+    backdrop.borderColor = nsColor(in box.border.color);
+    backdrop.borderWidth = f64(box.border.width);
+    backdrop.cornerRadius = f64(box.radius);
+    backdrop.shadow = shadowOf(box.shadow);
+  }
+  view.alphaValue = f64(box.opacity);   // a layer-backed view fades its children as one group
+  clipChildren(view, in box);
+}
+
+// A clipping box cuts its children to its shape inside its border, like CSS's
+// overflow: hidden. The first time, they move into a clipper above the
+// backdrop; it stays, and fills the view again when the box stops clipping.
+// shortcut: a child added after that goes beside the clipper, not in it; route
+// MacWindow.add through the clipper once views can mount after start.
+function clipChildren(view: FlippedView, in box: Box): void on thread.main {
+  let clipper = view.clipperView();
+  if (clipper == null) {
+    if (!box.clip) return;
+    const made = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
+    made.wantsLayer = true;
+    const children = view.subviews;
+    let index: usize = 0;
+    while (index < children.count) {
+      const child = children.objectAtIndex(index);
+      if (child instanceof WebKit.NSBox) {
+      } else if (child instanceof WebKit.NSView) {
+        made.addSubview(child);
+      }
+      index = index + 1;
+    }
+    view.addSubview(made);
+    let owner = view;
+    owner.adoptClipper(made);
+    clipper = made;
+  }
+  const inset: f64 = box.clip ? f64(box.border.width) : 0.0;
+  let owner = view;
+  owner.setInset(inset);
+  if (clipper != null) {
+    const layer = clipper.layer;
+    const inner = f64(box.radius) - inset;
+    if (layer != null) layer.cornerRadius = inner > 0 ? inner : 0;
+    clipper.clipsToBounds = box.clip;   // last: a radius change turns it back on
+  }
+  view.fit();
+}
+
+function makeBackdrop(frame: WebKit.NSRect): WebKit.NSBox on thread.main {
+  const box = WebKit.NSBox.alloc().initWithFrame(frame);
+  box.boxType = WebKit.NSBoxCustom;
+  box.titlePosition = WebKit.NSNoTitle;
+  box.contentViewMargins = WebKit.NSMakeSize(0, 0);
+  return box;
+}
+
+// The box's own shape casts it, so a clear box with children casts none.
+function shadowOf(shadow: Shadow): WebKit.NSShadow | null on thread.main {
+  match (shadow) {
+    none => return null;
+    small => return makeShadow(0.15, 3, 1);
+    medium => return makeShadow(0.18, 8, 3);
+    large => return makeShadow(0.22, 20, 8);
+  }
+}
+
+// `drop` points below the box; in the box's unflipped coordinates, up is
+// positive.
+function makeShadow(opacity: f64, blur: f64, drop: f64): WebKit.NSShadow on thread.main {
+  const shadow = WebKit.NSShadow.alloc().init();
+  shadow.shadowColor = WebKit.NSColor.shadowColor.colorWithAlphaComponent(opacity);
+  shadow.shadowBlurRadius = blur;
+  shadow.shadowOffset = WebKit.NSMakeSize(0, -drop);
+  return shadow;
 }
 
 // A sidebar's container: flipped like FlippedView, drawn with the sidebar
@@ -456,9 +716,29 @@ class SplitView extends WebKit.NSSplitView on thread.main {
 }
 
 
-// A window that reports when it closes; the last one ends run().
+// A window that reports when it closes; the last one ends run(). It runs a
+// zoom, and any animated frame change, itself: a plain setFrame on each
+// display refresh, so layout and a WebView follow every step. AppKit's own
+// animation leaves a WebView at its old size until the end. Reduce Motion, a
+// hidden window, and fullscreen get AppKit's frames at once.
 class AppWindow extends WebKit.NSWindow on thread.main {
   private closed: Option<Weak<Listener>>;
+  private displayLink: QuartzCore.CADisplayLink | null;   // only while a transition runs
+  private startFrame: WebKit.CGRect;
+  private targetFrame: WebKit.CGRect;
+  private restoreFrame: WebKit.CGRect;   // what unzooming returns to
+  private hasRestoreFrame: boolean;
+  private preparingZoom: boolean;        // in super.zoom: its frames apply at once
+  private applyingFrame: boolean;        // in our own super.setFrame
+  private zoomTransition: boolean;
+  private targetIsZoomed: boolean;
+  private updateRestoreOnCompletion: boolean;
+  private startedAt: f64;                // media time
+  private duration: f64;
+  private animating: boolean;
+  private systemResize: boolean;         // fullscreen owns the frame
+  private closing: boolean;
+  private needsDisplay: boolean;
 
   constructor(rect: WebKit.NSRect, style: WebKit.NSWindowStyleMask) {
     super.initWithContentRect(
@@ -468,13 +748,185 @@ class AppWindow extends WebKit.NSWindow on thread.main {
       defer: false
     );
     this.closed = Option.none;
+    this.displayLink = null;
+    this.startFrame = rect;
+    this.targetFrame = rect;
+    this.restoreFrame = rect;
+    this.hasRestoreFrame = false;
+    this.preparingZoom = false;
+    this.applyingFrame = false;
+    this.zoomTransition = false;
+    this.targetIsZoomed = false;
+    this.updateRestoreOnCompletion = false;
+    this.startedAt = 0;
+    this.duration = 0;
+    this.animating = false;
+    this.systemResize = false;
+    this.closing = false;
+    this.needsDisplay = true;
   }
 
   function listen(inout this, closed: Listener): void {
     this.closed = Option.some(weak closed);
   }
 
-  override function close(): void as "close" {
+  // While zooming, the state it's zooming to.
+  // Return or Enter a page didn't use stays in it. WebKit hands such a key
+  // back up the responder chain, which would end here at the default button.
+  override function keyDown(in event: WebKit.NSEvent): void as "keyDown:" {
+    const focus = this.firstResponder;
+    if (focus != null) {
+      if (focus instanceof WebKit.WKWebView) {
+        if (event.keyCode == 36 || event.keyCode == 76) return;   // kVK_Return, kVK_ANSI_KeypadEnter
+      }
+    }
+    super.keyDown(event);
+  }
+
+  override function isZoomed(): boolean as "isZoomed" {
+    if (this.animating && this.zoomTransition) return this.targetIsZoomed;
+    return super.isZoomed();
+  }
+
+  override function animationResizeTime(frame: WebKit.CGRect): f64 as "animationResizeTime:" {
+    if (this.preparingZoom) return 0;
+    return super.animationResizeTime(frame);
+  }
+
+  override function setFrameAnimated(inout this, frame: WebKit.CGRect, display: boolean, animate: boolean): void as "setFrame:display:animate:" {
+    if (this.systemResize) {
+      super.setFrame(frame, display: display, animate: animate);
+      return;
+    }
+    if (this.preparingZoom || this.applyingFrame) {
+      super.setFrame(frame, display: display, animate: false);
+      return;
+    }
+    // Replacing a transition always disconnects its old tick source first.
+    this.stopTransition();
+    const start = this.frame;
+    const wasZoomed = super.isZoomed();
+    const updateRestore = this.hasRestoreFrame && !wasZoomed && !equalSizes(start, frame);
+    const duration = super.animationResizeTime(frame);
+    if (!animate || duration <= 0 || equalFrames(start, frame) || !this.canAnimate()) {
+      this.applyingFrame = true;
+      super.setFrame(frame, display: display);
+      this.applyingFrame = false;
+      if (updateRestore) this.restoreFrame = this.frame;
+      return;
+    }
+    this.startFrame = start;
+    this.targetFrame = frame;
+    this.duration = duration;
+    this.startedAt = clock.CACurrentMediaTime();
+    this.needsDisplay = display;
+    this.updateRestoreOnCompletion = updateRestore;
+    this.animating = true;
+    this.displayLink = createDisplay(this);
+  }
+
+  override function setFrame(inout this, frame: WebKit.CGRect, display: boolean): void as "setFrame:display:" {
+    if (this.systemResize || this.preparingZoom || this.applyingFrame) {
+      super.setFrame(frame, display: display);
+      return;
+    }
+    this.stopTransition();
+    const start = this.frame;
+    const wasZoomed = super.isZoomed();
+    const updateRestore = this.hasRestoreFrame && !wasZoomed && !equalSizes(start, frame);
+    super.setFrame(frame, display: display);
+    if (updateRestore) this.restoreFrame = this.frame;
+  }
+
+  // AppKit picks the target, then the display link moves there. A zoom that
+  // interrupts one finishes it first, so AppKit picks from where it was going.
+  override function zoom(inout this, in sender: objc.Object | null): void as "zoom:" {
+    if (this.systemResize) {
+      super.zoom(sender);
+      return;
+    }
+    const start = this.frame;
+    const interrupted = this.animating;
+    const previousTarget = this.targetFrame;
+    this.stopTransition();
+    if (interrupted) {
+      this.applyingFrame = true;
+      super.setFrame(previousTarget, display: false);
+      this.applyingFrame = false;
+    }
+    // AppKit commits its standard and user frames and runs the delegate;
+    // animationResizeTime keeps it from animating.
+    this.preparingZoom = true;
+    super.zoom(sender);
+    this.preparingZoom = false;
+    let target = this.frame;
+    const targetZoomed = super.isZoomed();
+    // An unchanged target can be a delegate veto: never make a restore of it.
+    if (equalFrames(start, target)) return;
+    if (targetZoomed) {
+      if (!this.hasRestoreFrame) {
+        this.restoreFrame = start;
+        this.hasRestoreFrame = true;
+      }
+    } else if (this.hasRestoreFrame) target = this.restoreFrame;
+    if (!this.canAnimate()) {
+      this.applyingFrame = true;
+      super.setFrame(target, display: true);
+      this.applyingFrame = false;
+      if (!targetZoomed) this.hasRestoreFrame = false;
+      return;
+    }
+    this.applyingFrame = true;
+    super.setFrame(start, display: true);
+    this.applyingFrame = false;
+    // From the visible frame: at the prepared target the duration is zero.
+    const duration = super.animationResizeTime(target);
+    if (duration <= 0) {
+      this.applyingFrame = true;
+      super.setFrame(target, display: true);
+      this.applyingFrame = false;
+      if (!targetZoomed) this.hasRestoreFrame = false;
+      return;
+    }
+    this.startFrame = start;
+    this.targetFrame = target;
+    this.duration = duration;
+    this.startedAt = clock.CACurrentMediaTime();
+    this.needsDisplay = true;
+    this.zoomTransition = true;
+    this.targetIsZoomed = targetZoomed;
+    this.updateRestoreOnCompletion = false;
+    this.animating = true;
+    this.displayLink = createDisplay(this);
+  }
+
+  function onDisplay(inout this, in link: QuartzCore.CADisplayLink): void as "zappDisplayLinkFired:" {
+    const active = this.displayLink;
+    // A queued tick from a replaced link must not advance the new transition.
+    if (active == null || link != active) {
+      link.invalidate();
+      return;
+    }
+    if (!this.animating || this.closing) return;
+    const reducedMotion = WebKit.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    const progress = reducedMotion ? 1.0 : (link.targetTimestamp - this.startedAt) / this.duration;
+    const frame = interpolateFrame(this.startFrame, this.targetFrame, progress);
+    if (progress >= 1) {
+      // Read before stopTransition clears zoomTransition.
+      const unzoomed = this.zoomTransition && !this.targetIsZoomed;
+      this.stopTransition();
+      if (unzoomed) this.hasRestoreFrame = false;
+    }
+    const display = this.needsDisplay;
+    this.applyingFrame = true;
+    super.setFrame(frame, display: display);
+    this.applyingFrame = false;
+    if (progress >= 1 && this.updateRestoreOnCompletion) this.restoreFrame = this.frame;
+  }
+
+  override function close(inout this): void as "close" {
+    this.closing = true;
+    this.stopTransition();
     super.close();
     match (in this.closed) {
       some(link) => {
@@ -487,9 +939,85 @@ class AppWindow extends WebKit.NSWindow on thread.main {
       none => {}
     }
   }
+
+  // The user moving or resizing the window ends a transition where it is.
+  function cancelTransition(inout this): void {
+    // AppKit can notify during our own frame changes.
+    if (this.applyingFrame || this.preparingZoom) return;
+    this.stopTransition();
+  }
+
+  function setSystemResize(inout this, active: boolean): void {
+    this.systemResize = active;
+    this.stopTransition();
+  }
+
+  // The link retains the window, so a transition ends by invalidating it.
+  private function stopTransition(inout this): void {
+    this.animating = false;
+    this.zoomTransition = false;
+    const link = this.displayLink;
+    if (link != null) link.invalidate();
+    this.displayLink = null;
+  }
+
+  // Display links pause while a window is hidden, and Reduce Motion asks
+  // for none.
+  private function canAnimate(): boolean {
+    return !this.closing
+      && !WebKit.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
+      && this.screen != null
+      && usize(this.occlusionState & WebKit.NSWindowOcclusionStateVisible) != 0;
+  }
+}
+
+// A display link on the window's screen, ticking at up to its refresh rate.
+function createDisplay(in window: AppWindow): QuartzCore.CADisplayLink on thread.main {
+  const link = window.displayLinkWithTarget(window, selector: objc.selector(AppWindow.onDisplay));
+  const screen = window.screen;
+  if (screen != null) {
+    const maximum = f32(screen.maximumFramesPerSecond);
+    if (maximum > 0) {
+      link.preferredFrameRateRange = QuartzCore.CAFrameRateRangeMake(maximum < 60 ? maximum : f32(60), maximum, maximum);
+    }
+  }
+  link.addToRunLoop(WebKit.NSRunLoop.mainRunLoop, forMode: WebKit.NSRunLoopCommonModes);
+  return link;
+}
+
+// The frame `progress` of the way from start to target, eased in and out.
+internal function interpolateFrame(start: WebKit.CGRect, target: WebKit.CGRect, progress: f64): WebKit.CGRect {
+  if (progress <= 0) return start;
+  if (progress >= 1) return target;
+  const remaining = 1 - progress;
+  const eased = progress < 0.5 ? 4 * progress * progress * progress : 1 - 4 * remaining * remaining * remaining;
+  return WebKit.NSMakeRect(
+    start.origin.x + (target.origin.x - start.origin.x) * eased,
+    start.origin.y + (target.origin.y - start.origin.y) * eased,
+    start.size.width + (target.size.width - start.size.width) * eased,
+    start.size.height + (target.size.height - start.size.height) * eased
+  );
+}
+
+function equalFrames(left: WebKit.CGRect, right: WebKit.CGRect): boolean {
+  return left.origin.x == right.origin.x && left.origin.y == right.origin.y && equalSizes(left, right);
+}
+
+function equalSizes(left: WebKit.CGRect, right: WebKit.CGRect): boolean {
+  return left.size.width == right.size.width && left.size.height == right.size.height;
 }
 
 // A text field that reports each edit.
+// Presses `field`'s window's default button, unless it's disabled.
+function pressPrimary(field: WebKit.NSTextField): void on thread.main {
+  const window = field.window;
+  if (window == null) return;
+  const cell = window.defaultButtonCell;
+  if (cell == null) return;
+  const button = cell.controlView;
+  if (button instanceof WebKit.NSButton) button.performClick(null);
+}
+
 class EditableField extends WebKit.NSTextField on thread.main {
   private edited: Option<Weak<EditListener>>;
 

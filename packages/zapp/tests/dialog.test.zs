@@ -43,6 +43,5 @@ test "an alert gets its text, buttons in order, and style" on thread.main {
   expect(detail).toEqual("This can't be undone.");
   const count = alert.buttons.count;
   expect(count).toEqual(2);
-  const critical = alert.alertStyle == AppKit.NSAlertStyleCritical;
-  expect(critical).toEqual(true);
+  expect(alert.alertStyle == AppKit.NSAlertStyleCritical).toEqual(true);
 }
