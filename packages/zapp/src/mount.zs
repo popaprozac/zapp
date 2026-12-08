@@ -32,6 +32,21 @@ struct Placed {
   applied: Frame;
 }
 
+// A view mounted after its window opened, by Show: its node in the
+// fragment that holds it, the native view at its top, if it has one, and the
+// owner of its effects.
+export class Mounted on thread.main {
+  node: Node;
+  fragment: Node;
+  view: Option<ViewId>;
+  owner: Owner;
+}
+
+// What mountLater's root makes: a class, so its closure may set it.
+class Built on thread.main {
+  node: Node;
+}
+
 // A tree laid out at its view's full size: the window's content, or a split
 // pane, whose size the platform sets.
 struct LayoutRoot {
@@ -494,6 +509,70 @@ export class WindowTree on thread.main {
     this.effects.items.push(effect);
   }
 
+  // Mounts what `build` makes into `parent` while the window is open, at
+  // `index` among `fragment`'s children. It builds and mounts untracked,
+  // under an owner of its own: what it creates stops when it's unmounted, not
+  // when the effect that mounts it re-runs. Its effects run at this flush.
+  function mountLater(inout this, build: () => View on thread.main, parent: ViewId, fragment: Node, index: usize): Mounted {
+    const outer = this.effects;
+    const effects = new Effects({ items: Array<() => void on thread.main>() });
+    this.effects = effects;
+    const built = new Built({ node: Node.fragment() });
+    const self = this;
+    const rt = this.rt;
+    const owner = rt.root(move (): void => {
+      let tree = self;
+      const view = build();
+      let into = built;
+      into.node = view.mount(inout tree, parent);
+      let next: usize = 0;
+      while (next < effects.items.length) {
+        rt.effect(effects.items[next]);
+        next = next + 1;
+      }
+    });
+    this.effects = outer;
+    const node = built.node;
+    let holder = fragment;
+    holder.insert(node, index);
+    let top: Option<ViewId> = Option.none;
+    let position: usize = 0;
+    while (position < this.placed.length) {
+      if (this.placed[position].node == node) top = Option.some(this.placed[position].view);
+      position = position + 1;
+    }
+    return new Mounted({ node: node, fragment: fragment, view: top, owner: owner });
+  }
+
+  // Stops what `mounted` runs, then takes it out of its fragment and its
+  // native views out of the window.
+  function unmount(inout this, in mounted: Mounted): void {
+    mounted.owner.dispose();
+    const node = mounted.node;
+    let holder = mounted.fragment;
+    holder.remove(node);
+    match (mounted.view) {
+      some(view) => {
+        const removed = this.native.removeView(view);
+        let placed = Array<Placed>();
+        let index: usize = 0;
+        while (index < this.placed.length) {
+          if (!among(this.placed[index].view, in removed)) placed.push(Placed({ node: this.placed[index].node, view: this.placed[index].view, applied: this.placed[index].applied }));
+          index = index + 1;
+        }
+        this.placed = move placed;
+        let roots = Array<LayoutRoot>();
+        index = 0;
+        while (index < this.roots.length) {
+          if (!among(this.roots[index].view, in removed)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view }));
+          index = index + 1;
+        }
+        this.roots = move roots;
+      }
+      none => {}
+    }
+  }
+
   // A pane `width` wide in `splitView`. It is its own layout root, and its
   // view fills it.
   function mountPane(inout this, in view: View, splitView: ViewId, width: f32): void {
@@ -533,6 +612,15 @@ function arrangeTree(in link: Weak<WindowTree>): void on thread.main {
     }
     failure(error) => {}
   }
+}
+
+function among(view: ViewId, in views: Array<ViewId>): boolean {
+  let index: usize = 0;
+  while (index < views.length) {
+    if (views[index].index == view.index) return true;
+    index = index + 1;
+  }
+  return false;
 }
 
 function report(in signal: Signal<boolean>, actual: boolean): boolean on thread.main {

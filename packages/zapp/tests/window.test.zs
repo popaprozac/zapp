@@ -523,6 +523,35 @@ class Presses on thread.main {
   count: i32;
 }
 
+test "removing a view takes it and the views inside it out of the window, and drops their targets" on thread.main {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const tally = new Presses({ count: 0 });
+  const counts = tally;
+  const group = window.addContainer(window.content(), false);
+  const label = window.addText(group);
+  const button = window.addButton(group, move (): void => {
+    let into = counts;
+    into.count = into.count + 1;
+  });
+  const kept = window.addText(window.content());
+  const found = viewAt(window, Array<usize>(0, 1));
+  // A click autoreleases the button's target; drain it, as each event does.
+  objc.pool((): void => {
+    if (found instanceof WebKit.NSButton) found.performClick(null);
+  });
+  expect(tally.count).toEqual(1);
+  const removed = window.removeView(group);
+  expect(removed.length).toEqual(3);
+  expect(removed[0].index == group.index && removed[1].index == label.index && removed[2].index == button.index).toEqual(true);
+  const left = viewAt(window, Array<usize>(0));
+  expect(left instanceof WebKit.NSTextField).toEqual(true);
+  expect(viewAt(window, Array<usize>(1)) == null).toEqual(true);
+  expect(kept.index).toEqual(4);
+  if (found instanceof WebKit.NSButton) found.performClick(null);
+  expect(tally.count).toEqual(1);
+}
+
 // Return that reaches the window from `focus`, as a key the focus didn't use.
 function returnReaching(window: WebKit.NSWindow, focus: WebKit.NSView | null): void on thread.main {
   window.makeFirstResponder(focus);

@@ -92,6 +92,8 @@ struct EditHook {
 class Shown {
   texts: Array<String>;
   sizes: Array<Size>;
+  parents: Array<usize>;     // by view; the content's is itself
+  removed: Array<boolean>;   // by view
   state: WindowState;
 }
 
@@ -110,6 +112,8 @@ export class RecordingWindow on thread.main implements NativeWindow {
     this.shown = new Shown({
       texts: Array<String>(""),
       sizes: Array<Size>(Size({ width: width, height: height })),
+      parents: Array<usize>(0),
+      removed: Array<boolean>(false),
       state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
     });
     this.hooks = Array<Hook>();
@@ -127,7 +131,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
   function interact(view: usize, hovered: boolean, pressed: boolean, focused: boolean): void {
     let index: usize = 0;
     while (index < this.interactions.length) {
-      if (this.interactions[index].view == view) {
+      if (this.interactions[index].view == view && !this.shown.removed[view]) {
         const run = this.interactions[index].run;
         run(Interaction({ hovered: hovered, pressed: pressed, focused: focused }));
       }
@@ -142,7 +146,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
   function edit(view: usize, text: String): void {
     let index: usize = 0;
     while (index < this.edits.length) {
-      if (this.edits[index].view == view) {
+      if (this.edits[index].view == view && !this.shown.removed[view]) {
         const run = this.edits[index].run;
         run(in text);
       }
@@ -221,8 +225,26 @@ export class RecordingWindow on thread.main implements NativeWindow {
     this.record("release");
   }
 
+  // Acting on a removed view does nothing: its hooks don't fire.
+  function removeView(inout this, view: ViewId): Array<ViewId> {
+    let removed = Array<ViewId>();
+    let names = "";
+    let index: usize = 0;
+    while (index < this.shown.parents.length) {
+      if (!this.shown.removed[index] && this.within(index, view.index)) {
+        removed.push(ViewId({ index: index }));
+        let shown = this.shown;
+        shown.removed[index] = true;
+        names = names == "" ? `${index}` : `${names} ${index}`;
+      }
+      index = index + 1;
+    }
+    this.record(`remove ${names}`);
+    return removed;
+  }
+
   function addContainer(inout this, parent: ViewId, sidebar: boolean): ViewId {
-    const view = this.add();
+    const view = this.add(parent);
     if (sidebar) {
       this.record(`sidebar ${view.index} in ${parent.index}`);
     } else {
@@ -232,20 +254,20 @@ export class RecordingWindow on thread.main implements NativeWindow {
   }
 
   function addText(inout this, parent: ViewId): ViewId {
-    const view = this.add();
+    const view = this.add(parent);
     this.record(`text ${view.index} in ${parent.index}`);
     return view;
   }
 
   function addButton(inout this, parent: ViewId, pressed: () => void on thread.main): ViewId {
-    const view = this.add();
+    const view = this.add(parent);
     this.hooks.push(Hook({ event: "press", view: view.index, run: pressed }));
     this.record(`button ${view.index} in ${parent.index}`);
     return view;
   }
 
   function addTextField(inout this, parent: ViewId, in placeholder: String, edited: (in text: String) => void on thread.main, submitted: Option<() => void on thread.main>): ViewId {
-    const view = this.add();
+    const view = this.add(parent);
     this.edits.push(EditHook({ view: view.index, run: edited }));
     match (submitted) {
       some(submit) => this.hooks.push(Hook({ event: "submit", view: view.index, run: submit }));
@@ -256,7 +278,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
   }
 
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId {
-    const view = this.add();
+    const view = this.add(parent);
     if (holdsFirst) {
       this.record(`split ${view.index} in ${parent.index}, holds first`);
     } else {
@@ -266,7 +288,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
   }
 
   function addPane(inout this, split: ViewId, width: f32, resized: () => void on thread.main): ViewId {
-    const view = this.add();
+    const view = this.add(split);
     this.shown.sizes[view.index] = Size({ width: width, height: 0 });
     this.hooks.push(Hook({ event: "resize", view: view.index, run: resized }));
     this.record(`pane ${view.index} in ${split.index}, ${i32(width)} wide`);
@@ -274,7 +296,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
   }
 
   function addWebView(inout this, parent: ViewId, in page: PageSpec, session: Option<BridgeSession>, settle: () => void on thread.main): ViewId {
-    const view = this.add();
+    const view = this.add(parent);
     this.record(`page ${view.index} in ${parent.index}: ${page.entry}`);
     return view;
   }
@@ -312,7 +334,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
   }
 
   function addPressable(inout this, parent: ViewId, pressed: () => void on thread.main, changed: (state: Interaction) => void on thread.main): ViewId {
-    const view = this.add();
+    const view = this.add(parent);
     this.hooks.push(Hook({ event: "press", view: view.index, run: pressed }));
     this.interactions.push(PressHook({ view: view.index, run: changed }));
     this.record(`pressable ${view.index} in ${parent.index}`);
@@ -363,16 +385,28 @@ export class RecordingWindow on thread.main implements NativeWindow {
 
   function sendPages(): void {}
 
-  private function add(inout this): ViewId {
+  private function add(inout this, parent: ViewId): ViewId {
     this.shown.texts.push("");
     this.shown.sizes.push(Size({ width: 0, height: 0 }));
+    this.shown.parents.push(parent.index);
+    this.shown.removed.push(false);
     return ViewId({ index: this.shown.texts.length - 1 });
+  }
+
+  // Whether `view` is `top` or inside it.
+  private function within(view: usize, top: usize): boolean {
+    let current = view;
+    while (current != 0) {
+      if (current == top) return true;
+      current = this.shown.parents[current];
+    }
+    return top == 0;
   }
 
   private function fire(event: String, view: usize): void {
     let index: usize = 0;
     while (index < this.hooks.length) {
-      if (this.hooks[index].view == view && this.hooks[index].event == event) {
+      if (this.hooks[index].view == view && this.hooks[index].event == event && !this.shown.removed[view]) {
         const run = this.hooks[index].run;
         run();
       }

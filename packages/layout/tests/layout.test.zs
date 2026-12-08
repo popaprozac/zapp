@@ -467,3 +467,47 @@ test "changing one leaf of 1,111 nodes recomputes only its ancestors" {
   // Root, section, and row each size their content and place their children.
   expect(work).toEqual(6);
 }
+
+test "a fragment's children lay out as the row's own, and an empty one adds no gap" {
+  let row = Node.container(Style({ stack: Stack.row, gap: 10 }));
+  const first = fixed(20, 10);
+  let fragment = Node.fragment();
+  const inner = fixed(30, 10);
+  const last = fixed(40, 10);
+  let empty = Node.fragment();
+  row.append(first);
+  row.append(fragment);
+  row.append(empty);
+  row.append(last);
+  fragment.append(inner);
+  const size = layout(row, Proposal({ width: Option.none, height: Option.none }), 1);
+  expect(size.width).toEqual(110.0);
+  expect(`${framed(first)} ${framed(inner)} ${framed(last)}`).toEqual("0,0,20,10 30,0,30,10 70,0,40,10");
+}
+
+test "adding to, removing from, and changing a fragment's children reflow its row" {
+  let row = Node.container(Style({ stack: Stack.row, gap: 10 }));
+  let fragment = Node.fragment();
+  let nested = Node.fragment();
+  const before = fixed(20, 10);
+  const probe = Probe.create(30, 10);
+  let leaf = box(Style(), probe);
+  row.append(before);
+  row.append(fragment);
+  fragment.append(nested);
+  layout(row, Proposal({ width: Option.none, height: Option.none }), 1);
+  nested.append(leaf);
+  const added = layout(row, Proposal({ width: Option.none, height: Option.none }), 1);
+  expect(added.width).toEqual(60.0);
+  expect(framed(leaf)).toEqual("30,0,30,10");
+  probe.width = 50;
+  leaf.invalidate();
+  layout(row, Proposal({ width: Option.none, height: Option.none }), 1);
+  probe.width = 70;
+  leaf.invalidate();
+  const changed = layout(row, Proposal({ width: Option.none, height: Option.none }), 1);
+  expect(changed.width).toEqual(100.0);
+  nested.remove(leaf);
+  const removed = layout(row, Proposal({ width: Option.none, height: Option.none }), 1);
+  expect(removed.width).toEqual(20.0);
+}

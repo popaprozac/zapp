@@ -14,9 +14,10 @@ layout(root, Proposal({ width: 400, height: 300 }), 2);   // available size, bac
 const frame = label.frame();   // relative to its parent: 0, 0, 120 by 20
 ```
 
-A leaf answers a proposed size through its `Measure`. Nodes cache their sizes,
-so a pass recomputes only what changed (`setStyle`, `append`, `invalidate`)
-and its ancestors. The full contract is in
+A leaf answers a proposed size through its `Measure`. A `Node.fragment()`'s
+children lay out as its parent's own, like CSS `display: contents`. Nodes
+cache their sizes, so a pass recomputes only what changed (`setStyle`,
+`append`, `invalidate`) and its ancestors. The full contract is in
 [docs/architecture.md](../../docs/architecture.md#layout-packageslayout).
 
 ## Tests

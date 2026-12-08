@@ -26,12 +26,14 @@ export class MacWindow on thread.main implements NativeWindow {
   private views: Array<WebKit.NSView>;        // by ViewId; the content view first
   private wraps: Array<boolean>;              // by ViewId: a text, measured wrapped
   private containers: Array<Option<FlippedView>>;   // by ViewId: a container, which setBox paints
-  private connections: Array<objc.Connection>;
-  private menus: Array<objc.Adapter<WebKit.NSMenuDelegate>>;   // context menus hold theirs weakly
-  private listeners: Array<Listener>;         // native views hold them weakly
-  private edits: Array<EditListener>;
-  private presses: Array<PressListener>;      // pressables hold them weakly
-  private pages: Array<Page>;
+  private vacant: WebKit.NSView;              // in a removed view's place
+  // What each view keeps alive, by its ViewId, so removing it drops them.
+  private connections: Array<Kept<objc.Connection>>;
+  private menus: Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>;   // context menus hold theirs weakly
+  private listeners: Array<Kept<Listener>>;   // native views hold them weakly
+  private edits: Array<Kept<EditListener>>;
+  private presses: Array<PressListener>;      // pressables hold them weakly; each knows its view
+  private pages: Array<Kept<Page>>;
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
 
   constructor(spec: WindowSpec) {
@@ -43,20 +45,21 @@ export class MacWindow on thread.main implements NativeWindow {
     this.views.push(this.root);
     this.wraps = Array<boolean>(false);
     this.containers = Array<Option<FlippedView>>(Option.none);
-    this.connections = Array<objc.Connection>();
-    this.menus = Array<objc.Adapter<WebKit.NSMenuDelegate>>();
-    this.listeners = Array<Listener>();
-    this.edits = Array<EditListener>();
+    this.vacant = WebKit.NSView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
+    this.connections = Array<Kept<objc.Connection>>();
+    this.menus = Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>();
+    this.listeners = Array<Kept<Listener>>();
+    this.edits = Array<Kept<EditListener>>();
     this.presses = Array<PressListener>();
-    this.pages = Array<Page>();
+    this.pages = Array<Kept<Page>>();
     this.events = Option.none;
   }
 
   function listen(inout this, resized: () => void on thread.main, closed: () => void on thread.main, changed: () => void on thread.main): void {
     let content = this.root;
-    content.listen(this.keep(resized));
+    content.listen(this.keep(0, resized));
     let window = this.window;
-    window.listen(this.keep(closed));
+    window.listen(this.keep(0, closed));
     const events = new WindowEvents({ window: this.window, changed: changed });
     const delegate = objc.adapt<WebKit.NSWindowDelegate>(events);
     window.delegate = delegate;
@@ -115,16 +118,86 @@ export class MacWindow on thread.main implements NativeWindow {
   function release(inout this): void {
     let index: usize = 0;
     while (index < this.pages.length) {
-      this.pages[index].dispose();
+      this.pages[index].item.dispose();
       index = index + 1;
     }
-    this.pages = Array<Page>();
-    this.connections = Array<objc.Connection>();
-    this.menus = Array<objc.Adapter<WebKit.NSMenuDelegate>>();
+    this.pages = Array<Kept<Page>>();
+    this.connections = Array<Kept<objc.Connection>>();
+    this.menus = Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>();
     this.events = Option.none;
-    this.listeners = Array<Listener>();
-    this.edits = Array<EditListener>();
+    this.listeners = Array<Kept<Listener>>();
+    this.edits = Array<Kept<EditListener>>();
     this.presses = Array<PressListener>();
+  }
+
+  function removeView(inout this, view: ViewId): Array<ViewId> {
+    const top = this.views[view.index];
+    let removed = Array<ViewId>();
+    let gone = Array<boolean>();
+    let index: usize = 0;
+    while (index < this.views.length) {
+      const inside = index != 0 && this.views[index].isDescendantOf(top);
+      gone.push(inside);
+      if (inside) removed.push(ViewId({ index: index }));
+      index = index + 1;
+    }
+    top.removeFromSuperview();
+    index = 0;
+    while (index < removed.length) {
+      const id = removed[index].index;
+      this.views[id] = this.vacant;
+      this.containers[id] = Option.none;
+      index = index + 1;
+    }
+    let pages = Array<Kept<Page>>();
+    index = 0;
+    while (index < this.pages.length) {
+      const kept = this.pages[index];
+      if (gone[kept.view]) kept.item.dispose();
+      else pages.push(kept);
+      index = index + 1;
+    }
+    this.pages = move pages;
+    let connections = Array<Kept<objc.Connection>>();
+    index = 0;
+    while (index < this.connections.length) {
+      const kept = this.connections[index];
+      if (!gone[kept.view]) connections.push(kept);
+      index = index + 1;
+    }
+    this.connections = move connections;
+    let menus = Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>();
+    index = 0;
+    while (index < this.menus.length) {
+      const kept = this.menus[index];
+      if (!gone[kept.view]) menus.push(kept);
+      index = index + 1;
+    }
+    this.menus = move menus;
+    let listeners = Array<Kept<Listener>>();
+    index = 0;
+    while (index < this.listeners.length) {
+      const kept = this.listeners[index];
+      if (!gone[kept.view]) listeners.push(kept);
+      index = index + 1;
+    }
+    this.listeners = move listeners;
+    let edits = Array<Kept<EditListener>>();
+    index = 0;
+    while (index < this.edits.length) {
+      const kept = this.edits[index];
+      if (!gone[kept.view]) edits.push(kept);
+      index = index + 1;
+    }
+    this.edits = move edits;
+    let presses = Array<PressListener>();
+    index = 0;
+    while (index < this.presses.length) {
+      if (!gone[this.presses[index].view]) presses.push(this.presses[index]);
+      index = index + 1;
+    }
+    this.presses = move presses;
+    return removed;
   }
 
   function addContainer(inout this, parent: ViewId, sidebar: boolean): ViewId {
@@ -145,8 +218,9 @@ export class MacWindow on thread.main implements NativeWindow {
   function addButton(inout this, parent: ViewId, pressed: () => void on thread.main): ViewId {
     const control = WebKit.NSButton.alloc().init();
     control.bezelStyle = WebKit.NSBezelStylePush;
-    this.connections.push(objc.connect(control, move (): void => pressed()));
-    return this.add(parent, control, false);
+    const id = this.add(parent, control, false);
+    this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => pressed()) }));
+    return id;
   }
 
   function addTextField(inout this, parent: ViewId, in placeholder: String, edited: (in text: String) => void on thread.main, submitted: Option<() => void on thread.main>): ViewId {
@@ -154,17 +228,18 @@ export class MacWindow on thread.main implements NativeWindow {
     control.placeholderString = copy placeholder;
     const listener = new EditListener({ run: edited });
     control.listen(listener);
-    this.edits.push(listener);
+    const id = this.add(parent, control, false);
+    this.edits.push(new Kept<EditListener>({ view: id.index, item: listener }));
     // AppKit sends a field's action on Return only. Without onSubmit, Return
     // presses the window's primary button, as in a dialog.
     match (submitted) {
-      some(submit) => this.connections.push(objc.connect(control, move (): void => submit()));
+      some(submit) => this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => submit()) }));
       none => {
         const field = control;
-        this.connections.push(objc.connect(control, move (): void => pressPrimary(field)));
+        this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => pressPrimary(field)) }));
       }
     }
-    return this.add(parent, control, false);
+    return id;
   }
 
   function addPressable(inout this, parent: ViewId, pressed: () => void on thread.main, changed: (state: Interaction) => void on thread.main): ViewId {
@@ -179,19 +254,21 @@ export class MacWindow on thread.main implements NativeWindow {
 
   function addPane(inout this, split: ViewId, width: f32, resized: () => void on thread.main): ViewId {
     let pane = new HostView(WebKit.NSMakeRect(0, 0, f64(width), 0));
-    pane.listen(this.keep(resized));
-    return this.add(split, pane, false);
+    const id = this.add(split, pane, false);
+    pane.listen(this.keep(id.index, resized));
+    return id;
   }
 
   function addWebView(inout this, parent: ViewId, in spec: PageSpec, session: Option<BridgeSession>, settle: () => void on thread.main): ViewId {
     const page = openPage(in spec, session, settle);
     const view = page.view;
-    this.pages.push(page);
-    return this.add(parent, view, false);
+    const id = this.add(parent, view, false);
+    this.pages.push(new Kept<Page>({ view: id.index, item: page }));
+    return id;
   }
 
   function setContextMenu(inout this, view: ViewId, items: () => Array<MenuItem> on thread.main, settle: () => void on thread.main, quit: () => void on thread.main): void {
-    this.menus.push(attachContextMenu(this.views[view.index], items, settle, quit));
+    this.menus.push(new Kept<objc.Adapter<WebKit.NSMenuDelegate>>({ view: view.index, item: attachContextMenu(this.views[view.index], items, settle, quit) }));
   }
 
   function setText(view: ViewId, in text: String): boolean {
@@ -307,14 +384,14 @@ export class MacWindow on thread.main implements NativeWindow {
   function sendPages(): void {
     let index: usize = 0;
     while (index < this.pages.length) {
-      this.pages[index].send();
+      this.pages[index].item.send();
       index = index + 1;
     }
   }
 
-  private function keep(inout this, run: () => void on thread.main): Listener {
+  private function keep(inout this, view: usize, run: () => void on thread.main): Listener {
     const listener = new Listener({ run: run });
-    this.listeners.push(listener);
+    this.listeners.push(new Kept<Listener>({ view: view, item: listener }));
     return listener;
   }
 
@@ -325,6 +402,12 @@ export class MacWindow on thread.main implements NativeWindow {
     this.containers.push(Option.none);
     return ViewId({ index: this.views.length - 1 });
   }
+}
+
+// Something a view keeps alive, by the view's ViewId index.
+class Kept<T> on thread.main {
+  view: usize;
+  item: T;
 }
 
 // The native window for `spec`, not yet shown.
