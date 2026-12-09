@@ -294,3 +294,58 @@ test "struct values with owned fields copy out and replace on flush" on thread.m
   const derived = title.get();
   expect(derived).toEqual("Published");
 }
+
+test "an effect that reads an unready value waits, then runs when it is ready" on thread.main {
+  const rt = manual();
+  const log = Log.create();
+  const total = rt.asyncValue<i32>();
+  const count = rt.signal(1);
+  rt.effect(move (): void => log.add(count.get() + try total.get()));
+  rt.flush();
+  expect(log.count()).toEqual(0);
+  count.set(2);  // read before the throw, so tracked: the effect runs and waits again
+  rt.flush();
+  expect(log.count()).toEqual(0);
+  total.resolve(40);
+  rt.flush();
+  expect(log.count()).toEqual(1);
+  expect(log.last()).toEqual(42);
+  total.fail("offline");
+  rt.flush();
+  expect(log.count()).toEqual(1);
+  total.resolve(10);
+  rt.flush();
+  expect(log.count()).toEqual(2);
+  expect(log.last()).toEqual(12);
+}
+
+test "an async value's state tracks loading, ready, and failed without throwing" on thread.main {
+  const rt = manual();
+  const log = Log.create();
+  const user = rt.asyncValue<String>();
+  rt.effect(move (): void => {
+    const current = user.state();
+    match (current) {
+      loading => log.add(0);
+      ready => log.add(1);
+      failed(_) => log.add(2);
+    }
+  });
+  rt.flush();
+  user.resolve("Ada");
+  rt.flush();
+  user.fail("offline");
+  rt.flush();
+  expect(log.count()).toEqual(3);
+  expect(log.at(0)).toEqual(0);
+  expect(log.at(1)).toEqual(1);
+  expect(log.at(2)).toEqual(2);
+  const outcome = attempt user.get();
+  match (outcome) {
+    success(_) => expect(true).toEqual(false);
+    failure(reason) => match (reason) {
+      failed(text) => expect(text).toEqual("offline");
+      loading => expect(true).toEqual(false);
+    }
+  }
+}
