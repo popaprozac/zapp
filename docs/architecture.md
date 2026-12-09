@@ -87,8 +87,9 @@ so a new platform's work list is the traits.
   entry point is `export function main(): i32` in `app.zs`.
 - `App.create()` sets up the AppKit application and a signals `Runtime`,
   and publishes that runtime for as long as the App lives: `zapp`'s free
-  `signal`, `signalWith`, `asyncValue`, `memo`, `memoWith`, and `effect` make
-  state in it, so window-building functions need no runtime parameter.
+  `signal`, `signalWith`, `asyncValue`, `memo`, `memoWith`, `asyncMemo`, and
+  `effect` make state in it, so window-building functions need no runtime
+  parameter.
   `app.runtime()` gives the runtime itself, for `root`, `onCleanup`, and
   `untrack`. The runtime is held in a `Once` from `std/sync`, which can't be
   reset: call `App.create()` once per process (a second call stops the
@@ -606,7 +607,8 @@ queued like `Signal.set`.
 
 ```z
 const user = rt.asyncValue<User>();
-rt.effect(move (): void => title.set(try user.get().name));
+const greeting = rt.asyncMemo(move (): String => `Hi ${try user.get().name}`);
+rt.effect(move (): void => title.set(try greeting.get()));
 // later, on main: user.resolve(loaded), or user.fail("offline")
 ```
 
@@ -616,20 +618,32 @@ rt.effect(move (): void => title.set(try user.get().name));
 - `state()` tracks the read and returns a `Status` (`loading`, `ready`, or
   `failed(reason)`) without throwing, for a view that shows a spinner or an
   error.
+- `isLoading()` and `failure()` (the reason, or none) read the status. Both
+  track the read and never throw.
 - `rt.effect` takes `() => void throws NotReady`. A run that throws it stops
   there and waits: what it read before the throw is tracked, so it runs again
   when that changes, including when the value resolves. A closure that can't
   throw is accepted too.
-- The status and the last value are two signals, because Z has no generic
-  enums.
+- `rt.asyncMemo` derives from async values. Its compute is `() => T throws
+  NotReady`, so it reads them with `try` as if they were ready. While what it
+  read is loading or failed, so is it, with the same reason. It is read like
+  an `AsyncValue` (`get()`, `state()`, and the helpers) and computes when
+  created, like `rt.memo`. A value always notifies its readers; a
+  `NotReady` notifies only when it changes the status, so a memo still
+  loading doesn't re-run them.
+- `rt.memo` stays synchronous: its `get()` never throws, and a `try` inside
+  its compute doesn't compile. Use `rt.asyncMemo` when the compute can wait.
+- An `AsyncValue`'s status and last value are two signals, because Z has no
+  generic enums.
 
-### Async memos
+### Async loads
 
-Not implemented yet: testing it needs async test bodies in `z test`. The
-approved shape:
+A memo that starts the work itself. Not implemented yet: testing it needs
+async test bodies in `z test`. The approved shape (the name `load` is not
+final; `asyncMemo` is the memo above):
 
 ```z
-const user = rt.asyncMemo(move (scope: AsyncScope<User, FetchError>) => {
+const user = rt.load(move (scope: AsyncScope<User, FetchError>) => {
   const id = userId.get();                                      // tracked
   return scope.task(async move () => attempt await fetch(id));  // not tracked
 });

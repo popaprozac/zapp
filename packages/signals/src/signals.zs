@@ -172,6 +172,32 @@ class MemoCell<T> on thread.main {
   }
 }
 
+class AsyncMemoCell<T> on thread.main {
+  status: Status;
+  value: Option<T>;   // the last value computed; shown only while ready
+  compute: () => T throws NotReady on thread.main;
+
+  // Recomputes and reports whether readers see a change: every value does,
+  // a NotReady only when it moves the status (loading again is no change).
+  function recompute(inout this): boolean {
+    const outcome = attempt this.compute();
+    match (outcome) {
+      success(next) => {
+        this.value = Option.some(next);
+        this.status = Status.ready;
+        return true;
+      }
+      failure(reason) => {
+        const next = statusOf(reason);
+        const previous = copy this.status;
+        const changed = !sameStatus(in previous, in next);
+        this.status = next;
+        return changed;
+      }
+    }
+  }
+}
+
 struct PendingWrite {
   node: Node;
   commit: () => boolean on thread.main;
@@ -267,6 +293,19 @@ export class Runtime on thread.main {
     const cell = new MemoCell<T>({ value: first, compute: compute, equals: equals });
     node.run = move (): boolean => cell.recompute();
     return new Memo<T>(this, node, cell);
+  }
+
+  // A memo whose compute may throw NotReady, for values derived from async
+  // ones: while what it read is loading or failed, so is it, with the same
+  // reason. Computes now, like memo; every value it computes notifies.
+  function asyncMemo<T>(compute: () => T throws NotReady on thread.main): AsyncMemo<T> {
+    const node = Node.create(NodeState.clean, false);
+    const owner = this.state.owner;
+    owner.addOwned(node);
+    const cell = new AsyncMemoCell<T>({ status: Status.loading, value: Option<T>.none, compute: compute });
+    node.run = move (): boolean => cell.recompute();
+    this.runTracked(node, node.run);
+    return new AsyncMemo<T>(this, node, cell);
   }
 
   // Runs at the next flush, then again after each flush that changed what it
@@ -544,8 +583,9 @@ export class Memo<T> on thread.main {
   }
 }
 
-// Thrown by AsyncValue.get() while the value is loading or after its load
-// failed. An effect that throws it waits for the value (see Runtime.effect).
+// Thrown by AsyncValue.get() and AsyncMemo.get() while the value is loading or
+// after its load failed. An effect that throws it waits for the value (see
+// Runtime.effect); an asyncMemo that throws it takes on its status.
 export enum NotReady {
   loading,
   failed String,
@@ -600,6 +640,18 @@ export class AsyncValue<T> on thread.main {
   function fail(reason: String): void {
     this.status.set(Status.failed(reason));
   }
+
+  // Tracked: true while loading.
+  function isLoading(): boolean {
+    const current = this.state();
+    return loadingIn(in current);
+  }
+
+  // Tracked: why it failed, or none while loading or ready.
+  function failure(): Option<String> {
+    const current = this.state();
+    return failureIn(in current);
+  }
 }
 
 export class Owner on thread.main {
@@ -616,5 +668,105 @@ export class Owner on thread.main {
   function dispose(): void {
     const runtime = this.runtime;
     runtime.dispose(this.node);
+  }
+}
+
+// A memo over async values (Runtime.asyncMemo). Read it like an AsyncValue.
+export class AsyncMemo<T> on thread.main {
+  internal runtime: Runtime;
+  internal node: Node;
+  internal cell: AsyncMemoCell<T>;
+
+  internal constructor(runtime: Runtime, node: Node, cell: AsyncMemoCell<T>) {
+    this.runtime = runtime;
+    this.node = node;
+    this.cell = cell;
+  }
+
+  // Tracked, never throws.
+  function state(): Status {
+    const runtime = this.runtime;
+    runtime.refresh(this.node);
+    runtime.track(this.node);
+    return copy this.cell.status;
+  }
+
+  // Tracked: the value once ready. Throws NotReady while what it read is
+  // loading or failed.
+  function get(): T throws NotReady {
+    const runtime = this.runtime;
+    runtime.refresh(this.node);
+    runtime.track(this.node);
+    const current = copy this.cell.status;
+    match (current) {
+      failed(reason) => throw NotReady.failed(reason);
+      loading => throw NotReady.loading;
+      ready => {}
+    }
+    const found = copy this.cell.value;
+    match (found) {
+      some(value) => return value;
+      none => throw NotReady.loading;
+    }
+  }
+
+  // Tracked: true while loading.
+  function isLoading(): boolean {
+    const current = this.state();
+    return loadingIn(in current);
+  }
+
+  // Tracked: why it failed, or none while loading or ready.
+  function failure(): Option<String> {
+    const current = this.state();
+    return failureIn(in current);
+  }
+
+  function dispose(): void {
+    const runtime = this.runtime;
+    runtime.dispose(this.node);
+  }
+}
+
+function loadingIn(in status: Status): boolean {
+  match (status) {
+    loading => return true;
+    ready => return false;
+    failed(_) => return false;
+  }
+}
+
+function failureIn(in status: Status): Option<String> {
+  match (status) {
+    failed(reason) => return Option.some(copy reason);
+    loading => return Option<String>.none;
+    ready => return Option<String>.none;
+  }
+}
+
+function statusOf(reason: NotReady): Status {
+  match (reason) {
+    loading => return Status.loading;
+    failed(text) => return Status.failed(text);
+  }
+}
+
+function sameStatus(in left: Status, in right: Status): boolean {
+  match (left) {
+    loading => match (right) {
+      loading => return true;
+      ready => return false;
+      failed(_) => return false;
+    }
+    ready => match (right) {
+      loading => return false;
+      ready => return true;
+      failed(_) => return false;
+    }
+    failed(was) => match (right) {
+      loading => return false;
+      ready => return false;
+      failed(now) => return was == now;
+    }
   }
 }

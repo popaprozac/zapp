@@ -349,3 +349,98 @@ test "an async value's state tracks loading, ready, and failed without throwing"
     }
   }
 }
+
+test "an async memo over an unready value is pending, then derives once it resolves" on thread.main {
+  const rt = manual();
+  const values = Log.create();
+  const runs = Log.create();
+  const total = rt.asyncValue<i32>();
+  const count = rt.signal(1);
+  const sum = rt.asyncMemo(move (): i32 => count.get() + try total.get());
+  rt.effect(move (): void => values.add(try sum.get()));
+  rt.effect(move (): void => {
+    const status = sum.state();   // read only to subscribe
+    runs.add(1);
+  });
+  rt.flush();
+  expect(values.count()).toEqual(0);
+  expect(runs.count()).toEqual(1);
+  count.set(2);   // still loading: no change for readers, so neither effect runs
+  rt.flush();
+  expect(values.count()).toEqual(0);
+  expect(runs.count()).toEqual(1);
+  total.resolve(40);
+  rt.flush();
+  expect(values.last()).toEqual(42);
+  expect(runs.count()).toEqual(2);
+  count.set(3);
+  rt.flush();
+  expect(values.last()).toEqual(43);
+  expect(values.count()).toEqual(2);
+}
+
+test "a failure flows through an async memo with its reason" on thread.main {
+  const rt = manual();
+  const user = rt.asyncValue<String>();
+  const greeting = rt.asyncMemo(move (): String => `Hi ${try user.get()}`);
+  const loud = rt.asyncMemo(move (): String => `${try greeting.get()}!`);
+  user.fail("offline");
+  rt.flush();
+  const failed = attempt loud.get();
+  match (failed) {
+    success(_) => expect(true).toEqual(false);
+    failure(reason) => match (reason) {
+      failed(text) => expect(text).toEqual("offline");
+      loading => expect(true).toEqual(false);
+    }
+  }
+  user.resolve("Ada");
+  rt.flush();
+  const ready = attempt loud.get();
+  match (ready) {
+    success(text) => expect(text).toEqual("Hi Ada!");
+    failure(_) => expect(true).toEqual(false);
+  }
+}
+
+test "an async memo over plain values is ready at once" on thread.main {
+  const rt = manual();
+  const count = rt.signal(2);
+  const doubled = rt.asyncMemo(move (): i32 => count.get() * 2);
+  const status = doubled.state();
+  match (status) {
+    ready => {}
+    loading => expect(true).toEqual(false);
+    failed(_) => expect(true).toEqual(false);
+  }
+  const value = attempt doubled.get();
+  match (value) {
+    success(number) => expect(number).toEqual(4);
+    failure(_) => expect(true).toEqual(false);
+  }
+}
+
+// The failure reason, or "" for none.
+function reasonOf(found: Option<String>): String {
+  match (found) {
+    some(reason) => return reason;
+    none => return "";
+  }
+}
+
+test "isLoading and failure read an async value and memo without throwing" on thread.main {
+  const rt = manual();
+  const user = rt.asyncValue<String>();
+  const greeting = rt.asyncMemo(move (): String => `Hi ${try user.get()}`);
+  expect(user.isLoading()).toEqual(true);
+  expect(greeting.isLoading()).toEqual(true);
+  expect(reasonOf(greeting.failure())).toEqual("");
+  user.fail("offline");
+  rt.flush();
+  expect(greeting.isLoading()).toEqual(false);
+  expect(reasonOf(greeting.failure())).toEqual("offline");
+  user.resolve("Ada");
+  rt.flush();
+  expect(greeting.isLoading()).toEqual(false);
+  expect(reasonOf(user.failure())).toEqual("");
+}

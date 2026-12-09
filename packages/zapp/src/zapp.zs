@@ -8,7 +8,7 @@
 
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
-import { AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
+import { AsyncMemo, AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import {
   Adaptive as AdaptiveColor,
   Border as BoxBorder,
@@ -97,10 +97,10 @@ export type ControlSize = ControlScale;
 // makes its state with signal() and the rest without passing a runtime.
 const published = Once<Runtime>();
 
-// signal, signalWith, asyncValue, memo, memoWith, and effect make state in
-// the runtime App.create() published, like the Runtime methods they are named
-// for. Calling one before App.create() or after the App is gone stops the
-// program.
+// signal, signalWith, asyncValue, memo, memoWith, asyncMemo, and effect make
+// state in the runtime App.create() published, like the Runtime methods they
+// are named for. Calling one before App.create() or after the App is gone
+// stops the program.
 export function signal<T>(value: T): Signal<T> on thread.main {
   const rt = published.get();
   return rt.signal(value);
@@ -124,6 +124,11 @@ export function memo<T>(compute: () => T on thread.main): Memo<T> on thread.main
 export function memoWith<T>(compute: () => T on thread.main, equals: (in previous: T, in next: T) => boolean on thread.main): Memo<T> on thread.main {
   const rt = published.get();
   return rt.memoWith(compute, equals);
+}
+
+export function asyncMemo<T>(compute: () => T throws NotReady on thread.main): AsyncMemo<T> on thread.main {
+  const rt = published.get();
+  return rt.asyncMemo(compute);
 }
 
 export function effect(run: () => void throws NotReady on thread.main): void on thread.main {
