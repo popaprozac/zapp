@@ -3,7 +3,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { View } from "../src/mount.zs";
-import { Text } from "../src/view.zs";
+import { Button, Text } from "../src/view.zs";
 import { App, Window, effect, memo, memoWith, signal, signalWith } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
@@ -46,6 +46,56 @@ test "fonts hands each file to the host, in order" on thread.main {
   let app = App.withHost(host);
   app.fonts(Array<String>("fonts/Archivo-Regular.ttf", "fonts/Archivo-Bold.ttf"));
   expect(log.take()).toEqual("font fonts/Archivo-Regular.ttf\nfont fonts/Archivo-Bold.ttf");
+}
+
+test "a write made outside Zapp's callbacks shows after the current event" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const greeting = rt.signal("loading");
+  const content: View = Text({ value: move () => greeting.get() });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  log.clear();
+  host.runLater();         // opening settled already: nothing is owed
+  expect(log.take()).toEqual("");
+  greeting.set("ready");   // as a task resolving on main would: no callback settles it
+  expect(log.take()).toEqual("");
+  host.runLater();
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = ready");
+}
+
+test "a callback's own settle leaves nothing for the late one" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const count = rt.signal(i32(0));
+  const content: View = Button({ title: move () => `${count.get()}`, onPress: move (): void => count.set(count.get() + 1) });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  host.runLater();
+  log.clear();
+  host.windows[0].press(1);
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = 1");
+  host.runLater();
+  expect(log.take()).toEqual("");
+}
+
+test "a prop that reads an unready value waits, then keeps the last value it showed" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const greeting = rt.asyncValue<String>();
+  const content: View = Text({ value: move () => try greeting.get() });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("");   // loading: nothing set
+  greeting.resolve("ready");
+  host.runLater();
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("text 1 = ready");
+  greeting.fail("offline");
+  host.runLater();
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("");   // still shows "ready"
 }
 
 // The one test that publishes: a process publishes once.

@@ -4,7 +4,7 @@
 
 import { thread } from "std/thread";
 import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
-import { Runtime, Signal } from "signals";
+import { NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Box, ButtonKind, Color, ControlSize, Font, Interaction, PageSpec, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
@@ -14,7 +14,7 @@ import { Mounted, View, WindowTree } from "./mount.zs";
 export struct Row on thread.main implements View {
   style: Style = Style();          // Zapp sets style.stack
   children: Array<View> = Array<View>();
-  box?: () => Box on thread.main;   // paint; layout stays in style
+  box?: () => Box throws NotReady on thread.main;   // paint; layout stays in style
   contextMenu?: () => Array<MenuItem> on thread.main;   // built each time it opens
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -26,7 +26,7 @@ export struct Row on thread.main implements View {
 export struct Column on thread.main implements View {
   style: Style = Style();
   children: Array<View> = Array<View>();
-  box?: () => Box on thread.main;
+  box?: () => Box throws NotReady on thread.main;
   contextMenu?: () => Array<MenuItem> on thread.main;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -38,7 +38,7 @@ export struct Column on thread.main implements View {
 export struct Overlay on thread.main implements View {
   style: Style = Style();
   children: Array<View> = Array<View>();
-  box?: () => Box on thread.main;
+  box?: () => Box throws NotReady on thread.main;
   contextMenu?: () => Array<MenuItem> on thread.main;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -95,7 +95,7 @@ export enum ScrollAnchor {
 // of its own. Each time `when` turns true, `child` builds it anew; when it
 // turns false, its views go and their effects stop.
 export struct Show on thread.main implements View {
-  when: () => boolean on thread.main;
+  when: () => boolean throws NotReady on thread.main;
   child: () => View on thread.main;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -107,7 +107,7 @@ export struct Show on thread.main implements View {
     const holder = fragment;
     const shows = showing;
     tree.addEffect(move (): void => {
-      const wanted = when();
+      const wanted = try when();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(live) => {
@@ -163,13 +163,108 @@ class Showing on thread.main {
   }
 }
 
+// One of three views for an async value's status, like a match: `loading`
+// until it's ready, then `ready`, and `failed` with the reason after a
+// failure. Once ready, going back to loading keeps `ready` mounted; read
+// isLoading() for a refresh indicator. Adds no view, like Show.
+export struct Async on thread.main implements View {
+  status: () => Status on thread.main;
+  loading: () => View on thread.main;
+  failed: (reason: String) => View on thread.main;
+  ready: () => View on thread.main;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const fragment = Node.fragment();
+    const showing = new Branch({ status: Status.loading, view: new Showing({ mounted: Option.none }) });
+    const link = weak tree;
+    const status = this.status;
+    const loading = this.loading;
+    const failed = this.failed;
+    const ready = this.ready;
+    const holder = fragment;
+    const branch = showing;
+    tree.addEffect(move (): void => {
+      const next = status();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(live) => {
+          let window = live;
+          let state = branch;
+          if (!state.changesTo(in next)) return;
+          let view = state.view;
+          view.hide(inout window);
+          match (in next) {
+            loading => view.mounted = Option.some(window.mountLater(loading, parent, holder, 0));
+            ready => view.mounted = Option.some(window.mountLater(ready, parent, holder, 0));
+            failed(reason) => {
+              const build = failed;
+              const why = copy reason;
+              view.mounted = Option.some(window.mountLater(move (): View => build(copy why), parent, holder, 0));
+            }
+          }
+          state.status = next;
+        }
+        failure(error) => {}
+      }
+    });
+    // Never re-runs: its cleanup runs when the views around it go.
+    const rt = tree.runtime();
+    const hides = weak tree;
+    const hidden = showing;
+    tree.addEffect(move (): void => {
+      rt.onCleanup(move (): void => {
+        const upgraded = attempt hides.upgrade();
+        match (upgraded) {
+          success(live) => {
+            let window = live;
+            let view = hidden.view;
+            view.hide(inout window);
+          }
+          failure(error) => {}
+        }
+      });
+    });
+    return fragment;
+  }
+}
+
+// An Async's view, and the status it's for.
+class Branch on thread.main {
+  status: Status;
+  view: Showing;
+
+  // Whether `next` mounts a different view. Loading after ready keeps ready;
+  // a new failure reason rebuilds failed.
+  function changesTo(in next: Status): boolean {
+    if (!this.view.shown()) return true;
+    const shown = copy this.status;
+    match (shown) {
+      loading => match (in next) {
+        loading => return false;
+        ready => return true;
+        failed(_) => return true;
+      }
+      ready => match (in next) {
+        loading => return false;
+        ready => return false;
+        failed(_) => return true;
+      }
+      failed(was) => match (in next) {
+        loading => return true;
+        ready => return true;
+        failed(now) => return was != now;
+      }
+    }
+  }
+}
+
 export struct Text on thread.main implements View {
-  value: () => String on thread.main;             // read in an effect; wraps to its width
-  font?: () => Font on thread.main;               // body text when unset
-  color?: () => Color on thread.main;             // Color.label when unset
-  align?: () => TextAlign on thread.main;         // the platform's natural alignment when unset
-  lines?: () => u32 on thread.main;               // most lines; 0 or unset: no limit
-  selectable?: () => boolean on thread.main;      // the user can select and copy it; unset: not
+  value: () => String throws NotReady on thread.main;             // read in an effect; wraps to its width
+  font?: () => Font throws NotReady on thread.main;               // body text when unset
+  color?: () => Color throws NotReady on thread.main;             // Color.label when unset
+  align?: () => TextAlign throws NotReady on thread.main;         // the platform's natural alignment when unset
+  lines?: () => u32 throws NotReady on thread.main;               // most lines; 0 or unset: no limit
+  selectable?: () => boolean throws NotReady on thread.main;      // the user can select and copy it; unset: not
   style: Style = Style();
   contextMenu?: () => Array<MenuItem> on thread.main;
 
@@ -204,12 +299,12 @@ export struct Text on thread.main implements View {
 }
 
 export struct Button on thread.main implements View {
-  title: () => String on thread.main;
+  title: () => String throws NotReady on thread.main;
   onPress: () => void on thread.main;   // AppKit calls handlers on main
-  enabled: () => boolean on thread.main = () => true;
-  kind?: () => ButtonKind on thread.main;      // standard when unset
-  size?: () => ControlSize on thread.main;     // regular when unset
-  tint?: () => Color on thread.main;           // the platform's when unset
+  enabled: () => boolean throws NotReady on thread.main = () => true;
+  kind?: () => ButtonKind throws NotReady on thread.main;      // standard when unset
+  size?: () => ControlSize throws NotReady on thread.main;     // regular when unset
+  tint?: () => Color throws NotReady on thread.main;           // the platform's when unset
   style: Style = Style();
   contextMenu?: () => Array<MenuItem> on thread.main;
 
@@ -248,9 +343,9 @@ export struct Button on thread.main implements View {
 export struct Pressable on thread.main implements View {
   onPress: () => void on thread.main;
   content: (state: PressState) => View on thread.main;   // one view, inside the padding
-  box?: (state: PressState) => Box on thread.main;
-  label?: () => String on thread.main;          // what a screen reader says; unset: its content
-  enabled: () => boolean on thread.main = () => true;
+  box?: (state: PressState) => Box throws NotReady on thread.main;
+  label?: () => String throws NotReady on thread.main;          // what a screen reader says; unset: its content
+  enabled: () => boolean throws NotReady on thread.main = () => true;
   style: Style = Style();
   contextMenu?: () => Array<MenuItem> on thread.main;
 
@@ -271,7 +366,7 @@ export struct Pressable on thread.main implements View {
     match (this.box) {
       some(paint) => {
         const painted = state;
-        tree.bindBox(surface, move (): Box => paint(painted));
+        tree.bindBox(surface, move (): Box => try paint(painted));
       }
       none => {}
     }
@@ -369,9 +464,9 @@ export struct TextField on thread.main implements View {
 // clicks set `value`, and setting it shows in the checkbox.
 export struct Checkbox on thread.main implements View {
   value: Signal<boolean>;
-  title: () => String on thread.main;
-  enabled: () => boolean on thread.main = () => true;
-  size?: () => ControlSize on thread.main;     // regular when unset
+  title: () => String throws NotReady on thread.main;
+  enabled: () => boolean throws NotReady on thread.main = () => true;
+  size?: () => ControlSize throws NotReady on thread.main;     // regular when unset
   style: Style = Style();
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -394,9 +489,9 @@ export struct Checkbox on thread.main implements View {
 // beside it. `label` names it to screen readers.
 export struct Switch on thread.main implements View {
   value: Signal<boolean>;
-  label: () => String on thread.main;
-  enabled: () => boolean on thread.main = () => true;
-  size?: () => ControlSize on thread.main;     // regular when unset
+  label: () => String throws NotReady on thread.main;
+  enabled: () => boolean throws NotReady on thread.main = () => true;
+  size?: () => ControlSize throws NotReady on thread.main;     // regular when unset
   style: Style = Style();
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -421,8 +516,8 @@ export struct Slider on thread.main implements View {
   value: Signal<f64>;
   min: f64 = 0.0;
   max: f64 = 1.0;
-  enabled: () => boolean on thread.main = () => true;
-  size?: () => ControlSize on thread.main;     // regular when unset
+  enabled: () => boolean throws NotReady on thread.main = () => true;
+  size?: () => ControlSize throws NotReady on thread.main;     // regular when unset
   style: Style = Style({ width: Length.grow(1) });
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -446,9 +541,9 @@ export struct Slider on thread.main implements View {
 // two-way; past the options, none shows as chosen.
 export struct Picker on thread.main implements View {
   selection: Signal<usize>;
-  options: () => Array<String> on thread.main;
-  enabled: () => boolean on thread.main = () => true;
-  size?: () => ControlSize on thread.main;     // regular when unset
+  options: () => Array<String> throws NotReady on thread.main;
+  enabled: () => boolean throws NotReady on thread.main = () => true;
+  size?: () => ControlSize throws NotReady on thread.main;     // regular when unset
   style: Style = Style();
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -459,9 +554,9 @@ export struct Picker on thread.main implements View {
 // A segmented control of `options`, one selected, as a Picker is.
 export struct Segmented on thread.main implements View {
   selection: Signal<usize>;
-  options: () => Array<String> on thread.main;
-  enabled: () => boolean on thread.main = () => true;
-  size?: () => ControlSize on thread.main;     // regular when unset
+  options: () => Array<String> throws NotReady on thread.main;
+  enabled: () => boolean throws NotReady on thread.main = () => true;
+  size?: () => ControlSize throws NotReady on thread.main;     // regular when unset
   style: Style = Style();
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -469,7 +564,7 @@ export struct Segmented on thread.main implements View {
   }
 }
 
-function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: () => Array<String> on thread.main, enabled: () => boolean on thread.main, size: Option<() => ControlSize on thread.main>, style: Style): Node on thread.main {
+function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: () => Array<String> throws NotReady on thread.main, enabled: () => boolean throws NotReady on thread.main, size: Option<() => ControlSize throws NotReady on thread.main>, style: Style): Node on thread.main {
   const chosen = selection;
   const settle = tree.settle;
   const control = tree.native.addChoice(parent, segmented, move (index: usize): void => {
@@ -486,7 +581,7 @@ function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean,
 // How much of a task is done, from 0 to 1. Without a value it's
 // indeterminate and animates while it's shown.
 export struct Progress on thread.main implements View {
-  value?: () => f64 on thread.main;
+  value?: () => f64 throws NotReady on thread.main;
   kind: ProgressKind = ProgressKind.bar;
   style?: Style;    // unset: a bar grows across, a spinner takes its own size
 

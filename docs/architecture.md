@@ -87,8 +87,9 @@ so a new platform's work list is the traits.
   entry point is `export function main(): i32` in `app.zs`.
 - `App.create()` sets up the AppKit application and a signals `Runtime`,
   and publishes that runtime for as long as the App lives: `zapp`'s free
-  `signal`, `signalWith`, `asyncValue`, `memo`, `memoWith`, and `effect` make
-  state in it, so window-building functions need no runtime parameter.
+  `signal`, `signalWith`, `asyncValue`, `memo`, `memoWith`, `asyncMemo`, and
+  `effect` make state in it, so window-building functions need no runtime
+  parameter.
   `app.runtime()` gives the runtime itself, for `root`, `onCleanup`, and
   `untrack`. The runtime is held in a `Once` from `std/sync`, which can't be
   reset: call `App.create()` once per process (a second call stops the
@@ -279,7 +280,12 @@ so a new platform's work list is the traits.
   closure is what subscribes the view to it: `value: move () => name.get()`
   follows `name`, while a value read from `name` before the view is built
   stays fixed. The closure is the explicit form of the getter Solid's JSX
-  compiler writes around a prop expression. `TextField` takes a
+  compiler writes around a prop expression. A reactive prop is typed `() =>
+  T throws NotReady`, so it can read an async value with `try`: `value: move
+  () => try user.get().name`. While the value isn't ready the view keeps
+  what it last showed (nothing, the first time), and a closure that can't
+  throw is accepted too. Handlers (`onPress`), builders (`Show`'s `child`),
+  and `contextMenu` don't take `try`. `TextField` takes a
   `Signal<String>`: edits set it, and sets show in the field. The form
   controls are two-way the same way: `Checkbox` and `Switch` take a
   `Signal<boolean>`, `Slider` a `Signal<f64>` between its `min` and `max`
@@ -432,6 +438,25 @@ so a new platform's work list is the traits.
   })
   ```
 
+- `Async` shows one of three builders for a `status: () => Status`, like a
+  match on it: `loading` until it's ready, then `ready`, and `failed(reason)`
+  after a failure. A builder's views are built when its branch comes up and
+  removed when another does, as `Show`'s child is. Once ready, going back to
+  loading keeps `ready` mounted (read `isLoading()` for a refresh
+  indicator), and the same failure reason again rebuilds nothing. To wait on
+  several values, combine them in an `asyncMemo` and pass its `state()`.
+  The `ready` views read the value with `try`, like any prop, and keep what
+  they showed while it reloads.
+
+  ```z
+  Async({
+    status: move () => user.state(),
+    loading: (): View => Progress({ kind: ProgressKind.spinner }),
+    failed: (reason: String): View => Text({ value: move () => `couldn't load: ${reason}` }),
+    ready: move (): View => Text({ value: move () => try user.get().name }),
+  })
+  ```
+
 - `Scroll` scrolls its `content` vertically when it's taller than the
   scroll. The content is as wide as the scroll's visible area (a fit width
   fills it) and as tall as it needs, at least the visible height. `anchor`
@@ -486,8 +511,10 @@ so a new platform's work list is the traits.
   first. AppKit drags the dividers.
 - After each callback Zapp dispatches (a button action, a text edit, Return
   in a field, `open`, `run`), it runs `rt.flush()` and lays out every window.
-  A resize lays out synchronously. Signal writes made outside those
-  callbacks show at the next one.
+  A resize lays out synchronously. A signal write made anywhere else (a
+  task resolving an `asyncValue`, a timer) makes the app ask its host to do
+  the same after the current event; if a callback's flush got there first,
+  that late turn does nothing.
 - A WebView is a leaf view. It has no special status beyond the bridge rules
   below. It loads `zapp://app/<entry's file name>`, served from the entry's
   folder: inside the bundle's `Contents/Resources` when the app runs from a
@@ -586,9 +613,9 @@ view.dispose();  // disposes the effect and runs its cleanups
 - The library never decides when to flush. `RuntimeOptions.scheduler`, a
   `Scheduler` trait value, is asked once after the first write queued since
   the last flush. `ManualScheduler()`, the default, never asks: tests call
-  `rt.flush()`. Zapp uses the manual scheduler too and flushes after each
-  callback it dispatches (see Application model), so a write made outside
-  those callbacks shows at the next one.
+  `rt.flush()`. Zapp flushes after each callback it dispatches, and its
+  scheduler asks the host to flush after the current event for writes made
+  anywhere else (see Application model).
 - Every type in the package is bound to the main thread (`on thread.main`),
   and so is every closure it takes, so effects may set views and other
   main-only state. Work may run on another thread, with `thread.spawn` or
@@ -604,7 +631,8 @@ queued like `Signal.set`.
 
 ```z
 const user = rt.asyncValue<User>();
-rt.effect(move (): void => title.set(try user.get().name));
+const greeting = rt.asyncMemo(move (): String => `Hi ${try user.get().name}`);
+rt.effect(move (): void => title.set(try greeting.get()));
 // later, on main: user.resolve(loaded), or user.fail("offline")
 ```
 
@@ -614,20 +642,34 @@ rt.effect(move (): void => title.set(try user.get().name));
 - `state()` tracks the read and returns a `Status` (`loading`, `ready`, or
   `failed(reason)`) without throwing, for a view that shows a spinner or an
   error.
+- `isLoading()` and `failure()` (the reason, or none) read the status. Both
+  track the read and never throw.
 - `rt.effect` takes `() => void throws NotReady`. A run that throws it stops
   there and waits: what it read before the throw is tracked, so it runs again
   when that changes, including when the value resolves. A closure that can't
   throw is accepted too.
-- The status and the last value are two signals, because Z has no generic
-  enums.
+- `rt.asyncMemo` derives from async values. Its compute is `() => T throws
+  NotReady`, so it reads them with `try` as if they were ready. While what it
+  read is loading or failed, so is it, with the same reason. It is read like
+  an `AsyncValue` (`get()`, `state()`, and the helpers) and computes when
+  created, like `rt.memo`. A value always notifies its readers; a
+  `NotReady` notifies only when it changes the status, so a memo still
+  loading doesn't re-run them.
+- View props read async values with `try` the same way (see the view DSL):
+  a view waiting on one keeps what it last showed.
+- `rt.memo` stays synchronous: its `get()` never throws, and a `try` inside
+  its compute doesn't compile. Use `rt.asyncMemo` when the compute can wait.
+- An `AsyncValue`'s status and last value are two signals, because Z has no
+  generic enums.
 
-### Async memos
+### Async loads
 
-Not implemented yet: testing it needs async test bodies in `z test`. The
-approved shape:
+A memo that starts the work itself. Not implemented yet: testing it needs
+async test bodies in `z test`. The approved shape (the name `load` is not
+final; `asyncMemo` is the memo above):
 
 ```z
-const user = rt.asyncMemo(move (scope: AsyncScope<User, FetchError>) => {
+const user = rt.load(move (scope: AsyncScope<User, FetchError>) => {
   const id = userId.get();                                      // tracked
   return scope.task(async move () => attempt await fetch(id));  // not tracked
 });
