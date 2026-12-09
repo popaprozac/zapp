@@ -4,8 +4,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { View } from "../src/mount.zs";
 import { Text } from "../src/view.zs";
-import { Provision, provided } from "signals";
-import { App, Window, context, effect, memo, memoWith, signal, signalWith } from "../src/zapp.zs";
+import { App, Window, effect, memo, memoWith, signal, signalWith } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 test "a window shows once its title, props, and layout are set" on thread.main {
@@ -50,7 +49,7 @@ test "fonts hands each file to the host, in order" on thread.main {
 }
 
 // The one test that publishes: a process publishes once.
-test "signal, memo, effect, and context use the runtime the app published" on thread.main {
+test "signal, memo, and effect make state in the runtime the app published" on thread.main {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.publishing(host);
@@ -69,11 +68,4 @@ test "signal, memo, effect, and context use the runtime the app published" on th
   name.set("a");    // equal, so nothing runs
   app.settle();
   expect(seen.take()).toEqual("2 a!\n4 a!");
-  const rt = app.runtime();
-  let heard = new Log({ lines: Array<String>() });
-  let hears = heard;
-  const outside = context(i32(7));
-  rt.provide(Array<Provision>(provided(i32(9))), move (): void => hears.add(`${context(i32(7))}`));
-  expect(outside).toEqual(7);
-  expect(heard.take()).toEqual("9");
 }

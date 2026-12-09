@@ -25,11 +25,16 @@ export function main(): i32 {
 }
 ```
 
+State that several windows or deep views share goes in a module-level
+`Once<AppState>` (from `std/sync`) holding signals, read with
+`state.get()`: see
+[Application model](../../docs/architecture.md#application-model).
+
 ## Modules
 
 | Import | What it has |
 |---|---|
-| `zapp` | `App`, `Window`, `WindowRef`, `signal`, `signalWith`, `memo`, `memoWith`, `effect`, `context` (in the runtime `App.create()` publishes), the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Show`, `Provide`, `Scroll` (and its `ScrollAnchor`), `Text`, `Button`, `Pressable` (and its `PressState`), `TextField`, `Checkbox`, `Switch`, `Slider`, `Picker`, `Segmented`, `Progress` (and its `ProgressKind`), `WebView`, `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
+| `zapp` | `App`, `Window`, `WindowRef`, `signal`, `signalWith`, `memo`, `memoWith`, `effect` (in the runtime `App.create()` publishes), the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Show`, `Scroll` (and its `ScrollAnchor`), `Text`, `Button`, `Pressable` (and its `PressState`), `TextField`, `Checkbox`, `Switch`, `Slider`, `Picker`, `Segmented`, `Progress` (and its `ProgressKind`), `WebView`, `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
 | `zapp/bridge` | `Bridge` and its signals, commands, and channels, for a WebView's page |
 | `zapp/grants` | Commands a bridge can grant its page: clipboard, links, dialogs, window actions, menus |
 | `zapp/menu` | `Menu`, `MenuItem`, `Shortcut`, and `defaultMenu()`, for the menu bar and context menus |
