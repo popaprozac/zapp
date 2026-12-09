@@ -85,7 +85,15 @@ so a new platform's work list is the traits.
 
 - Zapp is a library, not a runtime that owns the process. The application's
   entry point is `export function main(): i32` in `app.zs`.
-- `App.create()` sets up the AppKit application and a signals `Runtime`.
+- `App.create()` sets up the AppKit application and a signals `Runtime`,
+  and publishes that runtime for as long as the App lives: `zapp`'s free
+  `signal`, `signalWith`, `memo`, `memoWith`, and `effect` make state in it,
+  so window-building functions need no runtime parameter. `app.runtime()`
+  gives the runtime itself, for `root`, `onCleanup`, and `untrack`. The
+  runtime is held in a `Once` from `std/sync`, which can't be reset: call
+  `App.create()` once per process (a second call stops the program, as does
+  a free function called before it or after the App is gone). Tests make
+  apps with `App.withHost`, which keeps its runtime to itself.
   `app.open(Window({ title, width, height, content }))` opens a window,
   shown once its title, props, and first layout are set, and
   `app.run()` returns when the last window closes (0) or after
@@ -500,8 +508,9 @@ so a new platform's work list is the traits.
 ## Reactivity (`packages/signals`)
 
 All reactive state lives in a `Runtime`, and every call names it: `rt.signal`,
-`rt.memo`, `rt.effect`, `rt.root`. There is no ambient runtime, so each test
-builds its own.
+`rt.memo`, `rt.effect`, `rt.root`. The package has no ambient runtime, so
+each test builds its own. (Zapp publishes its app's runtime for app code; see
+Application model.)
 
 ```z
 const rt = new Runtime(RuntimeOptions());   // manual scheduler: the caller flushes

@@ -4,7 +4,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { View } from "../src/mount.zs";
 import { Text } from "../src/view.zs";
-import { App, Window } from "../src/zapp.zs";
+import { App, Window, effect, memo, memoWith, signal, signalWith } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 test "a window shows once its title, props, and layout are set" on thread.main {
@@ -46,4 +46,26 @@ test "fonts hands each file to the host, in order" on thread.main {
   let app = App.withHost(host);
   app.fonts(Array<String>("fonts/Archivo-Regular.ttf", "fonts/Archivo-Bold.ttf"));
   expect(log.take()).toEqual("font fonts/Archivo-Regular.ttf\nfont fonts/Archivo-Bold.ttf");
+}
+
+// The one test that publishes: a process publishes once.
+test "signal, memo, and effect make state in the runtime the app published" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.publishing(host);
+  const count = signal(i32(1));
+  const counted = count;
+  const doubled = memo(move (): i32 => counted.get() * 2);
+  const name = signalWith("a", (in previous: String, in next: String): boolean => previous == next);
+  const named = name;
+  const shout = memoWith(move (): String => `${named.get()}!`, (in previous: String, in next: String): boolean => previous == next);
+  let seen = new Log({ lines: Array<String>() });
+  let record = seen;
+  effect(move (): void => record.add(`${doubled.get()} ${shout.get()}`));
+  app.settle();     // the app's flush runs the effect, so they share a runtime
+  count.set(2);
+  app.settle();
+  name.set("a");    // equal, so nothing runs
+  app.settle();
+  expect(seen.take()).toEqual("2 a!\n4 a!");
 }

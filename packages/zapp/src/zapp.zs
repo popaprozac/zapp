@@ -6,8 +6,9 @@
 // dispatches (an action, an edit, a resize), it flushes the runtime and lays
 // out what changed.
 
+import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
-import { Runtime, RuntimeOptions, Signal } from "signals";
+import { Memo, Runtime, RuntimeOptions, Signal } from "signals";
 import {
   Adaptive as AdaptiveColor,
   Border as BoxBorder,
@@ -91,6 +92,38 @@ export type CustomFont = FamilyFont;
 export type TextAlign = TextAlignment;
 export type ButtonKind = ButtonRole;
 export type ControlSize = ControlScale;
+
+// The runtime App.create() made, for as long as that App lives, so app code
+// makes its state with signal() and the rest without passing a runtime.
+const published = Once<Runtime>();
+
+// signal, signalWith, memo, memoWith, and effect make state in the runtime
+// App.create() published, like the Runtime methods they are named for. Calling
+// one before App.create() or after the App is gone stops the program.
+export function signal<T>(value: T): Signal<T> on thread.main {
+  const rt = published.get();
+  return rt.signal(value);
+}
+
+export function signalWith<T>(value: T, equals: (in previous: T, in next: T) => boolean on thread.main): Signal<T> on thread.main {
+  const rt = published.get();
+  return rt.signalWith(value, equals);
+}
+
+export function memo<T>(compute: () => T on thread.main): Memo<T> on thread.main {
+  const rt = published.get();
+  return rt.memo(compute);
+}
+
+export function memoWith<T>(compute: () => T on thread.main, equals: (in previous: T, in next: T) => boolean on thread.main): Memo<T> on thread.main {
+  const rt = published.get();
+  return rt.memoWith(compute, equals);
+}
+
+export function effect(run: () => void on thread.main): void on thread.main {
+  const rt = published.get();
+  rt.effect(run);
+}
 
 export struct Window {
   title: () => String on thread.main;
@@ -184,6 +217,7 @@ export class App on thread.main {
   private code: i32;
   private host: Host;
   private menuSet: boolean;
+  private lifetime: Option<OnceLifetime<Runtime>>;   // set when this app published rt
 
   private constructor(rt: Runtime, host: Host) {
     this.rt = rt;
@@ -191,17 +225,29 @@ export class App on thread.main {
     this.code = 0;
     this.host = host;
     this.menuSet = false;
+    this.lifetime = Option.none;
   }
 
   // The platform's application and a runtime. Zapp flushes it after each
-  // callback it dispatches, then lays out the windows.
+  // callback it dispatches, then lays out the windows. The runtime is the one
+  // signal() and the rest use until this App is gone. Call it once: a second
+  // call stops the program.
   static function create(): App {
-    return App.withHost(platformHost());
+    return App.publishing(platformHost());
   }
 
-  // An app on `host`: tests pass one that records.
+  // An app on `host` with a runtime of its own: tests pass one that records,
+  // and may make many.
   internal static function withHost(host: Host): App {
     return new App(new Runtime(RuntimeOptions()), host);
+  }
+
+  // An app on `host` whose runtime signal() and the rest use. Once per process.
+  internal static function publishing(host: Host): App {
+    let app = App.withHost(host);
+    const shared = app.rt;
+    app.lifetime = Option.some(published.initialize(move shared));
+    return app;
   }
 
   function runtime(): Runtime {

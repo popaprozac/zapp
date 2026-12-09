@@ -8,12 +8,11 @@ style from `layout`, so an app imports from all three.
 ```z
 import { Length, Style } from "layout";
 import { Signal } from "signals";
-import { App, Button, Column, Text, View, Window } from "zapp";
+import { App, Button, Column, Text, View, Window, signal } from "zapp";
 
 export function main(): i32 {
-  let app = App.create();
-  const rt = app.runtime();
-  const count: Signal<i32> = rt.signal(0);
+  let app = App.create();             // signal() makes state in this app's runtime
+  const count: Signal<i32> = signal(0);
   const content: View = Column({
     style: Style({ width: Length.grow(1), gap: 8 }),
     children: Array<View>(
@@ -30,7 +29,7 @@ export function main(): i32 {
 
 | Import | What it has |
 |---|---|
-| `zapp` | `App`, `Window`, `WindowRef`, the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Show`, `Scroll` (and its `ScrollAnchor`), `Text`, `Button`, `Pressable` (and its `PressState`), `TextField`, `Checkbox`, `Switch`, `Slider`, `Picker`, `Segmented`, `Progress` (and its `ProgressKind`), `WebView`, `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
+| `zapp` | `App`, `Window`, `WindowRef`, `signal`, `signalWith`, `memo`, `memoWith`, `effect` (in the runtime `App.create()` publishes), the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Show`, `Scroll` (and its `ScrollAnchor`), `Text`, `Button`, `Pressable` (and its `PressState`), `TextField`, `Checkbox`, `Switch`, `Slider`, `Picker`, `Segmented`, `Progress` (and its `ProgressKind`), `WebView`, `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
 | `zapp/bridge` | `Bridge` and its signals, commands, and channels, for a WebView's page |
 | `zapp/grants` | Commands a bridge can grant its page: clipboard, links, dialogs, window actions, menus |
 | `zapp/menu` | `Menu`, `MenuItem`, `Shortcut`, and `defaultMenu()`, for the menu bar and context menus |
