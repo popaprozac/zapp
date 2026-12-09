@@ -87,13 +87,14 @@ so a new platform's work list is the traits.
   entry point is `export function main(): i32` in `app.zs`.
 - `App.create()` sets up the AppKit application and a signals `Runtime`,
   and publishes that runtime for as long as the App lives: `zapp`'s free
-  `signal`, `signalWith`, `memo`, `memoWith`, and `effect` make state in it,
-  so window-building functions need no runtime parameter. `app.runtime()`
-  gives the runtime itself, for `root`, `onCleanup`, and `untrack`. The
-  runtime is held in a `Once` from `std/sync`, which can't be reset: call
-  `App.create()` once per process (a second call stops the program, as does
-  a free function called before it or after the App is gone). Tests make
-  apps with `App.withHost`, which keeps its runtime to itself.
+  `signal`, `signalWith`, `asyncValue`, `memo`, `memoWith`, and `effect` make
+  state in it, so window-building functions need no runtime parameter.
+  `app.runtime()` gives the runtime itself, for `root`, `onCleanup`, and
+  `untrack`. The runtime is held in a `Once` from `std/sync`, which can't be
+  reset: call `App.create()` once per process (a second call stops the
+  program, as does a free function called before it or after the App is
+  gone). Tests make apps with `App.withHost`, which keeps its runtime to
+  itself.
   `app.open(Window({ title, width, height, content }))` opens a window,
   shown once its title, props, and first layout are set, and
   `app.run()` returns when the last window closes (0) or after
@@ -594,6 +595,32 @@ view.dispose();  // disposes the effect and runs its cleanups
   async, and writes its result back with `await on thread.main { ... }`. A
   test that builds signals runs on main: `test "..." on thread.main { ... }`.
 
+### Async values
+
+`rt.asyncValue<T>()` makes an `AsyncValue<T>`: a value that arrives later,
+such as a file read or a fetch. It starts loading; the code doing the work
+calls `resolve(value)` or `fail(reason)` on main when it finishes. Both are
+queued like `Signal.set`.
+
+```z
+const user = rt.asyncValue<User>();
+rt.effect(move (): void => title.set(try user.get().name));
+// later, on main: user.resolve(loaded), or user.fail("offline")
+```
+
+- `get()` tracks the read and returns the value once it's ready. While
+  loading it throws `NotReady.loading`; after a failure it throws
+  `NotReady.failed(reason)` until the next `resolve`.
+- `state()` tracks the read and returns a `Status` (`loading`, `ready`, or
+  `failed(reason)`) without throwing, for a view that shows a spinner or an
+  error.
+- `rt.effect` takes `() => void throws NotReady`. A run that throws it stops
+  there and waits: what it read before the throw is tracked, so it runs again
+  when that changes, including when the value resolves. A closure that can't
+  throw is accepted too.
+- The status and the last value are two signals, because Z has no generic
+  enums.
+
 ### Async memos
 
 Not implemented yet: testing it needs async test bodies in `z test`. The
@@ -613,10 +640,9 @@ const user = rt.asyncMemo(move (scope: AsyncScope<User, FetchError>) => {
 - Tasks join one `TaskScope` the host supplies in `RuntimeOptions`. A memo
   cannot own a scope of its own, because disposal is synchronous and a scope
   only joins by awaiting `close()`.
-- Its state is read through tracked `status()` (`pending`, `ready`, or
-  `failed`), `value()` (the last ready value, kept while a re-run is pending),
-  and `error()`. Z has no user generic enums, so this is not a single
-  `pending | ready(T) | failed(E)` value.
+- It is read as an `AsyncValue<T>` (above), so effects wait on it the same
+  way. How a task's error `E` becomes the `String` failure reason, and
+  whether a re-run shows the last value while it loads, are not decided.
 - Async-closure sugar may come later; it must lower to this form.
 
 ## Layout (`packages/layout`)

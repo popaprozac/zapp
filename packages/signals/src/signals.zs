@@ -249,6 +249,11 @@ export class Runtime on thread.main {
     return new Signal<T>(this, Node.create(NodeState.clean, false), cell);
   }
 
+  // Starts loading; resolve or fail it when the work finishes.
+  function asyncValue<T>(): AsyncValue<T> {
+    return new AsyncValue<T>(this.signal(Status.loading), this.signal(Option<T>.none));
+  }
+
   // Every recompute notifies. Use memoWith to stop at an equal value.
   function memo<T>(compute: () => T on thread.main): Memo<T> {
     return this.memoWith(compute, (in previous: T, in next: T): boolean => false);
@@ -265,13 +270,19 @@ export class Runtime on thread.main {
   }
 
   // Runs at the next flush, then again after each flush that changed what it
-  // read. Owned by the current root or computation, else by the runtime;
-  // dispose it through that owner.
-  function effect(run: () => void on thread.main): void {
+  // read. A run that throws NotReady stops there and waits: what it read before
+  // throwing is tracked, so it runs again when that changes. Owned by the
+  // current root or computation, else by the runtime; dispose it through that
+  // owner.
+  function effect(run: () => void throws NotReady on thread.main): void {
     const state = this.state;
     const node = Node.create(NodeState.dirty, true);
     node.run = move (): boolean => {
-      run();
+      const outcome = attempt run();
+      match (outcome) {
+        success => {}
+        failure(_) => {}
+      }
       return false;
     };
     const owner = state.owner;
@@ -530,6 +541,64 @@ export class Memo<T> on thread.main {
   function dispose(): void {
     const runtime = this.runtime;
     runtime.dispose(this.node);
+  }
+}
+
+// Thrown by AsyncValue.get() while the value is loading or after its load
+// failed. An effect that throws it waits for the value (see Runtime.effect).
+export enum NotReady {
+  loading,
+  failed String,
+}
+
+// Where an AsyncValue is.
+export enum Status {
+  loading,
+  ready,
+  failed String,
+}
+
+// A value that arrives later, such as a file read or a fetch. Its status and its
+// last ready value are each a signal, so a read tracks the one it uses. (Two
+// signals because Z has no generic enums.)
+export class AsyncValue<T> on thread.main {
+  internal status: Signal<Status>;
+  internal latest: Signal<Option<T>>;
+
+  internal constructor(status: Signal<Status>, latest: Signal<Option<T>>) {
+    this.status = status;
+    this.latest = latest;
+  }
+
+  // Tracked, never throws: for a view that shows a spinner or an error.
+  function state(): Status {
+    return this.status.get();
+  }
+
+  // Tracked: the value once ready. Throws NotReady while loading or failed.
+  function get(): T throws NotReady {
+    const current = this.status.get();
+    match (current) {
+      failed(reason) => throw NotReady.failed(reason);
+      loading => throw NotReady.loading;
+      ready => {}
+    }
+    const found = this.latest.get();
+    match (found) {
+      some(value) => return value;
+      none => throw NotReady.loading;
+    }
+  }
+
+  // Queued like Signal.set.
+  function resolve(value: T): void {
+    this.latest.set(Option.some(value));
+    this.status.set(Status.ready);
+  }
+
+  // Queued like Signal.set. get() throws NotReady.failed until a resolve.
+  function fail(reason: String): void {
+    this.status.set(Status.failed(reason));
   }
 }
 
