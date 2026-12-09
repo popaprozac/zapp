@@ -20,6 +20,8 @@ export trait Host on thread.main {
   function run(): void;
   // Ends run() after the current event.
   function stop(): void;
+  // Runs `run` once on the main thread, after the current event.
+  function later(run: () => void on thread.main): void;
 }
 
 // A view in a NativeWindow: the backend's number for it while the window is

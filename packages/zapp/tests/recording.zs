@@ -51,13 +51,43 @@ export class Log {
   }
 }
 
+// What later() queued; RecordingHost.runLater runs it.
+export class Later on thread.main {
+  runs: Array<() => void on thread.main>;
+
+  function add(inout this, run: () => void on thread.main): void {
+    this.runs.push(run);
+  }
+
+  function take(inout this): Array<() => void on thread.main> {
+    const taken = copy this.runs;
+    this.runs = Array<() => void on thread.main>();
+    return taken;
+  }
+}
+
 export class RecordingHost on thread.main implements Host {
   log: Log;
   windows: Array<RecordingWindow>;   // in the order opened
+  queued: Later;
 
   constructor(log: Log) {
     this.log = log;
     this.windows = Array<RecordingWindow>();
+    this.queued = new Later({ runs: Array<() => void on thread.main>() });
+  }
+
+  // Runs what later() queued, in order, as the run loop would after the
+  // current event. Not logged: a request is made for most writes.
+  function runLater(): void {
+    let queued = this.queued;
+    const runs = queued.take();
+    let index: usize = 0;
+    while (index < runs.length) {
+      const run = runs[index];
+      run();
+      index = index + 1;
+    }
   }
 
   function setMenuBar(inout this, in menu: Menu, settle: () => void on thread.main, quit: () => void on thread.main): void {
@@ -84,6 +114,11 @@ export class RecordingHost on thread.main implements Host {
   function stop(): void {
     let log = this.log;
     log.add("stop");
+  }
+
+  function later(run: () => void on thread.main): void {
+    let queued = this.queued;
+    queued.add(run);
   }
 }
 

@@ -8,7 +8,7 @@
 
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
-import { AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Signal } from "signals";
+import { AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import {
   Adaptive as AdaptiveColor,
   Border as BoxBorder,
@@ -224,20 +224,23 @@ export class App on thread.main {
   private host: Host;
   private menuSet: boolean;
   private lifetime: Option<OnceLifetime<Runtime>>;   // set when this app published rt
+  private later: SettleLater;                        // rt's scheduler
 
-  private constructor(rt: Runtime, host: Host) {
+  private constructor(rt: Runtime, host: Host, later: SettleLater) {
     this.rt = rt;
     this.windows = Array<WindowTree>();
     this.code = 0;
     this.host = host;
     this.menuSet = false;
     this.lifetime = Option.none;
+    this.later = later;
   }
 
   // The platform's application and a runtime. Zapp flushes it after each
-  // callback it dispatches, then lays out the windows. The runtime is the one
-  // signal() and the rest use until this App is gone. Call it once: a second
-  // call stops the program.
+  // callback it dispatches, then lays out the windows; a write made anywhere
+  // else, such as a task resolving an asyncValue, is flushed after the current
+  // event. The runtime is the one signal() and the rest use until this App is
+  // gone. Call it once: a second call stops the program.
   static function create(): App {
     return App.publishing(platformHost());
   }
@@ -245,7 +248,10 @@ export class App on thread.main {
   // An app on `host` with a runtime of its own: tests pass one that records,
   // and may make many.
   internal static function withHost(host: Host): App {
-    return new App(new Runtime(RuntimeOptions()), host);
+    const later = new SettleLater();
+    let app = new App(new Runtime(RuntimeOptions({ scheduler: SettleScheduler({ later: copy later }) })), host, later);
+    later.app = Option.some(weak app);
+    return app;
   }
 
   // An app on `host` whose runtime signal() and the rest use. Once per process.
@@ -304,8 +310,16 @@ export class App on thread.main {
     this.host.stop();
   }
 
+  // Has the host settle after the current event; SettleLater calls it.
+  internal function settleLater(): void {
+    const later = this.later;
+    this.host.later(move (): void => later.fire());
+  }
+
   // Applies queued signal writes, runs effects, and lays out every window.
   internal function settle(): void {
+    const later = this.later;
+    later.owed = false;
     this.rt.flush();
     let index: usize = 0;
     while (index < this.windows.length) {
@@ -330,6 +344,61 @@ export class App on thread.main {
     }
     this.windows = kept;
     if (this.windows.length == 0) this.quit(0);
+  }
+}
+
+// The App's runtime scheduler. The runtime asks once per batch of writes; this
+// asks the host to settle after the current event, which is what shows a write
+// made outside Zapp's callbacks. A callback settles on its own first, and then
+// nothing is owed when the late settle comes. SettleLater keeps the state:
+// requestFlush can't change this.
+struct SettleScheduler on thread.main implements Scheduler {
+  later: SettleLater;
+
+  function requestFlush(): void {
+    const later = this.later;
+    later.request();
+  }
+}
+
+class SettleLater on thread.main {
+  app: Option<Weak<App>>;
+  owed: boolean;      // a write is queued that no settle has flushed
+  waiting: boolean;   // the host has a late settle queued
+
+  constructor() {
+    this.app = Option.none;
+    this.owed = false;
+    this.waiting = false;
+  }
+
+  function request(inout this): void {
+    this.owed = true;
+    if (this.waiting) return;
+    const link = this.app;
+    match (link) {
+      some(found) => {
+        const upgraded = attempt found.upgrade();
+        match (upgraded) {
+          success(app) => {
+            this.waiting = true;
+            app.settleLater();
+          }
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+  }
+
+  function fire(inout this): void {
+    this.waiting = false;
+    if (!this.owed) return;
+    const link = this.app;
+    match (link) {
+      some(found) => settleApp(in found);
+      none => {}
+    }
   }
 }
 

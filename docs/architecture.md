@@ -486,8 +486,10 @@ so a new platform's work list is the traits.
   first. AppKit drags the dividers.
 - After each callback Zapp dispatches (a button action, a text edit, Return
   in a field, `open`, `run`), it runs `rt.flush()` and lays out every window.
-  A resize lays out synchronously. Signal writes made outside those
-  callbacks show at the next one.
+  A resize lays out synchronously. A signal write made anywhere else (a
+  task resolving an `asyncValue`, a timer) makes the app ask its host to do
+  the same after the current event; if a callback's flush got there first,
+  that late turn does nothing.
 - A WebView is a leaf view. It has no special status beyond the bridge rules
   below. It loads `zapp://app/<entry's file name>`, served from the entry's
   folder: inside the bundle's `Contents/Resources` when the app runs from a
@@ -586,9 +588,9 @@ view.dispose();  // disposes the effect and runs its cleanups
 - The library never decides when to flush. `RuntimeOptions.scheduler`, a
   `Scheduler` trait value, is asked once after the first write queued since
   the last flush. `ManualScheduler()`, the default, never asks: tests call
-  `rt.flush()`. Zapp uses the manual scheduler too and flushes after each
-  callback it dispatches (see Application model), so a write made outside
-  those callbacks shows at the next one.
+  `rt.flush()`. Zapp flushes after each callback it dispatches, and its
+  scheduler asks the host to flush after the current event for writes made
+  anywhere else (see Application model).
 - Every type in the package is bound to the main thread (`on thread.main`),
   and so is every closure it takes, so effects may set views and other
   main-only state. Work may run on another thread, with `thread.spawn` or

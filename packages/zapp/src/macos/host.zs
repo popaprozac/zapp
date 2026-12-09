@@ -48,4 +48,8 @@ export class MacHost on thread.main implements Host {
     );
     if (wake != null) application.postEvent(wake, atStart: true);
   }
+
+  function later(run: () => void on thread.main): void {
+    WebKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => run());
+  }
 }
