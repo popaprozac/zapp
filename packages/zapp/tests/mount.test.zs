@@ -344,6 +344,40 @@ test "an async view shows loading, then ready, keeps ready while it reloads, and
   expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("remove 4\ntext 5 in 1\ntext 5 = failed: timed out");
 }
 
+test "an async view's ready branch reads with try and keeps its text while it reloads" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const first = rt.asyncValue<String>();
+  const second = rt.asyncValue<String>();
+  const which = rt.signal(0);
+  const page = rt.asyncMemo(move (): String => {
+    if (which.get() == 0) return try first.get();
+    return try second.get();
+  });
+  const content: View = Column({
+    children: Array<View>(
+      Async({
+        status: move () => page.state(),
+        loading: (): View => Text({ value: () => "loading" }),
+        failed: (reason: String): View => Text({ value: move () => `failed: ${reason}` }),
+        ready: move (): View => Text({ value: move () => try page.get() }),
+      })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("text 2 in 1\ntext 2 = loading");
+  first.resolve("one");
+  rt.flush();
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("remove 2\ntext 3 in 1\ntext 3 = one");
+  which.set(1);   // reloads: ready stays, and its text keeps "one"
+  rt.flush();
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("");
+  second.resolve("two");
+  rt.flush();
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("text 3 = two");
+}
+
 test "hiding a child hides what it shows; closing the window takes shown children out" on thread.main {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);

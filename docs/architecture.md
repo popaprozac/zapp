@@ -445,24 +445,15 @@ so a new platform's work list is the traits.
   loading keeps `ready` mounted (read `isLoading()` for a refresh
   indicator), and the same failure reason again rebuilds nothing. To wait on
   several values, combine them in an `asyncMemo` and pass its `state()`.
-  A closure inside a builder closure doesn't compile yet when it uses `try`
-  or has a block body, so a `ready` view reads the value through a function
-  that uses `attempt`.
+  The `ready` views read the value with `try`, like any prop, and keep what
+  they showed while it reloads.
 
   ```z
-  function nameOf(user: AsyncValue<User>): String on thread.main {
-    const read = attempt user.get();
-    match (read) {
-      success(found) => return found.name;
-      failure(_) => return "";
-    }
-  }
-
   Async({
     status: move () => user.state(),
     loading: (): View => Progress({ kind: ProgressKind.spinner }),
     failed: (reason: String): View => Text({ value: move () => `couldn't load: ${reason}` }),
-    ready: move (): View => Text({ value: move () => nameOf(user) }),
+    ready: move (): View => Text({ value: move () => try user.get().name }),
   })
   ```
 
