@@ -4,7 +4,7 @@
 
 import { thread } from "std/thread";
 import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
-import { Provision, Runtime, Signal } from "signals";
+import { Runtime, Signal } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Box, ButtonKind, Color, ControlSize, Font, Interaction, PageSpec, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
@@ -94,19 +94,6 @@ export enum ScrollAnchor {
 // the parent's own child would, with its gaps and alignment, and adds no view
 // of its own. Each time `when` turns true, `child` builds it anew; when it
 // turns false, its views go and their effects stop.
-// Provides `values` (made with provided() from signals) to context<T>() in
-// what `child` builds, and in its effects and children whenever they run,
-// including ones a Show inside makes later. Adds no view of its own: the
-// child takes its place.
-export struct Provide on thread.main implements View {
-  values: Array<Provision>;
-  child: () => View on thread.main;
-
-  function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountProviding(in this.values, this.child, parent);
-  }
-}
-
 export struct Show on thread.main implements View {
   when: () => boolean on thread.main;
   child: () => View on thread.main;
