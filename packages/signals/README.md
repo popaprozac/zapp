@@ -1,6 +1,7 @@
 # signals
 
-Reactive state for Z: signals, memos, and effects in an explicit `Runtime`.
+Reactive state for Z: signals, memos, effects, and type-keyed context in an
+explicit `Runtime`.
 Zapp binds every reactive view prop and window state through it. No UI and no
 dependencies.
 

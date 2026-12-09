@@ -1,6 +1,6 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
-import { Runtime, RuntimeOptions, Scheduler } from "../src/signals.zs";
+import { Memo, Provision, Runtime, RuntimeOptions, Scheduler, Scope, provided } from "../src/signals.zs";
 
 // Closures stored in the runtime own their captures, so tests record through
 // a shared class instead of a local.
@@ -293,4 +293,98 @@ test "struct values with owned fields copy out and replace on flush" on thread.m
   expect(current.pinned).toEqual(true);
   const derived = title.get();
   expect(derived).toEqual("Published");
+}
+
+struct Size {
+  points: i32;
+}
+
+test "context finds the innermost provided value of its type, else the fallback" on thread.main {
+  const rt = new Runtime(RuntimeOptions());
+  const log = Log.create();
+  const outside = rt.context(i32(0));
+  const logs = log;
+  rt.provide(Array<Provision>(provided(i32(1)), provided(Size({ points: 12 }))), move (): void => {
+    let into = logs;
+    into.add(rt.context(i32(0)));
+    const size = rt.context(Size({ points: 0 }));
+    into.add(size.points);
+    const inner = logs;
+    rt.provide(Array<Provision>(provided(i32(2))), move (): void => {
+      let entry = inner;
+      entry.add(rt.context(i32(0)));
+      const kept = rt.context(Size({ points: 0 }));
+      entry.add(kept.points);
+    });
+    into.add(rt.context(i32(0)));
+  });
+  expect(outside).toEqual(0);
+  expect(rt.context(i32(0))).toEqual(0);
+  expect(log.count()).toEqual(5);
+  expect(log.at(0)).toEqual(1);
+  expect(log.at(1)).toEqual(12);
+  expect(log.at(2)).toEqual(2);
+  expect(log.at(3)).toEqual(12);
+  expect(log.at(4)).toEqual(1);
+}
+
+// Carries what a body made out of it.
+class Holder {
+  saved: Option<Scope>;
+  memo: Option<Memo<i32>>;
+}
+
+test "an effect and a memo see the context they were created in whenever they run" on thread.main {
+  const rt = new Runtime(RuntimeOptions());
+  const count = rt.signal(i32(0));
+  const log = Log.create();
+  const holder = new Holder({ saved: Option.none, memo: Option.none });
+  const reads = count;
+  const logs = log;
+  const holds = holder;
+  rt.provide(Array<Provision>(provided(i32(10))), move (): void => {
+    const effectReads = reads;
+    const into = logs;
+    rt.effect(move (): void => {
+      let entry = into;
+      entry.add(effectReads.get() + rt.context(i32(0)));
+    });
+    const memoReads = reads;
+    let kept = holds;
+    kept.memo = Option.some(rt.memo(move (): i32 => memoReads.get() + rt.context(i32(0))));
+  });
+  rt.flush();
+  count.set(5);
+  rt.flush();
+  expect(log.count()).toEqual(2);
+  expect(log.at(0)).toEqual(10);
+  expect(log.at(1)).toEqual(15);
+  match (holder.memo) {
+    some(total) => expect(total.get()).toEqual(15);
+    none => expect(true).toEqual(false);
+  }
+  expect(rt.context(i32(0))).toEqual(0);
+}
+
+test "a scope saved with currentScope gives its values to within, later" on thread.main {
+  const rt = new Runtime(RuntimeOptions());
+  const log = Log.create();
+  const holder = new Holder({ saved: Option.none, memo: Option.none });
+  const holds = holder;
+  rt.provide(Array<Provision>(provided(i32(7))), move (): void => {
+    let kept = holds;
+    kept.saved = Option.some(rt.currentScope());
+  });
+  expect(rt.context(i32(0))).toEqual(0);
+  const logs = log;
+  match (holder.saved) {
+    some(saved) => rt.within(saved, move (): void => {
+      let into = logs;
+      into.add(rt.context(i32(0)));
+    });
+    none => {}
+  }
+  expect(log.count()).toEqual(1);
+  expect(log.at(0)).toEqual(7);
+  expect(rt.context(i32(0))).toEqual(0);
 }

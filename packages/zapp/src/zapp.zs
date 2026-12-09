@@ -40,6 +40,7 @@ import {
   Pressable as PressableView,
   Progress as ProgressView,
   ProgressKind as ProgressStyle,
+  Provide as ProvideView,
   Row as RowView,
   Scroll as ScrollView,
   ScrollAnchor as ScrollEdge,
@@ -61,6 +62,7 @@ export type Row = RowView;
 export type Scroll = ScrollView;
 export type ScrollAnchor = ScrollEdge;
 export type Show = ShowView;
+export type Provide = ProvideView;
 export type Column = ColumnView;
 export type Overlay = OverlayView;
 export type Pressable = PressableView;
@@ -97,7 +99,7 @@ export type ControlSize = ControlScale;
 // makes its state with signal() and the rest without passing a runtime.
 const published = Once<Runtime>();
 
-// signal, signalWith, memo, memoWith, and effect make state in the runtime
+// signal, signalWith, memo, memoWith, effect, and context use the runtime
 // App.create() published, like the Runtime methods they are named for. Calling
 // one before App.create() or after the App is gone stops the program.
 export function signal<T>(value: T): Signal<T> on thread.main {
@@ -123,6 +125,12 @@ export function memoWith<T>(compute: () => T on thread.main, equals: (in previou
 export function effect(run: () => void on thread.main): void on thread.main {
   const rt = published.get();
   rt.effect(run);
+}
+
+// The value of type T a Provide gives where this runs, else `fallback`.
+export function context<T>(fallback: T): T on thread.main {
+  const rt = published.get();
+  return rt.context(fallback);
 }
 
 export struct Window {

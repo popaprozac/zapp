@@ -34,6 +34,8 @@ class Node on thread.main {
   state: NodeState;
   isEffect: boolean;
   disposed: boolean;
+  // What context<T>() finds while it runs: the context it was created in.
+  context: Scope;
   sources: Array<Node>;
   observers: Array<Weak<Node>>;
   owned: Array<Node>;
@@ -41,11 +43,12 @@ class Node on thread.main {
   // Memo: recompute and report whether the value changed. Effect: run, false.
   run: () => boolean on thread.main;
 
-  static function create(state: NodeState, isEffect: boolean): Node {
+  static function create(state: NodeState, isEffect: boolean, context: Scope): Node {
     return new Node({
       state: state,
       isEffect: isEffect,
       disposed: false,
+      context: context,
       sources: Array<Node>(),
       observers: Array<Weak<Node>>(),
       owned: Array<Node>(),
@@ -172,6 +175,59 @@ class MemoCell<T> on thread.main {
   }
 }
 
+// A value provided to context<T>() calls, found by its type. Make one with
+// provided(value).
+export trait Provision on thread.main {
+  // The same value in a new provision; scopes hold their own.
+  function duplicate(): Provision;
+}
+
+class Provided<T> on thread.main implements Provision {
+  value: T;
+
+  function duplicate(): Provision {
+    return new Provided<T>({ value: copy this.value });
+  }
+}
+
+export function provided<T>(value: T): Provision on thread.main {
+  return new Provided<T>({ value: value });
+}
+
+// The values provided at some point, innermost last. Never changes once made,
+// so a computation keeps a reference to the one it was created in.
+export class Scope on thread.main {
+  internal provisions: Array<Provision>;
+
+  internal constructor(provisions: Array<Provision>) {
+    this.provisions = move provisions;
+  }
+
+  internal static function empty(): Scope {
+    return new Scope(Array<Provision>());
+  }
+
+  // This scope with `values` provided inside it.
+  internal function with(in values: Array<Provision>): Scope {
+    let provisions = Array<Provision>();
+    for (const entry of this.provisions) {
+      provisions.push(entry.duplicate());
+    }
+    for (const entry of values) {
+      provisions.push(entry.duplicate());
+    }
+    return new Scope(move provisions);
+  }
+
+  internal function find<T>(fallback: T): T {
+    let found = fallback;
+    for (const entry of this.provisions) {
+      if (entry instanceof Provided<T>) found = copy entry.value;   // the last is innermost
+    }
+    return found;
+  }
+}
+
 struct PendingWrite {
   node: Node;
   commit: () => boolean on thread.main;
@@ -194,6 +250,8 @@ class RuntimeState on thread.main {
   observer: Node;
   // Where new computations and cleanups are registered.
   owner: Node;
+  // What context<T>() finds now.
+  context: Scope;
   flushRequested: boolean;
   flushing: boolean;
 
@@ -226,7 +284,8 @@ export class Runtime on thread.main {
 
   constructor(options: RuntimeOptions) {
     const { scheduler } = move options;
-    const top = Node.create(NodeState.clean, false);
+    const empty = Scope.empty();
+    const top = Node.create(NodeState.clean, false, empty);
     this.state = new RuntimeState({
       scheduler: move scheduler,
       writes: Array<PendingWrite>(),
@@ -234,6 +293,7 @@ export class Runtime on thread.main {
       top: top,
       observer: top,
       owner: top,
+      context: empty,
       flushRequested: false,
       flushing: false,
     });
@@ -246,7 +306,7 @@ export class Runtime on thread.main {
 
   function signalWith<T>(value: T, equals: (in previous: T, in next: T) => boolean on thread.main): Signal<T> {
     const cell = new Cell<T>({ value: value, pending: Array<T>(), equals: equals });
-    return new Signal<T>(this, Node.create(NodeState.clean, false), cell);
+    return new Signal<T>(this, Node.create(NodeState.clean, false, this.state.context), cell);
   }
 
   // Every recompute notifies. Use memoWith to stop at an equal value.
@@ -255,7 +315,7 @@ export class Runtime on thread.main {
   }
 
   function memoWith<T>(compute: () => T on thread.main, equals: (in previous: T, in next: T) => boolean on thread.main): Memo<T> {
-    const node = Node.create(NodeState.clean, false);
+    const node = Node.create(NodeState.clean, false, this.state.context);
     const owner = this.state.owner;
     owner.addOwned(node);
     const first = this.runTracked(node, compute);
@@ -269,7 +329,7 @@ export class Runtime on thread.main {
   // dispose it through that owner.
   function effect(run: () => void on thread.main): void {
     const state = this.state;
-    const node = Node.create(NodeState.dirty, true);
+    const node = Node.create(NodeState.dirty, true, state.context);
     node.run = move (): boolean => {
       run();
       return false;
@@ -283,7 +343,7 @@ export class Runtime on thread.main {
   // Runs `body` untracked, owning what it creates until the Owner is disposed.
   function root(body: () => void on thread.main): Owner {
     const state = this.state;
-    const node = Node.create(NodeState.clean, false);
+    const node = Node.create(NodeState.clean, false, state.context);
     const previousObserver = state.observer;
     const previousOwner = state.owner;
     state.observer = state.top;
@@ -307,6 +367,36 @@ export class Runtime on thread.main {
     const result = read();
     state.observer = previousObserver;
     return result;
+  }
+
+  // Runs `body` with `values` found by context<T>() inside it, and inside the
+  // memos and effects it creates, whenever they run. Inner values of a type
+  // hide outer ones.
+  // shortcut: bodies return nothing, like root's; return a value (R) once Z
+  // gap J (a generic R of void emits broken C) is fixed.
+  function provide(in values: Array<Provision>, body: () => void on thread.main): void {
+    const state = this.state;
+    const outer = state.context;
+    this.within(outer.with(in values), body);
+  }
+
+  // The value of type T provided where this runs, else `fallback`.
+  function context<T>(fallback: T): T {
+    const current = this.state.context;
+    return current.find(fallback);
+  }
+
+  // What context<T>() finds now, to run something later in it with within().
+  function currentScope(): Scope {
+    return this.state.context;
+  }
+
+  function within(saved: Scope, body: () => void on thread.main): void {
+    const state = this.state;
+    const outer = state.context;
+    state.context = saved;
+    body();
+    state.context = outer;
   }
 
   // Applies queued writes, then runs the effects they made stale. Writes made
@@ -430,11 +520,14 @@ export class Runtime on thread.main {
     const state = this.state;
     const previousObserver = state.observer;
     const previousOwner = state.owner;
+    const previousContext = state.context;
     state.observer = node;
     state.owner = node;
+    state.context = node.context;
     const result = run();
     state.observer = previousObserver;
     state.owner = previousOwner;
+    state.context = previousContext;
     return result;
   }
 
