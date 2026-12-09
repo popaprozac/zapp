@@ -81,6 +81,23 @@ test "a callback's own settle leaves nothing for the late one" on thread.main {
   expect(log.take()).toEqual("");
 }
 
+test "a prop that reads an unready value waits, then keeps the last value it showed" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const greeting = rt.asyncValue<String>();
+  const content: View = Text({ value: move () => try greeting.get() });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("");   // loading: nothing set
+  greeting.resolve("ready");
+  host.runLater();
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("text 1 = ready");
+  greeting.fail("offline");
+  host.runLater();
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("");   // still shows "ready"
+}
+
 // The one test that publishes: a process publishes once.
 test "signal, memo, and effect make state in the runtime the app published" on thread.main {
   let log = new Log({ lines: Array<String>() });

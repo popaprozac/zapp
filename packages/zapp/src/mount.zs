@@ -6,7 +6,7 @@
 
 import { thread } from "std/thread";
 import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
-import { Owner, Runtime, Signal } from "signals";
+import { NotReady, Owner, Runtime, Signal } from "signals";
 import { Box, ButtonKind, Color, ControlSize, Font, NativeWindow, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 
@@ -21,7 +21,7 @@ export trait View on thread.main {
 // The effects a mount collects, created under the window's root owner once
 // the tree is built. A plain class, so the root's closure may hold it.
 class Effects on thread.main {
-  items: Array<() => void on thread.main>;
+  items: Array<() => void throws NotReady on thread.main>;
 }
 
 // A mounted view: its layout node, its native view, and the frame last set on
@@ -90,7 +90,7 @@ export class WindowTree on thread.main {
       native: native,
       roots: Array<LayoutRoot>(),
       placed: Array<Placed>(),
-      effects: new Effects({ items: Array<() => void on thread.main>() }),
+      effects: new Effects({ items: Array<() => void throws NotReady on thread.main>() }),
       owner: Option.none,
       settle: settle,
       quit: quit,
@@ -368,7 +368,7 @@ export class WindowTree on thread.main {
   }
 
   // A sidebar is a column drawn with the sidebar material.
-  function mountStack(inout this, in children: Array<View>, style: Style, box: Option<() => Box on thread.main>, contextMenu: Option<() => Array<MenuItem> on thread.main>, direction: Direction, parent: ViewId, sidebar: boolean): Node {
+  function mountStack(inout this, in children: Array<View>, style: Style, box: Option<() => Box throws NotReady on thread.main>, contextMenu: Option<() => Array<MenuItem> on thread.main>, direction: Direction, parent: ViewId, sidebar: boolean): Node {
     const container = this.native.addContainer(parent, sidebar);
     this.attachMenu(container, contextMenu);
     match (box) {
@@ -388,10 +388,10 @@ export class WindowTree on thread.main {
 
   // Sets the view's text to each value: a text's value or a button's title.
   // The node is remeasured when it changes.
-  function bindText(inout this, view: ViewId, node: Node, value: () => String on thread.main): void {
+  function bindText(inout this, view: ViewId, node: Node, value: () => String throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const text = value();
+      const text = try value();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => {
@@ -405,10 +405,10 @@ export class WindowTree on thread.main {
     });
   }
 
-  function bindEnabled(inout this, view: ViewId, enabled: () => boolean on thread.main): void {
+  function bindEnabled(inout this, view: ViewId, enabled: () => boolean throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = enabled();
+      const value = try enabled();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => tree.native.setEnabled(view, value);
@@ -444,10 +444,10 @@ export class WindowTree on thread.main {
   }
 
   // Shows each value in a slider or a progress.
-  function bindValue(inout this, view: ViewId, value: () => f64 on thread.main): void {
+  function bindValue(inout this, view: ViewId, value: () => f64 throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const shown = value();
+      const shown = try value();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => tree.native.setValue(view, shown);
@@ -458,10 +458,10 @@ export class WindowTree on thread.main {
 
   // Shows each list of options in a choice, with the signal's selection;
   // new options remeasure it.
-  function bindChoice(inout this, view: ViewId, node: Node, options: () => Array<String> on thread.main, selection: Signal<usize>): void {
+  function bindChoice(inout this, view: ViewId, node: Node, options: () => Array<String> throws NotReady on thread.main, selection: Signal<usize>): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const list = options();
+      const list = try options();
       const index = selection.get();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
@@ -478,7 +478,7 @@ export class WindowTree on thread.main {
   }
 
   // A control's enabled state and, when given, its size.
-  function bindControl(inout this, view: ViewId, node: Node, enabled: () => boolean on thread.main, size: Option<() => ControlSize on thread.main>): void {
+  function bindControl(inout this, view: ViewId, node: Node, enabled: () => boolean throws NotReady on thread.main, size: Option<() => ControlSize throws NotReady on thread.main>): void {
     this.bindEnabled(view, enabled);
     match (size) {
       some(read) => this.bindControlSize(view, node, read);
@@ -487,10 +487,10 @@ export class WindowTree on thread.main {
   }
 
   // Paints a container with each box.
-  function bindBox(inout this, view: ViewId, box: () => Box on thread.main): void {
+  function bindBox(inout this, view: ViewId, box: () => Box throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const paint = box();
+      const paint = try box();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => tree.native.setBox(view, in paint);
@@ -500,10 +500,10 @@ export class WindowTree on thread.main {
   }
 
   // Sets a text's font to each value; the node is remeasured.
-  function bindFont(inout this, view: ViewId, node: Node, font: () => Font on thread.main): void {
+  function bindFont(inout this, view: ViewId, node: Node, font: () => Font throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = font();
+      const value = try font();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => {
@@ -516,10 +516,10 @@ export class WindowTree on thread.main {
     });
   }
 
-  function bindTextColor(inout this, view: ViewId, color: () => Color on thread.main): void {
+  function bindTextColor(inout this, view: ViewId, color: () => Color throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = color();
+      const value = try color();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => tree.native.setTextColor(view, in value);
@@ -528,10 +528,10 @@ export class WindowTree on thread.main {
     });
   }
 
-  function bindTextAlign(inout this, view: ViewId, align: () => TextAlign on thread.main): void {
+  function bindTextAlign(inout this, view: ViewId, align: () => TextAlign throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = align();
+      const value = try align();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => tree.native.setTextAlign(view, value);
@@ -540,10 +540,10 @@ export class WindowTree on thread.main {
     });
   }
 
-  function bindSelectable(inout this, view: ViewId, selectable: () => boolean on thread.main): void {
+  function bindSelectable(inout this, view: ViewId, selectable: () => boolean throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = selectable();
+      const value = try selectable();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => tree.native.setSelectable(view, value);
@@ -557,10 +557,10 @@ export class WindowTree on thread.main {
   }
 
   // What a screen reader calls the view.
-  function bindLabel(inout this, view: ViewId, label: () => String on thread.main): void {
+  function bindLabel(inout this, view: ViewId, label: () => String throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = label();
+      const value = try label();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => tree.native.setAccessibilityLabel(view, in value);
@@ -570,10 +570,10 @@ export class WindowTree on thread.main {
   }
 
   // A line limit changes the text's measured size.
-  function bindLines(inout this, view: ViewId, node: Node, lines: () => u32 on thread.main): void {
+  function bindLines(inout this, view: ViewId, node: Node, lines: () => u32 throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = lines();
+      const value = try lines();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => {
@@ -587,10 +587,10 @@ export class WindowTree on thread.main {
   }
 
   // A button's kind and size change its measured size.
-  function bindButtonKind(inout this, view: ViewId, node: Node, kind: () => ButtonKind on thread.main): void {
+  function bindButtonKind(inout this, view: ViewId, node: Node, kind: () => ButtonKind throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = kind();
+      const value = try kind();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => {
@@ -603,10 +603,10 @@ export class WindowTree on thread.main {
     });
   }
 
-  function bindControlSize(inout this, view: ViewId, node: Node, size: () => ControlSize on thread.main): void {
+  function bindControlSize(inout this, view: ViewId, node: Node, size: () => ControlSize throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = size();
+      const value = try size();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => {
@@ -619,10 +619,10 @@ export class WindowTree on thread.main {
     });
   }
 
-  function bindTint(inout this, view: ViewId, color: () => Color on thread.main): void {
+  function bindTint(inout this, view: ViewId, color: () => Color throws NotReady on thread.main): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = color();
+      const value = try color();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => tree.native.setTint(view, in value);
@@ -632,7 +632,7 @@ export class WindowTree on thread.main {
   }
 
   // An effect created with the window's, under its root owner.
-  function addEffect(inout this, effect: () => void on thread.main): void {
+  function addEffect(inout this, effect: () => void throws NotReady on thread.main): void {
     this.effects.items.push(effect);
   }
 
@@ -642,7 +642,7 @@ export class WindowTree on thread.main {
   // when the effect that mounts it re-runs. Its effects run at this flush.
   function mountLater(inout this, build: () => View on thread.main, parent: ViewId, fragment: Node, index: usize): Mounted {
     const outer = this.effects;
-    const effects = new Effects({ items: Array<() => void on thread.main>() });
+    const effects = new Effects({ items: Array<() => void throws NotReady on thread.main>() });
     this.effects = effects;
     const built = new Built({ node: Node.fragment() });
     const self = this;

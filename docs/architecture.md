@@ -280,7 +280,12 @@ so a new platform's work list is the traits.
   closure is what subscribes the view to it: `value: move () => name.get()`
   follows `name`, while a value read from `name` before the view is built
   stays fixed. The closure is the explicit form of the getter Solid's JSX
-  compiler writes around a prop expression. `TextField` takes a
+  compiler writes around a prop expression. A reactive prop is typed `() =>
+  T throws NotReady`, so it can read an async value with `try`: `value: move
+  () => try user.get().name`. While the value isn't ready the view keeps
+  what it last showed (nothing, the first time), and a closure that can't
+  throw is accepted too. Handlers (`onPress`), builders (`Show`'s `child`),
+  and `contextMenu` don't take `try`. `TextField` takes a
   `Signal<String>`: edits set it, and sets show in the field. The form
   controls are two-way the same way: `Checkbox` and `Switch` take a
   `Signal<boolean>`, `Slider` a `Signal<f64>` between its `min` and `max`
@@ -440,9 +445,9 @@ so a new platform's work list is the traits.
   loading keeps `ready` mounted (read `isLoading()` for a refresh
   indicator), and the same failure reason again rebuilds nothing. To wait on
   several values, combine them in an `asyncMemo` and pass its `state()`.
-  View props can't read with `try` yet, and a block-bodied closure inside a
-  builder closure doesn't compile yet, so a `ready` view reads the value
-  through a function that uses `attempt`.
+  A closure inside a builder closure doesn't compile yet when it uses `try`
+  or has a block body, so a `ready` view reads the value through a function
+  that uses `attempt`.
 
   ```z
   function nameOf(user: AsyncValue<User>): String on thread.main {
@@ -659,6 +664,8 @@ rt.effect(move (): void => title.set(try greeting.get()));
   created, like `rt.memo`. A value always notifies its readers; a
   `NotReady` notifies only when it changes the status, so a memo still
   loading doesn't re-run them.
+- View props read async values with `try` the same way (see the view DSL):
+  a view waiting on one keeps what it last showed.
 - `rt.memo` stays synchronous: its `get()` never throws, and a `try` inside
   its compute doesn't compile. Use `rt.asyncMemo` when the compute can wait.
 - An `AsyncValue`'s status and last value are two signals, because Z has no
