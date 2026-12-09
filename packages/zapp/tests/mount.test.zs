@@ -3,11 +3,11 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
-import { Runtime, RuntimeOptions, Signal } from "signals";
+import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, Color, ControlSize, Font, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Button, Checkbox, Column, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -308,6 +308,40 @@ test "a shown child mounts in its parent's stack; hidden, its views go and its e
   rt.flush();
   tree.arrange();
   expect(log.take()).toEqual("text 5 in 1\ntext 5 = B3\nframe 3 = 0,40 100x20\nframe 5 = 0,20 100x20");
+}
+
+test "an async view shows loading, then ready, keeps ready while it reloads, and shows each failure" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const status = rt.signal(Status.loading);
+  const content: View = Column({
+    children: Array<View>(
+      Async({
+        status: move () => status.get(),
+        loading: (): View => Text({ value: () => "loading" }),
+        failed: (reason: String): View => Text({ value: move () => `failed: ${reason}` }),
+        ready: (): View => Text({ value: () => "ready" }),
+      })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("text 2 in 1\ntext 2 = loading");
+  status.set(Status.ready);
+  rt.flush();
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("remove 2\ntext 3 in 1\ntext 3 = ready");
+  status.set(Status.loading);   // a reload: ready stays up
+  rt.flush();
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("");
+  status.set(Status.failed("offline"));
+  rt.flush();
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("remove 3\ntext 4 in 1\ntext 4 = failed: offline");
+  status.set(Status.failed("offline"));   // the same reason: nothing to rebuild
+  rt.flush();
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("");
+  status.set(Status.failed("timed out"));
+  rt.flush();
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("remove 4\ntext 5 in 1\ntext 5 = failed: timed out");
 }
 
 test "hiding a child hides what it shows; closing the window takes shown children out" on thread.main {

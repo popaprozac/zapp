@@ -4,7 +4,7 @@
 
 import { thread } from "std/thread";
 import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
-import { Runtime, Signal } from "signals";
+import { Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Box, ButtonKind, Color, ControlSize, Font, Interaction, PageSpec, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
@@ -160,6 +160,101 @@ class Showing on thread.main {
       none => {}
     }
     this.mounted = Option.none;
+  }
+}
+
+// One of three views for an async value's status, like a match: `loading`
+// until it's ready, then `ready`, and `failed` with the reason after a
+// failure. Once ready, going back to loading keeps `ready` mounted; read
+// isLoading() for a refresh indicator. Adds no view, like Show.
+export struct Async on thread.main implements View {
+  status: () => Status on thread.main;
+  loading: () => View on thread.main;
+  failed: (reason: String) => View on thread.main;
+  ready: () => View on thread.main;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const fragment = Node.fragment();
+    const showing = new Branch({ status: Status.loading, view: new Showing({ mounted: Option.none }) });
+    const link = weak tree;
+    const status = this.status;
+    const loading = this.loading;
+    const failed = this.failed;
+    const ready = this.ready;
+    const holder = fragment;
+    const branch = showing;
+    tree.addEffect(move (): void => {
+      const next = status();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(live) => {
+          let window = live;
+          let state = branch;
+          if (!state.changesTo(in next)) return;
+          let view = state.view;
+          view.hide(inout window);
+          match (in next) {
+            loading => view.mounted = Option.some(window.mountLater(loading, parent, holder, 0));
+            ready => view.mounted = Option.some(window.mountLater(ready, parent, holder, 0));
+            failed(reason) => {
+              const build = failed;
+              const why = copy reason;
+              view.mounted = Option.some(window.mountLater(move (): View => build(copy why), parent, holder, 0));
+            }
+          }
+          state.status = next;
+        }
+        failure(error) => {}
+      }
+    });
+    // Never re-runs: its cleanup runs when the views around it go.
+    const rt = tree.runtime();
+    const hides = weak tree;
+    const hidden = showing;
+    tree.addEffect(move (): void => {
+      rt.onCleanup(move (): void => {
+        const upgraded = attempt hides.upgrade();
+        match (upgraded) {
+          success(live) => {
+            let window = live;
+            let view = hidden.view;
+            view.hide(inout window);
+          }
+          failure(error) => {}
+        }
+      });
+    });
+    return fragment;
+  }
+}
+
+// An Async's view, and the status it's for.
+class Branch on thread.main {
+  status: Status;
+  view: Showing;
+
+  // Whether `next` mounts a different view. Loading after ready keeps ready;
+  // a new failure reason rebuilds failed.
+  function changesTo(in next: Status): boolean {
+    if (!this.view.shown()) return true;
+    const shown = copy this.status;
+    match (shown) {
+      loading => match (in next) {
+        loading => return false;
+        ready => return true;
+        failed(_) => return true;
+      }
+      ready => match (in next) {
+        loading => return false;
+        ready => return false;
+        failed(_) => return true;
+      }
+      failed(was) => match (in next) {
+        loading => return true;
+        ready => return true;
+        failed(now) => return was != now;
+      }
+    }
   }
 }
 

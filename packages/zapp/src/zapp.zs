@@ -31,6 +31,7 @@ import { Menu, defaultMenu } from "./menu.zs";
 import { View as AnyView, WindowTree } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 import {
+  Async as AsyncView,
   Button as ButtonView,
   Checkbox as CheckboxView,
   Column as ColumnView,
@@ -61,6 +62,7 @@ export type Row = RowView;
 export type Scroll = ScrollView;
 export type ScrollAnchor = ScrollEdge;
 export type Show = ShowView;
+export type Async = AsyncView;
 export type Column = ColumnView;
 export type Overlay = OverlayView;
 export type Pressable = PressableView;

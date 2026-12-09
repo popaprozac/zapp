@@ -433,6 +433,34 @@ so a new platform's work list is the traits.
   })
   ```
 
+- `Async` shows one of three builders for a `status: () => Status`, like a
+  match on it: `loading` until it's ready, then `ready`, and `failed(reason)`
+  after a failure. A builder's views are built when its branch comes up and
+  removed when another does, as `Show`'s child is. Once ready, going back to
+  loading keeps `ready` mounted (read `isLoading()` for a refresh
+  indicator), and the same failure reason again rebuilds nothing. To wait on
+  several values, combine them in an `asyncMemo` and pass its `state()`.
+  View props can't read with `try` yet, and a block-bodied closure inside a
+  builder closure doesn't compile yet, so a `ready` view reads the value
+  through a function that uses `attempt`.
+
+  ```z
+  function nameOf(user: AsyncValue<User>): String on thread.main {
+    const read = attempt user.get();
+    match (read) {
+      success(found) => return found.name;
+      failure(_) => return "";
+    }
+  }
+
+  Async({
+    status: move () => user.state(),
+    loading: (): View => Progress({ kind: ProgressKind.spinner }),
+    failed: (reason: String): View => Text({ value: move () => `couldn't load: ${reason}` }),
+    ready: move (): View => Text({ value: move () => nameOf(user) }),
+  })
+  ```
+
 - `Scroll` scrolls its `content` vertically when it's taller than the
   scroll. The content is as wide as the scroll's visible area (a fit width
   fills it) and as tall as it needs, at least the visible height. `anchor`
