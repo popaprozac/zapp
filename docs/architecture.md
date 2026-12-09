@@ -87,7 +87,7 @@ so a new platform's work list is the traits.
   entry point is `export function main(): i32` in `app.zs`.
 - `App.create()` sets up the AppKit application and a signals `Runtime`,
   and publishes that runtime for as long as the App lives: `zapp`'s free
-  `signal`, `signalWith`, `memo`, `memoWith`, and `effect` make state in it,
+  `signal`, `signalWith`, `memo`, `memoWith`, `effect`, and `context` use it,
   so window-building functions need no runtime parameter. `app.runtime()`
   gives the runtime itself, for `root`, `onCleanup`, and `untrack`. The
   runtime is held in a `Once` from `std/sync`, which can't be reset: call
@@ -396,6 +396,22 @@ so a new platform's work list is the traits.
   })
   ```
 
+- `Provide` gives `values` to `context<T>()` in what its `child` builder
+  makes: while the child builds, whenever its views' effects run, and in
+  children a `Show` inside makes later. A value is found by its type (see
+  Reactivity), so a view deep in the child reads the app's theme or state
+  without each function between passing it. `Provide` adds no view; the
+  child takes its place. Values come from `provided(value)` in `signals`.
+
+  ```z
+  Provide({
+    values: Array<Provision>(provided(Theme({ tint: Color.danger }))),
+    child: () => settingsPanel(),
+  })
+  // anywhere settingsPanel's views build or update:
+  const theme = context(Theme({ tint: Color.accent }));
+  ```
+
 - `Scroll` scrolls its `content` vertically when it's taller than the
   scroll. The content is as wide as the scroll's visible area (a fit width
   fills it) and as tall as it needs, at least the visible height. `anchor`
@@ -418,14 +434,15 @@ so a new platform's work list is the traits.
   })
   ```
 
-- Each view gets a layout `Node` and, except `Spacer` and `Show`, one AppKit
-  view:
+- Each view gets a layout `Node` and, except `Spacer`, `Show`, and
+  `Provide`, one AppKit view:
 
   | View | AppKit | Default size |
   | --- | --- | --- |
   | `Row`, `Column`, `Overlay` | flipped NSView; a custom NSBox behind its children when painted | fit (layout) |
   | `Spacer` | none | grow on both axes |
   | `Show` | none: its child's views sit in its parent | its child's |
+  | `Provide` | none: its child is mounted in its place | its child's |
   | `Scroll` | NSScrollView; a flipped NSView as its document view | grow on both axes |
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
   | `Button` | push NSButton; borderless when plain | fit |
@@ -544,6 +561,15 @@ view.dispose();  // disposes the effect and runs its cleanups
   computation runs is owned by it. When the owner re-runs or is disposed, what
   it owns is disposed first, then cleanups registered with `rt.onCleanup` run,
   newest first. `rt.untrack` reads without subscribing.
+- Context: `rt.provide(values, body)` runs `body` with `values` (each made by
+  `provided(value)`) found by `rt.context<T>(fallback)`, which returns the
+  innermost provided value of type T, else `fallback`. A value is found by
+  its type, so two of one type hide each other: wrap one in a struct of its
+  own. Memos and effects keep the context they were created in and see it
+  whenever they run, as in Solid. `rt.currentScope()` saves the context
+  now and `rt.within(saved, body)` runs in it later. Values are copied out,
+  so provide a signal or a struct of signals to share state that changes.
+  `provide` and `within` bodies return nothing, like `root`'s.
 - A flush applies queued writes, then runs stale effects, and repeats while
   effects queue more writes. After 100 rounds it stops and asks the scheduler
   for another flush, so a cycle of effects cannot hold the thread.

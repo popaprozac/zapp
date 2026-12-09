@@ -3,11 +3,11 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
-import { Runtime, RuntimeOptions, Signal } from "signals";
+import { Provision, Runtime, RuntimeOptions, Signal, provided } from "signals";
 import { Border, Box, ButtonKind, Color, ControlSize, Font, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Button, Checkbox, Column, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
+import { Button, Checkbox, Column, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Provide, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -344,6 +344,36 @@ test "hiding a child hides what it shows; closing the window takes shown childre
 }
 
 // Twenty texts, each 20 tall, under an "older" text shown while `older` is.
+test "a provided value reaches what the child builds, its effects, and a child shown later; outside, the fallback" on thread.main {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const open = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      Provide({
+        values: Array<Provision>(provided("dark")),
+        child: move (): View => {
+          const built = rt.context("light");
+          return Column({
+            children: Array<View>(
+              Text({ value: move (): String => `${built} ${rt.context("light")}` }),
+              Show({ when: move () => open.get(), child: move (): View => Text({ value: move (): String => rt.context("light") }) })
+            ),
+          });
+        },
+      }),
+      Text({ value: move (): String => rt.context("light") })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.take()).toEqual("container 1 in 0\ncontainer 2 in 1\ntext 3 in 2\ntext 4 in 1\ntext 3 = dark dark\ntext 4 = light\nframe 1 = 0,0 400x300\nframe 2 = 0,0 100x20\nframe 3 = 0,0 100x20\nframe 4 = 0,20 100x20");
+  open.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("text 5 in 2\ntext 5 = dark\nframe 2 = 0,0 100x40\nframe 4 = 0,40 100x20\nframe 5 = 0,20 100x20");
+}
+
 function history(older: Signal<boolean>): Array<View> on thread.main {
   let children = Array<View>(Show({ when: move () => older.get(), child: (): View => Text({ value: () => "older" }) }));
   let index = 0;
