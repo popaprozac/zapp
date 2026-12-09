@@ -348,8 +348,7 @@ test "a context menu is built from its closure each time it opens" on thread.mai
   });
   source.needsUpdate(in menu);
   expect(menu.numberOfItems).toEqual(1);
-  let live = session;
-  live.signIn();
+  session.signIn();
   source.needsUpdate(in menu);
   expect(menu.numberOfItems).toEqual(2);
   const shared: String = item(in menu, 1).title;
@@ -401,8 +400,7 @@ test "an item's title, checkmark, and enabled state follow its closures each tim
   expect(titleOf(save)).toEqual("Save Notes");
   expect(save.enabled).toEqual(false);
   expect(pinned.state == WebKit.NSControlStateValueOff).toEqual(true);
-  let live = doc;
-  live.edit("Todo");
+  doc.edit("Todo");
   file.update();
   expect(titleOf(save)).toEqual("Save Todo");
   expect(save.enabled).toEqual(true);
@@ -419,11 +417,10 @@ test "a hidden item comes back when its visible closure turns true" on thread.ma
   const file = submenu(in native, 0);
   const debug = item(in file, 2);
   expect(debug.hidden).toEqual(true);
-  let live = doc;
-  live.showAdvanced(true);
+  doc.showAdvanced(true);
   file.update();
   expect(debug.hidden).toEqual(false);
-  live.showAdvanced(false);
+  doc.showAdvanced(false);
   file.update();
   expect(debug.hidden).toEqual(true);
 }
@@ -439,9 +436,8 @@ test "a disabled or hidden item's shortcut does nothing" on thread.main {
   const saveDisabled = pressKey(in file, "s", command());
   const debugHidden = pressKey(in file, "d", command());
   expect(calls.selected).toEqual(0);
-  let live = doc;
-  live.edit("Todo");
-  live.showAdvanced(true);
+  doc.edit("Todo");
+  doc.showAdvanced(true);
   expect(pressKey(in file, "s", command())).toEqual(true);
   expect(calls.selected).toEqual(1);
   expect(pressKey(in file, "d", command())).toEqual(true);

@@ -363,10 +363,9 @@ function resolve(appearance: WebKit.NSAppearance, color: WebKit.NSColor): Parts 
   appearance.performAsCurrentDrawingAppearance(move (): void => {
     const resolved = color.colorUsingColorSpace(WebKit.NSColorSpace.sRGBColorSpace);
     if (resolved != null) {
-      let seen = parts;
-      seen.red = resolved.redComponent;
-      seen.green = resolved.greenComponent;
-      seen.blue = resolved.blueComponent;
+      parts.red = resolved.redComponent;
+      parts.green = resolved.greenComponent;
+      parts.blue = resolved.blueComponent;
     }
   });
   return parts;
@@ -492,17 +491,13 @@ test "Return in a field submits it; in a field without onSubmit, it presses the 
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Returns({ primary: 0, submits: 0 });
-  const presses = tally;
-  const submits = tally;
   const button = window.addButton(window.content(), move (): void => {
-    let into = presses;
-    into.primary = into.primary + 1;
+    tally.primary = tally.primary + 1;
   });
   window.setButtonKind(button, ButtonKind.primary);
   const empty = "";
   const own = window.addTextField(window.content(), in empty, (in text: String): void => {}, Option.some(move (): void => {
-    let into = submits;
-    into.submits = into.submits + 1;
+    tally.submits = tally.submits + 1;
   }));
   const plain = window.addTextField(window.content(), in empty, (in text: String): void => {}, Option.none);
   const submitting = viewAt(window, Array<usize>(1));
@@ -545,12 +540,10 @@ test "removing a view takes it and the views inside it out of the window, and dr
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Presses({ count: 0 });
-  const counts = tally;
   const group = window.addContainer(window.content(), false);
   const label = window.addText(group);
   const button = window.addButton(group, move (): void => {
-    let into = counts;
-    into.count = into.count + 1;
+    tally.count = tally.count + 1;
   });
   const kept = window.addText(window.content());
   const found = viewAt(window, Array<usize>(0, 1));
@@ -585,12 +578,10 @@ test "Return a page didn't use stays in it; from elsewhere it presses the primar
   const spec = specOf(in options);
   const native: WebKit.NSWindow = makeWindow(in spec);
   const presses = new Presses({ count: 0 });
-  const counted = presses;
   const button = WebKit.NSButton.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 100, 30));
   button.keyEquivalent = "\r";
   const link = objc.connect(button, move (): void => {
-    let into = counted;
-    into.count = into.count + 1;
+    presses.count = presses.count + 1;
   });
   const page = WebKit.WKWebView.alloc().initWithFrame(WebKit.NSMakeRect(0, 40, 200, 100), configuration: WebKit.WKWebViewConfiguration.alloc().init());
   const content = native.contentView;
@@ -626,14 +617,10 @@ test "a click on a pressable's label reaches it: pressed while down and inside, 
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Tally({ presses: 0, pressed: false });
-  const counts = tally;
-  const reports = tally;
   const pressable = window.addPressable(window.content(), move (): void => {
-    let into = counts;
-    into.presses = into.presses + 1;
+    tally.presses = tally.presses + 1;
   }, move (state: Interaction): void => {
-    let into = reports;
-    into.pressed = state.pressed;
+    tally.pressed = state.pressed;
   });
   const surface = window.addContainer(pressable, false);
   const label = window.addText(surface);
@@ -677,10 +664,8 @@ test "a pressable is a button to accessibility, with its label, and a screen rea
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Tally({ presses: 0, pressed: false });
-  const counts = tally;
   const pressable = window.addPressable(window.content(), move (): void => {
-    let into = counts;
-    into.presses = into.presses + 1;
+    tally.presses = tally.presses + 1;
   }, (state: Interaction): void => {});
   const name = "Inbox";
   window.setAccessibilityLabel(pressable, in name);
@@ -760,15 +745,11 @@ test "a checkbox and a switch report a click's new state; setOn shows a state wi
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const seen = new Reported({ text: "" });
-  const boxes = seen;
-  const switches = seen;
   const checkbox = window.addToggle(window.content(), false, move (checked: boolean): void => {
-    let into = boxes;
-    into.text = `${into.text}checkbox ${checked}; `;
+    seen.text = `${seen.text}checkbox ${checked}; `;
   });
   const toggle = window.addToggle(window.content(), true, move (checked: boolean): void => {
-    let into = switches;
-    into.text = `${into.text}switch ${checked}; `;
+    seen.text = `${seen.text}switch ${checked}; `;
   });
   const title = "Agree";
   expect(window.setText(checkbox, in title)).toEqual(true);
@@ -792,10 +773,8 @@ test "a slider is horizontal in its range, shows a value set on it, and reports 
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const seen = new Reported({ text: "" });
-  const slides = seen;
   const slider = window.addSlider(window.content(), move (value: f64): void => {
-    let into = slides;
-    into.text = `${into.text}${value}; `;
+    seen.text = `${seen.text}${value}; `;
   });
   window.setRange(slider, 0, 10);
   window.setValue(slider, 5);
@@ -818,15 +797,11 @@ test "a pop-up and a segmented control show their options, repeats included, and
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const seen = new Reported({ text: "" });
-  const pops = seen;
-  const segments = seen;
   const popUp = window.addChoice(window.content(), false, move (index: usize): void => {
-    let into = pops;
-    into.text = `${into.text}pop-up ${index}; `;
+    seen.text = `${seen.text}pop-up ${index}; `;
   });
   const segmented = window.addChoice(window.content(), true, move (index: usize): void => {
-    let into = segments;
-    into.text = `${into.text}segmented ${index}; `;
+    seen.text = `${seen.text}segmented ${index}; `;
   });
   const names = Array<String>("One", "Two", "One");
   expect(window.setOptions(popUp, in names)).toEqual(true);

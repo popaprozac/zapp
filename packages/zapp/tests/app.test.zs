@@ -54,14 +54,11 @@ test "signal, memo, and effect make state in the runtime the app published" on t
   const host = new RecordingHost(log);
   let app = App.publishing(host);
   const count = signal(i32(1));
-  const counted = count;
-  const doubled = memo(move (): i32 => counted.get() * 2);
+  const doubled = memo(move (): i32 => count.get() * 2);
   const name = signalWith("a", (in previous: String, in next: String): boolean => previous == next);
-  const named = name;
-  const shout = memoWith(move (): String => `${named.get()}!`, (in previous: String, in next: String): boolean => previous == next);
+  const shout = memoWith(move (): String => `${name.get()}!`, (in previous: String, in next: String): boolean => previous == next);
   let seen = new Log({ lines: Array<String>() });
-  let record = seen;
-  effect(move (): void => record.add(`${doubled.get()} ${shout.get()}`));
+  effect(move (): void => seen.add(`${doubled.get()} ${shout.get()}`));
   app.settle();     // the app's flush runs the effect, so they share a runtime
   count.set(2);
   app.settle();

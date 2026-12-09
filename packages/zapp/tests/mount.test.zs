@@ -145,7 +145,6 @@ test "a button's kind, size, and tint reach it when the effects run, and again w
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
   const armed = rt.signal(false);
-  const tinted = armed;
   const content: View = Column({
     children: Array<View>(
       Button({ title: () => "Save", onPress: (): void => {}, kind: () => ButtonKind.primary, size: () => ControlSize.large }),
@@ -153,7 +152,7 @@ test "a button's kind, size, and tint reach it when the effects run, and again w
         title: () => "Delete",
         onPress: (): void => {},
         kind: move () => armed.get() ? ButtonKind.destructive : ButtonKind.plain,
-        tint: move () => tinted.get() ? Color.danger : Color.accent,
+        tint: move () => armed.get() ? Color.danger : Color.accent,
       }),
     ),
   });
@@ -190,13 +189,11 @@ test "a press runs onPress, then settles" on thread.main {
   const content: View = Button({
     title: () => "Go",
     onPress: move (): void => {
-      let into = log;
-      into.add("pressed");
+      log.add("pressed");
     },
   });
   let tree = mount(window, rt, in content, move (): void => {
-    let into = log;
-    into.add("settled");
+    log.add("settled");
   });
   log.clear();
   window.press(1);
@@ -206,8 +203,7 @@ test "a press runs onPress, then settles" on thread.main {
 function inbox(log: Log): View on thread.main {
   return Pressable({
     onPress: move (): void => {
-      let into = log;
-      into.add("pressed");
+      log.add("pressed");
     },
     label: () => "Inbox",
     box: (state: PressState) => Box({ background: state.pressed() ? Color.accent : state.hovered() ? Color.selection : Color.surface }),
@@ -226,8 +222,7 @@ test "a pressable's box and content follow its state; a change settles, and a pr
   const rt = new Runtime(RuntimeOptions());
   const content = inbox(log);
   let tree = mount(window, rt, in content, move (): void => {
-    let into = log;
-    into.add("settled");
+    log.add("settled");
   });
   log.clear();
   window.interact(1, true, false, false);
@@ -251,13 +246,11 @@ test "a field's edits set its signal and settle; setting the signal shows in the
   const content: View = TextField({
     value: draft,
     onSubmit: move (): void => {
-      let into = log;
-      into.add("submitted");
+      log.add("submitted");
     },
   });
   let tree = mount(window, rt, in content, move (): void => {
-    let into = log;
-    into.add("settled");
+    log.add("settled");
   });
   log.clear();
   window.edit(1, "hi");
@@ -386,8 +379,7 @@ function chat(older: Signal<boolean>, count: Signal<i32>): Array<View> on thread
   let index: i32 = 1;
   while (index <= 25) {
     const at = index;
-    const counts = count;
-    children.push(Show({ when: move () => counts.get() >= at, child: (): View => Text({ value: () => "message" }) }));
+    children.push(Show({ when: move () => count.get() >= at, child: (): View => Text({ value: () => "message" }) }));
     index = index + 1;
   }
   return children;
@@ -425,8 +417,7 @@ test "a bottom-anchored scroll starts at the end and stays there; scrolled up, n
 // effects: the log has what mounting asked, then what the effects did.
 function started(window: RecordingWindow, log: Log, rt: Runtime, in content: View): WindowTree on thread.main {
   let tree = WindowTree.create(window, rt, move (): void => {
-    let into = log;
-    into.add("settled");
+    log.add("settled");
   }, (): void => {});
   tree.mountContent(in content);
   tree.start();
