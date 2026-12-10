@@ -1,7 +1,7 @@
 // zapp dev end to end, with a small Bun server as the dev server and a
 // shell script standing in for `z` on PATH.
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DevError, dev } from "../src/dev.ts";
@@ -122,6 +122,13 @@ test("a dev server that exits, or prints no address, is an error", async () => {
   rmSync(folder, { recursive: true, force: true });
   app("echo starting; sleep 10", "exit 0");
   await expect(dev(folder, { log: () => {}, timeout: 300 })).rejects.toThrow(DevError);
+});
+
+test("without z on PATH, it stops before starting the dev server", async () => {
+  app("touch started", "exit 0");
+  process.env.PATH = join(folder, "nothing");
+  await expect(dev(folder, { log: () => {} })).rejects.toThrow("zapp dev runs z, and z isn't on PATH");
+  expect(existsSync(join(folder, "started"))).toBe(false);
 });
 
 test("a .zx file compiles before the app runs, and a change to it restarts the app once", async () => {
