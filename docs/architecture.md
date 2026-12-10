@@ -101,6 +101,30 @@ so a new platform's work list is the traits.
   shown once its title, props, and first layout are set, and
   `app.run()` returns when the last window closes (0) or after
   `app.quit(code)`.
+- `spawn(work)` runs async work on the main thread for the App
+  `App.create()` made (`app.spawn(work)` on any App), such as a load a
+  button starts. The work starts in the call and runs until it first waits,
+  so what it writes before that shows when the handler settles; later
+  writes show after the event they come in. It returns nothing. The App
+  owns the work in a `TaskScope`: when the App goes, after `run()` returns,
+  work still running is cancelled where it waits, and the App waits for it
+  to stop, so quitting doesn't wait for a load to finish. An async function
+  can't take a signal parameter yet (Z0700), so work that writes signals is
+  an async closure that captures them, started from a named function:
+
+  ```z
+  function refresh(status: Signal<String>): void on thread.main {
+    spawn(async move (): void => {
+      status.set("loading");
+      const text = attempt await fetchStatus();
+      match (text) {
+        success(value) => status.set(value);
+        failure(reason) => status.set(`failed: ${reason}`);
+      }
+    });
+  }
+  // onPress: move (): void => refresh(status)
+  ```
 - App state that windows and deep views share lives the way Zapp keeps its
   runtime: in a module-level `Once` holding a class whose fields are
   signals. Any function reads it with `get()`, so no view takes it as a
@@ -679,7 +703,8 @@ view.dispose();  // disposes the effect and runs its cleanups
 
 `rt.asyncValue<T>()` makes an `AsyncValue<T>`: a value that arrives later,
 such as a file read or a fetch. It starts loading; the code doing the work
-calls `resolve(value)` or `fail(reason)` on main when it finishes. Both are
+(such as `spawn`'s) calls `resolve(value)` or `fail(reason)` on main when it
+finishes. Both are
 queued like `Signal.set`.
 
 ```z

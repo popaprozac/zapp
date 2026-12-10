@@ -6,6 +6,7 @@
 // dispatches (an action, an edit, a resize), it flushes the runtime and lays
 // out what changed.
 
+import { TaskScope } from "std/async";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
@@ -138,6 +139,17 @@ export function effect(run: () => void throws NotReady on thread.main): void on 
   rt.effect(run);
 }
 
+// The App App.create() made schedules spawn()'s work, for as long as it lives.
+const spawning = Once<Spawner>();
+
+// Runs `work` on the main thread for the App App.create() made, like
+// App.spawn. Calling it before App.create() or after the App is gone stops
+// the program.
+export function spawn(work: async () => void on thread.main): void on thread.main {
+  const spawner = spawning.get();
+  spawner.spawn(work);
+}
+
 export struct Window {
   title: () => String on thread.main;
   width: f32 = 800;                // initial content size in points
@@ -232,6 +244,8 @@ export class App on thread.main {
   private menuSet: boolean;
   private lifetime: Option<OnceLifetime<Runtime>>;   // set when this app published rt
   private later: SettleLater;                        // rt's scheduler
+  private spawner: Spawner;
+  private spawnLifetime: Option<OnceLifetime<Spawner>>;   // set when this app published spawner
 
   private constructor(rt: Runtime, host: Host, later: SettleLater) {
     this.rt = rt;
@@ -241,6 +255,8 @@ export class App on thread.main {
     this.menuSet = false;
     this.lifetime = Option.none;
     this.later = later;
+    this.spawner = new Spawner();
+    this.spawnLifetime = Option.none;
   }
 
   // The platform's application and a runtime. Zapp flushes it after each
@@ -261,16 +277,29 @@ export class App on thread.main {
     return app;
   }
 
-  // An app on `host` whose runtime signal() and the rest use. Once per process.
+  // An app on `host` whose runtime signal() and the rest use, and whose
+  // spawn() spawn uses. Once per process.
   internal static function publishing(host: Host): App {
     let app = App.withHost(host);
     const shared = app.rt;
     app.lifetime = Option.some(published.initialize(move shared));
+    const spawner = app.spawner;
+    app.spawnLifetime = Option.some(spawning.initialize(move spawner));
     return app;
   }
 
   function runtime(): Runtime {
     return this.rt;
+  }
+
+  // Runs `work` on the main thread, starting now: it runs until it first
+  // waits, and its writes so far show when the current callback settles.
+  // Writes it makes after that show after the event they come in, like any
+  // write outside Zapp's callbacks. When the App goes, after run() returns,
+  // work still running is cancelled where it waits, and the App waits for it
+  // to stop.
+  function spawn(work: async () => void on thread.main): void {
+    this.spawner.spawn(work);
   }
 
   function open(inout this, window: Window): void {
@@ -351,6 +380,21 @@ export class App on thread.main {
     }
     this.windows = kept;
     if (this.windows.length == 0) this.quit(0);
+  }
+}
+
+// The App's spawned work. Its TaskScope goes with the last reference to it,
+// the App's or spawn()'s, and dropping it cancels the work still running and
+// waits for it to stop.
+class Spawner on thread.main {
+  tasks: TaskScope;
+
+  constructor() {
+    this.tasks = new TaskScope();
+  }
+
+  function spawn(work: async () => void on thread.main): void {
+    this.tasks.schedule(thread.main, async move (): void => await work());
   }
 }
 
