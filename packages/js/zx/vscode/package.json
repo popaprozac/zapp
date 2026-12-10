@@ -1,0 +1,26 @@
+{
+  "name": "zx",
+  "displayName": "zx",
+  "description": "Zapp's .zx files: Z with markup. Highlighting, markup errors as you type, and z check errors on save.",
+  "version": "0.1.0",
+  "publisher": "zapp",
+  "private": true,
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Programming Languages"],
+  "extensionDependencies": ["z-lang.z-lang"],
+  "activationEvents": ["onLanguage:zx"],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [{
+      "id": "zx",
+      "aliases": ["zx"],
+      "extensions": [".zx"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "zx",
+      "scopeName": "source.zx",
+      "path": "./syntaxes/zx.tmLanguage.json"
+    }]
+  }
+}

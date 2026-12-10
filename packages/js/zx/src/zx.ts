@@ -4,9 +4,9 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { ZxError, compile } from "./compile.ts";
-import { type Metadata, contract } from "./contract.ts";
+import { type Contract, type Metadata, contract } from "./contract.ts";
 
 export { ZxError, compile } from "./compile.ts";
 export { type Contract, contract } from "./contract.ts";
@@ -21,22 +21,49 @@ export async function generate(folder: string, options: { z?: string } = {}): Pr
   const written: string[] = [];
   const sources = zxFiles(resolve(folder));
   if (sources.length === 0) return { files, written };
-  const rules = contract(await metadata(resolve(folder), options.z ?? "z"));
+  const rules = await loadContract(resolve(folder), options.z);
   for (const zx of sources) {
-    const zs = `${zx.slice(0, -3)}.zs`;
-    const mark = marker(zx);
-    // The marker goes last, so the lines above stay the .zx file's lines.
-    const out = `${compile(readFileSync(zx, "utf8"), relative(folder, zx), rules).replace(/\n?$/, "\n")}${mark}\n`;
+    const zs = generatedPath(zx);
     files.set(zs, zx);
-    const current = existsSync(zs) ? readFileSync(zs, "utf8") : undefined;
-    if (current === out) continue;
-    if (current !== undefined && !current.includes(mark)) {
-      throw new ZxError(`${relative(folder, zs)} wasn't written by zx; move it so zx can put ${basename(zx)}'s Z there`);
-    }
-    writeFileSync(zs, out);
-    written.push(zs);
+    if (write(zx, emit(readFileSync(zx, "utf8"), zx, relative(folder, zx), rules), folder)) written.push(zs);
   }
   return { files, written };
+}
+
+// The props contract for a project folder, from its z.json's path dependencies.
+export async function loadContract(folder: string, z = "z"): Promise<Contract> {
+  return contract(await metadata(folder, z));
+}
+
+// A .zx file's .zs: its Z, then the marker. The marker goes last, so the lines
+// above stay the .zx file's lines.
+export function emit(source: string, zx: string, name: string, rules: Contract): string {
+  return `${compile(source, name, rules).replace(/\n?$/, "\n")}${marker(zx)}\n`;
+}
+
+// Writes `out` to the .zs beside `zx` unless it's already there; false when it
+// was. A .zs without the marker is someone's own file, so it stays.
+export function write(zx: string, out: string, folder: string): boolean {
+  const zs = generatedPath(zx);
+  const current = existsSync(zs) ? readFileSync(zs, "utf8") : undefined;
+  if (current === out) return false;
+  if (current !== undefined && !current.includes(marker(zx))) {
+    throw new ZxError(`${relative(folder, zs)} wasn't written by zx; move it so zx can put ${basename(zx)}'s Z there`);
+  }
+  writeFileSync(zs, out);
+  return true;
+}
+
+export function generatedPath(zx: string): string {
+  return `${zx.slice(0, -3)}.zs`;
+}
+
+// The nearest folder at or above `file`'s with a z.json.
+export function projectFolder(file: string): string | undefined {
+  for (let dir = dirname(file); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, "z.json"))) return dir;
+    if (dirname(dir) === dir) return undefined;
+  }
 }
 
 // z's `/app/main.zs:9:4` for a generated file reads `/app/main.zx:9

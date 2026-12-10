@@ -6,7 +6,15 @@
 
 import { type Component, type Contract, type Field, closes, splitTop } from "./contract.ts";
 
-export class ZxError extends Error {}
+// A markup mistake has its line and column (1-based); other zx errors don't.
+export class ZxError extends Error {
+  constructor(
+    readonly reason: string,
+    readonly at?: { file: string; line: number; column: number },
+  ) {
+    super(at ? `${at.file}:${at.line}:${at.column}: ${reason}` : reason);
+  }
+}
 
 export function compile(source: string, file: string, contract: Contract): string {
   const out = new Compiler(source, file, contract).code(0, false).out;
@@ -36,7 +44,7 @@ class Compiler {
 
   fail(at: number, reason: string): never {
     const before = this.src.slice(0, at);
-    throw new ZxError(`${this.file}:${lines(before) + 1}:${at - before.lastIndexOf("\n")}: ${reason}`);
+    throw new ZxError(reason, { file: this.file, line: lines(before) + 1, column: at - before.lastIndexOf("\n") });
   }
 
   // Z code from `at`, with its markup compiled, up to the end or, `inBraces`,

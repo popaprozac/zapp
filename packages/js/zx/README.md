@@ -43,6 +43,31 @@ From code: `generate(folder)` compiles a folder's `.zx` files,
 `sourceLocations(line, files, folder)` points z's output at them, and
 `compile(source, file, contract(metadata))` compiles one source.
 
+## Editor
+
+`vscode/` is a VS Code and Cursor extension for `.zx` files. It needs Z's
+extension (z-lang's `scripts/install-editor-extension.sh`). Install it from
+this repository, then reload the editor window:
+
+```sh
+bun packages/js/zx/vscode/install.ts
+```
+
+It links `vscode/` into each editor's extensions folder, so it runs this
+checkout's code. It gives:
+
+- highlighting: Z's grammar, with tags, props, and `{expressions}` over it;
+- markup mistakes as you type;
+- z's errors on open and save, on the `.zx` line and column.
+
+Its language server, `src/lsp.ts`, compiles each open `.zx` in memory and
+gives the Z to Z's language server (`ZX_Z_SERVER`, which the extension finds
+from Z's) as the `.zs` beside it. It maps what that server says back to the
+`.zx`: line N is line N, and `src/columns.ts` lines up the characters the two
+lines share. It writes the `.zs` on open and save, since Z's server runs
+`z check` on the file on disk. It uses Z's `z.bunPath` and `z.compilerPath`
+settings; the server's log is the "zx Language Server" output channel.
+
 ## Tests
 
 ```sh
@@ -53,8 +78,11 @@ cd packages/js/zx && bun test
 `tests/fixtures/metadata.json`, a trimmed copy of `z metadata packages/zapp`.
 With `z` on `PATH`, `tests/z.test.ts` also compiles them against the real
 metadata and runs `z check` on the output (about 40 seconds); a golden that
-differs there means the fixture is out of date. Make it again from the
-repository root:
+differs there means the fixture is out of date. With `ZX_Z_SERVER` set to Z's
+`compiler/src/lsp.ts` as well, `tests/lsp.test.ts` checks that z's errors reach
+the `.zx` line and column through the language server.
+
+Make the fixture again from the repository root:
 
 ```sh
 z metadata packages/zapp | bun -e '

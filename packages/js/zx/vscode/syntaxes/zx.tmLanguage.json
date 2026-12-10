@@ -1,0 +1,89 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "zx",
+  "scopeName": "source.zx",
+  "comment": "Z (source.z, from Z's extension) with markup. Markup starts where zx's compiler starts it: a < before a capital letter, after punctuation that leads an expression or a keyword like return, so Array<View> and a < B stay Z.",
+  "patterns": [{ "include": "#markup" }, { "include": "source.z" }],
+  "repository": {
+    "markup": {
+      "name": "meta.tag.zx",
+      "begin": "(?:^|(?<=[(\\[{,=:?!&|;>])|(?<=\\breturn)|(?<=\\bthrow)|(?<=\\bawait)|(?<=\\btry)|(?<=\\battempt)|(?<=\\belse)|(?<=\\bin)|(?<=\\byield)|(?<=\\bcase))(\\s*)(<)([A-Z][A-Za-z0-9_]*)",
+      "beginCaptures": {
+        "2": { "name": "punctuation.definition.tag.begin.zx" },
+        "3": { "name": "entity.name.tag.zx" }
+      },
+      "end": "(/>)|(</)(\\3)\\s*(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.end.zx" },
+        "2": { "name": "punctuation.definition.tag.begin.zx" },
+        "3": { "name": "entity.name.tag.zx" },
+        "4": { "name": "punctuation.definition.tag.end.zx" }
+      },
+      "patterns": [{ "include": "#children" }, { "include": "#attributes" }]
+    },
+    "element": {
+      "name": "meta.tag.zx",
+      "begin": "()(<)([A-Z][A-Za-z0-9_]*)",
+      "beginCaptures": {
+        "2": { "name": "punctuation.definition.tag.begin.zx" },
+        "3": { "name": "entity.name.tag.zx" }
+      },
+      "end": "(/>)|(</)(\\3)\\s*(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.end.zx" },
+        "2": { "name": "punctuation.definition.tag.begin.zx" },
+        "3": { "name": "entity.name.tag.zx" },
+        "4": { "name": "punctuation.definition.tag.end.zx" }
+      },
+      "patterns": [{ "include": "#children" }, { "include": "#attributes" }]
+    },
+    "fragment": {
+      "name": "meta.tag.fragment.zx",
+      "begin": "(<)(>)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.zx" },
+        "2": { "name": "punctuation.definition.tag.end.zx" }
+      },
+      "end": "(</)(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.zx" },
+        "2": { "name": "punctuation.definition.tag.end.zx" }
+      },
+      "patterns": [{ "include": "#content" }]
+    },
+    "children": {
+      "comment": "From the > that ends an opening tag to the </ of its closing tag.",
+      "begin": "(>)",
+      "beginCaptures": { "1": { "name": "punctuation.definition.tag.end.zx" } },
+      "end": "(?=</)",
+      "patterns": [{ "include": "#content" }]
+    },
+    "content": {
+      "patterns": [{ "include": "#expression" }, { "include": "#fragment" }, { "include": "#element" }]
+    },
+    "attributes": {
+      "patterns": [
+        { "name": "entity.other.attribute-name.zx", "match": "\\b[a-z_][A-Za-z0-9_]*\\b" },
+        { "name": "keyword.operator.assignment.zx", "match": "=" },
+        { "name": "string.quoted.double.zx", "match": "\"(?:\\\\.|[^\"\\\\])*\"" },
+        { "name": "string.quoted.single.zx", "match": "'(?:\\\\.|[^'\\\\])*'" },
+        { "include": "#expression" },
+        { "include": "#element" }
+      ]
+    },
+    "expression": {
+      "begin": "\\{",
+      "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.zx" } },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.embedded.end.zx" } },
+      "contentName": "meta.embedded.expression.zx",
+      "patterns": [{ "include": "#braces" }, { "include": "#markup" }, { "include": "source.z" }]
+    },
+    "braces": {
+      "comment": "A { } inside an expression, so its } doesn't end the expression.",
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [{ "include": "#braces" }, { "include": "#markup" }, { "include": "source.z" }]
+    }
+  }
+}
