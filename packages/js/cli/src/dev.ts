@@ -30,6 +30,8 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     throw new SettingsError(`zapp.json: "dev.command" must be the command that starts the dev server`);
   }
   const entry = await targetEntry(folder);
+  // Every build runs z, so no edit can fix its absence: stop instead of waiting.
+  if (!Bun.which("z", { PATH: process.env.PATH ?? "" })) throw new DevError("zapp dev runs z, and z isn't on PATH");
 
   const server = start("sh", ["-c", settings.dev.command], folder, process.env);
   let app: ChildProcess | undefined;

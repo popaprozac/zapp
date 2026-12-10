@@ -29,7 +29,8 @@ a page edit shows without rebuilding the app.
 | `dev.command` | Starts the dev server; runs in the app's folder through `sh -c`. Required. |
 | `dev.url` | The dev server's address. Without it, `zapp dev` uses the first local http address the command prints, such as Vite's `Local:` line. |
 
-`zapp dev` waits up to 30 seconds for the dev server to answer, then runs
+`zapp dev` stops with an error, before starting the dev server, when `z`
+isn't on `PATH`. It waits up to 30 seconds for the dev server to answer, then runs
 `z run` on `z.json`'s target with `ZAPP_DEV_URL` set. A dev build forwards
 `zapp://app` requests there; a `--release` build ignores it. The dev server
 must serve the entry's folder at its root (`web/` for `web/index.html`).
