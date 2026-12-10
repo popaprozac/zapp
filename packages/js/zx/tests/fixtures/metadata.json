@@ -1,0 +1,1035 @@
+{
+ "schemaVersion": 1,
+ "modules": [
+  {
+   "path": "packages/zapp/src/zapp.zs",
+   "symbols": [
+    {
+     "name": "Window",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "title",
+        "typeName": "() => String on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "width",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "height",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "minWidth",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "minHeight",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "resizable",
+        "typeName": "boolean",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "titleBar",
+        "typeName": "TitleBar",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "fullscreen",
+        "typeName": "Option<Signal<boolean>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "minimized",
+        "typeName": "Option<Signal<boolean>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "zoomed",
+        "typeName": "Option<Signal<boolean>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "focused",
+        "typeName": "Option<Signal<boolean>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "ref",
+        "typeName": "Option<WindowRef>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "content",
+        "typeName": "View",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "CenterOptions",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "animate",
+        "typeName": "boolean",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "path": "packages/layout/src/layout.zs",
+   "symbols": [
+    {
+     "name": "Insets",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "top",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "right",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "bottom",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "left",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Style",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "stack",
+        "typeName": "Stack",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "width",
+        "typeName": "Length",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "height",
+        "typeName": "Length",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "minWidth",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "minHeight",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "maxWidth",
+        "typeName": "Option<f32>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "maxHeight",
+        "typeName": "Option<f32>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "padding",
+        "typeName": "Insets",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "gap",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "alignX",
+        "typeName": "Align",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "alignY",
+        "typeName": "Align",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Proposal",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "width",
+        "typeName": "Option<f32>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "height",
+        "typeName": "Option<f32>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Size",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "width",
+        "typeName": "f32",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "height",
+        "typeName": "f32",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Frame",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "x",
+        "typeName": "f32",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "y",
+        "typeName": "f32",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "width",
+        "typeName": "f32",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "height",
+        "typeName": "f32",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "path": "packages/zapp/src/mount.zs",
+   "symbols": [
+    {
+     "name": "View",
+     "kind": "trait",
+     "exported": true,
+     "typeSignature": null
+    }
+   ]
+  },
+  {
+   "path": "packages/zapp/src/view.zs",
+   "symbols": [
+    {
+     "name": "Row",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "children",
+        "typeName": "Array<View>",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "box",
+        "typeName": "Option<() => Box throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "contextMenu",
+        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Column",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "children",
+        "typeName": "Array<View>",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "box",
+        "typeName": "Option<() => Box throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "contextMenu",
+        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Overlay",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "children",
+        "typeName": "Array<View>",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "box",
+        "typeName": "Option<() => Box throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "contextMenu",
+        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Sidebar",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "children",
+        "typeName": "Array<View>",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "contextMenu",
+        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Spacer",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": []
+     }
+    },
+    {
+     "name": "Scroll",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "content",
+        "typeName": "View",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "anchor",
+        "typeName": "ScrollAnchor",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Show",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "when",
+        "typeName": "() => boolean throws NotReady on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "child",
+        "typeName": "() => View on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Async",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "status",
+        "typeName": "() => Status on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "loading",
+        "typeName": "() => View on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "failed",
+        "typeName": "(reason: String) => View on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "ready",
+        "typeName": "() => View on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Text",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "value",
+        "typeName": "() => String throws NotReady on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "font",
+        "typeName": "Option<() => Font throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "color",
+        "typeName": "Option<() => Color throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "align",
+        "typeName": "Option<() => TextAlign throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "lines",
+        "typeName": "Option<() => u32 throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "selectable",
+        "typeName": "Option<() => boolean throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "contextMenu",
+        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Button",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "title",
+        "typeName": "() => String throws NotReady on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "onPress",
+        "typeName": "() => void on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "enabled",
+        "typeName": "() => boolean throws NotReady on thread.main",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "kind",
+        "typeName": "Option<() => ButtonKind throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "size",
+        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "tint",
+        "typeName": "Option<() => Color throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "contextMenu",
+        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Pressable",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "onPress",
+        "typeName": "() => void on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "content",
+        "typeName": "(state: PressState) => View on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "box",
+        "typeName": "Option<(state: PressState) => Box throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "label",
+        "typeName": "Option<() => String throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "enabled",
+        "typeName": "() => boolean throws NotReady on thread.main",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "contextMenu",
+        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "TextField",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "value",
+        "typeName": "Signal<String>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "placeholder",
+        "typeName": "String",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "onSubmit",
+        "typeName": "Option<() => void on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Checkbox",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "value",
+        "typeName": "Signal<boolean>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "title",
+        "typeName": "() => String throws NotReady on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "enabled",
+        "typeName": "() => boolean throws NotReady on thread.main",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "size",
+        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Switch",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "value",
+        "typeName": "Signal<boolean>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "label",
+        "typeName": "() => String throws NotReady on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "enabled",
+        "typeName": "() => boolean throws NotReady on thread.main",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "size",
+        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Slider",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "value",
+        "typeName": "Signal<f64>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "min",
+        "typeName": "f64",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "max",
+        "typeName": "f64",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "enabled",
+        "typeName": "() => boolean throws NotReady on thread.main",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "size",
+        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Picker",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "selection",
+        "typeName": "Signal<usize>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "options",
+        "typeName": "() => Array<String> throws NotReady on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "enabled",
+        "typeName": "() => boolean throws NotReady on thread.main",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "size",
+        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Segmented",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "selection",
+        "typeName": "Signal<usize>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "options",
+        "typeName": "() => Array<String> throws NotReady on thread.main",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "enabled",
+        "typeName": "() => boolean throws NotReady on thread.main",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "size",
+        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Progress",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "value",
+        "typeName": "Option<() => f64 throws NotReady on thread.main>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "kind",
+        "typeName": "ProgressKind",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "style",
+        "typeName": "Option<Style>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "WebView",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "entry",
+        "typeName": "String",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "bridge",
+        "typeName": "Bridge",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "inspectable",
+        "typeName": "boolean",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "zoom",
+        "typeName": "f64",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "pinchToZoom",
+        "typeName": "boolean",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "underPageColor",
+        "typeName": "Option<Color>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "userAgent",
+        "typeName": "Option<String>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "userAgentSuffix",
+        "typeName": "Option<String>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Split",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "panes",
+        "typeName": "Array<View>",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

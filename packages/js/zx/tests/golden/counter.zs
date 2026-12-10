@@ -1,0 +1,30 @@
+import { Style } from "layout";
+import { App, Button, Color, Column, Row, Show, Text, TextField, View, Window, signal } from "zapp";
+
+function counter(): View on thread.main {
+  const count = signal(i32(0));
+  const editing = signal(false);
+  const draft = signal("");
+  return (
+    Column({ style: Style({ gap: 8 }), children: Array<View>(
+      Text({ color: move () => Color.secondaryLabel, value: move () => `Pressed ${count.get()} times` }),
+      Row({ children: Array<View>(
+        Button({ title: move () => "Add one", onPress: move () => count.set(count.get() + 1) }),
+        Button({
+          title: move () => editing.get() ? "Done" : "Rename",
+          onPress: move () => editing.set(!editing.get()),
+        }),
+      ) }),
+      
+      Show({ when: move () => editing.get(), child:
+        move () => TextField({ value: draft, placeholder: "New name" }),
+      }),
+    ) })
+  );
+}
+
+export function main(): i32 on thread.main {
+  let app = App.create();
+  app.open(Window({ title: move () => "zx", width: 360, height: 200, content: counter() }));
+  return app.run();
+}
