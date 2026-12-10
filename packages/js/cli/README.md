@@ -31,8 +31,12 @@ a page edit shows without rebuilding the app.
 
 `zapp dev` stops with an error, before starting the dev server, when `z`
 isn't on `PATH`. It waits up to 30 seconds for the dev server to answer, then runs
-`z run` on `z.json`'s target with `ZAPP_DEV_URL` set. A dev build forwards
-`zapp://app` requests there; a `--release` build ignores it. The dev server
+`z run` on `z.json`'s target with `ZAPP_DEV_URL` set to a relay on
+`127.0.0.1` in front of the dev server. A dev build forwards `zapp://app`
+requests there; a `--release` build ignores it. The relay passes requests
+through as they are, and opens each WebSocket to the dev server with the dev
+server's own origin, so live reload works for a dev server that refuses a
+socket from `zapp://app`, as Bun's does. The dev server
 must serve the entry's folder at its root (`web/` for `web/index.html`).
 Ctrl-C or the app quitting stops both; the dev server stopping stops the app.
 It compiles `.zx` files with [zx](../zx) before each run. A change to a `.zs`

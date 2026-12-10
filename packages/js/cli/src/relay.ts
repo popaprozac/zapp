@@ -1,0 +1,56 @@
+// A local relay in front of the dev server, for zapp dev. A dev build's page
+// has the origin zapp://app, and a dev server can refuse a live-reload socket
+// from another origin (Bun's answers 403), so the relay opens each socket to
+// the dev server with the dev server's own origin. Other requests pass
+// through as they are.
+
+type Link = { target: string; protocols: string[]; queued: (string | Buffer)[]; upstream?: WebSocket };
+
+export type Relay = { url: string; stop: () => void };
+
+export function relay(upstream: string): Relay {
+  const origin = new URL(upstream).origin;
+  const server = Bun.serve<Link, never>({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request, server) {
+      const address = new URL(request.url);
+      const target = new URL(address.pathname + address.search, origin);
+      if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+        target.protocol = "ws:";
+        const protocols = (request.headers.get("sec-websocket-protocol") ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+        const upgraded = server.upgrade(request, {
+          data: { target: target.href, protocols, queued: [] },
+          headers: protocols[0] ? { "Sec-WebSocket-Protocol": protocols[0] } : undefined,
+        });
+        return upgraded ? undefined : new Response("expected a WebSocket upgrade", { status: 400 });
+      }
+      const headers = new Headers(request.headers);
+      headers.delete("host");
+      // The dev server's bytes and status as they are: no decoding, no following redirects.
+      return fetch(target, { method: request.method, headers, body: request.body, redirect: "manual", decompress: false });
+    },
+    websocket: {
+      open(socket) {
+        const link = socket.data;
+        const upstream = new WebSocket(link.target, { headers: { Origin: origin }, protocols: link.protocols } as unknown as string[]);
+        upstream.binaryType = "arraybuffer";
+        upstream.onopen = () => {
+          for (const message of link.queued.splice(0)) upstream.send(message);
+        };
+        upstream.onmessage = (event) => socket.send(event.data);
+        upstream.onclose = () => socket.close();
+        link.upstream = upstream;
+      },
+      message(socket, message) {
+        const upstream = socket.data.upstream;
+        if (upstream?.readyState === WebSocket.OPEN) upstream.send(message);
+        else socket.data.queued.push(message);
+      },
+      close(socket) {
+        socket.data.upstream?.close();
+      },
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
+}

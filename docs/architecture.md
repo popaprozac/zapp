@@ -1046,12 +1046,14 @@ only through grants (below).
   WebSocket or send a beacon to `zapp://app`, so a socket the page opens
   there goes to the dev server instead, and a beacon there goes as a `fetch`
   the dev server answers like any other request. Bun's dev server does both
-  from the page's address. It refuses the socket because its origin is
-  `zapp://app`, so Bun's live reload doesn't run; reload the page from its
-  menu.
+  from the page's address.
 - `zapp dev` (`packages/js/cli`) starts the dev server named in the app's
   `zapp.json`, waits until it answers, then runs `z run` on `z.json`'s target
-  with `ZAPP_DEV_URL` set:
+  with `ZAPP_DEV_URL` set to a relay on `127.0.0.1` in front of the dev
+  server. The relay passes requests and answers through as they are, and
+  opens each WebSocket to the dev server with the dev server's own origin:
+  a dev server can refuse a live-reload socket from `zapp://app` (Bun's
+  answers 403).
 
   ```json
   { "dev": { "command": "bunx vite web", "url": "http://localhost:5173" } }
