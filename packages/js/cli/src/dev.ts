@@ -1,16 +1,17 @@
 // zapp dev: starts the dev server from zapp.json, waits until it answers, then
-// runs the app (`z run` on z.json's target) with ZAPP_DEV_URL set, so a dev
-// build's pages come from the dev server. A change to a .zs file or z.json, in
-// the app's folder or a path dependency, restarts the app while the dev server
-// keeps running; an app that fails to build or exits with an error starts again
-// at the next change. Ctrl-C, or the app quitting, stops both; if the dev
-// server stops first, the app stops too.
+// compiles .zx files with zx and runs the app (`z run` on z.json's target) with
+// ZAPP_DEV_URL set, so a dev build's pages come from the dev server. A change
+// to a .zs or .zx file or z.json, in the app's folder or a path dependency,
+// restarts the app while the dev server keeps running; an app that fails to
+// build or exits with an error starts again at the next change. Ctrl-C, or the
+// app quitting, stops both; if the dev server stops first, the app stops too.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, watch } from "node:fs";
 import { constants } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
+import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
 import { findLocalURL } from "./detect.ts";
 import { SettingsError, readSettings } from "./settings.ts";
 
@@ -66,21 +67,27 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     const serverStopped = serverExit.then((code): Outcome => ({ kind: "server", code }));
     try {
       for (;;) {
-        const started = start("z", ["run", entry], folder, env);
-        app = started;
-        each(started, (line) => log(`[app] ${line}`));
-        let outcome = await first<Outcome>(
-          exited(started, "z").then((code): Outcome => ({ kind: "app", code })),
-          serverStopped,
-          changes.next(),
-        );
-        if (outcome.kind === "app") {
-          if (outcome.code === 0) return 0;
-          log(`[dev] the app exited (${outcome.code}); it starts again when a .zs file changes`);
+        let outcome: Outcome;
+        const markup = await zx(folder, log);
+        if (markup) {
+          const started = start("z", ["run", entry], folder, env);
+          app = started;
+          each(started, (line) => log(`[app] ${sourceLocations(line, markup, folder)}`));
+          outcome = await first<Outcome>(
+            exited(started, "z").then((code): Outcome => ({ kind: "app", code })),
+            serverStopped,
+            changes.next(),
+          );
+          if (outcome.kind === "app") {
+            if (outcome.code === 0) return 0;
+            log(`[dev] the app exited (${outcome.code}); it starts again when a .zs or .zx file changes`);
+            outcome = await first<Outcome>(serverStopped, changes.next());
+          }
+          stop(started);
+          await exited(started, "z");
+        } else {
           outcome = await first<Outcome>(serverStopped, changes.next());
         }
-        stop(started);
-        await exited(started, "z");
         if (outcome.kind === "server") {
           log(`[dev] the dev server exited (${outcome.code}), so the app stops too`);
           return 1;
@@ -99,6 +106,21 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
 
 type Outcome = { kind: "app" | "server"; code: number } | { kind: "change"; file: string };
 
+// Each generated .zs and its .zx; undefined after logging a .zx mistake, which
+// waits for the next change like a failed build.
+async function zx(folder: string, log: (line: string) => void): Promise<Map<string, string> | undefined> {
+  try {
+    const { files, written } = await generate(folder);
+    for (const file of written) log(`[zx] wrote ${relative(folder, file)}`);
+    return files;
+  } catch (error) {
+    if (!(error instanceof ZxError)) throw error;
+    log(`[zx] ${error.message}`);
+    log("[dev] the app starts again when a .zs or .zx file changes");
+    return undefined;
+  }
+}
+
 // The app's folder and its path dependencies' folders, from each z.json.
 async function sourceFolders(folder: string): Promise<string[]> {
   const found = new Set<string>();
@@ -116,16 +138,17 @@ async function sourceFolders(folder: string): Promise<string[]> {
   return [...found];
 }
 
-// next() settles at the next change to a .zs file or z.json, outside dot
-// folders (.z-cache, .git) and node_modules. A save that touches several files
-// settles it once.
+// next() settles at the next change to a .zs or .zx file or z.json, outside
+// dot folders (.z-cache, .git) and node_modules. A .zs that zx writes from a
+// .zx beside it doesn't count: the .zx change did. A save that touches several
+// files settles it once.
 function watchSources(folders: string[]) {
   let settle = (_outcome: Outcome) => {};
   let pending = new Promise<Outcome>((done) => (settle = done));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const watchers = folders.map((dir) =>
     watch(dir, { recursive: true }, (_event, file) => {
-      if (!file || !source(file)) return;
+      if (!file || !source(file) || (file.endsWith(".zs") && existsSync(join(dir, `${file.slice(0, -3)}.zx`)))) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
         const done = settle;
@@ -146,7 +169,7 @@ function watchSources(folders: string[]) {
 function source(file: string): boolean {
   const parts = file.split(sep);
   const name = parts[parts.length - 1] ?? "";
-  return (name.endsWith(".zs") || name === "z.json") && !parts.some((part) => part.startsWith(".") || part === "node_modules");
+  return (/\.z[sx]$/.test(name) || name === "z.json") && !parts.some((part) => part.startsWith(".") || part === "node_modules");
 }
 
 async function targetEntry(folder: string): Promise<string> {

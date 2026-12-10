@@ -1,19 +1,21 @@
-// zapp build: builds the pages with build.command and the app with
-// `z build --release`, then puts both in a macOS app bundle, build/<name>.app:
+// zapp build: builds the pages with build.command, compiles .zx files with zx,
+// and builds the app with `z build --release`, then puts both in a macOS app
+// bundle, build/<name>.app:
 // the executable in Contents/MacOS, each build.resources folder in
 // Contents/Resources, and an Info.plist. Signed ad hoc, so the signature seals
 // Resources. An app run from the bundle serves its pages from Resources.
 
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { createInterface } from "node:readline";
+import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
 import { SettingsError, readSettings } from "./settings.ts";
 
 export class BuildError extends Error {}
 
 export type BuildOptions = {
-  log?: (line: string) => void; // each output line, labeled [build], [z], or [sign]
+  log?: (line: string) => void; // each output line, labeled [build], [zx], [z], or [sign]
 };
 
 // Returns the app bundle's path.
@@ -29,7 +31,8 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
 
   const command = settings.build?.command;
   if (command) await run("the build command", "sh", ["-c", command], folder, (line) => log(`[build] ${line}`));
-  await run("z build", "z", ["build", folder, "--release"], folder, (line) => log(`[z] ${line}`));
+  const markup = await zx(folder, log);
+  await run("z build", "z", ["build", folder, "--release"], folder, (line) => log(`[z] ${sourceLocations(line, markup, folder)}`));
   const executable = join(folder, "build", target.name);
   if (!existsSync(executable)) throw new BuildError(`z build made no ${executable}`);
 
@@ -50,6 +53,18 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   );
   await run("codesign", "codesign", ["--force", "--sign", "-", app], folder, (line) => log(`[sign] ${line}`));
   return app;
+}
+
+// Each generated .zs and its .zx.
+async function zx(folder: string, log: (line: string) => void): Promise<Map<string, string>> {
+  try {
+    const { files, written } = await generate(folder);
+    for (const file of written) log(`[zx] wrote ${relative(folder, file)}`);
+    return files;
+  } catch (error) {
+    if (error instanceof ZxError) throw new BuildError(error.message);
+    throw error;
+  }
 }
 
 type Target = { name: string; minimumVersion?: string };

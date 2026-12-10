@@ -1,7 +1,7 @@
 // zapp dev end to end, with a small Bun server as the dev server and a
 // shell script standing in for `z` on PATH.
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DevError, dev } from "../src/dev.ts";
@@ -112,7 +112,7 @@ test("an app that fails to build starts again at the next change", async () => {
     },
   });
   expect(code).toBe(0);
-  expect(lines).toContain("[dev] the app exited (3); it starts again when a .zs file changes");
+  expect(lines).toContain("[dev] the app exited (3); it starts again when a .zs or .zx file changes");
   expect(lines).toContain("[app] run 2");
 });
 
@@ -122,4 +122,36 @@ test("a dev server that exits, or prints no address, is an error", async () => {
   rmSync(folder, { recursive: true, force: true });
   app("echo starting; sleep 10", "exit 0");
   await expect(dev(folder, { log: () => {}, timeout: 300 })).rejects.toThrow(DevError);
+});
+
+test("a .zx file compiles before the app runs, and a change to it restarts the app once", async () => {
+  // Run 2 stays up a second, long enough to restart again if the written .zs counted as a change.
+  app("bun server.ts", `n=$(cat count 2>/dev/null || echo 0); n=$((n+1)); echo $n > count; echo "run $n"; [ $n -ge 2 ] && { sleep 1; exit 0; }; sleep 10`);
+  writeFileSync(join(folder, "main.zx"), "const v = <Card />;\n");
+  const lines: string[] = [];
+  const code = await dev(folder, {
+    log: (line) => {
+      lines.push(line);
+      if (line === "[app] run 1") writeFileSync(join(folder, "main.zx"), "const v = <Card wide />;\n");
+    },
+  });
+  expect(code).toBe(0);
+  expect(lines.filter((line) => line.includes("[zx] wrote"))).toEqual(["[zx] wrote main.zs", "[zx] wrote main.zs"]);
+  expect(lines.filter((line) => line.includes("so the app restarts"))).toEqual(["[dev] main.zx changed, so the app restarts"]);
+  expect(readFileSync(join(folder, "main.zs"), "utf8")).toStartWith("const v = Card({ wide: true });\n");
+});
+
+test("a .zx mistake waits for the next change, like a failed build", async () => {
+  app("bun server.ts", `echo ran; exit 0`);
+  writeFileSync(join(folder, "main.zx"), "const v = <Card>;\n");
+  const lines: string[] = [];
+  const code = await dev(folder, {
+    log: (line) => {
+      lines.push(line);
+      if (line.startsWith("[zx] main.zx")) writeFileSync(join(folder, "main.zx"), "const v = <Card />;\n");
+    },
+  });
+  expect(code).toBe(0);
+  expect(lines).toContain("[zx] main.zx:1:11: <Card> is never closed");
+  expect(lines).toContain("[app] ran");
 });
