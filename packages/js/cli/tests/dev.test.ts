@@ -43,15 +43,17 @@ async function down(url: string) {
   return false;
 }
 
-test("runs the app's target with the URL the dev server printed, then stops the server", async () => {
-  app("bun server.ts", `echo "ran $1 $2 with $ZAPP_DEV_URL"; exit 0`);
+test("runs the app's target through a relay to the URL the dev server printed, then stops both", async () => {
+  app("bun server.ts", `echo "ran $1 $2 with $ZAPP_DEV_URL, which says $(curl -s $ZAPP_DEV_URL)"; exit 0`);
   const lines: string[] = [];
   const code = await dev(folder, { log: (line) => lines.push(line) });
   expect(code).toBe(0);
-  const ran = lines.find((line) => line.startsWith("[app] ran run main.zs with http://localhost:"));
-  expect(ran).toBeDefined();
-  expect(lines.some((line) => line.includes("[dev]   Local:"))).toBe(true);
-  expect(await down(ran!.slice(ran!.indexOf("http://")))).toBe(true);
+  const ran = lines.find((line) => line.startsWith("[app] ran run main.zs with http://127.0.0.1:"));
+  expect(ran).toEndWith(", which says ok");
+  const printed = lines.find((line) => line.includes("[dev]   Local:"))?.match(/http:\/\/localhost:\d+/)?.[0];
+  expect(printed).toBeDefined();
+  expect(await down(ran!.slice(ran!.indexOf("http://"), ran!.indexOf(", which")))).toBe(true);
+  expect(await down(printed!)).toBe(true);
 });
 
 test("the app stops when the dev server does", async () => {

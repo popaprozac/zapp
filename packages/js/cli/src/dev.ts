@@ -1,6 +1,7 @@
 // zapp dev: starts the dev server from zapp.json, waits until it answers, then
 // compiles .zx files with zx and runs the app (`z run` on z.json's target) with
-// ZAPP_DEV_URL set, so a dev build's pages come from the dev server. A change
+// ZAPP_DEV_URL set to a relay in front of the dev server (see relay.ts), so a
+// dev build's pages come from the dev server. A change
 // to a .zs or .zx file or z.json, in the app's folder or a path dependency,
 // restarts the app while the dev server keeps running; an app that fails to
 // build or exits with an error starts again at the next change. Ctrl-C, or the
@@ -13,6 +14,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
 import { findLocalURL } from "./detect.ts";
+import { type Relay, relay } from "./relay.ts";
 import { SettingsError, readSettings } from "./settings.ts";
 
 export class DevError extends Error {}
@@ -35,9 +37,11 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
 
   const server = start("sh", ["-c", settings.dev.command], folder, process.env);
   let app: ChildProcess | undefined;
+  let relayed: Relay | undefined;
   const stopAll = () => {
     stop(server);
     if (app) stop(app);
+    relayed?.stop();
   };
   const interrupted = () => {
     stopAll();
@@ -63,8 +67,9 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
         after(deadline).then(() => fail(`the dev server printed no local http address; set "dev.url" in zapp.json`)),
       ));
     await answers(url, deadline, server);
+    relayed = relay(url);
 
-    const env = { ...process.env, ZAPP_DEV_URL: url };
+    const env = { ...process.env, ZAPP_DEV_URL: relayed.url };
     const changes = watchSources(await sourceFolders(folder));
     const serverStopped = serverExit.then((code): Outcome => ({ kind: "server", code }));
     try {
