@@ -1042,7 +1042,13 @@ only through grants (below).
   The page's origin stays `zapp://app`, so the bridge, grants, and navigation
   rules don't change. Any other value is logged and ignored. A `--release`
   build compiles none of it in. A dev server's live-reload socket (Vite's HMR
-  WebSocket) connects to the dev server directly.
+  WebSocket) connects to the dev server directly. WebKit can't open a
+  WebSocket or send a beacon to `zapp://app`, so a socket the page opens
+  there goes to the dev server instead, and a beacon there goes as a `fetch`
+  the dev server answers like any other request. Bun's dev server does both
+  from the page's address. It refuses the socket because its origin is
+  `zapp://app`, so Bun's live reload doesn't run; reload the page from its
+  menu.
 - `zapp dev` (`packages/js/cli`) starts the dev server named in the app's
   `zapp.json`, waits until it answers, then runs `z run` on `z.json`'s target
   with `ZAPP_DEV_URL` set:
