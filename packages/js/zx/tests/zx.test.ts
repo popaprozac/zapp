@@ -1,55 +1,19 @@
 // generate() on a temporary app folder, with a shell script standing in for
 // `z` on PATH. It prints a small metadata document and counts its runs.
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ZxError, generate, sourceLocations } from "../src/zx.ts";
+import { fakeApp } from "./fake-z.ts";
 
 const path = process.env.PATH;
 let folder = "";
+const app = (files: Record<string, string>) => (folder = fakeApp(files));
 
 afterEach(() => {
   process.env.PATH = path;
   rmSync(folder, { recursive: true, force: true });
 });
-
-// An app depending on ui/, whose metadata declares Label { text: () => String }.
-function app(files: Record<string, string>) {
-  folder = mkdtempSync(join(tmpdir(), "zx-"));
-  mkdirSync(join(folder, "ui"));
-  mkdirSync(join(folder, "bin"));
-  writeFileSync(join(folder, "z.json"), JSON.stringify({ dependencies: { ui: { path: "ui" } }, target: { name: "app", entry: "app.zs" } }));
-  writeFileSync(join(folder, "ui", "z.json"), "{}");
-  writeFileSync(join(folder, "ui", "ui.zs"), "");
-  const metadata = {
-    schemaVersion: 1,
-    modules: [
-      {
-        path: join(folder, "ui", "ui.zs"),
-        symbols: [
-          {
-            name: "Label",
-            kind: "struct",
-            exported: true,
-            typeSignature: { fields: [{ name: "text", typeName: "() => String on thread.main", hasDefault: false, optionalField: false }] },
-          },
-        ],
-      },
-    ],
-  };
-  writeFileSync(join(folder, "metadata.json"), JSON.stringify(metadata));
-  writeFileSync(
-    join(folder, "bin", "z"),
-    `#!/bin/sh\n[ "$1 $2" = "metadata ${join(folder, "ui")}" ] || exit 9\necho run >> "${join(folder, "runs")}"\ncat "${join(folder, "metadata.json")}"\n`,
-  );
-  chmodSync(join(folder, "bin", "z"), 0o755);
-  process.env.PATH = `${join(folder, "bin")}:${path}`;
-  for (const [name, source] of Object.entries(files)) {
-    mkdirSync(join(folder, name, ".."), { recursive: true });
-    writeFileSync(join(folder, name), source);
-  }
-}
 
 const runs = () => (existsSync(join(folder, "runs")) ? readFileSync(join(folder, "runs"), "utf8").split("\n").length - 1 : 0);
 
