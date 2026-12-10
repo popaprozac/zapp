@@ -7,7 +7,7 @@ import objc from "std/objc";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { BridgeSession } from "../bridge.zs";
-import { devServer, forwardedAddress } from "../devserver.zs";
+import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
 import { PageSpec } from "../host.zs";
 import { NavigationPolicy, NavigationRequest, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
@@ -30,8 +30,13 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
   const configuration = WebKit.WKWebViewConfiguration.new();
   configuration.preferences.javaScriptCanOpenWindowsAutomatically = false;   // macOS defaults it on
   let upstream: Option<DevServer> = Option.none;
+  let devScript: Option<String> = Option.none;
   if comptime (DEV) {
     upstream = devServerFromEnvironment();
+    match (in upstream) {
+      some(server) => devScript = Option.some(server.pageScript());
+      none => {}
+    }
   }
   const server = new Files({ root: root, upstream: upstream });
   const files = objc.adapt<WebKit.WKURLSchemeHandler>(server);
@@ -43,6 +48,7 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
     controller: controller,
     files: files,
     session: Option.none,
+    devScript: devScript,
     messages: Option.none,
     navigation: Option.none,
     ui: Option.none,
@@ -116,6 +122,7 @@ internal class Page on thread.main {
   controller: WebKit.WKUserContentController;
   files: objc.Adapter<WebKit.WKURLSchemeHandler>;
   session: Option<BridgeSession>;
+  devScript: Option<String>;   // dev builds with a dev server: see devPageScript
   messages: Option<objc.Registration>;
   navigation: Option<objc.Adapter<WebKit.WKNavigationDelegate>>;
   ui: Option<objc.Adapter<WebKit.WKUIDelegate>>;
@@ -142,20 +149,17 @@ internal class Page on thread.main {
     }
   }
 
-  // Replaces the document-start script with current values, so the next
-  // document reads them at load. Its hello then fetches anything newer.
+  // Replaces the document-start scripts, the bridge's with current values,
+  // so the next document reads them at load. Its hello then fetches anything
+  // newer.
   function refresh(): void {
+    this.controller.removeAllUserScripts();
+    match (in this.devScript) {
+      some(source) => this.controller.addUserScript(documentStart(copy source));
+      none => {}
+    }
     match (this.session) {
-      some(session) => {
-        const source = session.snapshot();
-        const script = WebKit.WKUserScript.alloc().initWithSource(
-          move source,
-          injectionTime: WebKit.WKUserScriptInjectionTimeAtDocumentStart,
-          forMainFrameOnly: true
-        );
-        this.controller.removeAllUserScripts();
-        this.controller.addUserScript(script);
-      }
+      some(session) => this.controller.addUserScript(documentStart(session.snapshot()));
       none => {}
     }
   }
@@ -180,6 +184,14 @@ internal class Page on thread.main {
       none => {}
     }
   }
+}
+
+function documentStart(source: String): WebKit.WKUserScript on thread.main {
+  return WebKit.WKUserScript.alloc().initWithSource(
+    move source,
+    injectionTime: WebKit.WKUserScriptInjectionTimeAtDocumentStart,
+    forMainFrameOnly: true
+  );
 }
 
 // Bridge messages count only from the main frame on the app origin: srcdoc
@@ -381,8 +393,9 @@ function devServerFromEnvironment(): Option<DevServer> on thread.main {
 // Forwards a page's requests to the dev server with their method, headers,
 // and body, and answers with its status, headers, and body under the
 // zapp://app URL, so the page keeps the app origin. Its live-update socket
-// connects to the dev server directly. shortcut: a request WebKit stops still
-// runs to the end and its answer is dropped; fine for a local server.
+// connects to the dev server directly (see devPageScript). shortcut: a
+// request WebKit stops still runs to the end and its answer is dropped; fine
+// for a local server.
 class DevServer on thread.main {
   base: String;
   session: WebKit.NSURLSession;
@@ -439,6 +452,11 @@ class DevServer on thread.main {
 
   function stop(in task: WebKit.WKURLSchemeTask): void {
     this.stopped.addObject(task);
+  }
+
+  function pageScript(): String {
+    const base = copy this.base;
+    return devPageScript(in base);
   }
 }
 
