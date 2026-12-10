@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "layout": { "path": "../../packages/layout" },
+    "signals": { "path": "../../packages/signals" },
+    "zapp": { "path": "../../packages/zapp" }
+  },
+  "target": { "name": "kitchen-sink", "entry": "main.zs", "platform": "macos", "minimumVersion": "14.0" }
+}

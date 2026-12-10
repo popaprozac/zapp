@@ -32,6 +32,9 @@ scripts/
   check-platform.ts    fails on platform code outside a backend
 templates/
   hybrid/              native app with a Vite-built webview (z.json, app.zs, web/)
+examples/
+  minimal/             the smallest app, in plain Z
+  kitchen-sink/        one app, in .zx, that uses every view, control, grant, and bridge feature
 ```
 
 Dependencies point one way: `zapp` depends on `signals` and `layout` through

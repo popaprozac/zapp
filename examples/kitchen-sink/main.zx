@@ -1,0 +1,409 @@
+// Zapp's kitchen sink, to click through by hand: native views and form
+// controls, async values and spawn, a bundled font, menus, signals shared
+// with a page, a Z command, every platform grant, downloads, and window.open.
+// Runs until its last window closes. See README.md.
+import console from "std/console";
+import math from "std/math";
+import { Once } from "std/sync";
+import { thread } from "std/thread";
+import { delay } from "std/time";
+import { Align, Insets, Length, Style } from "layout";
+import { AsyncValue, Signal } from "signals";
+import { Adaptive, App, Async, Border, Box, Button, ButtonKind, Checkbox, Color, ControlSize, Column, Picker, Progress, ProgressKind, Segmented, Slider, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
+import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
+import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowStartDragging, windowZoom } from "zapp/grants";
+
+export struct Event {
+  line: String;
+}
+
+// Named and main-only: Z doesn't yet take a plain function as a handler.
+function greet(in name: String): String throws Nothing on thread.main {
+  if (name == "") return "Hello from Z! Type a name first.";
+  return `Hello, ${name}! This string was built in Z.`;
+}
+
+// State the whole app shares. The menu bar, the main window, and the
+// Controls window read it with state.get(); nothing passes it to them.
+class AppState on thread.main {
+  count: Signal<i32>;
+}
+
+const state = Once<AppState>();
+
+// Pretend slow work, such as a fetch: 1.5 s, on whatever thread runs it.
+async function fetchGreeting(): String {
+  await delay(1500);
+  return "Hello from a worker thread";
+}
+
+// The sidebar's right-click menu, built each time it opens: Reset shows only
+// when there's something to reset.
+function sidebarItems(): Array<MenuItem> on thread.main {
+  const shared = state.get();
+  const count = shared.count;
+  let items = Array<MenuItem>(MenuItem.item({ title: () => "Add One", onSelect: move () => count.set(count.get() + 1) }));
+  const shown = count.get();
+  if (shown > 0) {
+    items.push(MenuItem.separator);
+    items.push(MenuItem.item({ title: move () => `Reset (count is ${shown})`, onSelect: move () => count.set(0) }));
+  }
+  return items;
+}
+
+function run(): i32 on thread.main {
+  let app = App.create();
+  app.fonts(Array<String>("fonts/skeleton.ttf"));
+  const keep = state.initialize(new AppState({ count: signal(i32(0)) }));   // as long as the App
+  const shared = state.get();
+  const count = shared.count;
+  const note = signal("");
+  const submits = signal(0);
+  const cardPresses = signal(0);
+  const details = signal(false);
+  const detailPresses = signal(0);
+  const last = signal("nothing yet");
+  const fullscreen = signal(false);
+  const minimized = signal(false);
+  const zoomed = signal(false);
+  const focused = signal(false);
+  let events = new Channel<Event>();
+  const heard = events.listen(move (in event: Event): void => {
+    last.set(copy event.line);
+  });
+  const main = new WindowRef();
+  const pinned = signal(false);
+  const selected = signal(false);
+  const clipped = signal(true);
+  const faded = signal(false);
+  app.menu(Menu({ items: Array<MenuItem>(
+    MenuItem.app,
+    MenuItem.edit,
+    MenuItem.submenu({ title: "Demo", items: Array<MenuItem>(
+      MenuItem.item({ title: () => "Add One", shortcut: Shortcut({ key: Key.n }), onSelect: move () => count.set(count.get() + 1) }),
+      MenuItem.item({
+        title: move () => `Reset Count (${count.get()})`,
+        enabled: move () => count.get() > 0,
+        shortcut: Shortcut({ key: Key.r }),
+        onSelect: move () => count.set(0),
+      }),
+      MenuItem.item({ title: () => "Pinned", checked: move () => pinned.get(), onSelect: move () => pinned.set(!pinned.get()) }),
+      MenuItem.item({ title: () => "Shown at Count 3 or More", visible: move () => count.get() >= 3, onSelect: move () => last.set("the item last at count 3 ran") }),
+      MenuItem.separator,
+      MenuItem.item({ title: () => "Center Window", shortcut: Shortcut({ key: Key.c, shift: true }), onSelect: move () => main.center({ animate: true }) })
+    )}),
+    MenuItem.window
+  )}));
+  // The page's bridge: what it shares with Z, and what it may call.
+  const bridge = Bridge({
+    name: "demo",
+    signals: Array<BridgeSignal>(
+      BridgeSignal.write("count", count),
+      BridgeSignal.read("note", note),
+      BridgeSignal.write("fullscreen", fullscreen),
+      BridgeSignal.write("minimized", minimized),
+      BridgeSignal.write("zoomed", zoomed),
+      BridgeSignal.read("focused", focused)
+    ),
+    commands: Array<BridgeCommand>(
+      BridgeCommand.sync("greet", greet),
+      clipboardReadText(),
+      clipboardWriteText(),
+      shellOpenURL(),
+      dialogOpenFile(),
+      dialogOpenFiles(),
+      dialogOpenDirectory(),
+      dialogSaveFile(),
+      dialogMessage(),
+      windowMinimize(),
+      windowZoom(),
+      windowClose(),
+      windowStartDragging(),
+      windowDoubleClickTitleBar(),
+      menuPopup()
+    ),
+    channels: Array<BridgeChannel>(BridgeChannel.post("events", events)),
+  });
+  // The title bar is hidden, so the content starts 32 down, below the traffic lights.
+  app.open(
+    <Window
+      title="Zapp progress"
+      ref={main}
+      width={1000}
+      height={700}
+      minWidth={720}
+      minHeight={480}
+      titleBar={TitleBar.hidden}
+      fullscreen={fullscreen}
+      minimized={minimized}
+      zoomed={zoomed}
+      focused={focused}
+    >
+      <Column style={{ padding: Insets({ top: 32, right: 0, bottom: 0, left: 0 }), gap: 8 }}>
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Button kind={ButtonKind.primary} onPress={count.set(count.get() + 1)}>Native +1</Button>
+          <Button kind={ButtonKind.plain} onPress={main.center()}>main.center()</Button>
+          <Button size={ControlSize.large} onPress={main.zoom()}>main.zoom()</Button>
+          <Button kind={ButtonKind.destructive} onPress={main.close()}>main.close()</Button>
+          <Text>count = {count.get()}</Text>
+          <Spacer />
+          <Text>Submitted {submits.get()} →</Text>
+          <TextField value={note} onSubmit={submits.set(submits.get() + 1)} style={{ width: Length.grow(1), maxWidth: 280 }} />
+        </Row>
+        <Split>
+          <Sidebar style={{ width: Length.fixed(190), padding: Insets.all(10), gap: 8 }} contextMenu={sidebarItems()}>
+            <Text font={Font.text(TextStyle.title)}>Native sidebar</Text>
+            <Text lines={2} font={Font.custom(CustomFont({ family: "skeleton", size: 14 }))}>
+              A long note that wraps to two lines, then cuts itself short with an ellipsis.
+            </Text>
+            <Pressable
+              onPress={cardPresses.set(cardPresses.get() + 1)}
+              label="Pressable card"
+              style={{ width: Length.grow(1), padding: Insets.all(10) }}
+              box={(state: PressState) => Box({
+                background: state.pressed() ? Color.accent : state.hovered() ? Color.selection : Color.surface,
+                border: Border({ width: 1, color: state.focused() ? Color.accent : Color.separator }),
+                radius: 8,
+              })}
+            >
+              {(state: PressState) => (
+                <Text color={state.pressed() ? Color.onAccent : Color.label}>Pressable card: {cardPresses.get()} presses</Text>
+              )}
+            </Pressable>
+            <Column
+              style={{ width: Length.grow(1) }}
+              box={Box({
+                background: selected.get() ? Color.selection : Color.surface,
+                border: Border({ width: 1, color: selected.get() ? Color.accent : Color.separator }),
+                radius: 10,
+                shadow: selected.get() ? Shadow.medium : Shadow.small,
+                clip: clipped.get(),
+                opacity: faded.get() ? 0.5 : 1,
+              })}
+            >
+              <Row style={{ width: Length.grow(1), padding: Insets.axes(10, 6) }} box={Box({ background: Color.accent })}>
+                <Text font={Font.text(TextStyle.headline)} color={Color.onAccent}>A painted card</Text>
+              </Row>
+              <Column style={{ width: Length.grow(1), padding: Insets.all(10), gap: 6 }}>
+                <Text font={Font.text(TextStyle.caption)} color={selected.get() ? Color.accent : Color.secondaryLabel}>
+                  {selected.get() ? "Selected: accent caption" : "Secondary caption"}
+                </Text>
+                <Row style={{ gap: 6 }}>
+                  <Button tint={selected.get() ? Color.success : Color.accent} onPress={selected.set(!selected.get())}>
+                    {selected.get() ? "Deselect" : "Select"}
+                  </Button>
+                  <Button onPress={clipped.set(!clipped.get())}>{clipped.get() ? "Unclip" : "Clip"}</Button>
+                </Row>
+                <Button onPress={faded.set(!faded.get())}>{faded.get() ? "Unfade" : "Fade"}</Button>
+              </Column>
+            </Column>
+            <Row
+              style={{ width: Length.grow(1), padding: Insets.axes(8, 4) }}
+              box={Box({
+                background: Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0.85, blue: 0.6 }), dark: Rgb({ red: 0.15, green: 0.25, blue: 0.55 }) })),
+                radius: 6,
+              })}
+            >
+              <Text>Peach in light, navy in dark</Text>
+            </Row>
+            <Text font={Font.monospaced(SystemFont({ size: 12 }))}>count = {count.get()}</Text>
+            <Text>text field = "{note.get()}"</Text>
+            <Button kind={ButtonKind.destructive} size={ControlSize.small} tint={Color.danger} onPress={count.set(0)}>Reset count</Button>
+            <Button size={ControlSize.small} onPress={details.set(!details.get())}>{details.get() ? "Hide details" : "Show details"}</Button>
+            <Show when={details.get()}>
+              <Column
+                style={{ width: Length.grow(1), padding: Insets.all(8), gap: 6 }}
+                box={Box({ background: Color.surface, border: Border({ width: 1 }), radius: 6 })}
+              >
+                <Text>Shown by Show</Text>
+                <Button size={ControlSize.small} onPress={detailPresses.set(detailPresses.get() + 1)}>Pressed {detailPresses.get()}</Button>
+              </Column>
+            </Show>
+            <Text color={Color.secondaryLabel}>Below the details</Text>
+          </Sidebar>
+          <WebView entry="web/index.html" inspectable zoom={1.1} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
+        </Split>
+        <Text lines={1} style={{ width: Length.grow(1) }}>Last page event (sent over a channel): {last.get()}</Text>
+        <Text align={TextAlign.trailing} selectable style={{ width: Length.grow(1) }}>
+          Native view of window signals: fullscreen={fullscreen.get()} zoomed={zoomed.get()} focused={focused.get()}
+        </Text>
+      </Column>
+    </Window>
+  );
+  app.open(controlsWindow());
+  app.open(chatWindow());
+  return app.run();
+}
+
+// A message: older ones (negative) come from Load older. Every third is
+// "mine", every fourth is long enough to wrap.
+function bubble(at: i32): View on thread.main {
+  const mine = at % 3 == 0;
+  const label = at < 0 ? `Older message ${-at}` : `Message ${at}`;
+  const text = at % 4 == 0 ? `${label}: a longer one that wraps across the bubble, to show text measured inside a scroll` : label;
+  return (
+    <Row
+      style={{ padding: Insets.axes(10, 6), maxWidth: 300 }}
+      box={(): Box => {
+        if (mine) return Box({ background: Color.accent, radius: 10 });
+        return Box({ background: Color.surface, radius: 10 });
+      }}
+    >
+      <Text
+        color={(): Color => {
+          if (mine) return Color.onAccent;
+          return Color.label;
+        }}
+      >
+        {copy text}
+      </Text>
+    </Row>
+  );
+}
+
+// A chat: a bottom-anchored Scroll of up to 80 messages, Send adds the next,
+// Load older adds three above.
+function chatWindow(): Window on thread.main {
+  const sent = signal(i32(12));
+  const older = signal(false);
+  let messages = Array<View>(
+    <Show when={older.get()}>
+      <Column style={{ gap: 6 }}>{bubble(-3)}{bubble(-2)}{bubble(-1)}</Column>
+    </Show>
+  );
+  let index: i32 = 1;
+  while (index <= 80) {
+    const at = index;
+    messages.push(<Show when={sent.get() >= at}>{bubble(at)}</Show>);
+    index = index + 1;
+  }
+  return (
+    <Window title="Chat: a bottom-anchored Scroll" width={420} height={520} minWidth={320} minHeight={300}>
+      <Column style={{ gap: 8 }}>
+        <Scroll anchor={ScrollAnchor.bottom}>
+          <Column style={{ padding: Insets.all(10), gap: 6 }} children={messages} />
+        </Scroll>
+        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
+          <Button onPress={older.set(true)}>Load older</Button>
+          <Spacer />
+          <Text color={Color.secondaryLabel}>{sent.get()} sent</Text>
+          <Button onPress={sent.set(sent.get() + 10)}>Send 10</Button>
+          <Button kind={ButtonKind.primary} onPress={sent.set(sent.get() + 1)}>Send</Button>
+        </Row>
+      </Column>
+    </Window>
+  );
+}
+
+// Every form control, bound to signals that the texts beside them read back.
+function controlsWindow(): Window on thread.main {
+  // An async value: loading until the worker's result comes back to main.
+  const greeting = asyncValue<String>();
+  // The App owns the load: quitting cancels it instead of waiting.
+  spawn(async move (): void => {
+    const worker = thread.spawn(async move (): String => await fetchGreeting());
+    const text = await worker;
+    greeting.resolve(text);   // back on main: a plain signal write
+  });
+  // Derived from it, and pending while it is: reads like sync code, with try.
+  const shout = asyncMemo(move (): String => `${try greeting.get()}!`);
+  // An effect that reads it with try waits, then runs once it's ready.
+  effect(move (): void => console.log(`greeting ready: ${try shout.get()}`));
+  const enabled = signal(true);
+  const live = signal(true);
+  const volume = signal(f64(40));
+  const size = signal(usize(1));
+  const huge = signal(false);
+  const agreed = signal(false);
+  const row = Style({ width: Length.grow(1), gap: 10, alignY: Align.center });
+  const label = Style({ width: Length.fixed(70) });
+  const shared = state.get();
+  return (
+    <Window title="Controls" width={480} height={480} minWidth={400} minHeight={440}>
+      <Column style={{ gap: 14, padding: Insets.all(16) }}>
+        <Row style={row}>
+          <Text style={label}>Count</Text>
+          <Text>{shared.count.get()}, shared with the main window</Text>
+          <Spacer />
+          <Button onPress={shared.count.set(shared.count.get() + 1)}>Add One</Button>
+        </Row>
+        <Checkbox value={enabled} title="Controls enabled" />
+        <Row style={row}>
+          <Text style={label}>Live</Text>
+          <Switch value={live} label="Live" enabled={enabled.get()} />
+          <Text
+            value={(): String => {
+              if (live.get()) return "on: the spinner below turns";
+              return "off";
+            }}
+            color={Color.secondaryLabel}
+          />
+        </Row>
+        <Row style={row}>
+          <Text style={label}>Volume</Text>
+          <Slider value={volume} max={100.0} enabled={enabled.get()} />
+          <Text style={{ width: Length.fixed(30) }} align={TextAlign.trailing}>{`${i32(math.trunc(volume.get() + 0.5))}`}</Text>
+        </Row>
+        <Row style={row}>
+          <Text style={label}>Size</Text>
+          <Picker
+            selection={size}
+            options={(): Array<String> => {
+              if (huge.get()) return Array<String>("Small", "Medium", "Large", "Huge");
+              return Array<String>("Small", "Medium", "Large");
+            }}
+            enabled={enabled.get()}
+          />
+          <Segmented selection={size} options={Array<String>("S", "M", "L")} size={ControlSize.small} enabled={enabled.get()} />
+          <Spacer />
+          <Text color={Color.secondaryLabel}>index {size.get()}</Text>
+        </Row>
+        <Row style={row}>
+          <Text style={label} value="" />
+          <Button
+            title={(): String => {
+              if (huge.get()) return "Remove Huge";
+              return "Add Huge";
+            }}
+            onPress={huge.set(!huge.get())}
+          />
+        </Row>
+        <Row style={row}>
+          <Text style={label}>Progress</Text>
+          <Progress value={volume.get() / 100.0} />
+        </Row>
+        <Row style={row}>
+          <Text style={label}>Spinner</Text>
+          <Show when={live.get()}><Progress kind={ProgressKind.spinner} /></Show>
+        </Row>
+        <Row style={row}>
+          <Text style={label}>Async</Text>
+          {/* One view per status, like a match on it. */}
+          <Async
+            status={shout.state()}
+            loading={
+              <Row style={{ gap: 10, alignY: Align.center }}>
+                <Progress kind={ProgressKind.spinner} />
+                <Text color={Color.secondaryLabel}>loading on a worker thread...</Text>
+              </Row>
+            }
+            failed={reason => <Text>couldn't load: {reason}</Text>}
+            ready={<Text color={Color.secondaryLabel}>{try shout.get()}</Text>}
+          />
+        </Row>
+        <Checkbox
+          value={agreed}
+          title={(): String => {
+            if (agreed.get()) return "Agreed: this title follows its own checkbox";
+            return "Agree to nothing in particular";
+          }}
+        />
+      </Column>
+    </Window>
+  );
+}
+
+export function main(): i32 {
+  return run();
+}

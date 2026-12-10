@@ -16,6 +16,13 @@ The previous Tauri-style implementation is archived at the tag
 - [`packages/js/cli`](packages/js/cli): the `zapp` command: `zapp dev` runs an app against a dev server, `zapp build` makes the `.app`
 - [`packages/js/zx`](packages/js/zx): `@zapp/zx`, compiles `.zx` files (Z with markup) to Z for `zapp dev` and `zapp build`
 
+## Examples
+
+- [`examples/minimal`](examples/minimal): the smallest app, in plain Z: a
+  window, a count, and a button. `z run main.zs` from its folder.
+- [`examples/kitchen-sink`](examples/kitchen-sink): one app that uses all of
+  Zapp, written in `.zx`, to click through by hand after a change.
+
 ## Checking the packages
 
 The packages build with the `z` compiler from z-lang 05492336 or later. From
@@ -28,5 +35,7 @@ z check packages/layout/src/layout.zs
 z test packages/layout/tests/layout.test.zs
 for t in bridge grants shell clipboard dialog downloads pageui navigation mount app window windowstate menu devserver; do z test packages/zapp/tests/$t.test.zs; done
 z check templates/hybrid/app.zs   # resolves zapp, signals, and layout through z.json
+z check examples/minimal/main.zs
+(cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs
 bun scripts/check-platform.ts     # platform code only in src/macos/ and target.zs
 ```
