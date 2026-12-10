@@ -1,0 +1,409 @@
+// Compiles a .zx file, Z with markup, to Z. Each element becomes a struct
+// literal, `<Text color={c}>Hi</Text>` -> `Text({ color: move () => c, value:
+// move () => "Hi" })`, filled by the rules of the tag's fields (contract.ts).
+// The output keeps every line break of the source where it was, so line N of
+// the output is line N of the source and z's errors point at the right line.
+
+import { type Component, type Contract, type Field, closes, splitTop } from "./contract.ts";
+
+export class ZxError extends Error {}
+
+export function compile(source: string, file: string, contract: Contract): string {
+  const out = new Compiler(source, file, contract).code(0, false).out;
+  if (lines(out) !== lines(source)) throw new Error(`zx: ${file} compiled to ${lines(out)} line breaks, not ${lines(source)}`);
+  return out;
+}
+
+type Attr = { at: number; ws: string; name: string; kind: "true" | "string" | "expr" | "element"; out: string; source: string };
+
+type Child =
+  | { kind: "space"; out: string } // a line break and indentation, or a {/* comment */}
+  | { kind: "text"; at: number; text: string; raw: string }
+  | { kind: "expr"; at: number; out: string }
+  | { kind: "element"; at: number; out: string };
+
+type Built = { kind: "element"; out: string; end: number } | { kind: "fragment"; children: Child[]; end: number };
+
+// Keywords after which an expression starts, so `<` there opens markup.
+const leadsExpression = new Set(["return", "throw", "await", "try", "attempt", "else", "in", "yield", "case"]);
+
+class Compiler {
+  constructor(
+    readonly src: string,
+    readonly file: string,
+    readonly contract: Contract,
+  ) {}
+
+  fail(at: number, reason: string): never {
+    const before = this.src.slice(0, at);
+    throw new ZxError(`${this.file}:${lines(before) + 1}:${at - before.lastIndexOf("\n")}: ${reason}`);
+  }
+
+  // Z code from `at`, with its markup compiled, up to the end or, `inBraces`,
+  // to the `}` closing an enclosing `{`; `end` is that `}`. A `<` starts markup
+  // where an expression can start (not after a name, value, or closing
+  // bracket) and before a capital letter or `>`, so `a < B` and `Array<View>`
+  // stay Z.
+  code(at: number, inBraces: boolean): { out: string; end: number } {
+    const s = this.src;
+    let out = "";
+    let depth = 0;
+    let expression = true;
+    let i = at;
+    while (i < s.length) {
+      const c = s[i]!;
+      if (/\s/.test(c)) {
+        out += c;
+        i++;
+      } else if (s.startsWith("//", i) || s.startsWith("/*", i)) {
+        const end = this.commentEnd(i);
+        out += s.slice(i, end);
+        i = end;
+      } else if (c === '"' || c === "'") {
+        const end = this.stringEnd(i);
+        out += s.slice(i, end);
+        i = end;
+        expression = false;
+      } else if (c === "`") {
+        const t = this.template(i);
+        out += t.out;
+        i = t.end;
+        expression = false;
+      } else if (/\w/.test(c)) {
+        const word = match(/\w+/y, s, i)!;
+        out += word;
+        i += word.length;
+        expression = leadsExpression.has(word);
+      } else if (c === "<" && expression && /[A-Z>]/.test(s[i + 1] ?? "")) {
+        const built = this.element(i);
+        if (built.kind === "fragment") this.fail(i, "a fragment <>...</> can only be a child of a tag");
+        out += built.out;
+        i = built.end;
+        expression = false;
+      } else {
+        if (c === "{") depth++;
+        if (c === "}" && depth-- === 0 && inBraces) return { out, end: i };
+        out += c;
+        i++;
+        expression = !")]}".includes(c);
+      }
+    }
+    if (inBraces) this.fail(at - 1, "this { is never closed");
+    return { out, end: i };
+  }
+
+  commentEnd(at: number): number {
+    const s = this.src;
+    if (s.startsWith("//", at)) {
+      const end = s.indexOf("\n", at);
+      return end < 0 ? s.length : end;
+    }
+    const end = s.indexOf("*/", at + 2);
+    if (end < 0) this.fail(at, "this /* is never closed");
+    return end + 2;
+  }
+
+  stringEnd(at: number): number {
+    const s = this.src;
+    const quote = s[at];
+    for (let i = at + 1; i < s.length; i++) {
+      if (s[i] === "\\") i++;
+      else if (s[i] === quote) return i + 1;
+    }
+    this.fail(at, "this string is never closed");
+  }
+
+  template(at: number): { out: string; end: number } {
+    const s = this.src;
+    let out = "`";
+    let i = at + 1;
+    while (i < s.length) {
+      if (s[i] === "\\") {
+        out += s.slice(i, i + 2);
+        i += 2;
+      } else if (s[i] === "`") {
+        return { out: out + "`", end: i + 1 };
+      } else if (s.startsWith("${", i)) {
+        const inner = this.code(i + 2, true);
+        out += "${" + inner.out + "}";
+        i = inner.end + 1;
+      } else {
+        out += s[i];
+        i++;
+      }
+    }
+    this.fail(at, "this template string is never closed");
+  }
+
+  // `<Tag ...>...</Tag>`, `<Tag ... />`, or a fragment `<>...</>`.
+  element(at: number): Built {
+    const s = this.src;
+    if (s[at + 1] === ">") {
+      const { children, end } = this.children(at, at + 2, "");
+      return { kind: "fragment", children, end };
+    }
+    const tag = match(/[A-Za-z_][\w.]*/y, s, at + 1);
+    if (!tag || !/[A-Z]/.test(lastPart(tag)[0]!)) this.fail(at, "a tag is a struct's name, which starts with a capital letter");
+    let i = at + 1 + tag.length;
+    const attrs: Attr[] = [];
+    for (;;) {
+      const ws = match(/\s*/y, s, i)!;
+      i += ws.length;
+      if (s.startsWith("/>", i)) return { kind: "element", out: this.emit(tag, at, attrs, ws, undefined), end: i + 2 };
+      if (s[i] === ">") {
+        const { children, end, region } = this.children(at, i + 1, tag);
+        return { kind: "element", out: this.emit(tag, at, attrs, ws, { children, region }), end };
+      }
+      if (s[i] === "{") this.fail(i, "a prop is name={value}; {...spread} props aren't supported");
+      const name = match(/[A-Za-z_]\w*/y, s, i);
+      if (!name) this.fail(i, `expected a prop name, /> or > in <${tag}>`);
+      const attr: Attr = { at: i, ws, name, kind: "true", out: "true", source: "true" };
+      i += name.length;
+      if (s[i] === "=") {
+        i++;
+        if (s[i] === '"' || s[i] === "'") {
+          const end = this.stringEnd(i);
+          Object.assign(attr, { kind: "string", out: s.slice(i, end), source: s.slice(i, end) });
+          i = end;
+        } else if (s[i] === "{") {
+          const inner = this.code(i + 1, true);
+          const source = s.slice(i + 1, inner.end);
+          if (blank(source)) this.fail(i, `${name}={} needs a value`);
+          Object.assign(attr, { kind: "expr", out: inner.out, source });
+          i = inner.end + 1;
+        } else if (s[i] === "<") {
+          const built = this.element(i);
+          if (built.kind === "fragment") this.fail(i, "a fragment <>...</> can only be a child of a tag");
+          Object.assign(attr, { kind: "element", out: built.out, source: s.slice(i, built.end) });
+          i = built.end;
+        } else {
+          this.fail(i, `expected "text", {expression}, or <Tag/> after ${name}=`);
+        }
+      }
+      attrs.push(attr);
+    }
+  }
+
+  // The children from `at` to `</tag>`; fragments' children are spliced in.
+  children(open: number, at: number, tag: string): { children: Child[]; end: number; region: string } {
+    const s = this.src;
+    const children: Child[] = [];
+    let i = at;
+    for (;;) {
+      if (i >= s.length) this.fail(open, `<${tag}> is never closed`);
+      if (s.startsWith("</", i)) {
+        const close = match(/<\/\s*([\w.]*)\s*>/y, s, i);
+        if (close === undefined || close.slice(2, -1).trim() !== tag) this.fail(i, `expected </${tag}>`);
+        return { children, end: i + close.length, region: s.slice(at, i) };
+      }
+      if (s[i] === "<") {
+        const built = this.element(i);
+        if (built.kind === "fragment") children.push(...built.children);
+        else children.push({ kind: "element", at: i, out: built.out });
+        i = built.end;
+      } else if (s[i] === "{") {
+        const inner = this.code(i + 1, true);
+        const source = s.slice(i + 1, inner.end);
+        if (blank(source)) children.push({ kind: "space", out: breaks(source) });
+        else children.push({ kind: "expr", at: i, out: inner.out });
+        i = inner.end + 1;
+      } else {
+        const start = i;
+        while (i < s.length && s[i] !== "<" && s[i] !== "{") i++;
+        const raw = s.slice(start, i);
+        if (/^\s*$/.test(raw) && raw.includes("\n")) children.push({ kind: "space", out: raw });
+        else children.push({ kind: "text", at: start, text: jsxText(raw), raw });
+      }
+    }
+  }
+
+  emit(tag: string, at: number, attrs: Attr[], ws: string, body: { children: Child[]; region: string } | undefined): string {
+    const component = this.contract.get(lastPart(tag));
+    const items = attrs.map((a) => ({ ws: a.ws || " ", text: `${a.name}: ${this.prop(component, tag, a)}` }));
+    let closing = ws;
+    if (body) {
+      const item = this.childrenItem(component, tag, at, attrs, body.children, body.region);
+      if (item) {
+        items.push({ ws: ws || " ", text: item.text });
+        closing = item.closing;
+      } else {
+        closing = ws + breaks(body.region);
+      }
+    }
+    let out = `${tag}({`;
+    items.forEach((item, k) => {
+      const text = item.text.trimEnd();
+      const comma = k < items.length - 1 || closing.includes("\n") ? "," : "";
+      out += item.ws + text + comma + item.text.slice(text.length);
+    });
+    return `${out}${items.length === 0 ? breaks(closing) : closing || " "}})`;
+  }
+
+  prop(component: Component | undefined, tag: string, a: Attr): string {
+    if (!component) return a.out;
+    const field = component.fields.get(a.name);
+    if (!field) this.fail(a.at, `<${tag}> has no field ${a.name}`);
+    if (field.kind === "struct") return a.kind === "expr" && a.source.trimStart().startsWith("{") ? `${field.type}(${a.out})` : a.out;
+    return this.closure(field, a.out, a.at);
+  }
+
+  // The field the children fill and its value; undefined for no children.
+  childrenItem(
+    component: Component | undefined,
+    tag: string,
+    at: number,
+    attrs: Attr[],
+    children: Child[],
+    region: string,
+  ): { text: string; closing: string } | undefined {
+    const content = children.filter((c) => c.kind === "expr" || c.kind === "element" || (c.kind === "text" && c.text.trim() !== ""));
+    if (content.length === 0) return undefined;
+    if (!component) this.fail(at, `<${tag}> isn't an exported struct in z.json's path dependencies, so its children have no field to fill`);
+    const lead = match(/\s*/y, region, 0)!; // spaces without a line break are text's own
+    const trail = region.slice(region.trimEnd().length);
+    // The value on the children's lines: the line breaks the value doesn't keep
+    // (text's, comments') go after it.
+    const one = (name: string, value: string) => {
+      const middle = "\n".repeat(lines(region) - lines(lead) - lines(trail) - lines(value));
+      return { text: `${name}:${lead.includes("\n") ? lead : " "}${value}${middle}`, closing: trail };
+    };
+    const texts = content.some((c) => c.kind === "text");
+    if (component.text && content.every((c) => c.kind !== "element") && (texts || !component.children)) {
+      const field = component.fields.get(component.text)!;
+      return one(field.name, this.closure(field, textValue(children), at));
+    }
+    if (!component.children) this.fail(at, component.text ? `<${tag}> takes only text and {expressions} as children` : `<${tag}> takes no children`);
+    const field = component.fields.get(component.children)!;
+    const given = attrs.find((a) => a.name === field.name);
+    if (given) this.fail(given.at, `<${tag}>'s children fill ${field.name}, so it can't also be a prop`);
+    const text = content.find((c) => c.kind === "text");
+    if (text) this.fail(text.at, `<${tag}> takes no text; its children fill ${field.name}`);
+    if (field.kind === "children") {
+      let inner = "";
+      for (const c of children) inner += c.kind === "space" ? c.out : c.kind === "text" ? c.raw : `${c.out},`;
+      return { text: `${field.name}: Array<${field.element}>(${inner})`, closing: " " };
+    }
+    if (content.length > 1) this.fail(content[1]!.at, `<${tag}> takes one child, for ${field.name}; put several in one container`);
+    const child = content[0] as { out: string; at: number };
+    const value = field.kind === "builder" ? this.closure(field, child.out, child.at) : child.out;
+    return one(field.name, value);
+  }
+
+  // A closure-typed field's value: a closure as written, made `move` (a prop
+  // outlives the call that made it), or `v` as the body of one. z infers the
+  // parameter and return types from the field.
+  closure(field: Field, v: string, at: number): string {
+    if (field.kind !== "closure" && field.kind !== "builder") return v;
+    const head = arrow(v);
+    if (head) {
+      if (head.params !== field.params.length) {
+        this.fail(at, `${field.name} takes ${field.params.length} parameters: (${field.params.join(", ")})`);
+      }
+      // `x => ...` is JSX's shorthand; z needs `(x) => ...`.
+      const params = head.bare ? `(${v.slice(head.paramsAt, head.after)})${v.slice(head.after)}` : v.slice(head.paramsAt);
+      return `${v.slice(0, head.at)}move ${params}`;
+    }
+    const names = field.params.map((p, k) => (p.includes(":") ? splitTop(p, ":")[0]!.trim() : `p${k}`)).join(", ");
+    if (field.kind === "closure" && field.params.length > 0) {
+      this.fail(at, `${field.name} takes (${field.params.join(", ")}); write it as a closure, like {(${names}) => ...}`);
+    }
+    return `move (${names}) =>${/^\s/.test(v) ? v : ` ${v}`}`;
+  }
+}
+
+// `[async] [move] (a, b: T)[: R] =>` or `a =>` at the start of `v`: its
+// parameter count, where `move` goes, and where its parameters start.
+function arrow(v: string): { params: number; at: number; paramsAt: number; after: number; bare: boolean } | undefined {
+  let i = match(/\s*/y, v, 0)!.length;
+  const word = (w: string) => {
+    const found = match(new RegExp(`${w}\\b\\s*`, "y"), v, i);
+    if (found) i += found.length;
+    return found !== undefined;
+  };
+  word("async");
+  const at = i;
+  word("move");
+  const paramsAt = i;
+  let params: number;
+  if (v[i] === "(") {
+    const end = closes(v, i);
+    if (end >= v.length) return undefined;
+    params = splitTop(v.slice(i + 1, end), ",").filter((p) => p.trim()).length;
+    i = end + 1;
+  } else {
+    const name = match(/[A-Za-z_]\w*/y, v, i);
+    if (!name) return undefined;
+    params = 1;
+    i += name.length;
+  }
+  const after = i;
+  i += match(/\s*/y, v, i)!.length;
+  if (v[i] === ":") {
+    const to = arrowAt(v.slice(i + 1));
+    if (to < 0) return undefined;
+    i += 1 + to;
+  }
+  return v.startsWith("=>", i) ? { params, at, paramsAt: paramsAt, after, bare: v[paramsAt] !== "(" } : undefined;
+}
+
+// The first `=>` outside brackets, or -1.
+function arrowAt(text: string): number {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === "=" && text[i + 1] === ">") {
+      if (depth === 0) return i;
+      i++;
+    } else if ("(<[{".includes(c)) depth++;
+    else if (")>]}".includes(c)) depth--;
+  }
+  return -1;
+}
+
+// A `() => String` field's value from text and {expression} children: the
+// expression alone, a string, or a template string.
+function textValue(children: Child[]): string {
+  const parts = children.filter((c) => c.kind === "text" || c.kind === "expr") as ({ kind: "text"; text: string } | { kind: "expr"; out: string })[];
+  if (parts.length === 1 && parts[0]!.kind === "expr") return parts[0].out;
+  if (parts.every((p) => p.kind === "text")) return `"${parts.map((p) => (p as { text: string }).text).join("").replace(/["\\]/g, "\\$&")}"`;
+  const body = parts.map((p) => (p.kind === "expr" ? "${" + p.out + "}" : p.text.replace(/[`\\]/g, "\\$&")));
+  return "`" + body.join("") + "`";
+}
+
+// JSX's text rule: lines are trimmed and joined with a space, and lines with
+// only whitespace are dropped; text on one line keeps its spaces.
+function jsxText(raw: string): string {
+  const rows = raw.split(/\r\n|\n|\r/);
+  const last = Math.max(0, rows.findLastIndex((row) => /[^ \t]/.test(row)));
+  let out = "";
+  rows.forEach((row, k) => {
+    let text = row.replace(/\t/g, " ");
+    if (k > 0) text = text.replace(/^ +/, "");
+    if (k < rows.length - 1) text = text.replace(/ +$/, "");
+    if (text) out += k === last ? text : `${text} `;
+  });
+  return out;
+}
+
+function lastPart(tag: string): string {
+  return tag.slice(tag.lastIndexOf(".") + 1);
+}
+
+function blank(source: string): boolean {
+  return source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").trim() === "";
+}
+
+function breaks(text: string): string {
+  return "\n".repeat(lines(text));
+}
+
+function lines(text: string): number {
+  let n = 0;
+  for (const c of text) if (c === "\n") n++;
+  return n;
+}
+
+function match(pattern: RegExp, text: string, at: number): string | undefined {
+  pattern.lastIndex = at;
+  return pattern.exec(text)?.[0];
+}

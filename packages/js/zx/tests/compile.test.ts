@@ -1,0 +1,97 @@
+// compile() against a saved copy of Zapp's `z metadata` (fixtures/), so these
+// run without z. z.test.ts checks the same samples with the real z.
+import { expect, test } from "bun:test";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { ZxError, compile } from "../src/compile.ts";
+import { type Metadata, contract } from "../src/contract.ts";
+
+const rules = contract([JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "metadata.json"), "utf8")) as Metadata]);
+const golden = join(import.meta.dir, "golden");
+const zx = (source: string) => compile(source, "app.zx", rules);
+const fails = (source: string) => {
+  try {
+    zx(source);
+  } catch (error) {
+    if (error instanceof ZxError) return error.message;
+    throw error;
+  }
+  throw new Error("compiled without an error");
+};
+
+for (const name of readdirSync(golden).filter((f) => f.endsWith(".zx"))) {
+  test(`golden ${name}`, () => {
+    const out = compile(readFileSync(join(golden, name), "utf8"), name, rules);
+    expect(out).toBe(readFileSync(join(golden, name.replace(/\.zx$/, ".zs")), "utf8"));
+  });
+}
+
+test("a < only starts markup where an expression starts", () => {
+  const z = 'const a = b < C;\nconst list = Array<View>();\nconst s = "<Text>"; // <Text>\n/* <Spacer/> */ const t = `<Spacer/>`;';
+  expect(zx(z)).toBe(z);
+  expect(zx("f(<Spacer/>, x ? <Spacer/> : <Spacer></Spacer>)")).toBe("f(Spacer({}), x ? Spacer({}) : Spacer({}))");
+  expect(zx("const v = `${<Spacer/>}`;")).toBe("const v = `${Spacer({})}`;");
+});
+
+test("a closure prop gets its value as the body, or the closure made move", () => {
+  expect(zx("<Button title={name} onPress={save()} />")).toBe("Button({ title: move () => name, onPress: move () => save() })");
+  expect(zx("<Button title={() => name} onPress={move () => save()} />")).toBe(
+    "Button({ title: move () => name, onPress: move () => save() })",
+  );
+  expect(zx("<Async status={s} loading={<Spacer/>} failed={why => <Spacer/>} ready={<Spacer/>} />")).toBe(
+    "Async({ status: move () => s, loading: move () => Spacer({}), failed: move (why) => Spacer({}), ready: move () => Spacer({}) })",
+  );
+  expect(zx("<Pressable onPress={f()}><Spacer /></Pressable>")).toBe("Pressable({ onPress: move () => f(), content: move (state) => Spacer({}) })");
+  expect(fails("<Async status={s} loading={<Spacer/>} failed={(a, b) => <Spacer/>} ready={<Spacer/>} />")).toBe(
+    "app.zx:1:39: failed takes 1 parameters: (reason: String)",
+  );
+});
+
+test("plain, struct, and string props", () => {
+  expect(zx('<TextField value={draft} placeholder="Name" />')).toBe('TextField({ value: draft, placeholder: "Name" })');
+  expect(zx("<Row style={{ gap: 4 }} />")).toBe("Row({ style: Style({ gap: 4 }) })");
+  expect(zx("<Row style={narrow} />")).toBe("Row({ style: narrow })");
+  expect(zx("<Scroll content=<Spacer /> />")).toBe("Scroll({ content: Spacer({}) })");
+  expect(zx("<Text value='a' selectable />")).toBe("Text({ value: move () => 'a', selectable: move () => true })");
+});
+
+test("text children follow JSX's whitespace rule and fill the first required String field", () => {
+  expect(zx("<Text>  Hello   world </Text>")).toBe('Text({ value: move () => "  Hello   world " })');
+  // Four lines in, four lines out: the text's line break goes after the value.
+  expect(zx("<Text>\n  Hello\n  world\n</Text>")).toBe('Text({ value:\n  move () => "Hello world",\n\n})');
+  expect(zx("<Text>{a} {b}</Text>")).toBe("Text({ value: move () => `${a} ${b}` })");
+  expect(zx('<Text>say "hi" \\ now</Text>')).toBe('Text({ value: move () => "say \\"hi\\" \\\\ now" })');
+  expect(zx("<Text>`$ \\ {y}</Text>")).toBe("Text({ value: move () => `\\`$ \\\\ ${y}` })");
+  expect(zx("<Checkbox value={on}>Bold</Checkbox>")).toBe('Checkbox({ value: on, title: move () => "Bold" })');
+});
+
+test("element children fill the one children, builder, or view field", () => {
+  expect(zx("<Column>\n  <Spacer />\n  {/* gap */}\n  {rest}\n</Column>")).toBe("Column({ children: Array<View>(\n  Spacer({}),\n  \n  rest,\n) })");
+  expect(zx("<Row><>{a}<Spacer/></></Row>")).toBe("Row({ children: Array<View>(a,Spacer({}),) })");
+  expect(zx("<Show when={on}>\n  <Spacer />\n</Show>")).toBe("Show({ when: move () => on, child:\n  move () => Spacer({}),\n})");
+  expect(zx("<Scroll><Spacer /></Scroll>")).toBe("Scroll({ content: Spacer({}) })");
+  expect(zx("<Window title={t}>\n  <Spacer />\n</Window>")).toBe("Window({ title: move () => t, content:\n  Spacer({}),\n})");
+});
+
+test("a tag the metadata doesn't have gets its props as written", () => {
+  expect(zx('<Card title="Hi" size={2} wide />')).toBe('Card({ title: "Hi", size: 2, wide: true })');
+  expect(fails("<Card><Spacer /></Card>")).toBe(
+    "app.zx:1:1: <Card> isn't an exported struct in z.json's path dependencies, so its children have no field to fill",
+  );
+});
+
+test("mistakes point at their line and column", () => {
+  expect(fails("x(\n  <Button titel={a} />)")).toBe("app.zx:2:11: <Button> has no field titel");
+  expect(fails("x(<Row>\n</Column>)")).toBe("app.zx:2:1: expected </Row>");
+  expect(fails("x(<Row>")).toBe("app.zx:1:3: <Row> is never closed");
+  expect(fails("x(<><Spacer/></>)")).toBe("app.zx:1:3: a fragment <>...</> can only be a child of a tag");
+  expect(fails("x(<Row {...props} />)")).toBe("app.zx:1:8: a prop is name={value}; {...spread} props aren't supported");
+  expect(fails("x(<Column>Hi</Column>)")).toBe("app.zx:1:11: <Column> takes no text; its children fill children");
+  expect(fails("x(<Show when={a}><Spacer/><Spacer/></Show>)")).toBe(
+    "app.zx:1:27: <Show> takes one child, for child; put several in one container",
+  );
+  expect(fails("x(<Row children={a}><Spacer/></Row>)")).toBe("app.zx:1:8: <Row>'s children fill children, so it can't also be a prop");
+  expect(fails("x(<Spacer>Hi</Spacer>)")).toBe("app.zx:1:3: <Spacer> takes no children");
+  expect(fails("x(<Row a={b)")).toBe("app.zx:1:10: this { is never closed");
+  expect(fails("x(<Row><row /></Row>)")).toBe("app.zx:1:8: a tag is a struct's name, which starts with a capital letter");
+});

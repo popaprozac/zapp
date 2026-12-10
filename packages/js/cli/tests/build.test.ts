@@ -1,7 +1,7 @@
 // zapp build end to end, with a shell script standing in for `z` on PATH. It
 // "builds" a copy of /usr/bin/true, so the real codesign can sign the bundle.
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BuildError, build } from "../src/build.ts";
@@ -71,4 +71,16 @@ test("a failing step, a missing resource folder, or no app.id stops the build", 
   rmSync(folder, { recursive: true, force: true });
   app({ build: {} });
   await expect(build(folder, { log: () => {} })).rejects.toThrow(SettingsError);
+});
+
+test("compiles .zx files before z build, and z's errors in them name the .zx line", async () => {
+  app({ app: { id: "dev.zapp.notes" } }, 'echo "$PWD/main.zs:2:7: error: no Card"; exit 1');
+  writeFileSync(join(folder, "main.zx"), "const a = 1;\nconst v = <Card wide />;\n");
+  const lines: string[] = [];
+  await expect(build(folder, { log: (line) => lines.push(line) })).rejects.toThrow("z build failed (1)");
+  expect(readFileSync(join(folder, "main.zs"), "utf8")).toStartWith("const a = 1;\nconst v = Card({ wide: true });\n");
+  expect(lines).toContain("[zx] wrote main.zs");
+  expect(lines.find((line) => line.startsWith("[z] "))).toEndWith("main.zx:2 (" + join(realpathSync(folder), "main.zs") + ":2:7): error: no Card");
+  writeFileSync(join(folder, "main.zx"), "const v = <Card>;\n");
+  await expect(build(folder, { log: () => {} })).rejects.toThrow(new BuildError("main.zx:1:11: <Card> is never closed"));
 });

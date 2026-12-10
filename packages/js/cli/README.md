@@ -34,9 +34,10 @@ a page edit shows without rebuilding the app.
 `zapp://app` requests there; a `--release` build ignores it. The dev server
 must serve the entry's folder at its root (`web/` for `web/index.html`).
 Ctrl-C or the app quitting stops both; the dev server stopping stops the app.
-A change to a `.zs` file or `z.json`, in the app's folder or a path
-dependency, rebuilds and restarts the app while the dev server keeps running.
-An app that fails to build or exits with an error starts again at the next
+It compiles `.zx` files with [zx](../zx) before each run. A change to a `.zs`
+or `.zx` file or `z.json`, in the app's folder or a path dependency, rebuilds
+and restarts the app while the dev server keeps running. An app that fails to
+build or exits with an error, or a `.zx` mistake, starts again at the next
 change.
 
 ## zapp build
@@ -50,8 +51,8 @@ Makes a signed macOS app bundle, `build/<name>.app`.
 | `build.command` | Builds the pages; runs in the app's folder through `sh -c`. Optional. |
 | `build.resources` | Folders to copy into `Contents/Resources`: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
 
-It runs `build.command`, then `z build --release`, assembles the bundle, and
-signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
+It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
+`z build --release`, assembles the bundle, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
 runs from anywhere. No icon, Developer ID signing, or notarization yet.
 
 ## Tests
