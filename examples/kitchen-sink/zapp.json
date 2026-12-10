@@ -1,0 +1,5 @@
+{
+  "app": { "id": "dev.zapp.kitchen-sink", "name": "Kitchen Sink" },
+  "build": { "command": "bun build web/index.html --outdir web/dist", "resources": { "web": "web/dist", "fonts": "fonts" } },
+  "dev": { "command": "bun web/index.html --port 0" }
+}

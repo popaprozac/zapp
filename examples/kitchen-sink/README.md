@@ -1,0 +1,35 @@
+# Kitchen sink
+
+One app that uses all of Zapp, to click through by hand after a change. It
+is written in `.zx`: `main.zx` is Z with its views as markup, and
+[zx](../../packages/js/zx) compiles it to `main.zs`, which git ignores. It
+opens three windows:
+
+- **Zapp progress**: a sidebar of native views (buttons, `Show`,
+  `Pressable`, text in the bundled `skeleton` font) beside a WebView. The
+  page shares signals with Z, calls a Z command, posts on a channel, and
+  tries every platform grant: clipboard, shell, dialogs, downloads, window
+  controls and state, and context menus. The menu bar has a Demo menu.
+- **Controls**: every form control, bound to signals that the text beside
+  each one reads back, and an async value loaded with `spawn`.
+- **Chat**: a bottom-anchored `Scroll` that keeps its place when older
+  messages load.
+
+## Run it
+
+With `z` on `PATH`, from this folder:
+
+```sh
+bun ../../packages/js/cli/src/zapp.ts dev
+```
+
+`zapp dev` starts Bun's dev server for `web/`, compiles `main.zx`, and runs
+the app. A change to `main.zx` restarts the app; a page edit shows without
+one. To make a
+signed `build/Kitchen Sink.app` instead:
+
+```sh
+bun ../../packages/js/cli/src/zapp.ts build
+```
+
+`fonts/skeleton.ttf` is under the MIT License; see `fonts/skeleton.LICENSE`.

@@ -1,0 +1,99 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Zapp progress</title>
+<style>
+  :root { color-scheme: light dark; font: 13px -apple-system, system-ui; }
+  body { margin: 12px; }
+  h2 { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .04em; opacity: .6; }
+  section { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  button { font: inherit; }
+  input { font: inherit; width: 180px; }
+  .value { font-weight: 600; }
+  .titlebar { display: flex; gap: 8px; align-items: center; padding: 8px 10px; margin: -12px -12px 8px; background: #8882; user-select: none; -webkit-user-select: none; cursor: default; }
+  #ctx-box { padding: 14px; border: 1px dashed #8888; border-radius: 6px; -webkit-user-select: none; user-select: none; }
+  #log { margin-top: 10px; font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 180px; overflow: auto; border-top: 1px solid #8884; padding-top: 6px; }
+</style>
+</head>
+<body>
+  <div class="titlebar" data-zapp-drag>
+    <span>Page title bar: drag here to move the window (data-zapp-drag)</span>
+    <button id="tb-button">a button in it still clicks</button>
+    <input id="tb-field" placeholder="a field in it still edits">
+  </div>
+  <h2>Signals (shared with Z)</h2>
+  <section>
+    count = <span id="count" class="value"></span>
+    <button id="plus">Page +1</button>
+    · native text field says <span id="note" class="value"></span>
+  </section>
+
+  <h2>Z command</h2>
+  <section>
+    <input id="name" placeholder="your name"> <button id="greet">Greet via Z</button>
+  </section>
+
+  <h2>Clipboard</h2>
+  <section>
+    <input id="clip" value="copied from a Zapp page"> <button id="copy">Copy</button> <button id="paste">Paste</button>
+  </section>
+
+  <h2>Shell</h2>
+  <section>
+    <button id="web">Open zapp repo in browser</button>
+    <button id="file">Try opening file:///etc/hosts (refused)</button>
+  </section>
+
+  <h2>Dialogs</h2>
+  <section>
+    <button id="open1">Open file…</button>
+    <button id="openN">Open files…</button>
+    <button id="dir">Choose folder…</button>
+    <button id="save">Save as… (writes nothing)</button>
+    <button id="ask">Ask a question</button>
+  </section>
+
+  <h2>New in step 4</h2>
+  <section>
+    <button id="csv">Download CSV (blob → ~/Downloads)</button>
+    <button id="txt">Download note (data: → ~/Downloads)</button>
+    <button id="own">Download a zapp:// file (cancelled)</button>
+    <button id="popup">window.open example.com</button>
+    <a href="https://example.com" target="_blank">target=_blank link</a>
+  </section>
+
+  <h2>Page dialogs (sheets)</h2>
+  <section>
+    <button id="js-alert">alert()</button>
+    <button id="js-confirm">confirm()</button>
+    <button id="js-prompt">prompt()</button>
+    <label>&lt;input type=file multiple&gt; <input id="picker" type="file" multiple></label>
+  </section>
+
+  <h2>This window (from the page)</h2>
+  <section>
+    <button id="win-min">win.minimize()</button>
+    <button id="win-zoom">win.zoom()</button>
+    <button id="win-close">win.close() (quits the demo)</button>
+  </section>
+
+  <h2>Window state (two-way signals)</h2>
+  <section>
+    <span id="state">…</span>
+    <button id="sig-full">fullscreen.set(!fullscreen)</button>
+    <button id="sig-zoom">zoomed.set(!zoomed)</button>
+    <button id="sig-min">minimized.set(true)</button>
+  </section>
+
+  <h2>Page context menus</h2>
+  <section>
+    <div id="ctx-box">Right-click here: the page's own native menu</div>
+    <button id="ctx-at">Menu under this button</button>
+    <span>· right-click anywhere else: WebKit's menu, with no Reload</span>
+  </section>
+
+  <div id="log"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
