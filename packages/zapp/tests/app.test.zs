@@ -2,9 +2,11 @@
 // with no AppKit.
 import { expect } from "std/test";
 import { thread } from "std/thread";
+import { delay } from "std/time";
+import { Signal } from "signals";
 import { View } from "../src/mount.zs";
 import { Button, Text } from "../src/view.zs";
-import { App, Window, effect, memo, memoWith, signal, signalWith } from "../src/zapp.zs";
+import { App, Window, effect, memo, memoWith, signal, signalWith, spawn } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 test "a window shows once its title, props, and layout are set" on thread.main {
@@ -98,8 +100,28 @@ test "a prop that reads an unready value waits, then keeps the last value it sho
   expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("");   // still shows "ready"
 }
 
+// Spawned work in these tests: it logs, waits, and logs again.
+async function load(seen: Log): void on thread.main {
+  let lines = seen;
+  lines.add("started");
+  await delay(10);
+  lines.add("loaded");
+}
+
+test "spawned work runs until it waits; when the App goes, the rest doesn't run" on thread.main {
+  let seen = new Log({ lines: Array<String>() });
+  {
+    let log = new Log({ lines: Array<String>() });
+    const host = new RecordingHost(log);
+    let app = App.withHost(host);
+    app.spawn(async move (): void => await load(seen));
+    expect(seen.take()).toEqual("started");
+  }
+  expect(seen.take()).toEqual("");   // cancelled where it waited
+}
+
 // The one test that publishes: a process publishes once.
-test "signal, memo, and effect make state in the runtime the app published" on thread.main {
+test "signal, memo, effect, and spawn use the app that published" on thread.main {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.publishing(host);
@@ -115,4 +137,19 @@ test "signal, memo, and effect make state in the runtime the app published" on t
   name.set("a");    // equal, so nothing runs
   app.settle();
   expect(seen.take()).toEqual("2 a!\n4 a!");
+  const status = signal("idle");
+  const content: View = Button({ title: move () => status.get(), onPress: move (): void => startRefresh(status) });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  log.clear();
+  host.windows[0].press(1);
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = loading");
+}
+
+// A handler's work: what it writes before it waits shows when the press settles.
+function startRefresh(status: Signal<String>): void on thread.main {
+  spawn(async move (): void => {
+    status.set("loading");
+    await delay(10);
+    status.set("loaded");
+  });
 }
