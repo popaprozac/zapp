@@ -1,10 +1,10 @@
 // The system clipboard's text. Main thread only.
 
 import { thread } from "std/thread";
-import { ClipboardError as PlatformClipboardError } from "./platform.zs";
+import { ClipboardError } from "./platform.zs";
 import { platform } from "./target.zs";
 
-export type ClipboardError = PlatformClipboardError;
+export { ClipboardError } from "./platform.zs";
 
 // The clipboard's text, or none when it holds no text.
 export function readText(): Option<String> on thread.main {

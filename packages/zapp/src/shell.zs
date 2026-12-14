@@ -2,10 +2,10 @@
 // manager, the trash. Main thread only.
 
 import { thread } from "std/thread";
-import { ShellError as PlatformShellError } from "./platform.zs";
+import { ShellError } from "./platform.zs";
 import { platform } from "./target.zs";
 
-export type ShellError = PlatformShellError;
+export { ShellError } from "./platform.zs";
 
 // Opens `address` in its default app: web URLs in the browser, mailto in mail.
 export function openURL(in address: String): void throws ShellError on thread.main {
