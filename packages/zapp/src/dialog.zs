@@ -2,18 +2,10 @@
 // user answers. Main thread only.
 
 import { thread } from "std/thread";
-import {
-  FileFilter as PlatformFileFilter,
-  MessageOptions as PlatformMessageOptions,
-  OpenDialogOptions as PlatformOpenDialogOptions,
-  SaveDialogOptions as PlatformSaveDialogOptions,
-} from "./platform.zs";
+import { MessageOptions, OpenDialogOptions, SaveDialogOptions } from "./platform.zs";
 import { platform } from "./target.zs";
 
-export type FileFilter = PlatformFileFilter;
-export type OpenDialogOptions = PlatformOpenDialogOptions;
-export type SaveDialogOptions = PlatformSaveDialogOptions;
-export type MessageOptions = PlatformMessageOptions;
+export { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions } from "./platform.zs";
 
 // A file's path, or none when the user cancels.
 export function openFile(in options: OpenDialogOptions): Option<String> on thread.main {

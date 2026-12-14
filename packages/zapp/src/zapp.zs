@@ -10,91 +10,54 @@ import { TaskScope } from "std/async";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
-import {
-  Adaptive as AdaptiveColor,
-  Border as BoxBorder,
-  Box as PaintBox,
-  ButtonKind as ButtonRole,
-  Color as PageColor,
-  ControlSize as ControlScale,
-  CustomFont as FamilyFont,
-  Font as TextFont,
-  Host,
-  NativeWindow,
-  Rgb as RgbColor,
-  Shadow as BoxShadow,
-  SystemFont as SystemTextFont,
-  TextAlign as TextAlignment,
-  TextStyle as FontTextStyle,
-  WindowSpec,
-} from "./host.zs";
+import { Host, NativeWindow, WindowSpec } from "./host.zs";
 import { Menu, defaultMenu } from "./menu.zs";
-import { View as AnyView, WindowTree } from "./mount.zs";
+import { View, WindowTree } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
-import {
-  Async as AsyncView,
-  Button as ButtonView,
-  Checkbox as CheckboxView,
-  Column as ColumnView,
-  Overlay as OverlayView,
-  Picker as PickerView,
-  PressState as PressableState,
-  Pressable as PressableView,
-  Progress as ProgressView,
-  ProgressKind as ProgressStyle,
-  Row as RowView,
-  Scroll as ScrollView,
-  ScrollAnchor as ScrollEdge,
-  Segmented as SegmentedView,
-  Show as ShowView,
-  Sidebar as SidebarView,
-  Slider as SliderView,
-  Spacer as SpacerView,
-  Split as SplitView,
-  Switch as SwitchView,
-  Text as TextView,
-  TextField as TextFieldView,
-  WebView as WebViewView,
-} from "./view.zs";
 
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
-export type View = AnyView;
-export type Row = RowView;
-export type Scroll = ScrollView;
-export type ScrollAnchor = ScrollEdge;
-export type Show = ShowView;
-export type Async = AsyncView;
-export type Column = ColumnView;
-export type Overlay = OverlayView;
-export type Pressable = PressableView;
-export type PressState = PressableState;
-export type Sidebar = SidebarView;
-export type Spacer = SpacerView;
-export type Text = TextView;
-export type Button = ButtonView;
-export type TextField = TextFieldView;
-export type Checkbox = CheckboxView;
-export type Switch = SwitchView;
-export type Slider = SliderView;
-export type Picker = PickerView;
-export type Segmented = SegmentedView;
-export type Progress = ProgressView;
-export type ProgressKind = ProgressStyle;
-export type WebView = WebViewView;
-export type Split = SplitView;
-export type Color = PageColor;
-export type Rgb = RgbColor;
-export type Adaptive = AdaptiveColor;
-export type Box = PaintBox;
-export type Border = BoxBorder;
-export type Shadow = BoxShadow;
-export type Font = TextFont;
-export type TextStyle = FontTextStyle;
-export type SystemFont = SystemTextFont;
-export type CustomFont = FamilyFont;
-export type TextAlign = TextAlignment;
-export type ButtonKind = ButtonRole;
-export type ControlSize = ControlScale;
+export { View } from "./mount.zs";
+export {
+  Async,
+  Button,
+  Checkbox,
+  Column,
+  Overlay,
+  Picker,
+  PressState,
+  Pressable,
+  Progress,
+  ProgressKind,
+  Row,
+  Scroll,
+  ScrollAnchor,
+  Segmented,
+  Show,
+  Sidebar,
+  Slider,
+  Spacer,
+  Split,
+  Switch,
+  Text,
+  TextField,
+  WebView,
+} from "./view.zs";
+// Colors, paint, and fonts the view kinds take (host.zs).
+export {
+  Adaptive,
+  Border,
+  Box,
+  ButtonKind,
+  Color,
+  ControlSize,
+  CustomFont,
+  Font,
+  Rgb,
+  Shadow,
+  SystemFont,
+  TextAlign,
+  TextStyle,
+} from "./host.zs";
 
 // The runtime App.create() made, for as long as that App lives, so app code
 // makes its state with signal() and the rest without passing a runtime.
