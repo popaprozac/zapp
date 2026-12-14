@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "paths": {
+      "@zapp/client": ["../../../packages/js/client/src/index.ts"],
+      "@zapp/client/*": ["../../../packages/js/client/src/*.ts"]
+    }
+  }
+}

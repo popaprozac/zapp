@@ -23,6 +23,11 @@ The previous Tauri-style implementation is archived at the tag
 - [`examples/kitchen-sink`](examples/kitchen-sink): one app that uses all of
   Zapp, written in `.zx`, to click through by hand after a change.
 
+## Templates
+
+- [`templates/hybrid`](templates/hybrid): a window filled by a WebView whose
+  page is the UI, sharing a signal and a command with Z through a bridge.
+
 ## Checking the packages
 
 The packages build with the `z` compiler from z-lang bf95d11d or later. From
@@ -34,7 +39,7 @@ z test packages/signals/tests/signals.test.zs
 z check packages/layout/src/layout.zs
 z test packages/layout/tests/layout.test.zs
 for t in bridge grants shell clipboard dialog downloads pageui navigation mount app window windowstate menu devserver; do z test packages/zapp/tests/$t.test.zs; done
-z check templates/hybrid/app.zs   # resolves zapp, signals, and layout through z.json
+(cd templates/hybrid && bun ../../packages/js/zx/src/cli.ts) && z check templates/hybrid/app.zs
 z check examples/minimal/main.zs
 (cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs
 bun scripts/check-platform.ts     # platform code only in src/macos/ and target.zs
