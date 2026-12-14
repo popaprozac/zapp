@@ -47,9 +47,13 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
 
 Code outside `packages/zapp/src/macos/` reaches the operating system only
 through the traits in `src/platform.zs` and `src/host.zs`. `src/target.zs` is
-the one other file that names a backend: `platform()` and `platformHost()`
-return the macOS ones. A backend that misses a requirement doesn't compile,
-so a new platform's work list is the traits.
+the one other file that names a backend: an `if comptime (target.macos)`
+branch over `std/target` declares `platform()` and `platformHost()`, which
+return the macOS ones. Z drops the other branches before resolving their
+imports, so a backend's files and headers are opened only when building for
+its platform; a platform with no branch fails to compile where `zapp` imports
+`platform()`. A backend that misses a requirement doesn't compile, so a new
+platform's work list is the traits and its branch in `target.zs`.
 
 - `Platform` holds calls that need no state of Zapp's: the clipboard, shell,
   dialogs, and window actions by the platform's number for a window
