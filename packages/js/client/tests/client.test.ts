@@ -124,14 +124,17 @@ describe("commands", () => {
     expect(bridge.code).toBe("bad-input");
   });
 
-  test("abort rejects at once and ignores the late result", async () => {
-    page(editor);
+  test("abort rejects at once, tells native to cancel, and ignores the late result", async () => {
+    const sent = page(editor);
     const save = connect("editor").commands.save;
     const controller = new AbortController();
     const call = save({ title: "t" }, { signal: controller.signal });
     controller.abort();
+    controller.abort();
     const error = (await call.catch((error) => error)) as BridgeError;
     expect(error.code).toBe("cancelled");
+    await Promise.resolve();
+    expect(sent.filter((text) => text.startsWith('{"kind":"cancel"'))).toEqual(['{"kind":"cancel","id":1}']);
     deliver({ results: [{ id: 1, result: { ok: { value: 7 } } }] });
   });
 });

@@ -1,6 +1,7 @@
 // Zapp's kitchen sink, to click through by hand: native views and form
 // controls, async values and spawn, a bundled font, menus, signals shared
-// with a page, a Z command, every platform grant, downloads, and window.open.
+// with a page, Z commands (one runs as a task), every platform grant,
+// downloads, and window.open.
 // Runs until its last window closes. See README.md.
 import console from "std/console";
 import math from "std/math";
@@ -22,6 +23,15 @@ export struct Event {
 function greet(in name: String): String throws Nothing on thread.main {
   if (name == "") return "Hello from Z! Type a name first.";
   return `Hello, ${name}! This string was built in Z.`;
+}
+
+// A task command: waits 3 s on main without blocking the window, then
+// answers. Aborting the call on the page cancels it where it waits.
+async function greetSlowly(in name: String): String throws Nothing on thread.main {
+  const who = name == "" ? "stranger" : copy name;
+  await delay(3000);
+  console.log(`slow greeting finished for ${who}`);   // never printed for a cancelled call
+  return `Hello slowly, ${who}! Z waited 3 s and the window kept running.`;
 }
 
 // State the whole app shares. The menu bar, the main window, and the
@@ -108,6 +118,7 @@ function run(): i32 on thread.main {
     ),
     commands: Array<BridgeCommand>(
       BridgeCommand.sync("greet", greet),
+      BridgeCommand.task("greetSlowly", greetSlowly),
       clipboardReadText(),
       clipboardWriteText(),
       shellOpenURL(),

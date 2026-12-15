@@ -170,9 +170,11 @@ function build(shape: Shape, send: (header: object, body?: unknown) => void) {
         if (abort?.aborted) return reject(new BridgeError("cancelled", `command ${command} was cancelled`));
         nextId += 1;
         const id = nextId;
-        // Commands run synchronously in native; aborting only stops waiting.
+        // Aborting stops waiting at once and asks native to cancel a task command.
         const cancel = () => {
-          if (pending.delete(id)) reject(new BridgeError("cancelled", `command ${command} was cancelled`));
+          if (!pending.delete(id)) return;
+          reject(new BridgeError("cancelled", `command ${command} was cancelled`));
+          send({ kind: "cancel", id });
         };
         abort?.addEventListener("abort", cancel, { once: true });
         pending.set(id, {
