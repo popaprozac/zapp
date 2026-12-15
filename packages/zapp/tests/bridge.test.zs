@@ -190,3 +190,12 @@ test "a withCaller command gets the window its session is bound to" on thread.ma
   session.receive("{\"kind\":\"call\",\"name\":\"window\",\"id\":2}\n{\"value\":{}}");
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":0}}},{"id":2,"result":{"ok":{"value":42}}}],"messages":[],"errors":[]})`);
 }
+
+test "one post can carry several messages joined by 0x1E" on thread.main {
+  // The string below holds a raw 0x1E byte between the two calls; Z has no escape for it.
+  const rt = new Runtime(RuntimeOptions());
+  const session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.sync("save", save)) }));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":1}\n{\"value\":{\"title\":\"t\"}}{\"kind\":\"call\",\"name\":\"save\",\"id\":2}\n{\"value\":{\"title\":\"\"}}");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}}],"messages":[],"errors":[]})`);
+}

@@ -12,7 +12,7 @@ const scope = globalThis as Record<string, unknown>;
 function page(commands: string[]) {
   const sent: string[] = [];
   scope.__zapp = { bridge: { name: "app", signals: {}, commands, channels: {} }, b() {} };
-  scope.webkit = { messageHandlers: { zapp: { postMessage: (text: string) => sent.push(text) } } };
+  scope.webkit = { messageHandlers: { zapp: { postMessage: (text: string) => sent.push(...text.split("\x1e")) } } };
   return sent;
 }
 
@@ -30,6 +30,7 @@ test("clipboard calls go out as granted commands", async () => {
   const sent = page(["zapp.clipboard.readText", "zapp.clipboard.writeText"]);
   const read = readText();
   const wrote = writeText("hi");
+  await Promise.resolve();   // later messages go at the microtask
   expect(sent.slice(1)).toEqual([
     `{"kind":"call","name":"zapp.clipboard.readText","id":1}\n{"value":{}}`,
     `{"kind":"call","name":"zapp.clipboard.writeText","id":2}\n{"value":"hi"}`,
@@ -46,6 +47,7 @@ test("a call the bridge doesn't grant rejects without sending", async () => {
   expect(error).toBeInstanceOf(BridgeError);
   expect(error.code).toBe("absent");
   expect(error.message).toBe("this page's bridge doesn't grant zapp.clipboard.writeText");
+  await Promise.resolve();   // later messages go at the microtask
   expect(sent.slice(1)).toEqual([]);
 });
 
@@ -62,6 +64,7 @@ test("dialogs send their options and resolve to the answer", async () => {
   const sent = page(["zapp.dialog.openFile", "zapp.dialog.message"]);
   const chosen = openFile({ title: "Open", filters: [{ extensions: ["md"] }] });
   const pressed = message({ message: "Delete?", buttons: ["Delete", "Cancel"] });
+  await Promise.resolve();   // later messages go at the microtask
   expect(sent.slice(1)).toEqual([
     `{"kind":"call","name":"zapp.dialog.openFile","id":1}\n{"value":{"title":"Open","filters":[{"extensions":["md"]}]}}`,
     `{"kind":"call","name":"zapp.dialog.message","id":2}\n{"value":{"message":"Delete?","buttons":["Delete","Cancel"]}}`,
@@ -81,6 +84,7 @@ test("a context menu sends its items with ids and runs the chosen one's onSelect
     { title: "Sort", items: [{ title: "By Name", checked: true, onSelect: () => ran.push("name") }] },
     { title: "Delete", enabled: false, onSelect: () => ran.push("delete") },
   ]);
+  await Promise.resolve();   // later messages go at the microtask
   expect(sent.slice(1)).toEqual([
     `{"kind":"call","name":"zapp.menu.popup","id":1}\n{"value":{"items":[` +
       `{"id":1,"title":"Rename"},{"separator":true},` +
@@ -96,6 +100,7 @@ test("a context menu at a point sends it; closing with no choice runs nothing", 
   const sent = page(["zapp.menu.popup"]);
   let ran = false;
   const shown = showContextMenu([{ title: "Copy", onSelect: () => (ran = true) }], { x: 12, y: 40 });
+  await Promise.resolve();   // later messages go at the microtask
   expect(sent.slice(1)).toEqual([
     `{"kind":"call","name":"zapp.menu.popup","id":1}\n{"value":{"items":[{"id":1,"title":"Copy"}],"positioned":true,"x":12,"y":40}}`,
   ]);
@@ -113,6 +118,7 @@ test("the current window's calls go out as granted commands with no input", asyn
   const sent = page(["zapp.window.minimize", "zapp.window.zoom", "zapp.window.close"]);
   const window = currentWindow();
   const calls = [window.minimize(), window.zoom(), window.close()];
+  await Promise.resolve();   // later messages go at the microtask
   expect(sent.slice(1)).toEqual([
     `{"kind":"call","name":"zapp.window.minimize","id":1}\n{"value":{}}`,
     `{"kind":"call","name":"zapp.window.zoom","id":2}\n{"value":{}}`,
@@ -128,10 +134,11 @@ test("a window call the bridge doesn't grant rejects as absent", async () => {
   expect(error.code).toBe("absent");
 });
 
-test("startDragging and doubleClickTitleBar go out as granted commands", () => {
+test("startDragging and doubleClickTitleBar go out as granted commands", async () => {
   const sent = page(["zapp.window.startDragging", "zapp.window.doubleClickTitleBar"]);
   void currentWindow().startDragging();
   void currentWindow().doubleClickTitleBar();
+  await Promise.resolve();   // later messages go at the microtask
   expect(sent.slice(1)).toEqual([
     `{"kind":"call","name":"zapp.window.startDragging","id":1}\n{"value":{}}`,
     `{"kind":"call","name":"zapp.window.doubleClickTitleBar","id":2}\n{"value":{}}`,

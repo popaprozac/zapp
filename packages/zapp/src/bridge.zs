@@ -464,7 +464,23 @@ export class BridgeSession on thread.main {
   }
 
   // A page message: a header line, then the body.
+  // One post from the page: messages joined by 0x1E (the client bundles a
+  // task's later messages), each `header\nbody`.
   function receive(inout this, in text: String): void {
+    const size = text.byteLength;
+    let start: usize = 0;
+    let index: usize = 0;
+    while (index <= size) {
+      if (index == size || text.byteAt(index) == 30) {
+        const part = text.copyBytes(start, index);
+        this.receiveOne(in part);
+        start = index + 1;
+      }
+      index = index + 1;
+    }
+  }
+
+  private function receiveOne(inout this, in text: String): void {
     const size = text.byteLength;
     if (size > INBOUND_LIMIT) {
       this.report(`message of ${size} bytes dropped: the limit is ${INBOUND_LIMIT}`);
