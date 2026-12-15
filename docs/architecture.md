@@ -886,7 +886,10 @@ WebView({
 - Wire: JSON text. A page message goes through
   `webkit.messageHandlers.zapp` as a header line, then a body:
   `{"kind":"set","name":"title","seq":3}` then `{"value":"Draft"}`. Kinds are
-  `hello`, `set`, `call`, and `post`. Native answers once per tick, after the
+  `hello`, `set`, `call`, and `post`. A task's first message is posted at
+  once; the ones it sends after that are posted together at its microtask,
+  joined by byte 0x1E, which JSON text never contains, so a burst of calls
+  crosses to native once. Native answers once per tick, after the
   flush and layout, with one `evaluateJavaScript` batch of patches, command
   results, channel messages, and errors. Signal values and command inputs and
   results travel as `{"value": ...}`; channel messages travel bare.

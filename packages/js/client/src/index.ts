@@ -111,8 +111,28 @@ export function connect(name: string): BridgeShape {
   if (injected.bridge.name !== name) {
     throw new BridgeError("absent", `this page's bridge is "${injected.bridge.name}", not "${name}"`);
   }
-  const send = (header: object, body?: unknown) =>
-    handler.postMessage(body === undefined ? JSON.stringify(header) : `${JSON.stringify(header)}\n${JSON.stringify(body)}`);
+  // A task's first message goes at once; the ones after it in that task go
+  // together at its microtask, joined by 0x1E, which JSON text never holds.
+  // One post costs one trip to native, so a burst of calls costs one.
+  let queued: string[] = [];
+  let busy = false;
+  const flush = () => {
+    busy = false;
+    if (queued.length === 0) return;
+    const text = queued.join("\x1e");
+    queued = [];
+    handler.postMessage(text);
+  };
+  const send = (header: object, body?: unknown) => {
+    const text = body === undefined ? JSON.stringify(header) : `${JSON.stringify(header)}\n${JSON.stringify(body)}`;
+    if (busy) {
+      queued.push(text);
+      return;
+    }
+    busy = true;
+    queueMicrotask(flush);
+    handler.postMessage(text);
+  };
   const bridge = build(injected.bridge, send);
   injected.b = bridge.apply;
   connection = { name, bridge: bridge.shape };

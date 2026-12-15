@@ -7,7 +7,7 @@ const scope = globalThis as Record<string, unknown>;
 function page(shape: object) {
   const sent: string[] = [];
   scope.__zapp = { bridge: shape, b() {} };
-  scope.webkit = { messageHandlers: { zapp: { postMessage: (text: string) => sent.push(text) } } };
+  scope.webkit = { messageHandlers: { zapp: { postMessage: (text: string) => sent.push(...text.split("\x1e")) } } };
   return sent;
 }
 
@@ -33,12 +33,13 @@ afterEach(() => {
 });
 
 describe("connect", () => {
-  test("reads the snapshot synchronously and says hello", () => {
+  test("reads the snapshot synchronously and says hello", async () => {
     const sent = page(editor);
     const zapp = connect("editor");
     expect(zapp.signals.title.get()).toBe("Draft");
     expect(zapp.signals.count.get()).toBe(2);
     expect(zapp.signals.count.set).toBeUndefined();
+    await Promise.resolve();   // later messages go at the microtask
     expect(sent).toEqual([`{"kind":"hello"}`]);
     expect(connect("editor")).toBe(zapp);
   });
@@ -51,13 +52,14 @@ describe("connect", () => {
 });
 
 describe("signals", () => {
-  test("a set shows at once and native's value wins once acked", () => {
+  test("a set shows at once and native's value wins once acked", async () => {
     const sent = page(editor);
     const title = connect("editor").signals.title;
     const seen: unknown[] = [];
     title.subscribe((value) => seen.push(value));
     title.set!("Mine");
     expect(title.get()).toBe("Mine");
+    await Promise.resolve();   // later messages go at the microtask
     expect(sent[1]).toBe(`{"kind":"set","name":"title","seq":1}\n{"value":"Mine"}`);
     // Another page's value, flushed before native saw this write: kept local.
     deliver({ patches: [{ name: "title", wire: { value: "Theirs" } }] });
@@ -100,6 +102,7 @@ describe("commands", () => {
     const ok = save({ title: "t" });
     const failed = save({ title: "" });
     const refused = save(3);
+    await Promise.resolve();   // later messages go at the microtask
     expect(sent.slice(1)).toEqual([
       `{"kind":"call","name":"save","id":1}\n{"value":{"title":"t"}}`,
       `{"kind":"call","name":"save","id":2}\n{"value":{"title":""}}`,
@@ -134,7 +137,7 @@ describe("commands", () => {
 });
 
 describe("channels", () => {
-  test("listeners hear messages; posts go out bare; access follows the bridge", () => {
+  test("listeners hear messages; posts go out bare; access follows the bridge", async () => {
     const sent = page(editor);
     const { presence, status } = connect("editor").channels;
     const heard: unknown[] = [];
@@ -144,6 +147,7 @@ describe("channels", () => {
     deliver({ messages: [{ name: "presence", message: { line: 4, column: 0 } }] });
     expect(heard).toEqual([{ line: 3, column: 7 }]);
     presence.post!({ line: 1, column: 1 });
+    await Promise.resolve();   // later messages go at the microtask
     expect(sent[1]).toBe(`{"kind":"post","name":"presence"}\n{"line":1,"column":1}`);
     expect(status.post).toBeUndefined();
   });
@@ -156,4 +160,21 @@ test("native's errors go to the console", () => {
   deliver({ errors: ["signal count is read-only"] });
   expect(logged).toHaveBeenCalledWith("zapp bridge: signal count is read-only");
   logged.mockRestore();
+});
+
+test("a task's first message goes at once; the rest go as one post at its microtask", async () => {
+  page(editor);
+  const posts: string[] = [];
+  scope.webkit = { messageHandlers: { zapp: { postMessage: (text: string) => posts.push(text) } } };
+  const bridge = connect("editor");
+  bridge.signals.title.set!("a");
+  bridge.channels.presence.post!({ line: 1 });
+  expect(posts).toEqual([`{"kind":"hello"}`]);
+  await Promise.resolve();
+  expect(posts).toEqual([
+    `{"kind":"hello"}`,
+    `{"kind":"set","name":"title","seq":1}\n{"value":"a"}\x1e{"kind":"post","name":"presence"}\n{"line":1}`,
+  ]);
+  bridge.signals.title.set!("b");   // a later task's first message goes at once again
+  expect(posts[2]).toBe(`{"kind":"set","name":"title","seq":2}\n{"value":"b"}`);
 });
