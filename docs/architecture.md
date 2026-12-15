@@ -866,11 +866,15 @@ WebView({
 - Signals mirror into the page. `untyped` holds JSON text that pages own and
   share; a write must be JSON, and the page sees `unknown`.
 - Bridges are built on the main thread, and their entries run there.
-- Commands are synchronous: `(in input: I) => O throws E on thread.main` runs
-  inside the message callback, so it may use AppKit and suits short work. A
-  named handler must be declared `on thread.main` (Z doesn't yet accept a
-  plain function there). Z infers the type arguments from the handler.
-  Commands that run as tasks come with Z's native async.
+- `BridgeCommand.sync` handlers, `(in input: I) => O throws E on
+  thread.main`, run inside the message callback, so they may use AppKit and
+  suit short work. A named handler must be declared `on thread.main` (Z
+  doesn't yet accept a plain function there). Z infers the type arguments from
+  the handler.
+- `BridgeCommand.task` handlers, `async (in input: I) => O throws E on
+  thread.main`, run as a task on main for each call. A result goes out in the
+  first batch after its task finishes. Closing the page cancels its tasks
+  where they wait, and a result that arrives after that goes nowhere.
 - `BridgeCommand.withCaller` handlers also get a `Caller`: `window` is the
   page's window number (`NSWindow.windowNumber`), set when the page mounts,
   or 0 when its session isn't in a window. `bridge.zs` stays free of WebKit;
