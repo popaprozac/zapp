@@ -1,7 +1,8 @@
+import { TaskScope } from "std/async";
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
-import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Caller, Channel, Nothing } from "../src/bridge.zs";
+import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Caller, Channel, Nothing, Reply } from "../src/bridge.zs";
 
 export struct Note {
   title: String;
@@ -186,7 +187,7 @@ test "a withCaller command gets the window its session is bound to" on thread.ma
   }));
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"window\",\"id\":1}\n{\"value\":{}}");
-  session.bind(Caller({ window: 42 }));
+  session.bind(Caller({ window: 42 }), move (): void => {});
   session.receive("{\"kind\":\"call\",\"name\":\"window\",\"id\":2}\n{\"value\":{}}");
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":0}}},{"id":2,"result":{"ok":{"value":42}}}],"messages":[],"errors":[]})`);
 }
@@ -198,4 +199,51 @@ test "one post can carry several messages joined by 0x1E" on thread.main {
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":1}\n{\"value\":{\"title\":\"t\"}}{\"kind\":\"call\",\"name\":\"save\",\"id\":2}\n{\"value\":{\"title\":\"\"}}");
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}}],"messages":[],"errors":[]})`);
+}
+
+// Task commands: one that answers without waiting, and a reply sent later.
+async function measure(in note: Note): i32 throws SaveError on thread.main {
+  if (note.title == "") throw SaveError({ reason: "empty title" });
+  return i32(note.title.byteLength);
+}
+
+test "a task that doesn't wait answers in its call's batch" on thread.main {
+  let session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.task("measure", measure)) }));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"measure\",\"id\":1}\n{\"value\":{\"title\":\"abc\"}}");
+  session.receive("{\"kind\":\"call\",\"name\":\"measure\",\"id\":2}\n{\"value\":{\"title\":\"\"}}");
+  session.receive("{\"kind\":\"call\",\"name\":\"measure\",\"id\":3}\n{\"value\":3}");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":3}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}},{"id":3,"result":{"bridge":{"code":"bad-input","message":"expected JSON object"}}}],"messages":[],"errors":[]})`);
+}
+
+// Keeps each call's Reply so the test can answer it later, as a waiting task does.
+class Held on thread.main {
+  replies: Array<Reply>;
+
+  function keep(inout this, reply: Reply): void {
+    this.replies.push(reply);
+  }
+}
+
+test "a reply sent later settles to go out, and goes nowhere once the page closes" on thread.main {
+  let heard = new Heard({ lines: Array<String>() });
+  let held = new Held({ replies: Array<Reply>() });
+  let session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(new BridgeCommand({
+    name: "later",
+    call: move (in caller: Caller, in input: String, tasks: TaskScope, reply: Reply): void => held.keep(reply),
+  })) }));
+  session.bind(Caller({ window: 1 }), move (): void => heard.add("settle"));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"later\",\"id\":1}\n{\"value\":null}");
+  expect(session.batch()).toEqual("");          // nothing until it replies
+  const first = held.replies[0];
+  first.send("{\"ok\":{\"value\":7}}");
+  expect(heard.lines.length).toEqual(1);
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}}],"messages":[],"errors":[]})`);
+  session.receive("{\"kind\":\"call\",\"name\":\"later\",\"id\":2}\n{\"value\":null}");
+  session.dispose();
+  const second = held.replies[1];
+  second.send("{\"ok\":{\"value\":8}}");
+  expect(heard.lines.length).toEqual(1);
+  expect(session.batch()).toEqual("");
 }
