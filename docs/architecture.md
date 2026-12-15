@@ -873,8 +873,9 @@ WebView({
   the handler.
 - `BridgeCommand.task` handlers, `async (in input: I) => O throws E on
   thread.main`, run as a task on main for each call. A result goes out in the
-  first batch after its task finishes. Closing the page cancels its tasks
-  where they wait, and a result that arrives after that goes nowhere.
+  first batch after its task finishes. Aborting the call on the page, or
+  closing the page, cancels its task where it waits, and a result that
+  arrives after that goes nowhere.
 - `BridgeCommand.withCaller` handlers also get a `Caller`: `window` is the
   page's window number (`NSWindow.windowNumber`), set when the page mounts,
   or 0 when its session isn't in a window. `bridge.zs` stays free of WebKit;
@@ -890,7 +891,8 @@ WebView({
 - Wire: JSON text. A page message goes through
   `webkit.messageHandlers.zapp` as a header line, then a body:
   `{"kind":"set","name":"title","seq":3}` then `{"value":"Draft"}`. Kinds are
-  `hello`, `set`, `call`, and `post`. A task's first message is posted at
+  `hello`, `set`, `call`, `cancel` (a header alone, naming the call's `id`),
+  and `post`. A task's first message is posted at
   once; the ones it sends after that are posted together at its microtask,
   joined by byte 0x1E, which JSON text never contains, so a burst of calls
   crosses to native once. Native answers once per tick, after the
@@ -941,7 +943,8 @@ JS contract (`@zapp/client`):
 - A command is `(input, { signal }) => Promise<O>`. It rejects with
   `CommandError`, whose `error` is the command's typed error, or with
   `BridgeError` (`bad-input`, `unknown`, `encode`, `cancelled`). Aborting
-  stops waiting; the command still runs.
+  rejects at once with `cancelled` and cancels a task command where it
+  waits; a sync command has already run.
 - A channel has `listen(listener)`, which returns an unsubscribe function, and
   `post(message)`, each present only with that access.
 - `ZAsyncSignal<T, E>` adds `status` and `error` (with async memos; not

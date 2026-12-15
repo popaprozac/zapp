@@ -1,6 +1,7 @@
-import { TaskScope } from "std/async";
+import { TaskControl, TaskScope } from "std/async";
 import { expect } from "std/test";
 import { thread } from "std/thread";
+import { delay } from "std/time";
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Caller, Channel, Nothing, Reply } from "../src/bridge.zs";
 
@@ -230,7 +231,10 @@ test "a reply sent later settles to go out, and goes nowhere once the page close
   let held = new Held({ replies: Array<Reply>() });
   let session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(new BridgeCommand({
     name: "later",
-    call: move (in caller: Caller, in input: String, tasks: TaskScope, reply: Reply): void => held.keep(reply),
+    call: move (in caller: Caller, in input: String, tasks: TaskScope, reply: Reply): Option<TaskControl> => {
+      held.keep(reply);
+      return Option.none;
+    },
   })) }));
   session.bind(Caller({ window: 1 }), move (): void => heard.add("settle"));
   session.receive("{\"kind\":\"hello\"}");
@@ -246,4 +250,39 @@ test "a reply sent later settles to go out, and goes nowhere once the page close
   second.send("{\"ok\":{\"value\":8}}");
   expect(heard.lines.length).toEqual(1);
   expect(session.batch()).toEqual("");
+}
+
+async function waitLong(): void on thread.main {
+  await delay(60000);
+}
+
+// Keeps each task's control so the test can see whether the page cancelled it.
+class Controls on thread.main {
+  started: Array<TaskControl>;
+
+  function keep(inout this, control: TaskControl): void {
+    this.started.push(control);
+  }
+}
+
+test "cancelling a call cancels its task; an unknown call is ignored" on thread.main {
+  let controls = new Controls({ started: Array<TaskControl>() });
+  let session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(new BridgeCommand({
+    name: "wait",
+    call: move (in caller: Caller, in input: String, tasks: TaskScope, reply: Reply): Option<TaskControl> => {
+      const control = tasks.schedule(thread.main, async move (): void => await waitLong());
+      controls.keep(control);
+      return Option.some(control);
+    },
+  })) }));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"wait\",\"id\":1}\n{\"value\":null}");
+  session.receive("{\"kind\":\"call\",\"name\":\"wait\",\"id\":2}\n{\"value\":null}");
+  session.receive("{\"kind\":\"cancel\",\"id\":2}");
+  session.receive("{\"kind\":\"cancel\",\"id\":9}");
+  const first = controls.started[0];
+  const second = controls.started[1];
+  expect(first.isCancellationRequested).toEqual(false);
+  expect(second.isCancellationRequested).toEqual(true);
+  expect(session.batch()).toEqual("");          // no results, no errors
 }

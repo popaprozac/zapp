@@ -7,7 +7,7 @@
 //   {"value":"Draft"}
 // Native answers once per tick with one batch script (BridgeSession.batch).
 
-import { TaskScope } from "std/async";
+import { TaskControl, TaskScope } from "std/async";
 import json from "std/json";
 import { thread } from "std/thread";
 import { Memo, Signal } from "signals";
@@ -118,23 +118,25 @@ export struct Caller {
 }
 
 // A command as the bridge sees it: a page's {"value":input} to a result,
-// sent through `reply` now or, from a task in `tasks`, later.
+// sent through `reply` now or, from a task in `tasks`, later. A task returns
+// its control so the page can cancel it.
 export class BridgeCommand on thread.main {
   name: String;
-  call: (in caller: Caller, in input: String, tasks: TaskScope, reply: Reply) => void on thread.main;
+  call: (in caller: Caller, in input: String, tasks: TaskScope, reply: Reply) => Option<TaskControl> on thread.main;
 
   // Runs on main inside the message callback, so it may use AppKit and is for
   // short work.
   static function sync<I, O, E>(name: String, handler: (in input: I) => O throws E on thread.main): BridgeCommand {
     return new BridgeCommand({
       name: name,
-      call: move (in caller: Caller, in text: String, tasks: TaskScope, reply: Reply): void => {
+      call: move (in caller: Caller, in text: String, tasks: TaskScope, reply: Reply): Option<TaskControl> => {
         const decoded = attempt json.decode<Wire<I>>(in text);
         const result = match (decoded) {
           success(input) => respond<O, E>(attempt handler(in input.value));
           failure(error) => bridgeFailure("bad-input", copy error.message);
         };
         reply.send(result);
+        return Option.none;
       },
     });
   }
@@ -143,26 +145,28 @@ export class BridgeCommand on thread.main {
   static function withCaller<I, O, E>(name: String, handler: (in caller: Caller, in input: I) => O throws E on thread.main): BridgeCommand {
     return new BridgeCommand({
       name: name,
-      call: move (in caller: Caller, in text: String, tasks: TaskScope, reply: Reply): void => {
+      call: move (in caller: Caller, in text: String, tasks: TaskScope, reply: Reply): Option<TaskControl> => {
         const decoded = attempt json.decode<Wire<I>>(in text);
         const result = match (decoded) {
           success(input) => respond<O, E>(attempt handler(in caller, in input.value));
           failure(error) => bridgeFailure("bad-input", copy error.message);
         };
         reply.send(result);
+        return Option.none;
       },
     });
   }
 
   // Runs as a task on main: other events run while it waits, and the page's
   // promise settles when it returns. For file, network, and other slow work.
-  // Closing the page cancels it where it waits; its result then goes nowhere.
+  // Aborting the call on the page, or closing the page, cancels it where it
+  // waits; its result then goes nowhere.
   static function task<I, O, E>(name: String, handler: async (in input: I) => O throws E on thread.main): BridgeCommand {
     return new BridgeCommand({
       name: name,
-      call: move (in caller: Caller, in text: String, tasks: TaskScope, reply: Reply): void => {
+      call: move (in caller: Caller, in text: String, tasks: TaskScope, reply: Reply): Option<TaskControl> => {
         const job = new TaskCall<I, O, E>({ run: handler, body: copy text, reply: reply });
-        const started = tasks.schedule(thread.main, async move (): void => await answerLater<I, O, E>(job));
+        return Option.some(tasks.schedule(thread.main, async move (): void => await answerLater<I, O, E>(job)));
       },
     });
   }
@@ -211,6 +215,12 @@ export class Reply on thread.main {
       failure(error) => {}
     }
   }
+}
+
+// A task command's call that hasn't answered, so the page can cancel it.
+class Running on thread.main {
+  id: i32;
+  control: TaskControl;
 }
 
 function respond<O, E>(ran: Result<O, E>): String {
@@ -387,10 +397,10 @@ export function isEmpty(in bridge: Bridge): boolean {
 }
 
 struct Header {
-  kind: String;                    // hello, set, call, post
+  kind: String;                    // hello, set, call, cancel, post
   name: String = "";
   seq: i32 = 0;                    // set: the page's write number, acked in the patch
-  id: i32 = 0;                     // call: echoed in the result
+  id: i32 = 0;                     // call: echoed in the result; cancel: the call
 }
 
 // Which signals need a patch. Not main-isolated: the signals runtime runs the
@@ -423,6 +433,9 @@ export class BridgeSession on thread.main {
   private receiving: boolean;             // in receive(): its caller settles after
   private settle: Option<() => void on thread.main>;   // sends a task's late result
   private closed: boolean;                // disposed: late results go nowhere
+  private running: Array<Running>;        // task calls not yet answered
+  private calling: i32;                   // the call being started; 0 between calls
+  private answeredAtOnce: boolean;        // that call answered before it returned
 
   private constructor(in bridge: Bridge) {
     this.dirty = new Dirty({ flags: Array<boolean>() });
@@ -437,6 +450,9 @@ export class BridgeSession on thread.main {
     this.receiving = false;
     this.settle = Option.none;
     this.closed = false;
+    this.running = Array<Running>();
+    this.calling = 0;
+    this.answeredAtOnce = false;
     let problems = Array<String>();
     duplicates(in bridge, inout problems);
     this.errors = joinAll(in problems);
@@ -609,6 +625,7 @@ export class BridgeSession on thread.main {
   function dispose(inout this): void {
     this.closed = true;
     this.tasks = new TaskScope();   // dropping the old one on main cancels its tasks
+    this.running = Array<Running>();
     let index: usize = 0;
     while (index < this.forwarding.length) {
       this.forwarding[index].dispose();
@@ -665,6 +682,10 @@ export class BridgeSession on thread.main {
       this.call(in header.name, header.id, in body);
       return;
     }
+    if (header.kind == "cancel") {
+      this.cancel(header.id);
+      return;
+    }
     if (header.kind == "post") {
       this.post(in header.name, in body);
       return;
@@ -710,13 +731,48 @@ export class BridgeSession on thread.main {
     } else {
       const call = this.commands[index].call;
       const caller = copy this.caller;
-      call(in caller, in body, this.tasks, reply);
+      this.calling = id;
+      this.answeredAtOnce = false;
+      const started = call(in caller, in body, this.tasks, reply);
+      this.calling = 0;
+      match (started) {
+        some(control) => {
+          if (!this.answeredAtOnce) this.running.push(new Running({ id: id, control: control }));
+        }
+        none => {}
+      }
     }
+  }
+
+  // The page gave up on a call: cancel its task where it waits.
+  private function cancel(inout this, id: i32): void {
+    let index: usize = 0;
+    while (index < this.running.length) {
+      const entry = this.running[index];
+      if (entry.id == id) {
+        const requested = entry.control.requestCancel();
+      }
+      index = index + 1;
+    }
+    this.forget(id);
+  }
+
+  private function forget(inout this, id: i32): void {
+    let kept = Array<Running>();
+    let index: usize = 0;
+    while (index < this.running.length) {
+      const entry = this.running[index];
+      if (entry.id != id) kept.push(entry);
+      index = index + 1;
+    }
+    this.running = kept;
   }
 
   // A call's result, now or from a task; a late one settles to be sent.
   internal function answer(inout this, id: i32, in result: String): void {
     if (this.closed) return;
+    if (id == this.calling) this.answeredAtOnce = true;
+    else this.forget(id);
     const item = `{"id":${id},"result":${result}}`;
     this.results = this.results == "" ? item : `${this.results},${item}`;
     if (this.receiving) return;

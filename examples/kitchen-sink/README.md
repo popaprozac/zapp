@@ -7,9 +7,10 @@ opens three windows:
 
 - **Zapp progress**: a sidebar of native views (buttons, `Show`,
   `Pressable`, text in the bundled `skeleton` font) beside a WebView. The
-  page shares signals with Z, calls a Z command, posts on a channel, and
-  tries every platform grant: clipboard, shell, dialogs, downloads, window
-  controls and state, and context menus. The menu bar has a Demo menu.
+  page shares signals with Z, calls Z commands (one as a cancellable task),
+  posts on a channel, and tries every platform grant: clipboard, shell,
+  dialogs, downloads, window controls and state, and context menus. The menu
+  bar has a Demo menu.
 - **Controls**: every form control, bound to signals that the text beside
   each one reads back, and an async value loaded with `spawn`.
 - **Chat**: a bottom-anchored `Scroll` that keeps its place when older

@@ -47,6 +47,14 @@ note.subscribe(showNote);
 
 $("plus").onclick = () => count.set(count.get() + 1);
 $("greet").onclick = call("greet", () => zapp.commands.greet($("name").value));
+let slow;   // the running slow greeting's AbortController
+$("slow").onclick = () => {
+  slow?.abort();
+  slow = new AbortController();
+  const { signal } = slow;
+  call("greetSlowly", () => zapp.commands.greetSlowly($("name").value, { signal }))();
+};
+$("cancel-slow").onclick = () => slow?.abort();
 $("copy").onclick = call("clipboard.writeText", () => writeText($("clip").value));
 $("paste").onclick = call("clipboard.readText", () => readText());
 $("web").onclick = call("shell.openURL", () => openURL("https://github.com/popaprozac/zapp"));
