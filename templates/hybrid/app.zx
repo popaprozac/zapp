@@ -4,6 +4,7 @@
 import { build } from "std/build";
 import { App, WebView, Window, signal } from "zapp";
 import { Bridge, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
+import { shellOpenURL } from "zapp/grants";
 import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
 
 // A command the page calls with `zapp.commands.greet(name)`.
@@ -30,11 +31,12 @@ function run(): i32 on thread.main {
     MenuItem.window
   )}));
 
-  // What the page may reach: connect("hybrid") in web/app.js.
+  // What the page may reach: connect("hybrid") in web/app.js. shellOpenURL
+  // grants openURL from @zapp/client/shell, for web and mail links only.
   const bridge = Bridge({
     name: "hybrid",
     signals: Array<BridgeSignal>(BridgeSignal.write("count", count)),
-    commands: Array<BridgeCommand>(BridgeCommand.sync("greet", greet)),
+    commands: Array<BridgeCommand>(BridgeCommand.sync("greet", greet), shellOpenURL()),
   });
 
   app.open(

@@ -26,7 +26,8 @@ The previous Tauri-style implementation is archived at the tag
 ## Templates
 
 - [`templates/hybrid`](templates/hybrid): a window filled by a WebView whose
-  page is the UI, sharing a signal and a command with Z through a bridge.
+  page is the UI, sharing a signal and a command with Z through a bridge and
+  opening a link through a grant.
 
 ## Checking the packages
 
