@@ -4,7 +4,8 @@
 import WebKit from "WebKit/WebKit.h";
 import { thread } from "std/thread";
 
-export class Downloads on thread.main implements WebKit.WKDownloadDelegate {
+@thread(main)
+export class Downloads implements WebKit.WKDownloadDelegate {
   folder: String;
 
   function destination(
@@ -20,14 +21,16 @@ export class Downloads on thread.main implements WebKit.WKDownloadDelegate {
   }
 }
 
-export function downloadsFolder(): String on thread.main {
+@thread(main)
+export function downloadsFolder(): String {
   const home: String = WebKit.NSHomeDirectory();
   return `${home}/Downloads`;
 }
 
 // `suggested` in `folder`, numbered like Finder ("report 2.csv") when taken.
 // Only the last path component is used: the page chose the name.
-export function uniqueDestination(in folder: String, in suggested: String): String on thread.main {
+@thread(main)
+export function uniqueDestination(in folder: String, in suggested: String): String {
   const proposed: WebKit.NSString = copy suggested;
   let name: String = proposed.lastPathComponent;
   if (name == "" || name == "." || name == ".." || name == "/") name = "download";

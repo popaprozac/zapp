@@ -4,7 +4,8 @@ import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { pageAlert, promptField } from "../src/macos/pageui.zs";
 
-function titles(in box: WebKit.NSAlert): String on thread.main {
+@thread(main)
+function titles(in box: WebKit.NSAlert): String {
   let joined = "";
   let index: usize = 0;
   while (index < box.buttons.count) {
@@ -18,7 +19,8 @@ function titles(in box: WebKit.NSAlert): String on thread.main {
   return joined;
 }
 
-test "alert() gets its message and OK" on thread.main {
+@thread(main)
+test "alert() gets its message and OK" {
   const box = pageAlert("Saved", false);
   const message: String = box.messageText;
   expect(message).toEqual("Saved");
@@ -26,13 +28,15 @@ test "alert() gets its message and OK" on thread.main {
   expect(buttons).toEqual("OK");
 }
 
-test "confirm() and prompt() add Cancel after OK" on thread.main {
+@thread(main)
+test "confirm() and prompt() add Cancel after OK" {
   const box = pageAlert("Delete it?", true);
   const buttons = titles(in box);
   expect(buttons).toEqual("OK,Cancel");
 }
 
-test "a prompt's field starts with the page's default text, or empty" on thread.main {
+@thread(main)
+test "a prompt's field starts with the page's default text, or empty" {
   const drafted = promptField("draft");
   const text: String = drafted.stringValue;
   expect(text).toEqual("draft");

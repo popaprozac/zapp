@@ -20,7 +20,8 @@ import { Page, openPage } from "./page.zs";
 import { PressListener, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
 
-export class MacWindow on thread.main implements NativeWindow {
+@thread(main)
+export class MacWindow implements NativeWindow {
   private window: AppWindow;
   private root: HostView;
   private views: Array<WebKit.NSView>;        // by ViewId; the content view first
@@ -55,7 +56,7 @@ export class MacWindow on thread.main implements NativeWindow {
     this.events = Option.none;
   }
 
-  function listen(inout this, resized: () => void on thread.main, closed: () => void on thread.main, changed: () => void on thread.main): void {
+  function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void): void {
     let content = this.root;
     content.listen(this.keep(0, resized));
     let window = this.window;
@@ -215,7 +216,7 @@ export class MacWindow on thread.main implements NativeWindow {
     return this.add(parent, label, true);
   }
 
-  function addButton(inout this, parent: ViewId, pressed: () => void on thread.main): ViewId {
+  function addButton(inout this, parent: ViewId, pressed: @thread(main) () => void): ViewId {
     const control = WebKit.NSButton.alloc().init();
     control.bezelStyle = WebKit.NSBezelStylePush;
     const id = this.add(parent, control, false);
@@ -223,7 +224,7 @@ export class MacWindow on thread.main implements NativeWindow {
     return id;
   }
 
-  function addTextField(inout this, parent: ViewId, in placeholder: String, edited: (in text: String) => void on thread.main, submitted: Option<() => void on thread.main>): ViewId {
+  function addTextField(inout this, parent: ViewId, in placeholder: String, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
     let control = new EditableField(WebKit.NSMakeRect(0, 0, 0, 0));
     control.placeholderString = copy placeholder;
     const listener = new EditListener({ run: edited });
@@ -242,14 +243,14 @@ export class MacWindow on thread.main implements NativeWindow {
     return id;
   }
 
-  function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: (checked: boolean) => void on thread.main): ViewId {
+  function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: @thread(main) (checked: boolean) => void): ViewId {
     const control = makeToggle(isSwitch);
     const id = this.add(parent, control, false);
     this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => toggled(isOn(control))) }));
     return id;
   }
 
-  function addSlider(inout this, parent: ViewId, slid: (value: f64) => void on thread.main): ViewId {
+  function addSlider(inout this, parent: ViewId, slid: @thread(main) (value: f64) => void): ViewId {
     const control = WebKit.NSSlider.alloc().init();
     control.setVertical(false);
     control.continuous = true;
@@ -260,7 +261,7 @@ export class MacWindow on thread.main implements NativeWindow {
     return id;
   }
 
-  function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: (index: usize) => void on thread.main): ViewId {
+  function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: @thread(main) (index: usize) => void): ViewId {
     const control = makeChoice(segmented);
     const id = this.add(parent, control, false);
     this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => {
@@ -280,7 +281,7 @@ export class MacWindow on thread.main implements NativeWindow {
     return this.add(parent, control, false);
   }
 
-  function addPressable(inout this, parent: ViewId, pressed: () => void on thread.main, changed: (state: Interaction) => void on thread.main): ViewId {
+  function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
     const listener = PressListener.create(this.views.length, pressed, changed);
     this.presses.push(listener);
     return this.add(parent, makePressable(listener), false);
@@ -333,14 +334,14 @@ export class MacWindow on thread.main implements NativeWindow {
     }
   }
 
-  function addPane(inout this, split: ViewId, width: f32, resized: () => void on thread.main): ViewId {
+  function addPane(inout this, split: ViewId, width: f32, resized: @thread(main) () => void): ViewId {
     let pane = new HostView(WebKit.NSMakeRect(0, 0, f64(width), 0));
     const id = this.add(split, pane, false);
     pane.listen(this.keep(id.index, resized));
     return id;
   }
 
-  function addWebView(inout this, parent: ViewId, in spec: PageSpec, session: Option<BridgeSession>, settle: () => void on thread.main): ViewId {
+  function addWebView(inout this, parent: ViewId, in spec: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): ViewId {
     const page = openPage(in spec, session, settle);
     const view = page.view;
     const id = this.add(parent, view, false);
@@ -348,7 +349,7 @@ export class MacWindow on thread.main implements NativeWindow {
     return id;
   }
 
-  function setContextMenu(inout this, view: ViewId, items: () => Array<MenuItem> on thread.main, settle: () => void on thread.main, quit: () => void on thread.main): void {
+  function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     this.menus.push(new Kept<objc.Adapter<WebKit.NSMenuDelegate>>({ view: view.index, item: attachContextMenu(this.views[view.index], items, settle, quit) }));
   }
 
@@ -540,7 +541,7 @@ export class MacWindow on thread.main implements NativeWindow {
     }
   }
 
-  private function keep(inout this, view: usize, run: () => void on thread.main): Listener {
+  private function keep(inout this, view: usize, run: @thread(main) () => void): Listener {
     const listener = new Listener({ run: run });
     this.listeners.push(new Kept<Listener>({ view: view, item: listener }));
     return listener;
@@ -556,27 +557,31 @@ export class MacWindow on thread.main implements NativeWindow {
 }
 
 // Something a view keeps alive, by the view's ViewId index.
-class Kept<T> on thread.main {
+@thread(main)
+class Kept<T> {
   view: usize;
   item: T;
 }
 
 // A checkbox or a switch, off.
-function makeToggle(isSwitch: boolean): WebKit.NSControl on thread.main {
+@thread(main)
+function makeToggle(isSwitch: boolean): WebKit.NSControl {
   if (isSwitch) return WebKit.NSSwitch.alloc().init();
   const checkbox = WebKit.NSButton.alloc().init();
   checkbox.setButtonType(WebKit.NSButtonTypeSwitch);
   return checkbox;
 }
 
-function isOn(control: WebKit.NSControl): boolean on thread.main {
+@thread(main)
+function isOn(control: WebKit.NSControl): boolean {
   if (control instanceof WebKit.NSButton) return control.state == WebKit.NSControlStateValueOn;
   if (control instanceof WebKit.NSSwitch) return control.state == WebKit.NSControlStateValueOn;
   return false;
 }
 
 // A pop-up button or a segmented control of one selection, with no options.
-function makeChoice(segmented: boolean): WebKit.NSControl on thread.main {
+@thread(main)
+function makeChoice(segmented: boolean): WebKit.NSControl {
   if (segmented) {
     const control = WebKit.NSSegmentedControl.alloc().init();
     control.trackingMode = WebKit.NSSegmentSwitchTrackingSelectOne;
@@ -588,13 +593,15 @@ function makeChoice(segmented: boolean): WebKit.NSControl on thread.main {
 }
 
 // The option a choice shows as selected; -1: none.
-function chosenIndex(control: WebKit.NSControl): isize on thread.main {
+@thread(main)
+function chosenIndex(control: WebKit.NSControl): isize {
   if (control instanceof WebKit.NSPopUpButton) return control.indexOfSelectedItem;
   if (control instanceof WebKit.NSSegmentedControl) return control.selectedSegment;
   return -1;
 }
 
-function popUpShows(popUp: WebKit.NSPopUpButton, in options: Array<String>): boolean on thread.main {
+@thread(main)
+function popUpShows(popUp: WebKit.NSPopUpButton, in options: Array<String>): boolean {
   if (usize(popUp.numberOfItems) != options.length) return false;
   let index: usize = 0;
   while (index < options.length) {
@@ -605,7 +612,8 @@ function popUpShows(popUp: WebKit.NSPopUpButton, in options: Array<String>): boo
   return true;
 }
 
-function segmentsShow(control: WebKit.NSSegmentedControl, in options: Array<String>): boolean on thread.main {
+@thread(main)
+function segmentsShow(control: WebKit.NSSegmentedControl, in options: Array<String>): boolean {
   if (usize(control.segmentCount) != options.length) return false;
   let index: usize = 0;
   while (index < options.length) {
@@ -619,7 +627,8 @@ function segmentsShow(control: WebKit.NSSegmentedControl, in options: Array<Stri
 }
 
 // The native window for `spec`, not yet shown.
-internal function makeWindow(in spec: WindowSpec): AppWindow on thread.main {
+@thread(main)
+internal function makeWindow(in spec: WindowSpec): AppWindow {
   const minWidth = f64(spec.minWidth);
   const minHeight = f64(spec.minHeight);
   // AppKit applies the minimum only to the user's resizing.
@@ -638,13 +647,15 @@ internal function makeWindow(in spec: WindowSpec): AppWindow on thread.main {
   return native;
 }
 
-function isFullscreen(in window: WebKit.NSWindow): boolean on thread.main {
+@thread(main)
+function isFullscreen(in window: WebKit.NSWindow): boolean {
   return (window.styleMask & WebKit.NSWindowStyleMaskFullScreen) == WebKit.NSWindowStyleMaskFullScreen;
 }
 
 // A control's fitting size; an empty text field reports width 0. Layout
 // calls it on the main thread.
-function measureFitting(view: WebKit.NSView): Measure on thread.main {
+@thread(main)
+function measureFitting(view: WebKit.NSView): Measure {
   return Measure.create(move (proposal: Proposal): Size => {
     const fitting = view.fittingSize;
     return Size({ width: math.toF32(fitting.width), height: math.toF32(fitting.height) });
@@ -654,7 +665,8 @@ function measureFitting(view: WebKit.NSView): Measure on thread.main {
 // A wrapping label's size at the proposed width; none asks for one line. A
 // text with a line limit cuts its last line short rather than grow past the
 // width: AppKit reports a one-line limit's whole line.
-function measureText(label: WebKit.NSTextField): Measure on thread.main {
+@thread(main)
+function measureText(label: WebKit.NSTextField): Measure {
   return Measure.create(move (proposal: Proposal): Size => {
     let width: f64 = 0;
     match (proposal.width) {
@@ -674,9 +686,10 @@ function measureText(label: WebKit.NSTextField): Measure on thread.main {
 // Tells the window's tree when its fullscreen, minimized, zoomed, or key
 // state may have changed. The user moving or resizing the window ends its
 // zoom transition, and fullscreen owns its frame.
-class WindowEvents on thread.main implements WebKit.NSWindowDelegate {
+@thread(main)
+class WindowEvents implements WebKit.NSWindowDelegate {
   window: AppWindow;
-  changed: () => void on thread.main;
+  changed: @thread(main) () => void;
 
   function willMove(in notification: WebKit.NSNotification): void as "windowWillMove:" {
     let window = this.window;
@@ -735,16 +748,18 @@ class WindowEvents on thread.main implements WebKit.NSWindowDelegate {
 }
 
 // A callback from a native view.
-class Listener on thread.main {
-  run: () => void on thread.main;
+@thread(main)
+class Listener {
+  run: @thread(main) () => void;
 
   function call(): void {
     this.run();
   }
 }
 
-class EditListener on thread.main {
-  run: (in text: String) => void on thread.main;
+@thread(main)
+class EditListener {
+  run: @thread(main) (in text: String) => void;
 
   function call(in text: String): void {
     this.run(in text);
@@ -753,7 +768,8 @@ class EditListener on thread.main {
 
 // A layout root's view (a window's content or a split pane): top-left origin
 // like layout's Frame; reports when AppKit resizes it.
-class HostView extends WebKit.NSView on thread.main {
+@thread(main)
+class HostView extends WebKit.NSView {
   private resized: Option<Weak<Listener>>;
 
   constructor(frame: WebKit.NSRect) {
@@ -788,7 +804,8 @@ class HostView extends WebKit.NSView on thread.main {
 // layer properties and resolves its colors for the view's appearance, light
 // or dark, again whenever it changes. Once its box clips, the children sit in
 // a clipper above the backdrop, so the clip doesn't cut the backdrop's shadow.
-internal class FlippedView extends WebKit.NSView on thread.main {
+@thread(main)
+internal class FlippedView extends WebKit.NSView {
   private backdrop: WebKit.NSBox | null;
   private clipper: WebKit.NSView | null;
   private inset: f64;       // the clipper's, from each edge: a clipping box's border
@@ -850,7 +867,8 @@ internal class FlippedView extends WebKit.NSView on thread.main {
 }
 
 // Paints `view` with `box`, adding its backdrop the first time.
-internal function paintContainer(view: FlippedView, in box: Box): void on thread.main {
+@thread(main)
+internal function paintContainer(view: FlippedView, in box: Box): void {
   let backdrop = view.backdropView();
   if (backdrop == null) {
     const made = makeBackdrop(view.bounds);
@@ -875,7 +893,8 @@ internal function paintContainer(view: FlippedView, in box: Box): void on thread
 // backdrop; it stays, and fills the view again when the box stops clipping.
 // shortcut: a child added after that goes beside the clipper, not in it; route
 // MacWindow.add through the clipper once views can mount after start.
-function clipChildren(view: FlippedView, in box: Box): void on thread.main {
+@thread(main)
+function clipChildren(view: FlippedView, in box: Box): void {
   let clipper = view.clipperView();
   if (clipper == null) {
     if (!box.clip) return;
@@ -908,7 +927,8 @@ function clipChildren(view: FlippedView, in box: Box): void on thread.main {
   view.fit();
 }
 
-function makeBackdrop(frame: WebKit.NSRect): WebKit.NSBox on thread.main {
+@thread(main)
+function makeBackdrop(frame: WebKit.NSRect): WebKit.NSBox {
   const box = WebKit.NSBox.alloc().initWithFrame(frame);
   box.boxType = WebKit.NSBoxCustom;
   box.titlePosition = WebKit.NSNoTitle;
@@ -917,7 +937,8 @@ function makeBackdrop(frame: WebKit.NSRect): WebKit.NSBox on thread.main {
 }
 
 // The box's own shape casts it, so a clear box with children casts none.
-function shadowOf(shadow: Shadow): WebKit.NSShadow | null on thread.main {
+@thread(main)
+function shadowOf(shadow: Shadow): WebKit.NSShadow | null {
   match (shadow) {
     none => return null;
     small => return makeShadow(0.15, 3, 1);
@@ -928,7 +949,8 @@ function shadowOf(shadow: Shadow): WebKit.NSShadow | null on thread.main {
 
 // `drop` points below the box; in the box's unflipped coordinates, up is
 // positive.
-function makeShadow(opacity: f64, blur: f64, drop: f64): WebKit.NSShadow on thread.main {
+@thread(main)
+function makeShadow(opacity: f64, blur: f64, drop: f64): WebKit.NSShadow {
   const shadow = WebKit.NSShadow.alloc().init();
   shadow.shadowColor = WebKit.NSColor.shadowColor.colorWithAlphaComponent(opacity);
   shadow.shadowBlurRadius = blur;
@@ -938,7 +960,8 @@ function makeShadow(opacity: f64, blur: f64, drop: f64): WebKit.NSShadow on thre
 
 // A sidebar's container: flipped like FlippedView, drawn with the sidebar
 // material behind the window.
-class SidebarView extends WebKit.NSVisualEffectView on thread.main {
+@thread(main)
+class SidebarView extends WebKit.NSVisualEffectView {
   constructor(frame: WebKit.NSRect) {
     super.initWithFrame(frame);
     this.material = WebKit.NSVisualEffectMaterialSidebar;
@@ -956,7 +979,8 @@ class SidebarView extends WebKit.NSVisualEffectView on thread.main {
 // width and the other panes share the rest in proportion, or equally while
 // they are all 0 wide. AppKit drags the dividers. Holding priorities would
 // do this, but only under Auto Layout, which Zapp doesn't use.
-class SplitView extends WebKit.NSSplitView on thread.main {
+@thread(main)
+class SplitView extends WebKit.NSSplitView {
   private holdsFirst: boolean;
 
   constructor(holdsFirst: boolean) {
@@ -1012,7 +1036,8 @@ class SplitView extends WebKit.NSSplitView on thread.main {
 // display refresh, so layout and a WebView follow every step. AppKit's own
 // animation leaves a WebView at its old size until the end. Reduce Motion, a
 // hidden window, and fullscreen get AppKit's frames at once.
-class AppWindow extends WebKit.NSWindow on thread.main {
+@thread(main)
+class AppWindow extends WebKit.NSWindow {
   private closed: Option<Weak<Listener>>;
   private displayLink: QuartzCore.CADisplayLink | null;   // only while a transition runs
   private startFrame: WebKit.CGRect;
@@ -1263,7 +1288,8 @@ class AppWindow extends WebKit.NSWindow on thread.main {
 }
 
 // A display link on the window's screen, ticking at up to its refresh rate.
-function createDisplay(in window: AppWindow): QuartzCore.CADisplayLink on thread.main {
+@thread(main)
+function createDisplay(in window: AppWindow): QuartzCore.CADisplayLink {
   const link = window.displayLinkWithTarget(window, selector: objc.selector(AppWindow.onDisplay));
   const screen = window.screen;
   if (screen != null) {
@@ -1300,7 +1326,8 @@ function equalSizes(left: WebKit.CGRect, right: WebKit.CGRect): boolean {
 
 // A text field that reports each edit.
 // Presses `field`'s window's default button, unless it's disabled.
-function pressPrimary(field: WebKit.NSTextField): void on thread.main {
+@thread(main)
+function pressPrimary(field: WebKit.NSTextField): void {
   const window = field.window;
   if (window == null) return;
   const cell = window.defaultButtonCell;
@@ -1309,7 +1336,8 @@ function pressPrimary(field: WebKit.NSTextField): void on thread.main {
   if (button instanceof WebKit.NSButton) button.performClick(null);
 }
 
-class EditableField extends WebKit.NSTextField on thread.main {
+@thread(main)
+class EditableField extends WebKit.NSTextField {
   private edited: Option<Weak<EditListener>>;
 
   constructor(frame: WebKit.NSRect) {

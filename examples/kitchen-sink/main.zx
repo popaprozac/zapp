@@ -20,14 +20,16 @@ export struct Event {
 }
 
 // Named and main-only: Z doesn't yet take a plain function as a handler.
-function greet(in name: String): String throws Nothing on thread.main {
+@thread(main)
+function greet(in name: String): String throws Nothing {
   if (name == "") return "Hello from Z! Type a name first.";
   return `Hello, ${name}! This string was built in Z.`;
 }
 
 // A task command: waits 3 s on main without blocking the window, then
 // answers. Aborting the call on the page cancels it where it waits.
-async function greetSlowly(in name: String): String throws Nothing on thread.main {
+@thread(main)
+async function greetSlowly(in name: String): String throws Nothing {
   const who = name == "" ? "stranger" : copy name;
   await delay(3000);
   console.log(`slow greeting finished for ${who}`);   // never printed for a cancelled call
@@ -36,7 +38,8 @@ async function greetSlowly(in name: String): String throws Nothing on thread.mai
 
 // State the whole app shares. The menu bar, the main window, and the
 // Controls window read it with state.get(); nothing passes it to them.
-class AppState on thread.main {
+@thread(main)
+class AppState {
   count: Signal<i32>;
 }
 
@@ -50,7 +53,8 @@ async function fetchGreeting(): String {
 
 // The sidebar's right-click menu, built each time it opens: Reset shows only
 // when there's something to reset.
-function sidebarItems(): Array<MenuItem> on thread.main {
+@thread(main)
+function sidebarItems(): Array<MenuItem> {
   const shared = state.get();
   const count = shared.count;
   let items = Array<MenuItem>(MenuItem.item({ title: () => "Add One", onSelect: move () => count.set(count.get() + 1) }));
@@ -62,7 +66,8 @@ function sidebarItems(): Array<MenuItem> on thread.main {
   return items;
 }
 
-function run(): i32 on thread.main {
+@thread(main)
+function run(): i32 {
   let app = App.create();
   app.fonts(Array<String>("fonts/skeleton.ttf"));
   const keep = state.initialize(new AppState({ count: signal(i32(0)) }));   // as long as the App
@@ -249,7 +254,8 @@ function run(): i32 on thread.main {
 
 // A message: older ones (negative) come from Load older. Every third is
 // "mine", every fourth is long enough to wrap.
-function bubble(at: i32): View on thread.main {
+@thread(main)
+function bubble(at: i32): View {
   const mine = at % 3 == 0;
   const label = at < 0 ? `Older message ${-at}` : `Message ${at}`;
   const text = at % 4 == 0 ? `${label}: a longer one that wraps across the bubble, to show text measured inside a scroll` : label;
@@ -275,7 +281,8 @@ function bubble(at: i32): View on thread.main {
 
 // A chat: a bottom-anchored Scroll of up to 80 messages, Send adds the next,
 // Load older adds three above.
-function chatWindow(): Window on thread.main {
+@thread(main)
+function chatWindow(): Window {
   const sent = signal(i32(12));
   const older = signal(false);
   let messages = Array<View>(
@@ -308,7 +315,8 @@ function chatWindow(): Window on thread.main {
 }
 
 // Every form control, bound to signals that the texts beside them read back.
-function controlsWindow(): Window on thread.main {
+@thread(main)
+function controlsWindow(): Window {
   // An async value: loading until the worker's result comes back to main.
   const greeting = asyncValue<String>();
   // The App owns the load: quitting cancels it instead of waiting.

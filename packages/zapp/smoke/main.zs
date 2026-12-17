@@ -12,7 +12,8 @@ import { App, Button, Column, Row, Sidebar, Spacer, Split, Text, TextField, View
 import WebKit from "WebKit/WebKit.h";
 
 // The views the script finds in the window, by AppKit class.
-class Found on thread.main {
+@thread(main)
+class Found {
   window: WebKit.NSWindow;
   content: WebKit.NSView;
   button: WebKit.NSButton;
@@ -55,7 +56,8 @@ function describe(rect: WebKit.NSRect): String {
 }
 
 // Runs the script, one step per run-loop turn.
-class Driver extends WebKit.NSView on thread.main {
+@thread(main)
+class Driver extends WebKit.NSView {
   private found: Option<Weak<Found>>;
 
   constructor() {
@@ -94,7 +96,8 @@ class Driver extends WebKit.NSView on thread.main {
 }
 
 // One step of the script; returns whether another step follows.
-function step(found: Found): boolean on thread.main {
+@thread(main)
+function step(found: Found): boolean {
   found.step = found.step + 1;
   const width = found.content.bounds.size.width;
   const divider = found.split.dividerThickness;
@@ -166,7 +169,8 @@ function step(found: Found): boolean on thread.main {
 }
 
 // Finds the pane's controls under a view, depth first.
-function collect(in view: WebKit.NSView, inout found: Found): void on thread.main {
+@thread(main)
+function collect(in view: WebKit.NSView, inout found: Found): void {
   const children = view.subviews;
   let index: usize = 0;
   while (index < children.count) {
@@ -194,7 +198,8 @@ function collect(in view: WebKit.NSView, inout found: Found): void on thread.mai
   }
 }
 
-function run(): i32 on thread.main {
+@thread(main)
+function run(): i32 {
   const app = App.create();
   const rt = app.runtime();
   const query = rt.signal("");
@@ -255,6 +260,6 @@ function run(): i32 on thread.main {
   return found.failures;
 }
 
-async function main(): i32 {
-  return await on thread.main run();
+function main(): i32 {
+  return run();
 }

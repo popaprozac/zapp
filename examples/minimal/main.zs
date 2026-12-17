@@ -3,7 +3,8 @@
 import { Align, Insets, Style } from "layout";
 import { App, Button, ButtonKind, Column, Text, View, Window, signal } from "zapp";
 
-function run(): i32 on thread.main {
+@thread(main)
+function run(): i32 {
   let app = App.create();
   const count = signal(i32(0));
   app.open(Window({

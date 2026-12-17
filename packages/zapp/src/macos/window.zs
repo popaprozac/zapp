@@ -3,23 +3,27 @@
 import AppKit from "AppKit/AppKit.h";
 import { thread } from "std/thread";
 
-function found(window: isize): AppKit.NSWindow | null on thread.main {
+@thread(main)
+function found(window: isize): AppKit.NSWindow | null {
   return AppKit.NSApplication.sharedApplication.windowWithWindowNumber(window);
 }
 
-export function minimize(window: isize): void on thread.main {
+@thread(main)
+export function minimize(window: isize): void {
   const native = found(window);
   if (native != null) native.miniaturize(null);
 }
 
-export function zoom(window: isize): void on thread.main {
+@thread(main)
+export function zoom(window: isize): void {
   const native = found(window);
   if (native != null) native.zoom(null);
 }
 
 // Like the close button, after the current event: closing tears down views
 // whose callback may be the caller.
-export function close(window: isize): void on thread.main {
+@thread(main)
+export function close(window: isize): void {
   const native = found(window);
   if (native != null) {
     AppKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => native.performClose(null));
@@ -28,7 +32,8 @@ export function close(window: isize): void on thread.main {
 
 // Brings the window to the front of the app's windows. Doesn't bring the
 // app in front of other apps.
-export function focus(window: isize): void on thread.main {
+@thread(main)
+export function focus(window: isize): void {
   const native = found(window);
   if (native != null) native.makeKeyAndOrderFront(null);
 }
@@ -37,7 +42,8 @@ export function focus(window: isize): void on thread.main {
 // bar and Dock. (A new window opens where NSWindow.center puts it, a little
 // above the middle, as Mac windows do.) The system's Center has no public
 // API; this copies it.
-export function center(window: isize, animate: boolean): void on thread.main {
+@thread(main)
+export function center(window: isize, animate: boolean): void {
   const native = found(window);
   if (native == null) return;
   let screen = native.screen;
@@ -64,7 +70,8 @@ internal function centeredFrame(frame: AppKit.NSRect, area: AppKit.NSRect): AppK
 
 // Moves a window to `frame` in a fixed time, by eye against Window > Center;
 // AppKit's default grows with the distance moved.
-function slide(window: AppKit.NSWindow, frame: AppKit.NSRect): void on thread.main {
+@thread(main)
+function slide(window: AppKit.NSWindow, frame: AppKit.NSRect): void {
   AppKit.NSAnimationContext.runAnimationGroup(move (context: AppKit.NSAnimationContext): void => {
     context.duration = 0.2;
     window.animator().setFrame(frame, display: true);
@@ -75,7 +82,8 @@ function slide(window: AppKit.NSWindow, frame: AppKit.NSRect): void on thread.ma
 // current event is usually the press or a drag, but it can be another event
 // while the button is still down. Then the drag starts from a press made at
 // the mouse, as tao does. Once the button is up there's nothing to drag.
-export function startDragging(window: isize): void on thread.main {
+@thread(main)
+export function startDragging(window: isize): void {
   const application = AppKit.NSApplication.sharedApplication;
   const native = found(window);
   if (native == null || (AppKit.NSEvent.pressedMouseButtons & 1) == 0) return;
@@ -118,7 +126,8 @@ internal function titleBarAction(setting: String): TitleBarAction {
 
 // Fill has no public API, so this copies Window > Fill as center copies
 // Center.
-export function doubleClickTitleBar(window: isize): void on thread.main {
+@thread(main)
+export function doubleClickTitleBar(window: isize): void {
   const native = found(window);
   if (native == null) return;
   let setting: String = "";   // unset zooms

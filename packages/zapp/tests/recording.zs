@@ -52,21 +52,23 @@ export class Log {
 }
 
 // What later() queued; RecordingHost.runLater runs it.
-export class Later on thread.main {
-  runs: Array<() => void on thread.main>;
+@thread(main)
+export class Later {
+  runs: Array<@thread(main) () => void>;
 
-  function add(inout this, run: () => void on thread.main): void {
+  function add(inout this, run: @thread(main) () => void): void {
     this.runs.push(run);
   }
 
-  function take(inout this): Array<() => void on thread.main> {
+  function take(inout this): Array<@thread(main) () => void> {
     const taken = copy this.runs;
-    this.runs = Array<() => void on thread.main>();
+    this.runs = Array<@thread(main) () => void>();
     return taken;
   }
 }
 
-export class RecordingHost on thread.main implements Host {
+@thread(main)
+export class RecordingHost implements Host {
   log: Log;
   windows: Array<RecordingWindow>;   // in the order opened
   queued: Later;
@@ -74,7 +76,7 @@ export class RecordingHost on thread.main implements Host {
   constructor(log: Log) {
     this.log = log;
     this.windows = Array<RecordingWindow>();
-    this.queued = new Later({ runs: Array<() => void on thread.main>() });
+    this.queued = new Later({ runs: Array<@thread(main) () => void>() });
   }
 
   // Runs what later() queued, in order, as the run loop would after the
@@ -90,7 +92,7 @@ export class RecordingHost on thread.main implements Host {
     }
   }
 
-  function setMenuBar(inout this, in menu: Menu, settle: () => void on thread.main, quit: () => void on thread.main): void {
+  function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     this.log.add(`menu bar, ${menu.items.length} menus`);
   }
 
@@ -116,7 +118,7 @@ export class RecordingHost on thread.main implements Host {
     log.add("stop");
   }
 
-  function later(run: () => void on thread.main): void {
+  function later(run: @thread(main) () => void): void {
     let queued = this.queued;
     queued.add(run);
   }
@@ -127,32 +129,32 @@ export class RecordingHost on thread.main implements Host {
 struct Hook {
   event: String;    // "press", "submit", "resize", "close", or "change"
   view: usize;
-  run: () => void on thread.main;
+  run: @thread(main) () => void;
 }
 
 struct PressHook {
   view: usize;
-  run: (state: Interaction) => void on thread.main;
+  run: @thread(main) (state: Interaction) => void;
 }
 
 struct EditHook {
   view: usize;
-  run: (in text: String) => void on thread.main;
+  run: @thread(main) (in text: String) => void;
 }
 
 struct ToggleHook {
   view: usize;
-  run: (checked: boolean) => void on thread.main;
+  run: @thread(main) (checked: boolean) => void;
 }
 
 struct SlideHook {
   view: usize;
-  run: (value: f64) => void on thread.main;
+  run: @thread(main) (value: f64) => void;
 }
 
 struct ChoiceHook {
   view: usize;
-  run: (index: usize) => void on thread.main;
+  run: @thread(main) (index: usize) => void;
 }
 
 // What the window shows, by ViewId: a class, so calls that aren't inout can
@@ -171,7 +173,8 @@ class Shown {
 // Every view measures 100 by 20 and the scale is 1, so frames are whole
 // points. Pages aren't loaded, and sendPages isn't recorded: every settle
 // calls it.
-export class RecordingWindow on thread.main implements NativeWindow {
+@thread(main)
+export class RecordingWindow implements NativeWindow {
   private log: Log;
   private shown: Shown;
   private hooks: Array<Hook>;
@@ -294,7 +297,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
     this.fire("change", 0);
   }
 
-  function listen(inout this, resized: () => void on thread.main, closed: () => void on thread.main, changed: () => void on thread.main): void {
+  function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void): void {
     this.hooks.push(Hook({ event: "resize", view: 0, run: resized }));
     this.hooks.push(Hook({ event: "close", view: 0, run: closed }));
     this.hooks.push(Hook({ event: "change", view: 0, run: changed }));
@@ -381,14 +384,14 @@ export class RecordingWindow on thread.main implements NativeWindow {
     return view;
   }
 
-  function addButton(inout this, parent: ViewId, pressed: () => void on thread.main): ViewId {
+  function addButton(inout this, parent: ViewId, pressed: @thread(main) () => void): ViewId {
     const view = this.add(parent);
     this.hooks.push(Hook({ event: "press", view: view.index, run: pressed }));
     this.record(`button ${view.index} in ${parent.index}`);
     return view;
   }
 
-  function addTextField(inout this, parent: ViewId, in placeholder: String, edited: (in text: String) => void on thread.main, submitted: Option<() => void on thread.main>): ViewId {
+  function addTextField(inout this, parent: ViewId, in placeholder: String, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
     const view = this.add(parent);
     this.edits.push(EditHook({ view: view.index, run: edited }));
     match (submitted) {
@@ -399,7 +402,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
     return view;
   }
 
-  function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: (checked: boolean) => void on thread.main): ViewId {
+  function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: @thread(main) (checked: boolean) => void): ViewId {
     const view = this.add(parent);
     this.toggles.push(ToggleHook({ view: view.index, run: toggled }));
     if (isSwitch) this.record(`switch ${view.index} in ${parent.index}`);
@@ -407,14 +410,14 @@ export class RecordingWindow on thread.main implements NativeWindow {
     return view;
   }
 
-  function addSlider(inout this, parent: ViewId, slid: (value: f64) => void on thread.main): ViewId {
+  function addSlider(inout this, parent: ViewId, slid: @thread(main) (value: f64) => void): ViewId {
     const view = this.add(parent);
     this.slides.push(SlideHook({ view: view.index, run: slid }));
     this.record(`slider ${view.index} in ${parent.index}`);
     return view;
   }
 
-  function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: (index: usize) => void on thread.main): ViewId {
+  function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: @thread(main) (index: usize) => void): ViewId {
     const view = this.add(parent);
     this.choices.push(ChoiceHook({ view: view.index, run: chosen }));
     if (segmented) this.record(`segmented ${view.index} in ${parent.index}`);
@@ -440,7 +443,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
     return view;
   }
 
-  function addPane(inout this, split: ViewId, width: f32, resized: () => void on thread.main): ViewId {
+  function addPane(inout this, split: ViewId, width: f32, resized: @thread(main) () => void): ViewId {
     const view = this.add(split);
     this.shown.sizes[view.index] = Size({ width: width, height: 0 });
     this.hooks.push(Hook({ event: "resize", view: view.index, run: resized }));
@@ -478,13 +481,13 @@ export class RecordingWindow on thread.main implements NativeWindow {
     shown.offsets[scroll.index] = y;
   }
 
-  function addWebView(inout this, parent: ViewId, in page: PageSpec, session: Option<BridgeSession>, settle: () => void on thread.main): ViewId {
+  function addWebView(inout this, parent: ViewId, in page: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): ViewId {
     const view = this.add(parent);
     this.record(`page ${view.index} in ${parent.index}: ${page.entry}`);
     return view;
   }
 
-  function setContextMenu(inout this, view: ViewId, items: () => Array<MenuItem> on thread.main, settle: () => void on thread.main, quit: () => void on thread.main): void {
+  function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     this.record(`context menu on ${view.index}`);
   }
 
@@ -547,7 +550,7 @@ export class RecordingWindow on thread.main implements NativeWindow {
     this.record(`color ${view.index} = ${colorName(in color)}`);
   }
 
-  function addPressable(inout this, parent: ViewId, pressed: () => void on thread.main, changed: (state: Interaction) => void on thread.main): ViewId {
+  function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
     const view = this.add(parent);
     this.hooks.push(Hook({ event: "press", view: view.index, run: pressed }));
     this.interactions.push(PressHook({ view: view.index, run: changed }));

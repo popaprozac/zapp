@@ -9,7 +9,8 @@ import { addFontFile } from "./font.zs";
 import { NativeMenu, installMenuBar } from "./menu.zs";
 import { MacWindow } from "./views.zs";
 
-export class MacHost on thread.main implements Host {
+@thread(main)
+export class MacHost implements Host {
   private bar: Option<NativeMenu>;
 
   constructor() {
@@ -18,7 +19,7 @@ export class MacHost on thread.main implements Host {
     application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
   }
 
-  function setMenuBar(inout this, in menu: Menu, settle: () => void on thread.main, quit: () => void on thread.main): void {
+  function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     this.bar = Option.some(installMenuBar(in menu, settle, quit));
   }
 
@@ -49,7 +50,7 @@ export class MacHost on thread.main implements Host {
     if (wake != null) application.postEvent(wake, atStart: true);
   }
 
-  function later(run: () => void on thread.main): void {
+  function later(run: @thread(main) () => void): void {
     WebKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => run());
   }
 }

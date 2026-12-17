@@ -9,7 +9,8 @@ import { Button, Text } from "../src/view.zs";
 import { App, Window, effect, memo, memoWith, signal, signalWith, spawn } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
-test "a window shows once its title, props, and layout are set" on thread.main {
+@thread(main)
+test "a window shows once its title, props, and layout are set" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -18,7 +19,8 @@ test "a window shows once its title, props, and layout are set" on thread.main {
   expect(log.take()).toEqual("open 300x200\ntext 1 in 0\ntext 1 = Hello\ntitle Main\nframe 1 = 0,0 300x200\nshow");
 }
 
-test "closing a window releases it; closing the last one stops the host" on thread.main {
+@thread(main)
+test "closing a window releases it; closing the last one stops the host" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -33,7 +35,8 @@ test "closing a window releases it; closing the last one stops the host" on thre
   expect(log.take()).toEqual("release\nstop");
 }
 
-test "an app that sets no menu bar gets the default when it runs" on thread.main {
+@thread(main)
+test "an app that sets no menu bar gets the default when it runs" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -42,7 +45,8 @@ test "an app that sets no menu bar gets the default when it runs" on thread.main
   expect(code).toEqual(0);
 }
 
-test "fonts hands each file to the host, in order" on thread.main {
+@thread(main)
+test "fonts hands each file to the host, in order" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -50,7 +54,8 @@ test "fonts hands each file to the host, in order" on thread.main {
   expect(log.take()).toEqual("font fonts/Archivo-Regular.ttf\nfont fonts/Archivo-Bold.ttf");
 }
 
-test "a write made outside Zapp's callbacks shows after the current event" on thread.main {
+@thread(main)
+test "a write made outside Zapp's callbacks shows after the current event" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -67,7 +72,8 @@ test "a write made outside Zapp's callbacks shows after the current event" on th
   expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = ready");
 }
 
-test "a callback's own settle leaves nothing for the late one" on thread.main {
+@thread(main)
+test "a callback's own settle leaves nothing for the late one" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -83,7 +89,8 @@ test "a callback's own settle leaves nothing for the late one" on thread.main {
   expect(log.take()).toEqual("");
 }
 
-test "a prop that reads an unready value waits, then keeps the last value it showed" on thread.main {
+@thread(main)
+test "a prop that reads an unready value waits, then keeps the last value it showed" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -101,14 +108,16 @@ test "a prop that reads an unready value waits, then keeps the last value it sho
 }
 
 // Spawned work in these tests: it logs, waits, and logs again.
-async function load(seen: Log): void on thread.main {
+@thread(main)
+async function load(seen: Log): void {
   let lines = seen;
   lines.add("started");
   await delay(10);
   lines.add("loaded");
 }
 
-test "spawned work runs until it waits; when the App goes, the rest doesn't run" on thread.main {
+@thread(main)
+test "spawned work runs until it waits; when the App goes, the rest doesn't run" {
   let seen = new Log({ lines: Array<String>() });
   {
     let log = new Log({ lines: Array<String>() });
@@ -121,7 +130,8 @@ test "spawned work runs until it waits; when the App goes, the rest doesn't run"
 }
 
 // The one test that publishes: a process publishes once.
-test "signal, memo, effect, and spawn use the app that published" on thread.main {
+@thread(main)
+test "signal, memo, effect, and spawn use the app that published" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.publishing(host);
@@ -146,7 +156,8 @@ test "signal, memo, effect, and spawn use the app that published" on thread.main
 }
 
 // A handler's work: what it writes before it waits shows when the press settles.
-function startRefresh(status: Signal<String>): void on thread.main {
+@thread(main)
+function startRefresh(status: Signal<String>): void {
   spawn(async move (): void => {
     status.set("loading");
     await delay(10);

@@ -10,85 +10,102 @@ import { PagePopup } from "./platform.zs";
 import { ShellError, openURL } from "./shell.zs";
 import { platform } from "./target.zs";
 
-export function clipboardReadText(): BridgeCommand on thread.main {
+@thread(main)
+export function clipboardReadText(): BridgeCommand {
   return BridgeCommand.sync("zapp.clipboard.readText", pageReadText);
 }
 
-export function clipboardWriteText(): BridgeCommand on thread.main {
+@thread(main)
+export function clipboardWriteText(): BridgeCommand {
   return BridgeCommand.sync("zapp.clipboard.writeText", pageWriteText);
 }
 
 // Web and mail links only. Path actions (open, reveal, trash) have no grant:
 // a page could name any file.
-export function shellOpenURL(): BridgeCommand on thread.main {
+@thread(main)
+export function shellOpenURL(): BridgeCommand {
   return BridgeCommand.sync("zapp.shell.openURL", pageOpenURL);
 }
 
 // The user picks every path, so a page learns only what the user chose.
-export function dialogOpenFile(): BridgeCommand on thread.main {
+@thread(main)
+export function dialogOpenFile(): BridgeCommand {
   return BridgeCommand.sync("zapp.dialog.openFile", pageOpenFile);
 }
 
-export function dialogOpenFiles(): BridgeCommand on thread.main {
+@thread(main)
+export function dialogOpenFiles(): BridgeCommand {
   return BridgeCommand.sync("zapp.dialog.openFiles", pageOpenFiles);
 }
 
-export function dialogOpenDirectory(): BridgeCommand on thread.main {
+@thread(main)
+export function dialogOpenDirectory(): BridgeCommand {
   return BridgeCommand.sync("zapp.dialog.openDirectory", pageOpenDirectory);
 }
 
-export function dialogSaveFile(): BridgeCommand on thread.main {
+@thread(main)
+export function dialogSaveFile(): BridgeCommand {
   return BridgeCommand.sync("zapp.dialog.saveFile", pageSaveFile);
 }
 
-export function dialogMessage(): BridgeCommand on thread.main {
+@thread(main)
+export function dialogMessage(): BridgeCommand {
   return BridgeCommand.sync("zapp.dialog.message", pageMessage);
 }
 
 // The calling page's own window, and no other.
-export function windowMinimize(): BridgeCommand on thread.main {
+@thread(main)
+export function windowMinimize(): BridgeCommand {
   return BridgeCommand.withCaller("zapp.window.minimize", pageMinimize);
 }
 
-export function windowZoom(): BridgeCommand on thread.main {
+@thread(main)
+export function windowZoom(): BridgeCommand {
   return BridgeCommand.withCaller("zapp.window.zoom", pageZoom);
 }
 
-export function windowClose(): BridgeCommand on thread.main {
+@thread(main)
+export function windowClose(): BridgeCommand {
   return BridgeCommand.withCaller("zapp.window.close", pageClose);
 }
 
 // Moves the window with the mouse, like its title bar. Only while the user
 // holds the button: the window server drags from the mouse-down.
-export function windowStartDragging(): BridgeCommand on thread.main {
+@thread(main)
+export function windowStartDragging(): BridgeCommand {
   return BridgeCommand.withCaller("zapp.window.startDragging", pageStartDragging);
 }
 
 // Does what double-clicking the title bar does, as set in System Settings:
 // zoom, fill, minimize, or nothing. data-zapp-drag regions call it.
-export function windowDoubleClickTitleBar(): BridgeCommand on thread.main {
+@thread(main)
+export function windowDoubleClickTitleBar(): BridgeCommand {
   return BridgeCommand.withCaller("zapp.window.doubleClickTitleBar", pageDoubleClickTitleBar);
 }
 
 // A native menu the page describes, in the calling page's window, at the
 // mouse or at a point in the page. Answers the chosen item's id, if any; the
 // page runs that item's callback.
-export function menuPopup(): BridgeCommand on thread.main {
+@thread(main)
+export function menuPopup(): BridgeCommand {
   return BridgeCommand.withCaller("zapp.menu.popup", pagePopup);
 }
 
-// Handlers are named and `on thread.main`: Z doesn't yet accept a plain
+// Handlers are named and `@thread(main)`: Z doesn't yet accept a plain
 // function where a main-thread one is expected.
-function pageReadText(in input: Nothing): Option<String> throws ClipboardError on thread.main {
+@thread(main)
+function pageReadText(in input: Nothing): Option<String> throws ClipboardError {
   return readText();
 }
 
-function pageWriteText(in text: String): Nothing throws ClipboardError on thread.main {
+@thread(main)
+function pageWriteText(in text: String): Nothing throws ClipboardError {
   try writeText(in text);
   return Nothing({});
 }
 
-function pageOpenURL(in address: String): Nothing throws ShellError on thread.main {
+@thread(main)
+function pageOpenURL(in address: String): Nothing throws ShellError {
   const scheme = platform().urlScheme(in address);
   match (scheme) {
     some(name) => {
@@ -102,24 +119,29 @@ function pageOpenURL(in address: String): Nothing throws ShellError on thread.ma
   return Nothing({});
 }
 
-function pageOpenFile(in options: OpenDialogOptions): Option<String> throws Nothing on thread.main {
+@thread(main)
+function pageOpenFile(in options: OpenDialogOptions): Option<String> throws Nothing {
   return openFile(in options);
 }
 
-function pageOpenFiles(in options: OpenDialogOptions): Option<Array<String>> throws Nothing on thread.main {
+@thread(main)
+function pageOpenFiles(in options: OpenDialogOptions): Option<Array<String>> throws Nothing {
   return openFiles(in options);
 }
 
-function pageOpenDirectory(in options: OpenDialogOptions): Option<String> throws Nothing on thread.main {
+@thread(main)
+function pageOpenDirectory(in options: OpenDialogOptions): Option<String> throws Nothing {
   return openDirectory(in options);
 }
 
-function pageSaveFile(in options: SaveDialogOptions): Option<String> throws Nothing on thread.main {
+@thread(main)
+function pageSaveFile(in options: SaveDialogOptions): Option<String> throws Nothing {
   return saveFile(in options);
 }
 
 // The index as i32: bridged types carry no 64-bit integers.
-function pageMessage(in options: MessageOptions): Option<i32> throws Nothing on thread.main {
+@thread(main)
+function pageMessage(in options: MessageOptions): Option<i32> throws Nothing {
   const pressed = message(in options);
   return match (pressed) {
     some(index) => Option.some(i32(index));
@@ -128,33 +150,39 @@ function pageMessage(in options: MessageOptions): Option<i32> throws Nothing on 
 }
 
 // The calling page's own window; one that's gone is left alone.
-function pageMinimize(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
+@thread(main)
+function pageMinimize(in caller: Caller, in input: Nothing): Nothing throws Nothing {
   platform().minimizeWindow(caller.window);
   return Nothing({});
 }
 
-function pageZoom(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
+@thread(main)
+function pageZoom(in caller: Caller, in input: Nothing): Nothing throws Nothing {
   platform().zoomWindow(caller.window);
   return Nothing({});
 }
 
 // After this message: closing tears down the page's WebView, which is still
 // delivering it.
-function pageClose(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
+@thread(main)
+function pageClose(in caller: Caller, in input: Nothing): Nothing throws Nothing {
   platform().closeWindow(caller.window);
   return Nothing({});
 }
 
-function pageStartDragging(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
+@thread(main)
+function pageStartDragging(in caller: Caller, in input: Nothing): Nothing throws Nothing {
   platform().startDraggingWindow(caller.window);
   return Nothing({});
 }
 
-function pageDoubleClickTitleBar(in caller: Caller, in input: Nothing): Nothing throws Nothing on thread.main {
+@thread(main)
+function pageDoubleClickTitleBar(in caller: Caller, in input: Nothing): Nothing throws Nothing {
   platform().doubleClickTitleBar(caller.window);
   return Nothing({});
 }
 
-function pagePopup(in caller: Caller, in popup: PagePopup): Option<i32> throws Nothing on thread.main {
+@thread(main)
+function pagePopup(in caller: Caller, in popup: PagePopup): Option<i32> throws Nothing {
   return platform().popUpMenu(caller.window, in popup);
 }

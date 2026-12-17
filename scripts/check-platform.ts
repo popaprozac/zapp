@@ -1,7 +1,7 @@
 // Fails when platform code shows up outside a backend. A package source file
 // reaches the operating system only from src/macos/ or through target.zs:
 // anywhere else, a native header import, std/objc, a raw native body, or an
-// import of macos/ is an error. Run from the repository root:
+// import or re-export of macos/ is an error. Run from the repository root:
 //   bun scripts/check-platform.ts
 
 import { Glob } from "bun";
@@ -12,8 +12,8 @@ const allowed = (path: string) =>
 const platformLine = [
   /^import\s.*\sfrom\s+"[^"]+\.h"/, // a native header
   /^import\s.*\sfrom\s+"std\/objc"/,
-  /^import\s.*\sfrom\s+"[^"]*\/macos\/[^"]*"/, // a backend module
-  /=\s*raw\s+(c|cpp|objc)\b/, // a raw native body
+  /^(import|export)\s.*\sfrom\s+"[^"]*\/macos\/[^"]*"/, // a backend module
+  /^@raw\((c|cpp|objc)\)/, // a raw native body
 ];
 
 const problems: string[] = [];

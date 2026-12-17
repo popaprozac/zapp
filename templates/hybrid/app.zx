@@ -8,12 +8,14 @@ import { shellOpenURL } from "zapp/grants";
 import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
 
 // A command the page calls with `zapp.commands.greet(name)`.
-function greet(in name: String): String throws Nothing on thread.main {
+@thread(main)
+function greet(in name: String): String throws Nothing {
   if (name == "") return "Hello from Z!";
   return `Hello, ${name}, from Z!`;
 }
 
-function run(): i32 on thread.main {
+@thread(main)
+function run(): i32 {
   let app = App.create();
   const count = signal(i32(0));   // the page reads and writes it; so does the menu below
 

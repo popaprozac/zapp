@@ -15,7 +15,8 @@ class Settles {
   }
 }
 
-test "a state change sets each signal that differs from the window, then settles once" on thread.main {
+@thread(main)
+test "a state change sets each signal that differs from the window, then settles once" {
   const rt = new Runtime(RuntimeOptions());
   const fullscreen = rt.signal(true);
   const minimized = rt.signal(true);
@@ -35,7 +36,8 @@ test "a state change sets each signal that differs from the window, then settles
   expect(settles.count).toEqual(1);
 }
 
-test "setting a state signal moves the window when it differs, and the window's own change doesn't echo back" on thread.main {
+@thread(main)
+test "setting a state signal moves the window when it differs, and the window's own change doesn't echo back" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 200, 100);
   const rt = new Runtime(RuntimeOptions());

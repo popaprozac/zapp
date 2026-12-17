@@ -11,7 +11,8 @@ import { thread } from "std/thread";
 // The host's flush trigger. `requestFlush` runs once after the first write
 // queued since the last flush; the host answers by calling Runtime.flush()
 // later.
-export trait Scheduler on thread.main {
+@thread(main)
+export trait Scheduler {
   function requestFlush(): void;
 }
 
@@ -30,16 +31,17 @@ enum NodeState {
   dirty,
 }
 
-class Node on thread.main {
+@thread(main)
+class Node {
   state: NodeState;
   isEffect: boolean;
   disposed: boolean;
   sources: Array<Node>;
   observers: Array<Weak<Node>>;
   owned: Array<Node>;
-  cleanups: Array<() => void on thread.main>;
+  cleanups: Array<@thread(main) () => void>;
   // Memo: recompute and report whether the value changed. Effect: run, false.
-  run: () => boolean on thread.main;
+  run: @thread(main) () => boolean;
 
   static function create(state: NodeState, isEffect: boolean): Node {
     return new Node({
@@ -49,7 +51,7 @@ class Node on thread.main {
       sources: Array<Node>(),
       observers: Array<Weak<Node>>(),
       owned: Array<Node>(),
-      cleanups: Array<() => void on thread.main>(),
+      cleanups: Array<@thread(main) () => void>(),
       run: move (): boolean => false,
     });
   }
@@ -75,7 +77,7 @@ class Node on thread.main {
     this.owned.push(child);
   }
 
-  function addCleanup(inout this, cleanup: () => void on thread.main): void {
+  function addCleanup(inout this, cleanup: @thread(main) () => void): void {
     this.cleanups.push(cleanup);
   }
 
@@ -125,11 +127,12 @@ class Node on thread.main {
   }
 }
 
-class Cell<T> on thread.main {
+@thread(main)
+class Cell<T> {
   value: T;
   // Writes since the last flush; the last one wins at commit.
   pending: Array<T>;
-  equals: (in previous: T, in next: T) => boolean on thread.main;
+  equals: @thread(main) (in previous: T, in next: T) => boolean;
 
   // Stages a write. Returns true for the first write since the last commit.
   function stage(inout this, value: T): boolean {
@@ -139,7 +142,7 @@ class Cell<T> on thread.main {
   }
 
   // The value an update applies to: the newest staged write, else the value.
-  function latest(change: (in current: T) => T on thread.main): T {
+  function latest(change: @thread(main) (in current: T) => T): T {
     if (this.pending.length > 0) return change(this.pending[this.pending.length - 1]);
     return change(this.value);
   }
@@ -159,10 +162,11 @@ class Cell<T> on thread.main {
   }
 }
 
-class MemoCell<T> on thread.main {
+@thread(main)
+class MemoCell<T> {
   value: T;
-  compute: () => T on thread.main;
-  equals: (in previous: T, in next: T) => boolean on thread.main;
+  compute: @thread(main) () => T;
+  equals: @thread(main) (in previous: T, in next: T) => boolean;
 
   function recompute(inout this): boolean {
     const next = this.compute();
@@ -172,10 +176,11 @@ class MemoCell<T> on thread.main {
   }
 }
 
-class AsyncMemoCell<T> on thread.main {
+@thread(main)
+class AsyncMemoCell<T> {
   status: Status;
   value: Option<T>;   // the last value computed; shown only while ready
-  compute: () => T throws NotReady on thread.main;
+  compute: @thread(main) () => T throws NotReady;
 
   // Recomputes and reports whether readers see a change: every value does,
   // a NotReady only when it moves the status (loading again is no change).
@@ -200,7 +205,7 @@ class AsyncMemoCell<T> on thread.main {
 
 struct PendingWrite {
   node: Node;
-  commit: () => boolean on thread.main;
+  commit: @thread(main) () => boolean;
 }
 
 // shortcut: an effect that keeps writing what it reads stops after this many
@@ -210,7 +215,8 @@ const maxFlushRounds: i32 = 100;
 
 // Mutable runtime state. Runtime methods reach it through a const binding,
 // so a closure the runtime runs can call back into the runtime.
-class RuntimeState on thread.main {
+@thread(main)
+class RuntimeState {
   scheduler: Scheduler;
   writes: Array<PendingWrite>;
   effects: Array<Node>;
@@ -246,8 +252,9 @@ class RuntimeState on thread.main {
 
 // One reactive graph and its scheduler, bound to the main thread like every
 // type here, so effects may touch main-thread state such as views. Work off
-// the main thread writes its result back with `await on thread.main { ... }`.
-export class Runtime on thread.main {
+// the main thread writes its result back by awaiting a @thread(main) function.
+@thread(main)
+export class Runtime {
   private state: RuntimeState;
 
   constructor(options: RuntimeOptions) {
@@ -270,7 +277,7 @@ export class Runtime on thread.main {
     return this.signalWith(value, (in previous: T, in next: T): boolean => false);
   }
 
-  function signalWith<T>(value: T, equals: (in previous: T, in next: T) => boolean on thread.main): Signal<T> {
+  function signalWith<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
     const cell = new Cell<T>({ value: value, pending: Array<T>(), equals: equals });
     return new Signal<T>(this, Node.create(NodeState.clean, false), cell);
   }
@@ -281,11 +288,11 @@ export class Runtime on thread.main {
   }
 
   // Every recompute notifies. Use memoWith to stop at an equal value.
-  function memo<T>(compute: () => T on thread.main): Memo<T> {
+  function memo<T>(compute: @thread(main) () => T): Memo<T> {
     return this.memoWith(compute, (in previous: T, in next: T): boolean => false);
   }
 
-  function memoWith<T>(compute: () => T on thread.main, equals: (in previous: T, in next: T) => boolean on thread.main): Memo<T> {
+  function memoWith<T>(compute: @thread(main) () => T, equals: @thread(main) (in previous: T, in next: T) => boolean): Memo<T> {
     const node = Node.create(NodeState.clean, false);
     const owner = this.state.owner;
     owner.addOwned(node);
@@ -298,7 +305,7 @@ export class Runtime on thread.main {
   // A memo whose compute may throw NotReady, for values derived from async
   // ones: while what it read is loading or failed, so is it, with the same
   // reason. Computes now, like memo; every value it computes notifies.
-  function asyncMemo<T>(compute: () => T throws NotReady on thread.main): AsyncMemo<T> {
+  function asyncMemo<T>(compute: @thread(main) () => T throws NotReady): AsyncMemo<T> {
     const node = Node.create(NodeState.clean, false);
     const owner = this.state.owner;
     owner.addOwned(node);
@@ -313,7 +320,7 @@ export class Runtime on thread.main {
   // throwing is tracked, so it runs again when that changes. Owned by the
   // current root or computation, else by the runtime; dispose it through that
   // owner.
-  function effect(run: () => void throws NotReady on thread.main): void {
+  function effect(run: @thread(main) () => void throws NotReady): void {
     const state = this.state;
     const node = Node.create(NodeState.dirty, true);
     node.run = move (): boolean => {
@@ -331,7 +338,7 @@ export class Runtime on thread.main {
   }
 
   // Runs `body` untracked, owning what it creates until the Owner is disposed.
-  function root(body: () => void on thread.main): Owner {
+  function root(body: @thread(main) () => void): Owner {
     const state = this.state;
     const node = Node.create(NodeState.clean, false);
     const previousObserver = state.observer;
@@ -345,12 +352,12 @@ export class Runtime on thread.main {
   }
 
   // Runs when the current computation re-runs or its owner is disposed.
-  function onCleanup(cleanup: () => void on thread.main): void {
+  function onCleanup(cleanup: @thread(main) () => void): void {
     const owner = this.state.owner;
     owner.addCleanup(cleanup);
   }
 
-  function untrack<T>(read: () => T on thread.main): T {
+  function untrack<T>(read: @thread(main) () => T): T {
     const state = this.state;
     const previousObserver = state.observer;
     state.observer = state.top;
@@ -383,7 +390,7 @@ export class Runtime on thread.main {
     source.addObserver(observer);
   }
 
-  internal function queueWrite(node: Node, commit: () => boolean on thread.main): void {
+  internal function queueWrite(node: Node, commit: @thread(main) () => boolean): void {
     const state = this.state;
     state.pushWrite(PendingWrite({ node: node, commit: commit }));
     this.requestFlush();
@@ -476,7 +483,7 @@ export class Runtime on thread.main {
     }
   }
 
-  private function runTracked<T>(node: Node, run: () => T on thread.main): T {
+  private function runTracked<T>(node: Node, run: @thread(main) () => T): T {
     const state = this.state;
     const previousObserver = state.observer;
     const previousOwner = state.owner;
@@ -514,7 +521,8 @@ export class Runtime on thread.main {
   }
 }
 
-export class Signal<T> on thread.main {
+@thread(main)
+export class Signal<T> {
   internal runtime: Runtime;
   internal node: Node;
   internal cell: Cell<T>;
@@ -547,13 +555,14 @@ export class Signal<T> on thread.main {
   }
 
   // Queued like set. Updates apply in order, each to the previous one's result.
-  function update(change: (in current: T) => T on thread.main): void {
+  function update(change: @thread(main) (in current: T) => T): void {
     const next = this.cell.latest(change);
     this.set(next);
   }
 }
 
-export class Memo<T> on thread.main {
+@thread(main)
+export class Memo<T> {
   internal runtime: Runtime;
   internal node: Node;
   internal cell: MemoCell<T>;
@@ -601,7 +610,8 @@ export enum Status {
 // A value that arrives later, such as a file read or a fetch. Its status and its
 // last ready value are each a signal, so a read tracks the one it uses. (Two
 // signals because Z has no generic enums.)
-export class AsyncValue<T> on thread.main {
+@thread(main)
+export class AsyncValue<T> {
   internal status: Signal<Status>;
   internal latest: Signal<Option<T>>;
 
@@ -654,7 +664,8 @@ export class AsyncValue<T> on thread.main {
   }
 }
 
-export class Owner on thread.main {
+@thread(main)
+export class Owner {
   internal runtime: Runtime;
   internal node: Node;
 
@@ -672,7 +683,8 @@ export class Owner on thread.main {
 }
 
 // A memo over async values (Runtime.asyncMemo). Read it like an AsyncValue.
-export class AsyncMemo<T> on thread.main {
+@thread(main)
+export class AsyncMemo<T> {
   internal runtime: Runtime;
   internal node: Node;
   internal cell: AsyncMemoCell<T>;

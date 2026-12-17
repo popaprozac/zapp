@@ -21,8 +21,8 @@ view.dispose();  // disposes the effect and runs its cleanups
 
 Writes are applied at `rt.flush()`, and the runtime never decides when to
 flush: the caller does, or the `Scheduler` in its options. Everything runs on
-the main thread (`on thread.main`), so effects may touch main-only state; work
-on another thread writes back with `await on thread.main { ... }`.
+the main thread (`@thread(main)`), so effects may touch main-only state; work
+on another thread writes back by awaiting a `@thread(main)` function.
 `rt.asyncValue<T>()` holds a value that arrives later; an effect that reads
 it before it's ready waits and runs again when it resolves, and
 `rt.asyncMemo` derives from it the same way. The full contract is in

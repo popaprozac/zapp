@@ -26,12 +26,13 @@ export struct Wire<T> {
 export struct Nothing {}
 
 // A signal as the bridge sees it: no T in the type.
-export class BridgeSignal on thread.main {
+@thread(main)
+export class BridgeSignal {
   name: String;
   writable: boolean;
-  encode: () => String throws json.JsonEncodeError on thread.main;          // {"value":...}, untracked
-  assign: (in text: String) => void throws json.JsonError on thread.main;   // queues a set from {"value":...}
-  track: () => void on thread.main;                                         // subscribes the running effect
+  encode: @thread(main) () => String throws json.JsonEncodeError;          // {"value":...}, untracked
+  assign: @thread(main) (in text: String) => void throws json.JsonError;   // queues a set from {"value":...}
+  track: @thread(main) () => void;                                         // subscribes the running effect
 
   // The page may get and subscribe.
   static function read<T>(name: String, signal: Signal<T>): BridgeSignal {
@@ -120,13 +121,14 @@ export struct Caller {
 // A command as the bridge sees it: a page's {"value":input} to a result,
 // sent through `reply` now or, from a task in `tasks`, later. A task returns
 // its control so the page can cancel it.
-export class BridgeCommand on thread.main {
+@thread(main)
+export class BridgeCommand {
   name: String;
-  call: (in caller: Caller, in input: String, tasks: TaskScope, reply: Reply) => Option<TaskControl> on thread.main;
+  call: @thread(main) (in caller: Caller, in input: String, tasks: TaskScope, reply: Reply) => Option<TaskControl>;
 
   // Runs on main inside the message callback, so it may use AppKit and is for
   // short work.
-  static function sync<I, O, E>(name: String, handler: (in input: I) => O throws E on thread.main): BridgeCommand {
+  static function sync<I, O, E>(name: String, handler: @thread(main) (in input: I) => O throws E): BridgeCommand {
     return new BridgeCommand({
       name: name,
       call: move (in caller: Caller, in text: String, tasks: TaskScope, reply: Reply): Option<TaskControl> => {
@@ -142,7 +144,7 @@ export class BridgeCommand on thread.main {
   }
 
   // Like `sync`, for handlers that act on the calling page's window.
-  static function withCaller<I, O, E>(name: String, handler: (in caller: Caller, in input: I) => O throws E on thread.main): BridgeCommand {
+  static function withCaller<I, O, E>(name: String, handler: @thread(main) (in caller: Caller, in input: I) => O throws E): BridgeCommand {
     return new BridgeCommand({
       name: name,
       call: move (in caller: Caller, in text: String, tasks: TaskScope, reply: Reply): Option<TaskControl> => {
@@ -161,7 +163,7 @@ export class BridgeCommand on thread.main {
   // promise settles when it returns. For file, network, and other slow work.
   // Aborting the call on the page, or closing the page, cancels it where it
   // waits; its result then goes nowhere.
-  static function task<I, O, E>(name: String, handler: async (in input: I) => O throws E on thread.main): BridgeCommand {
+  static function task<I, O, E>(name: String, handler: @thread(main) async (in input: I) => O throws E): BridgeCommand {
     return new BridgeCommand({
       name: name,
       call: move (in caller: Caller, in text: String, tasks: TaskScope, reply: Reply): Option<TaskControl> => {
@@ -174,14 +176,16 @@ export class BridgeCommand on thread.main {
 
 // One call of a task command: the handler, the page's {"value":input}, and
 // where the result goes.
-class TaskCall<I, O, E> on thread.main {
-  run: async (in input: I) => O throws E on thread.main;
+@thread(main)
+class TaskCall<I, O, E> {
+  run: @thread(main) async (in input: I) => O throws E;
   body: String;
   reply: Reply;
 }
 
 // Decodes the input, awaits the handler, and replies.
-async function answerLater<I, O, E>(job: TaskCall<I, O, E>): void on thread.main {
+@thread(main)
+async function answerLater<I, O, E>(job: TaskCall<I, O, E>): void {
   const body = copy job.body;
   const decoded = attempt json.decode<Wire<I>>(in body);
   match (decoded) {
@@ -195,7 +199,8 @@ async function answerLater<I, O, E>(job: TaskCall<I, O, E>): void on thread.main
 }
 
 // Where one call's result goes: its page's session, while it's open.
-export class Reply on thread.main {
+@thread(main)
+export class Reply {
   private session: Weak<BridgeSession>;
   private id: i32;
 
@@ -218,7 +223,8 @@ export class Reply on thread.main {
 }
 
 // A task command's call that hasn't answered, so the page can cancel it.
-class Running on thread.main {
+@thread(main)
+class Running {
   id: i32;
   control: TaskControl;
 }
@@ -259,11 +265,12 @@ function quote(text: String): String {
 }
 
 // Stops what `listen` started.
-export class Subscription on thread.main {
+@thread(main)
+export class Subscription {
   internal id: i32;
-  private stop: () => void on thread.main;
+  private stop: @thread(main) () => void;
 
-  internal constructor(id: i32, stop: () => void on thread.main) {
+  internal constructor(id: i32, stop: @thread(main) () => void) {
     this.id = id;
     this.stop = stop;
   }
@@ -273,10 +280,11 @@ export class Subscription on thread.main {
   }
 }
 
-class Listener<T> on thread.main {
+@thread(main)
+class Listener<T> {
   id: i32;
   active: boolean;
-  handler: (in message: T) => void on thread.main;
+  handler: @thread(main) (in message: T) => void;
 
   function stop(inout this): void {
     this.active = false;
@@ -286,7 +294,8 @@ class Listener<T> on thread.main {
 // Messages without state, between Z and pages. T is a struct: the derived
 // codecs take only a struct at the top level. Listeners run on main and may
 // use AppKit.
-export class Channel<T> on thread.main {
+@thread(main)
+export class Channel<T> {
   private listeners: Array<Listener<T>>;
   private nextId: i32;
 
@@ -296,7 +305,7 @@ export class Channel<T> on thread.main {
   }
 
   // Hears every post until the subscription is disposed.
-  function listen(inout this, handler: (in message: T) => void on thread.main): Subscription {
+  function listen(inout this, handler: @thread(main) (in message: T) => void): Subscription {
     this.compact();
     const listener = new Listener<T>({ id: this.nextId, active: true, handler: handler });
     this.nextId = this.nextId + 1;
@@ -334,12 +343,13 @@ export class Channel<T> on thread.main {
 }
 
 // A channel as the bridge sees it.
-export class BridgeChannel on thread.main {
+@thread(main)
+export class BridgeChannel {
   name: String;
   pageListens: boolean;
   pagePosts: boolean;
-  accept: (skip: i32, in text: String) => void throws json.JsonError on thread.main;   // a page's post, JSON
-  forward: (session: Weak<BridgeSession>) => Subscription on thread.main;               // each post, as JSON, to the page
+  accept: @thread(main) (skip: i32, in text: String) => void throws json.JsonError;   // a page's post, JSON
+  forward: @thread(main) (session: Weak<BridgeSession>) => Subscription;               // each post, as JSON, to the page
 
   // The page receives posts.
   static function listen<T>(name: String, channel: Channel<T>): BridgeChannel {
@@ -405,7 +415,8 @@ struct Header {
 
 // Which signals need a patch. Not main-isolated: the signals runtime runs the
 // effects that mark it.
-class Dirty on thread.main {
+@thread(main)
+class Dirty {
   flags: Array<boolean>;
 
   function mark(inout this, index: usize): void {
@@ -415,7 +426,8 @@ class Dirty on thread.main {
 
 // One page's end of a bridge: routes its messages and queues what goes back.
 // A patch carries a signal's whole value (no keyed diffs yet).
-export class BridgeSession on thread.main {
+@thread(main)
+export class BridgeSession {
   private name: String;
   private signals: Array<BridgeSignal>;
   private commands: Array<BridgeCommand>;
@@ -431,7 +443,7 @@ export class BridgeSession on thread.main {
   private caller: Caller;
   private tasks: TaskScope;               // task commands; dropping it cancels them
   private receiving: boolean;             // in receive(): its caller settles after
-  private settle: Option<() => void on thread.main>;   // sends a task's late result
+  private settle: Option<@thread(main) () => void>;   // sends a task's late result
   private closed: boolean;                // disposed: late results go nowhere
   private running: Array<Running>;        // task calls not yet answered
   private calling: i32;                   // the call being started; 0 between calls
@@ -499,8 +511,8 @@ export class BridgeSession on thread.main {
 
   // Effects for the window's owner: each marks its signal for a patch when
   // the signal changes, so every page holding it gets the new value.
-  function effects(): Array<() => void on thread.main> {
-    let items = Array<() => void on thread.main>();
+  function effects(): Array<@thread(main) () => void> {
+    let items = Array<@thread(main) () => void>();
     let index: usize = 0;
     while (index < this.signals.length) {
       const handle = this.signals[index];
@@ -616,7 +628,7 @@ export class BridgeSession on thread.main {
 
   // The page's window, once it has one; commands get it as their caller.
   // `settle` sends what a task command answers after the page's message.
-  function bind(inout this, caller: Caller, settle: () => void on thread.main): void {
+  function bind(inout this, caller: Caller, settle: @thread(main) () => void): void {
     this.caller = caller;
     this.settle = Option.some(settle);
   }
@@ -816,7 +828,8 @@ export class BridgeSession on thread.main {
   }
 }
 
-function deliverTo(in link: Weak<BridgeSession>, in name: String, in text: String): void on thread.main {
+@thread(main)
+function deliverTo(in link: Weak<BridgeSession>, in name: String, in text: String): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(session) => {
@@ -827,7 +840,8 @@ function deliverTo(in link: Weak<BridgeSession>, in name: String, in text: Strin
 }
 
 // A repeated name hides the later entry from the page.
-function duplicates(in bridge: Bridge, inout errors: Array<String>): void on thread.main {
+@thread(main)
+function duplicates(in bridge: Bridge, inout errors: Array<String>): void {
   let index: usize = 0;
   while (index < bridge.signals.length) {
     let other: usize = 0;

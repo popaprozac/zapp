@@ -47,13 +47,14 @@ move to its own repository once its API is stable. Framework adapters (`js/solid
 
 Code outside `packages/zapp/src/macos/` reaches the operating system only
 through the traits in `src/platform.zs` and `src/host.zs`. `src/target.zs` is
-the one other file that names a backend: an `if comptime (target.macos)`
-branch over `std/target` declares `platform()` and `platformHost()`, which
-return the macOS ones. Z drops the other branches before resolving their
-imports, so a backend's files and headers are opened only when building for
-its platform; a platform with no branch fails to compile where `zapp` imports
-`platform()`. A backend that misses a requirement doesn't compile, so a new
-platform's work list is the traits and its branch in `target.zs`.
+the one other file that names a backend. Each backend's `backend.zs` exports
+`platform()` and `platformHost()`, and `target.zs` re-exports the macOS pair
+marked `@if(target.macos)` over `std/target`. Z drops re-exports marked for other
+platforms before resolving them, so a backend's files and headers are opened
+only when building for its platform; a platform with none marked fails to
+compile where `zapp` imports `platform()`. A backend that misses a requirement
+doesn't compile, so a new platform's work list is the traits, its
+`backend.zs`, and one `@if` re-export line in `target.zs`.
 
 - `Platform` holds calls that need no state of Zapp's: the clipboard, shell,
   dialogs, and window actions by the platform's number for a window
@@ -87,7 +88,7 @@ platform's work list is the traits and its branch in `target.zs`.
   it gets a window's as a `WindowSpec`.
 - `bun scripts/check-platform.ts` fails when a package source file outside
   `src/macos/` and `target.zs` imports a native header or `std/objc`, has a
-  `raw` native body, or imports `macos/`.
+  `@raw` native body, or imports or re-exports `macos/`.
 
 ## Application model
 
@@ -120,7 +121,8 @@ platform's work list is the traits and its branch in `target.zs`.
   an async closure that captures them, started from a named function:
 
   ```z
-  function refresh(status: Signal<String>): void on thread.main {
+  @thread(main)
+  function refresh(status: Signal<String>): void {
     spawn(async move (): void => {
       status.set("loading");
       const text = attempt await fetchStatus();
@@ -146,13 +148,15 @@ platform's work list is the traits and its branch in `target.zs`.
   the window closes.
 
   ```z
-  class AppState on thread.main {
+  @thread(main)
+  class AppState {
     count: Signal<i32>;
   }
 
   const state = Once<AppState>();
 
-  function run(): i32 on thread.main {
+  @thread(main)
+  function run(): i32 {
     let app = App.create();
     const keep = state.initialize(new AppState({ count: signal(0) }));
     app.open(counterWindow());
@@ -160,7 +164,8 @@ platform's work list is the traits and its branch in `target.zs`.
   }
 
   // Any view, at any depth:
-  function badge(): View on thread.main {
+  @thread(main)
+  function badge(): View {
     const shared = state.get();
     const count = shared.count;
     return Text({ value: move () => `${count.get()}` });
@@ -288,7 +293,7 @@ platform's work list is the traits and its branch in `target.zs`.
     children: Array<View>(Text({ value: move () => title.get() })),
   })
   ```
-- A window's `content` is a `View`, a trait (`trait View on thread.main`)
+- A window's `content` is a `View`, a trait (`@thread(main) trait View`)
   that each kind implements, so children of mixed kinds fit in one
   `Array<View>`. Each kind is a struct built from an object literal, and
   they can be written inline in `Array<View>(...)`:
@@ -700,11 +705,11 @@ view.dispose();  // disposes the effect and runs its cleanups
   `rt.flush()`. Zapp flushes after each callback it dispatches, and its
   scheduler asks the host to flush after the current event for writes made
   anywhere else (see Application model).
-- Every type in the package is bound to the main thread (`on thread.main`),
+- Every type in the package is bound to the main thread (`@thread(main)`),
   and so is every closure it takes, so effects may set views and other
   main-only state. Work may run on another thread, with `thread.spawn` or
-  async, and writes its result back with `await on thread.main { ... }`. A
-  test that builds signals runs on main: `test "..." on thread.main { ... }`.
+  async, and writes its result back by awaiting a `@thread(main)` function. A
+  test that builds signals runs on main: `@thread(main)` above its `test`.
 
 ### Async values
 
@@ -866,13 +871,13 @@ WebView({
 - Signals mirror into the page. `untyped` holds JSON text that pages own and
   share; a write must be JSON, and the page sees `unknown`.
 - Bridges are built on the main thread, and their entries run there.
-- `BridgeCommand.sync` handlers, `(in input: I) => O throws E on
-  thread.main`, run inside the message callback, so they may use AppKit and
-  suit short work. A named handler must be declared `on thread.main` (Z
+- `BridgeCommand.sync` handlers, `@thread(main) (in input: I) => O throws
+  E`, run inside the message callback, so they may use AppKit and suit short
+  work. A named handler must be marked `@thread(main)` (Z
   doesn't yet accept a plain function there). Z infers the type arguments from
   the handler.
-- `BridgeCommand.task` handlers, `async (in input: I) => O throws E on
-  thread.main`, run as a task on main for each call. A result goes out in the
+- `BridgeCommand.task` handlers, `@thread(main) async (in input: I) => O
+  throws E`, run as a task on main for each call. A result goes out in the
   first batch after its task finishes. Aborting the call on the page, or
   closing the page, cancels its task where it waits, and a result that
   arrives after that goes nowhere.
@@ -917,7 +922,7 @@ WebView({
   `zapp.gen.ts`; not built yet. It needs the call-site end offsets from
   `z metadata`, which z-lang 1258a480 adds.
 - `packages/zapp/tests/bridge.test.zs` covers the session with
-  `test "..." on thread.main` blocks. `packages/js/client` tests with `bun test`.
+  `@thread(main)` tests. `packages/js/client` tests with `bun test`.
 
 Values on the wire (Z's derived JSON codecs):
 
@@ -956,7 +961,7 @@ JS contract (`@zapp/client`):
 ## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`, window and menu grants)
 
 Z modules for native code, each a thin layer over `Platform` (above).
-Every function runs on the main thread (`on thread.main`). Pages reach them
+Every function runs on the main thread (`@thread(main)`). Pages reach them
 only through grants (below).
 
 - `zapp/clipboard`: `readText()` returns `Option<String>`, `writeText(text)`
@@ -1022,7 +1027,7 @@ only through grants (below).
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
 - `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window,menu}.test.zs`
-  use `test "..." on thread.main`, and `navigation.test.zs` tests the policy
+  use `@thread(main)` tests, and `navigation.test.zs` tests the policy
   without WebKit. None touch the user's clipboard, open an app, show a panel, or
   show a window, and menus are built without being installed; downloads
   works in a temporary folder.
@@ -1037,7 +1042,7 @@ only through grants (below).
 
 - Native event handlers are owned Z closures (`move () => ...`) with semantic
   names such as `onPress` and `onSelect`, not `onClick` or `onTap`. They are
-  typed `on thread.main`, where AppKit calls them, so they may use main-only
+  typed `@thread(main)`, where AppKit calls them, so they may use main-only
   code such as a `WindowRef`.
 - JS hears native events only through bridge signals (the default) or bridge
   channels.

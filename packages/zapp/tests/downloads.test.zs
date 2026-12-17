@@ -5,7 +5,8 @@ import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { uniqueDestination } from "../src/macos/downloads.zs";
 
-function scratchFolder(): String on thread.main {
+@thread(main)
+function scratchFolder(): String {
   const base: String = WebKit.NSTemporaryDirectory();
   const id: String = WebKit.NSUUID.UUID().UUIDString;
   const folder = `${base}zapp-downloads-${id}`;
@@ -14,15 +15,19 @@ function scratchFolder(): String on thread.main {
 }
 
 // NSError** methods aren't imported, so this one is Objective-C.
-function touch(in path: String): void on thread.main {
+@thread(main)
+function touch(in path: String): void {
   const created = WebKit.NSFileManager.defaultManager.createFileAtPath(copy path, contents: null, attributes: null);
 }
 
-function removeAll(in folder: WebKit.NSString): void on thread.main = raw objc {
+@thread(main)
+@raw(objc)
+function removeAll(in folder: WebKit.NSString): void {
   [[NSFileManager defaultManager] removeItemAtPath:folder error:nil];
 }
 
-test "a free name is used as is; a taken one gets the next number" on thread.main {
+@thread(main)
+test "a free name is used as is; a taken one gets the next number" {
   const folder = scratchFolder();
   const first = uniqueDestination(in folder, "report.csv");
   expect(first).toEqual(`${folder}/report.csv`);
@@ -39,7 +44,8 @@ test "a free name is used as is; a taken one gets the next number" on thread.mai
   removeAll(in made);
 }
 
-test "a page can't pick the folder or an empty name" on thread.main {
+@thread(main)
+test "a page can't pick the folder or an empty name" {
   const folder = scratchFolder();
   const climbed = uniqueDestination(in folder, "../../etc/passwd");
   expect(climbed).toEqual(`${folder}/passwd`);

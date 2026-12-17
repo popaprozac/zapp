@@ -25,7 +25,7 @@ export function fakeApp(files: Record<string, string>): string {
             name: "Label",
             kind: "struct",
             exported: true,
-            typeSignature: { fields: [{ name: "text", typeName: "() => String on thread.main", hasDefault: false, optionalField: false }] },
+            typeSignature: { fields: [{ name: "text", typeName: "@thread(main) () => String", hasDefault: false, optionalField: false }] },
           },
         ],
       },
