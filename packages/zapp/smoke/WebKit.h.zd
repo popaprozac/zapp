@@ -2,7 +2,7 @@ declare module "WebKit/WebKit.h" {
   export function NSRunLoop.performSelector(aSelector: _, target: _, arg: _, order: _, modes: _): _ {
     callback aSelector {
       target target;
-      type (in argument: NSObject) => void on thread.main;
+      type @thread(main) (in argument: NSObject) => void;
       invoked once;
     }
   }
