@@ -26,7 +26,8 @@ class Calls {
   }
 }
 
-function submenu(in bar: WebKit.NSMenu, index: isize): WebKit.NSMenu on thread.main {
+@thread(main)
+function submenu(in bar: WebKit.NSMenu, index: isize): WebKit.NSMenu {
   const holder = bar.itemAtIndex(index);
   if (holder != null) {
     const menu = holder.submenu;
@@ -35,13 +36,15 @@ function submenu(in bar: WebKit.NSMenu, index: isize): WebKit.NSMenu on thread.m
   return WebKit.NSMenu.alloc().initWithTitle("missing");
 }
 
-function item(in menu: WebKit.NSMenu, index: isize): WebKit.NSMenuItem on thread.main {
+@thread(main)
+function item(in menu: WebKit.NSMenu, index: isize): WebKit.NSMenuItem {
   const found = menu.itemAtIndex(index);
   if (found != null) return found;
   return WebKit.NSMenuItem.alloc().init();
 }
 
-function keyOf(in item: WebKit.NSMenuItem): u16 on thread.main {
+@thread(main)
+function keyOf(in item: WebKit.NSMenuItem): u16 {
   const key = item.keyEquivalent;
   return key.characterAtIndex(0);
 }
@@ -50,7 +53,8 @@ function command(): WebKit.NSEventModifierFlags {
   return WebKit.NSEventModifierFlagCommand;
 }
 
-function pressKey(in menu: WebKit.NSMenu, characters: String, flags: WebKit.NSEventModifierFlags): boolean on thread.main {
+@thread(main)
+function pressKey(in menu: WebKit.NSMenu, characters: String, flags: WebKit.NSEventModifierFlags): boolean {
   const event = WebKit.NSEvent.keyEventWithType(
     WebKit.NSEventTypeKeyDown,
     location: WebKit.NSMakePoint(0, 0), modifierFlags: flags,
@@ -62,7 +66,8 @@ function pressKey(in menu: WebKit.NSMenu, characters: String, flags: WebKit.NSEv
   return menu.performKeyEquivalent(event);
 }
 
-function notes(calls: Calls): Menu on thread.main {
+@thread(main)
+function notes(calls: Calls): Menu {
   return Menu({ items: Array<MenuItem>(
     MenuItem.submenu({ title: "Notes", items: Array<MenuItem>(MenuItem.role(MenuRole.quit)) }),
     MenuItem.submenu({ title: "File", items: Array<MenuItem>(
@@ -81,7 +86,8 @@ function notes(calls: Calls): Menu on thread.main {
   )});
 }
 
-test "a menu bar holds its submenus and items in order" on thread.main {
+@thread(main)
+test "a menu bar holds its submenus and items in order" {
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const menu = notes(calls);
   const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
@@ -99,7 +105,8 @@ test "a menu bar holds its submenus and items in order" on thread.main {
   expect(exported).toEqual("As Text");
 }
 
-test "a shortcut sets the item's key and modifiers" on thread.main {
+@thread(main)
+test "a shortcut sets the item's key and modifiers" {
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const menu = notes(calls);
   const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
@@ -126,7 +133,8 @@ test "a shortcut sets the item's key and modifiers" on thread.main {
   expect(noKey).toEqual("");
 }
 
-test "choosing an item runs onSelect, then settles" on thread.main {
+@thread(main)
+test "choosing an item runs onSelect, then settles" {
   const application = WebKit.NSApplication.sharedApplication;
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const menu = notes(calls);
@@ -138,7 +146,8 @@ test "choosing an item runs onSelect, then settles" on thread.main {
   expect(calls.settled).toEqual(1);
 }
 
-test "an item's shortcut runs it" on thread.main {
+@thread(main)
+test "an item's shortcut runs it" {
   const application = WebKit.NSApplication.sharedApplication;
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const menu = notes(calls);
@@ -151,7 +160,8 @@ test "an item's shortcut runs it" on thread.main {
   expect(calls.selected).toEqual(1);
 }
 
-test "quit is titled for the app, takes Cmd-Q, and quits through the app" on thread.main {
+@thread(main)
+test "quit is titled for the app, takes Cmd-Q, and quits through the app" {
   const application = WebKit.NSApplication.sharedApplication;
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const menu = notes(calls);
@@ -169,17 +179,20 @@ test "quit is titled for the app, takes Cmd-Q, and quits through the app" on thr
   expect(calls.settled).toEqual(0);
 }
 
-function keyText(item: WebKit.NSMenuItem): String on thread.main {
+@thread(main)
+function keyText(item: WebKit.NSMenuItem): String {
   const key: String = item.keyEquivalent;
   return key;
 }
 
-function titleOf(item: WebKit.NSMenuItem): String on thread.main {
+@thread(main)
+function titleOf(item: WebKit.NSMenuItem): String {
   const title: String = item.title;
   return title;
 }
 
-test "the default bar is the app, Edit, and Window menus with AppKit's shortcuts" on thread.main {
+@thread(main)
+test "the default bar is the app, Edit, and Window menus with AppKit's shortcuts" {
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const menu = defaultMenu();
   const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
@@ -227,7 +240,8 @@ test "the default bar is the app, Edit, and Window menus with AppKit's shortcuts
   expect(titleOf(item(in window, 4))).toEqual("Bring All to Front");
 }
 
-test "standard items have no target and send AppKit's actions" on thread.main {
+@thread(main)
+test "standard items have no target and send AppKit's actions" {
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const menu = Menu({ items: Array<MenuItem>(
     MenuItem.app,
@@ -263,7 +277,8 @@ test "standard items have no target and send AppKit's actions" on thread.main {
   expect(copy.action == objc.action("paste:")).toEqual(false);
 }
 
-test "the bar keeps its Services and Window menus for AppKit to fill" on thread.main {
+@thread(main)
+test "the bar keeps its Services and Window menus for AppKit to fill" {
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const plain = notes(calls);
   const without = buildMenu(in plain, move () => calls.settle(), move () => calls.quit());
@@ -285,7 +300,8 @@ test "the bar keeps its Services and Window menus for AppKit to fill" on thread.
   }
 }
 
-test "AppKit enables a standard item only when something handles its action" on thread.main {
+@thread(main)
+test "AppKit enables a standard item only when something handles its action" {
   const application = WebKit.NSApplication.sharedApplication;
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const menu = defaultMenu();
@@ -300,7 +316,8 @@ test "AppKit enables a standard item only when something handles its action" on 
 }
 
 // Plain app state, no signals.
-class Session on thread.main {
+@thread(main)
+class Session {
   signedIn: boolean;
 
   function signIn(inout this): void {
@@ -308,19 +325,22 @@ class Session on thread.main {
   }
 }
 
-function rowItems(session: Session, calls: Calls): Array<MenuItem> on thread.main {
+@thread(main)
+function rowItems(session: Session, calls: Calls): Array<MenuItem> {
   let items = Array<MenuItem>(MenuItem.item({ title: () => "Rename", onSelect: move () => calls.chose() }));
   if (session.signedIn) items.push(MenuItem.item({ title: () => "Share", onSelect: () => {} }));
   return items;
 }
 
-function menuOf(in view: WebKit.NSView): WebKit.NSMenu on thread.main {
+@thread(main)
+function menuOf(in view: WebKit.NSView): WebKit.NSMenu {
   const menu = view.menu;
   if (menu != null) return menu;
   return WebKit.NSMenu.alloc().initWithTitle("missing");
 }
 
-test "a view gets a context menu that AppKit asks to build" on thread.main {
+@thread(main)
+test "a view gets a context menu that AppKit asks to build" {
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const session = new Session({ signedIn: false });
   const view = WebKit.NSView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 10, 10));
@@ -331,7 +351,8 @@ test "a view gets a context menu that AppKit asks to build" on thread.main {
   expect(menu.numberOfItems).toEqual(0);
 }
 
-test "a context menu is built from its closure each time it opens" on thread.main {
+@thread(main)
+test "a context menu is built from its closure each time it opens" {
   const application = WebKit.NSApplication.sharedApplication;
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const session = new Session({ signedIn: false });
@@ -359,7 +380,8 @@ test "a context menu is built from its closure each time it opens" on thread.mai
 }
 
 // Plain app state, no signals: AppKit asks the closures each time.
-class Doc on thread.main {
+@thread(main)
+class Doc {
   name: String;
   dirty: boolean;
   pinned: boolean;
@@ -376,7 +398,8 @@ class Doc on thread.main {
   }
 }
 
-function docMenu(doc: Doc, calls: Calls): Menu on thread.main {
+@thread(main)
+function docMenu(doc: Doc, calls: Calls): Menu {
   return Menu({ items: Array<MenuItem>(
     MenuItem.submenu({ title: "File", items: Array<MenuItem>(
       MenuItem.item({ title: move () => `Save ${doc.name}`, enabled: move () => doc.dirty, shortcut: Shortcut({ key: Key.s }), onSelect: move () => calls.chose() }),
@@ -386,7 +409,8 @@ function docMenu(doc: Doc, calls: Calls): Menu on thread.main {
   )});
 }
 
-test "an item's title, checkmark, and enabled state follow its closures each time the menu opens" on thread.main {
+@thread(main)
+test "an item's title, checkmark, and enabled state follow its closures each time the menu opens" {
   const application = WebKit.NSApplication.sharedApplication;
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const doc = new Doc({ name: "Notes", dirty: false, pinned: false, advanced: false });
@@ -407,7 +431,8 @@ test "an item's title, checkmark, and enabled state follow its closures each tim
   expect(pinned.state == WebKit.NSControlStateValueOn).toEqual(true);
 }
 
-test "a hidden item comes back when its visible closure turns true" on thread.main {
+@thread(main)
+test "a hidden item comes back when its visible closure turns true" {
   const application = WebKit.NSApplication.sharedApplication;
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const doc = new Doc({ name: "Notes", dirty: false, pinned: false, advanced: false });
@@ -425,7 +450,8 @@ test "a hidden item comes back when its visible closure turns true" on thread.ma
   expect(debug.hidden).toEqual(true);
 }
 
-test "a disabled or hidden item's shortcut does nothing" on thread.main {
+@thread(main)
+test "a disabled or hidden item's shortcut does nothing" {
   const application = WebKit.NSApplication.sharedApplication;
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
   const doc = new Doc({ name: "Notes", dirty: false, pinned: false, advanced: false });
@@ -444,7 +470,8 @@ test "a disabled or hidden item's shortcut does nothing" on thread.main {
   expect(calls.selected).toEqual(2);
 }
 
-test "a page's menu has its titles, separators, submenus, checkmarks, and disabled items, and records the choice" on thread.main {
+@thread(main)
+test "a page's menu has its titles, separators, submenus, checkmarks, and disabled items, and records the choice" {
   const items = Array<PageMenuItem>(
     PageMenuItem({ id: 1, title: "Rename" }),
     PageMenuItem({ separator: true }),
@@ -468,14 +495,16 @@ test "a page's menu has its titles, separators, submenus, checkmarks, and disabl
   expect(page.choice.id).toEqual(1);
 }
 
-function identified(in menu: WebKit.NSMenu, title: String, identifier: String): void on thread.main {
+@thread(main)
+function identified(in menu: WebKit.NSMenu, title: String, identifier: String): void {
   const added = WebKit.NSMenuItem.alloc().init();
   added.title = title;
   added.identifier = identifier;
   menu.addItem(added);
 }
 
-test "WebKit's page menu loses Reload, Back, and Forward, and the separators left around them" on thread.main {
+@thread(main)
+test "WebKit's page menu loses Reload, Back, and Forward, and the separators left around them" {
   const menu = WebKit.NSMenu.alloc().initWithTitle("");
   identified(in menu, "Back", "WKMenuItemIdentifierGoBack");
   identified(in menu, "Forward", "WKMenuItemIdentifierGoForward");
@@ -493,7 +522,8 @@ test "WebKit's page menu loses Reload, Back, and Forward, and the separators lef
   expect(titleOf(item(in menu, 2))).toEqual("Inspect Element");
 }
 
-test "dev mode keeps Reload in WebKit's page menu, without Back and Forward" on thread.main {
+@thread(main)
+test "dev mode keeps Reload in WebKit's page menu, without Back and Forward" {
   const menu = WebKit.NSMenu.alloc().initWithTitle("");
   identified(in menu, "Back", "WKMenuItemIdentifierGoBack");
   identified(in menu, "Forward", "WKMenuItemIdentifierGoForward");

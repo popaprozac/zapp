@@ -6,7 +6,8 @@ import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { Color, Rgb } from "../host.zs";
 
-export function nsColor(in color: Color): WebKit.NSColor on thread.main {
+@thread(main)
+export function nsColor(in color: Color): WebKit.NSColor {
   match (in color) {
     label => return WebKit.NSColor.labelColor;
     secondaryLabel => return WebKit.NSColor.secondaryLabelColor;
@@ -32,7 +33,8 @@ export function nsColor(in color: Color): WebKit.NSColor on thread.main {
   }
 }
 
-function srgb(in value: Rgb): WebKit.NSColor on thread.main {
+@thread(main)
+function srgb(in value: Rgb): WebKit.NSColor {
   return WebKit.NSColor.colorWithSRGBRed(value.red, green: value.green, blue: value.blue, alpha: value.alpha);
 }
 

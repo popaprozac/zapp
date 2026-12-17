@@ -11,14 +11,16 @@ function why(in result: Result<void, ShellError>): String {
   };
 }
 
-test "text without a scheme is not a URL" on thread.main {
+@thread(main)
+test "text without a scheme is not a URL" {
   const opened = attempt openURL("not a url");
   expect(why(opened)).toEqual("not a URL: not a url");
   const relative = attempt openURL("/just/a/path");
   expect(why(relative)).toEqual("not a URL: /just/a/path");
 }
 
-test "path actions refuse a missing file" on thread.main {
+@thread(main)
+test "path actions refuse a missing file" {
   const missing = "/nonexistent/zapp-shell-test";
   const opened = attempt openPath(missing);
   expect(why(opened)).toEqual("no file at /nonexistent/zapp-shell-test");
@@ -28,7 +30,8 @@ test "path actions refuse a missing file" on thread.main {
   expect(why(trashed)).toEqual("no file at /nonexistent/zapp-shell-test");
 }
 
-test "an existing path becomes a file URL" on thread.main {
+@thread(main)
+test "an existing path becomes a file URL" {
   const found = attempt existing("/");
   let shown = "<none>";
   match (found) {

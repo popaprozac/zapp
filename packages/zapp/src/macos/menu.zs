@@ -9,9 +9,10 @@ import { Key, Menu, MenuItem, MenuRole, Shortcut, Submenu } from "../menu.zs";
 import { PageMenuItem, PagePopup } from "../platform.zs";
 
 // What the bar's items call back into, shared by every item's closure.
-internal class MenuHooks on thread.main {
-  settle: () => void on thread.main;
-  quit: () => void on thread.main;
+@thread(main)
+internal class MenuHooks {
+  settle: @thread(main) () => void;
+  quit: @thread(main) () => void;
 
   function selected(): void {
     this.settle();
@@ -24,11 +25,12 @@ internal class MenuHooks on thread.main {
 
 // A custom item's closures. AppKit asks before showing the menu and before
 // matching the item's shortcut; the answer is whether the item may run.
-internal class ItemState on thread.main {
-  title: () => String on thread.main;
-  enabled: Option<() => boolean on thread.main>;
-  checked: Option<() => boolean on thread.main>;
-  visible: Option<() => boolean on thread.main>;
+@thread(main)
+internal class ItemState {
+  title: @thread(main) () => String;
+  enabled: Option<@thread(main) () => boolean>;
+  checked: Option<@thread(main) () => boolean>;
+  visible: Option<@thread(main) () => boolean>;
 
   function apply(in item: WebKit.NSMenuItem): boolean {
     item.title = this.title();
@@ -54,7 +56,8 @@ internal class ItemState on thread.main {
 // A built menu (the bar or a context menu) and the connections that keep its
 // items working. services and windows are the submenus AppKit fills in once
 // the bar is installed.
-internal class NativeMenu on thread.main {
+@thread(main)
+internal class NativeMenu {
   native: WebKit.NSMenu;
   connections: Array<objc.Connection>;
   hooks: MenuHooks;
@@ -222,25 +225,28 @@ internal class NativeMenu on thread.main {
 }
 
 // An item with no target: AppKit sends its action to whatever responds.
-function addTitled(menu: WebKit.NSMenu, title: String): WebKit.NSMenuItem on thread.main {
+@thread(main)
+function addTitled(menu: WebKit.NSMenu, title: String): WebKit.NSMenuItem {
   const item = WebKit.NSMenuItem.alloc().init();
   item.title = title;
   menu.addItem(item);
   return item;
 }
 
-function addKeyed(menu: WebKit.NSMenu, title: String, shortcut: Shortcut): WebKit.NSMenuItem on thread.main {
+@thread(main)
+function addKeyed(menu: WebKit.NSMenu, title: String, shortcut: Shortcut): WebKit.NSMenuItem {
   const item = addTitled(menu, title);
   applyShortcut(in shortcut, item);
   return item;
 }
 
 // The native menu bar for `menu`, not yet installed.
+@thread(main)
 internal function buildMenu(
   in menu: Menu,
-  settle: () => void on thread.main,
-  quit: () => void on thread.main
-): NativeMenu on thread.main {
+  settle: @thread(main) () => void,
+  quit: @thread(main) () => void
+): NativeMenu {
   let bar = new NativeMenu({
     native: WebKit.NSMenu.alloc().initWithTitle(""),
     connections: Array<objc.Connection>(),
@@ -255,11 +261,12 @@ internal function buildMenu(
 
 // Builds `menu` and makes it the menu bar. Keep the result: its connections
 // run the items.
+@thread(main)
 internal function installMenuBar(
   in menu: Menu,
-  settle: () => void on thread.main,
-  quit: () => void on thread.main
-): NativeMenu on thread.main {
+  settle: @thread(main) () => void,
+  quit: @thread(main) () => void
+): NativeMenu {
   const bar = buildMenu(in menu, settle, quit);
   const application = WebKit.NSApplication.sharedApplication;
   application.mainMenu = bar.native;
@@ -270,8 +277,9 @@ internal function installMenuBar(
 
 // A view's context menu. AppKit asks for its items each time it opens, so
 // they follow whatever state the closure reads: a signal or a plain field.
-internal class ContextMenu on thread.main implements WebKit.NSMenuDelegate {
-  items: () => Array<MenuItem> on thread.main;
+@thread(main)
+internal class ContextMenu implements WebKit.NSMenuDelegate {
+  items: @thread(main) () => Array<MenuItem>;
   built: NativeMenu;
 
   function needsUpdate(in menu: WebKit.NSMenu): void as "menuNeedsUpdate:" {
@@ -285,12 +293,13 @@ internal class ContextMenu on thread.main implements WebKit.NSMenuDelegate {
 
 // Gives `view` a context menu built from `items` each time it opens. The
 // menu holds its delegate weakly: keep the returned adapter.
+@thread(main)
 internal function attachContextMenu(
   view: WebKit.NSView,
-  items: () => Array<MenuItem> on thread.main,
-  settle: () => void on thread.main,
-  quit: () => void on thread.main
-): objc.Adapter<WebKit.NSMenuDelegate> on thread.main {
+  items: @thread(main) () => Array<MenuItem>,
+  settle: @thread(main) () => void,
+  quit: @thread(main) () => void
+): objc.Adapter<WebKit.NSMenuDelegate> {
   const menu = WebKit.NSMenu.alloc().initWithTitle("");
   const built = new NativeMenu({
     native: menu,
@@ -308,7 +317,8 @@ internal function attachContextMenu(
 
 // The bundle's name when the app runs from a .app, as the menu bar shows it;
 // else the process name.
-function appName(): String on thread.main {
+@thread(main)
+function appName(): String {
   const key: WebKit.NSString = "CFBundleName";
   const bundled = WebKit.NSBundle.mainBundle.objectForInfoDictionaryKey(key);
   if (bundled instanceof WebKit.NSString) {
@@ -319,7 +329,8 @@ function appName(): String on thread.main {
   return name;
 }
 
-function applyShortcut(in shortcut: Shortcut, item: WebKit.NSMenuItem): void on thread.main {
+@thread(main)
+function applyShortcut(in shortcut: Shortcut, item: WebKit.NSMenuItem): void {
   let text = TextBuffer();
   text.appendCodePoint(keyPoint(shortcut.key));
   item.keyEquivalent = text.finish();
@@ -355,13 +366,15 @@ function keyPoint(key: Key): u32 {
 }
 
 // Which item of a page's menu was chosen; 0 for none.
-internal class PageChoice on thread.main {
+@thread(main)
+internal class PageChoice {
   id: i32;
 }
 
 // A page's menu, built natively. The items' closures hold only the choice,
 // so the menu and its connections free together.
-internal class PageMenu on thread.main {
+@thread(main)
+internal class PageMenu {
   native: WebKit.NSMenu;
   connections: Array<objc.Connection>;
   choice: PageChoice;
@@ -399,7 +412,8 @@ internal class PageMenu on thread.main {
   }
 }
 
-internal function buildPageMenu(in items: Array<PageMenuItem>): PageMenu on thread.main {
+@thread(main)
+internal function buildPageMenu(in items: Array<PageMenuItem>): PageMenu {
   let menu = new PageMenu({ native: WebKit.NSMenu.alloc().initWithTitle(""), connections: Array<objc.Connection>(), choice: new PageChoice({ id: 0 }) });
   const native = menu.native;
   menu.add(in items, native);
@@ -411,7 +425,8 @@ internal function buildPageMenu(in items: Array<PageMenuItem>): PageMenu on thre
 // picks a context menu's view the same way.
 // shortcut: x/y follow WebView.zoom but not a pinch's magnification and
 // scroll; handle those if a pinch-zoomed page needs placed menus.
-internal function popUpPageMenu(window: isize, in popup: PagePopup): Option<i32> on thread.main {
+@thread(main)
+internal function popUpPageMenu(window: isize, in popup: PagePopup): Option<i32> {
   const found = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window);
   if (found == null) return Option<i32>.none;
   const content = found.contentView;
@@ -437,7 +452,8 @@ internal function popUpPageMenu(window: isize, in popup: PagePopup): Option<i32>
 }
 
 // The WebView under `location` (window coordinates), if any.
-function pageAt(content: WebKit.NSView, location: WebKit.NSPoint): WebKit.WKWebView | null on thread.main {
+@thread(main)
+function pageAt(content: WebKit.NSView, location: WebKit.NSPoint): WebKit.WKWebView | null {
   const frame = content.superview;
   if (frame == null) return null;
   let view = frame.hitTest(location);
@@ -453,7 +469,8 @@ function pageAt(content: WebKit.NSView, location: WebKit.NSPoint): WebKit.WKWebV
 // and Back/Forward would reload or navigate the app's page away, so only dev
 // mode keeps Reload. Matched by WebKit's item identifiers, never by
 // translated titles.
-internal function dropPageNavigation(in menu: WebKit.NSMenu, keepReload: boolean): void on thread.main {
+@thread(main)
+internal function dropPageNavigation(in menu: WebKit.NSMenu, keepReload: boolean): void {
   let index = menu.numberOfItems;
   while (index > 0) {
     index = index - 1;
@@ -473,7 +490,8 @@ internal function dropPageNavigation(in menu: WebKit.NSMenu, keepReload: boolean
 }
 
 // No separator first, last, or next to another.
-function tidySeparators(in menu: WebKit.NSMenu): void on thread.main {
+@thread(main)
+function tidySeparators(in menu: WebKit.NSMenu): void {
   let index = menu.numberOfItems;
   let afterSeparator = true;   // walking back from the end
   while (index > 0) {

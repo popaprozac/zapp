@@ -8,21 +8,25 @@ import { platform } from "./target.zs";
 export { ShellError } from "./platform.zs";
 
 // Opens `address` in its default app: web URLs in the browser, mailto in mail.
-export function openURL(in address: String): void throws ShellError on thread.main {
+@thread(main)
+export function openURL(in address: String): void throws ShellError {
   try platform().openURL(in address);
 }
 
 // Opens a file or folder in its default app.
-export function openPath(in path: String): void throws ShellError on thread.main {
+@thread(main)
+export function openPath(in path: String): void throws ShellError {
   try platform().openPath(in path);
 }
 
 // Shows the file or folder selected in the file manager.
-export function reveal(in path: String): void throws ShellError on thread.main {
+@thread(main)
+export function reveal(in path: String): void throws ShellError {
   try platform().reveal(in path);
 }
 
 // Moves the file or folder to the trash.
-export function trash(in path: String): void throws ShellError on thread.main {
+@thread(main)
+export function trash(in path: String): void throws ShellError {
   try platform().trash(in path);
 }

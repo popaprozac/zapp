@@ -10,7 +10,8 @@ function shown(in text: Option<String>): String {
   };
 }
 
-test "text written to a pasteboard reads back; an empty one reads as none" on thread.main {
+@thread(main)
+test "text written to a pasteboard reads back; an empty one reads as none" {
   // A private pasteboard: tests never touch the user's clipboard.
   const board = AppKit.NSPasteboard.pasteboardWithUniqueName();
   const before = textOf(board);

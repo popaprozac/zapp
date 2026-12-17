@@ -86,9 +86,9 @@ function unwrap(type: string, name: string): string {
   return closes(`<${inner}>`, 0) === t.length - name.length - 1 ? inner.trim() : t;
 }
 
-// `(a: A, b: B) => R throws E on thread.main` gives params and R.
+// `@thread(main) (a: A, b: B) => R throws E` gives params and R.
 export function closureType(type: string): { params: string[]; returns: string } | undefined {
-  const t = type.trim().replace(/^async\s+/, "");
+  const t = type.trim().replace(/^(?:@\w+\([^)]*\)\s*)*/, "").replace(/^async\s+/, "");
   if (!t.startsWith("(")) return undefined;
   const end = closes(t, 0);
   const rest = t.slice(end + 1).trim();

@@ -7,7 +7,8 @@ import WebKit from "WebKit/WebKit.h";
 import { CustomFont, Font, TextStyle } from "../host.zs";
 import { bundleResources } from "./page.zs";
 
-export function nsFont(in font: Font): WebKit.NSFont on thread.main {
+@thread(main)
+export function nsFont(in font: Font): WebKit.NSFont {
   match (in font) {
     text(style) => return WebKit.NSFont.preferredFontForTextStyle(nsTextStyle(style), options: WebKit.NSDictionary.dictionary());
     system(spec) => return WebKit.NSFont.systemFontOfSize(f64(spec.size));
@@ -18,7 +19,8 @@ export function nsFont(in font: Font): WebKit.NSFont on thread.main {
 
 // The family's regular face (weight 5 on AppKit's 0 to 15 scale), matched in
 // any case; the system font when it isn't installed or added (App.fonts).
-function familyFont(in spec: CustomFont): WebKit.NSFont on thread.main {
+@thread(main)
+function familyFont(in spec: CustomFont): WebKit.NSFont {
   const size = f64(spec.size);
   const font = WebKit.NSFontManager.sharedFontManager.fontWithFamily(copy spec.family, traits: 0, weight: 5, size: size);
   if (font != null) return font;
@@ -41,7 +43,8 @@ function nsTextStyle(style: TextStyle): WebKit.NSString {
 
 // The system font in its monospaced design; the system font where AppKit has
 // no such design.
-function monospacedFont(size: f64): WebKit.NSFont on thread.main {
+@thread(main)
+function monospacedFont(size: f64): WebKit.NSFont {
   const system = WebKit.NSFont.systemFontOfSize(size);
   const described = system.fontDescriptor.fontDescriptorWithDesign(WebKit.NSFontDescriptorSystemDesignMonospaced);
   if (described == null) return system;
@@ -52,7 +55,8 @@ function monospacedFont(size: f64): WebKit.NSFont on thread.main {
 
 // Registers the font file at `path` (see appFile) for this process, so
 // fontWithFamily finds its families.
-export function addFontFile(in path: String): void on thread.main {
+@thread(main)
+export function addFontFile(in path: String): void {
   const file = appFile(in path, bundleResources());
   if (!WebKit.NSFileManager.defaultManager.fileExistsAtPath(copy file)) {
     console.log(`No font file at ${file}, so text in its family uses the system font`);
@@ -70,7 +74,8 @@ internal function appFile(in path: String, resources: Option<String>): String {
   }
 }
 
-function registerFontFile(in file: String): boolean on thread.main {
+@thread(main)
+function registerFontFile(in file: String): boolean {
   const text = CoreText.CFStringCreateWithCString(null, file, u32(CoreText.kCFStringEncodingUTF8));
   if (text == null) return false;
   const url = CoreText.CFURLCreateWithFileSystemPath(null, in text, CoreText.kCFURLPOSIXPathStyle, 0);

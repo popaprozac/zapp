@@ -62,7 +62,8 @@ internal struct PagePopup {
 // Calls that need no state of Zapp's. A window is the platform's number for
 // it, which the platform can look up anywhere; a window that's gone is left
 // alone.
-export trait Platform on thread.main {
+@thread(main)
+export trait Platform {
   // The clipboard's text, or none when it holds no text.
   function readClipboardText(): Option<String>;
   // Replaces everything on the clipboard with `text`.

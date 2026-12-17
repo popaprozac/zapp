@@ -43,11 +43,13 @@ struct Note {
   pinned: boolean;
 }
 
-function manual(): Runtime on thread.main {
+@thread(main)
+function manual(): Runtime {
   return new Runtime(RuntimeOptions());
 }
 
-test "writes are batched until flush" on thread.main {
+@thread(main)
+test "writes are batched until flush" {
   const rt = manual();
   const count = rt.signal(1);
   count.set(2);
@@ -56,7 +58,8 @@ test "writes are batched until flush" on thread.main {
   expect(count.get()).toEqual(2);
 }
 
-test "the last write before a flush wins" on thread.main {
+@thread(main)
+test "the last write before a flush wins" {
   const rt = manual();
   const count = rt.signal(1);
   count.set(2);
@@ -65,7 +68,8 @@ test "the last write before a flush wins" on thread.main {
   expect(count.get()).toEqual(3);
 }
 
-test "updates apply in order at flush" on thread.main {
+@thread(main)
+test "updates apply in order at flush" {
   const rt = manual();
   const count = rt.signal(1);
   count.update((in current: i32): i32 => current + 1);
@@ -75,7 +79,8 @@ test "updates apply in order at flush" on thread.main {
   expect(count.get()).toEqual(20);
 }
 
-test "a memo follows its signals after flush" on thread.main {
+@thread(main)
+test "a memo follows its signals after flush" {
   const rt = manual();
   const count = rt.signal(2);
   const doubled = rt.memo(move (): i32 => count.get() * 2);
@@ -86,7 +91,8 @@ test "a memo follows its signals after flush" on thread.main {
   expect(doubled.get()).toEqual(10);
 }
 
-test "an effect runs at flush and again when what it read changes" on thread.main {
+@thread(main)
+test "an effect runs at flush and again when what it read changes" {
   const rt = manual();
   const log = Log.create();
   const count = rt.signal(1);
@@ -107,7 +113,8 @@ test "an effect runs at flush and again when what it read changes" on thread.mai
   view.dispose();
 }
 
-test "a diamond runs its effect once with consistent values" on thread.main {
+@thread(main)
+test "a diamond runs its effect once with consistent values" {
   const rt = manual();
   const log = Log.create();
   const base = rt.signal(1);
@@ -125,7 +132,8 @@ test "a diamond runs its effect once with consistent values" on thread.main {
   view.dispose();
 }
 
-test "signalWith skips a write of an equal value" on thread.main {
+@thread(main)
+test "signalWith skips a write of an equal value" {
   const rt = manual();
   const log = Log.create();
   const count = rt.signalWith(1, (in previous: i32, in next: i32): boolean => previous == next);
@@ -139,7 +147,8 @@ test "signalWith skips a write of an equal value" on thread.main {
   view.dispose();
 }
 
-test "memoWith stops propagation at an equal value" on thread.main {
+@thread(main)
+test "memoWith stops propagation at an equal value" {
   const rt = manual();
   const log = Log.create();
   const count = rt.signal(1);
@@ -161,7 +170,8 @@ test "memoWith stops propagation at an equal value" on thread.main {
   view.dispose();
 }
 
-test "disposing a root stops its effects and runs cleanups newest first" on thread.main {
+@thread(main)
+test "disposing a root stops its effects and runs cleanups newest first" {
   const rt = manual();
   const log = Log.create();
   const count = rt.signal(1);
@@ -182,7 +192,8 @@ test "disposing a root stops its effects and runs cleanups newest first" on thre
   expect(log.count()).toEqual(2);
 }
 
-test "a re-run disposes what the previous run created" on thread.main {
+@thread(main)
+test "a re-run disposes what the previous run created" {
   const rt = manual();
   const log = Log.create();
   const count = rt.signal(1);
@@ -201,7 +212,8 @@ test "a re-run disposes what the previous run created" on thread.main {
   expect(log.last()).toEqual(2);
 }
 
-test "untrack reads without subscribing" on thread.main {
+@thread(main)
+test "untrack reads without subscribing" {
   const rt = manual();
   const log = Log.create();
   const tracked = rt.signal(1);
@@ -221,7 +233,8 @@ test "untrack reads without subscribing" on thread.main {
   view.dispose();
 }
 
-test "dependencies follow the branch the last run took" on thread.main {
+@thread(main)
+test "dependencies follow the branch the last run took" {
   const rt = manual();
   const log = Log.create();
   const useLeft = rt.signal(1);
@@ -246,7 +259,8 @@ test "dependencies follow the branch the last run took" on thread.main {
   view.dispose();
 }
 
-test "a write from an effect is applied in the same flush" on thread.main {
+@thread(main)
+test "a write from an effect is applied in the same flush" {
   const rt = manual();
   const source = rt.signal(1);
   const mirror = rt.signal(0);
@@ -261,7 +275,8 @@ test "a write from an effect is applied in the same flush" on thread.main {
   view.dispose();
 }
 
-test "the scheduler is asked once per batch of writes" on thread.main {
+@thread(main)
+test "the scheduler is asked once per batch of writes" {
   const log = Log.create();
   const rt = new Runtime(RuntimeOptions({
     scheduler: new CountingScheduler({ log: log }),
@@ -275,7 +290,8 @@ test "the scheduler is asked once per batch of writes" on thread.main {
   expect(log.count()).toEqual(2);
 }
 
-test "struct values with owned fields copy out and replace on flush" on thread.main {
+@thread(main)
+test "struct values with owned fields copy out and replace on flush" {
   const rt = manual();
   const note = rt.signalWith(
     Note({ title: "Draft", pinned: false }),
@@ -295,7 +311,8 @@ test "struct values with owned fields copy out and replace on flush" on thread.m
   expect(derived).toEqual("Published");
 }
 
-test "an effect that reads an unready value waits, then runs when it is ready" on thread.main {
+@thread(main)
+test "an effect that reads an unready value waits, then runs when it is ready" {
   const rt = manual();
   const log = Log.create();
   const total = rt.asyncValue<i32>();
@@ -319,7 +336,8 @@ test "an effect that reads an unready value waits, then runs when it is ready" o
   expect(log.last()).toEqual(12);
 }
 
-test "an async value's state tracks loading, ready, and failed without throwing" on thread.main {
+@thread(main)
+test "an async value's state tracks loading, ready, and failed without throwing" {
   const rt = manual();
   const log = Log.create();
   const user = rt.asyncValue<String>();
@@ -350,7 +368,8 @@ test "an async value's state tracks loading, ready, and failed without throwing"
   }
 }
 
-test "an async memo over an unready value is pending, then derives once it resolves" on thread.main {
+@thread(main)
+test "an async memo over an unready value is pending, then derives once it resolves" {
   const rt = manual();
   const values = Log.create();
   const runs = Log.create();
@@ -379,7 +398,8 @@ test "an async memo over an unready value is pending, then derives once it resol
   expect(values.count()).toEqual(2);
 }
 
-test "a failure flows through an async memo with its reason" on thread.main {
+@thread(main)
+test "a failure flows through an async memo with its reason" {
   const rt = manual();
   const user = rt.asyncValue<String>();
   const greeting = rt.asyncMemo(move (): String => `Hi ${try user.get()}`);
@@ -403,7 +423,8 @@ test "a failure flows through an async memo with its reason" on thread.main {
   }
 }
 
-test "an async memo over plain values is ready at once" on thread.main {
+@thread(main)
+test "an async memo over plain values is ready at once" {
   const rt = manual();
   const count = rt.signal(2);
   const doubled = rt.asyncMemo(move (): i32 => count.get() * 2);
@@ -428,7 +449,8 @@ function reasonOf(found: Option<String>): String {
   }
 }
 
-test "isLoading and failure read an async value and memo without throwing" on thread.main {
+@thread(main)
+test "isLoading and failure read an async value and memo without throwing" {
   const rt = manual();
   const user = rt.asyncValue<String>();
   const greeting = rt.asyncMemo(move (): String => `Hi ${try user.get()}`);

@@ -17,7 +17,8 @@ export function nsTextAlignment(align: TextAlign, direction: WebKit.NSUserInterf
 
 // At most `lines` lines, the last ending in an ellipsis when the text is cut
 // short; 0 lifts the limit.
-export function limitLines(label: WebKit.NSTextField, lines: u32): void on thread.main {
+@thread(main)
+export function limitLines(label: WebKit.NSTextField, lines: u32): void {
   label.maximumNumberOfLines = isize(lines);
   const cell = label.cell;
   if (cell != null) cell.truncatesLastVisibleLine = lines > 0;

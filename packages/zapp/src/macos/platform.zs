@@ -8,7 +8,8 @@ import { message as alert, openDirectory as pickDirectory, openFile as pickFile,
 import { openPath as openFileAt, openURL as openAddress, reveal as revealPath, trash as trashPath, urlScheme as schemeOf } from "./shell.zs";
 import { center, close, doubleClickTitleBar as doubleClick, focus, minimize, startDragging, zoom } from "./window.zs";
 
-export struct MacPlatform on thread.main implements Platform {
+@thread(main)
+export struct MacPlatform implements Platform {
   function readClipboardText(): Option<String> {
     return readText();
   }

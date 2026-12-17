@@ -6,7 +6,8 @@ import { thread } from "std/thread";
 import { Bridge, BridgeCommand, BridgeSession } from "../src/bridge.zs";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowMinimize, windowDoubleClickTitleBar, windowStartDragging, windowZoom } from "../src/grants.zs";
 
-function granting(): BridgeSession on thread.main {
+@thread(main)
+function granting(): BridgeSession {
   return BridgeSession.create(Bridge({
     name: "app",
     commands: Array<BridgeCommand>(
@@ -28,13 +29,15 @@ function granting(): BridgeSession on thread.main {
   }));
 }
 
-test "a bridge lists the platform commands it grants" on thread.main {
+@thread(main)
+test "a bridge lists the platform commands it grants" {
   const session = granting();
   const script = session.snapshot();
   expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"app","signals":{},"commands":["zapp.clipboard.readText","zapp.clipboard.writeText","zapp.shell.openURL","zapp.dialog.openFile","zapp.dialog.openFiles","zapp.dialog.openDirectory","zapp.dialog.saveFile","zapp.dialog.message","zapp.window.minimize","zapp.window.zoom","zapp.window.close","zapp.window.startDragging","zapp.window.doubleClickTitleBar","zapp.menu.popup"],"channels":{}},b(batch){}};`);
 }
 
-test "a page may open only web and mail links" on thread.main {
+@thread(main)
+test "a page may open only web and mail links" {
   let session = granting();
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.shell.openURL\",\"id\":1}\n{\"value\":\"file:///etc/hosts\"}");
@@ -43,7 +46,8 @@ test "a page may open only web and mail links" on thread.main {
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"error":{"value":{"message":"pages may open only http, https, and mailto links, not file:///etc/hosts"}}}},{"id":2,"result":{"error":{"value":{"message":"pages may open only http, https, and mailto links, not javascript:alert(1)"}}}},{"id":3,"result":{"error":{"value":{"message":"not a URL: no scheme"}}}}],"messages":[],"errors":[]})`);
 }
 
-test "malformed input is refused before any platform call" on thread.main {
+@thread(main)
+test "malformed input is refused before any platform call" {
   let session = granting();
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.clipboard.writeText\",\"id\":1}\n{\"value\":3}");
@@ -54,7 +58,8 @@ test "malformed input is refused before any platform call" on thread.main {
 
 // A session that isn't in a window: the calls answer and touch nothing, and
 // a menu shows nowhere and chooses nothing.
-test "window calls from a page with no window do nothing" on thread.main {
+@thread(main)
+test "window calls from a page with no window do nothing" {
   let session = granting();
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.minimize\",\"id\":1}\n{\"value\":{}}");

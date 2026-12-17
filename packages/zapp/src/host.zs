@@ -7,10 +7,11 @@ import { Frame, Measure, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
 import { Menu, MenuItem } from "./menu.zs";
 
-export trait Host on thread.main {
+@thread(main)
+export trait Host {
   // Makes `menu` the menu bar, replacing any before it. An item calls
   // `settle` after its onSelect; the quit role calls `quit`.
-  function setMenuBar(inout this, in menu: Menu, settle: () => void on thread.main, quit: () => void on thread.main): void;
+  function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
   // A new window with an empty content view, not yet shown.
   function openWindow(inout this, in spec: WindowSpec): NativeWindow;
   // Makes the families in the font file at `path`, a path the app ships,
@@ -21,7 +22,7 @@ export trait Host on thread.main {
   // Ends run() after the current event.
   function stop(): void;
   // Runs `run` once on the main thread, after the current event.
-  function later(run: () => void on thread.main): void;
+  function later(run: @thread(main) () => void): void;
 }
 
 // A view in a NativeWindow: the backend's number for it while the window is
@@ -181,10 +182,11 @@ export struct WindowState {
 
 // One window's native side: the window and the views in it, kept until
 // release(). Core code reaches views only by ViewId.
-export trait NativeWindow on thread.main {
+@thread(main)
+export trait NativeWindow {
   // `resized` after the content view's size changes, `closed` when the
   // window closes, `changed` when its WindowState may have changed.
-  function listen(inout this, resized: () => void on thread.main, closed: () => void on thread.main, changed: () => void on thread.main): void;
+  function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void): void;
   // The platform's number for the window, which Platform's window calls take.
   function number(): isize;
   function scale(): f32;    // backing pixels per point
@@ -205,19 +207,19 @@ export trait NativeWindow on thread.main {
   // A container: top-left origin; layout places its children.
   function addContainer(inout this, parent: ViewId, sidebar: boolean): ViewId;
   function addText(inout this, parent: ViewId): ViewId;   // wraps to its width; not selectable
-  function addButton(inout this, parent: ViewId, pressed: () => void on thread.main): ViewId;
+  function addButton(inout this, parent: ViewId, pressed: @thread(main) () => void): ViewId;
   // Return in it calls `submitted`; without one, Return presses the window's
   // primary button.
-  function addTextField(inout this, parent: ViewId, in placeholder: String, edited: (in text: String) => void on thread.main, submitted: Option<() => void on thread.main>): ViewId;
+  function addTextField(inout this, parent: ViewId, in placeholder: String, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId;
   // A checkbox, which setText titles, or a switch: `toggled` when the user
   // turns it on or off.
-  function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: (checked: boolean) => void on thread.main): ViewId;
+  function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: @thread(main) (checked: boolean) => void): ViewId;
   // A horizontal slider from 0 to 1 until setRange: `slid` with each value as
   // the user drags it.
-  function addSlider(inout this, parent: ViewId, slid: (value: f64) => void on thread.main): ViewId;
+  function addSlider(inout this, parent: ViewId, slid: @thread(main) (value: f64) => void): ViewId;
   // A pop-up button, or a segmented control: `chosen` with the index of the
   // option the user picks.
-  function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: (index: usize) => void on thread.main): ViewId;
+  function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: @thread(main) (index: usize) => void): ViewId;
   // A bar or a spinner that shows how much is done, from 0 to 1, or,
   // indeterminate, animates while work goes on.
   function addProgress(inout this, parent: ViewId, spinner: boolean, indeterminate: boolean): ViewId;
@@ -226,7 +228,7 @@ export trait NativeWindow on thread.main {
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId;
   // A pane `width` wide in `split`, laid out on its own: `resized` after its
   // size changes.
-  function addPane(inout this, split: ViewId, width: f32, resized: () => void on thread.main): ViewId;
+  function addPane(inout this, split: ViewId, width: f32, resized: @thread(main) () => void): ViewId;
   // A view that scrolls its content vertically; addScrollContent makes the
   // content. Its insets don't follow the title bar.
   function addScroll(inout this, parent: ViewId): ViewId;
@@ -241,12 +243,12 @@ export trait NativeWindow on thread.main {
   // fills it: `pressed` on a press (a click released inside it, Space while
   // it has keyboard focus, or a screen reader's), `changed` when what it
   // reports changes. Disabled, it takes no press, hover, or focus.
-  function addPressable(inout this, parent: ViewId, pressed: () => void on thread.main, changed: (state: Interaction) => void on thread.main): ViewId;
+  function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId;
   // A page and its bridge session; `settle` after each message it handles.
-  function addWebView(inout this, parent: ViewId, in page: PageSpec, session: Option<BridgeSession>, settle: () => void on thread.main): ViewId;
+  function addWebView(inout this, parent: ViewId, in page: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): ViewId;
   // A menu built from `items` each time it opens. A view without one passes
   // the right-click to its parent.
-  function setContextMenu(inout this, view: ViewId, items: () => Array<MenuItem> on thread.main, settle: () => void on thread.main, quit: () => void on thread.main): void;
+  function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
 
   // A text's value or a button's title; whether it changed.
   function setText(view: ViewId, in text: String): boolean;

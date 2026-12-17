@@ -11,7 +11,8 @@ import { Async, Button, Checkbox, Column, Overlay, Picker, PressState, Pressable
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
-function adds(in content: View): String on thread.main {
+@thread(main)
+function adds(in content: View): String {
   let log = new Log({ lines: Array<String>() });
   let tree = WindowTree.create(new RecordingWindow(log, 400, 300), new Runtime(RuntimeOptions()), (): void => {}, (): void => {});
   tree.mountContent(in content);
@@ -19,7 +20,8 @@ function adds(in content: View): String on thread.main {
 }
 
 // Mounts `content` as App.open does, without showing it, and lays it out.
-function mount(window: RecordingWindow, rt: Runtime, in content: View, settle: () => void on thread.main): WindowTree on thread.main {
+@thread(main)
+function mount(window: RecordingWindow, rt: Runtime, in content: View, settle: @thread(main) () => void): WindowTree {
   let tree = WindowTree.create(window, rt, settle, (): void => {});
   tree.mountContent(in content);
   tree.listen((closing: WindowTree): void => {});
@@ -29,7 +31,8 @@ function mount(window: RecordingWindow, rt: Runtime, in content: View, settle: (
   return tree;
 }
 
-test "views are made in order, each in its parent; a spacer makes none" on thread.main {
+@thread(main)
+test "views are made in order, each in its parent; a spacer makes none" {
   const rt = new Runtime(RuntimeOptions());
   const draft = rt.signal("draft");
   const content: View = Column({
@@ -46,7 +49,8 @@ test "views are made in order, each in its parent; a spacer makes none" on threa
   expect(made).toEqual("container 1 in 0\ntext 2 in 1\ncontainer 3 in 1\ncontext menu on 3\nbutton 4 in 3\nfield 5 in 1");
 }
 
-test "props reach their views when the effects run, and again when a signal changes" on thread.main {
+@thread(main)
+test "props reach their views when the effects run, and again when a signal changes" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -69,7 +73,8 @@ test "props reach their views when the effects run, and again when a signal chan
   expect(log.take()).toEqual("text 2 = Grace");
 }
 
-test "a container's box is painted when the effects run, and again when a signal changes; no box paints nothing" on thread.main {
+@thread(main)
+test "a container's box is painted when the effects run, and again when a signal changes; no box paints nothing" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -92,7 +97,8 @@ test "a container's box is painted when the effects run, and again when a signal
   expect(log.take()).toEqual("box 2 = selection, border 0 separator, radius 0, shadow none");
 }
 
-test "a text's font and color reach it when the effects run, and again when a signal changes" on thread.main {
+@thread(main)
+test "a text's font and color reach it when the effects run, and again when a signal changes" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -118,7 +124,8 @@ test "a text's font and color reach it when the effects run, and again when a si
   expect(log.take()).toEqual("color 2 = danger");
 }
 
-test "a text's alignment, line limit, and selectability reach it when the effects run, and again when a signal changes" on thread.main {
+@thread(main)
+test "a text's alignment, line limit, and selectability reach it when the effects run, and again when a signal changes" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -140,7 +147,8 @@ test "a text's alignment, line limit, and selectability reach it when the effect
   expect(log.take()).toEqual("lines 3 = 0");
 }
 
-test "a button's kind, size, and tint reach it when the effects run, and again when a signal changes" on thread.main {
+@thread(main)
+test "a button's kind, size, and tint reach it when the effects run, and again when a signal changes" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -167,7 +175,8 @@ test "a button's kind, size, and tint reach it when the effects run, and again w
   expect(log.take()).toEqual("kind 3 = destructive\ntint 3 = danger");
 }
 
-test "a pass sets only the frames that changed" on thread.main {
+@thread(main)
+test "a pass sets only the frames that changed" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -182,7 +191,8 @@ test "a pass sets only the frames that changed" on thread.main {
   expect(log.take()).toEqual("frame 1 = 0,0 500x300");
 }
 
-test "a press runs onPress, then settles" on thread.main {
+@thread(main)
+test "a press runs onPress, then settles" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -200,7 +210,8 @@ test "a press runs onPress, then settles" on thread.main {
   expect(log.take()).toEqual("pressed\nsettled");
 }
 
-function inbox(log: Log): View on thread.main {
+@thread(main)
+function inbox(log: Log): View {
   return Pressable({
     onPress: move (): void => {
       log.add("pressed");
@@ -211,12 +222,14 @@ function inbox(log: Log): View on thread.main {
   });
 }
 
-test "a pressable holds a container, which holds its content" on thread.main {
+@thread(main)
+test "a pressable holds a container, which holds its content" {
   const content = inbox(new Log({ lines: Array<String>() }));
   expect(adds(in content)).toEqual("pressable 1 in 0\ncontainer 2 in 1\ntext 3 in 2");
 }
 
-test "a pressable's box and content follow its state; a change settles, and a press runs onPress, then settles" on thread.main {
+@thread(main)
+test "a pressable's box and content follow its state; a change settles, and a press runs onPress, then settles" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -238,7 +251,8 @@ test "a pressable's box and content follow its state; a change settles, and a pr
   expect(log.take()).toEqual("pressed\nsettled");
 }
 
-test "a field's edits set its signal and settle; setting the signal shows in the field" on thread.main {
+@thread(main)
+test "a field's edits set its signal and settle; setting the signal shows in the field" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -263,7 +277,8 @@ test "a field's edits set its signal and settle; setting the signal shows in the
   expect(log.take()).toEqual("field 1 = bye");
 }
 
-test "a split's leading sidebar starts at its fixed width, else 200; other panes start at 0" on thread.main {
+@thread(main)
+test "a split's leading sidebar starts at its fixed width, else 200; other panes start at 0" {
   const plain: View = Split({ panes: Array<View>(Sidebar(), Column()) });
   const plainAdds = adds(in plain);
   expect(plainAdds).toEqual("split 1 in 0, holds first\npane 2 in 1, 200 wide\nsidebar 3 in 2\npane 4 in 1, 0 wide\ncontainer 5 in 4");
@@ -275,7 +290,8 @@ test "a split's leading sidebar starts at its fixed width, else 200; other panes
   expect(noneAdds).toEqual("split 1 in 0\npane 2 in 1, 0 wide\ncontainer 3 in 2\npane 4 in 1, 0 wide\ncontainer 5 in 4");
 }
 
-test "a shown child mounts in its parent's stack; hidden, its views go and its effects stop" on thread.main {
+@thread(main)
+test "a shown child mounts in its parent's stack; hidden, its views go and its effects stop" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -310,7 +326,8 @@ test "a shown child mounts in its parent's stack; hidden, its views go and its e
   expect(log.take()).toEqual("text 5 in 1\ntext 5 = B3\nframe 3 = 0,40 100x20\nframe 5 = 0,20 100x20");
 }
 
-test "an async view shows loading, then ready, keeps ready while it reloads, and shows each failure" on thread.main {
+@thread(main)
+test "an async view shows loading, then ready, keeps ready while it reloads, and shows each failure" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -344,7 +361,8 @@ test "an async view shows loading, then ready, keeps ready while it reloads, and
   expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("remove 4\ntext 5 in 1\ntext 5 = failed: timed out");
 }
 
-test "an async view's ready branch reads with try and keeps its text while it reloads" on thread.main {
+@thread(main)
+test "an async view's ready branch reads with try and keeps its text while it reloads" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -378,7 +396,8 @@ test "an async view's ready branch reads with try and keeps its text while it re
   expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("text 3 = two");
 }
 
-test "hiding a child hides what it shows; closing the window takes shown children out" on thread.main {
+@thread(main)
+test "hiding a child hides what it shows; closing the window takes shown children out" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -405,7 +424,8 @@ test "hiding a child hides what it shows; closing the window takes shown childre
 }
 
 // Twenty texts, each 20 tall, under an "older" text shown while `older` is.
-function history(older: Signal<boolean>): Array<View> on thread.main {
+@thread(main)
+function history(older: Signal<boolean>): Array<View> {
   let children = Array<View>(Show({ when: move () => older.get(), child: (): View => Text({ value: () => "older" }) }));
   let index = 0;
   while (index < 20) {
@@ -415,7 +435,8 @@ function history(older: Signal<boolean>): Array<View> on thread.main {
   return children;
 }
 
-test "a scroll's content is as wide as the scroll and as tall as it needs; scrolled down, what's on screen stays put when content comes above it" on thread.main {
+@thread(main)
+test "a scroll's content is as wide as the scroll and as tall as it needs; scrolled down, what's on screen stays put when content comes above it" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -442,7 +463,8 @@ test "a scroll's content is as wide as the scroll and as tall as it needs; scrol
 
 // Up to 25 messages, the first `count` shown, under an "older" text shown
 // while `older` is.
-function chat(older: Signal<boolean>, count: Signal<i32>): Array<View> on thread.main {
+@thread(main)
+function chat(older: Signal<boolean>, count: Signal<i32>): Array<View> {
   let children = Array<View>(Show({ when: move () => older.get(), child: (): View => Text({ value: () => "older" }) }));
   let index: i32 = 1;
   while (index <= 25) {
@@ -453,7 +475,8 @@ function chat(older: Signal<boolean>, count: Signal<i32>): Array<View> on thread
   return children;
 }
 
-test "a bottom-anchored scroll starts at the end and stays there; scrolled up, new messages and older ones don't move what's on screen" on thread.main {
+@thread(main)
+test "a bottom-anchored scroll starts at the end and stays there; scrolled up, new messages and older ones don't move what's on screen" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -483,7 +506,8 @@ test "a bottom-anchored scroll starts at the end and stays there; scrolled up, n
 
 // Mounts `content` in `window` with a settle that logs, and runs its
 // effects: the log has what mounting asked, then what the effects did.
-function started(window: RecordingWindow, log: Log, rt: Runtime, in content: View): WindowTree on thread.main {
+@thread(main)
+function started(window: RecordingWindow, log: Log, rt: Runtime, in content: View): WindowTree {
   let tree = WindowTree.create(window, rt, move (): void => {
     log.add("settled");
   }, (): void => {});
@@ -493,7 +517,8 @@ function started(window: RecordingWindow, log: Log, rt: Runtime, in content: Vie
   return tree;
 }
 
-test "a checkbox's and a switch's clicks set their signal and settle; setting the signal shows in them" on thread.main {
+@thread(main)
+test "a checkbox's and a switch's clicks set their signal and settle; setting the signal shows in them" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -516,7 +541,8 @@ test "a checkbox's and a switch's clicks set their signal and settle; setting th
   expect(log.take()).toEqual("on 3 = false");
 }
 
-test "a slider starts in its range; dragging sets its signal and settles, and setting the signal moves it" on thread.main {
+@thread(main)
+test "a slider starts in its range; dragging sets its signal and settles, and setting the signal moves it" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -533,7 +559,8 @@ test "a slider starts in its range; dragging sets its signal and settles, and se
   expect(log.take()).toEqual("value 1 = 1");
 }
 
-test "a picker and a segmented control show their options and the selection; picking sets it and settles; new options show" on thread.main {
+@thread(main)
+test "a picker and a segmented control show their options and the selection; picking sets it and settles; new options show" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -568,7 +595,8 @@ test "a picker and a segmented control show their options and the selection; pic
   expect(chosen.get()).toEqual(usize(3));
 }
 
-test "a progress shows its value, or is indeterminate without one; a bar grows across and a spinner takes its own size" on thread.main {
+@thread(main)
+test "a progress shows its value, or is indeterminate without one; a bar grows across and a spinner takes its own size" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());

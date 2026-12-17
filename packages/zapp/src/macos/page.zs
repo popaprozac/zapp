@@ -24,7 +24,8 @@ const DEV = !build.release;
 // A page for `spec`, loading from zapp://app/, served from the entry's folder.
 // Every WebView shares the default persistent data store, so pages share
 // storage.
-internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, settle: () => void on thread.main): Page on thread.main {
+@thread(main)
+internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): Page {
   const entry: WebKit.NSString = copy spec.entry;
   const root = pageFolder(in spec.entry, bundleResources());
   const configuration = WebKit.WKWebViewConfiguration.new();
@@ -75,7 +76,8 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
 }
 
 // A page's WebView with its options, and dev mode's when `dev`; loads nothing.
-internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebViewConfiguration, dev: boolean): PageWebView on thread.main {
+@thread(main)
+internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebViewConfiguration, dev: boolean): PageWebView {
   if comptime (DEV) {
     // WebKit's private key for Inspect Element; read when the WebView is made.
     if (dev) configuration.preferences.setValue(WebKit.NSNumber.numberWithBool(true), forKey: "developerExtrasEnabled");
@@ -101,7 +103,8 @@ internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebView
 
 // A page's WebView. WebKit's own context menu loses Back/Forward, which would
 // navigate the app's page away, and Reload outside dev mode.
-class PageWebView extends WebKit.WKWebView on thread.main {
+@thread(main)
+class PageWebView extends WebKit.WKWebView {
   private dev: boolean;
 
   constructor(frame: WebKit.NSRect, configuration: WebKit.WKWebViewConfiguration, dev: boolean) {
@@ -117,7 +120,8 @@ class PageWebView extends WebKit.WKWebView on thread.main {
 
 // A WebView's page: its files, its delegates, and its bridge session when it
 // has one. WebKit holds delegates and message handlers weakly.
-internal class Page on thread.main {
+@thread(main)
+internal class Page {
   view: PageWebView;
   controller: WebKit.WKUserContentController;
   files: objc.Adapter<WebKit.WKURLSchemeHandler>;
@@ -128,7 +132,7 @@ internal class Page on thread.main {
   ui: Option<objc.Adapter<WebKit.WKUIDelegate>>;
 
   // Gives the page its bridge session and the message handler.
-  function connect(inout this, session: BridgeSession, settle: () => void on thread.main): void {
+  function connect(inout this, session: BridgeSession, settle: @thread(main) () => void): void {
     this.session = Option.some(session);
     const messages = new Messages({ page: weak this, settle: settle });
     const controller = this.controller;
@@ -186,7 +190,8 @@ internal class Page on thread.main {
   }
 }
 
-function documentStart(source: String): WebKit.WKUserScript on thread.main {
+@thread(main)
+function documentStart(source: String): WebKit.WKUserScript {
   return WebKit.WKUserScript.alloc().initWithSource(
     move source,
     injectionTime: WebKit.WKUserScriptInjectionTimeAtDocumentStart,
@@ -197,9 +202,10 @@ function documentStart(source: String): WebKit.WKUserScript on thread.main {
 // Bridge messages count only from the main frame on the app origin: srcdoc
 // and same-origin iframes report zapp://app too, so the origin alone is not
 // enough.
-class Messages on thread.main implements WebKit.WKScriptMessageHandler {
+@thread(main)
+class Messages implements WebKit.WKScriptMessageHandler {
   page: Weak<Page>;
-  settle: () => void on thread.main;
+  settle: @thread(main) () => void;
 
   function receive(
     in controller: WebKit.WKUserContentController,
@@ -228,7 +234,8 @@ class Messages on thread.main implements WebKit.WKScriptMessageHandler {
 
 // Does what navigationPolicy answers. Each main-frame load on the app origin
 // gets a fresh snapshot.
-class Navigation on thread.main implements WebKit.WKNavigationDelegate {
+@thread(main)
+class Navigation implements WebKit.WKNavigationDelegate {
   page: Weak<Page>;
   downloads: objc.Adapter<WebKit.WKDownloadDelegate>;   // a download holds its delegate weakly
 
@@ -272,7 +279,8 @@ class Navigation on thread.main implements WebKit.WKNavigationDelegate {
 
 // A navigation as navigationPolicy takes it. No target frame means a new
 // window.
-function navigationRequest(in action: WebKit.WKNavigationAction): NavigationRequest on thread.main {
+@thread(main)
+function navigationRequest(in action: WebKit.WKNavigationAction): NavigationRequest {
   let scheme = "";
   let host = "";
   const url = action.request.URL;
@@ -290,7 +298,8 @@ function navigationRequest(in action: WebKit.WKNavigationAction): NavigationRequ
 
 // Serves zapp://app/<path> from the entry's folder (see pageFolder), or from
 // the dev server in a dev build that has one.
-class Files on thread.main implements WebKit.WKURLSchemeHandler {
+@thread(main)
+class Files implements WebKit.WKURLSchemeHandler {
   root: String;
   upstream: Option<DevServer>;
 
@@ -361,7 +370,8 @@ internal function pageFolder(in entry: String, resources: Option<String>): Strin
 }
 
 // The Resources folder of the .app the app runs from, if it runs from one.
-internal function bundleResources(): Option<String> on thread.main {
+@thread(main)
+internal function bundleResources(): Option<String> {
   const bundle = WebKit.NSBundle.mainBundle;
   const resources = bundle.resourcePath;
   if (resources == null || !bundle.bundlePath.pathExtension.isEqualToString("app")) return Option.none;
@@ -371,7 +381,8 @@ internal function bundleResources(): Option<String> on thread.main {
 
 // The dev server `zapp dev` names in ZAPP_DEV_URL, when it is plain http on
 // this machine. One per page.
-function devServerFromEnvironment(): Option<DevServer> on thread.main {
+@thread(main)
+function devServerFromEnvironment(): Option<DevServer> {
   const key: WebKit.NSString = "ZAPP_DEV_URL";
   const value = WebKit.NSProcessInfo.processInfo.environment.objectForKey(key);
   if (!(value instanceof WebKit.NSString)) return Option.none;
@@ -396,7 +407,8 @@ function devServerFromEnvironment(): Option<DevServer> on thread.main {
 // connects to the dev server directly (see devPageScript). shortcut: a
 // request WebKit stops still runs to the end and its answer is dropped; fine
 // for a local server.
-class DevServer on thread.main {
+@thread(main)
+class DevServer {
   base: String;
   session: WebKit.NSURLSession;
   stopped: WebKit.NSMutableSet;   // tasks WebKit stopped: answering one throws
@@ -461,7 +473,8 @@ class DevServer on thread.main {
 }
 
 // WebKit needs exact types for module scripts and stylesheets; it sniffs the rest.
-function mimeType(in path: WebKit.NSString): WebKit.NSString on thread.main {
+@thread(main)
+function mimeType(in path: WebKit.NSString): WebKit.NSString {
   if (path.hasSuffix(".html")) return "text/html";
   if (path.hasSuffix(".js") || path.hasSuffix(".mjs")) return "text/javascript";
   if (path.hasSuffix(".css")) return "text/css";
@@ -471,6 +484,7 @@ function mimeType(in path: WebKit.NSString): WebKit.NSString on thread.main {
   return "application/octet-stream";
 }
 
-function refuse(in task: WebKit.WKURLSchemeTask, status: isize): void on thread.main {
+@thread(main)
+function refuse(in task: WebKit.WKURLSchemeTask, status: isize): void {
   task.didFailWithError(WebKit.NSError.errorWithDomain("zapp", code: status, userInfo: null));
 }

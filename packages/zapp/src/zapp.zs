@@ -67,37 +67,44 @@ const published = Once<Runtime>();
 // state in the runtime App.create() published, like the Runtime methods they
 // are named for. Calling one before App.create() or after the App is gone
 // stops the program.
-export function signal<T>(value: T): Signal<T> on thread.main {
+@thread(main)
+export function signal<T>(value: T): Signal<T> {
   const rt = published.get();
   return rt.signal(value);
 }
 
-export function signalWith<T>(value: T, equals: (in previous: T, in next: T) => boolean on thread.main): Signal<T> on thread.main {
+@thread(main)
+export function signalWith<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
   const rt = published.get();
   return rt.signalWith(value, equals);
 }
 
-export function asyncValue<T>(): AsyncValue<T> on thread.main {
+@thread(main)
+export function asyncValue<T>(): AsyncValue<T> {
   const rt = published.get();
   return rt.asyncValue<T>();
 }
 
-export function memo<T>(compute: () => T on thread.main): Memo<T> on thread.main {
+@thread(main)
+export function memo<T>(compute: @thread(main) () => T): Memo<T> {
   const rt = published.get();
   return rt.memo(compute);
 }
 
-export function memoWith<T>(compute: () => T on thread.main, equals: (in previous: T, in next: T) => boolean on thread.main): Memo<T> on thread.main {
+@thread(main)
+export function memoWith<T>(compute: @thread(main) () => T, equals: @thread(main) (in previous: T, in next: T) => boolean): Memo<T> {
   const rt = published.get();
   return rt.memoWith(compute, equals);
 }
 
-export function asyncMemo<T>(compute: () => T throws NotReady on thread.main): AsyncMemo<T> on thread.main {
+@thread(main)
+export function asyncMemo<T>(compute: @thread(main) () => T throws NotReady): AsyncMemo<T> {
   const rt = published.get();
   return rt.asyncMemo(compute);
 }
 
-export function effect(run: () => void throws NotReady on thread.main): void on thread.main {
+@thread(main)
+export function effect(run: @thread(main) () => void throws NotReady): void {
   const rt = published.get();
   rt.effect(run);
 }
@@ -108,13 +115,14 @@ const spawning = Once<Spawner>();
 // Runs `work` on the main thread for the App App.create() made, like
 // App.spawn. Calling it before App.create() or after the App is gone stops
 // the program.
-export function spawn(work: async () => void on thread.main): void on thread.main {
+@thread(main)
+export function spawn(work: @thread(main) async () => void): void {
   const spawner = spawning.get();
   spawner.spawn(work);
 }
 
 export struct Window {
-  title: () => String on thread.main;
+  title: @thread(main) () => String;
   width: f32 = 800;                // initial content size in points
   height: f32 = 600;
   minWidth: f32 = 0;               // smallest content size the user can drag to
@@ -137,7 +145,8 @@ export struct CenterOptions {
 // A handle for acting on a window: make one, pass it as Window.ref, and call
 // it from callbacks, including the window's own views. Before its window
 // opens and after it closes, its calls do nothing.
-export class WindowRef on thread.main {
+@thread(main)
+export class WindowRef {
   private tree: Option<Weak<WindowTree>>;
 
   constructor() {
@@ -199,7 +208,8 @@ export enum TitleBar {
   hidden,          // no title text; the content runs under the traffic lights
 }
 
-export class App on thread.main {
+@thread(main)
+export class App {
   private rt: Runtime;
   private windows: Array<WindowTree>;
   private code: i32;
@@ -261,7 +271,7 @@ export class App on thread.main {
   // write outside Zapp's callbacks. When the App goes, after run() returns,
   // work still running is cancelled where it waits, and the App waits for it
   // to stop.
-  function spawn(work: async () => void on thread.main): void {
+  function spawn(work: @thread(main) async () => void): void {
     this.spawner.spawn(work);
   }
 
@@ -349,14 +359,15 @@ export class App on thread.main {
 // The App's spawned work. Its TaskScope goes with the last reference to it,
 // the App's or spawn()'s, and dropping it cancels the work still running and
 // waits for it to stop.
-class Spawner on thread.main {
+@thread(main)
+class Spawner {
   tasks: TaskScope;
 
   constructor() {
     this.tasks = new TaskScope();
   }
 
-  function spawn(work: async () => void on thread.main): void {
+  function spawn(work: @thread(main) async () => void): void {
     this.tasks.schedule(thread.main, async move (): void => await work());
   }
 }
@@ -366,7 +377,8 @@ class Spawner on thread.main {
 // made outside Zapp's callbacks. A callback settles on its own first, and then
 // nothing is owed when the late settle comes. SettleLater keeps the state:
 // requestFlush can't change this.
-struct SettleScheduler on thread.main implements Scheduler {
+@thread(main)
+struct SettleScheduler implements Scheduler {
   later: SettleLater;
 
   function requestFlush(): void {
@@ -375,7 +387,8 @@ struct SettleScheduler on thread.main implements Scheduler {
   }
 }
 
-class SettleLater on thread.main {
+@thread(main)
+class SettleLater {
   app: Option<Weak<App>>;
   owed: boolean;      // a write is queued that no settle has flushed
   waiting: boolean;   // the host has a late settle queued
@@ -416,7 +429,8 @@ class SettleLater on thread.main {
   }
 }
 
-function quitApp(in link: Weak<App>): void on thread.main {
+@thread(main)
+function quitApp(in link: Weak<App>): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(app) => {
@@ -427,7 +441,8 @@ function quitApp(in link: Weak<App>): void on thread.main {
   }
 }
 
-function settleApp(in link: Weak<App>): void on thread.main {
+@thread(main)
+function settleApp(in link: Weak<App>): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(app) => {
@@ -437,7 +452,8 @@ function settleApp(in link: Weak<App>): void on thread.main {
   }
 }
 
-function closeWindow(in link: Weak<App>, closing: WindowTree): void on thread.main {
+@thread(main)
+function closeWindow(in link: Weak<App>, closing: WindowTree): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(app) => {
@@ -449,7 +465,8 @@ function closeWindow(in link: Weak<App>, closing: WindowTree): void on thread.ma
 }
 
 // Mounts `window` into its native window, not yet shown.
-function openWindow(app: App, rt: Runtime, window: Window, native: NativeWindow): WindowTree on thread.main {
+@thread(main)
+function openWindow(app: App, rt: Runtime, window: Window, native: NativeWindow): WindowTree {
   const settles = weak app;
   const quits = weak app;
   let tree = WindowTree.create(native, rt, move (): void => settleApp(in settles), move (): void => quitApp(in quits));

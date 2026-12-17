@@ -2,7 +2,8 @@ import console from "std/console";
 import { AsyncValue } from "signals";
 import { Async, Pressable, Scroll, Spacer, Text, View } from "zapp";
 
-function profile(user: AsyncValue<String>): View on thread.main {
+@thread(main)
+function profile(user: AsyncValue<String>): View {
   return (
     Scroll({ content:
       Async({
@@ -15,12 +16,14 @@ function profile(user: AsyncValue<String>): View on thread.main {
   );
 }
 
-function card(): View on thread.main {
+@thread(main)
+function card(): View {
   const plain = Pressable({ onPress: move () => console.log("plain"), content: move (state) => Text({ value: move () => "Hi" }) });
   return Pressable({ onPress: move () => console.log("pressed"), content: move (state) => Text({ value: move () => state.pressed() ? "down" : "up" }) });
 }
 
-function spacer(): View on thread.main {
+@thread(main)
+function spacer(): View {
   const small = 1 < 2;
   const label = "<Text>";
   return small && label != "" ? Spacer({}) : Spacer({});

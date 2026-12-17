@@ -6,7 +6,8 @@ import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { ButtonKind, ControlSize } from "../host.zs";
 
-export function styleButton(button: WebKit.NSButton, kind: ButtonKind): void on thread.main {
+@thread(main)
+export function styleButton(button: WebKit.NSButton, kind: ButtonKind): void {
   let hasBezel = true;
   let isDefault = false;
   let isDestructive = false;
@@ -26,7 +27,8 @@ export function styleButton(button: WebKit.NSButton, kind: ButtonKind): void on 
 
 // A bordered button takes its tint as its bezel's color, a borderless one as
 // its title's: AppKit applies each to only that kind of button.
-export function tintButton(button: WebKit.NSButton, tint: WebKit.NSColor | null): void on thread.main {
+@thread(main)
+export function tintButton(button: WebKit.NSButton, tint: WebKit.NSColor | null): void {
   if (button.bordered) {
     button.bezelColor = tint;
     button.contentTintColor = null;
@@ -46,7 +48,8 @@ export function nsControlSize(size: ControlSize): WebKit.NSControlSize {
 }
 
 // The tint tintButton set, wherever it put it.
-function tintOf(button: WebKit.NSButton): WebKit.NSColor | null on thread.main {
+@thread(main)
+function tintOf(button: WebKit.NSButton): WebKit.NSColor | null {
   if (button.bordered) return button.bezelColor;
   return button.contentTintColor;
 }

@@ -17,11 +17,13 @@ import { Interaction } from "../src/host.zs";
 import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, TextAlign, TextStyle, TitleBar, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
 
-function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean on thread.main {
+@thread(main)
+function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean {
   return (window.styleMask & mask) == mask;
 }
 
-test "a default window is titled, resizable, and has no minimum" on thread.main {
+@thread(main)
+test "a default window is titled, resizable, and has no minimum" {
   const options = Window({ title: () => "", content: Spacer() });
   const spec = specOf(in options);
   const native: WebKit.NSWindow = makeWindow(in spec);
@@ -34,7 +36,8 @@ test "a default window is titled, resizable, and has no minimum" on thread.main 
   expect(native.contentMinSize.width).toEqual(0.0);
 }
 
-test "minWidth and minHeight set the content's minimum and grow a smaller start" on thread.main {
+@thread(main)
+test "minWidth and minHeight set the content's minimum and grow a smaller start" {
   const options = Window({ title: () => "", width: 300, height: 500, minWidth: 480, minHeight: 320, content: Spacer() });
   const spec = specOf(in options);
   const native: WebKit.NSWindow = makeWindow(in spec);
@@ -45,7 +48,8 @@ test "minWidth and minHeight set the content's minimum and grow a smaller start"
   expect(content.size.height).toEqual(500.0);
 }
 
-test "resizable: false drops the resize style" on thread.main {
+@thread(main)
+test "resizable: false drops the resize style" {
   const options = Window({ title: () => "", resizable: false, content: Spacer() });
   const spec = specOf(in options);
   const native: WebKit.NSWindow = makeWindow(in spec);
@@ -53,7 +57,8 @@ test "resizable: false drops the resize style" on thread.main {
   expect(has(in native, WebKit.NSWindowStyleMaskClosable)).toEqual(true);
 }
 
-test "a hidden title bar puts the content under it and hides the title" on thread.main {
+@thread(main)
+test "a hidden title bar puts the content under it and hides the title" {
   const options = Window({ title: () => "", titleBar: TitleBar.hidden, content: Spacer() });
   const spec = specOf(in options);
   const native: WebKit.NSWindow = makeWindow(in spec);
@@ -63,7 +68,8 @@ test "a hidden title bar puts the content under it and hides the title" on threa
 }
 
 // Bound refs act on a shown window, so they're checked on screen.
-test "a zoom transition eases from its start frame to its target" on thread.main {
+@thread(main)
+test "a zoom transition eases from its start frame to its target" {
   const start = WebKit.NSMakeRect(0, 0, 400, 300);
   const target = WebKit.NSMakeRect(100, 50, 800, 700);
   expect(interpolateFrame(start, target, -0.5).size.width).toEqual(400.0);
@@ -77,7 +83,8 @@ test "a zoom transition eases from its start frame to its target" on thread.main
   expect(interpolateFrame(start, target, 1.5).size.height).toEqual(700.0);
 }
 
-test "a hidden window zooms and unzooms at once, back to its own frame" on thread.main {
+@thread(main)
+test "a hidden window zooms and unzooms at once, back to its own frame" {
   const options = Window({ title: () => "Zoom", content: Spacer() });
   const spec = specOf(in options);
   const native: WebKit.NSWindow = makeWindow(in spec);
@@ -97,7 +104,8 @@ test "a hidden window zooms and unzooms at once, back to its own frame" on threa
 }
 
 // The animated path runs only on screen; Zach checks it there.
-test "a hidden window moved after a zoom and unzoom unzooms back to where it was moved" on thread.main {
+@thread(main)
+test "a hidden window moved after a zoom and unzoom unzooms back to where it was moved" {
   const options = Window({ title: () => "Zoom", content: Spacer() });
   const spec = specOf(in options);
   const native: WebKit.NSWindow = makeWindow(in spec);
@@ -112,7 +120,8 @@ test "a hidden window moved after a zoom and unzoom unzooms back to where it was
   native.close();
 }
 
-test "an animated frame change on a hidden window applies at once" on thread.main {
+@thread(main)
+test "an animated frame change on a hidden window applies at once" {
   const options = Window({ title: () => "Resize", content: Spacer() });
   const spec = specOf(in options);
   const native: WebKit.NSWindow = makeWindow(in spec);
@@ -122,7 +131,8 @@ test "an animated frame change on a hidden window applies at once" on thread.mai
   native.close();
 }
 
-test "a ref does nothing before its window opens" on thread.main {
+@thread(main)
+test "a ref does nothing before its window opens" {
   const ref = new WindowRef();
   ref.minimize();
   ref.zoom();
@@ -134,7 +144,8 @@ test "a ref does nothing before its window opens" on thread.main {
   expect(options.width).toEqual(800.0);
 }
 
-test "center puts a window in the middle of the area outside the menu bar and Dock" on thread.main {
+@thread(main)
+test "center puts a window in the middle of the area outside the menu bar and Dock" {
   // A 1440x900 screen with a 25-point menu bar on top and a 75-point Dock below.
   const area = AppKit.NSMakeRect(0, 75, 1440, 800);
   const centered = centeredFrame(AppKit.NSMakeRect(10, 10, 400, 300), area);
@@ -148,7 +159,8 @@ test "center puts a window in the middle of the area outside the menu bar and Do
   expect(tall.origin.y + tall.size.height).toEqual(875.0);
 }
 
-test "a title bar double click follows the System Settings value; anything else zooms" on thread.main {
+@thread(main)
+test "a title bar double click follows the System Settings value; anything else zooms" {
   expect(titleBarAction("Fill") == TitleBarAction.fill).toEqual(true);
   expect(titleBarAction("Minimize") == TitleBarAction.minimize).toEqual(true);
   expect(titleBarAction("None") == TitleBarAction.nothing).toEqual(true);
@@ -157,13 +169,15 @@ test "a title bar double click follows the System Settings value; anything else 
   expect(titleBarAction("Squish") == TitleBarAction.zoom).toEqual(true);
 }
 
-test "an app's font file is in Resources when bundled, else in the working folder" on thread.main {
+@thread(main)
+test "an app's font file is in Resources when bundled, else in the working folder" {
   const path = "fonts/Archivo.ttf";
   expect(appFile(in path, Option.none)).toEqual("fonts/Archivo.ttf");
   expect(appFile(in path, Option.some("/Applications/Demo.app/Contents/Resources"))).toEqual("/Applications/Demo.app/Contents/Resources/fonts/Archivo.ttf");
 }
 
-test "a missing font file adds nothing, and its family stays the system font" on thread.main {
+@thread(main)
+test "a missing font file adds nothing, and its family stays the system font" {
   const missing = "fonts/No Such Font.ttf";
   addFontFile(in missing);
   const custom = Font.custom(CustomFont({ family: "No Such Font", size: 14 }));
@@ -172,13 +186,15 @@ test "a missing font file adds nothing, and its family stays the system font" on
 }
 
 // WebKit's private Inspect Element preference.
-function developerExtras(configuration: WebKit.WKWebViewConfiguration): boolean on thread.main {
+@thread(main)
+function developerExtras(configuration: WebKit.WKWebViewConfiguration): boolean {
   const value = configuration.preferences.valueForKey("developerExtrasEnabled");
   if (value instanceof WebKit.NSNumber) return value.boolValue;
   return false;
 }
 
-test "a default WebView isn't inspectable, unzoomed, unpinchable, and keeps WebKit's user agent" on thread.main {
+@thread(main)
+test "a default WebView isn't inspectable, unzoomed, unpinchable, and keeps WebKit's user agent" {
   const web = WebView({ entry: "web/index.html" });
   const configuration = WebKit.WKWebViewConfiguration.new();
   const spec = pageSpecOf(in web);
@@ -203,7 +219,8 @@ test "a default WebView isn't inspectable, unzoomed, unpinchable, and keeps WebK
   }
 }
 
-test "in dev mode a default WebView is inspectable and has Inspect Element" on thread.main {
+@thread(main)
+test "in dev mode a default WebView is inspectable and has Inspect Element" {
   const web = WebView({ entry: "web/index.html" });
   const configuration = WebKit.WKWebViewConfiguration.new();
   const spec = pageSpecOf(in web);
@@ -218,7 +235,8 @@ function near(value: f64, expected: f64): boolean {
   return difference < 0.005 && difference > -0.005;
 }
 
-test "WebView options reach the WebView and its configuration" on thread.main {
+@thread(main)
+test "WebView options reach the WebView and its configuration" {
   const web = WebView({
     entry: "web/index.html",
     inspectable: true,
@@ -269,7 +287,8 @@ test "a page's files come from its entry's folder, inside the bundle's Resources
   expect(pageFolder(in top, Option.some("/Applications/Demo.app/Contents/Resources"))).toEqual("/Applications/Demo.app/Contents/Resources");
 }
 
-test "a box paints a container's backdrop below its children with AppKit's colors" on thread.main {
+@thread(main)
+test "a box paints a container's backdrop below its children with AppKit's colors" {
   const view = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
   view.addSubview(WebKit.NSTextField.labelWithString("Inbox"));
   const card = Box({ background: Color.surface, border: Border({ width: 1 }), radius: 10, shadow: Shadow.small });
@@ -298,7 +317,8 @@ test "a box paints a container's backdrop below its children with AppKit's color
   }
 }
 
-test "a box's opacity fades the container with its children" on thread.main {
+@thread(main)
+test "a box's opacity fades the container with its children" {
   const view = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
   view.addSubview(WebKit.NSTextField.labelWithString("Inbox"));
   const faded = Box({ background: Color.surface, opacity: 0.5 });
@@ -309,7 +329,8 @@ test "a box's opacity fades the container with its children" on thread.main {
   expect(view.alphaValue).toEqual(1.0);
 }
 
-test "a clipping box cuts its children inside its border, and its shadow stays outside the cut" on thread.main {
+@thread(main)
+test "a clipping box cuts its children inside its border, and its shadow stays outside the cut" {
   const view = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
   const header = WebKit.NSTextField.labelWithString("Header");
   view.addSubview(header);
@@ -358,7 +379,8 @@ class Parts {
   blue: f64;
 }
 
-function resolve(appearance: WebKit.NSAppearance, color: WebKit.NSColor): Parts on thread.main {
+@thread(main)
+function resolve(appearance: WebKit.NSAppearance, color: WebKit.NSColor): Parts {
   const parts = new Parts({ red: -1, green: -1, blue: -1 });
   appearance.performAsCurrentDrawingAppearance(move (): void => {
     const resolved = color.colorUsingColorSpace(WebKit.NSColorSpace.sRGBColorSpace);
@@ -371,7 +393,8 @@ function resolve(appearance: WebKit.NSAppearance, color: WebKit.NSColor): Parts 
   return parts;
 }
 
-test "a font is AppKit's for its text style, the system font at its size, or its monospaced design" on thread.main {
+@thread(main)
+test "a font is AppKit's for its text style, the system font at its size, or its monospaced design" {
   const titleFont = Font.text(TextStyle.title);
   const title = nsFont(in titleFont);
   expect(title.isEqual(WebKit.NSFont.preferredFontForTextStyle(WebKit.NSFontTextStyleTitle1, options: WebKit.NSDictionary.dictionary()))).toEqual(true);
@@ -384,7 +407,8 @@ test "a font is AppKit's for its text style, the system font at its size, or its
   expect(mono.fixedPitch).toEqual(true);
 }
 
-test "a custom font is its installed family in any case, or the system font when it isn't installed" on thread.main {
+@thread(main)
+test "a custom font is its installed family in any case, or the system font when it isn't installed" {
   const georgiaFont = Font.custom(CustomFont({ family: "georgia", size: 15 }));
   const georgia = nsFont(in georgiaFont);
   const family = georgia.familyName;
@@ -399,7 +423,8 @@ test "a custom font is its installed family in any case, or the system font when
   expect(missing.isEqual(WebKit.NSFont.systemFontOfSize(14))).toEqual(true);
 }
 
-test "leading and trailing follow the layout direction" on thread.main {
+@thread(main)
+test "leading and trailing follow the layout direction" {
   const ltr = WebKit.NSUserInterfaceLayoutDirectionLeftToRight;
   const rtl = WebKit.NSUserInterfaceLayoutDirectionRightToLeft;
   expect(nsTextAlignment(TextAlign.leading, ltr) == WebKit.NSTextAlignmentLeft).toEqual(true);
@@ -409,7 +434,8 @@ test "leading and trailing follow the layout direction" on thread.main {
   expect(nsTextAlignment(TextAlign.center, rtl) == WebKit.NSTextAlignmentCenter).toEqual(true);
 }
 
-test "a text can't be selected unless it opts in" on thread.main {
+@thread(main)
+test "a text can't be selected unless it opts in" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const label = window.addText(window.content());
@@ -430,7 +456,8 @@ test "a text can't be selected unless it opts in" on thread.main {
   }
 }
 
-test "a line limit caps a text's height, and a one-line text cuts itself short at its width" on thread.main {
+@thread(main)
+test "a line limit caps a text's height, and a one-line text cuts itself short at its width" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const label = window.addText(window.content());
@@ -455,12 +482,14 @@ test "a line limit caps a text's height, and a one-line text cuts itself short a
   expect(one.width == 120).toEqual(true);
 }
 
-class Tally on thread.main {
+@thread(main)
+class Tally {
   presses: i32;
   pressed: boolean;
 }
 
-function mouse(type: WebKit.NSEventType, in view: WebKit.NSView, x: f64, y: f64): WebKit.NSEvent | null on thread.main {
+@thread(main)
+function mouse(type: WebKit.NSEventType, in view: WebKit.NSView, x: f64, y: f64): WebKit.NSEvent | null {
   const point = view.convertPoint(WebKit.NSMakePoint(x, y), toView: null);
   const window = view.window;
   let number: isize = 0;
@@ -470,13 +499,15 @@ function mouse(type: WebKit.NSEventType, in view: WebKit.NSView, x: f64, y: f64)
     timestamp: 0, windowNumber: number, context: null, eventNumber: 0, clickCount: 1, pressure: 1);
 }
 
-class Returns on thread.main {
+@thread(main)
+class Returns {
   primary: i32;
   submits: i32;
 }
 
 // Return, typed into whatever has keyboard focus in `window`.
-function typeReturn(window: MacWindow, in focus: WebKit.NSView): void on thread.main {
+@thread(main)
+function typeReturn(window: MacWindow, in focus: WebKit.NSView): void {
   const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
   if (native == null) return;
   native.makeFirstResponder(focus);
@@ -487,7 +518,8 @@ function typeReturn(window: MacWindow, in focus: WebKit.NSView): void on thread.
   if (event != null) native.sendEvent(event);
 }
 
-test "Return in a field submits it; in a field without onSubmit, it presses the primary button" on thread.main {
+@thread(main)
+test "Return in a field submits it; in a field without onSubmit, it presses the primary button" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Returns({ primary: 0, submits: 0 });
@@ -514,11 +546,13 @@ test "Return in a field submits it; in a field without onSubmit, it presses the 
   expect(tally.primary).toEqual(1);
 }
 
-class Presses on thread.main {
+@thread(main)
+class Presses {
   count: i32;
 }
 
-test "a scroll shows its content from the offset it's scrolled to, within the content, with no inset under a hidden title bar" on thread.main {
+@thread(main)
+test "a scroll shows its content from the offset it's scrolled to, within the content, with no inset under a hidden title bar" {
   const options = Window({ title: () => "", titleBar: TitleBar.hidden, content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const scroll = window.addScroll(window.content());
@@ -536,7 +570,8 @@ test "a scroll shows its content from the offset it's scrolled to, within the co
   expect(window.visibleRect(scroll).y).toEqual(200.0);
 }
 
-test "removing a view takes it and the views inside it out of the window, and drops their targets" on thread.main {
+@thread(main)
+test "removing a view takes it and the views inside it out of the window, and drops their targets" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Presses({ count: 0 });
@@ -564,7 +599,8 @@ test "removing a view takes it and the views inside it out of the window, and dr
 }
 
 // Return that reaches the window from `focus`, as a key the focus didn't use.
-function returnReaching(window: WebKit.NSWindow, focus: WebKit.NSView | null): void on thread.main {
+@thread(main)
+function returnReaching(window: WebKit.NSWindow, focus: WebKit.NSView | null): void {
   window.makeFirstResponder(focus);
   const event = WebKit.NSEvent.keyEventWithType(WebKit.NSEventTypeKeyDown, location: WebKit.NSMakePoint(0, 0),
     modifierFlags: WebKit.NSEventModifierFlagCapsLock ^ WebKit.NSEventModifierFlagCapsLock,
@@ -573,7 +609,8 @@ function returnReaching(window: WebKit.NSWindow, focus: WebKit.NSView | null): v
   if (event != null) window.keyDown(event);
 }
 
-test "Return a page didn't use stays in it; from elsewhere it presses the primary button" on thread.main {
+@thread(main)
+test "Return a page didn't use stays in it; from elsewhere it presses the primary button" {
   const options = Window({ title: () => "", content: Spacer() });
   const spec = specOf(in options);
   const native: WebKit.NSWindow = makeWindow(in spec);
@@ -596,7 +633,8 @@ test "Return a page didn't use stays in it; from elsewhere it presses the primar
 }
 
 // The view at `path`, each step a subview index, from the window's content.
-function viewAt(window: MacWindow, path: Array<usize>): WebKit.NSView | null on thread.main {
+@thread(main)
+function viewAt(window: MacWindow, path: Array<usize>): WebKit.NSView | null {
   const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
   if (native == null) return null;
   let view = native.contentView;
@@ -613,7 +651,8 @@ function viewAt(window: MacWindow, path: Array<usize>): WebKit.NSView | null on 
   return view;
 }
 
-test "a click on a pressable's label reaches it: pressed while down and inside, a press on release inside" on thread.main {
+@thread(main)
+test "a click on a pressable's label reaches it: pressed while down and inside, a press on release inside" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Tally({ presses: 0, pressed: false });
@@ -660,7 +699,8 @@ test "a click on a pressable's label reaches it: pressed while down and inside, 
   expect(shown).toEqual(true);
 }
 
-test "a pressable is a button to accessibility, with its label, and a screen reader's press presses it" on thread.main {
+@thread(main)
+test "a pressable is a button to accessibility, with its label, and a screen reader's press presses it" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Tally({ presses: 0, pressed: false });
@@ -684,7 +724,8 @@ test "a pressable is a button to accessibility, with its label, and a screen rea
   }
 }
 
-test "a kind sets the default key, the destructive flag, or the border; the tint follows the border" on thread.main {
+@thread(main)
+test "a kind sets the default key, the destructive flag, or the border; the tint follows the border" {
   const button = WebKit.NSButton.alloc().init();
   button.bezelStyle = WebKit.NSBezelStylePush;
   styleButton(button, ButtonKind.primary);
@@ -709,7 +750,8 @@ test "a kind sets the default key, the destructive flag, or the border; the tint
   if (moved != null) expect(moved.isEqual(red)).toEqual(true);
 }
 
-test "a small button is smaller than a regular one, its title's font included" on thread.main {
+@thread(main)
+test "a small button is smaller than a regular one, its title's font included" {
   const button = WebKit.NSButton.alloc().init();
   button.bezelStyle = WebKit.NSBezelStylePush;
   button.title = "Archive all";
@@ -722,7 +764,8 @@ test "a small button is smaller than a regular one, its title's font included" o
   expect(button.fittingSize.height > regular.height).toEqual(true);
 }
 
-test "an adaptive color resolves to its light or its dark color" on thread.main {
+@thread(main)
+test "an adaptive color resolves to its light or its dark color" {
   const pair = Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0.5, blue: 0 }), dark: Rgb({ red: 0, green: 0.25, blue: 1 }) }));
   const color = nsColor(in pair);
   const light = WebKit.NSAppearance.appearanceNamed(WebKit.NSAppearanceNameAqua);
@@ -737,11 +780,13 @@ test "an adaptive color resolves to its light or its dark color" on thread.main 
 }
 
 // What controls reported, in order.
-class Reported on thread.main {
+@thread(main)
+class Reported {
   text: String;
 }
 
-test "a checkbox and a switch report a click's new state; setOn shows a state without reporting it" on thread.main {
+@thread(main)
+test "a checkbox and a switch report a click's new state; setOn shows a state without reporting it" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const seen = new Reported({ text: "" });
@@ -769,7 +814,8 @@ test "a checkbox and a switch report a click's new state; setOn shows a state wi
   expect(seen.text).toEqual("checkbox true; switch true; ");
 }
 
-test "a slider is horizontal in its range, shows a value set on it, and reports the user's" on thread.main {
+@thread(main)
+test "a slider is horizontal in its range, shows a value set on it, and reports the user's" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const seen = new Reported({ text: "" });
@@ -793,7 +839,8 @@ test "a slider is horizontal in its range, shows a value set on it, and reports 
   }
 }
 
-test "a pop-up and a segmented control show their options, repeats included, and a selection past them shows none" on thread.main {
+@thread(main)
+test "a pop-up and a segmented control show their options, repeats included, and a selection past them shows none" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const seen = new Reported({ text: "" });
@@ -840,7 +887,8 @@ test "a pop-up and a segmented control show their options, repeats included, and
   expect(seen.text).toEqual("pop-up 1; segmented 2; ");
 }
 
-test "a progress is a bar or a spinner from 0 to 1; an indeterminate one has no value" on thread.main {
+@thread(main)
+test "a progress is a bar or a spinner from 0 to 1; an indeterminate one has no value" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const bar = window.addProgress(window.content(), false, false);

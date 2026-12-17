@@ -1,7 +1,8 @@
 import { Style } from "layout";
 import { App, Button, Color, Column, Row, Show, Text, TextField, View, Window, signal } from "zapp";
 
-function counter(): View on thread.main {
+@thread(main)
+function counter(): View {
   const count = signal(i32(0));
   const editing = signal(false);
   const draft = signal("");
@@ -23,7 +24,8 @@ function counter(): View on thread.main {
   );
 }
 
-export function main(): i32 on thread.main {
+@thread(main)
+export function main(): i32 {
   let app = App.create();
   app.open(Window({ title: move () => "zx", width: 360, height: 200, content: counter() }));
   return app.run();

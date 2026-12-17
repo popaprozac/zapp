@@ -22,12 +22,12 @@ export struct MenuEntry {
   // title, enabled, checked, and visible are read each time the menu opens
   // and before the shortcut runs, so they follow any state: a signal or a
   // plain field. The shortcut is set once, when the menu is built.
-  title: () => String on thread.main;
-  enabled?: () => boolean on thread.main;   // default true
-  checked?: () => boolean on thread.main;   // a checkmark; default false
-  visible?: () => boolean on thread.main;   // default true; a hidden item's shortcut does nothing
+  title: @thread(main) () => String;
+  enabled?: @thread(main) () => boolean;   // default true
+  checked?: @thread(main) () => boolean;   // a checkmark; default false
+  visible?: @thread(main) () => boolean;   // default true; a hidden item's shortcut does nothing
   shortcut?: Shortcut;
-  onSelect: () => void on thread.main;   // then Zapp settles, like Button.onPress
+  onSelect: @thread(main) () => void;   // then Zapp settles, like Button.onPress
 }
 
 export struct Submenu {
@@ -82,6 +82,7 @@ export enum Key {
 }
 
 // What an app gets when it sets no menu.
-internal function defaultMenu(): Menu on thread.main {
+@thread(main)
+internal function defaultMenu(): Menu {
   return Menu({ items: Array<MenuItem>(MenuItem.app, MenuItem.edit, MenuItem.window) });
 }

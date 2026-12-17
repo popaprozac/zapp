@@ -6,7 +6,8 @@ import WebKit from "WebKit/WebKit.h";
 import { thread } from "std/thread";
 import { opensOutside } from "../navigation.zs";
 
-export class PageUI on thread.main implements WebKit.WKUIDelegate {
+@thread(main)
+export class PageUI implements WebKit.WKUIDelegate {
   // Web and mail links open outside, like navigation. A page can't open
   // another WebView window.
   function create(
@@ -104,7 +105,8 @@ export class PageUI on thread.main implements WebKit.WKUIDelegate {
 }
 
 // Web and mail links go to the user's browser or mail app; others are dropped.
-export function openOutside(in url: WebKit.NSURL): void on thread.main {
+@thread(main)
+export function openOutside(in url: WebKit.NSURL): void {
   const scheme = url.scheme;
   if (scheme == null) return;
   const name: String = scheme;
@@ -115,7 +117,8 @@ export function openOutside(in url: WebKit.NSURL): void on thread.main {
 
 // The page's message as the title, then OK, and Cancel for confirm() and
 // prompt(). Return picks OK; Escape picks Cancel.
-internal function pageAlert(in message: WebKit.NSString, cancels: boolean): WebKit.NSAlert on thread.main {
+@thread(main)
+internal function pageAlert(in message: WebKit.NSString, cancels: boolean): WebKit.NSAlert {
   const box = WebKit.NSAlert.alloc().init();
   box.messageText = message;
   box.addButtonWithTitle("OK");
@@ -123,13 +126,15 @@ internal function pageAlert(in message: WebKit.NSString, cancels: boolean): WebK
   return box;
 }
 
-internal function promptField(in defaultText: WebKit.NSString | null): WebKit.NSTextField on thread.main {
+@thread(main)
+internal function promptField(in defaultText: WebKit.NSString | null): WebKit.NSTextField {
   const field = WebKit.NSTextField.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 260, 24));
   if (defaultText != null) field.stringValue = defaultText;
   return field;
 }
 
-function fromApp(in frame: WebKit.WKFrameInfo): boolean on thread.main {
+@thread(main)
+function fromApp(in frame: WebKit.WKFrameInfo): boolean {
   const origin = frame.securityOrigin;
   const scheme: String = origin.protocol;
   const host: String = origin.host;

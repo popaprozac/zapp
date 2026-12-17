@@ -11,19 +11,21 @@ import { Interaction } from "../host.zs";
 
 // What a PressListener changes from calls that aren't inout, so a callback it
 // makes can call it again: a press that disables the pressable, say.
-class Pressing on thread.main {
+@thread(main)
+class Pressing {
   state: Interaction;     // what it last reported
   tracking: boolean;      // the mouse went down on it and isn't up yet
   enabled: boolean;
 }
 
-internal class PressListener on thread.main {
+@thread(main)
+internal class PressListener {
   view: usize;            // its ViewId's index
-  pressed: () => void on thread.main;
-  changed: (state: Interaction) => void on thread.main;
+  pressed: @thread(main) () => void;
+  changed: @thread(main) (state: Interaction) => void;
   now: Pressing;
 
-  static function create(view: usize, pressed: () => void on thread.main, changed: (state: Interaction) => void on thread.main): PressListener {
+  static function create(view: usize, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): PressListener {
     return new PressListener({
       view: view,
       pressed: pressed,
@@ -93,7 +95,8 @@ internal class PressListener on thread.main {
   }
 }
 
-internal class PressableView extends WebKit.NSView on thread.main {
+@thread(main)
+internal class PressableView extends WebKit.NSView {
   private link: Option<Weak<PressListener>>;
 
   constructor(frame: WebKit.NSRect) {
@@ -265,7 +268,8 @@ internal class PressableView extends WebKit.NSView on thread.main {
 
 // A pressable for `listener`: hovered across its visible part while the app
 // is active and while the mouse is dragged, and a button to accessibility.
-internal function makePressable(listener: PressListener): PressableView on thread.main {
+@thread(main)
+internal function makePressable(listener: PressListener): PressableView {
   let view = new PressableView(WebKit.NSMakeRect(0, 0, 0, 0));
   view.listen(listener);
   const options = WebKit.NSTrackingMouseEnteredAndExited | WebKit.NSTrackingActiveInActiveApp | WebKit.NSTrackingInVisibleRect | WebKit.NSTrackingEnabledDuringMouseDrag;

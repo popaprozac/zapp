@@ -8,24 +8,29 @@ import { platform } from "./target.zs";
 export { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions } from "./platform.zs";
 
 // A file's path, or none when the user cancels.
-export function openFile(in options: OpenDialogOptions): Option<String> on thread.main {
+@thread(main)
+export function openFile(in options: OpenDialogOptions): Option<String> {
   return platform().openFile(in options);
 }
 
-export function openFiles(in options: OpenDialogOptions): Option<Array<String>> on thread.main {
+@thread(main)
+export function openFiles(in options: OpenDialogOptions): Option<Array<String>> {
   return platform().openFiles(in options);
 }
 
-export function openDirectory(in options: OpenDialogOptions): Option<String> on thread.main {
+@thread(main)
+export function openDirectory(in options: OpenDialogOptions): Option<String> {
   return platform().openDirectory(in options);
 }
 
 // Where to save, or none when the user cancels. Nothing is written.
-export function saveFile(in options: SaveDialogOptions): Option<String> on thread.main {
+@thread(main)
+export function saveFile(in options: SaveDialogOptions): Option<String> {
   return platform().saveFile(in options);
 }
 
 // The index of the button pressed, or none when the app closed the alert.
-export function message(in options: MessageOptions): Option<usize> on thread.main {
+@thread(main)
+export function message(in options: MessageOptions): Option<usize> {
   return platform().message(in options);
 }

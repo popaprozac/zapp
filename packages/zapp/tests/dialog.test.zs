@@ -11,7 +11,8 @@ function text(in value: AppKit.NSString | null): String {
   return copied;
 }
 
-test "a panel gets its title, folder, and one content type per extension" on thread.main {
+@thread(main)
+test "a panel gets its title, folder, and one content type per extension" {
   const panel = AppKit.NSOpenPanel.openPanel();
   const filters = Array<FileFilter>(
     FileFilter({ name: "Text", extensions: Array<String>("txt", "md") }),
@@ -28,14 +29,16 @@ test "a panel gets its title, folder, and one content type per extension" on thr
   expect(path).toEqual("/tmp");
 }
 
-test "no filters leave every file type allowed" on thread.main {
+@thread(main)
+test "no filters leave every file type allowed" {
   const panel = AppKit.NSSavePanel.savePanel();
   configure(panel, "", "", Array<FileFilter>());
   const count = panel.allowedContentTypes.count;
   expect(count).toEqual(0);
 }
 
-test "an alert gets its text, buttons in order, and style" on thread.main {
+@thread(main)
+test "an alert gets its text, buttons in order, and style" {
   const alert = alertFor(MessageOptions({ message: "Delete the note?", detail: "This can't be undone.", buttons: Array<String>("Delete", "Cancel"), critical: true }));
   const message: String = alert.messageText;
   expect(message).toEqual("Delete the note?");

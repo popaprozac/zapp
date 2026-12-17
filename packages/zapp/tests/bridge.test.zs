@@ -28,26 +28,31 @@ class Heard {
   }
 }
 
-function save(in note: Note): i32 throws SaveError on thread.main {
+@thread(main)
+function save(in note: Note): i32 throws SaveError {
   if (note.title == "") throw SaveError({ reason: "empty title" });
   return 7;
 }
 
 // Stands in for AppKit: callable only on the main thread.
-function mainOnly(): String on thread.main {
+@thread(main)
+function mainOnly(): String {
   return "main";
 }
 
-function stamp(in note: Note): String throws SaveError on thread.main {
+@thread(main)
+function stamp(in note: Note): String throws SaveError {
   return `${mainOnly()} ${note.title}`;
 }
 
 // Runs the session's effects under a root, as a window does.
-function windowOf(in caller: Caller, in input: Nothing): i32 throws Nothing on thread.main {
+@thread(main)
+function windowOf(in caller: Caller, in input: Nothing): i32 throws Nothing {
   return i32(caller.window);
 }
 
-function watch(rt: Runtime, session: BridgeSession): Owner on thread.main {
+@thread(main)
+function watch(rt: Runtime, session: BridgeSession): Owner {
   const effects = session.effects();
   return rt.root(move (): void => {
     let index: usize = 0;
@@ -58,7 +63,8 @@ function watch(rt: Runtime, session: BridgeSession): Owner on thread.main {
   });
 }
 
-test "the snapshot carries the shape and every value" on thread.main {
+@thread(main)
+test "the snapshot carries the shape and every value" {
   const rt = new Runtime(RuntimeOptions());
   const title = rt.signal("Draft");
   const count = rt.signal(2);
@@ -74,7 +80,8 @@ test "the snapshot carries the shape and every value" on thread.main {
   expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"editor","signals":{"title":{"writable":true,"wire":{"value":"Draft"}},"count":{"writable":false,"wire":{"value":2}},"doubled":{"writable":false,"wire":{"value":4}}},"commands":["save"],"channels":{"presence":{"listen":true,"post":true}}},b(batch){}};`);
 }
 
-test "a set is acked with the flushed value, and other pages get the patch" on thread.main {
+@thread(main)
+test "a set is acked with the flushed value, and other pages get the patch" {
   const rt = new Runtime(RuntimeOptions());
   const note = rt.signal(Note({ title: "a" }));
   const editor = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.write("note", note)) }));
@@ -95,7 +102,8 @@ test "a set is acked with the flushed value, and other pages get the patch" on t
   expect(editor.batch()).toEqual("");
 }
 
-test "a rejected set is acked with the current value and an error" on thread.main {
+@thread(main)
+test "a rejected set is acked with the current value and an error" {
   const rt = new Runtime(RuntimeOptions());
   const count = rt.signal(2);
   const session = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.read("count", count), BridgeSignal.write("other", count)) }));
@@ -107,7 +115,8 @@ test "a rejected set is acked with the current value and an error" on thread.mai
   expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"count","ack":1,"wire":{"value":2}},{"name":"other","ack":2,"wire":{"value":2}}],"results":[],"messages":[],"errors":["signal count is read-only","signal other: expected signed JSON integer"]})`);
 }
 
-test "a call answers ok, a typed error, bad input, or unknown" on thread.main {
+@thread(main)
+test "a call answers ok, a typed error, bad input, or unknown" {
   const rt = new Runtime(RuntimeOptions());
   const session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.sync("save", save)) }));
   session.receive("{\"kind\":\"hello\"}");
@@ -118,7 +127,8 @@ test "a call answers ok, a typed error, bad input, or unknown" on thread.main {
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}},{"id":3,"result":{"bridge":{"code":"bad-input","message":"expected JSON object"}}},{"id":4,"result":{"bridge":{"code":"unknown","message":"no command load"}}}],"messages":[],"errors":[]})`);
 }
 
-test "a page's post reaches Z and other pages, not itself" on thread.main {
+@thread(main)
+test "a page's post reaches Z and other pages, not itself" {
   const rt = new Runtime(RuntimeOptions());
   const presence = new Channel<Cursor>();
   const heard = new Heard({ lines: Array<String>() });
@@ -141,7 +151,8 @@ test "a page's post reaches Z and other pages, not itself" on thread.main {
   expect(heard.lines.length).toEqual(3);
 }
 
-test "untyped signals hold JSON text and refuse anything else" on thread.main {
+@thread(main)
+test "untyped signals hold JSON text and refuse anything else" {
   const rt = new Runtime(RuntimeOptions());
   const layout = rt.signal("null");
   const session = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.untyped("layout", layout)) }));
@@ -153,7 +164,8 @@ test "untyped signals hold JSON text and refuse anything else" on thread.main {
   expect(layout.get()).toEqual("{\"panes\":[0.3,0.7]}");
 }
 
-test "hello resends every value; junk and oversize messages are reported" on thread.main {
+@thread(main)
+test "hello resends every value; junk and oversize messages are reported" {
   const rt = new Runtime(RuntimeOptions());
   const title = rt.signal("a");
   const session = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.read("title", title), BridgeSignal.read("title", title)) }));
@@ -167,7 +179,8 @@ test "hello resends every value; junk and oversize messages are reported" on thr
   expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"title","wire":{"value":"a"}},{"name":"title","wire":{"value":"a"}}],"results":[],"messages":[],"errors":["signal title is listed twice","bad message header: expected JSON object","message of 16777216 bytes dropped: the limit is 8388608"]})`);
 }
 
-test "command handlers and channel listeners may call main-thread code" on thread.main {
+@thread(main)
+test "command handlers and channel listeners may call main-thread code" {
   const presence = new Channel<Cursor>();
   const heard = new Heard({ lines: Array<String>() });
   const listening = presence.listen(move (in cursor: Cursor): void => heard.add(`${mainOnly()} ${cursor.line}`));
@@ -182,7 +195,8 @@ test "command handlers and channel listeners may call main-thread code" on threa
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":"main t"}}}],"messages":[],"errors":[]})`);
 }
 
-test "a withCaller command gets the window its session is bound to" on thread.main {
+@thread(main)
+test "a withCaller command gets the window its session is bound to" {
   let session = BridgeSession.create(Bridge({
     commands: Array<BridgeCommand>(BridgeCommand.withCaller("window", windowOf)),
   }));
@@ -193,7 +207,8 @@ test "a withCaller command gets the window its session is bound to" on thread.ma
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":0}}},{"id":2,"result":{"ok":{"value":42}}}],"messages":[],"errors":[]})`);
 }
 
-test "one post can carry several messages joined by 0x1E" on thread.main {
+@thread(main)
+test "one post can carry several messages joined by 0x1E" {
   // The string below holds a raw 0x1E byte between the two calls; Z has no escape for it.
   const rt = new Runtime(RuntimeOptions());
   const session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.sync("save", save)) }));
@@ -203,12 +218,14 @@ test "one post can carry several messages joined by 0x1E" on thread.main {
 }
 
 // Task commands: one that answers without waiting, and a reply sent later.
-async function measure(in note: Note): i32 throws SaveError on thread.main {
+@thread(main)
+async function measure(in note: Note): i32 throws SaveError {
   if (note.title == "") throw SaveError({ reason: "empty title" });
   return i32(note.title.byteLength);
 }
 
-test "a task that doesn't wait answers in its call's batch" on thread.main {
+@thread(main)
+test "a task that doesn't wait answers in its call's batch" {
   let session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.task("measure", measure)) }));
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"measure\",\"id\":1}\n{\"value\":{\"title\":\"abc\"}}");
@@ -218,7 +235,8 @@ test "a task that doesn't wait answers in its call's batch" on thread.main {
 }
 
 // Keeps each call's Reply so the test can answer it later, as a waiting task does.
-class Held on thread.main {
+@thread(main)
+class Held {
   replies: Array<Reply>;
 
   function keep(inout this, reply: Reply): void {
@@ -226,7 +244,8 @@ class Held on thread.main {
   }
 }
 
-test "a reply sent later settles to go out, and goes nowhere once the page closes" on thread.main {
+@thread(main)
+test "a reply sent later settles to go out, and goes nowhere once the page closes" {
   let heard = new Heard({ lines: Array<String>() });
   let held = new Held({ replies: Array<Reply>() });
   let session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(new BridgeCommand({
@@ -252,12 +271,14 @@ test "a reply sent later settles to go out, and goes nowhere once the page close
   expect(session.batch()).toEqual("");
 }
 
-async function waitLong(): void on thread.main {
+@thread(main)
+async function waitLong(): void {
   await delay(60000);
 }
 
 // Keeps each task's control so the test can see whether the page cancelled it.
-class Controls on thread.main {
+@thread(main)
+class Controls {
   started: Array<TaskControl>;
 
   function keep(inout this, control: TaskControl): void {
@@ -265,7 +286,8 @@ class Controls on thread.main {
   }
 }
 
-test "cancelling a call cancels its task; an unknown call is ignored" on thread.main {
+@thread(main)
+test "cancelling a call cancels its task; an unknown call is ignored" {
   let controls = new Controls({ started: Array<TaskControl>() });
   let session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(new BridgeCommand({
     name: "wait",
