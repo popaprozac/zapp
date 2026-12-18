@@ -180,6 +180,24 @@ export struct WindowState {
   focused: boolean;         // the key window
 }
 
+// A change to a list's rows. Each one's indexes are the rows' after the
+// changes before it.
+export enum RowChange {
+  inserted RowSpan,   // new rows at `at`
+  removed RowSpan,    // the rows from `at`
+  moved RowMove,      // row `row`, to `to`; the rows between shift over
+}
+
+export struct RowSpan {
+  at: usize;
+  count: usize;
+}
+
+export struct RowMove {
+  row: usize;
+  to: usize;
+}
+
 // One window's native side: the window and the views in it, kept until
 // release(). Core code reaches views only by ViewId.
 @thread(main)
@@ -239,6 +257,15 @@ export trait NativeWindow {
   function visibleRect(scroll: ViewId): Frame;
   // Scrolls so the content's `y` is at the top, within what the content allows.
   function scrollTo(scroll: ViewId, y: f32): void;
+  // A one-column list that scrolls vertically, its rows `rowHeight` tall, made
+  // as they come on screen and dropped once they're off it: `row` with each
+  // new row's index and its container, which the row fills, `resized` after a
+  // container's size changes, `removed` with the container of a row the list
+  // dropped. `selected` with the row the user selects, or none; unless
+  // `selectable`, no row can be selected. It starts with no rows.
+  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void): ViewId;
+  // A list's rows changed: `changes` in order.
+  function updateRows(list: ViewId, in changes: Array<RowChange>): void;
   // A view that takes every click inside it and holds one container, which
   // fills it: `pressed` on a press (a click released inside it, Space while
   // it has keyboard focus, or a screen reader's), `changed` when what it
@@ -260,7 +287,7 @@ export trait NativeWindow {
   function setValue(view: ViewId, value: f64): void;            // a slider's or a progress's, when it differs
   // A choice's options, when they differ; whether they did.
   function setOptions(view: ViewId, in options: Array<String>): boolean;
-  function setSelection(view: ViewId, index: usize): void;      // a choice's; past its options, none
+  function setSelection(view: ViewId, index: usize): void;      // a choice's or a list's; past its options or rows, none
   function setBox(view: ViewId, in box: Box): void;              // a container's paint
   function setFont(view: ViewId, in font: Font): void;           // a text's
   function setTextColor(view: ViewId, in color: Color): void;    // a text's

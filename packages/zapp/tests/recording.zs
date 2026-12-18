@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Box, ButtonKind, Color, ControlSize, Font, Host, Interaction, NativeWindow, PageSpec, Shadow, TextAlign, TextStyle, ViewId, WindowSpec, WindowState } from "../src/host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, Host, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, TextStyle, ViewId, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -157,6 +157,15 @@ struct ChoiceHook {
   run: @thread(main) (index: usize) => void;
 }
 
+struct ListHook {
+  view: usize;
+  rowHeight: f32;
+  row: @thread(main) (index: usize, container: ViewId) => void;
+  resized: @thread(main) (container: ViewId) => void;
+  removed: @thread(main) (container: ViewId) => void;
+  selected: @thread(main) (index: Option<usize>) => void;
+}
+
 // What the window shows, by ViewId: a class, so calls that aren't inout can
 // change it.
 class Shown {
@@ -183,6 +192,7 @@ export class RecordingWindow implements NativeWindow {
   private toggles: Array<ToggleHook>;
   private slides: Array<SlideHook>;
   private choices: Array<ChoiceHook>;
+  private lists: Array<ListHook>;
 
   constructor(log: Log, width: f32, height: f32) {
     this.log = log;
@@ -202,6 +212,7 @@ export class RecordingWindow implements NativeWindow {
     this.toggles = Array<ToggleHook>();
     this.slides = Array<SlideHook>();
     this.choices = Array<ChoiceHook>();
+    this.lists = Array<ListHook>();
   }
 
   // Acting as the user. A view is its ViewId's index, as the log shows it.
@@ -270,6 +281,56 @@ export class RecordingWindow implements NativeWindow {
         run(option);
       }
       index = index + 1;
+    }
+  }
+
+  // The list `list` puts row `index` on screen, as when it scrolls there: in
+  // a new container as wide as the list and a row tall. Returns the
+  // container's index.
+  function showRow(list: usize, index: usize): usize {
+    for (const hook of this.lists) {
+      if (hook.view == list && !this.shown.removed[list]) {
+        const container = this.add(ViewId({ index: list }));
+        let shown = this.shown;
+        shown.sizes[container.index] = Size({ width: shown.sizes[list].width, height: hook.rowHeight });
+        this.record(`row ${container.index} in ${list} for ${index}`);
+        const run = hook.row;
+        run(index, container);
+        return container.index;
+      }
+    }
+    return 0;
+  }
+
+  // The list drops the row in `container`, as when it scrolls off screen.
+  function dropRow(list: usize, container: usize): void {
+    for (const hook of this.lists) {
+      if (hook.view == list && !this.shown.removed[list]) {
+        const run = hook.removed;
+        run(ViewId({ index: container }));
+      }
+    }
+  }
+
+  // The list makes a row's container `width` wide, as when the list resizes.
+  function resizeRow(list: usize, container: usize, width: f32): void {
+    let shown = this.shown;
+    shown.sizes[container] = Size({ width: width, height: shown.sizes[container].height });
+    for (const hook of this.lists) {
+      if (hook.view == list && !this.shown.removed[list]) {
+        const run = hook.resized;
+        run(ViewId({ index: container }));
+      }
+    }
+  }
+
+  // The user selects row `index` of `list`, or no row.
+  function selectRow(list: usize, index: Option<usize>): void {
+    for (const hook of this.lists) {
+      if (hook.view == list && !this.shown.removed[list]) {
+        const run = hook.selected;
+        run(index);
+      }
     }
   }
 
@@ -550,6 +611,27 @@ export class RecordingWindow implements NativeWindow {
     this.record(`color ${view.index} = ${colorName(in color)}`);
   }
 
+  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void): ViewId {
+    const view = this.add(parent);
+    this.lists.push(ListHook({ view: view.index, rowHeight: rowHeight, row: row, resized: resized, removed: removed, selected: selected }));
+    if (selectable) this.record(`list ${view.index} in ${parent.index}, rows ${i32(rowHeight)} tall, selectable`);
+    else this.record(`list ${view.index} in ${parent.index}, rows ${i32(rowHeight)} tall`);
+    return view;
+  }
+
+  function updateRows(list: ViewId, in changes: Array<RowChange>): void {
+    let line = "";
+    for (const change of changes) {
+      const part = match (in change) {
+        inserted(span) => `insert ${span.at}+${span.count}`;
+        removed(span) => `remove ${span.at}+${span.count}`;
+        moved(step) => `move ${step.row} to ${step.to}`;
+      };
+      line = line == "" ? part : `${line}, ${part}`;
+    }
+    this.record(`rows ${list.index}: ${line}`);
+  }
+
   function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
     const view = this.add(parent);
     this.hooks.push(Hook({ event: "press", view: view.index, run: pressed }));
@@ -602,15 +684,16 @@ export class RecordingWindow implements NativeWindow {
 
   function sendPages(): void {}
 
-  private function add(inout this, parent: ViewId): ViewId {
-    this.shown.texts.push("");
-    this.shown.sizes.push(Size({ width: 0, height: 0 }));
-    this.shown.parents.push(parent.index);
-    this.shown.removed.push(false);
-    this.shown.offsets.push(0);
-    this.shown.contents.push(0);
-    this.shown.options.push("");
-    return ViewId({ index: this.shown.texts.length - 1 });
+  private function add(parent: ViewId): ViewId {
+    let shown = this.shown;
+    shown.texts.push("");
+    shown.sizes.push(Size({ width: 0, height: 0 }));
+    shown.parents.push(parent.index);
+    shown.removed.push(false);
+    shown.offsets.push(0);
+    shown.contents.push(0);
+    shown.options.push("");
+    return ViewId({ index: shown.texts.length - 1 });
   }
 
   // Whether `view` is `top` or inside it.

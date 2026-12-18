@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { AsyncValue, Signal } from "signals";
-import { Adaptive, App, Async, Border, Box, Button, ButtonKind, Checkbox, Color, ControlSize, Column, Each, Picker, Progress, ProgressKind, Segmented, Slider, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { Adaptive, App, Async, Border, Box, Button, ButtonKind, Checkbox, Color, ControlSize, Column, Each, List, Picker, Progress, ProgressKind, Segmented, Slider, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowStartDragging, windowZoom } from "zapp/grants";
@@ -249,6 +249,7 @@ function run(): i32 {
   );
   app.open(controlsWindow());
   app.open(chatWindow());
+  app.open(listWindow());
   return app.run();
 }
 
@@ -317,6 +318,122 @@ function chatWindow(): Window {
           <Text color={Color.secondaryLabel}>{sent.get()} sent</Text>
           <Button onPress={sent.set(sent.get() + 10)}>Send 10</Button>
           <Button kind={ButtonKind.primary} onPress={sent.set(sent.get() + 1)}>Send</Button>
+        </Row>
+      </Column>
+    </Window>
+  );
+}
+
+// 1 to `count`.
+@thread(main)
+function numbers(count: i32): Array<i32> {
+  let all = Array<i32>();
+  let at: i32 = 1;
+  while (at <= count) {
+    all.push(at);
+    at = at + 1;
+  }
+  return all;
+}
+
+// `all` without the track whose key is `key`, or with it first, or with it
+// added.
+@thread(main)
+function without(all: Array<i32>, key: Option<String>): Array<i32> {
+  let kept = Array<i32>();
+  for (const track of all) {
+    if (!isKey(track, in key)) kept.push(track);
+  }
+  return kept;
+}
+
+@thread(main)
+function toTop(all: Array<i32>, key: Option<String>): Array<i32> {
+  let moved = Array<i32>();
+  for (const track of all) {
+    if (isKey(track, in key)) moved.push(track);
+  }
+  for (const track of all) {
+    if (!isKey(track, in key)) moved.push(track);
+  }
+  return moved;
+}
+
+@thread(main)
+function adding(all: Array<i32>, key: Option<String>): Array<i32> {
+  let more = copy all;
+  match (in key) {
+    some(name) => more.push(keyNumber(in name));
+    none => {}
+  }
+  return more;
+}
+
+@thread(main)
+function isKey(track: i32, in key: Option<String>): boolean {
+  match (in key) {
+    some(name) => return `${track}` == name;
+    none => return false;
+  }
+}
+
+@thread(main)
+function keyNumber(in name: String): i32 {
+  let at: i32 = 1;
+  while (`${at}` != name) {
+    at = at + 1;
+  }
+  return at;
+}
+
+@thread(main)
+function trackRow(id: i32, renamed: Signal<Array<i32>>): View {
+  return (
+    <Row style={{ padding: Insets.axes(12, 0), gap: 8, alignY: Align.center }}>
+      <Text
+        value={(): String => {
+          const marks = renamed.get();
+          for (const marked of marks) {
+            if (marked == id) return `Track ${id}, renamed`;
+          }
+          return `Track ${id}`;
+        }}
+      />
+      <Spacer />
+      <Text color={Color.secondaryLabel}>#{id}</Text>
+    </Row>
+  );
+}
+
+// A native list of 10,000 tracks: AppKit's table, with only the rows on
+// screen made. Remove, To top and Rename change the selected track; its row
+// stays while it moves or changes.
+@thread(main)
+function listWindow(): Window {
+  const all = signal(numbers(10000));
+  const renamed = signal(Array<i32>());
+  const picked = signal<Option<String>>(Option.none);
+  return (
+    <Window title="List: 10,000 native rows" width={420} height={520} minWidth={360} minHeight={300}>
+      <Column>
+        <List<i32> items={all.get()} key={(in track) => `${track}`} rowHeight={28} selection={picked}>
+          {track => trackRow(track(), renamed)}
+        </List>
+        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
+          <Text
+            color={Color.secondaryLabel}
+            value={(): String => {
+              const current = picked.get();
+              match (current) {
+                some(key) => return `#${key} selected`;
+                none => return "Nothing selected";
+              }
+            }}
+          />
+          <Spacer />
+          <Button onPress={all.set(without(all.get(), picked.get()))}>Remove</Button>
+          <Button onPress={all.set(toTop(all.get(), picked.get()))}>To top</Button>
+          <Button onPress={renamed.set(adding(renamed.get(), picked.get()))}>Rename</Button>
         </Row>
       </Column>
     </Window>
