@@ -111,7 +111,7 @@ async function fromEditor(message: Message): Promise<void> {
         document.text = change.text;
         document.version = message.params.textDocument.version;
         clearTimeout(changeTimers.get(document.uri));
-        changeTimers.set(document.uri, setTimeout(() => void refresh(document, "change"), 150));
+        changeTimers.set(document.uri, setTimeout(() => refresh(document, "change").catch((error) => log(String(error))), 150));
         return;
       }
       case "textDocument/didSave": {
@@ -205,10 +205,16 @@ async function startZ(rootUri: string | null): Promise<void> {
   });
   const pending = new Map<number | string, (message: Message) => void>();
   child.stderr!.on("data", (chunk: Buffer) => log(chunk.toString().trimEnd()));
-  child.on("exit", (code) => {
-    log(`zx: Z's language server exited (${code})`);
-    zServer = undefined;
-  });
+  // A request it never answered gets an error, so nothing waits on it forever.
+  const gone = (why: string) => {
+    log(`zx: Z's language server ${why}`);
+    if (zServer?.child === child) zServer = undefined;
+    for (const done of pending.values()) done({ error: { code: -32603, message: `Z's language server ${why}` } });
+    pending.clear();
+  };
+  child.on("exit", (code) => gone(`exited (${code})`));
+  child.on("error", (error) => gone(`failed: ${error.message}`));
+  child.stdin!.on("error", () => {}); // a write after it exited; "exit" covers it
   const channel = new Channel(child.stdout!, child.stdin!, (message) => {
     if (message.id !== undefined && !message.method) {
       pending.get(message.id)?.(message);

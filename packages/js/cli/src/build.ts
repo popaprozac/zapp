@@ -10,7 +10,7 @@ import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
-import { SettingsError, readSettings } from "./settings.ts";
+import { SettingsError, readManifest, readSettings } from "./settings.ts";
 
 export class BuildError extends Error {}
 
@@ -70,8 +70,7 @@ async function zx(folder: string, log: (line: string) => void): Promise<Map<stri
 type Target = { name: string; minimumVersion?: string };
 
 async function readTarget(folder: string): Promise<Target> {
-  const file = Bun.file(join(folder, "z.json"));
-  const manifest = (await file.exists()) ? ((await file.json()) as { target?: Record<string, unknown> }) : {};
+  const manifest = (await readManifest(folder)) as { target?: Record<string, unknown> };
   const { name, minimumVersion } = manifest.target ?? {};
   if (typeof name !== "string") throw new SettingsError(`zapp build makes z.json's target, and ${folder}/z.json has no "target.name"`);
   return typeof minimumVersion === "string" ? { name, minimumVersion } : { name };

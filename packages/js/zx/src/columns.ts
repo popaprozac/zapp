@@ -4,16 +4,16 @@
 // characters. A column in added or dropped text takes the column of the next
 // paired character.
 
-// toSource[c] is the .zx column for .zs column c; toGenerated the other way.
-// Both have one more entry than their line has characters, for the line's end.
-export function columnMaps(source: string, generated: string): { toSource: number[]; toGenerated: number[] } {
+// toSource[c] is the .zx column for .zs column c. It has one more entry than
+// the .zs line has characters, for the line's end.
+export function columnMaps(source: string, generated: string): { toSource: number[] } {
   const n = source.length;
   const m = generated.length;
   if (source === generated || n * m > 400_000) {
     // shortcut: a very long line maps column to column, which is right before
     // the first markup on it; upgrade if long markup lines need exact columns.
     const same = (to: number) => (_: unknown, c: number) => Math.min(c, to);
-    return { toSource: Array.from({ length: m + 1 }, same(n)), toGenerated: Array.from({ length: n + 1 }, same(m)) };
+    return { toSource: Array.from({ length: m + 1 }, same(n)) };
   }
   // lengths[i][j]: the LCS of source[i..] and generated[j..].
   const width = m + 1;
@@ -27,19 +27,15 @@ export function columnMaps(source: string, generated: string): { toSource: numbe
     }
   }
   const toSource = new Array<number>(m + 1).fill(-1);
-  const toGenerated = new Array<number>(n + 1).fill(-1);
   for (let i = 0, j = 0; i < n && j < m; ) {
     if (source[i] === generated[j]) {
       toSource[j] = i;
-      toGenerated[i] = j;
       i++;
       j++;
     } else if (lengths[(i + 1) * width + j]! >= lengths[i * width + j + 1]!) i++;
     else j++;
   }
   toSource[m] = n;
-  toGenerated[n] = m;
   for (let c = m - 1; c >= 0; c--) if (toSource[c] === -1) toSource[c] = toSource[c + 1]!;
-  for (let c = n - 1; c >= 0; c--) if (toGenerated[c] === -1) toGenerated[c] = toGenerated[c + 1]!;
-  return { toSource, toGenerated };
+  return { toSource };
 }

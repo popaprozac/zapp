@@ -1,6 +1,7 @@
 // zx for a project folder: compiles each .zx file to the .zs beside it, with
-// the props contract from `z metadata` on z.json's path dependencies. The
-// metadata is cached in .z-cache/zx until a file it came from changes.
+// the props contract from `z metadata` on z.json's path dependencies. Path
+// dependencies' own .zx files compile too, each with its own z.json's contract.
+// The metadata is cached in .z-cache/zx until a file it came from changes.
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -19,15 +20,27 @@ export type Generated = {
 export async function generate(folder: string, options: { z?: string } = {}): Promise<Generated> {
   const files = new Map<string, string>();
   const written: string[] = [];
-  const sources = zxFiles(resolve(folder));
-  if (sources.length === 0) return { files, written };
-  const rules = await loadContract(resolve(folder), options.z);
-  for (const zx of sources) {
-    const zs = generatedPath(zx);
-    files.set(zs, zx);
-    if (write(zx, emit(readFileSync(zx, "utf8"), zx, relative(folder, zx), rules), folder)) written.push(zs);
+  for (const project of projectFolders(resolve(folder))) {
+    const sources = zxFiles(project).filter((zx) => !files.has(generatedPath(zx)));
+    if (sources.length === 0) continue;
+    const rules = await loadContract(project, options.z);
+    for (const zx of sources) {
+      const zs = generatedPath(zx);
+      files.set(zs, zx);
+      if (write(zx, emit(readFileSync(zx, "utf8"), zx, relative(folder, zx), rules), folder)) written.push(zs);
+    }
   }
   return { files, written };
+}
+
+// The project folder and its path dependencies' folders, from each z.json.
+export function projectFolders(folder: string, found = new Set<string>()): Set<string> {
+  if (found.has(folder) || !existsSync(folder)) return found;
+  found.add(folder);
+  for (const dependency of Object.values(manifestDependencies(folder))) {
+    if (typeof dependency?.path === "string") projectFolders(resolve(folder, dependency.path), found);
+  }
+  return found;
 }
 
 // The props contract for a project folder, from its z.json's path dependencies.
@@ -67,13 +80,17 @@ export function projectFolder(file: string): string | undefined {
 }
 
 // z's `/app/main.zs:9:4` for a generated file reads `/app/main.zx:9
-// (/app/main.zs:9:4)`: the lines match, the columns don't. z prints real
-// paths, so /tmp/app is /private/tmp/app.
+// (/app/main.zs:9:4)`: the lines match, the columns don't. It looks for the
+// generated files' own paths, so a path with a space in it maps too. z prints
+// real paths, so /tmp/app is /private/tmp/app; a path may also be relative.
 export function sourceLocations(line: string, files: Map<string, string>, folder: string): string {
-  return line.replace(/([^\s:()]+\.zs):(\d+):(\d+)/g, (all, path: string, row: string) => {
-    const file = real(resolve(folder, path));
-    return [...files.keys()].some((zs) => real(zs) === file) ? `${path.slice(0, -3)}.zx:${row} (${all})` : all;
-  });
+  if (files.size === 0 || !line.includes(".zs:")) return line;
+  const paths = new Set<string>();
+  for (const zs of files.keys()) paths.add(zs).add(real(zs)).add(relative(folder, zs));
+  const names = [...paths].sort((a, b) => b.length - a.length).map((path) => path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  // Not preceded by part of a longer path, so other/main.zs isn't main.zs.
+  const pattern = new RegExp(`(?<![^\\s:(])(${names.join("|")}):(\\d+):(\\d+)`, "g");
+  return line.replace(pattern, (all, path: string, row: string) => `${path.slice(0, -3)}.zx:${row} (${all})`);
 }
 
 function real(path: string): string {
@@ -99,10 +116,7 @@ function zxFiles(folder: string): string[] {
 type Cached = { z: string; files: Record<string, number>; metadata: Metadata };
 
 async function metadata(folder: string, z: string): Promise<Metadata[]> {
-  const manifest = join(folder, "z.json");
-  const dependencies = existsSync(manifest)
-    ? ((JSON.parse(readFileSync(manifest, "utf8")) as { dependencies?: Record<string, { path?: unknown }> }).dependencies ?? {})
-    : {};
+  const dependencies = manifestDependencies(folder);
   const binary = Bun.which(z, { PATH: process.env.PATH ?? "" });
   if (!binary) throw new ZxError(`zx reads props from \`${z} metadata\`, and ${z} isn't on PATH`);
   const identity = `${binary} ${statSync(binary).mtimeMs}`;
@@ -111,7 +125,7 @@ async function metadata(folder: string, z: string): Promise<Metadata[]> {
     if (typeof dependency?.path !== "string") continue;
     const dir = resolve(folder, dependency.path);
     const cache = join(folder, ".z-cache", "zx", `${createHash("sha1").update(dir).digest("hex")}.json`);
-    const cached = existsSync(cache) ? (JSON.parse(readFileSync(cache, "utf8")) as Cached) : undefined;
+    const cached = readCache(cache);
     if (cached && cached.z === identity && Object.entries(cached.files).every(([path, time]) => mtime(path) === time)) {
       all.push(cached.metadata);
       continue;
@@ -119,7 +133,12 @@ async function metadata(folder: string, z: string): Promise<Metadata[]> {
     const run = Bun.spawn([binary, "metadata", dir], { stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()]);
     if ((await run.exited) !== 0) throw new ZxError(`\`z metadata ${dir}\` failed:\n${stdout}${stderr}`.trimEnd());
-    const found = JSON.parse(stdout) as Metadata;
+    let found: Metadata;
+    try {
+      found = JSON.parse(stdout) as Metadata;
+    } catch (error) {
+      throw new ZxError(`\`z metadata ${dir}\` didn't print JSON: ${(error as Error).message}`);
+    }
     if (found.schemaVersion !== 1) throw new ZxError(`zx reads z metadata schema 1, and z wrote ${found.schemaVersion}`);
     const files = Object.fromEntries([join(dir, "z.json"), ...found.modules.map((m) => m.path)].map((path) => [path, mtime(path)]));
     mkdirSync(join(folder, ".z-cache", "zx"), { recursive: true });
@@ -127,6 +146,27 @@ async function metadata(folder: string, z: string): Promise<Metadata[]> {
     all.push(found);
   }
   return all;
+}
+
+// z.json's path dependencies; none without a z.json.
+function manifestDependencies(folder: string): Record<string, { path?: unknown }> {
+  const manifest = join(folder, "z.json");
+  if (!existsSync(manifest)) return {};
+  try {
+    return (JSON.parse(readFileSync(manifest, "utf8")) as { dependencies?: Record<string, { path?: unknown }> } | null)?.dependencies ?? {};
+  } catch (error) {
+    throw new ZxError(`${manifest} isn't JSON: ${(error as Error).message}`);
+  }
+}
+
+// A cache file cut off by a crash, or from an older zx, is as good as none.
+function readCache(path: string): Cached | undefined {
+  try {
+    const cached = JSON.parse(readFileSync(path, "utf8")) as Cached | null;
+    return cached && typeof cached.files === "object" && cached.files !== null ? cached : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function mtime(path: string): number {

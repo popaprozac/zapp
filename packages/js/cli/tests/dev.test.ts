@@ -139,6 +139,28 @@ test("a dev.url that something already serves is an error, and the dev server do
   }
 });
 
+test("a z.json that isn't JSON is an error, and one that breaks while it runs waits for the next change", async () => {
+  app("touch started", "exit 0");
+  const manifest = readFileSync(join(folder, "z.json"), "utf8");
+  writeFileSync(join(folder, "z.json"), "{");
+  await expect(dev(folder, { log: () => {} })).rejects.toThrow(`${folder}/z.json isn't JSON`);
+  expect(existsSync(join(folder, "started"))).toBe(false);
+  rmSync(folder, { recursive: true, force: true });
+
+  app("bun server.ts", `n=$(cat count 2>/dev/null || echo 0); n=$((n+1)); echo $n > count; echo "run $n"; [ $n -ge 2 ] && exit 0; sleep 10`);
+  writeFileSync(join(folder, "main.zx"), "const v = <Card />;\n");
+  const lines: string[] = [];
+  const code = await dev(folder, {
+    log: (line) => {
+      lines.push(line);
+      if (line === "[app] run 1") writeFileSync(join(folder, "z.json"), "{");
+      if (line.startsWith("[zx]") && line.includes("isn't JSON")) writeFileSync(join(folder, "z.json"), manifest);
+    },
+  });
+  expect(code).toBe(0);
+  expect(lines.some((line) => line.startsWith("[zx]") && line.includes("z.json isn't JSON"))).toBe(true);
+});
+
 test("without z on PATH, it stops before starting the dev server", async () => {
   app("touch started", "exit 0");
   process.env.PATH = join(folder, "nothing");

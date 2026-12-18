@@ -1,7 +1,8 @@
 // generate() on a temporary app folder, with a shell script standing in for
 // `z` on PATH. It prints a small metadata document and counts its runs.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ZxError, generate, sourceLocations } from "../src/zx.ts";
 import { fakeApp } from "./fake-z.ts";
@@ -41,6 +42,40 @@ test("reruns z metadata only when a file it read changes", async () => {
   expect(runs()).toBe(2);
 });
 
+test("a cache file cut off by a crash runs z metadata again", async () => {
+  app({ "app.zx": "const a = <Label>Hi</Label>;\n" });
+  await generate(folder);
+  const cache = join(folder, ".z-cache", "zx");
+  for (const name of readdirSync(cache)) writeFileSync(join(cache, name), '{"z": "');
+  await generate(folder);
+  expect(runs()).toBe(2);
+});
+
+test("a z.json that isn't JSON, or z metadata that doesn't print JSON, is a zx error", async () => {
+  app({ "app.zx": "const a = <Label>Hi</Label>;\n" });
+  const manifest = readFileSync(join(folder, "z.json"), "utf8");
+  writeFileSync(join(folder, "z.json"), "{ not json");
+  await expect(generate(folder)).rejects.toThrow(ZxError);
+  writeFileSync(join(folder, "z.json"), manifest);
+  writeFileSync(join(folder, "metadata.json"), "warning: something\n{}");
+  await expect(generate(folder)).rejects.toThrow(`\`z metadata ${join(folder, "ui")}\` didn't print JSON`);
+});
+
+test("a path dependency's own .zx files compile too, with its own z.json", async () => {
+  app({ "app.zx": "const a = <Label>Hi</Label>;\n" });
+  const lib = mkdtempSync(join(tmpdir(), "zx-lib-"));
+  try {
+    writeFileSync(join(folder, "ui", "z.json"), JSON.stringify({ dependencies: { lib: { path: lib } } }));
+    writeFileSync(join(lib, "z.json"), "{}");
+    writeFileSync(join(lib, "part.zx"), "const b = 1;\n");
+    const { files } = await generate(folder);
+    expect(readFileSync(join(lib, "part.zs"), "utf8")).toStartWith("const b = 1;\n");
+    expect(files.get(join(lib, "part.zs"))).toBe(join(lib, "part.zx"));
+  } finally {
+    rmSync(lib, { recursive: true, force: true });
+  }
+});
+
 test("a folder without .zx files needs no z", async () => {
   app({ "app.zs": "" });
   process.env.PATH = "/usr/bin:/bin";
@@ -64,4 +99,13 @@ test("z's locations in a generated file point at the .zx line", () => {
     "/app/main.zx:9 (/app/main.zs:9:4): error[Z0201]: use of moved value",
   );
   expect(sourceLocations("  ::: other.zs:3:1", files, "/app")).toBe("  ::: other.zs:3:1");
+});
+
+test("a generated file's path may have spaces, or be relative to the folder", () => {
+  const files = new Map([["/My Apps/notes/main.zs", "/My Apps/notes/main.zx"]]);
+  expect(sourceLocations("/My Apps/notes/main.zs:9:4: error", files, "/My Apps/notes")).toBe(
+    "/My Apps/notes/main.zx:9 (/My Apps/notes/main.zs:9:4): error",
+  );
+  expect(sourceLocations("main.zs:2:1: error", files, "/My Apps/notes")).toBe("main.zx:2 (main.zs:2:1): error");
+  expect(sourceLocations("lib/main.zs:2:1: error", files, "/My Apps/notes")).toBe("lib/main.zs:2:1: error");
 });

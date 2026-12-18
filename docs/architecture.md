@@ -619,7 +619,8 @@ doesn't compile, so a new platform's work list is the traits, its
   struct's typed fields from `z metadata` on the path dependencies in the
   app's `z.json` (cached in `.z-cache/zx` until a file it came from changes),
   and the field's type decides what markup fills it, so zx names no
-  component.
+  component. A path dependency's own `.zx` files compile too, against its own
+  `z.json`'s path dependencies.
 - A prop is `name={value}`, `name="text"`, `name=<Tag />`, or `name`
   (`true`):
   - For a closure-typed field (`() => String`, `() => void`,
