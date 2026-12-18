@@ -12,7 +12,7 @@
       "fields": [
        {
         "name": "title",
-        "typeName": "() => String on thread.main",
+        "typeName": "@thread(main) () => String",
         "hasDefault": false,
         "optionalField": false
        },
@@ -105,6 +105,17 @@
        }
       ]
      }
+    }
+   ]
+  },
+  {
+   "path": "packages/zapp/src/mount.zs",
+   "symbols": [
+    {
+     "name": "View",
+     "kind": "trait",
+     "exported": true,
+     "typeSignature": null
     }
    ]
   },
@@ -297,17 +308,6 @@
    ]
   },
   {
-   "path": "packages/zapp/src/mount.zs",
-   "symbols": [
-    {
-     "name": "View",
-     "kind": "trait",
-     "exported": true,
-     "typeSignature": null
-    }
-   ]
-  },
-  {
    "path": "packages/zapp/src/view.zs",
    "symbols": [
     {
@@ -330,13 +330,13 @@
        },
        {
         "name": "box",
-        "typeName": "Option<() => Box throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => Box throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "contextMenu",
-        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "typeName": "Option<@thread(main) () => Array<MenuItem>>",
         "hasDefault": true,
         "optionalField": true
        }
@@ -363,13 +363,13 @@
        },
        {
         "name": "box",
-        "typeName": "Option<() => Box throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => Box throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "contextMenu",
-        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "typeName": "Option<@thread(main) () => Array<MenuItem>>",
         "hasDefault": true,
         "optionalField": true
        }
@@ -396,13 +396,13 @@
        },
        {
         "name": "box",
-        "typeName": "Option<() => Box throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => Box throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "contextMenu",
-        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "typeName": "Option<@thread(main) () => Array<MenuItem>>",
         "hasDefault": true,
         "optionalField": true
        }
@@ -429,7 +429,7 @@
        },
        {
         "name": "contextMenu",
-        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "typeName": "Option<@thread(main) () => Array<MenuItem>>",
         "hasDefault": true,
         "optionalField": true
        }
@@ -479,13 +479,13 @@
       "fields": [
        {
         "name": "when",
-        "typeName": "() => boolean throws NotReady on thread.main",
+        "typeName": "@thread(main) () => boolean throws NotReady",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "child",
-        "typeName": "() => View on thread.main",
+        "typeName": "@thread(main) () => View",
         "hasDefault": false,
         "optionalField": false
        }
@@ -500,25 +500,25 @@
       "fields": [
        {
         "name": "status",
-        "typeName": "() => Status on thread.main",
+        "typeName": "@thread(main) () => Status",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "loading",
-        "typeName": "() => View on thread.main",
+        "typeName": "@thread(main) () => View",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "failed",
-        "typeName": "(reason: String) => View on thread.main",
+        "typeName": "@thread(main) (reason: String) => View",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "ready",
-        "typeName": "() => View on thread.main",
+        "typeName": "@thread(main) () => View",
         "hasDefault": false,
         "optionalField": false
        }
@@ -533,37 +533,37 @@
       "fields": [
        {
         "name": "value",
-        "typeName": "() => String throws NotReady on thread.main",
+        "typeName": "@thread(main) () => String throws NotReady",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "font",
-        "typeName": "Option<() => Font throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => Font throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "color",
-        "typeName": "Option<() => Color throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => Color throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "align",
-        "typeName": "Option<() => TextAlign throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => TextAlign throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "lines",
-        "typeName": "Option<() => u32 throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => u32 throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "selectable",
-        "typeName": "Option<() => boolean throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => boolean throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
@@ -575,7 +575,7 @@
        },
        {
         "name": "contextMenu",
-        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "typeName": "Option<@thread(main) () => Array<MenuItem>>",
         "hasDefault": true,
         "optionalField": true
        }
@@ -590,37 +590,37 @@
       "fields": [
        {
         "name": "title",
-        "typeName": "() => String throws NotReady on thread.main",
+        "typeName": "@thread(main) () => String throws NotReady",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "onPress",
-        "typeName": "() => void on thread.main",
+        "typeName": "@thread(main) () => void",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "enabled",
-        "typeName": "() => boolean throws NotReady on thread.main",
+        "typeName": "@thread(main) () => boolean throws NotReady",
         "hasDefault": true,
         "optionalField": false
        },
        {
         "name": "kind",
-        "typeName": "Option<() => ButtonKind throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => ButtonKind throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "size",
-        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => ControlSize throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "tint",
-        "typeName": "Option<() => Color throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => Color throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
@@ -632,7 +632,7 @@
        },
        {
         "name": "contextMenu",
-        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "typeName": "Option<@thread(main) () => Array<MenuItem>>",
         "hasDefault": true,
         "optionalField": true
        }
@@ -647,31 +647,31 @@
       "fields": [
        {
         "name": "onPress",
-        "typeName": "() => void on thread.main",
+        "typeName": "@thread(main) () => void",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "content",
-        "typeName": "(state: PressState) => View on thread.main",
+        "typeName": "@thread(main) (state: PressState) => View",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "box",
-        "typeName": "Option<(state: PressState) => Box throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) (state: PressState) => Box throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "label",
-        "typeName": "Option<() => String throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => String throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
        {
         "name": "enabled",
-        "typeName": "() => boolean throws NotReady on thread.main",
+        "typeName": "@thread(main) () => boolean throws NotReady",
         "hasDefault": true,
         "optionalField": false
        },
@@ -683,7 +683,7 @@
        },
        {
         "name": "contextMenu",
-        "typeName": "Option<() => Array<MenuItem> on thread.main>",
+        "typeName": "Option<@thread(main) () => Array<MenuItem>>",
         "hasDefault": true,
         "optionalField": true
        }
@@ -710,7 +710,7 @@
        },
        {
         "name": "onSubmit",
-        "typeName": "Option<() => void on thread.main>",
+        "typeName": "Option<@thread(main) () => void>",
         "hasDefault": true,
         "optionalField": true
        },
@@ -737,19 +737,19 @@
        },
        {
         "name": "title",
-        "typeName": "() => String throws NotReady on thread.main",
+        "typeName": "@thread(main) () => String throws NotReady",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "enabled",
-        "typeName": "() => boolean throws NotReady on thread.main",
+        "typeName": "@thread(main) () => boolean throws NotReady",
         "hasDefault": true,
         "optionalField": false
        },
        {
         "name": "size",
-        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => ControlSize throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
@@ -776,19 +776,19 @@
        },
        {
         "name": "label",
-        "typeName": "() => String throws NotReady on thread.main",
+        "typeName": "@thread(main) () => String throws NotReady",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "enabled",
-        "typeName": "() => boolean throws NotReady on thread.main",
+        "typeName": "@thread(main) () => boolean throws NotReady",
         "hasDefault": true,
         "optionalField": false
        },
        {
         "name": "size",
-        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => ControlSize throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
@@ -827,13 +827,13 @@
        },
        {
         "name": "enabled",
-        "typeName": "() => boolean throws NotReady on thread.main",
+        "typeName": "@thread(main) () => boolean throws NotReady",
         "hasDefault": true,
         "optionalField": false
        },
        {
         "name": "size",
-        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => ControlSize throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
@@ -860,19 +860,19 @@
        },
        {
         "name": "options",
-        "typeName": "() => Array<String> throws NotReady on thread.main",
+        "typeName": "@thread(main) () => Array<String> throws NotReady",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "enabled",
-        "typeName": "() => boolean throws NotReady on thread.main",
+        "typeName": "@thread(main) () => boolean throws NotReady",
         "hasDefault": true,
         "optionalField": false
        },
        {
         "name": "size",
-        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => ControlSize throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
@@ -899,19 +899,19 @@
        },
        {
         "name": "options",
-        "typeName": "() => Array<String> throws NotReady on thread.main",
+        "typeName": "@thread(main) () => Array<String> throws NotReady",
         "hasDefault": false,
         "optionalField": false
        },
        {
         "name": "enabled",
-        "typeName": "() => boolean throws NotReady on thread.main",
+        "typeName": "@thread(main) () => boolean throws NotReady",
         "hasDefault": true,
         "optionalField": false
        },
        {
         "name": "size",
-        "typeName": "Option<() => ControlSize throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => ControlSize throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
@@ -932,7 +932,7 @@
       "fields": [
        {
         "name": "value",
-        "typeName": "Option<() => f64 throws NotReady on thread.main>",
+        "typeName": "Option<@thread(main) () => f64 throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
