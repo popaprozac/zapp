@@ -39,6 +39,8 @@ class Node {
   sources: Array<Node>;
   observers: Array<Weak<Node>>;
   owned: Array<Node>;
+  // What it ran under: the computation or root that created it.
+  parent: Option<Weak<Node>>;
   cleanups: Array<@thread(main) () => void>;
   // Memo: recompute and report whether the value changed. Effect: run, false.
   run: @thread(main) () => boolean;
@@ -51,6 +53,7 @@ class Node {
       sources: Array<Node>(),
       observers: Array<Weak<Node>>(),
       owned: Array<Node>(),
+      parent: Option<Weak<Node>>.none,
       cleanups: Array<@thread(main) () => void>(),
       run: move (): boolean => false,
     });
@@ -74,6 +77,7 @@ class Node {
   }
 
   function addOwned(inout this, child: Node): void {
+    child.parent = Option.some(weak this);
     this.owned.push(child);
   }
 
@@ -130,27 +134,32 @@ class Node {
 @thread(main)
 class Cell<T> {
   value: T;
-  // Writes since the last flush; the last one wins at commit.
-  pending: Array<T>;
+  // The newest write since the last flush; it wins at commit.
+  pending: Option<T>;
   equals: @thread(main) (in previous: T, in next: T) => boolean;
 
   // Stages a write. Returns true for the first write since the last commit.
   function stage(inout this, value: T): boolean {
-    const first = this.pending.length == 0;
-    this.pending.push(value);
+    const first = match (in this.pending) {
+      some(_) => false;
+      none => true;
+    };
+    this.pending = Option.some(value);
     return first;
   }
 
   // The value an update applies to: the newest staged write, else the value.
   function latest(change: @thread(main) (in current: T) => T): T {
-    if (this.pending.length > 0) return change(this.pending[this.pending.length - 1]);
-    return change(this.value);
+    match (in this.pending) {
+      some(staged) => return change(staged);
+      none => return change(this.value);
+    }
   }
 
   // Applies the newest staged write. Returns true when the value changed.
   function commit(inout this): boolean {
-    const next = this.pending.pop();
-    this.pending.clear();
+    const next = copy this.pending;
+    this.pending = Option<T>.none;
     match (next) {
       some(value) => {
         const same = this.equals(this.value, value);
@@ -278,7 +287,7 @@ export class Runtime {
   }
 
   function signalWith<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
-    const cell = new Cell<T>({ value: value, pending: Array<T>(), equals: equals });
+    const cell = new Cell<T>({ value: value, pending: Option<T>.none, equals: equals });
     return new Signal<T>(this, Node.create(NodeState.clean, false), cell);
   }
 
@@ -343,6 +352,7 @@ export class Runtime {
     const node = Node.create(NodeState.clean, false);
     const previousObserver = state.observer;
     const previousOwner = state.owner;
+    node.parent = Option.some(weak previousOwner);
     state.observer = state.top;
     state.owner = node;
     body();
@@ -447,10 +457,43 @@ export class Runtime {
     const state = this.state;
     let index: usize = 0;
     while (index < state.effects.length) {
-      this.refresh(state.effects[index]);
+      this.runTop(state.effects[index]);
       index = index + 1;
     }
     state.clearEffects();
+  }
+
+  // Runs a queued effect once the owners above it are up to date, outermost
+  // first. The queue follows subscription order, so an effect can come before
+  // the owner that would dispose it (a Show hiding its child); refreshing the
+  // owner first disposes it, and then it doesn't run.
+  private function runTop(effect: Node): void {
+    let chain = Array<Node>();
+    chain.push(effect);
+    let above = copy effect.parent;
+    let climbing = true;
+    while (climbing) {
+      climbing = false;
+      match (above) {
+        some(link) => {
+          const upgraded = attempt link.upgrade();
+          match (upgraded) {
+            success(owner) => {
+              chain.push(owner);
+              above = copy owner.parent;
+              climbing = true;
+            }
+            failure(expired) => {}
+          }
+        }
+        none => {}
+      }
+    }
+    let index = chain.length;
+    while (index > 0) {
+      index = index - 1;
+      this.refresh(chain[index]);
+    }
   }
 
   // Marks `node` and everything downstream; queues effects that were clean.
@@ -471,8 +514,10 @@ export class Runtime {
 
   private function recompute(node: Node): void {
     this.clean(node);
-    const changed = this.runTracked(node, node.run);
+    // Clean before it runs: a cycle that reads it back gets its last value
+    // instead of recomputing it again until the stack runs out.
     node.state = NodeState.clean;
+    const changed = this.runTracked(node, node.run);
     if (!changed) return;
     const observers = node.liveObservers();
     let index: usize = 0;
@@ -498,6 +543,10 @@ export class Runtime {
   // Disposes what `node` owns (newest first), runs its cleanups (newest
   // first), and unsubscribes it from its sources.
   private function clean(node: Node): void {
+    // A read in a cleanup must not subscribe whatever computation is running.
+    const state = this.state;
+    const previousObserver = state.observer;
+    state.observer = state.top;
     let owned = node.owned.length;
     while (owned > 0) {
       owned = owned - 1;
@@ -511,6 +560,7 @@ export class Runtime {
       cleanup();
     }
     node.clearCleanups();
+    state.observer = previousObserver;
     let index: usize = 0;
     while (index < node.sources.length) {
       const source = node.sources[index];
@@ -584,11 +634,6 @@ export class Memo<T> {
     const runtime = this.runtime;
     runtime.refresh(this.node);
     return copy this.cell.value;
-  }
-
-  function dispose(): void {
-    const runtime = this.runtime;
-    runtime.dispose(this.node);
   }
 }
 
@@ -732,11 +777,6 @@ export class AsyncMemo<T> {
   function failure(): Option<String> {
     const current = this.state();
     return failureIn(in current);
-  }
-
-  function dispose(): void {
-    const runtime = this.runtime;
-    runtime.dispose(this.node);
   }
 }
 
