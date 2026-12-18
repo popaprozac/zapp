@@ -109,6 +109,19 @@ doesn't compile, so a new platform's work list is the traits, its
   shown once its title, props, and first layout are set, and
   `app.run()` returns when the last window closes (0) or after
   `app.quit(code)`.
+- `openWindow(window)` opens a window in the App `App.create()` made, like
+  `app.open`, from code that has no App to call: a button's `onPress`, a
+  bridge command, a menu item. It may be called before or during `run()`;
+  while the App is being dropped it opens nothing, and like `spawn` it
+  stops the program before `App.create()` or after the App is gone.
+- Named windows: `app.windows(Array<NamedWindow>(NamedWindow({ name, window,
+  single })))` gives the app's windows names, where `window` builds one.
+  `app.openNamed(name)`, or `openNamed(name)` from code with no App, opens
+  another each time; a `single` one opens once, and opening it again while
+  it is open brings it to the front. A name the app didn't give logs a line
+  and opens nothing. The `windowOpen()` grant lets a page open the same
+  names (see the grants below), so a page opens windows without a command
+  of the app's own.
 - `spawn(work)` runs async work on the main thread for the App
   `App.create()` made (`app.spawn(work)` on any App), such as a load a
   button starts. The work starts in the call and runs until it first waits,
@@ -1091,7 +1104,11 @@ only through grants (below).
   file. Dialogs need no limit: the user picks every path.
 - Window grants act on the calling page's own window, never another:
   `windowMinimize()`, `windowZoom()`, `windowClose()`,
-  `windowStartDragging()`, and `windowDoubleClickTitleBar()`. Close works like
+  `windowStartDragging()`, and `windowDoubleClickTitleBar()`. One opens
+  new windows, and changes none that is open but to bring a single one to
+  the front: `windowOpen()` (`zapp.window.open`, `openWindow(name)` on the page)
+  opens a window the app named with `app.windows()`, as `openNamed` does,
+  and refuses any other name with `{ message }`. Close works like
   the close button and runs after the message that asked for it, since
   closing tears down the page's WebView. Dragging hands the press to the
   window server (`performWindowDragWithEvent`), so it moves the window only

@@ -4,7 +4,10 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Bridge, BridgeCommand, BridgeSession } from "../src/bridge.zs";
-import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowMinimize, windowDoubleClickTitleBar, windowStartDragging, windowZoom } from "../src/grants.zs";
+import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowMinimize, windowDoubleClickTitleBar, windowOpen, windowStartDragging, windowZoom } from "../src/grants.zs";
+import { Text } from "../src/view.zs";
+import { App, NamedWindow, Window } from "../src/zapp.zs";
+import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
 function granting(): BridgeSession {
@@ -24,6 +27,7 @@ function granting(): BridgeSession {
       windowClose(),
       windowStartDragging(),
       windowDoubleClickTitleBar(),
+      windowOpen(),
       menuPopup()
     ),
   }));
@@ -33,7 +37,7 @@ function granting(): BridgeSession {
 test "a bridge lists the platform commands it grants" {
   const session = granting();
   const script = session.snapshot();
-  expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"app","signals":{},"commands":["zapp.clipboard.readText","zapp.clipboard.writeText","zapp.shell.openURL","zapp.dialog.openFile","zapp.dialog.openFiles","zapp.dialog.openDirectory","zapp.dialog.saveFile","zapp.dialog.message","zapp.window.minimize","zapp.window.zoom","zapp.window.close","zapp.window.startDragging","zapp.window.doubleClickTitleBar","zapp.menu.popup"],"channels":{}},b(batch){}};`);
+  expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"app","signals":{},"commands":["zapp.clipboard.readText","zapp.clipboard.writeText","zapp.shell.openURL","zapp.dialog.openFile","zapp.dialog.openFiles","zapp.dialog.openDirectory","zapp.dialog.saveFile","zapp.dialog.message","zapp.window.minimize","zapp.window.zoom","zapp.window.close","zapp.window.startDragging","zapp.window.doubleClickTitleBar","zapp.window.open","zapp.menu.popup"],"channels":{}},b(batch){}};`);
 }
 
 @thread(main)
@@ -69,4 +73,21 @@ test "window calls from a page with no window do nothing" {
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.menu.popup\",\"id\":5}\n{\"value\":{\"items\":[{\"id\":1,\"title\":\"Sort\",\"items\":[{\"id\":2,\"title\":\"By Name\",\"checked\":true}]},{\"separator\":true}],\"positioned\":true,\"x\":4,\"y\":8}}");
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.doubleClickTitleBar\",\"id\":6}\n{\"value\":{}}");
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":{}}}},{"id":2,"result":{"ok":{"value":{}}}},{"id":3,"result":{"ok":{"value":{}}}},{"id":4,"result":{"ok":{"value":{}}}},{"id":5,"result":{"ok":{"value":null}}},{"id":6,"result":{"ok":{"value":{}}}}],"messages":[],"errors":[]})`);
+}
+
+// The one test that publishes: a process publishes once.
+@thread(main)
+test "a page opens only the windows the app named" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.publishing(host);
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "chat", window: () => Window({ title: () => "Chat", width: 200, height: 100, content: Text({ value: () => "Hi" }) }) })
+  ));
+  let session = granting();
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":1}\n{\"value\":\"chat\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":2}\n{\"value\":\"../anything\"}");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":{}}}},{"id":2,"result":{"error":{"value":{"message":"no window named ../anything"}}}}],"messages":[],"errors":[]})`);
+  expect(log.takeStarting(Array<String>("open", "title"))).toEqual("open 200x100\ntitle Chat");
 }

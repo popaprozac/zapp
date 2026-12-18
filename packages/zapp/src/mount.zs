@@ -91,6 +91,7 @@ export class WindowTree {
   focused: Option<Signal<boolean>>;
   arranging: boolean;
   rt: Runtime;                     // the app's: views that keep state make their signals in it
+  name: String;                    // the name the app opened it by, or ""
 
   static function create(native: NativeWindow, rt: Runtime, settle: @thread(main) () => void, quit: @thread(main) () => void): WindowTree {
     return new WindowTree({
@@ -107,6 +108,7 @@ export class WindowTree {
       focused: Option.none,
       arranging: false,
       rt: rt,
+      name: "",
     });
   }
 
