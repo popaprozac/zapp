@@ -82,10 +82,10 @@ doesn't compile, so a new platform's work list is the traits, its
   the native views through the tree's `NativeWindow` during the flush (a
   title, a text, a button's enabled state, a field's value, a window state);
   the tree lays out after it. A view mounted after the window opens (by
-  `Show`) gets its effects under an owner of its own, built and mounted
-  untracked, so they stop when it's taken out, not when the effect that
-  mounted it re-runs. The backend gets a page's options as a `PageSpec`, as
-  it gets a window's as a `WindowSpec`.
+  `Show`, `Async` or `Each`) gets its effects under an owner of its own,
+  built and mounted untracked, so they stop when it's taken out, not when
+  the effect that mounted it re-runs. The backend gets a page's options as a
+  `PageSpec`, as it gets a window's as a `WindowSpec`.
 - `bun scripts/check-platform.ts` fails when a package source file outside
   `src/macos/` and `target.zs` imports a native header or `std/objc`, has a
   `@raw` native body, or imports or re-exports `macos/`.
@@ -362,9 +362,9 @@ doesn't compile, so a new platform's work list is the traits, its
   changes. Once its box clips, the children move into a layer-backed view
   above the NSBox, inset by the border, that clips to bounds with the inner
   corner radius; the NSBox and its shadow stay outside it. A child mounted
-  later, by a `Show` or an `Async`, goes into that view too. Opacity is the
-  container's `alphaValue`, which a layer-backed view applies to its subviews
-  as one group.
+  later, by a `Show`, an `Async` or an `Each`, goes into that view too.
+  Opacity is the container's `alphaValue`, which a layer-backed view applies
+  to its subviews as one group.
 - `Text` takes an optional `font: () => Font` and `color: () => Color`;
   unset, it is body text in `Color.label`. A `Font` is a text style
   (`largeTitle`, `title`, `subtitle`, `headline`, `body`, `callout`,
@@ -495,6 +495,28 @@ doesn't compile, so a new platform's work list is the traits, its
   })
   ```
 
+- `Each` builds one child per item of `items: () => Array<T>`, in the
+  items' order, each in the parent's stack as `Show`'s child is; `Each` adds
+  no view. `key` names an item, and `view` builds the child for each new key
+  with `item: () => T`, a read of that item's latest value. When the items
+  change, a key that stays keeps its child and its views, moved to the
+  item's new place and given the new item; a new key gets a child; a key
+  that's gone has its child's views removed and their effects stopped. A
+  repeated key gets a child of its own. A kept child's item is set on every
+  change, so what reads it runs again even when the item is equal; keys are
+  matched by a scan, fine for hundreds of items.
+
+  ```z
+  Each<Todo>({
+    items: move () => todos.get(),
+    key: (in todo: Todo): String => copy todo.id,
+    view: (todo: @thread(main) () => Todo): View => Text({ value: move (): String => {
+      const current = todo();
+      return copy current.title;
+    } }),
+  })
+  ```
+
 - `Scroll` scrolls its `content` vertically when it's taller than the
   scroll. The content is as wide as the scroll's visible area (a fit width
   fills it) and as tall as it needs, at least the visible height. `anchor`
@@ -517,14 +539,15 @@ doesn't compile, so a new platform's work list is the traits, its
   })
   ```
 
-- Each view gets a layout `Node` and, except `Spacer` and `Show`, one AppKit
-  view:
+- Each view gets a layout `Node` and, except `Spacer`, `Show`, `Async` and
+  `Each`, one AppKit view:
 
   | View | AppKit | Default size |
   | --- | --- | --- |
   | `Row`, `Column`, `Overlay` | flipped NSView; a custom NSBox behind its children when painted | fit (layout) |
   | `Spacer` | none | grow on both axes |
   | `Show` | none: its child's views sit in its parent | its child's |
+  | `Each` | none: its children's views sit in its parent | its children's |
   | `Scroll` | NSScrollView; a flipped NSView as its document view | grow on both axes |
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
   | `Button` | push NSButton; borderless when plain | fit |
@@ -622,7 +645,9 @@ doesn't compile, so a new platform's work list is the traits, its
   struct's typed fields from `z metadata` on the path dependencies in the
   app's `z.json` (cached in `.z-cache/zx` until a file it came from changes),
   and the field's type decides what markup fills it, so zx names no
-  component. A path dependency's own `.zx` files compile too, against its own
+  component. Type arguments follow the tag, as in TSX: `<Each<i32> ...>` is
+  `Each<i32>({ ... })`, for a generic struct whose type z doesn't infer from
+  its props. A path dependency's own `.zx` files compile too, against its own
   `z.json`'s path dependencies.
 - A prop is `name={value}`, `name="text"`, `name=<Tag />`, or `name`
   (`true`):

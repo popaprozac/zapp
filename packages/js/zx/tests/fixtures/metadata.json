@@ -526,6 +526,33 @@
      }
     },
     {
+     "name": "Each",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "items",
+        "typeName": "@thread(main) () => Array<T> throws NotReady",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "key",
+        "typeName": "@thread(main) (in item: T) => String",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "view",
+        "typeName": "@thread(main) (item: @thread(main) () => T) => View",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
      "name": "Text",
      "kind": "struct",
      "exported": true,

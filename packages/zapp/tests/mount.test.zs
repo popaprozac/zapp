@@ -7,7 +7,7 @@ import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, Color, ControlSize, Font, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, Each, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -651,4 +651,65 @@ test "a progress shows its value, or is indeterminate without one; a bar grows a
   done.set(0.75);
   rt.flush();
   expect(log.take()).toEqual("value 2 = 0.75");
+}
+
+struct Todo {
+  id: String;
+  title: String;
+}
+
+@thread(main)
+test "each item gets a child in order; a kept key keeps its views and takes the new item; a gone key's views go" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const todos = rt.signal(Array<Todo>(Todo({ id: "a", title: "A" }), Todo({ id: "b", title: "B" })));
+  const content: View = Column({
+    children: Array<View>(
+      Text({ value: () => "head" }),
+      Each<Todo>({
+        items: move () => todos.get(),
+        key: (in todo: Todo): String => copy todo.id,
+        view: (todo: @thread(main) () => Todo): View => Text({ value: move (): String => {
+          const current = todo();
+          return copy current.title;
+        } }),
+      }),
+      Text({ value: () => "foot" })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.take()).toEqual("container 1 in 0\ntext 2 in 1\ntext 3 in 1\ntext 2 = head\ntext 4 in 1\ntext 5 in 1\ntext 3 = foot\ntext 4 = A\ntext 5 = B\nframe 1 = 0,0 400x300\nframe 2 = 0,0 100x20\nframe 3 = 0,60 100x20\nframe 4 = 0,20 100x20\nframe 5 = 0,40 100x20");
+  todos.set(Array<Todo>(Todo({ id: "b", title: "B2" }), Todo({ id: "c", title: "C" }), Todo({ id: "a", title: "A" })));
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("text 6 in 1\ntext 6 = C\ntext 5 = B2\ntext 4 = A\nframe 3 = 0,80 100x20\nframe 4 = 0,60 100x20\nframe 5 = 0,20 100x20\nframe 6 = 0,40 100x20");
+  todos.set(Array<Todo>(Todo({ id: "c", title: "C" })));
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("remove 5\nremove 4\ntext 6 = C\nframe 3 = 0,40 100x20\nframe 6 = 0,20 100x20");
+  tree.dispose();
+  expect(log.take()).toEqual("remove 6\nrelease");
+}
+
+@thread(main)
+test "a repeated key gets a child of its own, and the first one stays when the other goes" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const names = rt.signal(Array<String>("x", "x"));
+  const content: View = Column({
+    children: Array<View>(
+      Each<String>({
+        items: move () => names.get(),
+        key: (in name: String): String => copy name,
+        view: (name: @thread(main) () => String): View => Text({ value: move () => name() }),
+      })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("text 2 in 1\ntext 3 in 1\ntext 2 = x\ntext 3 = x");
+  names.set(Array<String>("x"));
+  rt.flush();
+  expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("remove 3\ntext 2 = x");
 }

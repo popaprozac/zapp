@@ -78,6 +78,13 @@ test("element children fill the one children, builder, or view field", () => {
   expect(zx("<Window title={t}>\n  <Spacer />\n</Window>")).toBe("Window({ title: move () => t, content:\n  Spacer({}),\n})");
 });
 
+test("a tag's type arguments go on the struct, as in TSX", () => {
+  expect(zx("<Each<i32> items={all} key={(in n) => `${n}`}>{n => <Text>{n()}</Text>}</Each>")).toBe(
+    "Each<i32>({ items: move () => all, key: move (in n) => `${n}`, view: move (n) => Text({ value: move () => n() }) })",
+  );
+  expect(fails("x(<Each<Array<i32>")).toBe("app.zx:1:8: <Each>'s type arguments are never closed");
+});
+
 test("a tag the metadata doesn't have gets its props as written", () => {
   expect(zx('<Card title="Hi" size={2} wide />')).toBe('Card({ title: "Hi", size: 2, wide: true })');
   expect(fails("<Card><Spacer /></Card>")).toBe(
