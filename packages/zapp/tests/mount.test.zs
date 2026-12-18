@@ -327,6 +327,16 @@ test "a shown child mounts in its parent's stack; hidden, its views go and its e
 }
 
 @thread(main)
+test "a window's content that a Show shows fills the window, as the content itself would" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const content: View = Show({ when: () => true, child: (): View => Column({ children: Array<View>(Text({ value: () => "A" })) }) });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.take()).toEqual("container 1 in 0\ntext 2 in 1\ntext 2 = A\nframe 1 = 0,0 400x300\nframe 2 = 0,0 100x20");
+}
+
+@thread(main)
 test "a shown child never runs with what hides it, even after its Show re-ran alone" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);

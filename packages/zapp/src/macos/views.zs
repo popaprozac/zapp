@@ -547,8 +547,18 @@ export class MacWindow implements NativeWindow {
     return listener;
   }
 
+  // Once the parent's box clips, its children live in its clipper, so a view
+  // mounted later (a Show's or an Async's) goes there and is cut like them.
   private function add(inout this, parent: ViewId, view: WebKit.NSView, wraps: boolean): ViewId {
-    this.views[parent.index].addSubview(view);
+    let into: WebKit.NSView = this.views[parent.index];
+    match (this.containers[parent.index]) {
+      some(container) => {
+        const clipper = container.clipperView();
+        if (clipper != null) into = clipper;
+      }
+      none => {}
+    }
+    into.addSubview(view);
     this.views.push(view);
     this.wraps.push(wraps);
     this.containers.push(Option.none);
@@ -891,8 +901,7 @@ internal function paintContainer(view: FlippedView, in box: Box): void {
 // A clipping box cuts its children to its shape inside its border, like CSS's
 // overflow: hidden. The first time, they move into a clipper above the
 // backdrop; it stays, and fills the view again when the box stops clipping.
-// shortcut: a child added after that goes beside the clipper, not in it; route
-// MacWindow.add through the clipper once views can mount after start.
+// MacWindow.add puts a child added later into the clipper too.
 @thread(main)
 function clipChildren(view: FlippedView, in box: Box): void {
   let clipper = view.clipperView();
@@ -1010,7 +1019,8 @@ class SplitView extends WebKit.NSSplitView {
       index = index + 1;
     }
     // A sidebar alone fills the split, and shrinks when the split is narrower.
-    if (count == 1 || held > available) held = available;
+    // A lone pane that isn't a sidebar is flexible, so it gets all of it too.
+    if ((count == 1 && this.holdsFirst) || held > available) held = available;
     const rest = available - held;
     const shares = f64(this.holdsFirst ? count - 1 : count);
     let x: f64 = 0;

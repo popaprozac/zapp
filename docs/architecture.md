@@ -361,7 +361,8 @@ doesn't compile, so a new platform's work list is the traits, its
   behind its children, which resolves those colors whenever the appearance
   changes. Once its box clips, the children move into a layer-backed view
   above the NSBox, inset by the border, that clips to bounds with the inner
-  corner radius; the NSBox and its shadow stay outside it. Opacity is the
+  corner radius; the NSBox and its shadow stay outside it. A child mounted
+  later, by a `Show` or an `Async`, goes into that view too. Opacity is the
   container's `alphaValue`, which a layer-backed view applies to its subviews
   as one group.
 - `Text` takes an optional `font: () => Font` and `color: () => Color`;
@@ -541,11 +542,13 @@ doesn't compile, so a new platform's work list is the traits, its
 
 - The window's content and each split pane are layout roots, laid out at
   their view's size; their `fit` axes grow. A scroll's content is one too,
-  laid out at the scroll's visible width and its own height. A root inside
-  another is laid out after it, in the same pass. A split's first pane, if it is a
-  `Sidebar`, starts at its fixed width (else 200 points) and keeps it when the
-  split resizes; the other panes share the rest in proportion, equally at
-  first. AppKit drags the dividers.
+  laid out at the scroll's visible width and its own height. When that
+  content is a `Show` or an `Async`, what it shows grows the same way. A root
+  inside another is laid out after it, in the same pass. A split's first
+  pane, if it is a `Sidebar`, starts at its fixed width (else 200 points) and
+  keeps it when the split resizes; the other panes share the rest in
+  proportion, equally at first. A lone pane fills the split. AppKit drags
+  the dividers.
 - After each callback Zapp dispatches (a button action, a text edit, Return
   in a field, `open`, `run`), it runs `rt.flush()` and lays out every window.
   A resize lays out synchronously. A signal write made anywhere else (a

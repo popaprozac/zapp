@@ -598,6 +598,41 @@ test "removing a view takes it and the views inside it out of the window, and dr
   expect(tally.count).toEqual(1);
 }
 
+@thread(main)
+test "a view added to a clipping box after it clips goes in its clipper, so it's cut too" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const card = window.addContainer(window.content(), false);
+  window.addText(card);
+  const clipping = Box({ radius: 10, clip: true });
+  window.setBox(card, in clipping);
+  window.addText(card);
+  const view = viewAt(window, Array<usize>(0));
+  expect(view != null).toEqual(true);
+  if (view != null) {
+    expect(view.subviews.count).toEqual(usize(2));
+    const clipper = view.subviews.objectAtIndex(1);
+    if (clipper instanceof WebKit.NSView) expect(clipper.subviews.count).toEqual(usize(2));
+  }
+}
+
+@thread(main)
+test "a lone pane fills its split, a sidebar or not" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const plain = window.addSplit(window.content(), false);
+  window.addPane(plain, 0, move (): void => {});
+  window.setFrame(plain, Frame({ x: 0, y: 0, width: 300, height: 200 }));
+  const pane = viewAt(window, Array<usize>(0, 0));
+  expect(pane != null).toEqual(true);
+  if (pane != null) expect(pane.frame.size.width).toEqual(300.0);
+  const sidebar = window.addSplit(window.content(), true);
+  window.addPane(sidebar, 240, move (): void => {});
+  window.setFrame(sidebar, Frame({ x: 0, y: 0, width: 300, height: 200 }));
+  const held = viewAt(window, Array<usize>(1, 0));
+  if (held != null) expect(held.frame.size.width).toEqual(300.0);
+}
+
 // Return that reaches the window from `focus`, as a key the focus didn't use.
 @thread(main)
 function returnReaching(window: WebKit.NSWindow, focus: WebKit.NSView | null): void {
