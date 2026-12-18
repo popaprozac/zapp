@@ -2,15 +2,16 @@
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "zx",
   "scopeName": "source.zx",
-  "comment": "Z (source.z, from Z's extension) with markup. Markup starts where zx's compiler starts it: a < before a capital letter, after punctuation that leads an expression or a keyword like return, so Array<View> and a < B stay Z.",
+  "comment": "Z (source.z, from Z's extension) with markup. Markup starts where zx's compiler starts it: a < before a capital letter, after punctuation that leads an expression or a keyword like return, so Array<View> and a < B stay Z. Type arguments may follow a tag's name, as in TSX: <Each<i32> ...>.",
   "patterns": [{ "include": "#markup" }, { "include": "source.z" }],
   "repository": {
     "markup": {
       "name": "meta.tag.zx",
-      "begin": "(?:^|(?<=[(\\[{,=:?!&|;>])|(?<=\\breturn)|(?<=\\bthrow)|(?<=\\bawait)|(?<=\\btry)|(?<=\\battempt)|(?<=\\belse)|(?<=\\bin)|(?<=\\byield)|(?<=\\bcase))(\\s*)(<)([A-Z][A-Za-z0-9_]*)",
+      "begin": "(?:^|(?<=[(\\[{,=:?!&|;>])|(?<=\\breturn)|(?<=\\bthrow)|(?<=\\bawait)|(?<=\\btry)|(?<=\\battempt)|(?<=\\belse)|(?<=\\bin)|(?<=\\byield)|(?<=\\bcase))(\\s*)(<)([A-Z][A-Za-z0-9_]*)(<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>)?",
       "beginCaptures": {
         "2": { "name": "punctuation.definition.tag.begin.zx" },
-        "3": { "name": "entity.name.tag.zx" }
+        "3": { "name": "entity.name.tag.zx" },
+        "4": { "name": "meta.type.parameters.zx", "patterns": [{ "include": "source.z" }] }
       },
       "end": "(/>)|(</)(\\3)\\s*(>)",
       "endCaptures": {
@@ -23,10 +24,11 @@
     },
     "element": {
       "name": "meta.tag.zx",
-      "begin": "()(<)([A-Z][A-Za-z0-9_]*)",
+      "begin": "()(<)([A-Z][A-Za-z0-9_]*)(<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>)?",
       "beginCaptures": {
         "2": { "name": "punctuation.definition.tag.begin.zx" },
-        "3": { "name": "entity.name.tag.zx" }
+        "3": { "name": "entity.name.tag.zx" },
+        "4": { "name": "meta.type.parameters.zx", "patterns": [{ "include": "source.z" }] }
       },
       "end": "(/>)|(</)(\\3)\\s*(>)",
       "endCaptures": {
