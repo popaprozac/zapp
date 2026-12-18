@@ -15,6 +15,8 @@ opens three windows:
   each one reads back, and an async value loaded with `spawn`.
 - **Chat**: a bottom-anchored `Scroll` of bubbles, one per message by `Each`,
   that keeps its place when older messages load.
+- **List**: 10,000 tracks in a native `List`, which makes only the rows on
+  screen. Remove, To top and Rename change the selected track.
 
 ## Run it
 

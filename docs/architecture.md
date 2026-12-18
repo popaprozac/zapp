@@ -82,7 +82,7 @@ doesn't compile, so a new platform's work list is the traits, its
   the native views through the tree's `NativeWindow` during the flush (a
   title, a text, a button's enabled state, a field's value, a window state);
   the tree lays out after it. A view mounted after the window opens (by
-  `Show`, `Async` or `Each`) gets its effects under an owner of its own,
+  `Show`, `Async` or `Each`, or a `List` row) gets its effects under an owner of its own,
   built and mounted untracked, so they stop when it's taken out, not when
   the effect that mounted it re-runs. The backend gets a page's options as a
   `PageSpec`, as it gets a window's as a `WindowSpec`.
@@ -517,6 +517,38 @@ doesn't compile, so a new platform's work list is the traits, its
   })
   ```
 
+- `List` shows one row per item of `items: () => Array<T>` in a view that
+  scrolls, and makes a row only while it's on screen: for long lists, where
+  an `Each` in a `Scroll` makes every child. Rows are `rowHeight` tall (24
+  by default), and `row` builds each one from `item: () => T`, as `Each`'s
+  `view` does. When the items change, rows change by key as `Each`'s
+  children do: a row that stays keeps its views and gets the new item, and
+  moves rather than being rebuilt; a gone key's row goes. A row that leaves
+  the screen has its views removed and its effects stopped, and is built
+  again if it comes back. Each row is its own layout root, laid out at the
+  row's size. With `selection: Signal<Option<String>>` the user can select
+  one row, and the signal holds its key; setting the signal selects that
+  key's row. Without it, no row can be selected. A repeated key's items each
+  get a row, and selecting the key selects the first. Keys are matched by a
+  map, and each move rebuilds the kept keys, so a big reorder of a long list
+  costs rows squared. The list has no size of its own: its default style
+  grows on both axes. On macOS it is an NSTableView with one column and no
+  header, in an NSScrollView; the table asks for rows as they scroll on
+  screen, drops them as they leave, and draws the selection.
+
+  ```z
+  List<Todo>({
+    items: move () => todos.get(),
+    key: (in todo: Todo): String => copy todo.id,
+    row: (todo: @thread(main) () => Todo): View => Text({ value: move (): String => {
+      const current = todo();
+      return copy current.title;
+    } }),
+    rowHeight: 28,
+    selection: selected,   // Signal<Option<String>>
+  })
+  ```
+
 - `Scroll` scrolls its `content` vertically when it's taller than the
   scroll. The content is as wide as the scroll's visible area (a fit width
   fills it) and as tall as it needs, at least the visible height. `anchor`
@@ -548,6 +580,7 @@ doesn't compile, so a new platform's work list is the traits, its
   | `Spacer` | none | grow on both axes |
   | `Show` | none: its child's views sit in its parent | its child's |
   | `Each` | none: its children's views sit in its parent | its children's |
+  | `List` | NSTableView, one column and no header, in an NSScrollView; each row a flipped NSView the table holds | grow on both axes |
   | `Scroll` | NSScrollView; a flipped NSView as its document view | grow on both axes |
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
   | `Button` | push NSButton; borderless when plain | fit |
@@ -565,7 +598,8 @@ doesn't compile, so a new platform's work list is the traits, its
 
 - The window's content and each split pane are layout roots, laid out at
   their view's size; their `fit` axes grow. A scroll's content is one too,
-  laid out at the scroll's visible width and its own height. When that
+  laid out at the scroll's visible width and its own height, and so is each
+  row a `List` has on screen, at the row's size. When that
   content is a `Show` or an `Async`, what it shows grows the same way. A root
   inside another is laid out after it, in the same pass. A split's first
   pane, if it is a `Sidebar`, starts at its fixed width (else 200 points) and

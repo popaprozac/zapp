@@ -545,29 +545,61 @@ export class WindowTree {
     let holder = mounted.fragment;
     holder.remove(node);
     match (mounted.view) {
-      some(view) => {
-        let removed = Set<usize>();
-        const ids = this.native.removeView(view);
-        for (const id of ids) {
-          removed.add(id.index);
-        }
-        let placed = Array<Placed>();
-        let index: usize = 0;
-        while (index < this.placed.length) {
-          if (!removed.has(this.placed[index].view.index)) placed.push(Placed({ node: this.placed[index].node, view: this.placed[index].view, applied: this.placed[index].applied }));
-          index = index + 1;
-        }
-        this.placed = move placed;
-        let roots = Array<LayoutRoot>();
-        index = 0;
-        while (index < this.roots.length) {
-          if (!removed.has(this.roots[index].view.index)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view, scroll: this.roots[index].scroll }));
-          index = index + 1;
-        }
-        this.roots = move roots;
-      }
+      some(view) => this.removeViews(view);
       none => {}
     }
+  }
+
+  // A list's row: what `build` makes fills `container`, a layout root of its
+  // own. Like mountLater's, its effects run at the next flush.
+  function mountRow(inout this, build: @thread(main) () => View, container: ViewId): Mounted {
+    const root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
+    this.roots.push(LayoutRoot({ node: root, view: container, scroll: Option.none }));
+    return this.mountLater(build, container, root, 0);
+  }
+
+  // Stops what a row runs, then takes its container out of the window.
+  function unmountRow(inout this, in mounted: Mounted, container: ViewId): void {
+    mounted.owner.dispose();
+    this.removeViews(container);
+  }
+
+  // Lays out the root whose view is `view` at that view's size.
+  function arrangeRoot(inout this, view: ViewId): void {
+    let index: usize = 0;
+    while (index < this.roots.length) {
+      if (this.roots[index].view.index == view.index) {
+        const size = this.native.size(view);
+        layout(this.roots[index].node, Proposal({ width: size.width, height: size.height }), this.native.scale());
+        this.applyFrames();
+        return;
+      }
+      index = index + 1;
+    }
+  }
+
+  // Takes `view` and the views inside it out of the window, and out of what
+  // arrange places and lays out.
+  function removeViews(inout this, view: ViewId): void {
+    let removed = Set<usize>();
+    const ids = this.native.removeView(view);
+    for (const id of ids) {
+      removed.add(id.index);
+    }
+    let placed = Array<Placed>();
+    let index: usize = 0;
+    while (index < this.placed.length) {
+      if (!removed.has(this.placed[index].view.index)) placed.push(Placed({ node: this.placed[index].node, view: this.placed[index].view, applied: this.placed[index].applied }));
+      index = index + 1;
+    }
+    this.placed = move placed;
+    let roots = Array<LayoutRoot>();
+    index = 0;
+    while (index < this.roots.length) {
+      if (!removed.has(this.roots[index].view.index)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view, scroll: this.roots[index].scroll }));
+      index = index + 1;
+    }
+    this.roots = move roots;
   }
 
   // A pane `width` wide in `splitView`. It is its own layout root, and its

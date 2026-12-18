@@ -7,7 +7,7 @@ import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, Color, ControlSize, Font, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, Each, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, Each, List, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -712,4 +712,102 @@ test "a repeated key gets a child of its own, and the first one stays when the o
   names.set(Array<String>("x"));
   rt.flush();
   expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("remove 3\ntext 2 = x");
+}
+
+@thread(main)
+test "a list makes a row only once it's on screen, keeps it by key, and drops it when it goes" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const todos = rt.signal(Array<Todo>(Todo({ id: "a", title: "A" }), Todo({ id: "b", title: "B" }), Todo({ id: "c", title: "C" })));
+  const content: View = List<Todo>({
+    items: move () => todos.get(),
+    key: (in todo: Todo): String => copy todo.id,
+    row: (todo: @thread(main) () => Todo): View => Text({ value: move (): String => {
+      const current = todo();
+      return copy current.title;
+    } }),
+    rowHeight: 30,
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.take()).toEqual("list 1 in 0, rows 30 tall\nrows 1: insert 0+3\nframe 1 = 0,0 400x300");
+  const first = window.showRow(1, 0);
+  expect(log.take()).toEqual("row 2 in 1 for 0\ntext 3 in 2\ntext 3 = A\nframe 3 = 0,0 400x30");
+  // b goes, c moves above a, and d is new; a's row stays and shows its new title.
+  todos.set(Array<Todo>(Todo({ id: "c", title: "C" }), Todo({ id: "a", title: "A2" }), Todo({ id: "d", title: "D" })));
+  rt.flush();
+  expect(log.take()).toEqual("rows 1: remove 1+1, move 1 to 0, insert 2+1\ntext 3 = A2");
+  window.showRow(1, 2);
+  expect(log.take()).toEqual("row 4 in 1 for 2\ntext 5 in 4\ntext 5 = D\nframe 5 = 0,0 400x30");
+  window.resizeRow(1, first, 250);
+  expect(log.take()).toEqual("frame 3 = 0,0 250x30");
+  window.dropRow(1, first);
+  expect(log.take()).toEqual("remove 2 3");
+  todos.set(Array<Todo>(Todo({ id: "c", title: "C" }), Todo({ id: "a", title: "A3" }), Todo({ id: "d", title: "D2" })));
+  rt.flush();
+  expect(log.take()).toEqual("text 5 = D2");
+  tree.dispose();
+  expect(log.take()).toEqual("remove 4 5\nrelease");
+}
+
+@thread(main)
+test "a list's selection holds the selected row's key, and setting the key selects its row" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const names = rt.signal(Array<String>("a", "b", "c"));
+  const selected = rt.signal<Option<String>>(Option.none);
+  const content: View = List<String>({
+    items: move () => names.get(),
+    key: (in name: String): String => copy name,
+    row: (name: @thread(main) () => String): View => Text({ value: move () => name() }),
+    selection: selected,
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.takeStarting(Array<String>("list", "rows", "selection"))).toEqual("list 1 in 0, rows 24 tall, selectable\nrows 1: insert 0+3\nselection 1 = 3\nselection 1 = 3");
+  window.selectRow(1, Option.some(usize(1)));
+  rt.flush();
+  expect(keyOf(selected)).toEqual("b");
+  expect(log.take()).toEqual("selection 1 = 1");
+  selected.set(Option.some("c"));
+  rt.flush();
+  expect(log.take()).toEqual("selection 1 = 2");
+  // The selected row moves with its key.
+  names.set(Array<String>("c", "a", "b"));
+  rt.flush();
+  expect(log.take()).toEqual("rows 1: move 2 to 0\nselection 1 = 0");
+  window.selectRow(1, Option.none);
+  rt.flush();
+  expect(keyOf(selected)).toEqual("none");
+  expect(log.take()).toEqual("selection 1 = 3");
+}
+
+@thread(main)
+test "a list gives a repeated key's items a row each, and selecting the key selects the first" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const names = rt.signal(Array<String>("x", "y", "x"));
+  const selected = rt.signal<Option<String>>(Option.some("x"));
+  const content: View = List<String>({
+    items: move () => names.get(),
+    key: (in name: String): String => copy name,
+    row: (name: @thread(main) () => String): View => Text({ value: move () => name() }),
+    selection: selected,
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.takeStarting(Array<String>("rows", "selection"))).toEqual("rows 1: insert 0+3\nselection 1 = 0\nselection 1 = 0");
+  names.set(Array<String>("y", "x"));
+  rt.flush();
+  expect(log.takeStarting(Array<String>("rows", "selection"))).toEqual("rows 1: remove 2+1, move 1 to 0\nselection 1 = 1");
+}
+
+// A selection's key, or "none".
+@thread(main)
+function keyOf(selection: Signal<Option<String>>): String {
+  const current = selection.peek();
+  match (current) {
+    some(name) => return name;
+    none => return "none";
+  }
 }

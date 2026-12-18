@@ -11,7 +11,7 @@ import clock from "QuartzCore/CABase.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Box, ButtonKind, Color, ControlSize, Font, Interaction, NativeWindow, PageSpec, Shadow, TextAlign, ViewId, WindowSpec, WindowState } from "../host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, ViewId, WindowSpec, WindowState } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor } from "./color.zs";
 import { nsFont } from "./font.zs";
@@ -38,6 +38,7 @@ export class MacWindow implements NativeWindow {
   private edits: Array<Kept<EditListener>>;
   private presses: Array<PressListener>;      // pressables hold them weakly; each knows its view
   private pages: Array<Kept<Page>>;
+  private lists: Array<Kept<ListParts>>;     // tables hold their data sources weakly
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
 
   constructor(spec: WindowSpec) {
@@ -58,6 +59,7 @@ export class MacWindow implements NativeWindow {
     this.edits = Array<Kept<EditListener>>();
     this.presses = Array<PressListener>();
     this.pages = Array<Kept<Page>>();
+    this.lists = Array<Kept<ListParts>>();
     this.events = Option.none;
   }
 
@@ -134,6 +136,7 @@ export class MacWindow implements NativeWindow {
     this.listeners = Array<Kept<Listener>>();
     this.edits = Array<Kept<EditListener>>();
     this.presses = Array<PressListener>();
+    this.lists = Array<Kept<ListParts>>();
   }
 
   // Costs what's removed and what the window still holds, not every view it
@@ -173,6 +176,7 @@ export class MacWindow implements NativeWindow {
     this.menus = remaining(copy this.menus, in gone);
     this.listeners = remaining(copy this.listeners, in gone);
     this.edits = remaining(copy this.edits, in gone);
+    this.lists = remaining(copy this.lists, in gone);
     let presses = Array<PressListener>();
     index = 0;
     while (index < this.presses.length) {
@@ -288,6 +292,100 @@ export class MacWindow implements NativeWindow {
     const view = this.views[scroll.index];
     if (view instanceof WebKit.NSScrollView) view.documentView = content;
     return this.register(scroll, content, false);
+  }
+
+  // An NSTableView in a scroll view, which is the list's view. Each row's
+  // container is a view of the list's; the table holds it in a row view.
+  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void): ViewId {
+    const scroll = WebKit.NSScrollView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
+    scroll.hasVerticalScroller = true;
+    scroll.automaticallyAdjustsContentInsets = false;
+    const table = WebKit.NSTableView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
+    const column = WebKit.NSTableColumn.alloc().initWithIdentifier("rows");
+    table.addTableColumn(column);
+    table.headerView = null;
+    table.rowHeight = f64(rowHeight);
+    table.columnAutoresizingStyle = WebKit.NSTableViewLastColumnOnlyAutoresizingStyle;
+    scroll.documentView = table;
+    const id = this.add(parent, scroll, false);
+    const makes = weak this;
+    const drops = weak this;
+    const list = id;
+    const owner = id;
+    const height = f64(rowHeight);
+    const widths = column;
+    const rows = new TableRows({
+      count: 0,
+      selectable: selectable,
+      make: move (index: usize): WebKit.NSView => {
+        let container = new HostView(WebKit.NSMakeRect(0, 0, widths.width, height));
+        const upgraded = attempt makes.upgrade();
+        match (upgraded) {
+          success(window) => {
+            let live = window;
+            const made = live.register(list, container, false);
+            const sized = resized;
+            container.listen(live.keep(made.index, move (): void => sized(made)));
+            row(index, made);
+          }
+          failure(error) => {}
+        }
+        return container;
+      },
+      dropped: move (view: WebKit.NSView): void => {
+        const upgraded = attempt drops.upgrade();
+        match (upgraded) {
+          success(window) => {
+            const found = window.childShowing(owner, view);
+            match (found) {
+              some(container) => removed(container);
+              none => {}
+            }
+          }
+          failure(error) => {}
+        }
+      },
+      selected: selected,
+    });
+    const source = objc.adapt<WebKit.NSTableViewDataSource>(rows);
+    const delegate = objc.adapt<WebKit.NSTableViewDelegate>(rows);
+    table.dataSource = source;
+    table.delegate = delegate;
+    // Rows inserted before the table first loads are counted twice: load it
+    // empty now.
+    table.reloadData();
+    this.lists.push(new Kept<ListParts>({ view: id.index, item: new ListParts({ rows: rows, source: source, delegate: delegate }) }));
+    return id;
+  }
+
+  // The count changes first: the table asks for it, and for new rows, as the
+  // changes apply.
+  function updateRows(list: ViewId, in changes: Array<RowChange>): void {
+    const table = this.tableOf(list);
+    if (table == null) return;
+    let found: Option<TableRows> = Option.none;
+    for (const kept of this.lists) {
+      if (kept.view == list.index) found = Option.some(kept.item.rows);
+    }
+    let counts = match (found) {
+      some(rows) => rows;
+      none => return;
+    };
+    table.beginUpdates();
+    for (const change of changes) {
+      match (in change) {
+        inserted(span) => {
+          counts.count = counts.count + span.count;
+          table.insertRowsAtIndexes(WebKit.NSIndexSet.indexSetWithIndexesInRange(WebKit.NSMakeRange(span.at, span.count)), withAnimation: WebKit.NSTableViewAnimationEffectNone);
+        }
+        removed(span) => {
+          counts.count = counts.count - span.count;
+          table.removeRowsAtIndexes(WebKit.NSIndexSet.indexSetWithIndexesInRange(WebKit.NSMakeRange(span.at, span.count)), withAnimation: WebKit.NSTableViewAnimationEffectNone);
+        }
+        moved(step) => table.moveRowAtIndex(isize(step.row), toIndex: isize(step.to));
+      }
+    }
+    table.endUpdates();
   }
 
   function visibleRect(scroll: ViewId): Frame {
@@ -447,6 +545,14 @@ export class MacWindow implements NativeWindow {
       const shown = index < usize(native.segmentCount) ? isize(index) : isize(-1);
       if (native.selectedSegment != shown) native.selectedSegment = shown;
     }
+    const table = this.tableOf(view);
+    if (table != null) {
+      const shown = index < usize(table.numberOfRows) ? isize(index) : isize(-1);
+      if (table.selectedRow != shown) {
+        if (shown < 0) table.deselectAll(null);
+        else table.selectRowIndexes(WebKit.NSIndexSet.indexSetWithIndex(usize(shown)), byExtendingSelection: false);
+      }
+    }
   }
 
   function setBox(view: ViewId, in box: Box): void {
@@ -524,6 +630,24 @@ export class MacWindow implements NativeWindow {
     const listener = new Listener({ run: run });
     this.listeners.push(new Kept<Listener>({ view: view, item: listener }));
     return listener;
+  }
+
+  // The table in `list`'s scroll view, if it's a list.
+  private function tableOf(list: ViewId): WebKit.NSTableView | null {
+    const native = this.views[list.index];
+    if (native instanceof WebKit.NSScrollView) {
+      const document = native.documentView;
+      if (document instanceof WebKit.NSTableView) return document;
+    }
+    return null;
+  }
+
+  // The view of `parent`'s that is `view`, if one is.
+  private function childShowing(parent: ViewId, view: WebKit.NSView): Option<ViewId> {
+    for (const child of this.children[parent.index]) {
+      if (this.views[child] == view) return Option.some(ViewId({ index: child }));
+    }
+    return Option.none;
   }
 
   // Once the parent's box clips, its children live in its clipper, so a view
@@ -773,8 +897,54 @@ class EditListener {
   }
 }
 
-// A layout root's view (a window's content or a split pane): top-left origin
-// like layout's Frame; reports when AppKit resizes it.
+// A list's table's data source and delegate: its row count, which MacWindow
+// keeps, and MacWindow's and core code's callbacks.
+@thread(main)
+class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDelegate {
+  count: usize;
+  selectable: boolean;
+  make: @thread(main) (index: usize) => WebKit.NSView;
+  dropped: @thread(main) (view: WebKit.NSView) => void;
+  selected: @thread(main) (index: Option<usize>) => void;
+
+  function numberOfRows(in table: WebKit.NSTableView): isize as "numberOfRowsInTableView:" {
+    return isize(this.count);
+  }
+
+  function viewFor(in table: WebKit.NSTableView, in column: WebKit.NSTableColumn | null, row: isize): WebKit.NSView | null as "tableView:viewForTableColumn:row:" {
+    return this.make(usize(row));
+  }
+
+  // The row's off screen or gone; its container goes with it.
+  function didRemove(in table: WebKit.NSTableView, in rowView: WebKit.NSTableRowView, row: isize): void as "tableView:didRemoveRowView:forRow:" {
+    const container = rowView.viewAtColumn(0);
+    if (container instanceof WebKit.NSView) this.dropped(container);
+  }
+
+  function shouldSelect(in table: WebKit.NSTableView, row: isize): boolean as "tableView:shouldSelectRow:" {
+    return this.selectable;
+  }
+
+  function selectionDidChange(in notification: WebKit.NSNotification): void as "tableViewSelectionDidChange:" {
+    const table = notification.object;
+    if (table instanceof WebKit.NSTableView) {
+      const row = table.selectedRow;
+      if (row < 0) this.selected(Option.none);
+      else this.selected(Option.some(usize(row)));
+    }
+  }
+}
+
+// A list's data source and what the table holds of it, weakly.
+@thread(main)
+class ListParts {
+  rows: TableRows;
+  source: objc.Adapter<WebKit.NSTableViewDataSource>;
+  delegate: objc.Adapter<WebKit.NSTableViewDelegate>;
+}
+
+// A layout root's view (a window's content, a split pane, or a list's row):
+// top-left origin like layout's Frame; reports when AppKit resizes it.
 @thread(main)
 class HostView extends WebKit.NSView {
   private resized: Option<Weak<Listener>>;
