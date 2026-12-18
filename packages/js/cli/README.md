@@ -27,7 +27,7 @@ a page edit shows without rebuilding the app.
 | Field | What it does |
 |---|---|
 | `dev.command` | Starts the dev server; runs in the app's folder through `sh -c`. Required. |
-| `dev.url` | The dev server's address. Without it, `zapp dev` uses the first local http address the command prints, such as Vite's `Local:` line. |
+| `dev.url` | The dev server's address. Without it, `zapp dev` uses the first local http address the command prints, such as Vite's `Local:` line. If something already answers there when `zapp dev` starts, it stops with an error instead of starting the dev server. |
 
 `zapp dev` stops with an error, before starting the dev server, when `z`
 isn't on `PATH`. It waits up to 30 seconds for the dev server to answer, then runs
@@ -36,9 +36,13 @@ isn't on `PATH`. It waits up to 30 seconds for the dev server to answer, then ru
 requests there; a `--release` build ignores it. The relay passes requests
 through as they are, and opens each WebSocket to the dev server with the dev
 server's own origin, so live reload works for a dev server that refuses a
-socket from `zapp://app`, as Bun's does. The dev server
+socket from `zapp://app`, as Bun's does. It answers only requests addressed
+to `127.0.0.1` at its own port, forwards them only to the dev server, and
+opens only sockets from `zapp://app`, so other sites can't use it to get
+past the dev server's own checks. The dev server
 must serve the entry's folder at its root (`web/` for `web/index.html`).
-Ctrl-C or the app quitting stops both; the dev server stopping stops the app.
+Ctrl-C, closing the terminal, or the app quitting stops both; the dev server
+stopping stops the app.
 It compiles `.zx` files with [zx](../zx) before each run. A change to a `.zs`
 or `.zx` file or `z.json`, in the app's folder or a path dependency, rebuilds
 and restarts the app while the dev server keeps running. An app that fails to

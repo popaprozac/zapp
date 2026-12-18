@@ -2,7 +2,10 @@
 // has the origin zapp://app, and a dev server can refuse a live-reload socket
 // from another origin (Bun's answers 403), so the relay opens each socket to
 // the dev server with the dev server's own origin. Other requests pass
-// through as they are.
+// through as they are. Only the app reaches it: it answers its own address,
+// forwards only to the dev server, and gives the dev server's origin only to
+// sockets from the app's page (zapp://app), so it doesn't undo the dev
+// server's own checks against other sites.
 
 type Link = { target: string; protocols: string[]; queued: (string | Buffer)[]; upstream?: WebSocket };
 
@@ -13,10 +16,15 @@ export function relay(upstream: string): Relay {
   const server = Bun.serve<Link, never>({
     hostname: "127.0.0.1",
     port: 0,
+    idleTimeout: 0, // a dev server's first compile can take longer than Bun's 10 s
     fetch(request, server) {
+      // Another host name here is a page that rebound its own name to us.
+      if (request.headers.get("host") !== `127.0.0.1:${server.port}`) return new Response("not this host", { status: 403 });
       const address = new URL(request.url);
-      const target = new URL(address.pathname + address.search, origin);
+      // Joined as text, so a path like //other-host/x stays a path on the dev server.
+      const target = new URL(origin + address.pathname + address.search);
       if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+        if (request.headers.get("origin") !== "zapp://app") return new Response("only the app's page opens sockets here", { status: 403 });
         target.protocol = "ws:";
         const protocols = (request.headers.get("sec-websocket-protocol") ?? "").split(",").map((name) => name.trim()).filter(Boolean);
         const upgraded = server.upgrade(request, {

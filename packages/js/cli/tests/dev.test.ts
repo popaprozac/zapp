@@ -126,6 +126,19 @@ test("a dev server that exits, or prints no address, is an error", async () => {
   await expect(dev(folder, { log: () => {}, timeout: 300 })).rejects.toThrow(DevError);
 });
 
+test("a dev.url that something already serves is an error, and the dev server doesn't start", async () => {
+  app("touch started", "exit 0");
+  const busy = Bun.serve({ port: 0, fetch: () => new Response("another project") });
+  try {
+    const url = `http://127.0.0.1:${busy.port}`;
+    writeFileSync(join(folder, "zapp.json"), JSON.stringify({ dev: { command: "touch started", url } }));
+    await expect(dev(folder, { log: () => {} })).rejects.toThrow(`something already serves ${url}`);
+    expect(existsSync(join(folder, "started"))).toBe(false);
+  } finally {
+    busy.stop(true);
+  }
+});
+
 test("without z on PATH, it stops before starting the dev server", async () => {
   app("touch started", "exit 0");
   process.env.PATH = join(folder, "nothing");
