@@ -4,6 +4,7 @@
 // the runtime, whose effects set the native views, and each tree lays out
 // what changed.
 
+import { Set } from "std/collections";
 import { thread } from "std/thread";
 import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { NotReady, Owner, Runtime, Signal } from "signals";
@@ -692,18 +693,22 @@ export class WindowTree {
     holder.remove(node);
     match (mounted.view) {
       some(view) => {
-        const removed = this.native.removeView(view);
+        let removed = Set<usize>();
+        const ids = this.native.removeView(view);
+        for (const id of ids) {
+          removed.add(id.index);
+        }
         let placed = Array<Placed>();
         let index: usize = 0;
         while (index < this.placed.length) {
-          if (!among(this.placed[index].view, in removed)) placed.push(Placed({ node: this.placed[index].node, view: this.placed[index].view, applied: this.placed[index].applied }));
+          if (!removed.has(this.placed[index].view.index)) placed.push(Placed({ node: this.placed[index].node, view: this.placed[index].view, applied: this.placed[index].applied }));
           index = index + 1;
         }
         this.placed = move placed;
         let roots = Array<LayoutRoot>();
         index = 0;
         while (index < this.roots.length) {
-          if (!among(this.roots[index].view, in removed)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view, scroll: this.roots[index].scroll }));
+          if (!removed.has(this.roots[index].view.index)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view, scroll: this.roots[index].scroll }));
           index = index + 1;
         }
         this.roots = move roots;
@@ -771,15 +776,6 @@ function arrangeTree(in link: Weak<WindowTree>): void {
     }
     failure(error) => {}
   }
-}
-
-function among(view: ViewId, in views: Array<ViewId>): boolean {
-  let index: usize = 0;
-  while (index < views.length) {
-    if (views[index].index == view.index) return true;
-    index = index + 1;
-  }
-  return false;
 }
 
 // From `root` down, at each level the first child that reaches below `y`:

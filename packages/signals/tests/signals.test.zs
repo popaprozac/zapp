@@ -563,3 +563,38 @@ test "an effect that keeps writing what it reads stops after 100 rounds and asks
   expect(requests.count()).toEqual(2);
   view.dispose();
 }
+
+@thread(main)
+test "an effect that re-runs often for one signal still runs once for another, after the effects that read it first" {
+  const rt = manual();
+  const log = Log.create();
+  const shared = rt.signal(0);
+  const tick = rt.signal(0);
+  const first = rt.root(move (): void => {
+    rt.effect(move (): void => log.add(100 + shared.get()));
+  });
+  const second = rt.root(move (): void => {
+    rt.effect(move (): void => {
+      if (tick.get() >= 0) log.add(200 + shared.get());
+    });
+  });
+  rt.flush();
+  let round: i32 = 0;
+  while (round < 50) {
+    round = round + 1;
+    tick.set(round);
+    rt.flush();
+  }
+  expect(log.count()).toEqual(usize(52));
+  shared.set(1);
+  rt.flush();
+  expect(log.count()).toEqual(usize(54));
+  expect(log.at(52)).toEqual(101);
+  expect(log.at(53)).toEqual(201);
+  second.dispose();
+  shared.set(2);
+  rt.flush();
+  expect(log.count()).toEqual(usize(55));
+  expect(log.last()).toEqual(102);
+  first.dispose();
+}

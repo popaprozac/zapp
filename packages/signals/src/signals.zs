@@ -31,13 +31,23 @@ enum NodeState {
   dirty,
 }
 
+// An observer's subscription from one of its runs. Once that run is over (the
+// observer re-ran or was disposed) the link no longer matches and is dropped.
+@thread(main)
+struct ObserverLink {
+  node: Weak<Node>;
+  run: usize;
+}
+
 @thread(main)
 class Node {
   state: NodeState;
   isEffect: boolean;
   disposed: boolean;
   sources: Array<Node>;
-  observers: Array<Weak<Node>>;
+  observers: Array<ObserverLink>;
+  runs: usize;          // bumped each time it's cleaned, which ends its links
+  compactAt: usize;     // observers' length that drops ended links
   owned: Array<Node>;
   // What it ran under: the computation or root that created it.
   parent: Option<Weak<Node>>;
@@ -51,7 +61,9 @@ class Node {
       isEffect: isEffect,
       disposed: false,
       sources: Array<Node>(),
-      observers: Array<Weak<Node>>(),
+      observers: Array<ObserverLink>(),
+      runs: 0,
+      compactAt: 8,
       owned: Array<Node>(),
       parent: Option<Weak<Node>>.none,
       cleanups: Array<@thread(main) () => void>(),
@@ -72,8 +84,13 @@ class Node {
     this.sources.push(source);
   }
 
+  // A list nothing reads is cleared of ended links when it doubles, so it
+  // stays in proportion to the observers still subscribed.
   function addObserver(inout this, observer: Node): void {
-    this.observers.push(weak observer);
+    this.observers.push(ObserverLink({ node: weak observer, run: observer.runs }));
+    if (this.observers.length >= this.compactAt) {
+      const live = this.liveObservers();
+    }
   }
 
   function addOwned(inout this, child: Node): void {
@@ -85,37 +102,29 @@ class Node {
     this.cleanups.push(cleanup);
   }
 
-  // Observers still alive, as strong references the caller can iterate while
-  // the graph changes underneath.
-  function liveObservers(): Array<Node> {
+  // Observers still subscribed, in the order they subscribed, as strong
+  // references the caller can iterate while the graph changes underneath.
+  // Drops the links that ended or expired.
+  function liveObservers(inout this): Array<Node> {
     let live = Array<Node>();
+    let kept = Array<ObserverLink>();
     let index: usize = 0;
     while (index < this.observers.length) {
-      const upgraded = attempt this.observers[index].upgrade();
+      const upgraded = attempt this.observers[index].node.upgrade();
       match (upgraded) {
-        success(observer) => live.push(observer);
-        failure(expired) => {}
-      }
-      index = index + 1;
-    }
-    return live;
-  }
-
-  // Drops `observer` and any expired entries.
-  function removeObserver(inout this, observer: Node): void {
-    let kept = Array<Weak<Node>>();
-    let index: usize = 0;
-    while (index < this.observers.length) {
-      const upgraded = attempt this.observers[index].upgrade();
-      match (upgraded) {
-        success(live) => {
-          if (live != observer) kept.push(weak live);
+        success(observer) => {
+          if (observer.runs == this.observers[index].run) {
+            kept.push(ObserverLink({ node: weak observer, run: observer.runs }));
+            live.push(observer);
+          }
         }
         failure(expired) => {}
       }
       index = index + 1;
     }
     this.observers = move kept;
+    this.compactAt = 2 * this.observers.length + 8;
+    return live;
   }
 
   function clearSources(inout this): void {
@@ -561,12 +570,9 @@ export class Runtime {
     }
     node.clearCleanups();
     state.observer = previousObserver;
-    let index: usize = 0;
-    while (index < node.sources.length) {
-      const source = node.sources[index];
-      source.removeObserver(node);
-      index = index + 1;
-    }
+    // Ends its links in its sources' lists at once, instead of each source
+    // rebuilding its list.
+    node.runs = node.runs + 1;
     node.clearSources();
   }
 }
