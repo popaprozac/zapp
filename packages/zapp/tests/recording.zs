@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Box, ButtonKind, Color, ControlSize, Font, Host, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, TextStyle, ViewId, WindowSpec, WindowState } from "../src/host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, TextStyle, ViewId, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -486,6 +486,19 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
+  function addImage(inout this, parent: ViewId, scaling: ImageScaling): ViewId {
+    const view = this.add(parent);
+    this.record(`image ${view.index} in ${parent.index}, ${scalingName(scaling)}`);
+    return view;
+  }
+
+  function setImage(view: ViewId, in source: ImageSource): void {
+    match (in source) {
+      file(path) => this.record(`image ${view.index} = file ${path}`);
+      symbol(name) => this.record(`image ${view.index} = symbol ${name}`);
+    }
+  }
+
   function addProgress(inout this, parent: ViewId, spinner: boolean, indeterminate: boolean): ViewId {
     const view = this.add(parent);
     const kind = spinner ? "spinner" : "bar";
@@ -742,6 +755,15 @@ function colorName(in color: Color): String {
     clear => return "clear";
     rgb(value) => return "rgb";
     adaptive(value) => return "adaptive";
+  }
+}
+
+function scalingName(scaling: ImageScaling): String {
+  match (scaling) {
+    fit => return "fit";
+    fill => return "fill";
+    stretch => return "stretch";
+    none => return "none";
   }
 }
 

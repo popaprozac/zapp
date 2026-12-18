@@ -17,6 +17,9 @@ opens three windows:
   that keeps its place when older messages load.
 - **List**: 10,000 tracks in a native `List`, which makes only the rows on
   screen. Remove, To top and Rename change the selected track.
+- **Images**: a picture the app ships (`images/dunes.png`) scaled to fit,
+  fill, and stretch a square, and system symbols at a font's size and in a
+  color. Star switches one symbol for another.
 
 ## Run it
 

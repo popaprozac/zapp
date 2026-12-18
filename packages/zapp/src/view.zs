@@ -7,7 +7,7 @@ import { thread } from "std/thread";
 import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Box, ButtonKind, Color, ControlSize, Font, Interaction, PageSpec, RowChange, RowMove, RowSpan, TextAlign, ViewId } from "./host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageSpec, RowChange, RowMove, RowSpan, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Mounted, View, WindowTree } from "./mount.zs";
 
@@ -751,6 +751,41 @@ export struct Text implements View {
     }
     match (this.selectable) {
       some(selectable) => tree.bindSelectable(label, selectable);
+      none => {}
+    }
+    return node;
+  }
+}
+
+// A picture from a file the app ships, or a system symbol. A file shows at its
+// own size in points and a symbol at its font's size, unless the style sizes
+// it.
+@thread(main)
+export struct Image implements View {
+  source: @thread(main) () => ImageSource throws NotReady;
+  scaling: ImageScaling = ImageScaling.fit;
+  font?: @thread(main) () => Font throws NotReady;      // a symbol's size and weight; body text when unset
+  color?: @thread(main) () => Color throws NotReady;    // a symbol's color; Color.label when unset
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader says; unset, it skips the image
+  style: Style = Style();
+  contextMenu?: @thread(main) () => Array<MenuItem>;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const image = tree.native.addImage(parent, this.scaling);
+    tree.attachMenu(image, this.contextMenu);
+    const node = Node.leaf(this.style, tree.native.measure(image));
+    tree.place(node, image);
+    tree.bindImage(image, node, this.source);
+    match (this.font) {
+      some(font) => tree.bindFont(image, node, font);
+      none => {}
+    }
+    match (this.color) {
+      some(color) => tree.bindTint(image, color);
+      none => {}
+    }
+    match (this.label) {
+      some(label) => tree.bindLabel(image, label);
       none => {}
     }
     return node;

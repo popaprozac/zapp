@@ -4,10 +4,10 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
 import { Runtime, RuntimeOptions, Signal, Status } from "signals";
-import { Border, Box, ButtonKind, Color, ControlSize, Font, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
+import { Border, Box, ButtonKind, Color, ControlSize, Font, ImageScaling, ImageSource, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, Each, List, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, Each, Image, List, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -651,6 +651,35 @@ test "a progress shows its value, or is indeterminate without one; a bar grows a
   done.set(0.75);
   rt.flush();
   expect(log.take()).toEqual("value 2 = 0.75");
+}
+
+@thread(main)
+test "an image shows its source and fills its frame by its scaling; a symbol takes its font, color, and label; a new source shows" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const cover = rt.signal(ImageSource.file("images/cover.png"));
+  const starred = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      Image({ source: move () => cover.get(), scaling: ImageScaling.fill, style: Style({ width: Length.fixed(120), height: Length.fixed(80) }) }),
+      Image({
+        source: () => ImageSource.symbol("star"),
+        font: () => Font.text(TextStyle.title),
+        color: move () => starred.get() ? Color.accent : Color.secondaryLabel,
+        label: () => "Favorite",
+      }),
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const watched = Array<String>("image", "font", "tint", "label", "frame 2 ", "frame 3 ");
+  expect(log.takeStarting(in watched)).toEqual("image 2 in 1, fill\nimage 3 in 1, fit\nimage 2 = file images/cover.png\nimage 3 = symbol star\nfont 3 = title\ntint 3 = secondaryLabel\nlabel 3 = Favorite\nframe 2 = 0,0 120x80\nframe 3 = 0,80 100x20");
+  cover.set(ImageSource.file("images/back.png"));
+  rt.flush();
+  expect(log.take()).toEqual("image 2 = file images/back.png");
+  starred.set(true);
+  rt.flush();
+  expect(log.take()).toEqual("tint 3 = accent");
 }
 
 struct Todo {
