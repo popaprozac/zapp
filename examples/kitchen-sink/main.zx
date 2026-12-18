@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { AsyncValue, Signal } from "signals";
-import { Adaptive, App, Async, Border, Box, Button, ButtonKind, Checkbox, Color, ControlSize, Column, Each, Image, ImageScaling, ImageSource, List, Overlay, Picker, Progress, ProgressKind, Segmented, Slider, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, Overlay, Picker, Progress, ProgressKind, Segmented, Slider, Stepper, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowStartDragging, windowZoom } from "zapp/grants";
@@ -251,6 +251,7 @@ function run(): i32 {
   app.open(chatWindow());
   app.open(listWindow());
   app.open(imagesWindow());
+  app.open(datesWindow());
   return app.run();
 }
 
@@ -466,6 +467,36 @@ function imagesWindow(): Window {
           <Image source={ImageSource.symbol("folder")} font={Font.system(SystemFont({ size: 24 }))} />
           <Image source={ImageSource.symbol("gearshape")} />
           <Image source={ImageSource.symbol("heart.fill")} font={Font.text(TextStyle.largeTitle)} color={Color.danger} />
+        </Row>
+      </Column>
+    </Window>
+  );
+}
+
+// A stepper and a date picker of each kind, each two-way with the signal the
+// text beside it reads.
+@thread(main)
+function datesWindow(): Window {
+  const copies = signal(f64(2));
+  const due = signal(CalendarDate({ year: 2026, month: 12, day: 24 }));
+  const row = Style({ width: Length.grow(1), gap: 10, alignY: Align.center });
+  const label = Style({ width: Length.fixed(60) });
+  return (
+    <Window title="Stepper and Dates" width={420} height={320} minWidth={380} minHeight={300}>
+      <Column style={{ gap: 12, padding: Insets.all(16) }}>
+        <Row style={row}>
+          <Text style={label}>Copies</Text>
+          <Stepper value={copies} min={1.0} max={10.0} />
+          <Text>{`${i32(copies.get())}`}</Text>
+        </Row>
+        <Row style={row}>
+          <Text style={label}>Due</Text>
+          <DatePicker value={due} />
+          <Text color={Color.secondaryLabel}>{`${due.get().year}-${due.get().month}-${due.get().day}`}</Text>
+        </Row>
+        <Row style={row}>
+          <Text style={label} value="" />
+          <DatePicker value={due} kind={DatePickerKind.calendar} />
         </Row>
       </Column>
     </Window>

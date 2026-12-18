@@ -7,7 +7,7 @@ import { thread } from "std/thread";
 import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Box, ButtonKind, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageSpec, RowChange, RowMove, RowSpan, TextAlign, ViewId } from "./host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageSpec, RowChange, RowMove, RowSpan, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Mounted, View, WindowTree } from "./mount.zs";
 
@@ -1036,6 +1036,69 @@ export struct Slider implements View {
     tree.bindControl(control, node, this.enabled, this.size);
     return node;
   }
+}
+
+// Up and down arrows that change `value` by `step`, from `min` to `max`.
+// Two-way: the user's clicks set it, and setting it shows. It shows no
+// number; put a Text beside it.
+@thread(main)
+export struct Stepper implements View {
+  value: Signal<f64>;
+  min: f64 = 0.0;
+  max: f64 = 100.0;
+  step: f64 = 1.0;
+  enabled: @thread(main) () => boolean throws NotReady = () => true;
+  size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  style: Style = Style();
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const value = this.value;
+    const settle = tree.settle;
+    const control = tree.native.addStepper(parent, this.step, move (stepped: f64): void => {
+      value.set(stepped);
+      settle();
+    });
+    tree.native.setRange(control, this.min, this.max);
+    const node = Node.leaf(this.style, tree.native.measure(control));
+    tree.place(node, control);
+    const shown = this.value;
+    tree.bindValue(control, move (): f64 => shown.get());
+    tree.bindControl(control, node, this.enabled, this.size);
+    return node;
+  }
+}
+
+// Picks a day. Two-way: the user's pick sets `value`, and setting it shows.
+@thread(main)
+export struct DatePicker implements View {
+  value: Signal<CalendarDate>;
+  kind: DatePickerKind = DatePickerKind.field;
+  enabled: @thread(main) () => boolean throws NotReady = () => true;
+  size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  style: Style = Style();
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const value = this.value;
+    const settle = tree.settle;
+    const calendar = match (this.kind) {
+      field => false;
+      calendar => true;
+    };
+    const control = tree.native.addDatePicker(parent, calendar, move (in date: CalendarDate): void => {
+      value.set(copy date);
+      settle();
+    });
+    const node = Node.leaf(this.style, tree.native.measure(control));
+    tree.place(node, control);
+    tree.bindDate(control, this.value);
+    tree.bindControl(control, node, this.enabled, this.size);
+    return node;
+  }
+}
+
+export enum DatePickerKind {
+  field,      // the day as text, with arrows beside it
+  calendar,   // a month's days, with arrows to other months
 }
 
 // A pop-up button of `options`. `selection` is the index of the one chosen,

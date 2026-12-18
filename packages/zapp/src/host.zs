@@ -168,6 +168,14 @@ export enum ImageScaling {
   none,      // its own size, centered; what overflows is cut
 }
 
+// A day in the user's calendar, with no time of day and no time zone: month
+// 1 to 12, day 1 to 31.
+export struct CalendarDate {
+  year: i32;
+  month: i32;
+  day: i32;
+}
+
 // A button's role, which each platform draws its own way.
 export enum ButtonKind {
   standard,
@@ -253,6 +261,12 @@ export trait NativeWindow {
   // A horizontal slider from 0 to 1 until setRange: `slid` with each value as
   // the user drags it.
   function addSlider(inout this, parent: ViewId, slid: @thread(main) (value: f64) => void): ViewId;
+  // Up and down arrows that change a value by `step`, from 0 to 1 until
+  // setRange: `stepped` with each new value. Holding an arrow repeats.
+  function addStepper(inout this, parent: ViewId, step: f64, stepped: @thread(main) (value: f64) => void): ViewId;
+  // A compact field, or a month's calendar, that picks a day: `picked` with
+  // each day the user picks.
+  function addDatePicker(inout this, parent: ViewId, calendar: boolean, picked: @thread(main) (in date: CalendarDate) => void): ViewId;
   // A pop-up button, or a segmented control: `chosen` with the index of the
   // option the user picks.
   function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: @thread(main) (index: usize) => void): ViewId;
@@ -304,8 +318,11 @@ export trait NativeWindow {
   function setAccessibilityLabel(view: ViewId, in label: String): void;   // a pressable's or an image's
   function setFieldText(view: ViewId, in text: String): void;   // a text field's, when it differs
   function setOn(view: ViewId, checked: boolean): void;              // a toggle's, when it differs
-  function setRange(view: ViewId, min: f64, max: f64): void;    // a slider's
-  function setValue(view: ViewId, value: f64): void;            // a slider's or a progress's, when it differs
+  function setRange(view: ViewId, min: f64, max: f64): void;    // a slider's or a stepper's
+  function setValue(view: ViewId, value: f64): void;            // a slider's, a stepper's or a progress's, when it differs
+  // A date picker's, when it differs. A day past its month's end rolls into
+  // the next month, as the calendar counts it.
+  function setDate(view: ViewId, in date: CalendarDate): void;
   // A choice's options, when they differ; whether they did.
   function setOptions(view: ViewId, in options: Array<String>): boolean;
   function setSelection(view: ViewId, index: usize): void;      // a choice's or a list's; past its options or rows, none

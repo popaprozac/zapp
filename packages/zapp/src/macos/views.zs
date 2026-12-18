@@ -11,9 +11,10 @@ import clock from "QuartzCore/CABase.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Box, ButtonKind, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, ViewId, WindowSpec, WindowState } from "../host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, ViewId, WindowSpec, WindowState } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor } from "./color.zs";
+import { calendarDate, nsDate } from "./date.zs";
 import { nsFont, symbolConfiguration } from "./font.zs";
 import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
 import { MenuItem } from "../menu.zs";
@@ -248,6 +249,30 @@ export class MacWindow implements NativeWindow {
     control.maxValue = 1;
     const id = this.add(parent, control, false);
     this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => slid(control.doubleValue)) }));
+    return id;
+  }
+
+  function addStepper(inout this, parent: ViewId, step: f64, stepped: @thread(main) (value: f64) => void): ViewId {
+    const control = WebKit.NSStepper.alloc().init();
+    control.minValue = 0;
+    control.maxValue = 1;
+    control.increment = step;
+    control.autorepeat = true;
+    control.valueWraps = false;
+    const id = this.add(parent, control, false);
+    this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => stepped(control.doubleValue)) }));
+    return id;
+  }
+
+  function addDatePicker(inout this, parent: ViewId, calendar: boolean, picked: @thread(main) (in date: CalendarDate) => void): ViewId {
+    const control = WebKit.NSDatePicker.alloc().init();
+    control.datePickerStyle = calendar ? WebKit.NSDatePickerStyleClockAndCalendar : WebKit.NSDatePickerStyleTextFieldAndStepper;
+    control.datePickerElements = WebKit.NSDatePickerElementFlagYearMonthDay;
+    const id = this.add(parent, control, false);
+    this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => {
+      const day = calendarDate(control.dateValue);
+      picked(in day);
+    }) }));
     return id;
   }
 
@@ -530,6 +555,10 @@ export class MacWindow implements NativeWindow {
       native.minValue = min;
       native.maxValue = max;
     }
+    if (native instanceof WebKit.NSStepper) {
+      native.minValue = min;
+      native.maxValue = max;
+    }
   }
 
   function setValue(view: ViewId, value: f64): void {
@@ -537,8 +566,22 @@ export class MacWindow implements NativeWindow {
     if (native instanceof WebKit.NSSlider) {
       if (native.doubleValue != value) native.doubleValue = value;
     }
+    if (native instanceof WebKit.NSStepper) {
+      if (native.doubleValue != value) native.doubleValue = value;
+    }
     if (native instanceof WebKit.NSProgressIndicator) {
       if (native.doubleValue != value) native.doubleValue = value;
+    }
+  }
+
+  function setDate(view: ViewId, in date: CalendarDate): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSDatePicker) {
+      const shown = calendarDate(native.dateValue);
+      if (shown.year != date.year || shown.month != date.month || shown.day != date.day) {
+        const moment = nsDate(in date);
+        if (moment != null) native.dateValue = moment;
+      }
     }
   }
 

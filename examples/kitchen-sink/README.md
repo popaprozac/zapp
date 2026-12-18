@@ -20,6 +20,8 @@ opens three windows:
 - **Images**: a picture the app ships (`images/dunes.png`) scaled to fit,
   fill, and stretch a square, and system symbols at a font's size and in a
   color. Star switches one symbol for another.
+- **Stepper and Dates**: a `Stepper`, and a `DatePicker` as a field and as
+  a calendar sharing one day, each with a text that reads its signal back.
 
 ## Run it
 
