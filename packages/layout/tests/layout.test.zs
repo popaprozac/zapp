@@ -258,6 +258,31 @@ test "a fit row gives growing children their content size" {
   expect(got).toEqual("4,2,30,10 34,2,20,6");
 }
 
+test "a fit row places its growing children at their content size, as it sized them" {
+  const row = Node.container(Style({ stack: Stack.row }));
+  const wide = box(Style({ width: Length.grow(1) }), Probe.create(30, 10));
+  const narrow = box(Style({ width: Length.grow(3) }), Probe.create(10, 10));
+  row.append(wide);
+  row.append(narrow);
+  const size = layout(row, Proposal({ width: 500 }), 1);
+  expect(size.width).toEqual(40);
+  const got = `${framed(wide)} ${framed(narrow)}`;
+  expect(got).toEqual("0,0,30,10 30,0,10,10");
+}
+
+test "a fit row shrunk below its content shares its width among its growing children" {
+  const outer = Node.container(Style({ stack: Stack.row, width: Length.fixed(60) }));
+  const row = Node.container(Style({ stack: Stack.row }));
+  const left = stretchy(Style({ width: Length.grow(1) }), Probe.create(50, 10));
+  const right = stretchy(Style({ width: Length.grow(1) }), Probe.create(50, 10));
+  row.append(left);
+  row.append(right);
+  outer.append(row);
+  layout(outer, Proposal(), 1);
+  const got = `${framed(row)} ${framed(left)} ${framed(right)}`;
+  expect(got).toEqual("0,0,60,10 0,0,30,10 30,0,30,10");
+}
+
 test "content larger than the box overflows at the end" {
   const row = Node.container(Style({
     stack: Stack.row,

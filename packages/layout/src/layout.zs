@@ -712,10 +712,20 @@ function placeStack(node: Node, row: boolean, size: Size, at: Placement): void {
   const innerHeight = size.height - padding.top - padding.bottom;
   const innerMain = row ? innerWidth : innerHeight;
   const innerCross = row ? innerHeight : innerWidth;
+  const count = node.laid.length;
   let mains = Array<f32>();
   let crosses = Array<f32>();
-  sizeStack(node, row, Option.some(innerMain), Option.some(innerCross), inout mains, inout crosses);
-  const count = node.laid.length;
+  // A fit stack was sized from its children's content, so its growing
+  // children kept their content size; place them that way too. Only a fit
+  // stack shrunk below its content shares its size among them, as it was
+  // sized. (The tolerance absorbs rounding from taking the padding off.)
+  const fitMain = isFit(row ? style.width : style.height);
+  if (fitMain) sizeStack(node, row, Option.none, Option.some(innerCross), inout mains, inout crosses);
+  if (!fitMain || total(mains) + gapTotal(style.gap, count) > innerMain + 0.001) {
+    mains.clear();
+    crosses.clear();
+    sizeStack(node, row, Option.some(innerMain), Option.some(innerCross), inout mains, inout crosses);
+  }
   const free = innerMain - total(mains) - gapTotal(style.gap, count);
   let offset = alignOffset(row ? style.alignX : style.alignY, free);
   let index: usize = 0;
