@@ -318,11 +318,15 @@ export class Channel<T> {
     this.postSkipping(0, in message);
   }
 
-  // A page's post: every listener but that page's own (`skip`).
+  // A page's post: every listener but that page's own (`skip`). It goes to
+  // the listeners there were when it was posted. A handler may add one (by
+  // opening a page on this channel), and listen() compacts the list, so the
+  // loop runs over a copy: nobody is skipped, and the new one doesn't get it.
   internal function postSkipping(skip: i32, in message: T): void {
+    const listeners = copy this.listeners;
     let index: usize = 0;
-    while (index < this.listeners.length) {
-      const listener = this.listeners[index];
+    while (index < listeners.length) {
+      const listener = listeners[index];
       if (listener.active && listener.id != skip) {
         listener.handler(in message);
       }

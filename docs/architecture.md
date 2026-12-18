@@ -893,7 +893,9 @@ WebView({
 - `new Channel<T>()` carries messages without state; `T` is a struct.
   `channel.post(message)` reaches Z listeners and pages that listen;
   `listen(handler)` returns a `Subscription`. A page's post reaches every
-  listener except that page. Bridges choose `listen`, `post`, or `both`.
+  listener except that page. A post reaches the listeners there were when it
+  was posted; one added while it is delivered hears the next post. Bridges
+  choose `listen`, `post`, or `both`.
   Listeners run on main and may use AppKit; effects are still plain closures.
 - WebViews share state and messages through native: give two bridges the same
   signal or channel. Same-origin browser APIs (BroadcastChannel, storage) also

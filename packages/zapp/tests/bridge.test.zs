@@ -3,7 +3,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
-import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Caller, Channel, Nothing, Reply } from "../src/bridge.zs";
+import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Caller, Channel, Nothing, Reply, Subscription } from "../src/bridge.zs";
 
 export struct Note {
   title: String;
@@ -307,4 +307,37 @@ test "cancelling a call cancels its task; an unknown call is ignored" {
   expect(first.isCancellationRequested).toEqual(false);
   expect(second.isCancellationRequested).toEqual(true);
   expect(session.batch()).toEqual("");          // no results, no errors
+}
+
+// Subscribes to a channel from inside another listener, as a listener that
+// opens a page on the same channel does.
+@thread(main)
+class Opener {
+  channel: Channel<Cursor>;
+  heard: Heard;
+  opened: Array<Subscription>;
+
+  function open(inout this): void {
+    const heard = this.heard;
+    this.opened.push(this.channel.listen(move (in cursor: Cursor): void => heard.add("new")));
+  }
+}
+
+@thread(main)
+test "a listener added during a post doesn't get it or make another listener miss it" {
+  const presence = new Channel<Cursor>();
+  const heard = new Heard({ lines: Array<String>() });
+  const opener = new Opener({ channel: presence, heard: heard, opened: Array<Subscription>() });
+  const closed = presence.listen(move (in cursor: Cursor): void => heard.add("closed"));
+  const opening = presence.listen(move (in cursor: Cursor): void => {
+    if (cursor.line == 1) opener.open();
+  });
+  const third = presence.listen(move (in cursor: Cursor): void => heard.add(`third ${cursor.line}`));
+  closed.dispose();
+  presence.post(Cursor({ line: 1, column: 0 }));
+  presence.post(Cursor({ line: 2, column: 0 }));
+  expect(heard.lines.length).toEqual(usize(3));
+  expect(heard.lines[0]).toEqual("third 1");
+  expect(heard.lines[1]).toEqual("third 2");
+  expect(heard.lines[2]).toEqual("new");
 }
