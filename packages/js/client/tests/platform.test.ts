@@ -4,7 +4,7 @@ import { readText, writeText } from "../src/clipboard.ts";
 import { message, openFile } from "../src/dialog.ts";
 import { showContextMenu } from "../src/menu.ts";
 import { openURL } from "../src/shell.ts";
-import { currentWindow, inDragRegion } from "../src/window.ts";
+import { currentWindow, inDragRegion, openWindow } from "../src/window.ts";
 
 const scope = globalThis as Record<string, unknown>;
 
@@ -58,6 +58,23 @@ test("a refused link rejects with the shell's error", async () => {
   const error = (await opened.catch((error) => error)) as CommandError<{ message: string }>;
   expect(error).toBeInstanceOf(CommandError);
   expect(error.error.message).toContain("only http, https, and mailto");
+});
+
+test("openWindow sends the name, and an unknown one rejects with the grant's error", async () => {
+  const sent = page(["zapp.window.open"]);
+  const opened = openWindow("chat");
+  const refused = openWindow("nothing");
+  await Promise.resolve();   // later messages go at the microtask
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.window.open","id":1}\n{"value":"chat"}`,
+    `{"kind":"call","name":"zapp.window.open","id":2}\n{"value":"nothing"}`,
+  ]);
+  deliver(1, { ok: { value: {} } });
+  deliver(2, { error: { value: { message: "no window named nothing" } } });
+  expect(await opened).toBeUndefined();
+  const error = (await refused.catch((error) => error)) as CommandError<{ message: string }>;
+  expect(error).toBeInstanceOf(CommandError);
+  expect(error.error.message).toBe("no window named nothing");
 });
 
 test("dialogs send their options and resolve to the answer", async () => {

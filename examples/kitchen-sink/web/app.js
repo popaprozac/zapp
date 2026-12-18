@@ -3,7 +3,7 @@ import { readText, writeText } from "@zapp/client/clipboard";
 import { message, openDirectory, openFile, openFiles, saveFile } from "@zapp/client/dialog";
 import { showContextMenu } from "@zapp/client/menu";
 import { openURL } from "@zapp/client/shell";
-import { currentWindow } from "@zapp/client/window";
+import { currentWindow, openWindow } from "@zapp/client/window";
 
 const zapp = connect("demo");
 const { count, note, fullscreen, minimized, zoomed, focused } = zapp.signals;
@@ -47,6 +47,9 @@ note.subscribe(showNote);
 
 $("plus").onclick = () => count.set(count.get() + 1);
 $("greet").onclick = call("greet", () => zapp.commands.greet($("name").value));
+for (const name of ["controls", "chat", "list", "images", "dates", "none"]) {
+  $(`win-${name}`).onclick = call(`openWindow ${name}`, () => openWindow(name));
+}
 let slow;   // the running slow greeting's AbortController
 $("slow").onclick = () => {
   slow?.abort();

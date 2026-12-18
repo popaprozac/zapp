@@ -7,6 +7,7 @@
 // out what changed.
 
 import { TaskScope } from "std/async";
+import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
@@ -130,6 +131,80 @@ export function spawn(work: @thread(main) async () => void): void {
   spawner.spawn(work);
 }
 
+// The App App.create() made opens the windows openWindow, openNamed, and the
+// windowOpen grant ask for, for as long as it lives.
+const opening = Once<AppLink>();
+
+@thread(main)
+class AppLink {
+  app: Weak<App>;
+}
+
+// Opens `window` in the App App.create() made, like App.open, from code that
+// has no App to call: a button's onPress, a bridge command, a menu item.
+// Calling it before App.create() or after the App is gone stops the program.
+@thread(main)
+export function openWindow(window: Window): void {
+  match (liveApp()) {
+    some(app) => {
+      let live = app;
+      live.open(window);
+    }
+    none => {}
+  }
+}
+
+// Opens the window named `name` in the App App.create() made, like
+// App.openNamed.
+@thread(main)
+export function openNamed(name: String): void {
+  match (liveApp()) {
+    some(app) => {
+      let live = app;
+      live.openNamed(name);
+    }
+    none => {}
+  }
+}
+
+// Like openNamed, for the windowOpen grant: false when the app has no window
+// by that name.
+@thread(main)
+internal function openPublishedName(in name: String): boolean {
+  match (liveApp()) {
+    some(app) => {
+      let live = app;
+      return live.openName(in name);
+    }
+    none => {}
+  }
+  return false;
+}
+
+// The App App.create() made, or none while it is being dropped: a window
+// closing then may still call back, and opens nothing.
+@thread(main)
+function liveApp(): Option<App> {
+  const link = opening.get();
+  const upgraded = attempt link.app.upgrade();
+  match (upgraded) {
+    success(app) => {
+      return Option.some(app);
+    }
+    failure(error) => {}
+  }
+  return Option<App>.none;
+}
+
+// A window the app opens by name: from Z with openNamed, or from a page with
+// the windowOpen grant. Each opening makes another window, unless it is
+// single: then an opening while one is open brings that one to the front.
+export struct NamedWindow {
+  name: String;
+  window: @thread(main) () => Window;
+  single: boolean = false;
+}
+
 export struct Window {
   title: @thread(main) () => String;
   width: f32 = 800;                // initial content size in points
@@ -220,7 +295,8 @@ export enum TitleBar {
 @thread(main)
 export class App {
   private rt: Runtime;
-  private windows: Array<WindowTree>;
+  private trees: Array<WindowTree>;     // the open windows
+  private named: Array<NamedWindow>;    // what openNamed can open
   private code: i32;
   private host: Host;
   private menuSet: boolean;
@@ -228,10 +304,12 @@ export class App {
   private later: SettleLater;                        // rt's scheduler
   private spawner: Spawner;
   private spawnLifetime: Option<OnceLifetime<Spawner>>;   // set when this app published spawner
+  private openLifetime: Option<OnceLifetime<AppLink>>;   // set when this app published itself
 
   private constructor(rt: Runtime, host: Host, later: SettleLater) {
     this.rt = rt;
-    this.windows = Array<WindowTree>();
+    this.trees = Array<WindowTree>();
+    this.named = Array<NamedWindow>();
     this.code = 0;
     this.host = host;
     this.menuSet = false;
@@ -239,6 +317,7 @@ export class App {
     this.later = later;
     this.spawner = new Spawner();
     this.spawnLifetime = Option.none;
+    this.openLifetime = Option.none;
   }
 
   // The platform's application and a runtime. Zapp flushes it after each
@@ -267,6 +346,8 @@ export class App {
     app.lifetime = Option.some(published.initialize(move shared));
     const spawner = app.spawner;
     app.spawnLifetime = Option.some(spawning.initialize(move spawner));
+    const link = new AppLink({ app: weak app });
+    app.openLifetime = Option.some(opening.initialize(move link));
     return app;
   }
 
@@ -285,10 +366,51 @@ export class App {
   }
 
   function open(inout this, window: Window): void {
+    this.openAs(window, "");
+  }
+
+  // The windows openNamed and the windowOpen grant can open; the last call
+  // wins.
+  function windows(inout this, named: Array<NamedWindow>): void {
+    this.named = named;
+  }
+
+  // Opens the window named `name` with windows(). A name it doesn't have logs
+  // a line and opens nothing.
+  function openNamed(inout this, name: String): void {
+    if (!this.openName(in name)) console.log(`No window named "${name}" to open; name it with app.windows()`);
+  }
+
+  internal function openName(inout this, in name: String): boolean {
+    let index: usize = 0;
+    while (index < this.named.length) {
+      if (this.named[index].name == name) {
+        if (this.named[index].single) {
+          let open: usize = 0;
+          while (open < this.trees.length) {
+            const tree = this.trees[open];
+            if (tree.name == name) {
+              platform().focusWindow(tree.native.number());
+              return true;
+            }
+            open = open + 1;
+          }
+        }
+        const make = this.named[index].window;
+        this.openAs(make(), copy name);
+        return true;
+      }
+      index = index + 1;
+    }
+    return false;
+  }
+
+  private function openAs(inout this, window: Window, name: String): void {
     const spec = specOf(in window);
     const native = this.host.openWindow(in spec);
-    const tree = openWindow(this, this.rt, window, native);
-    this.windows.push(tree);
+    let tree = mountWindow(this, this.rt, window, native);
+    tree.name = name;
+    this.trees.push(tree);
     this.settle();    // effects run at a flush: the title, props, and layout
     tree.show();
   }
@@ -340,8 +462,8 @@ export class App {
     later.owed = false;
     this.rt.flush();
     let index: usize = 0;
-    while (index < this.windows.length) {
-      let tree = this.windows[index];
+    while (index < this.trees.length) {
+      let tree = this.trees[index];
       tree.arrange();
       tree.send();
       index = index + 1;
@@ -351,8 +473,8 @@ export class App {
   internal function closed(inout this, closing: WindowTree): void {
     let kept = Array<WindowTree>();
     let index: usize = 0;
-    while (index < this.windows.length) {
-      let tree = this.windows[index];
+    while (index < this.trees.length) {
+      let tree = this.trees[index];
       if (tree == closing) {
         tree.dispose();
       } else {
@@ -360,8 +482,8 @@ export class App {
       }
       index = index + 1;
     }
-    this.windows = kept;
-    if (this.windows.length == 0) this.quit(0);
+    this.trees = kept;
+    if (this.trees.length == 0) this.quit(0);
   }
 }
 
@@ -475,7 +597,7 @@ function closeWindow(in link: Weak<App>, closing: WindowTree): void {
 
 // Mounts `window` into its native window, not yet shown.
 @thread(main)
-function openWindow(app: App, rt: Runtime, window: Window, native: NativeWindow): WindowTree {
+function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow): WindowTree {
   const settles = weak app;
   const quits = weak app;
   let tree = WindowTree.create(native, rt, move (): void => settleApp(in settles), move (): void => quitApp(in quits));

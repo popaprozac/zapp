@@ -1,7 +1,15 @@
-// Windows a page may act on. For now only its own: the page's bridge must
-// grant each call (windowMinimize, windowZoom, windowClose,
-// windowStartDragging, windowDoubleClickTitleBar from zapp/grants).
+// Windows a page may act on: its own, and the ones the app named. The page's
+// bridge must grant each call (windowMinimize, windowZoom, windowClose,
+// windowStartDragging, windowDoubleClickTitleBar, windowOpen from
+// zapp/grants).
 import { granted } from "./granted.ts";
+
+// Opens a window the app named with app.windows(): another each time, or the
+// open one brought to the front if the app made it single. A name the app
+// didn't give rejects with a CommandError whose error is { message }.
+export async function openWindow(name: string): Promise<void> {
+  await granted("zapp.window.open")(name);
+}
 
 export interface ZWindow {
   minimize(): Promise<void>;

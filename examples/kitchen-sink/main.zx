@@ -10,10 +10,10 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { AsyncValue, Signal } from "signals";
-import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, Overlay, Picker, Progress, ProgressKind, Segmented, Slider, Stepper, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, NamedWindow, Overlay, Picker, Progress, ProgressKind, Segmented, Slider, Stepper, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, openNamed, signal, spawn } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
-import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowStartDragging, windowZoom } from "zapp/grants";
+import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
 
 export struct Event {
   line: String;
@@ -70,6 +70,15 @@ function sidebarItems(): Array<MenuItem> {
 function run(): i32 {
   let app = App.create();
   app.fonts(Array<String>("fonts/skeleton.ttf"));
+  // What the native buttons and the page's Windows section open by name. Controls
+  // shows the shared count, so one is enough; the rest open another each time.
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "controls", window: controlsWindow, single: true }),
+    NamedWindow({ name: "chat", window: chatWindow }),
+    NamedWindow({ name: "list", window: listWindow }),
+    NamedWindow({ name: "images", window: imagesWindow }),
+    NamedWindow({ name: "dates", window: datesWindow })
+  ));
   const keep = state.initialize(new AppState({ count: signal(i32(0)) }));   // as long as the App
   const shared = state.get();
   const count = shared.count;
@@ -137,6 +146,7 @@ function run(): i32 {
       windowClose(),
       windowStartDragging(),
       windowDoubleClickTitleBar(),
+      windowOpen(),
       menuPopup()
     ),
     channels: Array<BridgeChannel>(BridgeChannel.post("events", events)),
@@ -166,6 +176,15 @@ function run(): i32 {
           <Spacer />
           <Text>Submitted {submits.get()} →</Text>
           <TextField value={note} onSubmit={submits.set(submits.get() + 1)} style={{ width: Length.grow(1), maxWidth: 280 }} />
+        </Row>
+        {/* The names app.windows() gave; the page's Windows section opens the same ones. */}
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>Open from native (Controls opens once):</Text>
+          <Button size={ControlSize.small} onPress={openNamed("controls")}>Controls</Button>
+          <Button size={ControlSize.small} onPress={openNamed("chat")}>Chat</Button>
+          <Button size={ControlSize.small} onPress={openNamed("list")}>List</Button>
+          <Button size={ControlSize.small} onPress={openNamed("images")}>Images</Button>
+          <Button size={ControlSize.small} onPress={openNamed("dates")}>Stepper and Dates</Button>
         </Row>
         <Split>
           <Sidebar style={{ width: Length.fixed(190), padding: Insets.all(10), gap: 8 }} contextMenu={sidebarItems()}>
@@ -247,11 +266,6 @@ function run(): i32 {
       </Column>
     </Window>
   );
-  app.open(controlsWindow());
-  app.open(chatWindow());
-  app.open(listWindow());
-  app.open(imagesWindow());
-  app.open(datesWindow());
   return app.run();
 }
 

@@ -3,14 +3,17 @@
 One app that uses all of Zapp, to click through by hand after a change. It
 is written in `.zx`: `main.zx` is Z with its views as markup, and
 [zx](../../packages/js/zx) compiles it to `main.zs`, which git ignores. It
-opens three windows:
+opens one window, and its buttons open the others:
 
 - **Zapp progress**: a sidebar of native views (buttons, `Show`,
   `Pressable`, text in the bundled `skeleton` font) beside a WebView. The
   page shares signals with Z, calls Z commands (one as a cancellable task),
   posts on a channel, and tries every platform grant: clipboard, shell,
   dialogs, downloads, window controls and state, and context menus. The menu
-  bar has a Demo menu.
+  bar has a Demo menu. The app names each window below with `app.windows()`;
+  a row of native buttons opens them with `openNamed`, and the page's
+  Windows section with `openWindow` from `@zapp/client/window`. Each press
+  opens another, except Controls, which opens once and comes to the front.
 - **Controls**: every form control, bound to signals that the text beside
   each one reads back, and an async value loaded with `spawn`.
 - **Chat**: a bottom-anchored `Scroll` of bubbles, one per message by `Each`,

@@ -6,7 +6,7 @@ import { delay } from "std/time";
 import { Signal } from "signals";
 import { View } from "../src/mount.zs";
 import { Button, Text } from "../src/view.zs";
-import { App, Window, effect, memo, memoWith, signal, signalWith, spawn } from "../src/zapp.zs";
+import { App, NamedWindow, Window, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
@@ -33,6 +33,26 @@ test "closing a window releases it; closing the last one stops the host" {
   expect(log.take()).toEqual("release");
   host.windows[1].close();
   expect(log.take()).toEqual("release\nstop");
+}
+
+@thread(main)
+test "a named window opens another each time, a single one only once" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "chat", window: () => Window({ title: () => "Chat", width: 200, height: 100, content: Text({ value: () => "Hi" }) }) }),
+    NamedWindow({ name: "settings", window: () => Window({ title: () => "Settings", width: 300, height: 100, content: Text({ value: () => "On" }) }), single: true })
+  ));
+  app.openNamed("chat");
+  app.openNamed("chat");
+  app.openNamed("settings");
+  app.openNamed("settings");   // already open: brought to the front instead
+  app.openNamed("nothing");    // no such name: logs a line, opens nothing
+  expect(log.takeStarting(Array<String>("open", "title"))).toEqual("open 200x100\ntitle Chat\nopen 200x100\ntitle Chat\nopen 300x100\ntitle Settings");
+  host.windows[2].close();
+  app.openNamed("settings");   // closed, so it opens again
+  expect(log.takeStarting(Array<String>("open"))).toEqual("open 300x100");
 }
 
 @thread(main)
@@ -131,7 +151,7 @@ test "spawned work runs until it waits; when the App goes, the rest doesn't run"
 
 // The one test that publishes: a process publishes once.
 @thread(main)
-test "signal, memo, effect, and spawn use the app that published" {
+test "signal, memo, effect, spawn, and openWindow use the app that published" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.publishing(host);
@@ -153,6 +173,16 @@ test "signal, memo, effect, and spawn use the app that published" {
   log.clear();
   host.windows[0].press(1);
   expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = loading");
+  // A press opens a window, with no App in reach.
+  const opener: View = Button({
+    title: () => "Open",
+    onPress: (): void => openWindow(Window({ title: () => "Later", width: 200, height: 100, content: Text({ value: () => "Opened" }) })),
+  });
+  app.open(Window({ title: () => "Launcher", width: 300, height: 200, content: opener }));
+  log.clear();
+  host.windows[1].press(1);
+  expect(log.takeStarting(Array<String>("open", "title", "show"))).toEqual("open 200x100\ntitle Later\nshow");
+  expect(host.windows.length).toEqual(usize(3));
 }
 
 // A handler's work: what it writes before it waits shows when the press settles.

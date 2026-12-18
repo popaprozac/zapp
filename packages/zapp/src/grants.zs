@@ -9,6 +9,12 @@ import { MessageOptions, OpenDialogOptions, SaveDialogOptions, message, openDire
 import { PagePopup } from "./platform.zs";
 import { ShellError, openURL } from "./shell.zs";
 import { platform } from "./target.zs";
+import { openPublishedName } from "./zapp.zs";
+
+// What windowOpen refuses: a name the app didn't give a window.
+export struct WindowError {
+  message: String;
+}
 
 @thread(main)
 export function clipboardReadText(): BridgeCommand {
@@ -81,6 +87,14 @@ export function windowStartDragging(): BridgeCommand {
 @thread(main)
 export function windowDoubleClickTitleBar(): BridgeCommand {
   return BridgeCommand.withCaller("zapp.window.doubleClickTitleBar", pageDoubleClickTitleBar);
+}
+
+// Opens a window the app named with app.windows(), like openNamed: another
+// each time, or the open one brought to the front if it is single. Only names
+// the app gave; any other is refused.
+@thread(main)
+export function windowOpen(): BridgeCommand {
+  return BridgeCommand.sync("zapp.window.open", pageOpenWindow);
 }
 
 // A native menu the page describes, in the calling page's window, at the
@@ -179,6 +193,12 @@ function pageStartDragging(in caller: Caller, in input: Nothing): Nothing throws
 @thread(main)
 function pageDoubleClickTitleBar(in caller: Caller, in input: Nothing): Nothing throws Nothing {
   platform().doubleClickTitleBar(caller.window);
+  return Nothing({});
+}
+
+@thread(main)
+function pageOpenWindow(in name: String): Nothing throws WindowError {
+  if (!openPublishedName(in name)) throw WindowError({ message: `no window named ${name}` });
   return Nothing({});
 }
 
