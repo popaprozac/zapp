@@ -26,6 +26,11 @@ for (const name of readdirSync(golden).filter((f) => f.endsWith(".zx"))) {
   });
 }
 
+test("a closing tag may break its line, and the lines stay the .zx file's", () => {
+  expect(zx("<Spacer></Spacer\n>;")).toBe("Spacer({})\n;");
+  expect(zx("<Column>\n  <>\n    <Spacer/>\n  </\n  >\n</Column>")).toBe("Column({ children: Array<View>(\n  \n    Spacer({}),\n  \n\n) })");
+});
+
 test("a < only starts markup where an expression starts", () => {
   const z = 'const a = b < C;\nconst list = Array<View>();\nconst s = "<Text>"; // <Text>\n/* <Spacer/> */ const t = `<Spacer/>`;';
   expect(zx(z)).toBe(z);

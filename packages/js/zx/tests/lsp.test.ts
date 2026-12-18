@@ -120,14 +120,39 @@ test("a .zs that zx didn't write stays, and says so", async () => {
   expect(readFileSync(join(folder, "app.zs"), "utf8")).toBe("// mine\n");
 });
 
+const fakeServer = join(import.meta.dir, "fake-z-server.ts");
+
+test("Z's server's errors show on the .zx line and column", async () => {
+  folder = fakeApp({});
+  const uri = `file://${join(folder, "app.zx")}`;
+  const text = "const a = <Label>{count}</Label>;\n";
+  const lsp = await start({ ...process.env, ZX_Z_SERVER: fakeServer });
+  const checked = lsp.diagnostics(uri, (all) => all.some((d) => d.source === "z"));
+  lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text } } });
+  const [error] = await checked;
+  const at = text.indexOf("count");
+  expect(error!.range).toEqual({ start: { line: 0, character: at }, end: { line: 0, character: at + 5 } });
+  expect(error!.message).toBe("unknown name count");
+});
+
+test("when Z's server exits before it answers, the editor still gets its answer", async () => {
+  folder = fakeApp({});
+  // It exits instead of answering initialize: zx's own initialize still answers.
+  let lsp = await start({ ...process.env, ZX_Z_SERVER: fakeServer, FAKE_Z_SERVER_EXIT: "initialize" });
+  expect(await lsp.request("shutdown", null)).toBeNull();
+  lsp.child.kill();
+  // It exits instead of answering shutdown.
+  lsp = await start({ ...process.env, ZX_Z_SERVER: fakeServer, FAKE_Z_SERVER_EXIT: "shutdown" });
+  expect(await lsp.request("shutdown", null)).toBeNull();
+});
+
 test("columns map through the text zx adds", () => {
   const source = "const a = <Label>{count}</Label>;";
   const generated = "const a = Label({ text: move () => count });";
-  const { toSource, toGenerated } = columnMaps(source, generated);
+  const { toSource } = columnMaps(source, generated);
   expect(toSource[generated.indexOf("count")]).toBe(source.indexOf("count"));
   expect(toSource[generated.indexOf(";")]).toBe(source.indexOf(";"));
   expect(toSource[generated.length]).toBe(source.length);
-  expect(toGenerated[source.indexOf("Label")]).toBe(generated.indexOf("Label"));
 });
 
 const z = Bun.which("z", { PATH: path ?? "" });

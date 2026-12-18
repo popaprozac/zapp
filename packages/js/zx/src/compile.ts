@@ -147,7 +147,8 @@ class Compiler {
   element(at: number): Built {
     const s = this.src;
     if (s[at + 1] === ">") {
-      const { children, end } = this.children(at, at + 2, "");
+      const { children, end, after } = this.children(at, at + 2, "");
+      if (after) children.push({ kind: "space", out: after });
       return { kind: "fragment", children, end };
     }
     const tag = match(/[A-Za-z_][\w.]*/y, s, at + 1);
@@ -159,8 +160,8 @@ class Compiler {
       i += ws.length;
       if (s.startsWith("/>", i)) return { kind: "element", out: this.emit(tag, at, attrs, ws, undefined), end: i + 2 };
       if (s[i] === ">") {
-        const { children, end, region } = this.children(at, i + 1, tag);
-        return { kind: "element", out: this.emit(tag, at, attrs, ws, { children, region }), end };
+        const { children, end, region, after } = this.children(at, i + 1, tag);
+        return { kind: "element", out: this.emit(tag, at, attrs, ws, { children, region }) + after, end };
       }
       if (s[i] === "{") this.fail(i, "a prop is name={value}; {...spread} props aren't supported");
       const name = match(/[A-Za-z_]\w*/y, s, i);
@@ -193,7 +194,8 @@ class Compiler {
   }
 
   // The children from `at` to `</tag>`; fragments' children are spliced in.
-  children(open: number, at: number, tag: string): { children: Child[]; end: number; region: string } {
+  // `after` keeps the line breaks inside the closing tag (`</Tag\n>`).
+  children(open: number, at: number, tag: string): { children: Child[]; end: number; region: string; after: string } {
     const s = this.src;
     const children: Child[] = [];
     let i = at;
@@ -202,7 +204,7 @@ class Compiler {
       if (s.startsWith("</", i)) {
         const close = match(/<\/\s*([\w.]*)\s*>/y, s, i);
         if (close === undefined || close.slice(2, -1).trim() !== tag) this.fail(i, `expected </${tag}>`);
-        return { children, end: i + close.length, region: s.slice(at, i) };
+        return { children, end: i + close.length, region: s.slice(at, i), after: breaks(close) };
       }
       if (s[i] === "<") {
         const built = this.element(i);

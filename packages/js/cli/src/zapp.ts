@@ -3,6 +3,7 @@
 // `zapp dev` runs the app against its dev server; `zapp build` makes the app
 // bundle.
 
+import { ZxError } from "../../zx/src/zx.ts";
 import { BuildError, build } from "./build.ts";
 import { DevError, dev } from "./dev.ts";
 import { SettingsError } from "./settings.ts";
@@ -22,7 +23,8 @@ try {
   if (command === "dev") process.exit(await dev(process.cwd()));
   console.log(`built ${await build(process.cwd())}`);
 } catch (error) {
-  if (error instanceof SettingsError || error instanceof DevError || error instanceof BuildError) {
+  // ZxError: a path dependency's z.json that isn't JSON, found as zapp dev starts.
+  if (error instanceof SettingsError || error instanceof DevError || error instanceof BuildError || error instanceof ZxError) {
     console.error(`zapp ${command}: ${error.message}`);
     process.exit(1);
   }

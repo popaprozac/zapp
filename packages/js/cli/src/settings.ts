@@ -20,6 +20,17 @@ export type Settings = { app?: AppSettings; build?: BuildSettings; dev?: DevSett
 
 export class SettingsError extends Error {}
 
+// The app's z.json, or {} when there is none.
+export async function readManifest(folder: string): Promise<Record<string, any>> {
+  const file = Bun.file(`${folder}/z.json`);
+  if (!(await file.exists())) return {};
+  try {
+    return (await file.json()) ?? {};
+  } catch (error) {
+    throw new SettingsError(`${folder}/z.json isn't JSON: ${(error as Error).message}`);
+  }
+}
+
 // Plain http on this machine, as the app accepts it in ZAPP_DEV_URL.
 export const localURL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/;
 

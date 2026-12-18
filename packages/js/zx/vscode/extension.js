@@ -97,10 +97,21 @@ class RpcClient {
       this.read();
     });
     child.stderr.on("data", (chunk) => output.append(chunk.toString()));
-    child.on("error", (error) => vscode.window.showErrorMessage(`zx language server failed: ${error.message}`));
+    child.on("error", (error) => {
+      vscode.window.showErrorMessage(`zx language server failed: ${error.message}`);
+      this.fail(error);
+    });
     child.on("exit", (code) => {
       if (code) output.appendLine(`zx language server exited with code ${code}`);
+      this.fail(new Error(`zx language server exited (${code})`));
     });
+    child.stdin.on("error", () => {}); // a write after it exited; "exit" covers it
+  }
+
+  // Requests it never answered, so activate and deactivate don't wait forever.
+  fail(error) {
+    for (const { reject } of this.pending.values()) reject(error);
+    this.pending.clear();
   }
 
   request(method, params) {

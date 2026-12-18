@@ -12,10 +12,10 @@ import { existsSync, watch } from "node:fs";
 import { constants } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
-import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
+import { ZxError, generate, projectFolders, sourceLocations } from "../../zx/src/zx.ts";
 import { findLocalURL } from "./detect.ts";
 import { type Relay, relay } from "./relay.ts";
-import { SettingsError, readSettings } from "./settings.ts";
+import { SettingsError, readManifest, readSettings } from "./settings.ts";
 
 export class DevError extends Error {}
 
@@ -79,7 +79,7 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     relayed = relay(url);
 
     const env = { ...process.env, ZAPP_DEV_URL: relayed.url };
-    const changes = watchSources(await sourceFolders(folder));
+    const changes = watchSources([...projectFolders(resolve(folder))]);
     const serverStopped = serverExit.then((code): Outcome => ({ kind: "server", code }));
     try {
       for (;;) {
@@ -138,23 +138,6 @@ async function zx(folder: string, log: (line: string) => void): Promise<Map<stri
   }
 }
 
-// The app's folder and its path dependencies' folders, from each z.json.
-async function sourceFolders(folder: string): Promise<string[]> {
-  const found = new Set<string>();
-  const visit = async (dir: string) => {
-    if (found.has(dir) || !existsSync(dir)) return;
-    found.add(dir);
-    const file = Bun.file(join(dir, "z.json"));
-    if (!(await file.exists())) return;
-    const manifest = (await file.json()) as { dependencies?: Record<string, { path?: unknown }> };
-    for (const dependency of Object.values(manifest.dependencies ?? {})) {
-      if (typeof dependency?.path === "string") await visit(resolve(dir, dependency.path));
-    }
-  };
-  await visit(resolve(folder));
-  return [...found];
-}
-
 // next() settles at the next change to a .zs or .zx file or z.json, outside
 // dot folders (.z-cache, .git) and node_modules. A .zs that zx writes from a
 // .zx beside it doesn't count: the .zx change did. A save that touches several
@@ -190,8 +173,7 @@ function source(file: string): boolean {
 }
 
 async function targetEntry(folder: string): Promise<string> {
-  const file = Bun.file(`${folder}/z.json`);
-  const manifest = (await file.exists()) ? ((await file.json()) as { target?: { entry?: unknown } }) : {};
+  const manifest = (await readManifest(folder)) as { target?: { entry?: unknown } };
   const entry = manifest.target?.entry;
   if (typeof entry !== "string") throw new SettingsError(`zapp dev runs z.json's target, and ${folder}/z.json has no "target.entry"`);
   return entry;
