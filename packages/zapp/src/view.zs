@@ -268,6 +268,138 @@ class Branch {
   }
 }
 
+// One child per item, in the items' order, each in the parent's stack as
+// Show's child is. `view` builds the child for each new key; the child stays
+// while its key does, and `item()` reads its item's latest value. When a key
+// goes, its child's views go and their effects stop. A repeated key gets a
+// child of its own.
+@thread(main)
+export struct Each<T> implements View {
+  items: @thread(main) () => Array<T> throws NotReady;
+  key: @thread(main) (in item: T) => String;
+  view: @thread(main) (item: @thread(main) () => T) => View;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const fragment = Node.fragment();
+    const listing = new Listing<T>({ entries: Array<Entry<T>>() });
+    const link = weak tree;
+    const items = this.items;
+    const key = this.key;
+    const build = this.view;
+    const rt = tree.runtime();
+    const holder = fragment;
+    const lists = listing;
+    tree.addEffect(move (): void => {
+      const all = try items();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(live) => {
+          let window = live;
+          let state = lists;
+          state.reconcile(inout window, rt, in all, key, build, parent, holder);
+        }
+        failure(error) => {}
+      }
+    });
+    // Never re-runs: its cleanup runs when the views around it go.
+    const clears = weak tree;
+    const cleared = listing;
+    tree.addEffect(move (): void => {
+      rt.onCleanup(move (): void => {
+        const upgraded = attempt clears.upgrade();
+        match (upgraded) {
+          success(live) => {
+            let window = live;
+            let state = cleared;
+            state.clear(inout window);
+          }
+          failure(error) => {}
+        }
+      });
+    });
+    return fragment;
+  }
+}
+
+// An Each's children, in order.
+@thread(main)
+class Listing<T> {
+  entries: Array<Entry<T>>;
+
+  // Keeps each key's child that stays, moved to its item's place and given
+  // its item; builds a child for each new key; takes out the rest.
+  // shortcut: matching scans the old entries per item, and a kept child's item is set even when equal, so its reads re-run; key by a map and take an equals when lists run to thousands.
+  function reconcile(inout this, inout tree: WindowTree, rt: Runtime, in all: Array<T>, key: @thread(main) (in item: T) => String, build: @thread(main) (item: @thread(main) () => T) => View, parent: ViewId, fragment: Node): void {
+    const old = this.entries.length;
+    let claimed = Array<boolean>();
+    let index: usize = 0;
+    while (index < old) {
+      claimed.push(false);
+      index = index + 1;
+    }
+    let names = Array<String>();
+    let matches = Array<usize>();   // by item: its entry, or `old` for a new key
+    index = 0;
+    while (index < all.length) {
+      const name = key(in all[index]);
+      let found = old;
+      let entry: usize = 0;
+      while (entry < old && found == old) {
+        if (!claimed[entry] && this.entries[entry].key == name) {
+          claimed[entry] = true;
+          found = entry;
+        }
+        entry = entry + 1;
+      }
+      names.push(name);
+      matches.push(found);
+      index = index + 1;
+    }
+    index = 0;
+    while (index < old) {
+      if (!claimed[index]) {
+        const gone = this.entries[index].mounted;
+        tree.unmount(in gone);
+      }
+      index = index + 1;
+    }
+    let next = Array<Entry<T>>();
+    index = 0;
+    while (index < all.length) {
+      if (matches[index] == old) {
+        const item = rt.signal<T>(copy all[index]);
+        const reads = item;
+        const mounted = tree.mountLater(move (): View => build(move (): T => reads.get()), parent, fragment, index);
+        next.push(new Entry<T>({ key: copy names[index], item: item, mounted: mounted }));
+      } else {
+        const entry = this.entries[matches[index]];
+        entry.item.set(copy all[index]);
+        let holder = fragment;
+        holder.insert(entry.mounted.node, index);
+        next.push(entry);
+      }
+      index = index + 1;
+    }
+    this.entries = move next;
+  }
+
+  function clear(inout this, inout tree: WindowTree): void {
+    for (const entry of this.entries) {
+      const mounted = entry.mounted;
+      tree.unmount(in mounted);
+    }
+    this.entries = Array<Entry<T>>();
+  }
+}
+
+// One of an Each's children: its key, its item, and what it mounted.
+@thread(main)
+class Entry<T> {
+  key: String;
+  item: Signal<T>;
+  mounted: Mounted;
+}
+
 @thread(main)
 export struct Text implements View {
   value: @thread(main) () => String throws NotReady;             // read in an effect; wraps to its width

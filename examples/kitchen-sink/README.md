@@ -13,8 +13,8 @@ opens three windows:
   bar has a Demo menu.
 - **Controls**: every form control, bound to signals that the text beside
   each one reads back, and an async value loaded with `spawn`.
-- **Chat**: a bottom-anchored `Scroll` that keeps its place when older
-  messages load.
+- **Chat**: a bottom-anchored `Scroll` of bubbles, one per message by `Each`,
+  that keeps its place when older messages load.
 
 ## Run it
 

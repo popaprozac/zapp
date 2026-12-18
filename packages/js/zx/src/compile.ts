@@ -154,14 +154,19 @@ class Compiler {
     const tag = match(/[A-Za-z_][\w.]*/y, s, at + 1);
     if (!tag || !/[A-Z]/.test(lastPart(tag)[0]!)) this.fail(at, "a tag is a struct's name, which starts with a capital letter");
     let i = at + 1 + tag.length;
+    // Type arguments, as in TSX: `<Each<i32> ...>` is `Each<i32>({ ... })`.
+    const argsEnd = s[i] === "<" ? closes(s, i) : i - 1;
+    if (argsEnd >= s.length) this.fail(i, `<${tag}>'s type arguments are never closed`);
+    const typeArgs = s.slice(i, argsEnd + 1);
+    i += typeArgs.length;
     const attrs: Attr[] = [];
     for (;;) {
       const ws = match(/\s*/y, s, i)!;
       i += ws.length;
-      if (s.startsWith("/>", i)) return { kind: "element", out: this.emit(tag, at, attrs, ws, undefined), end: i + 2 };
+      if (s.startsWith("/>", i)) return { kind: "element", out: this.emit(tag, typeArgs, at, attrs, ws, undefined), end: i + 2 };
       if (s[i] === ">") {
         const { children, end, region, after } = this.children(at, i + 1, tag);
-        return { kind: "element", out: this.emit(tag, at, attrs, ws, { children, region }) + after, end };
+        return { kind: "element", out: this.emit(tag, typeArgs, at, attrs, ws, { children, region }) + after, end };
       }
       if (s[i] === "{") this.fail(i, "a prop is name={value}; {...spread} props aren't supported");
       const name = match(/[A-Za-z_]\w*/y, s, i);
@@ -227,7 +232,7 @@ class Compiler {
     }
   }
 
-  emit(tag: string, at: number, attrs: Attr[], ws: string, body: { children: Child[]; region: string } | undefined): string {
+  emit(tag: string, typeArgs: string, at: number, attrs: Attr[], ws: string, body: { children: Child[]; region: string } | undefined): string {
     const component = this.contract.get(lastPart(tag));
     const items = attrs.map((a) => ({ ws: a.ws || " ", text: `${a.name}: ${this.prop(component, tag, a)}` }));
     let closing = ws;
@@ -240,7 +245,7 @@ class Compiler {
         closing = ws + breaks(body.region);
       }
     }
-    let out = `${tag}({`;
+    let out = `${tag}${typeArgs}({`;
     items.forEach((item, k) => {
       const text = item.text.trimEnd();
       const comma = k < items.length - 1 || closing.includes("\n") ? "," : "";

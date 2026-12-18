@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { AsyncValue, Signal } from "signals";
-import { Adaptive, App, Async, Border, Box, Button, ButtonKind, Checkbox, Color, ControlSize, Column, Picker, Progress, ProgressKind, Segmented, Slider, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { Adaptive, App, Async, Border, Box, Button, ButtonKind, Checkbox, Color, ControlSize, Column, Each, Picker, Progress, ProgressKind, Segmented, Slider, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowStartDragging, windowZoom } from "zapp/grants";
@@ -279,28 +279,37 @@ function bubble(at: i32): View {
   );
 }
 
-// A chat: a bottom-anchored Scroll of up to 80 messages, Send adds the next,
-// Load older adds three above.
+// A chat: a bottom-anchored Scroll with one bubble per message, kept by its
+// number. Send adds the next, Load older adds three above.
 @thread(main)
 function chatWindow(): Window {
   const sent = signal(i32(12));
   const older = signal(false);
-  let messages = Array<View>(
-    <Show when={older.get()}>
-      <Column style={{ gap: 6 }}>{bubble(-3)}{bubble(-2)}{bubble(-1)}</Column>
-    </Show>
-  );
-  let index: i32 = 1;
-  while (index <= 80) {
-    const at = index;
-    messages.push(<Show when={sent.get() >= at}>{bubble(at)}</Show>);
-    index = index + 1;
-  }
   return (
     <Window title="Chat: a bottom-anchored Scroll" width={420} height={520} minWidth={320} minHeight={300}>
       <Column style={{ gap: 8 }}>
         <Scroll anchor={ScrollAnchor.bottom}>
-          <Column style={{ padding: Insets.all(10), gap: 6 }} children={messages} />
+          <Column style={{ padding: Insets.all(10), gap: 6 }}>
+            <Each<i32>
+              items={(): Array<i32> => {
+                let all = Array<i32>();
+                if (older.get()) {
+                  all.push(-3);
+                  all.push(-2);
+                  all.push(-1);
+                }
+                let at: i32 = 1;
+                while (at <= sent.get()) {
+                  all.push(at);
+                  at = at + 1;
+                }
+                return all;
+              }}
+              key={(in at) => `${at}`}
+            >
+              {message => bubble(message())}
+            </Each>
+          </Column>
         </Scroll>
         <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
           <Button onPress={older.set(true)}>Load older</Button>
