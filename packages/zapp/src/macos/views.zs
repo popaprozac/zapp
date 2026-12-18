@@ -4,6 +4,7 @@
 
 import math from "std/math";
 import objc from "std/objc";
+import { Set } from "std/collections";
 import { thread } from "std/thread";
 import QuartzCore from "QuartzCore/CADisplayLink.h";
 import clock from "QuartzCore/CABase.h";
@@ -27,6 +28,8 @@ export class MacWindow implements NativeWindow {
   private views: Array<WebKit.NSView>;        // by ViewId; the content view first
   private wraps: Array<boolean>;              // by ViewId: a text, measured wrapped
   private containers: Array<Option<FlippedView>>;   // by ViewId: a container, which setBox paints
+  private parents: Array<usize>;              // by ViewId: the view it was added to
+  private children: Array<Array<usize>>;      // by ViewId: the views added to it, still there
   private vacant: WebKit.NSView;              // in a removed view's place
   // What each view keeps alive, by its ViewId, so removing it drops them.
   private connections: Array<Kept<objc.Connection>>;
@@ -46,6 +49,8 @@ export class MacWindow implements NativeWindow {
     this.views.push(this.root);
     this.wraps = Array<boolean>(false);
     this.containers = Array<Option<FlippedView>>(Option.none);
+    this.parents = Array<usize>(0);
+    this.children = Array<Array<usize>>(Array<usize>());
     this.vacant = WebKit.NSView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
     this.connections = Array<Kept<objc.Connection>>();
     this.menus = Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>();
@@ -131,30 +136,35 @@ export class MacWindow implements NativeWindow {
     this.presses = Array<PressListener>();
   }
 
+  // Costs what's removed and what the window still holds, not every view it
+  // ever made.
   function removeView(inout this, view: ViewId): Array<ViewId> {
-    const top = this.views[view.index];
-    let removed = Array<ViewId>();
-    let gone = Array<boolean>();
-    let index: usize = 0;
-    while (index < this.views.length) {
-      const inside = index != 0 && this.views[index].isDescendantOf(top);
-      gone.push(inside);
-      if (inside) removed.push(ViewId({ index: index }));
-      index = index + 1;
+    this.views[view.index].removeFromSuperview();
+    let siblings = Array<usize>();
+    for (const child of this.children[this.parents[view.index]]) {
+      if (child != view.index) siblings.push(child);
     }
-    top.removeFromSuperview();
-    index = 0;
+    this.children[this.parents[view.index]] = move siblings;
+    // The view, then the views inside it, outermost first.
+    let removed = Array<ViewId>(ViewId({ index: view.index }));
+    let gone = Set<usize>();
+    let index: usize = 0;
     while (index < removed.length) {
       const id = removed[index].index;
+      for (const child of this.children[id]) {
+        removed.push(ViewId({ index: child }));
+      }
+      gone.add(id);
       this.views[id] = this.vacant;
       this.containers[id] = Option.none;
+      this.children[id] = Array<usize>();
       index = index + 1;
     }
     let pages = Array<Kept<Page>>();
     index = 0;
     while (index < this.pages.length) {
       const kept = this.pages[index];
-      if (gone[kept.view]) kept.item.dispose();
+      if (gone.has(kept.view)) kept.item.dispose();
       else pages.push(kept);
       index = index + 1;
     }
@@ -163,7 +173,7 @@ export class MacWindow implements NativeWindow {
     index = 0;
     while (index < this.connections.length) {
       const kept = this.connections[index];
-      if (!gone[kept.view]) connections.push(kept);
+      if (!gone.has(kept.view)) connections.push(kept);
       index = index + 1;
     }
     this.connections = move connections;
@@ -171,7 +181,7 @@ export class MacWindow implements NativeWindow {
     index = 0;
     while (index < this.menus.length) {
       const kept = this.menus[index];
-      if (!gone[kept.view]) menus.push(kept);
+      if (!gone.has(kept.view)) menus.push(kept);
       index = index + 1;
     }
     this.menus = move menus;
@@ -179,7 +189,7 @@ export class MacWindow implements NativeWindow {
     index = 0;
     while (index < this.listeners.length) {
       const kept = this.listeners[index];
-      if (!gone[kept.view]) listeners.push(kept);
+      if (!gone.has(kept.view)) listeners.push(kept);
       index = index + 1;
     }
     this.listeners = move listeners;
@@ -187,14 +197,14 @@ export class MacWindow implements NativeWindow {
     index = 0;
     while (index < this.edits.length) {
       const kept = this.edits[index];
-      if (!gone[kept.view]) edits.push(kept);
+      if (!gone.has(kept.view)) edits.push(kept);
       index = index + 1;
     }
     this.edits = move edits;
     let presses = Array<PressListener>();
     index = 0;
     while (index < this.presses.length) {
-      if (!gone[this.presses[index].view]) presses.push(this.presses[index]);
+      if (!gone.has(this.presses[index].view)) presses.push(this.presses[index]);
       index = index + 1;
     }
     this.presses = move presses;
@@ -305,10 +315,7 @@ export class MacWindow implements NativeWindow {
     const content = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
     const view = this.views[scroll.index];
     if (view instanceof WebKit.NSScrollView) view.documentView = content;
-    this.views.push(content);
-    this.wraps.push(false);
-    this.containers.push(Option.none);
-    return ViewId({ index: this.views.length - 1 });
+    return this.register(scroll, content, false);
   }
 
   function visibleRect(scroll: ViewId): Frame {
@@ -559,10 +566,18 @@ export class MacWindow implements NativeWindow {
       none => {}
     }
     into.addSubview(view);
+    return this.register(parent, view, wraps);
+  }
+
+  private function register(inout this, parent: ViewId, view: WebKit.NSView, wraps: boolean): ViewId {
+    const id = this.views.length;
     this.views.push(view);
     this.wraps.push(wraps);
     this.containers.push(Option.none);
-    return ViewId({ index: this.views.length - 1 });
+    this.parents.push(parent.index);
+    this.children.push(Array<usize>());
+    this.children[parent.index].push(id);
+    return ViewId({ index: id });
   }
 }
 

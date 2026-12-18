@@ -599,6 +599,27 @@ test "removing a view takes it and the views inside it out of the window, and dr
 }
 
 @thread(main)
+test "removing a view takes only what's still inside it: not what went before, and a scroll's content with the scroll" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const group = window.addContainer(window.content(), false);
+  const first = window.addText(group);
+  expect(window.removeView(first).length).toEqual(usize(1));
+  const second = window.addText(group);
+  const scroll = window.addScroll(group);
+  const content = window.addScrollContent(scroll);
+  const inner = window.addText(content);
+  const kept = window.addText(window.content());
+  const removed = window.removeView(group);
+  expect(removed.length).toEqual(usize(5));
+  expect(removed[0].index == group.index && removed[1].index == second.index && removed[2].index == scroll.index).toEqual(true);
+  expect(removed[3].index == content.index && removed[4].index == inner.index).toEqual(true);
+  expect(viewAt(window, Array<usize>(0)) instanceof WebKit.NSTextField).toEqual(true);
+  expect(viewAt(window, Array<usize>(1)) == null).toEqual(true);
+  expect(window.removeView(kept).length).toEqual(usize(1));
+}
+
+@thread(main)
 test "a view added to a clipping box after it clips goes in its clipper, so it's cut too" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
