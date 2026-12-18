@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Box, ButtonKind, Color, ControlSize, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, TextStyle, ViewId, WindowSpec, WindowState } from "../src/host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, TextStyle, ViewId, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -157,6 +157,11 @@ struct ChoiceHook {
   run: @thread(main) (index: usize) => void;
 }
 
+struct DateHook {
+  view: usize;
+  run: @thread(main) (in date: CalendarDate) => void;
+}
+
 struct ListHook {
   view: usize;
   rowHeight: f32;
@@ -192,6 +197,7 @@ export class RecordingWindow implements NativeWindow {
   private toggles: Array<ToggleHook>;
   private slides: Array<SlideHook>;
   private choices: Array<ChoiceHook>;
+  private dates: Array<DateHook>;
   private lists: Array<ListHook>;
 
   constructor(log: Log, width: f32, height: f32) {
@@ -212,6 +218,7 @@ export class RecordingWindow implements NativeWindow {
     this.toggles = Array<ToggleHook>();
     this.slides = Array<SlideHook>();
     this.choices = Array<ChoiceHook>();
+    this.dates = Array<DateHook>();
     this.lists = Array<ListHook>();
   }
 
@@ -279,6 +286,18 @@ export class RecordingWindow implements NativeWindow {
       if (this.choices[index].view == view && !this.shown.removed[view]) {
         const run = this.choices[index].run;
         run(option);
+      }
+      index = index + 1;
+    }
+  }
+
+  // The user picking a day in a date picker.
+  function pick(view: usize, date: CalendarDate): void {
+    let index: usize = 0;
+    while (index < this.dates.length) {
+      if (this.dates[index].view == view && !this.shown.removed[view]) {
+        const run = this.dates[index].run;
+        run(in date);
       }
       index = index + 1;
     }
@@ -478,6 +497,22 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
+  // Its steps, like a slider's drags, come from slide().
+  function addStepper(inout this, parent: ViewId, step: f64, stepped: @thread(main) (value: f64) => void): ViewId {
+    const view = this.add(parent);
+    this.slides.push(SlideHook({ view: view.index, run: stepped }));
+    this.record(`stepper ${view.index} in ${parent.index}, step ${step}`);
+    return view;
+  }
+
+  function addDatePicker(inout this, parent: ViewId, calendar: boolean, picked: @thread(main) (in date: CalendarDate) => void): ViewId {
+    const view = this.add(parent);
+    this.dates.push(DateHook({ view: view.index, run: picked }));
+    if (calendar) this.record(`calendar ${view.index} in ${parent.index}`);
+    else this.record(`date field ${view.index} in ${parent.index}`);
+    return view;
+  }
+
   function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: @thread(main) (index: usize) => void): ViewId {
     const view = this.add(parent);
     this.choices.push(ChoiceHook({ view: view.index, run: chosen }));
@@ -591,6 +626,10 @@ export class RecordingWindow implements NativeWindow {
 
   function setValue(view: ViewId, value: f64): void {
     this.record(`value ${view.index} = ${value}`);
+  }
+
+  function setDate(view: ViewId, in date: CalendarDate): void {
+    this.record(`date ${view.index} = ${date.year}-${date.month}-${date.day}`);
   }
 
   function setOptions(view: ViewId, in options: Array<String>): boolean {

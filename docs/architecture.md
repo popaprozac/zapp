@@ -329,6 +329,12 @@ doesn't compile, so a new platform's work list is the traits, its
   (0 to 1 by default) that updates as the knob drags, and `Picker` (a pop-up
   button) and `Segmented` a `Signal<usize>`, the index of the chosen entry in
   their reactive `options`. A selection past the options shows none chosen;
+  Zapp leaves the signal as it is. `Stepper` takes a
+  `Signal<f64>` that its arrows change by `step` (1) between `min` and `max`
+  (0 to 100); it shows no number, so a Text beside it does. `DatePicker`
+  takes a `Signal<CalendarDate>`, a day as `{ year, month, day }` with no
+  time or time zone, shown as a compact field or (`kind: calendar`) a month's
+  calendar; a day past its month's end shows as the day it rolls over to, and
   Zapp leaves the signal as it is. A `Switch` has no title of its own: its
   `label` is for screen readers, and a Text beside it shows one. `Progress`
   only displays: `value: () => f64` from 0 to 1, or, without one, an
@@ -615,6 +621,8 @@ doesn't compile, so a new platform's work list is the traits, its
   | `Checkbox` | NSButton, switch type | fit |
   | `Switch` | NSSwitch | fit |
   | `Slider` | horizontal, continuous NSSlider | grow in width, fit in height |
+  | `Stepper` | NSStepper that repeats while held | fit |
+  | `DatePicker` | NSDatePicker, year, month and day, as a text field with arrows or a calendar, in the user's calendar and time zone | fit |
   | `Picker` | NSPopUpButton; its items added through its menu, so repeated titles stay | fit |
   | `Segmented` | NSSegmentedControl, one selected | fit |
   | `Progress` | NSProgressIndicator, bar or spinning style | a bar grows in width; a spinner fits |

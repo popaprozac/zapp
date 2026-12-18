@@ -13,7 +13,7 @@ import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
 import { addFontFile, appFile, nsFont } from "../src/macos/font.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, paintContainer } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { Interaction } from "../src/host.zs";
+import { CalendarDate, Interaction } from "../src/host.zs";
 import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, TextAlign, TextStyle, TitleBar, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
 
@@ -892,6 +892,63 @@ test "a slider is horizontal in its range, shows a value set on it, and reports 
     });
     expect(seen.text).toEqual(`${found.doubleValue}; `);
     expect(found.doubleValue > 5.0).toEqual(true);
+  }
+}
+
+@thread(main)
+test "a stepper has its step and range and reports the user's steps" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const seen = new Reported({ text: "" });
+  const stepper = window.addStepper(window.content(), 2, move (value: f64): void => {
+    seen.text = `${seen.text}${value}; `;
+  });
+  window.setRange(stepper, 0, 5);
+  window.setValue(stepper, 2);
+  const found = viewAt(window, Array<usize>(0));
+  expect(found instanceof WebKit.NSStepper).toEqual(true);
+  if (found instanceof WebKit.NSStepper) {
+    expect(found.increment).toEqual(2.0);
+    expect(found.minValue).toEqual(0.0);
+    expect(found.maxValue).toEqual(5.0);
+    expect(found.doubleValue).toEqual(2.0);
+    expect(found.autorepeat).toEqual(true);
+    expect(seen.text).toEqual("");
+    // As a click on its up arrow does.
+    found.doubleValue = 4;
+    objc.pool((): void => {
+      const sent = found.sendAction(found.action, to: found.target);
+    });
+    expect(seen.text).toEqual("4; ");
+  }
+}
+
+@thread(main)
+test "a date picker shows a day set on it, rolls a day past its month's end over, and reports the user's pick" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const seen = new Reported({ text: "" });
+  const field = window.addDatePicker(window.content(), false, move (in date: CalendarDate): void => {
+    seen.text = `${seen.text}${date.year}-${date.month}-${date.day}; `;
+  });
+  const month = window.addDatePicker(window.content(), true, move (in date: CalendarDate): void => {});
+  window.setDate(field, CalendarDate({ year: 2026, month: 12, day: 18 }));
+  const found = viewAt(window, Array<usize>(0));
+  const grid = viewAt(window, Array<usize>(1));
+  expect(found instanceof WebKit.NSDatePicker).toEqual(true);
+  if (grid instanceof WebKit.NSDatePicker) expect(grid.datePickerStyle == WebKit.NSDatePickerStyleClockAndCalendar).toEqual(true);
+  if (found instanceof WebKit.NSDatePicker) {
+    expect(found.datePickerStyle == WebKit.NSDatePickerStyleTextFieldAndStepper).toEqual(true);
+    const calendar = WebKit.NSCalendar.currentCalendar;
+    expect(calendar.component(WebKit.NSCalendarUnitDay, fromDate: found.dateValue)).toEqual(isize(18));
+    window.setDate(field, CalendarDate({ year: 2027, month: 2, day: 30 }));
+    expect(calendar.component(WebKit.NSCalendarUnitMonth, fromDate: found.dateValue)).toEqual(isize(3));
+    expect(calendar.component(WebKit.NSCalendarUnitDay, fromDate: found.dateValue)).toEqual(isize(2));
+    expect(seen.text).toEqual("");
+    objc.pool((): void => {
+      const sent = found.sendAction(found.action, to: found.target);
+    });
+    expect(seen.text).toEqual("2027-3-2; ");
   }
 }
 

@@ -8,7 +8,7 @@ import { Set } from "std/collections";
 import { thread } from "std/thread";
 import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { NotReady, Owner, Runtime, Signal } from "signals";
-import { Box, ButtonKind, Color, ControlSize, Font, ImageSource, NativeWindow, TextAlign, ViewId } from "./host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageSource, NativeWindow, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 
 // What an app describes a window's content with. A kind makes its native
@@ -379,6 +379,11 @@ export class WindowTree {
   // Shows the signal's value in a text field.
   function bindField(inout this, view: ViewId, value: Signal<String>): void {
     this.bindProp(move () => value.get(), move (tree: WindowTree, text: String): void => tree.native.setFieldText(view, in text));
+  }
+
+  // Shows the signal's day in a date picker.
+  function bindDate(inout this, view: ViewId, value: Signal<CalendarDate>): void {
+    this.bindProp(move () => value.get(), move (tree: WindowTree, date: CalendarDate): void => tree.native.setDate(view, in date));
   }
 
   // Shows the signal's value in a toggle.

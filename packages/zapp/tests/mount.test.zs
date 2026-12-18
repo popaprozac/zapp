@@ -4,10 +4,10 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
 import { Runtime, RuntimeOptions, Signal, Status } from "signals";
-import { Border, Box, ButtonKind, Color, ControlSize, Font, ImageScaling, ImageSource, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
+import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, Each, Image, List, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Switch, Text, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -595,6 +595,44 @@ test "a slider starts in its range; dragging sets its signal and settles, and se
   volume.set(1.0);
   rt.flush();
   expect(log.take()).toEqual("value 1 = 1");
+}
+
+@thread(main)
+test "a stepper starts in its range with its step; a click sets its signal and settles, and setting the signal shows" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const copies = rt.signal(f64(2));
+  const content: View = Stepper({ value: copies, min: 1.0, max: 10.0, step: 2.0 });
+  let tree = started(window, log, rt, in content);
+  expect(log.take()).toEqual("stepper 1 in 0, step 2\nrange 1 = 1 to 10\nvalue 1 = 2\nenabled 1 = true");
+  window.slide(1, 4.0);
+  rt.flush();
+  expect(copies.get()).toEqual(4.0);
+  expect(log.take()).toEqual("settled\nvalue 1 = 4");
+  copies.set(9.0);
+  rt.flush();
+  expect(log.take()).toEqual("value 1 = 9");
+}
+
+@thread(main)
+test "a date picker shows its day; picking one sets it and settles; a calendar is the other kind" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const due = rt.signal(CalendarDate({ year: 2026, month: 12, day: 18 }));
+  const content: View = Column({
+    children: Array<View>(
+      DatePicker({ value: due }),
+      DatePicker({ value: due, kind: DatePickerKind.calendar })
+    ),
+  });
+  let tree = started(window, log, rt, in content);
+  expect(log.take()).toEqual("container 1 in 0\ndate field 2 in 1\ncalendar 3 in 1\ndate 2 = 2026-12-18\nenabled 2 = true\ndate 3 = 2026-12-18\nenabled 3 = true");
+  window.pick(3, CalendarDate({ year: 2027, month: 1, day: 4 }));
+  rt.flush();
+  expect(due.get().day).toEqual(4);
+  expect(log.take()).toEqual("settled\ndate 2 = 2027-1-4\ndate 3 = 2027-1-4");
 }
 
 @thread(main)
