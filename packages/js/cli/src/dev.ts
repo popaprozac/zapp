@@ -34,6 +34,12 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   const entry = await targetEntry(folder);
   // Every build runs z, so no edit can fix its absence: stop instead of waiting.
   if (!Bun.which("z", { PATH: process.env.PATH ?? "" })) throw new DevError("zapp dev runs z, and z isn't on PATH");
+  // Any answer means the server is up, so an old one there would pass for ours
+  // (Vite would move to the next port and say so).
+  const fixed = settings.dev.url;
+  if (fixed !== undefined && (await answersNow(fixed))) {
+    throw new DevError(`something already serves ${fixed}; stop it, or change "dev.url" in zapp.json`);
+  }
 
   const server = start("sh", ["-c", settings.dev.command], folder, process.env);
   let app: ChildProcess | undefined;
@@ -47,8 +53,11 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     stopAll();
     process.exit(130);
   };
+  // The children have their own process group, so a closing terminal's SIGHUP
+  // reaches only zapp: stop them then too.
   process.on("SIGINT", interrupted);
   process.on("SIGTERM", interrupted);
+  process.on("SIGHUP", interrupted);
   try {
     let announce = (_url: string) => {};
     const announced = new Promise<string>((resolve) => (announce = resolve));
@@ -107,6 +116,7 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   } finally {
     process.off("SIGINT", interrupted);
     process.off("SIGTERM", interrupted);
+    process.off("SIGHUP", interrupted);
     stopAll();
   }
 }
@@ -216,17 +226,22 @@ function exited(child: ChildProcess, name: string): Promise<number> {
   });
 }
 
+async function answersNow(url: string): Promise<boolean> {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(1000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Any HTTP answer counts: the server is up.
 async function answers(url: string, deadline: number, server: ChildProcess) {
   for (;;) {
-    try {
-      await fetch(url, { signal: AbortSignal.timeout(1000) });
-      return;
-    } catch {
-      if (server.exitCode !== null) fail(`the dev server exited before ${url} answered`);
-      if (Date.now() > deadline) fail(`${url} didn't answer; is the dev server serving there?`);
-      await Bun.sleep(200);
-    }
+    if (await answersNow(url)) return;
+    if (server.exitCode !== null) fail(`the dev server exited before ${url} answered`);
+    if (Date.now() > deadline) fail(`${url} didn't answer; is the dev server serving there?`);
+    await Bun.sleep(200);
   }
 }
 

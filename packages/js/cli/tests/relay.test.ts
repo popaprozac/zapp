@@ -65,3 +65,67 @@ test("a socket from zapp://app reaches a dev server that refuses other origins, 
   expect(origin).toBe(`http://localhost:${upstream.port}`);
   socket.close();
 });
+
+test("a path that starts with // stays a path on the dev server", async () => {
+  upstream = Bun.serve({ port: 0, fetch: () => new Response("the dev server") });
+  let reached = 0;
+  const other = Bun.serve({
+    port: 0,
+    fetch() {
+      reached += 1;
+      return new Response("another service");
+    },
+  });
+  try {
+    relayed = relay(`http://localhost:${upstream.port}`);
+    // Raw, because fetch would collapse the //.
+    const port = Number(new URL(relayed.url).port);
+    const answer = await new Promise<string>((resolve) => {
+      let text = "";
+      Bun.connect({
+        hostname: "127.0.0.1",
+        port,
+        socket: {
+          open: (socket) => {
+            socket.write(`GET //127.0.0.1:${other.port}/secret HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+          },
+          data: (_socket, chunk) => {
+            text += Buffer.from(chunk).toString();
+          },
+          close: () => resolve(text),
+        },
+      });
+    });
+    expect(answer).toEndWith("the dev server");
+    expect(reached).toBe(0);
+  } finally {
+    other.stop(true);
+  }
+});
+
+test("a request for another host name, or a socket from another page, is refused", async () => {
+  let reached = 0;
+  upstream = Bun.serve({
+    port: 0,
+    fetch(request, server) {
+      reached += 1;
+      return server.upgrade(request) ? undefined : new Response("ok");
+    },
+    websocket: { message() {} },
+  });
+  relayed = relay(`http://localhost:${upstream.port}`);
+
+  const rebound = await fetch(`${relayed.url}/main.js`, { headers: { Host: "attacker.example" } });
+  expect(rebound.status).toBe(403);
+
+  const socket = new WebSocket(`${relayed.url.replace("http", "ws")}/_bun/hmr`, {
+    headers: { Origin: "https://attacker.example" },
+  } as unknown as string[]);
+  const outcome = await new Promise<string>((resolve) => {
+    socket.onopen = () => resolve("opened");
+    socket.onerror = () => resolve("refused");
+    socket.onclose = () => resolve("refused");
+  });
+  expect(outcome).toBe("refused");
+  expect(reached).toBe(0);
+});

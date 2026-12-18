@@ -1079,7 +1079,9 @@ only through grants (below).
   server. The relay passes requests and answers through as they are, and
   opens each WebSocket to the dev server with the dev server's own origin:
   a dev server can refuse a live-reload socket from `zapp://app` (Bun's
-  answers 403).
+  answers 403). It answers only requests for `127.0.0.1` at its own port,
+  forwards only to the dev server, and opens only sockets from `zapp://app`,
+  so other sites can't use it to get past the dev server's checks.
 
   ```json
   { "dev": { "command": "bunx vite web", "url": "http://localhost:5173" } }
@@ -1087,7 +1089,9 @@ only through grants (below).
 
   `dev.command` runs in the app's folder through `sh -c`. `dev.url` is
   optional; without it, `zapp dev` uses the first local http address the
-  command prints. Unknown fields are errors. When the app quits, `zapp dev`
+  command prints. When something already answers at `dev.url`, `zapp dev`
+  stops with an error rather than take it for the dev server. Unknown
+  fields are errors. When the app quits, `zapp dev`
   stops the dev server and exits with the app's code; when the dev server
   stops first, the app stops too. It compiles `.zx` files before each run. A
   change to a `.zs` or `.zx` file or `z.json`, in the app's folder or a path
