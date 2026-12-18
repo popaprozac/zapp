@@ -150,6 +150,24 @@ export enum TextAlign {
   trailing,
 }
 
+// Where an image comes from.
+export enum ImageSource {
+  // A file the app ships, found like a font file: from the working folder, or
+  // the app's Resources once bundled.
+  file String,
+  // A system symbol by name, as "star.fill". The names are Apple's SF
+  // Symbols; another platform shows nothing.
+  symbol String,
+}
+
+// How an image fills its frame.
+export enum ImageScaling {
+  fit,       // all of it, its shape kept, as large as the frame allows
+  fill,      // covers the frame, its shape kept; what overflows is cut
+  stretch,   // fills the frame exactly, its shape changed
+  none,      // its own size, centered; what overflows is cut
+}
+
 // A button's role, which each platform draws its own way.
 export enum ButtonKind {
   standard,
@@ -241,6 +259,9 @@ export trait NativeWindow {
   // A bar or a spinner that shows how much is done, from 0 to 1, or,
   // indeterminate, animates while work goes on.
   function addProgress(inout this, parent: ViewId, spinner: boolean, indeterminate: boolean): ViewId;
+  // An image, empty until setImage, that fills its frame by `scaling`. A
+  // screen reader skips it until it has a label.
+  function addImage(inout this, parent: ViewId, scaling: ImageScaling): ViewId;
   // Side-by-side panes; when it resizes, a leading sidebar (holdsFirst)
   // keeps its width.
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId;
@@ -280,7 +301,7 @@ export trait NativeWindow {
   // A text's value or a button's title; whether it changed.
   function setText(view: ViewId, in text: String): boolean;
   function setEnabled(view: ViewId, enabled: boolean): void;      // a control's or a pressable's
-  function setAccessibilityLabel(view: ViewId, in label: String): void;   // a pressable's
+  function setAccessibilityLabel(view: ViewId, in label: String): void;   // a pressable's or an image's
   function setFieldText(view: ViewId, in text: String): void;   // a text field's, when it differs
   function setOn(view: ViewId, checked: boolean): void;              // a toggle's, when it differs
   function setRange(view: ViewId, min: f64, max: f64): void;    // a slider's
@@ -289,7 +310,7 @@ export trait NativeWindow {
   function setOptions(view: ViewId, in options: Array<String>): boolean;
   function setSelection(view: ViewId, index: usize): void;      // a choice's or a list's; past its options or rows, none
   function setBox(view: ViewId, in box: Box): void;              // a container's paint
-  function setFont(view: ViewId, in font: Font): void;           // a text's
+  function setFont(view: ViewId, in font: Font): void;           // a text's, or an image's symbol's size and weight
   function setTextColor(view: ViewId, in color: Color): void;    // a text's
   function setTextAlign(view: ViewId, align: TextAlign): void;   // a text's
   function setSelectable(view: ViewId, selectable: boolean): void;   // a text's
@@ -297,8 +318,12 @@ export trait NativeWindow {
   function setLines(view: ViewId, lines: u32): void;
   function setButtonKind(view: ViewId, kind: ButtonKind): void;  // a button's
   function setControlSize(view: ViewId, size: ControlSize): void;   // a control's
-  // A button's bezel color, or a plain button's title color.
+  // A button's bezel color, a plain button's title color, or an image's
+  // symbol's color.
   function setTint(view: ViewId, in color: Color): void;
+  // What an image shows. One that can't be found shows nothing and logs a
+  // line.
+  function setImage(view: ViewId, in source: ImageSource): void;
   function size(view: ViewId): Size;
   function setFrame(view: ViewId, frame: Frame): void;   // relative to its parent
   // How layout sizes the view: a text wraps to the proposed width (none: one

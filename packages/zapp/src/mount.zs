@@ -8,7 +8,7 @@ import { Set } from "std/collections";
 import { thread } from "std/thread";
 import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { NotReady, Owner, Runtime, Signal } from "signals";
-import { Box, ButtonKind, Color, ControlSize, Font, NativeWindow, TextAlign, ViewId } from "./host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, ImageSource, NativeWindow, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 
 // What an app describes a window's content with. A kind makes its native
@@ -417,10 +417,20 @@ export class WindowTree {
     this.bindProp(box, move (tree: WindowTree, paint: Box): void => tree.native.setBox(view, in paint));
   }
 
-  // Sets a text's font to each value; the node is remeasured.
+  // Sets a text's font, or an image's symbol's, to each value; the node is
+  // remeasured.
   function bindFont(inout this, view: ViewId, node: Node, font: @thread(main) () => Font throws NotReady): void {
     this.bindProp(font, move (tree: WindowTree, value: Font): void => {
       tree.native.setFont(view, in value);
+      let changed = node;
+      changed.invalidate();
+    });
+  }
+
+  // Shows each source in an image; the node is remeasured.
+  function bindImage(inout this, view: ViewId, node: Node, source: @thread(main) () => ImageSource throws NotReady): void {
+    this.bindProp(source, move (tree: WindowTree, value: ImageSource): void => {
+      tree.native.setImage(view, in value);
       let changed = node;
       changed.invalidate();
     });

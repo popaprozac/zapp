@@ -17,6 +17,18 @@ export function nsFont(in font: Font): WebKit.NSFont {
   }
 }
 
+// A symbol's size and weight for text in `font`: a text style's, or regular
+// (weight 0, NSFontWeightRegular) at the font's size.
+@thread(main)
+export function symbolConfiguration(in font: Font): WebKit.NSImageSymbolConfiguration {
+  match (in font) {
+    text(style) => return WebKit.NSImageSymbolConfiguration.configurationWithTextStyle(nsTextStyle(style), scale: WebKit.NSImageSymbolScaleMedium);
+    system(spec) => return WebKit.NSImageSymbolConfiguration.configurationWithPointSize(f64(spec.size), weight: 0);
+    monospaced(spec) => return WebKit.NSImageSymbolConfiguration.configurationWithPointSize(f64(spec.size), weight: 0);
+    custom(spec) => return WebKit.NSImageSymbolConfiguration.configurationWithPointSize(f64(spec.size), weight: 0);
+  }
+}
+
 // The family's regular face (weight 5 on AppKit's 0 to 15 scale), matched in
 // any case; the system font when it isn't installed or added (App.fonts).
 @thread(main)

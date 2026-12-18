@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { AsyncValue, Signal } from "signals";
-import { Adaptive, App, Async, Border, Box, Button, ButtonKind, Checkbox, Color, ControlSize, Column, Each, List, Picker, Progress, ProgressKind, Segmented, Slider, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { Adaptive, App, Async, Border, Box, Button, ButtonKind, Checkbox, Color, ControlSize, Column, Each, Image, ImageScaling, ImageSource, List, Overlay, Picker, Progress, ProgressKind, Segmented, Slider, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowStartDragging, windowZoom } from "zapp/grants";
@@ -250,6 +250,7 @@ function run(): i32 {
   app.open(controlsWindow());
   app.open(chatWindow());
   app.open(listWindow());
+  app.open(imagesWindow());
   return app.run();
 }
 
@@ -437,6 +438,50 @@ function listWindow(): Window {
         </Row>
       </Column>
     </Window>
+  );
+}
+
+// A shipped picture in each scaling, and system symbols that take a font and
+// a color the way text does.
+@thread(main)
+function imagesWindow(): Window {
+  const starred = signal(false);
+  return (
+    <Window title="Images" width={420} height={300} minWidth={400} minHeight={260}>
+      <Column style={{ gap: 18, padding: Insets.all(16) }}>
+        <Row style={{ gap: 16 }}>
+          {scaled(ImageScaling.fit, "Fit")}
+          {scaled(ImageScaling.fill, "Fill")}
+          {scaled(ImageScaling.stretch, "Stretch")}
+        </Row>
+        <Row style={{ width: Length.grow(1), gap: 14, alignY: Align.center }}>
+          <Image
+            source={ImageSource.symbol(starred.get() ? "star.fill" : "star")}
+            font={Font.text(TextStyle.title)}
+            color={starred.get() ? Color.accent : Color.secondaryLabel}
+            label={starred.get() ? "Starred" : "Not starred"}
+          />
+          <Button onPress={starred.set(!starred.get())}>{starred.get() ? "Unstar" : "Star"}</Button>
+          <Spacer />
+          <Image source={ImageSource.symbol("folder")} font={Font.system(SystemFont({ size: 24 }))} />
+          <Image source={ImageSource.symbol("gearshape")} />
+          <Image source={ImageSource.symbol("heart.fill")} font={Font.text(TextStyle.largeTitle)} color={Color.danger} />
+        </Row>
+      </Column>
+    </Window>
+  );
+}
+
+// The dunes picture in a 96-point square, scaled one way, with its name.
+@thread(main)
+function scaled(scaling: ImageScaling, name: String): View {
+  return (
+    <Column style={{ gap: 6, alignX: Align.center }}>
+      <Overlay style={{ width: Length.fixed(96), height: Length.fixed(96) }} box={Box({ background: Color.surface, border: Border({ width: 1 }), radius: 6, clip: true })}>
+        <Image source={ImageSource.file("images/dunes.png")} scaling={scaling} style={{ width: Length.grow(1), height: Length.grow(1) }} />
+      </Overlay>
+      <Text color={Color.secondaryLabel}>{name}</Text>
+    </Column>
   );
 }
 

@@ -11,10 +11,11 @@ import clock from "QuartzCore/CABase.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Box, ButtonKind, Color, ControlSize, Font, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, ViewId, WindowSpec, WindowState } from "../host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, ViewId, WindowSpec, WindowState } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor } from "./color.zs";
-import { nsFont } from "./font.zs";
+import { nsFont, symbolConfiguration } from "./font.zs";
+import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
 import { MenuItem } from "../menu.zs";
 import { attachContextMenu } from "./menu.zs";
 import { Page, openPage } from "./page.zs";
@@ -28,6 +29,7 @@ export class MacWindow implements NativeWindow {
   private views: Array<WebKit.NSView>;        // by ViewId; the content view first
   private wraps: Array<boolean>;              // by ViewId: a text, measured wrapped
   private containers: Array<Option<FlippedView>>;   // by ViewId: a container, which setBox paints
+  private images: Array<Option<ImageParts>>;        // by ViewId: an image's NSImageView, inside its view
   private parents: Array<usize>;              // by ViewId: the view it was added to
   private children: Array<Array<usize>>;      // by ViewId: the views added to it, still there
   private vacant: WebKit.NSView;              // in a removed view's place
@@ -50,6 +52,7 @@ export class MacWindow implements NativeWindow {
     this.views.push(this.root);
     this.wraps = Array<boolean>(false);
     this.containers = Array<Option<FlippedView>>(Option.none);
+    this.images = Array<Option<ImageParts>>(Option.none);
     this.parents = Array<usize>(0);
     this.children = Array<Array<usize>>(Array<usize>());
     this.vacant = WebKit.NSView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
@@ -160,6 +163,7 @@ export class MacWindow implements NativeWindow {
       gone.add(id);
       this.views[id] = this.vacant;
       this.containers[id] = Option.none;
+      this.images[id] = Option.none;
       this.children[id] = Array<usize>();
       index = index + 1;
     }
@@ -388,6 +392,29 @@ export class MacWindow implements NativeWindow {
     table.endUpdates();
   }
 
+  // An image's view is an ImageBox, which lays out and clips its
+  // NSImageView.
+  function addImage(inout this, parent: ViewId, scaling: ImageScaling): ViewId {
+    const shown = imageView(scaling);
+    const fills = match (scaling) {
+      fill => true;
+      fit => false;
+      stretch => false;
+      none => false;
+    };
+    let box = new ImageBox(shown, fills);
+    const id = this.add(parent, box, false);
+    this.images[id.index] = Option.some(new ImageParts({ shown: shown }));
+    return id;
+  }
+
+  function setImage(view: ViewId, in source: ImageSource): void {
+    const shown = this.imageOf(view);
+    if (shown == null) return;
+    shown.image = nsImage(in source);
+    this.placeImage(view);
+  }
+
   function visibleRect(scroll: ViewId): Frame {
     const view = this.views[scroll.index];
     if (view instanceof WebKit.NSScrollView) {
@@ -466,6 +493,15 @@ export class MacWindow implements NativeWindow {
   }
 
   function setAccessibilityLabel(view: ViewId, in label: String): void {
+    const shown = this.imageOf(view);
+    if (shown != null) {
+      const cell = shown.cell;
+      if (cell != null) {
+        cell.accessibilityLabel = copy label;
+        cell.accessibilityElement = true;
+      }
+      return;
+    }
     this.views[view.index].accessibilityLabel = copy label;
   }
 
@@ -565,6 +601,11 @@ export class MacWindow implements NativeWindow {
   function setFont(view: ViewId, in font: Font): void {
     const native = this.views[view.index];
     if (native instanceof WebKit.NSTextField) native.font = nsFont(in font);
+    const shown = this.imageOf(view);
+    if (shown != null) {
+      shown.symbolConfiguration = symbolConfiguration(in font);
+      this.placeImage(view);
+    }
   }
 
   function setTextColor(view: ViewId, in color: Color): void {
@@ -600,6 +641,8 @@ export class MacWindow implements NativeWindow {
   function setTint(view: ViewId, in color: Color): void {
     const native = this.views[view.index];
     if (native instanceof WebKit.NSButton) tintButton(native, nsColor(in color));
+    const shown = this.imageOf(view);
+    if (shown != null) shown.contentTintColor = nsColor(in color);
   }
 
   function size(view: ViewId): Size {
@@ -615,6 +658,8 @@ export class MacWindow implements NativeWindow {
   function measure(view: ViewId): Measure {
     const native = this.views[view.index];
     if (this.wraps[view.index] && native instanceof WebKit.NSTextField) return measureText(native);
+    const shown = this.imageOf(view);
+    if (shown != null) return measureImage(shown);
     return measureFitting(native);
   }
 
@@ -630,6 +675,20 @@ export class MacWindow implements NativeWindow {
     const listener = new Listener({ run: run });
     this.listeners.push(new Kept<Listener>({ view: view, item: listener }));
     return listener;
+  }
+
+  // The NSImageView in `view`, if it's an image.
+  private function imageOf(view: ViewId): WebKit.NSImageView | null {
+    match (this.images[view.index]) {
+      some(parts) => return parts.shown;
+      none => return null;
+    }
+  }
+
+  // Lays an image's view out again, for a new image or symbol size.
+  private function placeImage(view: ViewId): void {
+    const box = this.views[view.index];
+    box.resizeSubviewsWithOldSize(box.bounds.size);
   }
 
   // The table in `list`'s scroll view, if it's a list.
@@ -670,6 +729,7 @@ export class MacWindow implements NativeWindow {
     this.views.push(view);
     this.wraps.push(wraps);
     this.containers.push(Option.none);
+    this.images.push(Option.none);
     this.parents.push(parent.index);
     this.children.push(Array<usize>());
     this.children[parent.index].push(id);
@@ -937,6 +997,10 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
 
 // A list's data source and what the table holds of it, weakly.
 @thread(main)
+class ImageParts {
+  shown: WebKit.NSImageView;
+}
+
 class ListParts {
   rows: TableRows;
   source: objc.Adapter<WebKit.NSTableViewDataSource>;

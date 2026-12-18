@@ -403,6 +403,32 @@ doesn't compile, so a new platform's work list is the traits, its
   Text({ value: () => summary, lines: () => 2, align: () => TextAlign.center })
   ```
 
+- `Image` shows `source: () => ImageSource`: a file the app ships
+  (`ImageSource.file("images/cover.jpg")`), found like a font file, from the
+  working folder or the app's `Resources` once bundled, so ship its folder
+  with `build.resources`; or a system symbol by name
+  (`ImageSource.symbol("star.fill")`). A file shows at its own size in
+  points, a symbol at its `font`'s size (body text when unset) in its
+  `color` (`Color.label` when unset), unless `style` sizes it. `scaling`
+  says how the image fills its frame: `fit` (the default: all of it, its
+  shape kept), `fill` (covers the frame, its shape kept, and what overflows
+  is cut), `stretch` (its shape changed), or `none` (its own size, centered,
+  and what overflows is cut). A new source, or a new font for a symbol,
+  remeasures it. A screen reader skips an image until it has a `label`. A
+  file that's missing or isn't an image, or a symbol name that isn't one,
+  shows nothing and logs a line. On macOS an image is an `NSImageView`
+  loaded with `NSImage`'s `initWithContentsOfFile` or
+  `imageWithSystemSymbolName`, and a symbol's font is an
+  `NSImageSymbolConfiguration`: a text style's, or regular weight at a
+  font's size. Symbols are Apple's SF Symbols, so another platform will show
+  nothing for one. There are no URLs, asset catalogs, or animated images
+  yet.
+
+  ```z
+  Image({ source: () => ImageSource.file("images/cover.jpg"), scaling: ImageScaling.fill, label: () => "Album cover" })
+  Image({ source: () => ImageSource.symbol("star.fill"), font: () => Font.text(TextStyle.title), color: () => Color.accent })
+  ```
+
 - `Button` takes an optional `kind: () => ButtonKind`, `size: () =>
   ControlSize`, and `tint: () => Color`; unset, it is a standard, regular
   button in the platform's colors. A kind is `standard`, `primary` (the
@@ -592,6 +618,7 @@ doesn't compile, so a new platform's work list is the traits, its
   | `Picker` | NSPopUpButton; its items added through its menu, so repeated titles stay | fit |
   | `Segmented` | NSSegmentedControl, one selected | fit |
   | `Progress` | NSProgressIndicator, bar or spinning style | a bar grows in width; a spinner fits |
+  | `Image` | NSImageView in an NSView that clips it; filling, the image view takes the image's shape, centered | fit (the image's own size) |
   | `WebView` | WKWebView | grow on both axes |
   | `Split` | NSSplitView | grow on both axes |
   | `Sidebar` | NSVisualEffectView, sidebar material | a column |
