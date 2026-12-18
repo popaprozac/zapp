@@ -9,21 +9,31 @@ import { Glob } from "bun";
 const allowed = (path: string) =>
   path.includes("/src/macos/") || path === "packages/zapp/src/target.zs";
 
-const platformLine = [
-  /^import\s.*\sfrom\s+"[^"]+\.h"/, // a native header
-  /^import\s.*\sfrom\s+"std\/objc"/,
-  /^(import|export)\s.*\sfrom\s+"[^"]*\/macos\/[^"]*"/, // a backend module
-  /^@raw\((c|cpp|objc)\)/, // a raw native body
-];
+// An import or re-export, whose braces can span lines.
+const moduleStatement = /^[ \t]*(?:import|export)\s+[\w$*,\s]*(?:\{[^}]*\}\s*)?from\s+"([^"]+)"/gm;
+const rawBody = /^[ \t]*@raw\((?:c|cpp|objc)\)/gm; // a raw native body
+const platformModule = (module: string) =>
+  module.endsWith(".h") || module === "std/objc" || module.includes("/macos/");
+
+// Each piece of platform code in `text`, with the line it starts on.
+function platformCode(text: string): { line: number; code: string }[] {
+  const found = [...text.matchAll(moduleStatement)].filter((match) => platformModule(match[1]!));
+  found.push(...text.matchAll(rawBody));
+  return found
+    .map((match) => ({ line: text.slice(0, match.index).split("\n").length, code: match[0].trim().replace(/\s+/g, " ") }))
+    .sort((a, b) => a.line - b.line);
+}
+
+// A re-export split over lines, which a scan line by line let through.
+const split = 'export {\n  openFile,\n} from "./macos/dialog.zs";\nimport { Set } from "std/collections";\n';
+if (platformCode(split).length !== 1) throw new Error("check-platform's patterns miss a re-export split over lines");
 
 const problems: string[] = [];
 for await (const path of new Glob("packages/*/src/**/*.zs").scan(".")) {
   if (allowed(path)) continue;
-  const lines = (await Bun.file(path).text()).split("\n");
-  const hits = lines
-    .map((line, index) => ({ line: line.trim(), number: index + 1 }))
-    .filter(({ line }) => platformLine.some((pattern) => pattern.test(line)));
-  for (const hit of hits) problems.push(`${path}:${hit.number}: platform code outside src/macos/: ${hit.line}`);
+  for (const hit of platformCode(await Bun.file(path).text())) {
+    problems.push(`${path}:${hit.line}: platform code outside src/macos/: ${hit.code}`);
+  }
 }
 
 if (problems.length > 0) {

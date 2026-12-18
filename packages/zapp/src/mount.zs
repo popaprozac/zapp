@@ -122,15 +122,7 @@ export class WindowTree {
 
   // Effects reach the tree through a weak link, as native callbacks do.
   function bindTitle(inout this, title: @thread(main) () => String): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const text = title();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => tree.native.setTitle(in text);
-        failure(error) => {}
-      }
-    });
+    this.bindProp(move () => title(), move (tree: WindowTree, text: String): void => tree.native.setTitle(in text));
   }
 
   // Two-way: the window writes each signal when the user changes it, and
@@ -140,16 +132,8 @@ export class WindowTree {
     match (in fullscreen) {
       some(signal) => {
         const wanted = signal;
-        const link = weak this;
-        this.effects.items.push(move (): void => {
-          const want = wanted.get();
-          const upgraded = attempt link.upgrade();
-          match (upgraded) {
-            success(tree) => {
-              if (want != tree.native.state().fullscreen) tree.native.setFullscreen(want);
-            }
-            failure(error) => {}
-          }
+        this.bindProp(move () => wanted.get(), move (tree: WindowTree, want: boolean): void => {
+          if (want != tree.native.state().fullscreen) tree.native.setFullscreen(want);
         });
       }
       none => {}
@@ -157,16 +141,8 @@ export class WindowTree {
     match (in minimized) {
       some(signal) => {
         const wanted = signal;
-        const link = weak this;
-        this.effects.items.push(move (): void => {
-          const want = wanted.get();
-          const upgraded = attempt link.upgrade();
-          match (upgraded) {
-            success(tree) => {
-              if (want != tree.native.state().minimized) tree.native.setMinimized(want);
-            }
-            failure(error) => {}
-          }
+        this.bindProp(move () => wanted.get(), move (tree: WindowTree, want: boolean): void => {
+          if (want != tree.native.state().minimized) tree.native.setMinimized(want);
         });
       }
       none => {}
@@ -174,16 +150,8 @@ export class WindowTree {
     match (in zoomed) {
       some(signal) => {
         const wanted = signal;
-        const link = weak this;
-        this.effects.items.push(move (): void => {
-          const want = wanted.get();
-          const upgraded = attempt link.upgrade();
-          match (upgraded) {
-            success(tree) => {
-              if (want != tree.native.state().zoomed) tree.native.setZoomed(want);
-            }
-            failure(error) => {}
-          }
+        this.bindProp(move () => wanted.get(), move (tree: WindowTree, want: boolean): void => {
+          if (want != tree.native.state().zoomed) tree.native.setZoomed(want);
         });
       }
       none => {}
@@ -396,91 +364,42 @@ export class WindowTree {
   // Sets the view's text to each value: a text's value or a button's title.
   // The node is remeasured when it changes.
   function bindText(inout this, view: ViewId, node: Node, value: @thread(main) () => String throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const text = try value();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => {
-          if (tree.native.setText(view, in text)) {
-            let changed = node;
-            changed.invalidate();
-          }
-        }
-        failure(error) => {}
+    this.bindProp(value, move (tree: WindowTree, text: String): void => {
+      if (tree.native.setText(view, in text)) {
+        let changed = node;
+        changed.invalidate();
       }
     });
   }
 
   function bindEnabled(inout this, view: ViewId, enabled: @thread(main) () => boolean throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const value = try enabled();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => tree.native.setEnabled(view, value);
-        failure(error) => {}
-      }
-    });
+    this.bindProp(enabled, move (tree: WindowTree, on: boolean): void => tree.native.setEnabled(view, on));
   }
 
   // Shows the signal's value in a text field.
   function bindField(inout this, view: ViewId, value: Signal<String>): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const text = value.get();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => tree.native.setFieldText(view, in text);
-        failure(error) => {}
-      }
-    });
+    this.bindProp(move () => value.get(), move (tree: WindowTree, text: String): void => tree.native.setFieldText(view, in text));
   }
 
   // Shows the signal's value in a toggle.
   function bindOn(inout this, view: ViewId, value: Signal<boolean>): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const checked = value.get();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => tree.native.setOn(view, checked);
-        failure(error) => {}
-      }
-    });
+    this.bindProp(move () => value.get(), move (tree: WindowTree, checked: boolean): void => tree.native.setOn(view, checked));
   }
 
   // Shows each value in a slider or a progress.
   function bindValue(inout this, view: ViewId, value: @thread(main) () => f64 throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const shown = try value();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => tree.native.setValue(view, shown);
-        failure(error) => {}
-      }
-    });
+    this.bindProp(value, move (tree: WindowTree, shown: f64): void => tree.native.setValue(view, shown));
   }
 
   // Shows each list of options in a choice, with the signal's selection;
   // new options remeasure it.
   function bindChoice(inout this, view: ViewId, node: Node, options: @thread(main) () => Array<String> throws NotReady, selection: Signal<usize>): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const list = try options();
-      const index = selection.get();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => {
-          if (tree.native.setOptions(view, in list)) {
-            let changed = node;
-            changed.invalidate();
-          }
-          tree.native.setSelection(view, index);
-        }
-        failure(error) => {}
+    this.bindProp(options, move (tree: WindowTree, list: Array<String>): void => {
+      if (tree.native.setOptions(view, in list)) {
+        let changed = node;
+        changed.invalidate();
       }
+      tree.native.setSelection(view, selection.get());
     });
   }
 
@@ -495,68 +414,28 @@ export class WindowTree {
 
   // Paints a container with each box.
   function bindBox(inout this, view: ViewId, box: @thread(main) () => Box throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const paint = try box();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => tree.native.setBox(view, in paint);
-        failure(error) => {}
-      }
-    });
+    this.bindProp(box, move (tree: WindowTree, paint: Box): void => tree.native.setBox(view, in paint));
   }
 
   // Sets a text's font to each value; the node is remeasured.
   function bindFont(inout this, view: ViewId, node: Node, font: @thread(main) () => Font throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const value = try font();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => {
-          tree.native.setFont(view, in value);
-          let changed = node;
-          changed.invalidate();
-        }
-        failure(error) => {}
-      }
+    this.bindProp(font, move (tree: WindowTree, value: Font): void => {
+      tree.native.setFont(view, in value);
+      let changed = node;
+      changed.invalidate();
     });
   }
 
   function bindTextColor(inout this, view: ViewId, color: @thread(main) () => Color throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const value = try color();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => tree.native.setTextColor(view, in value);
-        failure(error) => {}
-      }
-    });
+    this.bindProp(color, move (tree: WindowTree, value: Color): void => tree.native.setTextColor(view, in value));
   }
 
   function bindTextAlign(inout this, view: ViewId, align: @thread(main) () => TextAlign throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const value = try align();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => tree.native.setTextAlign(view, value);
-        failure(error) => {}
-      }
-    });
+    this.bindProp(align, move (tree: WindowTree, value: TextAlign): void => tree.native.setTextAlign(view, value));
   }
 
   function bindSelectable(inout this, view: ViewId, selectable: @thread(main) () => boolean throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const value = try selectable();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => tree.native.setSelectable(view, value);
-        failure(error) => {}
-      }
-    });
+    this.bindProp(selectable, move (tree: WindowTree, value: boolean): void => tree.native.setSelectable(view, value));
   }
 
   function runtime(): Runtime {
@@ -565,74 +444,48 @@ export class WindowTree {
 
   // What a screen reader calls the view.
   function bindLabel(inout this, view: ViewId, label: @thread(main) () => String throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const value = try label();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => tree.native.setAccessibilityLabel(view, in value);
-        failure(error) => {}
-      }
-    });
+    this.bindProp(label, move (tree: WindowTree, value: String): void => tree.native.setAccessibilityLabel(view, in value));
   }
 
   // A line limit changes the text's measured size.
   function bindLines(inout this, view: ViewId, node: Node, lines: @thread(main) () => u32 throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const value = try lines();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => {
-          tree.native.setLines(view, value);
-          let changed = node;
-          changed.invalidate();
-        }
-        failure(error) => {}
-      }
+    this.bindProp(lines, move (tree: WindowTree, value: u32): void => {
+      tree.native.setLines(view, value);
+      let changed = node;
+      changed.invalidate();
     });
   }
 
   // A button's kind and size change its measured size.
   function bindButtonKind(inout this, view: ViewId, node: Node, kind: @thread(main) () => ButtonKind throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const value = try kind();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => {
-          tree.native.setButtonKind(view, value);
-          let changed = node;
-          changed.invalidate();
-        }
-        failure(error) => {}
-      }
+    this.bindProp(kind, move (tree: WindowTree, value: ButtonKind): void => {
+      tree.native.setButtonKind(view, value);
+      let changed = node;
+      changed.invalidate();
     });
   }
 
   function bindControlSize(inout this, view: ViewId, node: Node, size: @thread(main) () => ControlSize throws NotReady): void {
-    const link = weak this;
-    this.effects.items.push(move (): void => {
-      const value = try size();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(tree) => {
-          tree.native.setControlSize(view, value);
-          let changed = node;
-          changed.invalidate();
-        }
-        failure(error) => {}
-      }
+    this.bindProp(size, move (tree: WindowTree, value: ControlSize): void => {
+      tree.native.setControlSize(view, value);
+      let changed = node;
+      changed.invalidate();
     });
   }
 
   function bindTint(inout this, view: ViewId, color: @thread(main) () => Color throws NotReady): void {
+    this.bindProp(color, move (tree: WindowTree, value: Color): void => tree.native.setTint(view, in value));
+  }
+
+  // One effect that hands each value `read` gives to `apply`, with this tree,
+  // until the window goes.
+  private function bindProp<T>(inout this, read: @thread(main) () => T throws NotReady, apply: @thread(main) (tree: WindowTree, value: T) => void): void {
     const link = weak this;
     this.effects.items.push(move (): void => {
-      const value = try color();
+      const value = try read();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
-        success(tree) => tree.native.setTint(view, in value);
+        success(tree) => apply(tree, value);
         failure(error) => {}
       }
     });

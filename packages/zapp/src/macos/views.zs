@@ -169,38 +169,10 @@ export class MacWindow implements NativeWindow {
       index = index + 1;
     }
     this.pages = move pages;
-    let connections = Array<Kept<objc.Connection>>();
-    index = 0;
-    while (index < this.connections.length) {
-      const kept = this.connections[index];
-      if (!gone.has(kept.view)) connections.push(kept);
-      index = index + 1;
-    }
-    this.connections = move connections;
-    let menus = Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>();
-    index = 0;
-    while (index < this.menus.length) {
-      const kept = this.menus[index];
-      if (!gone.has(kept.view)) menus.push(kept);
-      index = index + 1;
-    }
-    this.menus = move menus;
-    let listeners = Array<Kept<Listener>>();
-    index = 0;
-    while (index < this.listeners.length) {
-      const kept = this.listeners[index];
-      if (!gone.has(kept.view)) listeners.push(kept);
-      index = index + 1;
-    }
-    this.listeners = move listeners;
-    let edits = Array<Kept<EditListener>>();
-    index = 0;
-    while (index < this.edits.length) {
-      const kept = this.edits[index];
-      if (!gone.has(kept.view)) edits.push(kept);
-      index = index + 1;
-    }
-    this.edits = move edits;
+    this.connections = remaining(copy this.connections, in gone);
+    this.menus = remaining(copy this.menus, in gone);
+    this.listeners = remaining(copy this.listeners, in gone);
+    this.edits = remaining(copy this.edits, in gone);
     let presses = Array<PressListener>();
     index = 0;
     while (index < this.presses.length) {
@@ -586,6 +558,16 @@ export class MacWindow implements NativeWindow {
 class Kept<T> {
   view: usize;
   item: T;
+}
+
+// What `items` keeps for views that aren't `gone`.
+@thread(main)
+function remaining<T>(items: Array<Kept<T>>, in gone: Set<usize>): Array<Kept<T>> {
+  let left = Array<Kept<T>>();
+  for (const kept of items) {
+    if (!gone.has(kept.view)) left.push(kept);
+  }
+  return left;
 }
 
 // A checkbox or a switch, off.
