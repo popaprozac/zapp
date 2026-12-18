@@ -60,7 +60,7 @@ export function message(in options: MessageOptions): Option<usize> {
   const alert = alertFor(in options);
   const response = alert.runModal();
   const first = AppKit.NSAlertFirstButtonReturn;
-  if (response < first || response >= first + i64(options.buttons.length)) return Option.none;
+  if (response < first || response >= first + i64(alert.buttons.count)) return Option.none;
   return Option.some(usize(response - first));
 }
 
@@ -91,6 +91,8 @@ internal function alertFor(in options: MessageOptions): AppKit.NSAlert {
   for (const title of options.buttons) {
     alert.addButtonWithTitle(title);
   }
+  // AppKit shows an OK of its own for none, which message() couldn't count.
+  if (options.buttons.length == 0) alert.addButtonWithTitle("OK");
   if (options.critical) alert.alertStyle = AppKit.NSAlertStyleCritical;
   return alert;
 }

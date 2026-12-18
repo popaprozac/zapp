@@ -666,6 +666,12 @@ export class WindowTree {
     });
     this.effects = outer;
     const node = built.node;
+    // A fragment that fills (a window's, a pane's or a scroll's content) is
+    // never laid out itself, so what it shows takes its fill.
+    const passed = fragment.style();
+    const own = node.style();
+    let styled = node;
+    styled.setStyle(Style({ ...own, width: isFit(own.width) ? passed.width : own.width, height: isFit(own.height) ? passed.height : own.height }));
     let holder = fragment;
     holder.insert(node, index);
     let top: Option<ViewId> = Option.none;

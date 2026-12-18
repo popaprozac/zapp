@@ -48,3 +48,15 @@ test "an alert gets its text, buttons in order, and style" {
   expect(count).toEqual(2);
   expect(alert.alertStyle == AppKit.NSAlertStyleCritical).toEqual(true);
 }
+
+@thread(main)
+test "an alert given no buttons gets an OK, so pressing it reads as the first" {
+  const alert = alertFor(MessageOptions({ message: "Saved", buttons: Array<String>() }));
+  const count = alert.buttons.count;
+  expect(count).toEqual(1);
+  const button = alert.buttons.objectAtIndex(0);
+  if (button instanceof AppKit.NSButton) {
+    const title: String = button.title;
+    expect(title).toEqual("OK");
+  }
+}
