@@ -695,7 +695,12 @@ view.dispose();  // disposes the effect and runs its cleanups
 - Ownership: a computation created inside `rt.root` or while another
   computation runs is owned by it. When the owner re-runs or is disposed, what
   it owns is disposed first, then cleanups registered with `rt.onCleanup` run,
-  newest first. `rt.untrack` reads without subscribing.
+  newest first, reading without subscribing. A stale owner runs before what
+  it owns, so a Show's child never runs with the values that hide it. A memo
+  has no dispose of its own: it goes with its owner. `rt.untrack` reads
+  without subscribing.
+- A memo that reads itself back through another memo gets its last value
+  instead of recomputing again.
 - A flush applies queued writes, then runs stale effects, and repeats while
   effects queue more writes. After 100 rounds it stops and asks the scheduler
   for another flush, so a cycle of effects cannot hold the thread.

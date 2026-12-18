@@ -1,6 +1,6 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
-import { Runtime, RuntimeOptions, Scheduler } from "../src/signals.zs";
+import { Memo, Runtime, RuntimeOptions, Scheduler } from "../src/signals.zs";
 
 // Closures stored in the runtime own their captures, so tests record through
 // a shared class instead of a local.
@@ -465,4 +465,101 @@ test "isLoading and failure read an async value and memo without throwing" {
   rt.flush();
   expect(greeting.isLoading()).toEqual(false);
   expect(reasonOf(user.failure())).toEqual("");
+}
+
+// Reads a memo made after the one reading it, to close a cycle.
+@thread(main)
+class Later {
+  memo: Option<Memo<i32>>;
+
+  function read(): i32 {
+    match (in this.memo) {
+      some(memo) => return memo.get();
+      none => return 0;
+    }
+  }
+}
+
+@thread(main)
+test "an effect's owner runs before it, so a child never runs with what removes it" {
+  const rt = manual();
+  const log = Log.create();
+  const sel = rt.signal(0);
+  const mode = rt.signal(1);
+  const ok = rt.memoWith(move (): boolean => sel.get() >= 0 && mode.get() > 0, move (in previous: boolean, in next: boolean): boolean => previous == next);
+  const view = rt.root(move (): void => {
+    rt.effect(move (): void => {
+      if (ok.get()) rt.effect(move (): void => log.add(sel.get()));
+    });
+  });
+  rt.flush();
+  mode.set(2);   // ok stays true, but recomputes and subscribes to sel again, after the child
+  rt.flush();
+  sel.set(-1);
+  rt.flush();
+  expect(log.count()).toEqual(1);
+  expect(log.last()).toEqual(0);
+  view.dispose();
+}
+
+@thread(main)
+test "a memo cycle reads the last value instead of recomputing forever" {
+  const rt = manual();
+  const source = rt.signal(1);
+  const later = new Later({ memo: Option<Memo<i32>>.none });
+  const first = rt.memo(move (): i32 => source.get() + later.read());
+  const second = rt.memo(move (): i32 => first.get() * 10);
+  let link = later;
+  link.memo = Option.some(second);
+  source.set(2);
+  rt.flush();
+  expect(second.get()).toEqual(120);
+}
+
+@thread(main)
+test "a read in a cleanup doesn't subscribe the computation running it" {
+  const rt = manual();
+  const runs = Log.create();
+  const seen = Log.create();
+  const show = rt.signal(true);
+  const draft = rt.signal(1);
+  const child = rt.root(move (): void => {
+    rt.effect(move (): void => rt.onCleanup(move (): void => seen.add(draft.get())));
+  });
+  const parent = rt.root(move (): void => {
+    rt.effect(move (): void => {
+      runs.add(1);
+      if (!show.get()) child.dispose();
+    });
+  });
+  rt.flush();
+  show.set(false);
+  rt.flush();
+  expect(seen.count()).toEqual(1);
+  draft.set(2);
+  rt.flush();
+  expect(runs.count()).toEqual(2);
+  parent.dispose();
+}
+
+@thread(main)
+test "an effect that keeps writing what it reads stops after 100 rounds and asks for another flush" {
+  const requests = Log.create();
+  const runs = Log.create();
+  const rt = new Runtime(RuntimeOptions({
+    scheduler: new CountingScheduler({ log: requests }),
+  }));
+  const count = rt.signal(0);
+  const view = rt.root(move (): void => {
+    rt.effect(move (): void => {
+      const seen = count.get();
+      runs.add(seen);
+      count.set(seen + 1);
+    });
+  });
+  expect(requests.count()).toEqual(1);
+  rt.flush();
+  expect(runs.count()).toEqual(100);
+  expect(requests.count()).toEqual(2);
+  view.dispose();
 }

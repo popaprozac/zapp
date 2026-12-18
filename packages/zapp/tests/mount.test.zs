@@ -327,6 +327,34 @@ test "a shown child mounts in its parent's stack; hidden, its views go and its e
 }
 
 @thread(main)
+test "a shown child never runs with what hides it, even after its Show re-ran alone" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const ready = rt.signal(true);
+  const notes = rt.signal(Array<String>("a", "b"));
+  const selected = rt.signal(usize(1));
+  const content: View = Column({
+    children: Array<View>(
+      Show({
+        when: move () => ready.get() && selected.get() < notes.get().length,
+        child: move (): View => Text({ value: move (): String => {
+          const all = notes.get();
+          return copy all[selected.get()];
+        } }),
+      }),
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  log.clear();
+  ready.set(true);   // every write notifies: the Show's effect re-runs alone, after its child
+  rt.flush();
+  notes.set(Array<String>("a"));   // the selected note goes; the child would read past the end
+  rt.flush();
+  expect(log.take()).toEqual("remove 2");
+}
+
+@thread(main)
 test "an async view shows loading, then ready, keeps ready while it reloads, and shows each failure" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
