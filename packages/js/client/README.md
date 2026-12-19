@@ -10,7 +10,7 @@ import { writeText } from "@zapp/client/clipboard";
 
 const editor = connect("editor");   // the name in the WebView's Bridge
 editor.signals.title.subscribe((title) => {
-  document.title = String(title);   // unknown unless the app declares this bridge in Bridges
+  document.title = title;           // typed from zapp.gen.d.ts, which zapp dev and zapp build write
 });
 await editor.commands.save({ text: "Hello" });
 await writeText("Hello");            // the bridge must grant clipboardWriteText()

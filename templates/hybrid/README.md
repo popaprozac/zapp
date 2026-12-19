@@ -43,6 +43,10 @@ one command, and grants one platform call:
 - `shellOpenURL()` lets the page call `openURL` from `@zapp/client/shell`, so
   the footer link opens in the default browser rather than in the window.
 
+`zapp dev` and `zapp build` write the bridge's types to `zapp.gen.d.ts`, which
+`web/jsconfig.json` includes, so an editor knows `count` is a number and
+`greet` takes a string. The file is generated and stays out of git.
+
 A bridge also carries channels, and it grants the page platform calls such as
 the clipboard, dialogs, and window controls. A call the bridge doesn't grant
 rejects with `BridgeError` code `absent`. `examples/kitchen-sink` uses all of

@@ -1,5 +1,6 @@
 // zapp build: builds the pages with build.command, compiles .zx files with zx,
-// and builds the app with `z build --release`, then puts both in a macOS app
+// and builds the app with `z build --release` while it writes the page's types
+// (zapp.gen.d.ts), then puts the app and the pages in a macOS app
 // bundle, build/<name>.app:
 // the executable in Contents/MacOS, each build.resources folder in
 // Contents/Resources, and an Info.plist. Signed ad hoc, so the signature seals
@@ -11,11 +12,12 @@ import { join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
 import { SettingsError, readManifest, readSettings } from "./settings.ts";
+import { logTypes } from "./types.ts";
 
 export class BuildError extends Error {}
 
 export type BuildOptions = {
-  log?: (line: string) => void; // each output line, labeled [build], [zx], [z], or [sign]
+  log?: (line: string) => void; // each output line, labeled [build], [zx], [z], [types], or [sign]
 };
 
 // Returns the app bundle's path.
@@ -32,7 +34,10 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   const command = settings.build?.command;
   if (command) await run("the build command", "sh", ["-c", command], folder, (line) => log(`[build] ${line}`));
   const markup = await zx(folder, log);
-  await run("z build", "z", ["build", folder, "--release"], folder, (line) => log(`[z] ${sourceLocations(line, markup, folder)}`));
+  await Promise.all([
+    run("z build", "z", ["build", folder, "--release"], folder, (line) => log(`[z] ${sourceLocations(line, markup, folder)}`)),
+    logTypes(folder, log),
+  ]);
   const executable = join(folder, "build", target.name);
   if (!existsSync(executable)) throw new BuildError(`z build made no ${executable}`);
 
