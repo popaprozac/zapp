@@ -51,6 +51,7 @@ export {
   Tab,
   Tabs,
   Text,
+  TextArea,
   TextField,
   WebView,
 } from "./view.zs";

@@ -896,6 +896,39 @@ test "a slider is horizontal in its range, shows a value set on it, and reports 
 }
 
 @thread(main)
+test "a text area is a plain-text view in a scroll view that shows text set on it, reports the user's edits, and stops editing when disabled" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const seen = new Reported({ text: "" });
+  const notes = window.addTextArea(window.content(), move (in text: String): void => {
+    seen.text = `${seen.text}${text}; `;
+  });
+  window.setFieldText(notes, "one\ntwo");
+  const found = viewAt(window, Array<usize>(0));
+  expect(found instanceof WebKit.NSScrollView).toEqual(true);
+  if (found instanceof WebKit.NSScrollView) {
+    const area = found.documentView;
+    expect(area instanceof WebKit.NSTextView).toEqual(true);
+    if (area instanceof WebKit.NSTextView) {
+      const shown: String = area.string;
+      expect(shown).toEqual("one\ntwo");
+      expect(area.richText).toEqual(false);
+      // Text set on it isn't the user's.
+      expect(seen.text).toEqual("");
+      objc.pool((): void => {
+        area.replaceCharactersInRange(WebKit.NSMakeRange(7, 0), withString: "!");
+        area.didChangeText();
+      });
+      expect(seen.text).toEqual("one\ntwo!; ");
+      window.setEnabled(notes, false);
+      expect(area.editable).toEqual(false);
+      window.setEnabled(notes, true);
+      expect(area.editable).toEqual(true);
+    }
+  }
+}
+
+@thread(main)
 test "a stepper has its step and range and reports the user's steps" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));

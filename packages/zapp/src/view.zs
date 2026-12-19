@@ -1166,6 +1166,30 @@ export struct Slider implements View {
   }
 }
 
+// A multi-line plain-text editor. Two-way, as a text field's value is: the
+// user's edits set `value`, and setting it shows in the editor. It scrolls
+// when the text is taller than it is.
+@thread(main)
+export struct TextArea implements View {
+  value: Signal<String>;
+  enabled: @thread(main) () => boolean throws NotReady = () => true;
+  style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const edits = this.value;
+    const settle = tree.settle;
+    const control = tree.native.addTextArea(parent, move (in text: String): void => {
+      edits.set(copy text);
+      settle();
+    });
+    const node = Node.leaf(this.style, tree.native.measure(control));
+    tree.place(node, control);
+    tree.bindField(control, this.value);
+    tree.bindEnabled(control, this.enabled);
+    return node;
+  }
+}
+
 // Up and down arrows that change `value` by `step`, from `min` to `max`.
 // Two-way: the user's clicks set it, and setting it shows. It shows no
 // number; put a Text beside it.

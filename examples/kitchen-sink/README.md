@@ -23,8 +23,9 @@ opens one window, and its buttons open the others:
 - **Images**: a picture the app ships (`images/dunes.png`) scaled to fit,
   fill, and stretch a square, and system symbols at a font's size and in a
   color. Star switches one symbol for another.
-- **Stepper and Dates**: a `Stepper`, and a `DatePicker` as a field and as
-  a calendar sharing one day, each with a text that reads its signal back.
+- **Notes and Dates**: a `Stepper`, a `DatePicker` as a field and as a
+  calendar sharing one day, and a `TextArea` that fills the rest of the
+  window, each with a text that reads its signal back.
 - **Library**: a window in AppKit's shape, with a sidebar the window's full
   height, the content, an inspector, and a toolbar over all three: a toggle
   for each pane, New Note and Delete (off at none), and a search field. The
