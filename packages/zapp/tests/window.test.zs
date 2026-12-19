@@ -1074,6 +1074,48 @@ function toolbarNames(in toolbar: WebKit.NSToolbar): String {
 }
 
 @thread(main)
+test "a toolbar's search field reports its text as the user types, and submits on Return" {
+  const options = Window({ title: () => "", width: 600, height: 400, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const seen = new Reported({ text: "" });
+  const slots = Array<ToolbarSlot>(ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.search, label: "Search", icon: Option.none }));
+  window.setToolbar(in slots, (index: usize): void => {}, move (index: usize, in text: String): void => {
+    seen.text = `${seen.text}${text}; `;
+  }, move (index: usize): void => {
+    seen.text = `${seen.text}submit; `;
+  });
+  let native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native != null) {
+    const toolbar = native.toolbar;
+    expect(toolbar != null).toEqual(true);
+    if (toolbar != null) {
+      const item = toolbar.items.objectAtIndex(0);
+      expect(item instanceof WebKit.NSSearchToolbarItem).toEqual(true);
+      if (item instanceof WebKit.NSSearchToolbarItem) {
+        const field = item.searchField;
+        // Text set on it isn't the user's.
+        window.setToolbarText(0, "a");
+        expect(seen.text).toEqual("");
+        // A keystroke: AppKit's field editor tells the field its text changed.
+        const editor = native.fieldEditor(true, forObject: field);
+        expect(editor != null).toEqual(true);
+        if (editor != null) {
+          objc.pool((): void => {
+            field.stringValue = "ab";
+            editor.string = "ab";
+            field.textDidChange(WebKit.NSNotification.notificationWithName(WebKit.NSTextDidChangeNotification, object: editor));
+          });
+        }
+        expect(seen.text).toEqual("ab; ");
+        field.performClick(null);
+        expect(seen.text).toEqual("ab; ab; submit; ");
+      }
+    }
+  }
+}
+
+@thread(main)
 test "a window with a sidebar and an inspector splits into AppKit's panes, and its toolbar follows their edges" {
   const options = Window({ title: () => "", width: 900, height: 500, sidebar: Spacer(), inspector: Spacer(), content: Spacer() });
   let window = new MacWindow(specOf(in options));

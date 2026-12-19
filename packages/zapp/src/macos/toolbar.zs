@@ -16,6 +16,7 @@ export class NativeToolbar {
   delegate: objc.Adapter<WebKit.NSToolbarDelegate>;
   buttons: Array<WebKit.NSToolbarItem | null>;   // by slot: a button's item
   fields: Array<WebKit.NSSearchField | null>;   // by slot: a search's field
+  searches: Array<objc.Adapter<WebKit.NSSearchFieldDelegate>>;   // the fields hold them weakly
   connections: Array<objc.Connection>;
 
   function setEnabled(index: usize, enabled: boolean): void {
@@ -38,6 +39,7 @@ export class NativeToolbar {
 export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sidebar: boolean, inspector: boolean, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): NativeToolbar {
   let buttons = Array<WebKit.NSToolbarItem | null>();
   let fields = Array<WebKit.NSSearchField | null>();
+  let searches = Array<objc.Adapter<WebKit.NSSearchFieldDelegate>>();
   let connections = Array<objc.Connection>();
   let built = Array<WebKit.NSToolbarItem>();
   let index: usize = 0;
@@ -67,11 +69,14 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
         let search = item.searchField;
         search.placeholderString = copy slots[at].label;
         search.sendsWholeSearchString = true;   // the action comes on Return and on clearing
+        // Each keystroke reports the text through the delegate. The action
+        // submits on Return, and reports the empty text, without submitting,
+        // on clearing, which isn't a keystroke.
+        const edits = new SearchEdits({ run: move (in text: String): void => edited(at, in text) });
+        const typed = objc.adapt<WebKit.NSSearchFieldDelegate>(edits);
+        search.delegate = typed;
+        searches.push(typed);
         const reads = search;
-        // shortcut: the text reaches core code on Return or clearing only, not
-        // as the user types; a delegate's controlTextDidChange: needs Z to
-        // adapt inherited protocol methods (popaprozac/z#94). Clearing reports
-        // the empty text without submitting.
         connections.push(objc.connect(search, move (): void => {
           const text: String = reads.stringValue;
           edited(at, in text);
@@ -100,7 +105,7 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
   const toolbar = WebKit.NSToolbar.alloc().initWithIdentifier(copy name);
   toolbar.displayMode = WebKit.NSToolbarDisplayModeIconOnly;
   toolbar.delegate = delegate;
-  return new NativeToolbar({ toolbar: toolbar, delegate: delegate, buttons: buttons, fields: fields, connections: connections });
+  return new NativeToolbar({ toolbar: toolbar, delegate: delegate, buttons: buttons, fields: fields, searches: searches, connections: connections });
 }
 
 // Each slot in `group`, in order, by its identifier: a built item's, or one
@@ -166,5 +171,20 @@ class ToolbarSource implements WebKit.NSToolbarDelegate {
       index = index + 1;
     }
     return null;
+  }
+}
+
+// A search field's delegate: its text after each keystroke, which setting its
+// string doesn't send.
+@thread(main)
+class SearchEdits implements WebKit.NSSearchFieldDelegate {
+  run: @thread(main) (in text: String) => void;
+
+  function controlTextDidChange(in notification: WebKit.NSNotification): void as "controlTextDidChange:" {
+    const field = notification.object;
+    if (field instanceof WebKit.NSSearchField) {
+      const text: String = field.stringValue;
+      this.run(in text);
+    }
   }
 }

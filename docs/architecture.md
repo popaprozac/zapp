@@ -221,7 +221,7 @@ doesn't compile, so a new platform's work list is the traits, its
   (`ToolbarSearch`: a two-way `value`, a `placeholder`, `onSubmit` on
   Return), a `space`, a `flexibleSpace`, or `toggleSidebar` and
   `toggleInspector`, which AppKit runs. The search field's text reaches
-  `value` on Return and on clearing, not as the user types. The items are
+  `value` as the user types and on clearing. The items are
   set once, when the window opens; a button's `enabled` and a search's
   `value` follow their signals.
 - Zooming, from any source (the green button, the title bar, Window > Zoom,
