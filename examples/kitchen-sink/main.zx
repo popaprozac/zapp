@@ -340,79 +340,79 @@ function chatWindow(): Window {
   );
 }
 
-// 1 to `count`.
+// One of the list window's tracks. Its key is its id, so a renamed track
+// keeps its row.
+struct Track {
+  id: i32;
+  title: String;
+}
+
+// Tracks 1 to `count`.
 @thread(main)
-function numbers(count: i32): Array<i32> {
-  let all = Array<i32>();
+function tracks(count: i32): Array<Track> {
+  let all = Array<Track>();
   let at: i32 = 1;
   while (at <= count) {
-    all.push(at);
+    all.push(Track({ id: at, title: `Track ${at}` }));
     at = at + 1;
   }
   return all;
 }
 
 // `all` without the track whose key is `key`, or with it first, or with it
-// added.
+// renamed.
 @thread(main)
-function without(all: Array<i32>, key: Option<String>): Array<i32> {
-  let kept = Array<i32>();
+function without(all: Array<Track>, key: Option<String>): Array<Track> {
+  let kept = Array<Track>();
   for (const track of all) {
-    if (!isKey(track, in key)) kept.push(track);
+    if (!isKey(in track, in key)) kept.push(copy track);
   }
   return kept;
 }
 
 @thread(main)
-function toTop(all: Array<i32>, key: Option<String>): Array<i32> {
-  let moved = Array<i32>();
+function toTop(all: Array<Track>, key: Option<String>): Array<Track> {
+  let moved = Array<Track>();
   for (const track of all) {
-    if (isKey(track, in key)) moved.push(track);
+    if (isKey(in track, in key)) moved.push(copy track);
   }
   for (const track of all) {
-    if (!isKey(track, in key)) moved.push(track);
+    if (!isKey(in track, in key)) moved.push(copy track);
   }
   return moved;
 }
 
 @thread(main)
-function adding(all: Array<i32>, key: Option<String>): Array<i32> {
-  let more = copy all;
-  match (in key) {
-    some(name) => more.push(keyNumber(in name));
-    none => {}
+function renaming(all: Array<Track>, key: Option<String>): Array<Track> {
+  let renamed = Array<Track>();
+  for (const track of all) {
+    if (isKey(in track, in key)) {
+      renamed.push(Track({ id: track.id, title: `Track ${track.id}, renamed` }));
+    } else {
+      renamed.push(copy track);
+    }
   }
-  return more;
+  return renamed;
 }
 
 @thread(main)
-function isKey(track: i32, in key: Option<String>): boolean {
+function isKey(in track: Track, in key: Option<String>): boolean {
   match (in key) {
-    some(name) => return `${track}` == name;
+    some(name) => return `${track.id}` == name;
     none => return false;
   }
 }
 
 @thread(main)
-function keyNumber(in name: String): i32 {
-  let at: i32 = 1;
-  while (`${at}` != name) {
-    at = at + 1;
-  }
-  return at;
-}
-
-@thread(main)
-function trackRow(id: i32, renamed: Signal<Array<i32>>): View {
+function trackRow(track: @thread(main) () => Track): View {
+  const first = track();
+  const id = first.id;   // the row's key, so it never changes
   return (
     <Row style={{ padding: Insets.axes(12, 0), gap: 8, alignY: Align.center }}>
       <Text
         value={(): String => {
-          const marks = renamed.get();
-          for (const marked of marks) {
-            if (marked == id) return `Track ${id}, renamed`;
-          }
-          return `Track ${id}`;
+          const current = track();
+          return copy current.title;
         }}
       />
       <Spacer />
@@ -426,14 +426,13 @@ function trackRow(id: i32, renamed: Signal<Array<i32>>): View {
 // stays while it moves or changes.
 @thread(main)
 function listWindow(): Window {
-  const all = signal(numbers(10000));
-  const renamed = signal(Array<i32>());
+  const all = signal(tracks(10000));
   const picked = signal<Option<String>>(Option.none);
   return (
     <Window title="List: 10,000 native rows" width={420} height={520} minWidth={360} minHeight={300}>
       <Column>
-        <List<i32> items={all.get()} key={(in track) => `${track}`} rowHeight={28} selection={picked}>
-          {track => trackRow(track(), renamed)}
+        <List<Track> items={all.get()} key={(in track) => `${track.id}`} rowHeight={28} selection={picked}>
+          {track => trackRow(track)}
         </List>
         <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
           <Text
@@ -449,7 +448,7 @@ function listWindow(): Window {
           <Spacer />
           <Button onPress={all.set(without(all.get(), picked.get()))}>Remove</Button>
           <Button onPress={all.set(toTop(all.get(), picked.get()))}>To top</Button>
-          <Button onPress={renamed.set(adding(renamed.get(), picked.get()))}>Rename</Button>
+          <Button onPress={all.set(renaming(all.get(), picked.get()))}>Rename</Button>
         </Row>
       </Column>
     </Window>
