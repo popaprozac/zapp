@@ -23,7 +23,9 @@ return (
 
 zx names no component. A tag is an exported struct, and zx reads each struct's
 typed fields from `z metadata` on the path dependencies in the app's `z.json`.
-The field's type decides what a prop or children become. The rules are in
+The field's type decides what a prop or children become. A tag zx doesn't
+find there, such as the app's own component, gets its props as written and its
+children as `children: Array<View>`. The rules are in
 [docs/architecture.md](../../../docs/architecture.md#markup-zx-packagesjszx).
 
 `zapp dev` and `zapp build` run zx before z, so an app needs nothing else. To
