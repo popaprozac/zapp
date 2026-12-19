@@ -195,52 +195,91 @@ export struct Popover implements View {
       some(view) => at = view;
       none => {}
     }
-    const opened = new Opened({ presentation: Option.none });
-    const link = weak tree;
     const shown = this.shown;
     const build = this.content;
     const edge = this.edge;
     const width = this.width;
     const height = this.height;
-    const state = opened;
-    tree.addEffect(move (): void => {
-      const wanted = shown.get();
-      const upgraded = attempt link.upgrade();
-      match (upgraded) {
-        success(live) => {
-          let window = live;
-          let current = state;
-          if (wanted && !current.open()) {
-            current.presentation = Option.some(window.openPopover(at, edge, width, height, build, shown));
-          } else if (!wanted) {
-            current.close(inout window);
-          }
-        }
-        failure(error) => {}
-      }
-    });
-    // Never re-runs: its cleanup closes the popover when the anchor goes.
-    const rt = tree.runtime();
-    const closes = weak tree;
-    const closing = opened;
-    tree.addEffect(move (): void => {
-      rt.onCleanup(move (): void => {
-        const upgraded = attempt closes.upgrade();
-        match (upgraded) {
-          success(live) => {
-            let window = live;
-            let current = closing;
-            current.close(inout window);
-          }
-          failure(error) => {}
-        }
-      });
-    });
+    const open: @thread(main) (window: WindowTree) => Presentation = move (window: WindowTree): Presentation => {
+      let live = window;
+      return live.openPopover(at, edge, width, height, build, shown);
+    };
+    presentWhile(inout tree, this.shown, open);
     return node;
   }
 }
 
-// A Popover's content, while it's open.
+// What `content` makes, in a sheet that slides down over the window while
+// `shown` is true. It adds nothing where it sits. Placed inside another
+// sheet, it slides down over that sheet. It is as big as its content's fit
+// size, or `width` and `height` where given. Each time it opens, `content`
+// builds it anew; when it closes, or the views around it go, its views go
+// and their effects stop. Esc closes it and sets `shown` false; a button in
+// it closes it by setting `shown` false.
+@thread(main)
+export struct Sheet implements View {
+  content: @thread(main) () => View;
+  shown: Signal<boolean>;
+  width?: f32;
+  height?: f32;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const shown = this.shown;
+    const build = this.content;
+    const width = this.width;
+    const height = this.height;
+    const open: @thread(main) (window: WindowTree) => Presentation = move (window: WindowTree): Presentation => {
+      let live = window;
+      return live.openSheet(parent, width, height, build, shown);
+    };
+    presentWhile(inout tree, this.shown, open);
+    return Node.fragment();
+  }
+}
+
+// Presents what `open` opens while `shown` is true, and closes it when
+// `shown` turns false or the views around it go.
+@thread(main)
+function presentWhile(inout tree: WindowTree, shown: Signal<boolean>, open: @thread(main) (window: WindowTree) => Presentation): void {
+  const opened = new Opened({ presentation: Option.none });
+  const link = weak tree;
+  const state = opened;
+  tree.addEffect(move (): void => {
+    const wanted = shown.get();
+    const upgraded = attempt link.upgrade();
+    match (upgraded) {
+      success(live) => {
+        let window = live;
+        let current = state;
+        if (wanted && !current.open()) {
+          current.presentation = Option.some(open(live));
+        } else if (!wanted) {
+          current.close(inout window);
+        }
+      }
+      failure(error) => {}
+    }
+  });
+  // Never re-runs: its cleanup closes what's open when the views around it go.
+  const rt = tree.runtime();
+  const closes = weak tree;
+  const closing = opened;
+  tree.addEffect(move (): void => {
+    rt.onCleanup(move (): void => {
+      const upgraded = attempt closes.upgrade();
+      match (upgraded) {
+        success(live) => {
+          let window = live;
+          let current = closing;
+          current.close(inout window);
+        }
+        failure(error) => {}
+      }
+    });
+  });
+}
+
+// A popover's or a sheet's content, while it's open.
 @thread(main)
 class Opened {
   presentation: Option<Presentation>;

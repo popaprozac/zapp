@@ -401,8 +401,8 @@ export class RecordingWindow implements NativeWindow {
     shown.offsets[view] = y;
   }
 
-  // The user closes the popover whose content is `content`: a click outside
-  // it, or Esc.
+  // The user closes the popover or the sheet whose content is `content`: a
+  // click outside a popover, or Esc.
   function dismiss(content: usize): void {
     this.fire("dismiss", content);
   }
@@ -498,6 +498,13 @@ export class RecordingWindow implements NativeWindow {
     const content = this.add(anchor);
     this.hooks.push(Hook({ event: "dismiss", view: content.index, run: closed }));
     this.record(`popover ${content.index} at ${anchor.index} ${edgeName(edge)}`);
+    return content;
+  }
+
+  function openSheet(inout this, over: ViewId, closed: @thread(main) () => void): ViewId {
+    const content = this.add(over);
+    this.hooks.push(Hook({ event: "dismiss", view: content.index, run: closed }));
+    this.record(`sheet ${content.index} over ${over.index}`);
     return content;
   }
 

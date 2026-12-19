@@ -55,8 +55,8 @@ class Built {
 
 // A tree laid out at its view's full size: the window's content, or a split
 // pane, whose size the platform sets. Or a scroll's content, laid out at the
-// scroll's visible width and its own height. Or a popover's content, laid
-// out at its own size, which then sizes the popover.
+// scroll's visible width and its own height. Or a popover's or a sheet's
+// content, laid out at its own size, which then sizes what shows it.
 struct LayoutRoot {
   node: Node;
   view: ViewId;
@@ -64,7 +64,7 @@ struct LayoutRoot {
   presented: Option<Presenting> = Option.none;
 }
 
-// A popover's content view and the size last given it.
+// A popover's or a sheet's content view and the size last given it.
 @thread(main)
 class Presenting {
   view: ViewId;
@@ -72,7 +72,7 @@ class Presenting {
   height: f32;
 }
 
-// What a popover shows while it's open.
+// What a popover or a sheet shows while it's open.
 @thread(main)
 export class Presentation {
   content: ViewId;
@@ -430,8 +430,8 @@ export class WindowTree {
     this.arranging = false;
   }
 
-  // Lays out a popover's content at its own size and gives the popover that
-  // size.
+  // Lays out a popover's or a sheet's content at its own size and gives
+  // what shows it that size.
   function arrangePresented(inout this, root: Node, presenting: Presenting, scale: f32): void {
     const size = layout(root, Proposal(), scale);
     if (size.width != presenting.width || size.height != presenting.height) {
@@ -809,11 +809,29 @@ export class WindowTree {
   // `height` tall where given, else as big as the view's fit size. The user
   // closing it sets `shown` false.
   function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, width: Option<f32>, height: Option<f32>, build: @thread(main) () => View, shown: Signal<boolean>): Presentation {
+    const content = this.native.openPopover(anchor, edge, this.hides(shown));
+    return this.present(content, width, height, build);
+  }
+
+  // What `build` makes, in a sheet over the window `over` is in, or over the
+  // sheet it's in, open once that shows. Sized as a popover's content is.
+  // Esc in it sets `shown` false.
+  function openSheet(inout this, over: ViewId, width: Option<f32>, height: Option<f32>, build: @thread(main) () => View, shown: Signal<boolean>): Presentation {
+    const content = this.native.openSheet(over, this.hides(shown));
+    return this.present(content, width, height, build);
+  }
+
+  // Sets `shown` false and settles: the user closed what it shows.
+  private function hides(shown: Signal<boolean>): @thread(main) () => void {
     const settle = this.settle;
-    const content = this.native.openPopover(anchor, edge, move (): void => {
+    return move (): void => {
       shown.set(false);
       settle();
-    });
+    };
+  }
+
+  // Mounts what `build` makes into `content`, a layout root of its own.
+  private function present(inout this, content: ViewId, width: Option<f32>, height: Option<f32>, build: @thread(main) () => View): Presentation {
     const root = Node.container(Style({ stack: Direction.overlay, width: sized(width), height: sized(height) }));
     this.roots.push(LayoutRoot({ node: root, view: content, scroll: Option.none, presented: Option.some(new Presenting({ view: content, width: -1, height: -1 })) }));
     return new Presentation({ content: content, mounted: this.mountLater(build, content, root, 0) });

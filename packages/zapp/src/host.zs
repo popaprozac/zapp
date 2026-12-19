@@ -298,7 +298,11 @@ export trait NativeWindow {
   // setPresentedSize gives it. `closed` runs after the user closes it (a
   // click outside it, Esc), not after closePresented does.
   function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId;
-  function closePresented(inout this, content: ViewId): void;   // a popover's
+  // A sheet over the window `over` is in, or over the sheet it's in, open
+  // once that shows. Returns its content, as openPopover does. `closed` runs
+  // when the user presses Esc in it; core code then closes it.
+  function openSheet(inout this, over: ViewId, closed: @thread(main) () => void): ViewId;
+  function closePresented(inout this, content: ViewId): void;   // a popover's or a sheet's
   function setPresentedSize(content: ViewId, size: Size): void;
   // Drops every view and page: the window is closing.
   function release(inout this): void;

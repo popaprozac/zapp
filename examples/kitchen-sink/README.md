@@ -30,7 +30,8 @@ opens one window, and its buttons open the others:
   for each pane, New Note and Delete (off at none), and a search field. The
   switches in the content and the toolbar's toggles show and hide the same
   panes. Sort… opens a popover with the sort order; Done, a click outside
-  it, or Esc closes it.
+  it, or Esc closes it. Rename… opens a sheet that renames the folder;
+  Rename or Return applies it, and Cancel or Esc closes it.
 
 ## Run it
 

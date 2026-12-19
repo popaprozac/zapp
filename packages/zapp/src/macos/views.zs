@@ -21,6 +21,7 @@ import { MenuItem } from "../menu.zs";
 import { attachContextMenu } from "./menu.zs";
 import { Page, openPage } from "./page.zs";
 import { NativePopover, makePopover } from "./popover.zs";
+import { NativeSheet, makeSheet } from "./sheet.zs";
 import { PressListener, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
 import { NativeToolbar, makeToolbar } from "./toolbar.zs";
@@ -45,6 +46,7 @@ export class MacWindow implements NativeWindow {
   private pages: Array<Kept<Page>>;
   private lists: Array<Kept<ListParts>>;     // tables hold their data sources weakly
   private popovers: Array<Kept<NativePopover>>;   // by content view
+  private sheets: Array<Kept<NativeSheet>>;       // by content view, outer sheets first
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
   // The panes the spec asked for: each split item and the layout root in it.
   private sidebarItem: WebKit.NSSplitViewItem | null;
@@ -105,6 +107,7 @@ export class MacWindow implements NativeWindow {
     this.pages = Array<Kept<Page>>();
     this.lists = Array<Kept<ListParts>>();
     this.popovers = Array<Kept<NativePopover>>();
+    this.sheets = Array<Kept<NativeSheet>>();
     this.events = Option.none;
   }
 
@@ -147,6 +150,11 @@ export class MacWindow implements NativeWindow {
     window.makeKeyAndOrderFront(null);
     for (const kept of this.popovers) {
       kept.item.present();
+    }
+    // An outer sheet first: an inner one slides down over it.
+    for (const kept of this.sheets) {
+      let sheet = kept.item;
+      sheet.present();
     }
   }
 
@@ -214,18 +222,51 @@ export class MacWindow implements NativeWindow {
     return id;
   }
 
+  function openSheet(inout this, over: ViewId, closed: @thread(main) () => void): ViewId {
+    const parent = this.sheetParent(over);
+    const content = new HostView(WebKit.NSMakeRect(0, 0, 0, 0));
+    const id = this.register(over, content, false);
+    this.sheets.push(new Kept<NativeSheet>({ view: id.index, item: makeSheet(content, parent, closed) }));
+    return id;
+  }
+
   function closePresented(inout this, content: ViewId): void {
     for (const kept of this.popovers) {
       if (kept.view == content.index) kept.item.close();
     }
+    for (const kept of this.sheets) {
+      if (kept.view == content.index) {
+        let sheet = kept.item;
+        sheet.close();
+      }
+    }
   }
 
   function setPresentedSize(content: ViewId, size: Size): void {
+    const native = WebKit.NSMakeSize(f64(size.width), f64(size.height));
     for (const kept of this.popovers) {
       if (kept.view == content.index) {
         let popover = kept.item;
-        popover.setSize(WebKit.NSMakeSize(f64(size.width), f64(size.height)));
+        popover.setSize(native);
       }
+    }
+    for (const kept of this.sheets) {
+      if (kept.view == content.index) {
+        let sheet = kept.item;
+        sheet.setSize(native);
+      }
+    }
+  }
+
+  // The sheet `view` is in, nearest first, else the window.
+  private function sheetParent(view: ViewId): WebKit.NSWindow {
+    let id = view.index;
+    while (true) {
+      for (const kept of this.sheets) {
+        if (kept.view == id) return kept.item.sheet;
+      }
+      if (id == 0) return this.window;
+      id = this.parents[id];
     }
   }
 
@@ -267,6 +308,14 @@ export class MacWindow implements NativeWindow {
       kept.item.close();
     }
     this.popovers = Array<Kept<NativePopover>>();
+    // Inner sheets first: AppKit ends a sheet over a sheet before its parent.
+    index = this.sheets.length;
+    while (index > 0) {
+      index = index - 1;
+      let sheet = this.sheets[index].item;
+      sheet.close();
+    }
+    this.sheets = Array<Kept<NativeSheet>>();
     this.toolbar = Option.none;
   }
 
@@ -310,6 +359,7 @@ export class MacWindow implements NativeWindow {
     this.edits = remaining(copy this.edits, in gone);
     this.lists = remaining(copy this.lists, in gone);
     this.popovers = remaining(copy this.popovers, in gone);
+    this.sheets = remaining(copy this.sheets, in gone);
     let presses = Array<PressListener>();
     index = 0;
     while (index < this.presses.length) {

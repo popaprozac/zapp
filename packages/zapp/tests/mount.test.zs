@@ -7,7 +7,7 @@ import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Text, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -514,6 +514,63 @@ test "a popover is its width and height where given; an anchor with no view poin
   });
   let tree = mount(window, rt, in content, (): void => {});
   expect(log.take()).toEqual("container 1 in 0\npopover 2 at 1 trailing\ncontainer 3 in 2\ntext 4 in 3\ntext 5 in 3\ntext 4 = A\ntext 5 = B\nframe 1 = 0,0 400x300\nframe 3 = 0,0 0x0\nframe 4 = 0,0 0x0\nframe 5 = 0,0 0x0\nsize 2 = 240x40\nframe 3 = 0,0 240x40\nframe 4 = 0,0 100x20\nframe 5 = 0,20 100x20");
+}
+
+@thread(main)
+test "a sheet adds nothing in place, builds its content over the window while shown, and Esc sets shown false" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const shown = rt.signal(false);
+  const name = rt.signal("Inbox");
+  const content: View = Column({
+    children: Array<View>(
+      Text({ value: () => "A" }),
+      Sheet({ shown: shown, width: 320, content: move (): View => Text({ value: move () => name.get() }) }),
+      Text({ value: () => "B" })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.take()).toEqual("container 1 in 0\ntext 2 in 1\ntext 3 in 1\ntext 2 = A\ntext 3 = B\nframe 1 = 0,0 400x300\nframe 2 = 0,0 100x20\nframe 3 = 0,20 100x20");
+  shown.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("sheet 4 over 1\ntext 5 in 4\ntext 5 = Inbox\nframe 5 = 0,0 0x0\nsize 4 = 320x20\nframe 5 = 0,0 320x20");
+  window.dismiss(4);
+  rt.flush();
+  tree.arrange();
+  expect(shown.get()).toEqual(false);
+  expect(log.take()).toEqual("close 4\nremove 4 5");
+  shown.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("sheet 6 over 1\ntext 7 in 6\ntext 7 = Inbox\nframe 7 = 0,0 0x0\nsize 6 = 320x20\nframe 7 = 0,0 320x20");
+  tree.dispose();
+  expect(log.take()).toEqual("close 6\nremove 6 7\nrelease");
+}
+
+@thread(main)
+test "a sheet in a sheet slides over it, and closing the outer one closes the inner one first" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const outer = rt.signal(true);
+  const inner = rt.signal(true);
+  const content: View = Sheet({
+    shown: outer,
+    content: move (): View => Column({
+      children: Array<View>(
+        Text({ value: () => "outer" }),
+        Sheet({ shown: inner, content: (): View => Text({ value: () => "inner" }) })
+      ),
+    }),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.take()).toEqual("sheet 1 over 0\ncontainer 2 in 1\ntext 3 in 2\ntext 3 = outer\nsheet 4 over 2\ntext 5 in 4\ntext 5 = inner\nframe 2 = 0,0 0x0\nframe 3 = 0,0 0x0\nframe 5 = 0,0 0x0\nsize 1 = 100x20\nframe 2 = 0,0 100x20\nframe 3 = 0,0 100x20\nsize 4 = 100x20\nframe 5 = 0,0 100x20");
+  outer.set(false);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("close 4\nremove 4 5\nclose 1\nremove 1 2 3");
 }
 
 // Twenty texts, each 20 tall, under an "older" text shown while `older` is.

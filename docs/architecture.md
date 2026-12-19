@@ -562,6 +562,27 @@ doesn't compile, so a new platform's work list is the traits, its
   })
   ```
 
+- `Sheet` shows what its `content` builder makes in a sheet that slides
+  down over the window while `shown` is true, and adds nothing where it
+  sits. Placed inside another sheet's content, it slides down over that
+  sheet. It is sized as a popover's content is: its fit size, or `width`
+  and `height` where given. Each time it opens, `content` builds it anew;
+  when it closes, or the views around the `Sheet` go, its views are removed
+  and their effects stop, an inner sheet's before its outer one's. Esc in
+  it sets `shown` false; a button in it closes it by setting `shown` false.
+  A sheet that starts shown opens once the window is on screen.
+
+  ```z
+  Sheet({
+    shown: renaming,
+    width: 320,
+    content: move (): View => Column({ children: Array<View>(
+      TextField({ value: draft }),
+      Button({ title: () => "Done", onPress: move (): void => renaming.set(false) })
+    ) }),
+  })
+  ```
+
 - `Async` shows one of three builders for a `status: () => Status`, like a
   match on it: `loading` until it's ready, then `ready`, and `failed(reason)`
   after a failure. A builder's views are built when its branch comes up and
@@ -658,7 +679,7 @@ doesn't compile, so a new platform's work list is the traits, its
   ```
 
 - Each view gets a layout `Node` and, except `Spacer`, `Show`, `Async`,
-  `Each` and `Popover`, one AppKit view:
+  `Each`, `Popover` and `Sheet`, one AppKit view:
 
   | View | AppKit | Default size |
   | --- | --- | --- |
@@ -667,6 +688,7 @@ doesn't compile, so a new platform's work list is the traits, its
   | `Show` | none: its child's views sit in its parent | its child's |
   | `Each` | none: its children's views sit in its parent | its children's |
   | `Popover` | none in place: its anchor's views sit in its parent; its content in a transient NSPopover's flipped NSView | its anchor's |
+  | `Sheet` | none in place; its content is a titled NSWindow's flipped content view, begun as a sheet on its window or sheet | none |
   | `List` | NSTableView, one column and no header, in an NSScrollView; each row a flipped NSView the table holds | grow on both axes |
   | `Scroll` | NSScrollView; a flipped NSView as its document view | grow on both axes |
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
@@ -689,9 +711,10 @@ doesn't compile, so a new platform's work list is the traits, its
 - The window's content, its sidebar and inspector, and each split pane are
   layout roots, laid out at their view's size; their `fit` axes grow. A scroll's content is one too,
   laid out at the scroll's visible width and its own height, and so is each
-  row a `List` has on screen, at the row's size. A popover's content is
-  one, laid out at its fit size, which then sizes the popover. When that
-  content is a `Show` or an `Async`, what it shows grows the same way. A root
+  row a `List` has on screen, at the row's size. A popover's or a sheet's
+  content is one, laid out at its fit size, which then sizes what shows it.
+  When that content is a `Show` or an `Async`, what it shows grows the same
+  way. A root
   inside another is laid out after it, in the same pass. A split's first
   pane, if it is a `Sidebar`, starts at its fixed width (else 200 points) and
   keeps it when the split resizes; the other panes share the rest in

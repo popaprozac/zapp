@@ -40,6 +40,7 @@ export {
   Scroll,
   ScrollAnchor,
   Segmented,
+  Sheet,
   Show,
   Sidebar,
   Slider,
