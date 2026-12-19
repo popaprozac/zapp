@@ -6,7 +6,6 @@ const { count } = zapp.signals;
 const $ = (id) => document.getElementById(id);
 
 const show = (value) => ($("count").textContent = value);
-show(count.get());
 count.subscribe(show);
 $("add").onclick = () => count.set(count.get() + 1);
 

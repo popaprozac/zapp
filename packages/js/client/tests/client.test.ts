@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { BridgeError, CommandError, connect, disconnectForTesting } from "../src/index.ts";
+import { effectScope, watchSyncEffect, type Ref } from "vue";
+import { BridgeError, CommandError, connect, disconnectForTesting, type ZWritableSignal } from "../src/index.ts";
+import { useSignal } from "../src/vue.ts";
 
 const scope = globalThis as Record<string, unknown>;
 
@@ -68,7 +70,7 @@ describe("signals", () => {
     deliver({ patches: [{ name: "title", ack: 1, wire: { value: "Final" } }] });
     expect(title.get()).toBe("Final");
     deliver({ patches: [{ name: "title", wire: { value: "Later" } }] });
-    expect(seen).toEqual(["Mine", "Final", "Later"]);
+    expect(seen).toEqual(["Draft", "Mine", "Final", "Later"]);
   });
 
   test("an ack for an older write keeps the newer local value", () => {
@@ -82,7 +84,7 @@ describe("signals", () => {
     expect(title.get()).toBe("ab");
   });
 
-  test("unsubscribe stops notifications", () => {
+  test("subscribe calls at once with the current value; unsubscribe stops it", () => {
     page(editor);
     const count = connect("editor").signals.count;
     const seen: unknown[] = [];
@@ -90,7 +92,7 @@ describe("signals", () => {
     deliver({ patches: [{ name: "count", wire: { value: 3 } }] });
     stop();
     deliver({ patches: [{ name: "count", wire: { value: 4 } }] });
-    expect(seen).toEqual([3]);
+    expect(seen).toEqual([2, 3]);
     expect(count.get()).toBe(4);
   });
 });
@@ -180,4 +182,38 @@ test("a task's first message goes at once; the rest go as one post at its microt
   ]);
   bridge.signals.title.set!("b");   // a later task's first message goes at once again
   expect(posts[2]).toBe(`{"kind":"set","name":"title","seq":2}\n{"value":"b"}`);
+});
+
+test("a Vue ref follows its signal, sets a writable one, and stops listening with its scope", () => {
+  page(editor);
+  const { title, count } = connect("editor").signals;
+  let listening = 0;
+  const watched = {
+    ...(title as ZWritableSignal<unknown>),
+    subscribe(listener: (value: unknown) => void) {
+      listening += 1;
+      const stop = title.subscribe(listener);
+      return () => {
+        listening -= 1;
+        stop();
+      };
+    },
+  };
+  const seen: unknown[] = [];
+  const vueScope = effectScope();
+  const ref = vueScope.run(() => {
+    const ref = useSignal(watched);
+    watchSyncEffect(() => seen.push(ref.value));
+    return ref;
+  })!;
+  deliver({ patches: [{ name: "title", wire: { value: "Native" } }] });
+  ref.value = "Page";
+  expect(title.get()).toBe("Page");
+  expect(seen).toEqual(["Draft", "Native", "Page"]);
+  expect(listening).toBe(1);
+  vueScope.stop();
+  expect(listening).toBe(0);
+  const readOnly = useSignal(count) as Ref<unknown>;
+  expect(readOnly.value).toBe(2);
+  expect(() => (readOnly.value = 5)).toThrow("this signal is read-only");
 });

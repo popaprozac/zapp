@@ -40,8 +40,6 @@ const save = (href, name) => {
 
 const showCount = (value) => ($("count").textContent = value);
 const showNote = (value) => ($("note").textContent = value ? `"${value}"` : "(nothing yet)");
-showCount(count.get());
-showNote(note.get());
 count.subscribe(showCount);
 note.subscribe(showNote);
 
@@ -101,7 +99,6 @@ $("win-zoom").onclick = call("window.zoom", () => win.zoom());
 $("win-close").onclick = call("window.close", () => win.close());
 const showState = () =>
   ($("state").textContent = `fullscreen=${fullscreen.get()} minimized=${minimized.get()} zoomed=${zoomed.get()} focused=${focused.get()}`);
-showState();
 for (const signal of [fullscreen, minimized, zoomed, focused]) signal.subscribe(showState);
 focused.subscribe((value) => log(`focused → ${value} (from the window)`));
 $("sig-full").onclick = () => fullscreen.set(!fullscreen.get());

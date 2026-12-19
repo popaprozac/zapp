@@ -4,6 +4,8 @@
 // every signal's value. `connect` reads it, takes over `__zapp.b` (one batch
 // per native tick), and says hello, which makes native resend every value.
 
+// subscribe calls the listener at once with the current value, then on each
+// change: the Svelte store contract, so a ZSignal is also a Svelte store.
 export interface ZSignal<T> {
   get(): T;
   subscribe(listener: (value: T) => void): () => void;
@@ -236,6 +238,7 @@ class Mirror {
 
   subscribe(listener: (value: unknown) => void) {
     this.listeners.add(listener);
+    listener(this.value);
     return () => {
       this.listeners.delete(listener);
     };
