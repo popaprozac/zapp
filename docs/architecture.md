@@ -543,6 +543,25 @@ doesn't compile, so a new platform's work list is the traits, its
   })
   ```
 
+- `Popover` lays out its `anchor` in place, and while `shown` is true it
+  shows what its `content` builder makes in a popover pointing at the
+  anchor, on `edge` (`bottom` unless given; `leading` and `trailing` follow
+  the layout direction). The popover is as big as its content's fit size,
+  or `width` and `height` where given, and follows that size as the content
+  changes. It opens once the window is on screen. Each time it opens,
+  `content` builds it anew; when it closes, or the anchor's views go, its
+  views are removed and their effects stop. A click outside it or Esc
+  closes it and sets `shown` false. An anchor with no view of its own (a
+  `Show`, a `Spacer`) points it from the anchor's parent view.
+
+  ```z
+  Popover({
+    shown: sorting,
+    anchor: Button({ title: () => "Sort…", onPress: move (): void => sorting.set(true) }),
+    content: (): View => Segmented({ selection: order, options: Array<String>("Newest", "Oldest") }),
+  })
+  ```
+
 - `Async` shows one of three builders for a `status: () => Status`, like a
   match on it: `loading` until it's ready, then `ready`, and `failed(reason)`
   after a failure. A builder's views are built when its branch comes up and
@@ -638,8 +657,8 @@ doesn't compile, so a new platform's work list is the traits, its
   })
   ```
 
-- Each view gets a layout `Node` and, except `Spacer`, `Show`, `Async` and
-  `Each`, one AppKit view:
+- Each view gets a layout `Node` and, except `Spacer`, `Show`, `Async`,
+  `Each` and `Popover`, one AppKit view:
 
   | View | AppKit | Default size |
   | --- | --- | --- |
@@ -647,6 +666,7 @@ doesn't compile, so a new platform's work list is the traits, its
   | `Spacer` | none | grow on both axes |
   | `Show` | none: its child's views sit in its parent | its child's |
   | `Each` | none: its children's views sit in its parent | its children's |
+  | `Popover` | none in place: its anchor's views sit in its parent; its content in a transient NSPopover's flipped NSView | its anchor's |
   | `List` | NSTableView, one column and no header, in an NSScrollView; each row a flipped NSView the table holds | grow on both axes |
   | `Scroll` | NSScrollView; a flipped NSView as its document view | grow on both axes |
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
@@ -669,7 +689,8 @@ doesn't compile, so a new platform's work list is the traits, its
 - The window's content, its sidebar and inspector, and each split pane are
   layout roots, laid out at their view's size; their `fit` axes grow. A scroll's content is one too,
   laid out at the scroll's visible width and its own height, and so is each
-  row a `List` has on screen, at the row's size. When that
+  row a `List` has on screen, at the row's size. A popover's content is
+  one, laid out at its fit size, which then sizes the popover. When that
   content is a `Show` or an `Async`, what it shows grows the same way. A root
   inside another is laid out after it, in the same pass. A split's first
   pane, if it is a `Sidebar`, starts at its fixed width (else 200 points) and

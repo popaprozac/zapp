@@ -7,9 +7,9 @@ import { thread } from "std/thread";
 import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageSpec, RowChange, RowMove, RowSpan, TextAlign, ViewId } from "./host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageSpec, PopoverEdge, RowChange, RowMove, RowSpan, TextAlign, ViewId } from "./host.zs";
 import { MenuItem } from "./menu.zs";
-import { Mounted, View, WindowTree } from "./mount.zs";
+import { Mounted, Presentation, View, WindowTree } from "./mount.zs";
 
 // Children left to right.
 @thread(main)
@@ -169,6 +169,95 @@ class Showing {
       none => {}
     }
     this.mounted = Option.none;
+  }
+}
+
+// `anchor` in place, and what `content` makes in a popover against it while
+// `shown` is true. The popover opens on `edge` once the window shows. It is
+// as big as its content's fit size, or `width` and `height` where given.
+// Each time it opens, `content` builds it anew; when it closes, its views go
+// and their effects stop. A click outside it or Esc closes it and sets
+// `shown` false. An anchor with no view of its own, like a Show, points it
+// from the anchor's parent.
+@thread(main)
+export struct Popover implements View {
+  anchor: View;
+  content: @thread(main) () => View;
+  shown: Signal<boolean>;
+  edge: PopoverEdge = PopoverEdge.bottom;
+  width?: f32;
+  height?: f32;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const node = this.anchor.mount(inout tree, parent);
+    let at = parent;
+    match (tree.viewOf(node)) {
+      some(view) => at = view;
+      none => {}
+    }
+    const opened = new Opened({ presentation: Option.none });
+    const link = weak tree;
+    const shown = this.shown;
+    const build = this.content;
+    const edge = this.edge;
+    const width = this.width;
+    const height = this.height;
+    const state = opened;
+    tree.addEffect(move (): void => {
+      const wanted = shown.get();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(live) => {
+          let window = live;
+          let current = state;
+          if (wanted && !current.open()) {
+            current.presentation = Option.some(window.openPopover(at, edge, width, height, build, shown));
+          } else if (!wanted) {
+            current.close(inout window);
+          }
+        }
+        failure(error) => {}
+      }
+    });
+    // Never re-runs: its cleanup closes the popover when the anchor goes.
+    const rt = tree.runtime();
+    const closes = weak tree;
+    const closing = opened;
+    tree.addEffect(move (): void => {
+      rt.onCleanup(move (): void => {
+        const upgraded = attempt closes.upgrade();
+        match (upgraded) {
+          success(live) => {
+            let window = live;
+            let current = closing;
+            current.close(inout window);
+          }
+          failure(error) => {}
+        }
+      });
+    });
+    return node;
+  }
+}
+
+// A Popover's content, while it's open.
+@thread(main)
+class Opened {
+  presentation: Option<Presentation>;
+
+  function open(): boolean {
+    match (in this.presentation) {
+      some(presentation) => return true;
+      none => return false;
+    }
+  }
+
+  function close(inout this, inout tree: WindowTree): void {
+    match (this.presentation) {
+      some(presentation) => tree.closePresented(in presentation);
+      none => {}
+    }
+    this.presentation = Option.none;
   }
 }
 

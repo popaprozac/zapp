@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { AsyncValue, Signal } from "signals";
-import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, NamedWindow, Overlay, Picker, Progress, ProgressKind, Segmented, Slider, Stepper, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, openNamed, signal, spawn } from "zapp";
+import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, NamedWindow, Overlay, Picker, Popover, Progress, ProgressKind, Segmented, Slider, Stepper, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, openNamed, signal, spawn } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
@@ -529,6 +529,9 @@ function libraryWindow(): Window {
   const searches = signal(i32(0));
   const sidebarShown = signal(true);
   const inspectorShown = signal(true);
+  const sorting = signal(false);
+  const order = signal(usize(0));
+  const orders = Array<String>("Newest", "Oldest", "Title");
   const folderButton = Style({ width: Length.grow(1) });
   return (
     <Window
@@ -573,6 +576,19 @@ function libraryWindow(): Window {
           <Switch value={sidebarShown} label="Sidebar" />
           <Text>Inspector</Text>
           <Switch value={inspectorShown} label="Inspector" />
+        </Row>
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          <Popover shown={sorting} anchor={<Button onPress={sorting.set(true)}>Sort…</Button>}>
+            <Column style={{ padding: Insets.all(14), gap: 10 }}>
+              <Text font={Font.text(TextStyle.headline)}>Sort notes</Text>
+              <Segmented selection={order} options={Array<String>("Newest", "Oldest", "Title")} />
+              <Row>
+                <Spacer />
+                <Button kind={ButtonKind.primary} onPress={sorting.set(false)}>Done</Button>
+              </Row>
+            </Column>
+          </Popover>
+          <Text color={Color.secondaryLabel}>{`By ${orders[order.get()]}; the popover is ${sorting.get() ? "open" : "closed"}`}</Text>
         </Row>
       </Column>
     </Window>

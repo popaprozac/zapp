@@ -4,10 +4,10 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
 import { Runtime, RuntimeOptions, Signal, Status } from "signals";
-import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
+import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Text, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -459,6 +459,61 @@ test "hiding a child hides what it shows; closing the window takes shown childre
   expect(log.take()).toEqual("remove 4\nremove 2");
   tree.dispose();
   expect(log.take()).toEqual("remove 3\nrelease");
+}
+
+@thread(main)
+test "a popover builds its content against its anchor while shown; the user closing it sets shown false" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const shown = rt.signal(false);
+  const label = rt.signal("B");
+  const content: View = Column({
+    children: Array<View>(
+      Popover({ anchor: Text({ value: () => "A" }), shown: shown, content: move (): View => Text({ value: move () => label.get() }) })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  log.clear();
+  shown.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("popover 3 at 2 bottom\ntext 4 in 3\ntext 4 = B\nframe 4 = 0,0 0x0\nsize 3 = 100x20\nframe 4 = 0,0 100x20");
+  window.dismiss(3);
+  rt.flush();
+  tree.arrange();
+  expect(shown.get()).toEqual(false);
+  expect(log.take()).toEqual("close 3\nremove 3 4");
+  label.set("B2");
+  rt.flush();
+  expect(log.take()).toEqual("");
+  shown.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("popover 5 at 2 bottom\ntext 6 in 5\ntext 6 = B2\nframe 6 = 0,0 0x0\nsize 5 = 100x20\nframe 6 = 0,0 100x20");
+  tree.dispose();
+  expect(log.take()).toEqual("close 5\nremove 5 6\nrelease");
+}
+
+@thread(main)
+test "a popover is its width and height where given; an anchor with no view points it from the parent" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const shown = rt.signal(true);
+  const content: View = Column({
+    children: Array<View>(
+      Popover({
+        anchor: Spacer(),
+        shown: shown,
+        edge: PopoverEdge.trailing,
+        width: 240,
+        content: (): View => Column({ children: Array<View>(Text({ value: () => "A" }), Text({ value: () => "B" })) }),
+      })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.take()).toEqual("container 1 in 0\npopover 2 at 1 trailing\ncontainer 3 in 2\ntext 4 in 3\ntext 5 in 3\ntext 4 = A\ntext 5 = B\nframe 1 = 0,0 400x300\nframe 3 = 0,0 0x0\nframe 4 = 0,0 0x0\nframe 5 = 0,0 0x0\nsize 2 = 240x40\nframe 3 = 0,0 240x40\nframe 4 = 0,0 100x20\nframe 5 = 0,20 100x20");
 }
 
 // Twenty texts, each 20 tall, under an "older" text shown while `older` is.
