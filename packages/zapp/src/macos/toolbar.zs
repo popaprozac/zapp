@@ -164,11 +164,8 @@ class ToolbarSource implements WebKit.NSToolbarDelegate {
   }
 
   function item(in toolbar: WebKit.NSToolbar, in identifier: WebKit.NSString, insert: boolean): WebKit.NSToolbarItem | null as "toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:" {
-    let index: usize = 0;
-    while (index < this.built.length) {
-      const item = this.built[index];
+    for (const item of this.built) {
       if (item.itemIdentifier.isEqualToString(identifier)) return item;
-      index = index + 1;
     }
     return null;
   }
