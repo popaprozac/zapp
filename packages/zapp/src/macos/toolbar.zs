@@ -1,0 +1,170 @@
+// A window's NSToolbar: the items setToolbar describes, built once, and the
+// delegate that hands them to AppKit. Each group sits between the panes'
+// tracking separators, so it follows the sidebar's and the inspector's edges.
+
+import objc from "std/objc";
+import { thread } from "std/thread";
+import WebKit from "WebKit/WebKit.h";
+import { ToolbarGroup, ToolbarKind, ToolbarSlot } from "../host.zs";
+import { nsImage } from "./image.zs";
+
+// What a window keeps of its toolbar. AppKit holds the delegate and the
+// items' targets weakly.
+@thread(main)
+export class NativeToolbar {
+  toolbar: WebKit.NSToolbar;
+  delegate: objc.Adapter<WebKit.NSToolbarDelegate>;
+  buttons: Array<WebKit.NSToolbarItem | null>;   // by slot: a button's item
+  fields: Array<WebKit.NSSearchField | null>;   // by slot: a search's field
+  connections: Array<objc.Connection>;
+
+  function setEnabled(index: usize, enabled: boolean): void {
+    const item = this.buttons[index];
+    if (item != null) item.enabled = enabled;
+  }
+
+  function setText(index: usize, in text: String): void {
+    const field = this.fields[index];
+    if (field != null) {
+      const shown: String = field.stringValue;
+      if (shown != text) field.stringValue = copy text;
+    }
+  }
+}
+
+// `name` must be the window's own: AppKit keeps toolbars with one name alike
+// across windows.
+@thread(main)
+export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sidebar: boolean, inspector: boolean, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): NativeToolbar {
+  let buttons = Array<WebKit.NSToolbarItem | null>();
+  let fields = Array<WebKit.NSSearchField | null>();
+  let connections = Array<objc.Connection>();
+  let built = Array<WebKit.NSToolbarItem>();
+  let index: usize = 0;
+  while (index < slots.length) {
+    const at = index;
+    const identifier = `zapp.item.${at}`;
+    let button: WebKit.NSToolbarItem | null = null;
+    let field: WebKit.NSSearchField | null = null;
+    match (slots[at].kind) {
+      button => {
+        const item = WebKit.NSToolbarItem.alloc().initWithItemIdentifier(identifier);
+        item.label = copy slots[at].label;
+        item.paletteLabel = copy slots[at].label;
+        item.toolTip = copy slots[at].label;
+        item.bordered = true;
+        item.autovalidates = false;   // enabled follows core code's effect
+        match (in slots[at].icon) {
+          some(icon) => item.image = nsImage(in icon);
+          none => {}
+        }
+        connections.push(objc.connect(item, move (): void => pressed(at)));
+        built.push(item);
+        button = item;
+      }
+      search => {
+        const item = WebKit.NSSearchToolbarItem.alloc().initWithItemIdentifier(identifier);
+        let search = item.searchField;
+        search.placeholderString = copy slots[at].label;
+        search.sendsWholeSearchString = true;   // the action comes on Return and on clearing
+        const reads = search;
+        // shortcut: the text reaches core code on Return or clearing only, not
+        // as the user types; a delegate's controlTextDidChange: needs Z to
+        // adapt inherited protocol methods (popaprozac/z#94). Clearing reports
+        // the empty text without submitting.
+        connections.push(objc.connect(search, move (): void => {
+          const text: String = reads.stringValue;
+          edited(at, in text);
+          if (text != "") submitted(at);
+        }));
+        built.push(item);
+        field = search;
+      }
+      space => {}
+      flexibleSpace => {}
+      toggleSidebar => {}
+      toggleInspector => {}
+    }
+    buttons.push(button);
+    fields.push(field);
+    index = index + 1;
+  }
+  let identifiers = WebKit.NSMutableArray.array();
+  addGroup(in slots, ToolbarGroup.sidebar, identifiers);
+  if (sidebar) identifiers.addObject(WebKit.NSToolbarSidebarTrackingSeparatorItemIdentifier);
+  addGroup(in slots, ToolbarGroup.content, identifiers);
+  if (inspector) identifiers.addObject(WebKit.NSToolbarInspectorTrackingSeparatorItemIdentifier);
+  addGroup(in slots, ToolbarGroup.inspector, identifiers);
+  const source = new ToolbarSource({ identifiers: identifiers, built: built });
+  const delegate = objc.adapt<WebKit.NSToolbarDelegate>(source);
+  const toolbar = WebKit.NSToolbar.alloc().initWithIdentifier(copy name);
+  toolbar.displayMode = WebKit.NSToolbarDisplayModeIconOnly;
+  toolbar.delegate = delegate;
+  return new NativeToolbar({ toolbar: toolbar, delegate: delegate, buttons: buttons, fields: fields, connections: connections });
+}
+
+// Each slot in `group`, in order, by its identifier: a built item's, or one
+// AppKit makes itself.
+@thread(main)
+function addGroup(in slots: Array<ToolbarSlot>, group: ToolbarGroup, identifiers: WebKit.NSMutableArray): void {
+  let index: usize = 0;
+  while (index < slots.length) {
+    if (sameGroup(slots[index].group, group)) {
+      match (slots[index].kind) {
+        button => identifiers.addObject(WebKit.NSString.stringWithString(`zapp.item.${index}`));
+        search => identifiers.addObject(WebKit.NSString.stringWithString(`zapp.item.${index}`));
+        space => identifiers.addObject(WebKit.NSToolbarSpaceItemIdentifier);
+        flexibleSpace => identifiers.addObject(WebKit.NSToolbarFlexibleSpaceItemIdentifier);
+        toggleSidebar => identifiers.addObject(WebKit.NSToolbarToggleSidebarItemIdentifier);
+        toggleInspector => identifiers.addObject(WebKit.NSToolbarToggleInspectorItemIdentifier);
+      }
+    }
+    index = index + 1;
+  }
+}
+
+function sameGroup(a: ToolbarGroup, b: ToolbarGroup): boolean {
+  match (a) {
+    sidebar => match (b) {
+      sidebar => return true;
+      content => return false;
+      inspector => return false;
+    }
+    content => match (b) {
+      sidebar => return false;
+      content => return true;
+      inspector => return false;
+    }
+    inspector => match (b) {
+      sidebar => return false;
+      content => return false;
+      inspector => return true;
+    }
+  }
+}
+
+// The toolbar's delegate: its identifiers in order, and the items Zapp built
+// by their identifiers. AppKit makes the spaces, separators and toggles.
+@thread(main)
+class ToolbarSource implements WebKit.NSToolbarDelegate {
+  identifiers: WebKit.NSArray;
+  built: Array<WebKit.NSToolbarItem>;
+
+  function defaults(in toolbar: WebKit.NSToolbar): WebKit.NSArray as "toolbarDefaultItemIdentifiers:" {
+    return this.identifiers;
+  }
+
+  function allowed(in toolbar: WebKit.NSToolbar): WebKit.NSArray as "toolbarAllowedItemIdentifiers:" {
+    return this.identifiers;
+  }
+
+  function item(in toolbar: WebKit.NSToolbar, in identifier: WebKit.NSString, insert: boolean): WebKit.NSToolbarItem | null as "toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:" {
+    let index: usize = 0;
+    while (index < this.built.length) {
+      const item = this.built[index];
+      if (item.itemIdentifier.isEqualToString(identifier)) return item;
+      index = index + 1;
+    }
+    return null;
+  }
+}

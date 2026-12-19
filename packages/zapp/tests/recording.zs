@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, TextStyle, ViewId, WindowSpec, WindowState } from "../src/host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -97,7 +97,8 @@ export class RecordingHost implements Host {
   }
 
   function openWindow(inout this, in spec: WindowSpec): NativeWindow {
-    this.log.add(`open ${i32(spec.width)}x${i32(spec.height)}`);
+    const panes = spec.sidebar && spec.inspector ? ", sidebar, inspector" : spec.sidebar ? ", sidebar" : spec.inspector ? ", inspector" : "";
+    this.log.add(`open ${i32(spec.width)}x${i32(spec.height)}${panes}`);
     const window = new RecordingWindow(this.log, spec.width, spec.height);
     this.windows.push(window);
     return window;
@@ -162,6 +163,13 @@ struct DateHook {
   run: @thread(main) (in date: CalendarDate) => void;
 }
 
+// What setToolbar gave the window.
+struct ToolbarHooks {
+  pressed: @thread(main) (index: usize) => void;
+  edited: @thread(main) (index: usize, in text: String) => void;
+  submitted: @thread(main) (index: usize) => void;
+}
+
 struct ListHook {
   view: usize;
   rowHeight: f32;
@@ -199,6 +207,7 @@ export class RecordingWindow implements NativeWindow {
   private choices: Array<ChoiceHook>;
   private dates: Array<DateHook>;
   private lists: Array<ListHook>;
+  private toolbar: Option<ToolbarHooks>;
 
   constructor(log: Log, width: f32, height: f32) {
     this.log = log;
@@ -220,6 +229,39 @@ export class RecordingWindow implements NativeWindow {
     this.choices = Array<ChoiceHook>();
     this.dates = Array<DateHook>();
     this.lists = Array<ListHook>();
+    this.toolbar = Option.none;
+  }
+
+  // The user clicking toolbar item `index`, typing `text` in it, or pressing
+  // Return in it.
+  function pressToolbar(index: usize): void {
+    match (in this.toolbar) {
+      some(hooks) => {
+        const run = hooks.pressed;
+        run(index);
+      }
+      none => {}
+    }
+  }
+
+  function editToolbar(index: usize, text: String): void {
+    match (in this.toolbar) {
+      some(hooks) => {
+        const run = hooks.edited;
+        run(index, in text);
+      }
+      none => {}
+    }
+  }
+
+  function submitToolbar(index: usize): void {
+    match (in this.toolbar) {
+      some(hooks) => {
+        const run = hooks.submitted;
+        run(index);
+      }
+      none => {}
+    }
   }
 
   // Acting as the user. A view is its ViewId's index, as the log shows it.
@@ -424,6 +466,44 @@ export class RecordingWindow implements NativeWindow {
 
   function content(): ViewId {
     return ViewId({ index: 0 });
+  }
+
+  // 200 wide and as tall as the content.
+  function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId {
+    const view = this.add(ViewId({ index: 0 }));
+    let shown = this.shown;
+    shown.sizes[view.index] = Size({ width: 200, height: shown.sizes[0].height });
+    this.hooks.push(Hook({ event: "resize", view: view.index, run: resized }));
+    this.record(`${paneName(pane)} pane ${view.index}`);
+    return view;
+  }
+
+  // A real window reports the change later; this one has it at once.
+  function setPaneShown(pane: WindowPane, shown: boolean): void {
+    this.record(`${paneName(pane)} shown ${shown}`);
+    let current = this.shown;
+    match (pane) {
+      sidebar => current.state.sidebarShown = shown;
+      inspector => current.state.inspectorShown = shown;
+    }
+  }
+
+  function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void {
+    let names = "";
+    for (const item of items) {
+      const name = item.label == "" ? `${groupName(item.group)} ${toolbarKindName(item.kind)}` : `${groupName(item.group)} ${toolbarKindName(item.kind)} ${item.label}`;
+      names = names == "" ? name : `${names}, ${name}`;
+    }
+    this.toolbar = Option.some(ToolbarHooks({ pressed: pressed, edited: edited, submitted: submitted }));
+    this.record(`toolbar ${names}`);
+  }
+
+  function setToolbarEnabled(index: usize, enabled: boolean): void {
+    this.record(`toolbar enabled ${index} = ${enabled}`);
+  }
+
+  function setToolbarText(index: usize, in text: String): void {
+    this.record(`toolbar text ${index} = ${text}`);
   }
 
   function release(inout this): void {
@@ -794,6 +874,32 @@ function colorName(in color: Color): String {
     clear => return "clear";
     rgb(value) => return "rgb";
     adaptive(value) => return "adaptive";
+  }
+}
+
+function paneName(pane: WindowPane): String {
+  match (pane) {
+    sidebar => return "sidebar";
+    inspector => return "inspector";
+  }
+}
+
+function groupName(group: ToolbarGroup): String {
+  match (group) {
+    sidebar => return "sidebar";
+    content => return "content";
+    inspector => return "inspector";
+  }
+}
+
+function toolbarKindName(kind: ToolbarKind): String {
+  match (kind) {
+    button => return "button";
+    search => return "search";
+    space => return "space";
+    flexibleSpace => return "flexibleSpace";
+    toggleSidebar => return "toggleSidebar";
+    toggleInspector => return "toggleInspector";
   }
 }
 

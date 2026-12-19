@@ -6,6 +6,8 @@ import { delay } from "std/time";
 import { Signal } from "signals";
 import { View } from "../src/mount.zs";
 import { Button, Text } from "../src/view.zs";
+import { WindowState } from "../src/host.zs";
+import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, NamedWindow, Window, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
@@ -193,4 +195,76 @@ function startRefresh(status: Signal<String>): void {
     await delay(10);
     status.set("loaded");
   });
+}
+
+@thread(main)
+test "a window's sidebar and inspector are panes of their own, each laid out at its size" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const sidebar: View = Text({ value: () => "Side" });
+  const inspector: View = Text({ value: () => "Info" });
+  const content: View = Text({ value: () => "Main" });
+  app.open(Window({ title: () => "Main", width: 600, height: 400, sidebar: sidebar, inspector: inspector, content: content }));
+  // Each root is laid out in turn; a pane's views wait for their own root.
+  expect(log.take()).toEqual("open 600x400, sidebar, inspector\ntext 1 in 0\nsidebar pane 2\ntext 3 in 2\ninspector pane 4\ntext 5 in 4\ntext 1 = Main\ntext 3 = Side\ntext 5 = Info\ntitle Main\nframe 1 = 0,0 600x400\nframe 3 = 0,0 0x0\nframe 5 = 0,0 0x0\nframe 3 = 0,0 200x400\nframe 5 = 0,0 200x400\nshow");
+}
+
+@thread(main)
+test "a pane's shown signal is two-way" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const shown = rt.signal(true);
+  const sidebar: View = Text({ value: () => "Side" });
+  const content: View = Text({ value: () => "Main" });
+  app.open(Window({ title: () => "Main", sidebar: sidebar, sidebarShown: shown, content: content }));
+  log.clear();
+  shown.set(false);
+  host.runLater();
+  expect(log.takeStarting(Array<String>("sidebar"))).toEqual("sidebar shown false");
+  // The user shows it again from the toolbar or the View menu.
+  host.windows[0].change(WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false, sidebarShown: true }));
+  expect(shown.get()).toEqual(true);
+  host.runLater();
+  expect(log.takeStarting(Array<String>("sidebar"))).toEqual("");
+}
+
+@thread(main)
+test "a toolbar's buttons press and settle, follow enabled, and its search field is two-way" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const count = rt.signal(i32(0));
+  const query = rt.signal("");
+  const submits = rt.signal(i32(0));
+  const content: View = Text({ value: move () => `${count.get()} ${query.get()}` });
+  app.open(Window({
+    title: () => "Main",
+    toolbar: Toolbar({
+      sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
+      content: Array<ToolbarItem>(
+        ToolbarItem.button(ToolbarButton({ label: "Add", enabled: move () => count.get() < 2, onPress: move (): void => count.set(count.get() + 1) })),
+        ToolbarItem.flexibleSpace,
+        ToolbarItem.search(ToolbarSearch({ value: query, onSubmit: move (): void => submits.set(submits.get() + 1) }))
+      ),
+      inspector: Array<ToolbarItem>(ToolbarItem.toggleInspector),
+    }),
+    content: content,
+  }));
+  expect(log.takeStarting(Array<String>("toolbar"))).toEqual("toolbar sidebar toggleSidebar, content button Add, content flexibleSpace, content search Search, inspector toggleInspector\ntoolbar enabled 1 = true\ntoolbar text 3 = ");
+  let window = host.windows[0];
+  window.pressToolbar(1);
+  window.pressToolbar(1);
+  expect(log.takeStarting(Array<String>("toolbar", "text"))).toEqual("text 1 = 1 \ntoolbar enabled 1 = true\ntext 1 = 2 \ntoolbar enabled 1 = false");
+  window.editToolbar(3, "cat");
+  expect(query.get()).toEqual("cat");
+  window.submitToolbar(3);
+  expect(submits.get()).toEqual(1);
+  log.clear();   // the edit's own echo, which the field skips as it shows already
+  query.set("dog");
+  host.runLater();
+  expect(log.takeStarting(Array<String>("toolbar"))).toEqual("toolbar text 3 = dog");
 }

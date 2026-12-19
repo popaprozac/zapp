@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { AsyncValue, Signal } from "signals";
-import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, NamedWindow, Overlay, Picker, Progress, ProgressKind, Segmented, Slider, Stepper, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, openNamed, signal, spawn } from "zapp";
+import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, NamedWindow, Overlay, Picker, Progress, ProgressKind, Segmented, Slider, Stepper, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, openNamed, signal, spawn } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
@@ -77,7 +77,8 @@ function run(): i32 {
     NamedWindow({ name: "chat", window: chatWindow }),
     NamedWindow({ name: "list", window: listWindow }),
     NamedWindow({ name: "images", window: imagesWindow }),
-    NamedWindow({ name: "dates", window: datesWindow })
+    NamedWindow({ name: "dates", window: datesWindow }),
+    NamedWindow({ name: "library", window: libraryWindow })
   ));
   const keep = state.initialize(new AppState({ count: signal(i32(0)) }));   // as long as the App
   const shared = state.get();
@@ -185,6 +186,7 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={openNamed("list")}>List</Button>
           <Button size={ControlSize.small} onPress={openNamed("images")}>Images</Button>
           <Button size={ControlSize.small} onPress={openNamed("dates")}>Stepper and Dates</Button>
+          <Button size={ControlSize.small} onPress={openNamed("library")}>Library</Button>
         </Row>
         <Split>
           <Sidebar style={{ width: Length.fixed(190), padding: Insets.all(10), gap: 8 }} contextMenu={sidebarItems()}>
@@ -510,6 +512,67 @@ function datesWindow(): Window {
         <Row style={row}>
           <Text style={label} value="" />
           <DatePicker value={due} kind={DatePickerKind.calendar} />
+        </Row>
+      </Column>
+    </Window>
+  );
+}
+
+// A window in AppKit's shape: a sidebar the window's full height, the
+// content, an inspector, and a toolbar over all three. The switches and the
+// toolbar's toggles show and hide the same panes.
+@thread(main)
+function libraryWindow(): Window {
+  const folder = signal("Inbox");
+  const notes = signal(i32(3));
+  const query = signal("");
+  const searches = signal(i32(0));
+  const sidebarShown = signal(true);
+  const inspectorShown = signal(true);
+  const folderButton = Style({ width: Length.grow(1) });
+  return (
+    <Window
+      title="Library"
+      width={900}
+      height={520}
+      minWidth={640}
+      minHeight={360}
+      toolbar={Toolbar({
+        sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
+        content: Array<ToolbarItem>(
+          ToolbarItem.button(ToolbarButton({ label: "New Note", icon: ImageSource.symbol("square.and.pencil"), onPress: move (): void => notes.set(notes.get() + 1) })),
+          ToolbarItem.button(ToolbarButton({ label: "Delete", icon: ImageSource.symbol("trash"), enabled: move () => notes.get() > 0, onPress: move (): void => notes.set(notes.get() - 1) })),
+          ToolbarItem.flexibleSpace,
+          ToolbarItem.search(ToolbarSearch({ value: query, placeholder: "Search notes", onSubmit: move (): void => searches.set(searches.get() + 1) }))
+        ),
+        inspector: Array<ToolbarItem>(ToolbarItem.toggleInspector),
+      })}
+      sidebar={
+        <Column style={{ padding: Insets.all(10), gap: 4 }}>
+          <Text font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>Folders</Text>
+          <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Inbox")}>Inbox</Button>
+          <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Drafts")}>Drafts</Button>
+          <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Archive")}>Archive</Button>
+        </Column>
+      }
+      inspector={
+        <Column style={{ padding: Insets.all(12), gap: 6 }}>
+          <Text font={Font.text(TextStyle.headline)}>Inspector</Text>
+          <Text color={Color.secondaryLabel}>{`${folder.get()}: ${notes.get()} notes`}</Text>
+        </Column>
+      }
+      sidebarShown={sidebarShown}
+      inspectorShown={inspectorShown}
+    >
+      <Column style={{ padding: Insets.all(16), gap: 10 }}>
+        <Text font={Font.text(TextStyle.title)}>{folder.get()}</Text>
+        <Text>{`${notes.get()} notes. New Note adds one; Delete is off at none.`}</Text>
+        <Text color={Color.secondaryLabel}>{`Search "${query.get()}", submitted ${searches.get()} times`}</Text>
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          <Text>Sidebar</Text>
+          <Switch value={sidebarShown} label="Sidebar" />
+          <Text>Inspector</Text>
+          <Switch value={inspectorShown} label="Inspector" />
         </Row>
       </Column>
     </Window>

@@ -45,7 +45,7 @@ note.subscribe(showNote);
 
 $("plus").onclick = () => count.set(count.get() + 1);
 $("greet").onclick = call("greet", () => zapp.commands.greet($("name").value));
-for (const name of ["controls", "chat", "list", "images", "dates", "none"]) {
+for (const name of ["controls", "chat", "list", "images", "dates", "library", "none"]) {
   $(`win-${name}`).onclick = call(`openWindow ${name}`, () => openWindow(name));
 }
 let slow;   // the running slow greeting's AbortController

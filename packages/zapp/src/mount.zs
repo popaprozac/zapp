@@ -8,8 +8,9 @@ import { Set } from "std/collections";
 import { thread } from "std/thread";
 import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { NotReady, Owner, Runtime, Signal } from "signals";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageSource, NativeWindow, TextAlign, ViewId } from "./host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageSource, NativeWindow, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
+import { Toolbar, ToolbarItem } from "./toolbar.zs";
 
 // What an app describes a window's content with. A kind makes its native
 // view in `parent` through the tree, places its layout node, binds its
@@ -74,6 +75,15 @@ class Scrolling {
   visible: f32;      // the visible height the root's style was last set for
 }
 
+// What a toolbar's items run, by their index among its slots: a class, so
+// the native side's callbacks may hold it.
+@thread(main)
+class ToolbarActions {
+  presses: Array<Option<@thread(main) () => void>>;
+  values: Array<Option<Signal<String>>>;
+  submits: Array<Option<@thread(main) () => void>>;
+}
+
 // Everything Z owns for one window. Native views reach it only through
 // weak links in their callbacks.
 @thread(main)
@@ -89,6 +99,8 @@ export class WindowTree {
   minimized: Option<Signal<boolean>>;
   zoomed: Option<Signal<boolean>>;
   focused: Option<Signal<boolean>>;
+  sidebarShown: Option<Signal<boolean>>;
+  inspectorShown: Option<Signal<boolean>>;
   arranging: boolean;
   rt: Runtime;                     // the app's: views that keep state make their signals in it
   name: String;                    // the name the app opened it by, or ""
@@ -106,6 +118,8 @@ export class WindowTree {
       minimized: Option.none,
       zoomed: Option.none,
       focused: Option.none,
+      sidebarShown: Option.none,
+      inspectorShown: Option.none,
       arranging: false,
       rt: rt,
       name: "",
@@ -120,6 +134,125 @@ export class WindowTree {
     let top = view.mount(inout this, content);
     top.setStyle(filling(top.style()));
     root.append(top);
+  }
+
+  // The window's sidebar or inspector: its own layout root, which `view`
+  // fills.
+  function mountWindowPane(inout this, in view: View, pane: WindowPane): void {
+    const arranges = weak this;
+    const id = this.native.windowPane(pane, move (): void => arrangeTree(in arranges));
+    let root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
+    this.roots.push(LayoutRoot({ node: root, view: id, scroll: Option.none }));
+    let top = view.mount(inout this, id);
+    top.setStyle(filling(top.style()));
+    root.append(top);
+  }
+
+  // Gives the window its toolbar. A button presses and settles; a search
+  // field's value is two-way, like a text field's.
+  function mountToolbar(inout this, in toolbar: Toolbar): void {
+    let slots = Array<ToolbarSlot>();
+    const actions = new ToolbarActions({
+      presses: Array<Option<@thread(main) () => void>>(),
+      values: Array<Option<Signal<String>>>(),
+      submits: Array<Option<@thread(main) () => void>>(),
+    });
+    this.addToolbarItems(in toolbar.sidebar, ToolbarGroup.sidebar, inout slots, actions);
+    this.addToolbarItems(in toolbar.content, ToolbarGroup.content, inout slots, actions);
+    this.addToolbarItems(in toolbar.inspector, ToolbarGroup.inspector, inout slots, actions);
+    const presses = actions;
+    const edits = actions;
+    const submits = actions;
+    const settlesPress = this.settle;
+    const settlesEdit = this.settle;
+    const settlesSubmit = this.settle;
+    this.native.setToolbar(in slots, move (index: usize): void => {
+      match (presses.presses[index]) {
+        some(run) => {
+          run();
+          settlesPress();
+        }
+        none => {}
+      }
+    }, move (index: usize, in text: String): void => {
+      match (edits.values[index]) {
+        some(value) => {
+          value.set(copy text);
+          settlesEdit();
+        }
+        none => {}
+      }
+    }, move (index: usize): void => {
+      match (submits.submits[index]) {
+        some(run) => {
+          run();
+          settlesSubmit();
+        }
+        none => {}
+      }
+    });
+  }
+
+  private function addToolbarItems(inout this, in items: Array<ToolbarItem>, group: ToolbarGroup, inout slots: Array<ToolbarSlot>, actions: ToolbarActions): void {
+    let acts = actions;
+    for (const item of items) {
+      const index = slots.length;
+      match (in item) {
+        button(button) => {
+          slots.push(ToolbarSlot({ group: group, kind: ToolbarKind.button, label: copy button.label, icon: copy button.icon }));
+          acts.presses.push(Option.some(button.onPress));
+          acts.values.push(Option.none);
+          acts.submits.push(Option.none);
+          this.bindProp(button.enabled, move (tree: WindowTree, on: boolean): void => tree.native.setToolbarEnabled(index, on));
+        }
+        search(search) => {
+          slots.push(ToolbarSlot({ group: group, kind: ToolbarKind.search, label: copy search.placeholder, icon: Option.none }));
+          acts.presses.push(Option.none);
+          acts.values.push(Option.some(search.value));
+          acts.submits.push(search.onSubmit);
+          const value = search.value;
+          this.bindProp(move () => value.get(), move (tree: WindowTree, text: String): void => tree.native.setToolbarText(index, in text));
+        }
+        space => this.addToolbarMark(ToolbarKind.space, group, inout slots, actions);
+        flexibleSpace => this.addToolbarMark(ToolbarKind.flexibleSpace, group, inout slots, actions);
+        toggleSidebar => this.addToolbarMark(ToolbarKind.toggleSidebar, group, inout slots, actions);
+        toggleInspector => this.addToolbarMark(ToolbarKind.toggleInspector, group, inout slots, actions);
+      }
+    }
+  }
+
+  // An item the platform runs itself.
+  private function addToolbarMark(kind: ToolbarKind, group: ToolbarGroup, inout slots: Array<ToolbarSlot>, actions: ToolbarActions): void {
+    let acts = actions;
+    slots.push(ToolbarSlot({ group: group, kind: kind, label: "", icon: Option.none }));
+    acts.presses.push(Option.none);
+    acts.values.push(Option.none);
+    acts.submits.push(Option.none);
+  }
+
+  // Two-way, like bindState: the user hiding or showing a pane sets its
+  // signal, and setting one shows or hides the pane.
+  function bindPanes(inout this, sidebarShown: Option<Signal<boolean>>, inspectorShown: Option<Signal<boolean>>): void {
+    match (in sidebarShown) {
+      some(signal) => {
+        const wanted = signal;
+        this.bindProp(move () => wanted.get(), move (tree: WindowTree, want: boolean): void => {
+          if (want != tree.native.state().sidebarShown) tree.native.setPaneShown(WindowPane.sidebar, want);
+        });
+      }
+      none => {}
+    }
+    match (in inspectorShown) {
+      some(signal) => {
+        const wanted = signal;
+        this.bindProp(move () => wanted.get(), move (tree: WindowTree, want: boolean): void => {
+          if (want != tree.native.state().inspectorShown) tree.native.setPaneShown(WindowPane.inspector, want);
+        });
+      }
+      none => {}
+    }
+    this.sidebarShown = sidebarShown;
+    this.inspectorShown = inspectorShown;
   }
 
   // Effects reach the tree through a weak link, as native callbacks do.
@@ -232,6 +365,18 @@ export class WindowTree {
     match (in this.focused) {
       some(signal) => {
         changed = report(in signal, now.focused) || changed;
+      }
+      none => {}
+    }
+    match (in this.sidebarShown) {
+      some(signal) => {
+        changed = report(in signal, now.sidebarShown) || changed;
+      }
+      none => {}
+    }
+    match (in this.inspectorShown) {
+      some(signal) => {
+        changed = report(in signal, now.inspectorShown) || changed;
       }
       none => {}
     }

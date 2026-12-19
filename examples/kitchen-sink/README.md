@@ -25,6 +25,11 @@ opens one window, and its buttons open the others:
   color. Star switches one symbol for another.
 - **Stepper and Dates**: a `Stepper`, and a `DatePicker` as a field and as
   a calendar sharing one day, each with a text that reads its signal back.
+- **Library**: a window in AppKit's shape, with a sidebar the window's full
+  height, the content, an inspector, and a toolbar over all three: a toggle
+  for each pane, New Note and Delete (off at none), and a search field. The
+  switches in the content and the toolbar's toggles show and hide the same
+  panes.
 
 ## Run it
 

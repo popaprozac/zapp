@@ -13,7 +13,7 @@ import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
 import { addFontFile, appFile, nsFont } from "../src/macos/font.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, paintContainer } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { CalendarDate, Interaction } from "../src/host.zs";
+import { CalendarDate, Interaction, ToolbarGroup, ToolbarKind, ToolbarSlot, WindowPane } from "../src/host.zs";
 import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, TextAlign, TextStyle, TitleBar, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
 
@@ -1022,4 +1022,50 @@ test "a progress is a bar or a spinner from 0 to 1; an indeterminate one has no 
     expect(shownSpinner.indeterminate).toEqual(true);
     expect(shownSpinner.fittingSize.width > 0.0).toEqual(true);
   }
+}
+
+@thread(main)
+function toolbarNames(in toolbar: WebKit.NSToolbar): String {
+  let names = "";
+  const items = toolbar.items;
+  let index: usize = 0;
+  while (index < items.count) {
+    const item = items.objectAtIndex(index);
+    if (item instanceof WebKit.NSToolbarItem) {
+      const name: String = item.itemIdentifier;
+      names = names == "" ? name : `${names}, ${name}`;
+    }
+    index = index + 1;
+  }
+  return names;
+}
+
+@thread(main)
+test "a window with a sidebar and an inspector splits into AppKit's panes, and its toolbar follows their edges" {
+  const options = Window({ title: () => "", width: 900, height: 500, sidebar: Spacer(), inspector: Spacer(), content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  let native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native != null) {
+    expect(has(in native, WebKit.NSWindowStyleMaskFullSizeContentView)).toEqual(true);
+    expect(native.contentRectForFrameRect(native.frame).size.width).toEqual(900.0);   // not grown to the panes' widths
+    const controller = native.contentViewController;
+    expect(controller instanceof WebKit.NSSplitViewController).toEqual(true);
+    if (controller instanceof WebKit.NSSplitViewController) expect(controller.splitViewItems.count).toEqual(usize(3));
+    const slots = Array<ToolbarSlot>(
+      ToolbarSlot({ group: ToolbarGroup.sidebar, kind: ToolbarKind.toggleSidebar, label: "", icon: Option.none }),
+      ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.button, label: "Add", icon: Option.none }),
+      ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.search, label: "Search", icon: Option.none }),
+      ToolbarSlot({ group: ToolbarGroup.inspector, kind: ToolbarKind.toggleInspector, label: "", icon: Option.none })
+    );
+    window.setToolbar(in slots, (index: usize): void => {}, (index: usize, in text: String): void => {}, (index: usize): void => {});
+    const toolbar = native.toolbar;
+    expect(toolbar != null).toEqual(true);
+    if (toolbar != null) expect(toolbarNames(in toolbar)).toEqual("NSToolbarToggleSidebarItem, NSToolbarSidebarTrackingSeparatorItemIdentifier, zapp.item.1, zapp.item.2, NSToolbarInspectorTrackingSeparatorItemIdentifier, NSToolbarToggleInspectorItem");
+  }
+  expect(window.state().sidebarShown).toEqual(true);
+  expect(window.state().inspectorShown).toEqual(true);
+  window.setPaneShown(WindowPane.inspector, false);
+  expect(window.state().inspectorShown).toEqual(false);
+  expect(window.state().sidebarShown).toEqual(true);
 }
