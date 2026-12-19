@@ -1,0 +1,73 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Box, Button, ButtonKind, Color, Column, Each, Row, Scroll, ScrollAnchor, Spacer, Text, View, Window, signal } from "zapp";
+
+// A message: older ones (negative) come from Load older. Every third is
+// "mine", every fourth is long enough to wrap.
+function bubble(at: i32): View {
+  const mine = at % 3 == 0;
+  const label = at < 0 ? `Older message ${-at}` : `Message ${at}`;
+  const text = at % 4 == 0 ? `${label}: a longer one that wraps across the bubble, to show text measured inside a scroll` : label;
+  return (
+    <Row
+      style={{ padding: Insets.axes(10, 6), maxWidth: 300 }}
+      box={(): Box => {
+        if (mine) return Box({ background: Color.accent, radius: 10 });
+        return Box({ background: Color.surface, radius: 10 });
+      }}
+    >
+      <Text
+        color={(): Color => {
+          if (mine) return Color.onAccent;
+          return Color.label;
+        }}
+      >
+        {copy text}
+      </Text>
+    </Row>
+  );
+}
+
+// A chat: a bottom-anchored Scroll with one bubble per message, kept by its
+// number. Send adds the next, Load older adds three above.
+export function chatWindow(): Window {
+  const sent = signal(i32(12));
+  const older = signal(false);
+  return (
+    <Window title="Chat: a bottom-anchored Scroll" width={420} height={520} minWidth={320} minHeight={300}>
+      <Column style={{ gap: 8 }}>
+        <Scroll anchor={ScrollAnchor.bottom}>
+          <Column style={{ padding: Insets.all(10), gap: 6 }}>
+            <Each<i32>
+              items={(): Array<i32> => {
+                let all = Array<i32>();
+                if (older.get()) {
+                  all.push(-3);
+                  all.push(-2);
+                  all.push(-1);
+                }
+                let at: i32 = 1;
+                while (at <= sent.get()) {
+                  all.push(at);
+                  at = at + 1;
+                }
+                return all;
+              }}
+              key={(in at) => `${at}`}
+            >
+              {message => bubble(message())}
+            </Each>
+          </Column>
+        </Scroll>
+        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
+          <Button onPress={older.set(true)}>Load older</Button>
+          <Spacer />
+          <Text color={Color.secondaryLabel}>{sent.get()} sent</Text>
+          <Button onPress={sent.set(sent.get() + 10)}>Send 10</Button>
+          <Button kind={ButtonKind.primary} onPress={sent.set(sent.get() + 1)}>Send</Button>
+        </Row>
+      </Column>
+    </Window>
+  );
+}

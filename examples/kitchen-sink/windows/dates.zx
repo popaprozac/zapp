@@ -1,0 +1,43 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Button, CalendarDate, Checkbox, Color, Column, DatePicker, DatePickerKind, Row, Spacer, Stepper, Text, TextArea, View, Window, signal } from "zapp";
+import { FormRow } from "../components/form-row.zs";
+
+// A stepper, a date picker of each kind, and a text area that fills the rest,
+// each two-way with the signal the text beside it reads.
+export function datesWindow(): Window {
+  const copies = signal(f64(2));
+  const due = signal(CalendarDate({ year: 2026, month: 12, day: 24 }));
+  const notes = signal("Notes go here. Return starts a new line.");
+  const editable = signal(true);
+  return (
+    <Window title="Notes and Dates" width={440} height={540} minWidth={380} minHeight={480}>
+      <Column style={{ gap: 12, padding: Insets.all(16) }}>
+        <FormRow label="Copies">
+          <Stepper value={copies} min={1.0} max={10.0} />
+          <Text>{`${i32(copies.get())}`}</Text>
+        </FormRow>
+        <FormRow label="Due">
+          <DatePicker value={due} />
+          <Text color={Color.secondaryLabel}>{`${due.get().year}-${due.get().month}-${due.get().day}`}</Text>
+        </FormRow>
+        <FormRow label="">
+          <DatePicker value={due} kind={DatePickerKind.calendar} />
+        </FormRow>
+        <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
+          <Checkbox value={editable} title="Notes editable" />
+          <Spacer />
+          <Text color={Color.secondaryLabel}>{bytesOf(notes.get())}</Text>
+          <Button onPress={notes.set("")}>Clear</Button>
+        </Row>
+        <TextArea value={notes} enabled={editable.get()} />
+      </Column>
+    </Window>
+  );
+}
+
+function bytesOf(text: String): String {
+  const length: usize = text.length;
+  return `${length} bytes`;
+}

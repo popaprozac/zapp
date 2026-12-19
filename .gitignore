@@ -5,6 +5,8 @@ dist/
 .claude/
 build/
 examples/kitchen-sink/main.zs
+examples/kitchen-sink/components/*.zs
+examples/kitchen-sink/windows/*.zs
 templates/hybrid/app.zs
 
 zapp.gen.d.ts
