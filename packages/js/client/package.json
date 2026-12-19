@@ -9,6 +9,18 @@
     "./dialog": "./src/dialog.ts",
     "./menu": "./src/menu.ts",
     "./shell": "./src/shell.ts",
-    "./window": "./src/window.ts"
+    "./window": "./src/window.ts",
+    "./vue": "./src/vue.ts"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0"
+  },
+  "peerDependenciesMeta": {
+    "vue": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "vue": "^3.5.48"
   }
 }

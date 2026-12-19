@@ -1060,9 +1060,10 @@ JS contract (`@zapp/client`):
 - `connect(name)` returns `{ signals, commands, channels }`, the same object on
   every call. It throws `BridgeError` with code `absent` when the page has no
   bridge by that name.
-- `ZSignal<T>` has `get()` and `subscribe(listener)`, which returns an
-  unsubscribe function. `ZWritableSignal<T>` adds `set(value)`, present only
-  for writable signals.
+- `ZSignal<T>` has `get()` and `subscribe(listener)`, which calls the
+  listener at once with the current value, then on each change, and returns
+  an unsubscribe function. `ZWritableSignal<T>` adds `set(value)`, present
+  only for writable signals.
 - A command is `(input, { signal }) => Promise<O>`. It rejects with
   `CommandError`, whose `error` is the command's typed error, or with
   `BridgeError` (`bad-input`, `unknown`, `encode`, `cancelled`). Aborting
@@ -1072,9 +1073,12 @@ JS contract (`@zapp/client`):
   `post(message)`, each present only with that access.
 - `ZAsyncSignal<T, E>` adds `status` and `error` (with async memos; not
   bridged yet).
-- Framework adapters are thin wrappers over that contract: Svelte
-  `createSubscriber`, React `useSyncExternalStore`, Solid `from()`, Vue
-  `customRef`.
+- Frameworks read signals through their own APIs: a `ZSignal` meets the
+  Svelte store contract, so `$name` and `bind:value={$name}` work as is;
+  React uses `useSyncExternalStore(signal.subscribe, signal.get)`; Solid 2
+  uses `createMemo(() => from(signal.subscribe))`. Vue's is
+  `useSignal(signal)` from `@zapp/client/vue`, a `customRef` that stops
+  listening when its effect scope ends.
 
 ## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`, window and menu grants)
 
