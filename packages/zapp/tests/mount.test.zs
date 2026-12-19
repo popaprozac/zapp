@@ -7,7 +7,7 @@ import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -763,6 +763,25 @@ test "a slider starts in its range; dragging sets its signal and settles, and se
   volume.set(1.0);
   rt.flush();
   expect(log.take()).toEqual("value 1 = 1");
+}
+
+@thread(main)
+test "a text area shows its signal; typing sets it and settles; disabling it shows" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const notes = rt.signal("first line");
+  const editable = rt.signal(true);
+  const content: View = TextArea({ value: notes, enabled: move () => editable.get() });
+  let tree = started(window, log, rt, in content);
+  expect(log.take()).toEqual("text area 1 in 0\nfield 1 = first line\nenabled 1 = true");
+  window.edit(1, "first line\nsecond");
+  rt.flush();
+  expect(notes.get()).toEqual("first line\nsecond");
+  expect(log.take()).toEqual("settled\nfield 1 = first line\nsecond");
+  editable.set(false);
+  rt.flush();
+  expect(log.take()).toEqual("enabled 1 = false");
 }
 
 @thread(main)

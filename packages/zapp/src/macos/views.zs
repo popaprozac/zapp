@@ -49,6 +49,7 @@ export class MacWindow implements NativeWindow {
   private popovers: Array<Kept<NativePopover>>;   // by content view
   private sheets: Array<Kept<NativeSheet>>;       // by content view, outer sheets first
   private tabViews: Array<Kept<NativeTabs>>;
+  private areas: Array<Kept<TextAreaParts>>;  // text views hold their delegates weakly
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
   // The panes the spec asked for: each split item and the layout root in it.
   private sidebarItem: WebKit.NSSplitViewItem | null;
@@ -111,6 +112,7 @@ export class MacWindow implements NativeWindow {
     this.popovers = Array<Kept<NativePopover>>();
     this.sheets = Array<Kept<NativeSheet>>();
     this.tabViews = Array<Kept<NativeTabs>>();
+    this.areas = Array<Kept<TextAreaParts>>();
     this.events = Option.none;
   }
 
@@ -321,6 +323,7 @@ export class MacWindow implements NativeWindow {
     this.sheets = Array<Kept<NativeSheet>>();
     this.tabViews = Array<Kept<NativeTabs>>();
     this.toolbar = Option.none;
+    this.areas = Array<Kept<TextAreaParts>>();
   }
 
   // Costs what's removed and what the window still holds, not every view it
@@ -365,6 +368,7 @@ export class MacWindow implements NativeWindow {
     this.popovers = remaining(copy this.popovers, in gone);
     this.sheets = remaining(copy this.sheets, in gone);
     this.tabViews = remaining(copy this.tabViews, in gone);
+    this.areas = remaining(copy this.areas, in gone);
     let presses = Array<PressListener>();
     index = 0;
     while (index < this.presses.length) {
@@ -432,6 +436,25 @@ export class MacWindow implements NativeWindow {
     control.maxValue = 1;
     const id = this.add(parent, control, false);
     this.connections.push(new Kept<objc.Connection>({ view: id.index, item: objc.connect(control, move (): void => slid(control.doubleValue)) }));
+    return id;
+  }
+
+  // An NSTextView in a bordered scroll view, which is the text area's view.
+  function addTextArea(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void): ViewId {
+    const scroll = WebKit.NSTextView.scrollableTextView();
+    scroll.borderType = WebKit.NSBezelBorder;
+    scroll.automaticallyAdjustsContentInsets = false;
+    const edits = new TextAreaEdits({ run: edited });
+    const delegate = objc.adapt<WebKit.NSTextViewDelegate>(edits);
+    const area = textViewIn(scroll);
+    if (area != null) {
+      area.richText = false;
+      area.allowsUndo = true;
+      area.font = WebKit.NSFont.systemFontOfSize(WebKit.NSFont.systemFontSize);
+      area.delegate = delegate;
+    }
+    const id = this.add(parent, scroll, false);
+    this.areas.push(new Kept<TextAreaParts>({ view: id.index, item: new TextAreaParts({ edits: edits, delegate: delegate }) }));
     return id;
   }
 
@@ -701,6 +724,14 @@ export class MacWindow implements NativeWindow {
   function setEnabled(view: ViewId, enabled: boolean): void {
     const native = this.views[view.index];
     if (native instanceof WebKit.NSControl) native.enabled = enabled;
+    // A text view has no enabled state: disabled, it can't be edited and its
+    // text dims.
+    const area = textViewIn(native);
+    if (area != null) {
+      area.editable = enabled;
+      if (enabled) area.textColor = WebKit.NSColor.textColor;
+      else area.textColor = WebKit.NSColor.disabledControlTextColor;
+    }
     let index: usize = 0;
     while (index < this.presses.length) {
       if (this.presses[index].view == view.index) {
@@ -734,6 +765,11 @@ export class MacWindow implements NativeWindow {
     if (native instanceof WebKit.NSTextField) {
       const shown: String = native.stringValue;
       if (shown != text) native.stringValue = copy text;
+    }
+    const area = textViewIn(native);
+    if (area != null) {
+      const shown: String = area.string;
+      if (shown != text) area.string = copy text;
     }
   }
 
@@ -999,6 +1035,16 @@ function remaining<T>(items: Array<Kept<T>>, in gone: Set<usize>): Array<Kept<T>
   return left;
 }
 
+// The text view a text area's scroll view shows; null for any other view.
+@thread(main)
+function textViewIn(view: WebKit.NSView): WebKit.NSTextView | null {
+  if (view instanceof WebKit.NSScrollView) {
+    const document = view.documentView;
+    if (document instanceof WebKit.NSTextView) return document;
+  }
+  return null;
+}
+
 // A checkbox or a switch, off.
 @thread(main)
 function makeToggle(isSwitch: boolean): WebKit.NSControl {
@@ -1254,6 +1300,28 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
       else this.selected(Option.some(usize(row)));
     }
   }
+}
+
+// A text area's text view's delegate: the text after each change the user
+// makes, which setting its string doesn't send.
+@thread(main)
+class TextAreaEdits implements WebKit.NSTextViewDelegate {
+  run: @thread(main) (in text: String) => void;
+
+  function textDidChange(in notification: WebKit.NSNotification): void as "textDidChange:" {
+    const area = notification.object;
+    if (area instanceof WebKit.NSTextView) {
+      const text: String = area.string;
+      this.run(in text);
+    }
+  }
+}
+
+// A text area's delegate and what its text view holds of it, weakly.
+@thread(main)
+class TextAreaParts {
+  edits: TextAreaEdits;
+  delegate: objc.Adapter<WebKit.NSTextViewDelegate>;
 }
 
 // A list's data source and what the table holds of it, weakly.

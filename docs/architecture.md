@@ -221,7 +221,7 @@ doesn't compile, so a new platform's work list is the traits, its
   (`ToolbarSearch`: a two-way `value`, a `placeholder`, `onSubmit` on
   Return), a `space`, a `flexibleSpace`, or `toggleSidebar` and
   `toggleInspector`, which AppKit runs. The search field's text reaches
-  `value` on Return and on clearing, not as the user types. The items are
+  `value` as the user types and on clearing. The items are
   set once, when the window opens; a button's `enabled` and a search's
   `value` follow their signals.
 - Zooming, from any source (the green button, the title bar, Window > Zoom,
@@ -364,7 +364,8 @@ doesn't compile, so a new platform's work list is the traits, its
   (0 to 1 by default) that updates as the knob drags, and `Picker` (a pop-up
   button) and `Segmented` a `Signal<usize>`, the index of the chosen entry in
   their reactive `options`. A selection past the options shows none chosen;
-  Zapp leaves the signal as it is. `Stepper` takes a
+  Zapp leaves the signal as it is. `TextArea` takes a `Signal<String>` like a
+  field, for many lines of plain text, and scrolls. `Stepper` takes a
   `Signal<f64>` that its arrows change by `step` (1) between `min` and `max`
   (0 to 100); it shows no number, so a Text beside it does. `DatePicker`
   takes a `Signal<CalendarDate>`, a day as `{ year, month, day }` with no
@@ -713,6 +714,7 @@ doesn't compile, so a new platform's work list is the traits, its
   | `Checkbox` | NSButton, switch type | fit |
   | `Switch` | NSSwitch | fit |
   | `Slider` | horizontal, continuous NSSlider | grow in width, fit in height |
+  | `TextArea` | plain-text NSTextView in a bordered NSScrollView; disabled, not editable and dimmed | grow on both axes |
   | `Stepper` | NSStepper that repeats while held | fit |
   | `DatePicker` | NSDatePicker, year, month and day, as a text field with arrows or a calendar, in the user's calendar and time zone | fit |
   | `Picker` | NSPopUpButton; its items added through its menu, so repeated titles stay | fit |

@@ -896,6 +896,39 @@ test "a slider is horizontal in its range, shows a value set on it, and reports 
 }
 
 @thread(main)
+test "a text area is a plain-text view in a scroll view that shows text set on it, reports the user's edits, and stops editing when disabled" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const seen = new Reported({ text: "" });
+  const notes = window.addTextArea(window.content(), move (in text: String): void => {
+    seen.text = `${seen.text}${text}; `;
+  });
+  window.setFieldText(notes, "one\ntwo");
+  const found = viewAt(window, Array<usize>(0));
+  expect(found instanceof WebKit.NSScrollView).toEqual(true);
+  if (found instanceof WebKit.NSScrollView) {
+    const area = found.documentView;
+    expect(area instanceof WebKit.NSTextView).toEqual(true);
+    if (area instanceof WebKit.NSTextView) {
+      const shown: String = area.string;
+      expect(shown).toEqual("one\ntwo");
+      expect(area.richText).toEqual(false);
+      // Text set on it isn't the user's.
+      expect(seen.text).toEqual("");
+      objc.pool((): void => {
+        area.replaceCharactersInRange(WebKit.NSMakeRange(7, 0), withString: "!");
+        area.didChangeText();
+      });
+      expect(seen.text).toEqual("one\ntwo!; ");
+      window.setEnabled(notes, false);
+      expect(area.editable).toEqual(false);
+      window.setEnabled(notes, true);
+      expect(area.editable).toEqual(true);
+    }
+  }
+}
+
+@thread(main)
 test "a stepper has its step and range and reports the user's steps" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
@@ -1038,6 +1071,48 @@ function toolbarNames(in toolbar: WebKit.NSToolbar): String {
     index = index + 1;
   }
   return names;
+}
+
+@thread(main)
+test "a toolbar's search field reports its text as the user types, and submits on Return" {
+  const options = Window({ title: () => "", width: 600, height: 400, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const seen = new Reported({ text: "" });
+  const slots = Array<ToolbarSlot>(ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.search, label: "Search", icon: Option.none }));
+  window.setToolbar(in slots, (index: usize): void => {}, move (index: usize, in text: String): void => {
+    seen.text = `${seen.text}${text}; `;
+  }, move (index: usize): void => {
+    seen.text = `${seen.text}submit; `;
+  });
+  let native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native != null) {
+    const toolbar = native.toolbar;
+    expect(toolbar != null).toEqual(true);
+    if (toolbar != null) {
+      const item = toolbar.items.objectAtIndex(0);
+      expect(item instanceof WebKit.NSSearchToolbarItem).toEqual(true);
+      if (item instanceof WebKit.NSSearchToolbarItem) {
+        const field = item.searchField;
+        // Text set on it isn't the user's.
+        window.setToolbarText(0, "a");
+        expect(seen.text).toEqual("");
+        // A keystroke: AppKit's field editor tells the field its text changed.
+        const editor = native.fieldEditor(true, forObject: field);
+        expect(editor != null).toEqual(true);
+        if (editor != null) {
+          objc.pool((): void => {
+            field.stringValue = "ab";
+            editor.string = "ab";
+            field.textDidChange(WebKit.NSNotification.notificationWithName(WebKit.NSTextDidChangeNotification, object: editor));
+          });
+        }
+        expect(seen.text).toEqual("ab; ");
+        field.performClick(null);
+        expect(seen.text).toEqual("ab; ab; submit; ");
+      }
+    }
+  }
 }
 
 @thread(main)

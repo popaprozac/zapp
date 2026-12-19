@@ -324,6 +324,9 @@ export trait NativeWindow {
   // A horizontal slider from 0 to 1 until setRange: `slid` with each value as
   // the user drags it.
   function addSlider(inout this, parent: ViewId, slid: @thread(main) (value: f64) => void): ViewId;
+  // A plain-text editor that wraps to its width and scrolls: `edited` with
+  // the whole text after each change the user makes. Return starts a line.
+  function addTextArea(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void): ViewId;
   // Up and down arrows that change a value by `step`, from 0 to 1 until
   // setRange: `stepped` with each new value. Holding an arrow repeats.
   function addStepper(inout this, parent: ViewId, step: f64, stepped: @thread(main) (value: f64) => void): ViewId;
@@ -384,9 +387,9 @@ export trait NativeWindow {
 
   // A text's value or a button's title; whether it changed.
   function setText(view: ViewId, in text: String): boolean;
-  function setEnabled(view: ViewId, enabled: boolean): void;      // a control's or a pressable's
+  function setEnabled(view: ViewId, enabled: boolean): void;      // a control's, a text area's or a pressable's
   function setAccessibilityLabel(view: ViewId, in label: String): void;   // a pressable's or an image's
-  function setFieldText(view: ViewId, in text: String): void;   // a text field's, when it differs
+  function setFieldText(view: ViewId, in text: String): void;   // a text field's or a text area's, when it differs
   function setOn(view: ViewId, checked: boolean): void;              // a toggle's, when it differs
   function setRange(view: ViewId, min: f64, max: f64): void;    // a slider's or a stepper's
   function setValue(view: ViewId, value: f64): void;            // a slider's, a stepper's or a progress's, when it differs

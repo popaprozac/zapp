@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { AsyncValue, Signal } from "signals";
-import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, NamedWindow, Overlay, Picker, Popover, Progress, ProgressKind, Segmented, Sheet, Slider, Stepper, Switch, Tab, Tabs, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, openNamed, signal, spawn } from "zapp";
+import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, NamedWindow, Overlay, Picker, Popover, Progress, ProgressKind, Segmented, Sheet, Slider, Stepper, Switch, Tab, Tabs, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextArea, TextField, TextStyle, TitleBar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, openNamed, signal, spawn } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
@@ -186,7 +186,7 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={openNamed("chat")}>Chat</Button>
           <Button size={ControlSize.small} onPress={openNamed("list")}>List</Button>
           <Button size={ControlSize.small} onPress={openNamed("images")}>Images</Button>
-          <Button size={ControlSize.small} onPress={openNamed("dates")}>Stepper and Dates</Button>
+          <Button size={ControlSize.small} onPress={openNamed("dates")}>Notes and Dates</Button>
           <Button size={ControlSize.small} onPress={openNamed("library")}>Library</Button>
           <Button size={ControlSize.small} onPress={openNamed("settings")}>Settings</Button>
         </Row>
@@ -534,16 +534,18 @@ function settingsWindow(): Window {
   );
 }
 
-// A stepper and a date picker of each kind, each two-way with the signal the
-// text beside it reads.
+// A stepper, a date picker of each kind, and a text area that fills the rest,
+// each two-way with the signal the text beside it reads.
 @thread(main)
 function datesWindow(): Window {
   const copies = signal(f64(2));
   const due = signal(CalendarDate({ year: 2026, month: 12, day: 24 }));
+  const notes = signal("Notes go here. Return starts a new line.");
+  const editable = signal(true);
   const row = Style({ width: Length.grow(1), gap: 10, alignY: Align.center });
   const label = Style({ width: Length.fixed(60) });
   return (
-    <Window title="Stepper and Dates" width={420} height={320} minWidth={380} minHeight={300}>
+    <Window title="Notes and Dates" width={440} height={540} minWidth={380} minHeight={480}>
       <Column style={{ gap: 12, padding: Insets.all(16) }}>
         <Row style={row}>
           <Text style={label}>Copies</Text>
@@ -559,6 +561,13 @@ function datesWindow(): Window {
           <Text style={label} value="" />
           <DatePicker value={due} kind={DatePickerKind.calendar} />
         </Row>
+        <Row style={row}>
+          <Checkbox value={editable} title="Notes editable" />
+          <Spacer />
+          <Text color={Color.secondaryLabel}>{bytesOf(notes.get())}</Text>
+          <Button onPress={notes.set("")}>Clear</Button>
+        </Row>
+        <TextArea value={notes} enabled={editable.get()} />
       </Column>
     </Window>
   );
@@ -662,6 +671,12 @@ function libraryWindow(): Window {
       </Column>
     </Window>
   );
+}
+
+@thread(main)
+function bytesOf(text: String): String {
+  const length: usize = text.length;
+  return `${length} bytes`;
 }
 
 // The dunes picture in a 96-point square, scaled one way, with its name.

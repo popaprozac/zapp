@@ -609,6 +609,15 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
+  // Its edits, like a text field's, come from edit(); setFieldText records
+  // what it shows.
+  function addTextArea(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void): ViewId {
+    const view = this.add(parent);
+    this.edits.push(EditHook({ view: view.index, run: edited }));
+    this.record(`text area ${view.index} in ${parent.index}`);
+    return view;
+  }
+
   // Its steps, like a slider's drags, come from slide().
   function addStepper(inout this, parent: ViewId, step: f64, stepped: @thread(main) (value: f64) => void): ViewId {
     const view = this.add(parent);
