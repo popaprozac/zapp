@@ -8,7 +8,7 @@ import { Set } from "std/collections";
 import { thread } from "std/thread";
 import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { NotReady, Owner, Runtime, Signal } from "signals";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageSource, NativeWindow, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "./host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageSource, NativeWindow, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
 
@@ -55,11 +55,28 @@ class Built {
 
 // A tree laid out at its view's full size: the window's content, or a split
 // pane, whose size the platform sets. Or a scroll's content, laid out at the
-// scroll's visible width and its own height.
+// scroll's visible width and its own height. Or a popover's content, laid
+// out at its own size, which then sizes the popover.
 struct LayoutRoot {
   node: Node;
   view: ViewId;
   scroll: Option<Scrolling>;
+  presented: Option<Presenting> = Option.none;
+}
+
+// A popover's content view and the size last given it.
+@thread(main)
+class Presenting {
+  view: ViewId;
+  width: f32;    // -1 before the first
+  height: f32;
+}
+
+// What a popover shows while it's open.
+@thread(main)
+export class Presentation {
+  content: ViewId;
+  mounted: Mounted;
 }
 
 // A scroll whose content is a layout root, and what arrange keeps to hold
@@ -396,17 +413,34 @@ export class WindowTree {
     while (index < this.roots.length) {
       const root = this.roots[index].node;
       const scroll = this.roots[index].scroll;
+      const presented = this.roots[index].presented;
       match (scroll) {
         some(scrolling) => this.arrangeScroll(root, scrolling, scale);
-        none => {
-          const size = this.native.size(this.roots[index].view);
-          layout(root, Proposal({ width: size.width, height: size.height }), scale);
-          this.applyFrames();
+        none => match (presented) {
+          some(presenting) => this.arrangePresented(root, presenting, scale);
+          none => {
+            const size = this.native.size(this.roots[index].view);
+            layout(root, Proposal({ width: size.width, height: size.height }), scale);
+            this.applyFrames();
+          }
         }
       }
       index = index + 1;
     }
     this.arranging = false;
+  }
+
+  // Lays out a popover's content at its own size and gives the popover that
+  // size.
+  function arrangePresented(inout this, root: Node, presenting: Presenting, scale: f32): void {
+    const size = layout(root, Proposal(), scale);
+    if (size.width != presenting.width || size.height != presenting.height) {
+      this.native.setPresentedSize(presenting.view, size);
+      let state = presenting;
+      state.width = size.width;
+      state.height = size.height;
+    }
+    this.applyFrames();
   }
 
   // Lays out a scroll's content at its visible width and its own height, at
@@ -690,13 +724,19 @@ export class WindowTree {
     styled.setStyle(Style({ ...own, width: isFit(own.width) ? passed.width : own.width, height: isFit(own.height) ? passed.height : own.height }));
     let holder = fragment;
     holder.insert(node, index);
+    return new Mounted({ node: node, fragment: fragment, view: this.viewOf(node), owner: owner });
+  }
+
+  // The native view `node` lays out; none for a node without one, like a
+  // spacer's or a Show's.
+  function viewOf(node: Node): Option<ViewId> {
     let top: Option<ViewId> = Option.none;
     let position: usize = 0;
     while (position < this.placed.length) {
       if (this.placed[position].node == node) top = Option.some(this.placed[position].view);
       position = position + 1;
     }
-    return new Mounted({ node: node, fragment: fragment, view: top, owner: owner });
+    return top;
   }
 
   // Stops what `mounted` runs, then takes it out of its fragment and its
@@ -758,10 +798,33 @@ export class WindowTree {
     let roots = Array<LayoutRoot>();
     index = 0;
     while (index < this.roots.length) {
-      if (!removed.has(this.roots[index].view.index)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view, scroll: this.roots[index].scroll }));
+      if (!removed.has(this.roots[index].view.index)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view, scroll: this.roots[index].scroll, presented: this.roots[index].presented }));
       index = index + 1;
     }
     this.roots = move roots;
+  }
+
+  // What `build` makes, in a popover against `anchor`, open once the window
+  // shows. Its content is a layout root of its own, `width` wide and
+  // `height` tall where given, else as big as the view's fit size. The user
+  // closing it sets `shown` false.
+  function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, width: Option<f32>, height: Option<f32>, build: @thread(main) () => View, shown: Signal<boolean>): Presentation {
+    const settle = this.settle;
+    const content = this.native.openPopover(anchor, edge, move (): void => {
+      shown.set(false);
+      settle();
+    });
+    const root = Node.container(Style({ stack: Direction.overlay, width: sized(width), height: sized(height) }));
+    this.roots.push(LayoutRoot({ node: root, view: content, scroll: Option.none, presented: Option.some(new Presenting({ view: content, width: -1, height: -1 })) }));
+    return new Presentation({ content: content, mounted: this.mountLater(build, content, root, 0) });
+  }
+
+  // Closes what `presentation` shows, stops what it runs, and takes its views
+  // out of the window.
+  function closePresented(inout this, in presentation: Presentation): void {
+    presentation.mounted.owner.dispose();
+    this.native.closePresented(presentation.content);
+    this.removeViews(presentation.content);
   }
 
   // A pane `width` wide in `splitView`. It is its own layout root, and its
@@ -811,6 +874,14 @@ export class WindowTree {
     this.placed.push(Placed({ node: node, view: view, applied: Frame({ x: -1, y: -1, width: -1, height: -1 }) }));
   }
 
+}
+
+// A presented root's length: the size asked for, else its content's.
+function sized(length: Option<f32>): Length {
+  match (length) {
+    some(points) => return Length.fixed(points);
+    none => return Length.fit;
+  }
 }
 
 @thread(main)

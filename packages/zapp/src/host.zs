@@ -49,6 +49,14 @@ export enum WindowPane {
   inspector,
 }
 
+// The side of its anchor a popover opens on.
+export enum PopoverEdge {
+  bottom,
+  top,
+  leading,
+  trailing,
+}
+
 // One toolbar item as setToolbar takes it.
 export struct ToolbarSlot {
   group: ToolbarGroup;            // the pane it sits over
@@ -285,6 +293,13 @@ export trait NativeWindow {
   function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void;
   function setToolbarEnabled(index: usize, enabled: boolean): void;   // a button's
   function setToolbarText(index: usize, in text: String): void;       // a search field's, when it differs
+  // A popover against `anchor`'s bounds, on `edge`, open once the window
+  // shows. Returns its content: a view laid out on its own, the size
+  // setPresentedSize gives it. `closed` runs after the user closes it (a
+  // click outside it, Esc), not after closePresented does.
+  function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId;
+  function closePresented(inout this, content: ViewId): void;   // a popover's
+  function setPresentedSize(content: ViewId, size: Size): void;
   // Drops every view and page: the window is closing.
   function release(inout this): void;
   // Takes `view` and every view inside it out of the window, and drops what

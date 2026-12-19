@@ -11,7 +11,7 @@ import clock from "QuartzCore/CABase.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PopoverEdge, RowChange, Shadow, TextAlign, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -20,6 +20,7 @@ import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
 import { MenuItem } from "../menu.zs";
 import { attachContextMenu } from "./menu.zs";
 import { Page, openPage } from "./page.zs";
+import { NativePopover, makePopover } from "./popover.zs";
 import { PressListener, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
 import { NativeToolbar, makeToolbar } from "./toolbar.zs";
@@ -43,6 +44,7 @@ export class MacWindow implements NativeWindow {
   private presses: Array<PressListener>;      // pressables hold them weakly; each knows its view
   private pages: Array<Kept<Page>>;
   private lists: Array<Kept<ListParts>>;     // tables hold their data sources weakly
+  private popovers: Array<Kept<NativePopover>>;   // by content view
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
   // The panes the spec asked for: each split item and the layout root in it.
   private sidebarItem: WebKit.NSSplitViewItem | null;
@@ -102,6 +104,7 @@ export class MacWindow implements NativeWindow {
     this.presses = Array<PressListener>();
     this.pages = Array<Kept<Page>>();
     this.lists = Array<Kept<ListParts>>();
+    this.popovers = Array<Kept<NativePopover>>();
     this.events = Option.none;
   }
 
@@ -142,6 +145,9 @@ export class MacWindow implements NativeWindow {
     const window = this.window;
     window.center();
     window.makeKeyAndOrderFront(null);
+    for (const kept of this.popovers) {
+      kept.item.present();
+    }
   }
 
   function state(): WindowState {
@@ -201,6 +207,28 @@ export class MacWindow implements NativeWindow {
     }
   }
 
+  function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId {
+    const content = new HostView(WebKit.NSMakeRect(0, 0, 0, 0));
+    const id = this.register(anchor, content, false);
+    this.popovers.push(new Kept<NativePopover>({ view: id.index, item: makePopover(content, this.views[anchor.index], edge, closed) }));
+    return id;
+  }
+
+  function closePresented(inout this, content: ViewId): void {
+    for (const kept of this.popovers) {
+      if (kept.view == content.index) kept.item.close();
+    }
+  }
+
+  function setPresentedSize(content: ViewId, size: Size): void {
+    for (const kept of this.popovers) {
+      if (kept.view == content.index) {
+        let popover = kept.item;
+        popover.setSize(WebKit.NSMakeSize(f64(size.width), f64(size.height)));
+      }
+    }
+  }
+
   function setFullscreen(value: boolean): void {
     const window = this.window;
     if (value != isFullscreen(in window)) window.toggleFullScreen(null);
@@ -235,6 +263,10 @@ export class MacWindow implements NativeWindow {
     this.edits = Array<Kept<EditListener>>();
     this.presses = Array<PressListener>();
     this.lists = Array<Kept<ListParts>>();
+    for (const kept of this.popovers) {
+      kept.item.close();
+    }
+    this.popovers = Array<Kept<NativePopover>>();
     this.toolbar = Option.none;
   }
 
@@ -277,6 +309,7 @@ export class MacWindow implements NativeWindow {
     this.listeners = remaining(copy this.listeners, in gone);
     this.edits = remaining(copy this.edits, in gone);
     this.lists = remaining(copy this.lists, in gone);
+    this.popovers = remaining(copy this.popovers, in gone);
     let presses = Array<PressListener>();
     index = 0;
     while (index < this.presses.length) {

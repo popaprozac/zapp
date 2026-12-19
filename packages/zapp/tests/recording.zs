@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -128,7 +128,7 @@ export class RecordingHost implements Host {
 // A callback core code gave the window: what fires it, and for which view
 // (its ViewId's index; 0 for the window's own).
 struct Hook {
-  event: String;    // "press", "submit", "resize", "close", or "change"
+  event: String;    // "press", "submit", "resize", "close", "change", or "dismiss"
   view: usize;
   run: @thread(main) () => void;
 }
@@ -401,6 +401,12 @@ export class RecordingWindow implements NativeWindow {
     shown.offsets[view] = y;
   }
 
+  // The user closes the popover whose content is `content`: a click outside
+  // it, or Esc.
+  function dismiss(content: usize): void {
+    this.fire("dismiss", content);
+  }
+
   // The content's new size, as when the user drags the window's edge.
   function resize(width: f32, height: f32): void {
     let shown = this.shown;
@@ -486,6 +492,23 @@ export class RecordingWindow implements NativeWindow {
       sidebar => current.state.sidebarShown = shown;
       inspector => current.state.inspectorShown = shown;
     }
+  }
+
+  function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId {
+    const content = this.add(anchor);
+    this.hooks.push(Hook({ event: "dismiss", view: content.index, run: closed }));
+    this.record(`popover ${content.index} at ${anchor.index} ${edgeName(edge)}`);
+    return content;
+  }
+
+  function closePresented(inout this, content: ViewId): void {
+    this.record(`close ${content.index}`);
+  }
+
+  function setPresentedSize(content: ViewId, size: Size): void {
+    this.record(`size ${content.index} = ${i32(size.width)}x${i32(size.height)}`);
+    let shown = this.shown;
+    shown.sizes[content.index] = size;
   }
 
   function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void {
@@ -874,6 +897,15 @@ function colorName(in color: Color): String {
     clear => return "clear";
     rgb(value) => return "rgb";
     adaptive(value) => return "adaptive";
+  }
+}
+
+function edgeName(edge: PopoverEdge): String {
+  match (edge) {
+    bottom => return "bottom";
+    top => return "top";
+    leading => return "leading";
+    trailing => return "trailing";
   }
 }
 
