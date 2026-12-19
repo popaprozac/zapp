@@ -10,17 +10,32 @@
     "./menu": "./src/menu.ts",
     "./shell": "./src/shell.ts",
     "./window": "./src/window.ts",
+    "./react": "./src/react.ts",
+    "./solid": "./src/solid.ts",
     "./vue": "./src/vue.ts"
   },
   "peerDependencies": {
+    "react": "^19.0.0",
+    "solid-js": "^2.0.0",
     "vue": "^3.5.0"
   },
   "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    },
     "vue": {
       "optional": true
     }
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "^21.0.4",
+    "@types/react": "^19.3.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "solid-js": "^2.0.5",
     "vue": "^3.5.48"
   }
 }

@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { createEffect, createRoot, flush } from "solid-js";
 import { effectScope, watchSyncEffect, type Ref } from "vue";
-import { BridgeError, CommandError, connect, disconnectForTesting, type ZWritableSignal } from "../src/index.ts";
+import { BridgeError, CommandError, connect, disconnectForTesting, type ZSignal, type ZWritableSignal } from "../src/index.ts";
+import { useSignal as useReactSignal } from "../src/react.ts";
+import type { Setter } from "../src/setter.ts";
+import { useSignal as useSolidSignal } from "../src/solid.ts";
 import { useSignal } from "../src/vue.ts";
 
 const scope = globalThis as Record<string, unknown>;
@@ -216,4 +221,99 @@ test("a Vue ref follows its signal, sets a writable one, and stops listening wit
   const readOnly = useSignal(count) as Ref<unknown>;
   expect(readOnly.value).toBe(2);
   expect(() => (readOnly.value = 5)).toThrow("this signal is read-only");
+});
+
+// The signal, counting its live subscriptions. subscribe stays one function,
+// as React wants.
+function watched(signal: ZSignal<unknown>) {
+  const state = { listening: 0 };
+  const subscribe = (listener: (value: unknown) => void) => {
+    state.listening += 1;
+    const stop = signal.subscribe(listener);
+    return () => {
+      state.listening -= 1;
+      stop();
+    };
+  };
+  return { state, signal: { ...(signal as ZWritableSignal<unknown>), subscribe } };
+}
+
+describe("React", () => {
+  let react: typeof import("react");
+  let dom: typeof import("react-dom/client");
+  beforeAll(async () => {
+    GlobalRegistrator.register();
+    scope.IS_REACT_ACT_ENVIRONMENT = true;
+    react = await import("react");
+    dom = await import("react-dom/client");
+  });
+  afterAll(async () => {
+    delete scope.IS_REACT_ACT_ENVIRONMENT;
+    await GlobalRegistrator.unregister();
+  });
+
+  test("useSignal renders the value, sets a writable one, and stops listening on unmount", async () => {
+    page(editor);
+    const { title, count } = connect("editor").signals;
+    const { state, signal } = watched(title);
+    const shown: unknown[] = [];
+    const setters = new Set<Setter<unknown>>();
+    let setCount: Setter<unknown> = () => {};
+    function Editor() {
+      const [value, set] = useReactSignal(signal);
+      const [total, setTotal] = useReactSignal(count) as unknown as [unknown, Setter<unknown>];
+      shown.push([value, total]);
+      setters.add(set);
+      setCount = setTotal;
+      return null;
+    }
+    const root = dom.createRoot(document.createElement("div"));
+    await react.act(() => root.render(react.createElement(Editor)));
+    expect(shown.at(-1)).toEqual(["Draft", 2]);
+    await react.act(() => deliver({ patches: [{ name: "title", wire: { value: "Native" } }] }));
+    expect(shown.at(-1)).toEqual(["Native", 2]);
+    await react.act(() => [...setters][0]((current) => `${current}!`));
+    expect(title.get()).toBe("Native!");
+    expect(shown.at(-1)).toEqual(["Native!", 2]);
+    expect(setters.size).toBe(1);
+    expect(state.listening).toBe(1);
+    expect(() => setCount(5)).toThrow("this signal is read-only");
+    await react.act(() => root.unmount());
+    expect(state.listening).toBe(0);
+  });
+});
+
+// Needs bun test --conditions=browser: Solid's server build runs no effects.
+test("a Solid accessor follows its signal a tick later, sets a writable one, and stops listening with its owner", async () => {
+  page(editor);
+  const { title, count } = connect("editor").signals;
+  const { state, signal } = watched(title);
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const seen: unknown[] = [];
+  let setTitle: Setter<unknown> = () => {};
+  let setCount: Setter<unknown> = () => {};
+  const dispose = createRoot((dispose) => {
+    const [value, set] = useSolidSignal(signal);
+    setTitle = set;
+    setCount = (useSolidSignal(count) as unknown as [unknown, Setter<unknown>])[1];
+    createEffect(value, (current) => {
+      seen.push(current);
+    });
+    return dispose;
+  });
+  flush();
+  expect(seen).toEqual(["Draft"]);
+  deliver({ patches: [{ name: "title", wire: { value: "Native" } }] });
+  await tick();
+  flush();
+  expect(seen).toEqual(["Draft", "Native"]);
+  setTitle((current) => `${current}!`);
+  expect(title.get()).toBe("Native!");
+  await tick();
+  flush();
+  expect(seen).toEqual(["Draft", "Native", "Native!"]);
+  expect(state.listening).toBe(1);
+  dispose();
+  expect(state.listening).toBe(0);
+  expect(() => setCount(5)).toThrow("this signal is read-only");
 });
