@@ -527,7 +527,7 @@ function settingsWindow(): Window {
         </Tabs>
         <Row style={row}>
           <Button onPress={page.set((page.get() + 1) % 2)}>Next tab</Button>
-          <Text color={Color.secondaryLabel}>{`Tab ${page.get() + 1} of 2: ${name.get()}, sync ${sync.get() ? "on" : "off"}, volume ${i32(volume.get() * 100)}`}</Text>
+          <Text color={Color.secondaryLabel}>{`Tab ${page.get() + 1} of 2: ${name.get()}, sync ${sync.get() ? "on" : "off"}, volume ${i32(math.trunc(volume.get() * 100 + 0.5))}`}</Text>
         </Row>
       </Column>
     </Window>
