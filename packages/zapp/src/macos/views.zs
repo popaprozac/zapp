@@ -11,7 +11,7 @@ import clock from "QuartzCore/CABase.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, ViewId, WindowSpec, WindowState } from "../host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, RowChange, Shadow, TextAlign, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -22,6 +22,7 @@ import { attachContextMenu } from "./menu.zs";
 import { Page, openPage } from "./page.zs";
 import { PressListener, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
+import { NativeToolbar, makeToolbar } from "./toolbar.zs";
 
 @thread(main)
 export class MacWindow implements NativeWindow {
@@ -43,12 +44,49 @@ export class MacWindow implements NativeWindow {
   private pages: Array<Kept<Page>>;
   private lists: Array<Kept<ListParts>>;     // tables hold their data sources weakly
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
+  // The panes the spec asked for: each split item and the layout root in it.
+  private sidebarItem: WebKit.NSSplitViewItem | null;
+  private sidebarRoot: HostView | null;
+  private inspectorItem: WebKit.NSSplitViewItem | null;
+  private inspectorRoot: HostView | null;
+  private toolbar: Option<NativeToolbar>;
 
   constructor(spec: WindowSpec) {
     this.window = makeWindow(in spec);
     // AppKit resizes it to the content area.
     this.root = new HostView(WebKit.NSMakeRect(0, 0, f64(spec.width), f64(spec.height)));
-    this.window.contentView = this.root;
+    this.sidebarItem = null;
+    this.sidebarRoot = null;
+    this.inspectorItem = null;
+    this.inspectorRoot = null;
+    this.toolbar = Option.none;
+    if (spec.sidebar || spec.inspector) {
+      // AppKit's sidebar, content and inspector, as in Mail or Xcode. A pane
+      // that collapses gives its room to the content.
+      const split = WebKit.NSSplitViewController.alloc().init();
+      if (spec.sidebar) {
+        const root = new HostView(WebKit.NSMakeRect(0, 0, 220, f64(spec.height)));
+        const item = WebKit.NSSplitViewItem.sidebarWithViewController(paneController(root, 220));
+        item.collapseBehavior = WebKit.NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
+        split.addSplitViewItem(item);
+        this.sidebarItem = item;
+        this.sidebarRoot = root;
+      }
+      split.addSplitViewItem(WebKit.NSSplitViewItem.splitViewItemWithViewController(paneController(this.root, f64(spec.width))));
+      if (spec.inspector) {
+        const root = new HostView(WebKit.NSMakeRect(0, 0, 260, f64(spec.height)));
+        const item = WebKit.NSSplitViewItem.inspectorWithViewController(paneController(root, 260));
+        item.collapseBehavior = WebKit.NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
+        split.addSplitViewItem(item);
+        this.inspectorItem = item;
+        this.inspectorRoot = root;
+      }
+      this.window.contentViewController = split;
+      // Taking the split sized the window to its panes.
+      this.window.setContentSize(WebKit.NSMakeSize(f64(spec.width), f64(spec.height)));
+    } else {
+      this.window.contentView = this.root;
+    }
     this.views = Array<WebKit.NSView>();
     this.views.push(this.root);
     this.wraps = Array<boolean>(false);
@@ -69,7 +107,16 @@ export class MacWindow implements NativeWindow {
 
   function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void): void {
     let content = this.root;
-    content.listen(this.keep(0, resized));
+    if (this.sidebarItem != null || this.inspectorItem != null) {
+      // A pane shown or hidden resizes the content.
+      const reports = changed;
+      content.listen(this.keep(0, move (): void => {
+        resized();
+        reports();
+      }));
+    } else {
+      content.listen(this.keep(0, resized));
+    }
     let window = this.window;
     window.listen(this.keep(0, closed));
     const events = new WindowEvents({ window: this.window, changed: changed });
@@ -104,7 +151,54 @@ export class MacWindow implements NativeWindow {
       minimized: window.miniaturized,
       zoomed: window.zoomed,
       focused: window.keyWindow,
+      sidebarShown: shows(this.sidebarItem),
+      inspectorShown: shows(this.inspectorItem),
     });
+  }
+
+  function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId {
+    let root: HostView | null = null;
+    match (pane) {
+      sidebar => root = this.sidebarRoot;
+      inspector => root = this.inspectorRoot;
+    }
+    // Not asked for, it's a view no window shows. The content parents it, so
+    // the window's lists stay whole.
+    let shown = root ?? new HostView(WebKit.NSMakeRect(0, 0, 0, 0));
+    const id = this.register(ViewId({ index: 0 }), shown, false);
+    shown.listen(this.keep(id.index, resized));
+    return id;
+  }
+
+  function setPaneShown(pane: WindowPane, shown: boolean): void {
+    let item: WebKit.NSSplitViewItem | null = null;
+    match (pane) {
+      sidebar => item = this.sidebarItem;
+      inspector => item = this.inspectorItem;
+    }
+    if (item != null) item.animator().collapsed = !shown;
+  }
+
+  function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void {
+    let window = this.window;
+    const built = makeToolbar(in items, `zapp.window.${window.windowNumber}`, this.sidebarItem != null, this.inspectorItem != null, pressed, edited, submitted);
+    window.toolbar = built.toolbar;
+    window.toolbarStyle = WebKit.NSWindowToolbarStyleUnified;
+    this.toolbar = Option.some(built);
+  }
+
+  function setToolbarEnabled(index: usize, enabled: boolean): void {
+    match (in this.toolbar) {
+      some(toolbar) => toolbar.setEnabled(index, enabled);
+      none => {}
+    }
+  }
+
+  function setToolbarText(index: usize, in text: String): void {
+    match (in this.toolbar) {
+      some(toolbar) => toolbar.setText(index, in text);
+      none => {}
+    }
   }
 
   function setFullscreen(value: boolean): void {
@@ -141,6 +235,7 @@ export class MacWindow implements NativeWindow {
     this.edits = Array<Kept<EditListener>>();
     this.presses = Array<PressListener>();
     this.lists = Array<Kept<ListParts>>();
+    this.toolbar = Option.none;
   }
 
   // Costs what's removed and what the window still holds, not every view it
@@ -860,6 +955,21 @@ function segmentsShow(control: WebKit.NSSegmentedControl, in options: Array<Stri
   return true;
 }
 
+// Whether a pane shows: one that isn't there counts as shown.
+@thread(main)
+function shows(item: WebKit.NSSplitViewItem | null): boolean {
+  return item == null || !item.collapsed;
+}
+
+// A split item's view controller: its view keeps `root` within the area the
+// title bar and toolbar leave clear.
+@thread(main)
+function paneController(root: HostView, width: f64): WebKit.NSViewController {
+  const controller = WebKit.NSViewController.alloc().init();
+  controller.view = new PaneView(root, width);
+  return controller;
+}
+
 // The native window for `spec`, not yet shown.
 @thread(main)
 internal function makeWindow(in spec: WindowSpec): AppWindow {
@@ -870,7 +980,8 @@ internal function makeWindow(in spec: WindowSpec): AppWindow {
   const height = f64(spec.height) < minHeight ? minHeight : f64(spec.height);
   let style = WebKit.NSWindowStyleMaskTitled | WebKit.NSWindowStyleMaskClosable | WebKit.NSWindowStyleMaskMiniaturizable;
   if (spec.resizable) style = style | WebKit.NSWindowStyleMaskResizable;
-  if (spec.hiddenTitleBar) style = style | WebKit.NSWindowStyleMaskFullSizeContentView;
+  // Panes run the window's full height, under the title bar.
+  if (spec.hiddenTitleBar || spec.sidebar || spec.inspector) style = style | WebKit.NSWindowStyleMaskFullSizeContentView;
   let native = new AppWindow(WebKit.NSMakeRect(0, 0, width, height), style);
   native.releasedWhenClosed = false;
   native.contentMinSize = WebKit.NSMakeSize(minWidth, minHeight);
@@ -1239,6 +1350,31 @@ function makeShadow(opacity: f64, blur: f64, drop: f64): WebKit.NSShadow {
   shadow.shadowBlurRadius = blur;
   shadow.shadowOffset = WebKit.NSMakeSize(0, -drop);
   return shadow;
+}
+
+// A window pane's view, which AppKit's split sizes: it keeps its one
+// subview, a layout root, within the area the title bar and toolbar leave
+// clear.
+@thread(main)
+class PaneView extends WebKit.NSView {
+  private inner: WebKit.NSView;
+
+  constructor(inner: WebKit.NSView, width: f64) {
+    super.initWithFrame(WebKit.NSMakeRect(0, 0, width, 0));
+    this.inner = inner;
+    this.addSubview(inner);
+  }
+
+  override function layout(): void as "layout" {
+    super.layout();
+    let inner = this.inner;
+    inner.frame = this.safeAreaRect;
+  }
+
+  override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {
+    let inner = this.inner;
+    inner.frame = this.safeAreaRect;
+  }
 }
 
 // A sidebar's container: flipped like FlippedView, drawn with the sidebar

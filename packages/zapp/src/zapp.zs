@@ -11,8 +11,9 @@ import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
-import { Host, NativeWindow, WindowSpec } from "./host.zs";
+import { Host, NativeWindow, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, defaultMenu } from "./menu.zs";
+import { Toolbar } from "./toolbar.zs";
 import { View, WindowTree } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 
@@ -68,6 +69,8 @@ export {
   TextAlign,
   TextStyle,
 } from "./host.zs";
+// A window's toolbar (toolbar.zs).
+export { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "./toolbar.zs";
 
 // The runtime App.create() made, for as long as that App lives, so app code
 // makes its state with signal() and the rest without passing a runtime.
@@ -219,6 +222,13 @@ export struct Window {
   zoomed?: Signal<boolean>;
   focused?: Signal<boolean>;       // the window is key; set by the window only
   ref?: WindowRef;                 // for actions on this window, from any callback
+  toolbar?: Toolbar;
+  sidebar?: View;                  // a pane before the content, the window's full height
+  inspector?: View;                // a pane after the content
+  // Two-way, like fullscreen: the user hiding or showing a pane sets its
+  // signal, and setting one shows or hides the pane.
+  sidebarShown?: Signal<boolean>;
+  inspectorShown?: Signal<boolean>;
   content: View;
 }
 
@@ -602,8 +612,20 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   const quits = weak app;
   let tree = WindowTree.create(native, rt, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
   tree.mountContent(in window.content);
+  match (in window.sidebar) {
+    some(view) => tree.mountWindowPane(in view, WindowPane.sidebar);
+    none => {}
+  }
+  match (in window.inspector) {
+    some(view) => tree.mountWindowPane(in view, WindowPane.inspector);
+    none => {}
+  }
+  match (in window.toolbar) {
+    some(toolbar) => tree.mountToolbar(in toolbar);
+    none => {}
+  }
   tree.bindTitle(window.title);
-  const { fullscreen, minimized, zoomed, focused, ref } = move window;
+  const { fullscreen, minimized, zoomed, focused, ref, sidebarShown, inspectorShown } = move window;
   match (ref) {
     some(handle) => {
       let bound = handle;
@@ -612,6 +634,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     none => {}
   }
   tree.bindState(fullscreen, minimized, zoomed, focused);
+  tree.bindPanes(sidebarShown, inspectorShown);
   const closes = weak app;
   tree.listen(move (closing: WindowTree): void => closeWindow(in closes, closing));
   tree.start();
@@ -631,5 +654,13 @@ internal function specOf(in window: Window): WindowSpec {
     minHeight: window.minHeight,
     resizable: window.resizable,
     hiddenTitleBar: hidden,
+    sidebar: match (in window.sidebar) {
+      some(view) => true;
+      none => false;
+    },
+    inspector: match (in window.inspector) {
+      some(view) => true;
+      none => false;
+    },
   });
 }

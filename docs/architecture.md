@@ -203,6 +203,27 @@ doesn't compile, so a new platform's work list is the traits, its
   Setting `focused` does nothing. A page gets the state through the same
   signals in its bridge (`BridgeSignal.write("fullscreen", fullscreen)`).
   A `Window(...)` can leave them out.
+- A window can have a `sidebar` and an `inspector`, views in panes before
+  and after its content, and a `toolbar`. On macOS such a window is AppKit's
+  split window, as in Mail or Xcode: an NSSplitViewController's sidebar,
+  content and inspector items, the sidebar the window's full height under
+  the title bar. Each pane's view keeps its layout root within the area the
+  title bar and toolbar leave clear (its safe area). A pane that collapses
+  gives its room to the content. `sidebarShown` and `inspectorShown` are
+  two-way like `fullscreen`: the toolbar's toggles and the signals both show
+  and hide the panes, and setting one animates the pane.
+- `Toolbar({ sidebar, content, inspector })` holds `ToolbarItem`s in three
+  groups, each over its pane; on macOS the NSToolbar's tracking separators
+  keep a group with its pane's edge, and a window without that pane puts the
+  group at the toolbar's start or end. An item is a `button`
+  (`ToolbarButton`: a `label`, which every platform shows or reads out, an
+  optional `icon`, `enabled`, `onPress`), a `search` field
+  (`ToolbarSearch`: a two-way `value`, a `placeholder`, `onSubmit` on
+  Return), a `space`, a `flexibleSpace`, or `toggleSidebar` and
+  `toggleInspector`, which AppKit runs. The search field's text reaches
+  `value` on Return and on clearing, not as the user types. The items are
+  set once, when the window opens; a button's `enabled` and a search's
+  `value` follow their signals.
 - Zooming, from any source (the green button, the title bar, Window > Zoom,
   `zoom`, the `zoomed` signal), animates a frame at a time: AppKit picks the
   target, then a display link on the window's screen sets a plain frame on
@@ -645,8 +666,8 @@ doesn't compile, so a new platform's work list is the traits, its
   | `Split` | NSSplitView | grow on both axes |
   | `Sidebar` | NSVisualEffectView, sidebar material | a column |
 
-- The window's content and each split pane are layout roots, laid out at
-  their view's size; their `fit` axes grow. A scroll's content is one too,
+- The window's content, its sidebar and inspector, and each split pane are
+  layout roots, laid out at their view's size; their `fit` axes grow. A scroll's content is one too,
   laid out at the scroll's visible width and its own height, and so is each
   row a `List` has on screen, at the row's size. When that
   content is a `Show` or an `Async`, what it shows grows the same way. A root

@@ -39,6 +39,37 @@ export struct WindowSpec {
   minHeight: f32;
   resizable: boolean;
   hiddenTitleBar: boolean;  // no title text; the content runs under the title bar
+  sidebar: boolean = false;     // a sidebar pane before the content, which windowPane gives
+  inspector: boolean = false;   // an inspector pane after the content
+}
+
+// A window's pane beside its content.
+export enum WindowPane {
+  sidebar,
+  inspector,
+}
+
+// One toolbar item as setToolbar takes it.
+export struct ToolbarSlot {
+  group: ToolbarGroup;            // the pane it sits over
+  kind: ToolbarKind;
+  label: String;                  // a button's label; a search field's placeholder
+  icon: Option<ImageSource>;      // a button's
+}
+
+export enum ToolbarGroup {
+  sidebar,
+  content,
+  inspector,
+}
+
+export enum ToolbarKind {
+  button,
+  search,
+  space,            // a fixed gap
+  flexibleSpace,    // takes the room left over
+  toggleSidebar,    // shows or hides the window's sidebar
+  toggleInspector,
 }
 
 // What a page is made with: a WebView's options.
@@ -204,6 +235,8 @@ export struct WindowState {
   minimized: boolean;
   zoomed: boolean;
   focused: boolean;         // the key window
+  sidebarShown: boolean = true;     // the sidebar pane, if there is one, isn't hidden
+  inspectorShown: boolean = true;
 }
 
 // A change to a list's rows. Each one's indexes are the rows' after the
@@ -241,6 +274,17 @@ export trait NativeWindow {
   function setMinimized(value: boolean): void;
   function setZoomed(value: boolean): void;
   function content(): ViewId;
+  // The sidebar or inspector the spec asked for: a view laid out on its own,
+  // `resized` after its size changes. The user can hide it; state() says
+  // whether it shows.
+  function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId;
+  function setPaneShown(pane: WindowPane, shown: boolean): void;
+  // The window's toolbar, replacing any before it. `pressed` with a button's
+  // index in `items`; `edited` with a search field's index and its text as the
+  // user types; `submitted` with its index on Return.
+  function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void;
+  function setToolbarEnabled(index: usize, enabled: boolean): void;   // a button's
+  function setToolbarText(index: usize, in text: String): void;       // a search field's, when it differs
   // Drops every view and page: the window is closing.
   function release(inout this): void;
   // Takes `view` and every view inside it out of the window, and drops what
