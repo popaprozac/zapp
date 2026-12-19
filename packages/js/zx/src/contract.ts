@@ -3,7 +3,7 @@
 // here.
 
 export type Prop =
-  | { kind: "children"; element: string } // Array<T> of a trait: <Tag> children
+  | { kind: "children"; element: string } // Array<T> of a trait or a struct: <Tag> children
   | { kind: "builder"; params: string[] } // a closure returning a trait
   | { kind: "closure"; params: string[]; returns: string } // any other closure
   | { kind: "view" } // a trait-typed value
@@ -56,7 +56,7 @@ export function contract(metadata: Metadata[]): Contract {
 function prop(typeName: string, traits: Set<string>, structs: Set<string>): Prop {
   const type = unwrap(typeName, "Option");
   const element = unwrap(type, "Array");
-  if (element !== type && traits.has(element)) return { kind: "children", element };
+  if (element !== type && (traits.has(element) || structs.has(element))) return { kind: "children", element };
   const fn = closureType(type);
   if (fn) {
     return traits.has(fn.returns) ? { kind: "builder", params: fn.params } : { kind: "closure", ...fn };

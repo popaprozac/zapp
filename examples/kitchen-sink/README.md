@@ -32,6 +32,9 @@ opens one window, and its buttons open the others:
   panes. Sort… opens a popover with the sort order; Done, a click outside
   it, or Esc closes it. Rename… opens a sheet that renames the folder;
   Rename or Return applies it, and Cancel or Esc closes it.
+- **Settings**: native tabs, General and Advanced, each built the first
+  time it's selected and kept after. Next tab selects from code, and the
+  text under the tabs reads what both set.
 
 ## Run it
 

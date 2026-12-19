@@ -7,7 +7,7 @@ import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Text, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 
 // What mounting `content` asks of a new window.
@@ -571,6 +571,62 @@ test "a sheet in a sheet slides over it, and closing the outer one closes the in
   rt.flush();
   tree.arrange();
   expect(log.take()).toEqual("close 4\nremove 4 5\nclose 1\nremove 1 2 3");
+}
+
+@thread(main)
+test "tabs show the tab at selection, build its content the first time it's selected, and keep it after" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const selection = rt.signal(usize(1));
+  const content: View = Tabs({
+    selection: selection,
+    tabs: Array<Tab>(
+      Tab({ label: "General", content: (): View => Text({ value: () => "general" }) }),
+      Tab({ label: "Advanced", content: (): View => Text({ value: () => "advanced" }) }),
+    ),
+  });
+  let tree = started(window, log, rt, in content);
+  expect(log.take()).toEqual("tabs 1 in 0\ntab 2 in 1, General\ntab 3 in 1, Advanced\nselection 1 = 1\ntext 4 in 3\ntext 4 = advanced");
+  window.choose(1, 0);
+  rt.flush();
+  tree.arrange();
+  expect(selection.get()).toEqual(usize(0));
+  expect(log.take()).toEqual("settled\nselection 1 = 0\ntext 5 in 2\ntext 5 = general\nframe 1 = 0,0 400x300\nframe 4 = 0,0 0x0\nframe 5 = 0,0 0x0\nframe 4 = 0,0 400x300\nframe 5 = 0,0 400x300");
+  window.choose(1, 1);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("settled\nselection 1 = 1");
+  // Past the tabs: the tab view keeps its tab.
+  selection.set(5);
+  rt.flush();
+  expect(log.take()).toEqual("selection 1 = 5");
+}
+
+@thread(main)
+test "when tabs go, what their tabs show stops and goes first" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const shown = rt.signal(true);
+  const selection = rt.signal(usize(0));
+  const content: View = Show({
+    when: move () => shown.get(),
+    child: move (): View => Tabs({
+      selection: selection,
+      tabs: Array<Tab>(
+        Tab({ label: "One", content: (): View => Text({ value: () => "one" }) }),
+        Tab({ label: "Two", content: (): View => Text({ value: () => "two" }) }),
+      ),
+    }),
+  });
+  let tree = started(window, log, rt, in content);
+  selection.set(1);
+  rt.flush();
+  expect(log.take()).toEqual("tabs 1 in 0\ntab 2 in 1, One\ntab 3 in 1, Two\nselection 1 = 0\ntext 4 in 2\ntext 4 = one\nselection 1 = 1\ntext 5 in 3\ntext 5 = two");
+  shown.set(false);
+  rt.flush();
+  expect(log.take()).toEqual("remove 4\nremove 5\nremove 1 2 3");
 }
 
 // Twenty texts, each 20 tall, under an "older" text shown while `older` is.

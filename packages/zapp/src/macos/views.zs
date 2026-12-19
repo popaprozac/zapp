@@ -22,6 +22,7 @@ import { attachContextMenu } from "./menu.zs";
 import { Page, openPage } from "./page.zs";
 import { NativePopover, makePopover } from "./popover.zs";
 import { NativeSheet, makeSheet } from "./sheet.zs";
+import { NativeTabs, makeTabs } from "./tabs.zs";
 import { PressListener, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
 import { NativeToolbar, makeToolbar } from "./toolbar.zs";
@@ -47,6 +48,7 @@ export class MacWindow implements NativeWindow {
   private lists: Array<Kept<ListParts>>;     // tables hold their data sources weakly
   private popovers: Array<Kept<NativePopover>>;   // by content view
   private sheets: Array<Kept<NativeSheet>>;       // by content view, outer sheets first
+  private tabViews: Array<Kept<NativeTabs>>;
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
   // The panes the spec asked for: each split item and the layout root in it.
   private sidebarItem: WebKit.NSSplitViewItem | null;
@@ -108,6 +110,7 @@ export class MacWindow implements NativeWindow {
     this.lists = Array<Kept<ListParts>>();
     this.popovers = Array<Kept<NativePopover>>();
     this.sheets = Array<Kept<NativeSheet>>();
+    this.tabViews = Array<Kept<NativeTabs>>();
     this.events = Option.none;
   }
 
@@ -316,6 +319,7 @@ export class MacWindow implements NativeWindow {
       sheet.close();
     }
     this.sheets = Array<Kept<NativeSheet>>();
+    this.tabViews = Array<Kept<NativeTabs>>();
     this.toolbar = Option.none;
   }
 
@@ -360,6 +364,7 @@ export class MacWindow implements NativeWindow {
     this.lists = remaining(copy this.lists, in gone);
     this.popovers = remaining(copy this.popovers, in gone);
     this.sheets = remaining(copy this.sheets, in gone);
+    this.tabViews = remaining(copy this.tabViews, in gone);
     let presses = Array<PressListener>();
     index = 0;
     while (index < this.presses.length) {
@@ -648,6 +653,22 @@ export class MacWindow implements NativeWindow {
     return id;
   }
 
+  function addTabs(inout this, parent: ViewId, selected: @thread(main) (index: usize) => void): ViewId {
+    const tabs = makeTabs(selected);
+    const id = this.add(parent, tabs.view, false);
+    this.tabViews.push(new Kept<NativeTabs>({ view: id.index, item: tabs }));
+    return id;
+  }
+
+  // The tab's view isn't a subview: the tab view shows it while it's selected.
+  function addTab(inout this, tabs: ViewId, label: String): ViewId {
+    const content = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
+    for (const kept of this.tabViews) {
+      if (kept.view == tabs.index) kept.item.add(label, content);
+    }
+    return this.register(tabs, content, false);
+  }
+
   function addWebView(inout this, parent: ViewId, in spec: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): ViewId {
     const page = openPage(in spec, session, settle);
     const view = page.view;
@@ -801,6 +822,9 @@ export class MacWindow implements NativeWindow {
     if (native instanceof WebKit.NSSegmentedControl) {
       const shown = index < usize(native.segmentCount) ? isize(index) : isize(-1);
       if (native.selectedSegment != shown) native.selectedSegment = shown;
+    }
+    for (const kept of this.tabViews) {
+      if (kept.view == view.index) kept.item.show(index);
     }
     const table = this.tableOf(view);
     if (table != null) {

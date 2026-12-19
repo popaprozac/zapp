@@ -1352,6 +1352,106 @@ export struct WebView implements View {
   }
 }
 
+// A tab of Tabs: its label, and what `content` makes, built the first time
+// the tab is selected.
+@thread(main)
+export struct Tab {
+  label: String;
+  content: @thread(main) () => View;
+}
+
+// A native tab view with a tab for each of `tabs`, showing the one at
+// `selection`; selecting a tab sets `selection`. A tab's content is built
+// the first time its tab is selected and kept, with its state, until the
+// tabs go. The tab view fills its parent; the content fills the tab view's
+// content area.
+@thread(main)
+export struct Tabs implements View {
+  selection: Signal<usize>;
+  tabs: Array<Tab> = Array<Tab>();
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const chosen = this.selection;
+    const settle = tree.settle;
+    const tabView = tree.native.addTabs(parent, move (index: usize): void => {
+      chosen.set(index);
+      settle();
+    });
+    const node = Node.leaf(Style({ width: Length.grow(1), height: Length.grow(1) }), measureNothing());
+    tree.place(node, tabView);
+    const opened = new OpenedTabs({ views: Array<ViewId>(), builds: Array<@thread(main) () => View>(), mounted: Array<Option<Mounted>>() });
+    let adding = opened;
+    for (const tab of this.tabs) {
+      adding.views.push(tree.native.addTab(tabView, copy tab.label));
+      adding.builds.push(tab.content);
+      adding.mounted.push(Option.none);
+    }
+    const link = weak tree;
+    const selection = this.selection;
+    const state = opened;
+    tree.addEffect(move (): void => {
+      const index = selection.get();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(live) => {
+          let window = live;
+          window.native.setSelection(tabView, index);
+          let current = state;
+          current.open(inout window, index);
+        }
+        failure(error) => {}
+      }
+    });
+    // Never re-runs: its cleanup stops what the tabs show when the views
+    // around them go.
+    const rt = tree.runtime();
+    const closes = weak tree;
+    const closing = opened;
+    tree.addEffect(move (): void => {
+      rt.onCleanup(move (): void => {
+        const upgraded = attempt closes.upgrade();
+        match (upgraded) {
+          success(live) => {
+            let window = live;
+            let current = closing;
+            current.close(inout window);
+          }
+          failure(error) => {}
+        }
+      });
+    });
+    return node;
+  }
+}
+
+// A Tabs' tab views, and what each shows once its tab has been selected.
+@thread(main)
+class OpenedTabs {
+  views: Array<ViewId>;
+  builds: Array<@thread(main) () => View>;
+  mounted: Array<Option<Mounted>>;
+
+  // Builds the content of the tab at `index` the first time it's selected.
+  function open(inout this, inout tree: WindowTree, index: usize): void {
+    if (index >= this.views.length) return;
+    match (in this.mounted[index]) {
+      some(mounted) => return;
+      none => {}
+    }
+    this.mounted[index] = Option.some(tree.mountRow(this.builds[index], this.views[index]));
+  }
+
+  function close(inout this, inout tree: WindowTree): void {
+    for (const opened of this.mounted) {
+      match (opened) {
+        some(mounted) => tree.unmount(in mounted);
+        none => {}
+      }
+    }
+    this.mounted = Array<Option<Mounted>>();
+  }
+}
+
 // Side-by-side panes with draggable dividers. The split fills its parent; the
 // platform sizes the panes and drags the dividers.
 @thread(main)

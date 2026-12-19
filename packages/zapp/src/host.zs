@@ -345,6 +345,13 @@ export trait NativeWindow {
   // A pane `width` wide in `split`, laid out on its own: `resized` after its
   // size changes.
   function addPane(inout this, split: ViewId, width: f32, resized: @thread(main) () => void): ViewId;
+  // A tab view: `selected` with the index of each tab the user selects, not
+  // the ones setSelection selects.
+  function addTabs(inout this, parent: ViewId, selected: @thread(main) (index: usize) => void): ViewId;
+  // A tab labeled `label` at the end of `tabs`, and the view it shows, laid
+  // out on its own. While its tab is selected, the view fills the tab view's
+  // content area and follows its resizes.
+  function addTab(inout this, tabs: ViewId, label: String): ViewId;
   // A view that scrolls its content vertically; addScrollContent makes the
   // content. Its insets don't follow the title bar.
   function addScroll(inout this, parent: ViewId): ViewId;
@@ -388,7 +395,7 @@ export trait NativeWindow {
   function setDate(view: ViewId, in date: CalendarDate): void;
   // A choice's options, when they differ; whether they did.
   function setOptions(view: ViewId, in options: Array<String>): boolean;
-  function setSelection(view: ViewId, index: usize): void;      // a choice's or a list's; past its options or rows, none
+  function setSelection(view: ViewId, index: usize): void;      // a choice's, a list's or a tab view's; past its options or rows, none (a tab view keeps its tab)
   function setBox(view: ViewId, in box: Box): void;              // a container's paint
   function setFont(view: ViewId, in font: Font): void;           // a text's, or an image's symbol's size and weight
   function setTextColor(view: ViewId, in color: Color): void;    // a text's
