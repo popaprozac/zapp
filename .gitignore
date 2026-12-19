@@ -6,3 +6,5 @@ dist/
 build/
 examples/kitchen-sink/main.zs
 templates/hybrid/app.zs
+
+zapp.gen.d.ts

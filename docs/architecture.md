@@ -1119,9 +1119,27 @@ WebView({
   there are refused). Names are checked against the bridge, access per entry;
   values decode strictly with Z's derived codecs; messages over 8 MiB are
   dropped. Pages have no OS API of their own, only the bridge's entries.
-- TypeScript types are to be generated from the bridge declarations into
-  `zapp.gen.ts`; not built yet. It needs the call-site end offsets from
-  `z metadata`, which z-lang 1258a480 adds.
+- `zapp dev` and `zapp build` write the page's types to `zapp.gen.d.ts` at
+  the app's root, from `z metadata` on the app. It adds an entry to
+  `@zapp/client`'s `Bridges` for each `Bridge({ name: "...", ... })`, so
+  `connect("editor")` knows that bridge's signals (`read` and `memo` give
+  `ZSignal<T>`, `write` gives `ZWritableSignal<T>`, `untyped` gives
+  `ZWritableSignal<unknown>`), commands (`ZCommand<I, O>`), and channels
+  (`listen` gives `ZListener<T>`, `post` gives `ZPoster<T>`, `both` gives
+  `ZChannel<T>`), and each struct they carry becomes an exported interface.
+  Once it lists a bridge, `connect` with any other name is a type error.
+  - An entry counts when it is written inside the `Bridge({ ... })` literal,
+    with its name as a string literal; any other is left out with a warning.
+    A Bridge needs its `name` as a string literal too.
+  - A type the wire can't carry (table below), an enum, a generic struct, two
+    types with one name, or two Bridges with one name and different entries
+    is an error. Errors never stop the app: zapp logs them as `[types]`, and
+    the file stays as it was.
+  - An app with no named Bridge gets no file, and a file zapp wrote earlier
+    is removed. The file is generated: keep it out of git. The page's
+    `jsconfig.json` (or `tsconfig.json`) includes `../zapp.gen.d.ts`.
+  - `z metadata` takes about 15 s, so `zapp dev` writes the types while the
+    app starts, one run at a time, and `zapp build` while `z build` runs.
 - `packages/zapp/tests/bridge.test.zs` covers the session with
   `@thread(main)` tests. `packages/js/client` tests with `bun test`.
 
@@ -1298,13 +1316,15 @@ only through grants (below).
   stops with an error rather than take it for the dev server. Unknown
   fields are errors. When the app quits, `zapp dev`
   stops the dev server and exits with the app's code; when the dev server
-  stops first, the app stops too. It compiles `.zx` files before each run. A
+  stops first, the app stops too. It compiles `.zx` files before each run,
+  and writes the page's types while the app starts. A
   change to a `.zs` or `.zx` file or `z.json`, in the app's folder or a path
   dependency, rebuilds and restarts the app while the dev server keeps
   running; an app that fails to build or exits with an error, or a `.zx`
   mistake, starts again at the next change.
 - `zapp build` makes a macOS app bundle, `build/<name>.app`. It runs
-  `build.command`, compiles `.zx` files, then runs `z build --release`, and
+  `build.command`, compiles `.zx` files, then runs `z build --release` while
+  it writes the page's types (`zapp.gen.d.ts`, see the Bridge section), and
   copies the executable to
   `Contents/MacOS` and each `build.resources` folder to `Contents/Resources`:
 
@@ -1323,5 +1343,4 @@ only through grants (below).
   signature seals `Resources`: an edited file fails `codesign --verify`.
   Anyone can still read the files by opening the bundle.
 - Not built yet: an app icon, Info.plist usage strings, Developer ID signing
-  and notarization, history fallback for single-page apps, and a `@zapp/vite`
-  plugin that generates `zapp.gen.ts`.
+  and notarization, and history fallback for single-page apps.

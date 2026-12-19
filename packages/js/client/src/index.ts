@@ -39,8 +39,12 @@ export interface BridgeShape {
   channels: Record<string, Partial<ZChannel<unknown>>>;
 }
 
-// zapp.gen.ts adds one entry per bridge name, so connect("editor") is typed.
+// zapp.gen.d.ts, which zapp dev and zapp build write, adds one entry per
+// bridge name, so connect("editor") is typed.
 export interface Bridges {}
+
+// Any name until zapp.gen.d.ts lists the app's bridges; then only those.
+type UnlistedName = [keyof Bridges] extends [never] ? string : never;
 
 export type BridgeErrorCode = "absent" | "bad-input" | "unknown" | "encode" | "cancelled";
 
@@ -101,7 +105,7 @@ const scope = globalThis as unknown as {
 let connection: { name: string; bridge: BridgeShape } | undefined;
 
 export function connect<N extends keyof Bridges & string>(name: N): Bridges[N];
-export function connect(name: string): BridgeShape;
+export function connect(name: UnlistedName): BridgeShape;
 export function connect(name: string): BridgeShape {
   if (connection) {
     if (connection.name !== name) throw new BridgeError("absent", `this page's bridge is "${connection.name}", not "${name}"`);

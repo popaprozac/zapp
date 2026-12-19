@@ -26,7 +26,8 @@ console.log("  Local:   \\x1b[36mhttp://localhost:" + server.port + "/\\x1b[39m"
 if (process.argv[2]) setTimeout(() => process.exit(0), Number(process.argv[2]));`,
   );
   mkdirSync(join(folder, "bin"));
-  writeFileSync(join(folder, "bin", "z"), `#!/bin/sh\n${z}\n`);
+  // `z metadata` (the page's types) finds no Bridge; only `z run` counts as a run.
+  writeFileSync(join(folder, "bin", "z"), `#!/bin/sh\n[ "$1" = metadata ] && { echo '{"schemaVersion":1,"modules":[]}'; exit; }\n${z}\n`);
   chmodSync(join(folder, "bin", "z"), 0o755);
   process.env.PATH = `${join(folder, "bin")}:${path}`;
 }

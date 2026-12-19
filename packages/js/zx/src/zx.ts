@@ -130,22 +130,29 @@ async function metadata(folder: string, z: string): Promise<Metadata[]> {
       all.push(cached.metadata);
       continue;
     }
-    const run = Bun.spawn([binary, "metadata", dir], { stdout: "pipe", stderr: "pipe" });
-    const [stdout, stderr] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()]);
-    if ((await run.exited) !== 0) throw new ZxError(`\`z metadata ${dir}\` failed:\n${stdout}${stderr}`.trimEnd());
-    let found: Metadata;
-    try {
-      found = JSON.parse(stdout) as Metadata;
-    } catch (error) {
-      throw new ZxError(`\`z metadata ${dir}\` didn't print JSON: ${(error as Error).message}`);
-    }
-    if (found.schemaVersion !== 1) throw new ZxError(`zx reads z metadata schema 1, and z wrote ${found.schemaVersion}`);
+    const found = await runMetadata<Metadata>(binary, dir);
     const files = Object.fromEntries([join(dir, "z.json"), ...found.modules.map((m) => m.path)].map((path) => [path, mtime(path)]));
     mkdirSync(join(folder, ".z-cache", "zx"), { recursive: true });
     writeFileSync(cache, JSON.stringify({ z: identity, files, metadata: found } satisfies Cached));
     all.push(found);
   }
   return all;
+}
+
+// `z metadata` on a project folder (absolute: z resolves z.json's paths from
+// it), parsed. `binary` is z's resolved path.
+export async function runMetadata<T extends { schemaVersion: number }>(binary: string, dir: string): Promise<T> {
+  const run = Bun.spawn([binary, "metadata", dir], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()]);
+  if ((await run.exited) !== 0) throw new ZxError(`\`z metadata ${dir}\` failed:\n${stdout}${stderr}`.trimEnd());
+  let found: T;
+  try {
+    found = JSON.parse(stdout) as T;
+  } catch (error) {
+    throw new ZxError(`\`z metadata ${dir}\` didn't print JSON: ${(error as Error).message}`);
+  }
+  if (found.schemaVersion !== 1) throw new ZxError(`zapp reads z metadata schema 1, and z wrote ${found.schemaVersion}`);
+  return found;
 }
 
 // z.json's path dependencies; none without a z.json.

@@ -3,6 +3,7 @@ import { openURL } from "@zapp/client/shell";
 
 const zapp = connect("hybrid");   // the Bridge named "hybrid" in app.zx
 const { count } = zapp.signals;
+/** @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);
 
 const show = (value) => ($("count").textContent = value);

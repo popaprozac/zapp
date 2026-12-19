@@ -1,5 +1,6 @@
 // zapp build end to end, with a shell script standing in for `z` on PATH. It
-// "builds" a copy of /usr/bin/true, so the real codesign can sign the bundle.
+// "builds" a copy of /usr/bin/true, so the real codesign can sign the bundle,
+// and its `z metadata` prints the app folder's metadata.json.
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,7 +21,8 @@ function app(zapp: object, z = "mkdir -p build && cp /usr/bin/true build/notes")
   writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs", minimumVersion: "14.0" } }));
   writeFileSync(join(folder, "zapp.json"), JSON.stringify(zapp));
   mkdirSync(join(folder, "bin"));
-  writeFileSync(join(folder, "bin", "z"), `#!/bin/sh\n[ "$1 $3" = "build --release" ] || exit 9\n${z}\n`);
+  const metadata = 'if [ "$1" = metadata ]; then cat "$2/metadata.json"; exit; fi';
+  writeFileSync(join(folder, "bin", "z"), `#!/bin/sh\n${metadata}\n[ "$1 $3" = "build --release" ] || exit 9\n${z}\n`);
   chmodSync(join(folder, "bin", "z"), 0o755);
   process.env.PATH = `${join(folder, "bin")}:${path}`;
 }
@@ -83,4 +85,56 @@ test("compiles .zx files before z build, and z's errors in them name the .zx lin
   expect(lines.find((line) => line.startsWith("[z] "))).toEndWith("main.zx:2 (" + join(realpathSync(folder), "main.zs") + ":2:7): error: no Card");
   writeFileSync(join(folder, "main.zx"), "const v = <Card>;\n");
   await expect(build(folder, { log: () => {} })).rejects.toThrow(new BuildError("main.zx:1:11: <Card> is never closed"));
+});
+
+test("writes the page's types while z builds, and keeps building when they fail", async () => {
+  app({ app: { id: "dev.zapp.notes" } });
+  const bridge = "/zapp/src/bridge.zs";
+  const metadata = (modules: object[]) => writeFileSync(join(folder, "metadata.json"), JSON.stringify({ schemaVersion: 1, modules }));
+  metadata([
+    {
+      path: join(folder, "main.zs"),
+      symbols: [],
+      calls: [
+        {
+          offset: 20,
+          end: 30,
+          line: 3,
+          column: 5,
+          target: { module: bridge, symbol: "BridgeSignal", kind: "staticMethod", name: "BridgeSignal.write" },
+          typeArguments: ["i32"],
+          arguments: [{ kind: "string", type: "String", value: "count" }],
+        },
+      ],
+      structLiterals: [
+        {
+          offset: 10,
+          end: 40,
+          line: 2,
+          column: 1,
+          target: { module: bridge, symbol: "Bridge", kind: "struct" },
+          fields: [{ name: "name", kind: "string", type: "String", value: "notes" }],
+        },
+      ],
+    },
+  ]);
+  const types = join(folder, "zapp.gen.d.ts");
+  let lines: string[] = [];
+  const log = (line: string) => lines.push(line);
+  await build(folder, { log });
+  expect(lines).toContain("[types] wrote zapp.gen.d.ts");
+  expect(readFileSync(types, "utf8")).toContain("count: ZWritableSignal<number>;");
+
+  lines = [];
+  await build(folder, { log });
+  expect(lines.filter((line) => line.startsWith("[types]"))).toEqual([]);
+
+  rmSync(join(folder, "metadata.json"));
+  await build(folder, { log });
+  expect(lines.find((line) => line.startsWith("[types]"))).toStartWith("[types] `z metadata ");
+  expect(existsSync(types)).toBe(true);
+
+  metadata([]);
+  await build(folder, { log });
+  expect(existsSync(types)).toBe(false);
 });

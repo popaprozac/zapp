@@ -6,6 +6,8 @@
 // restarts the app while the dev server keeps running; an app that fails to
 // build or exits with an error starts again at the next change. Ctrl-C, or the
 // app quitting, stops both; if the dev server stops first, the app stops too.
+// Each time the app starts, the page's types (zapp.gen.d.ts) are written beside
+// it, one run at a time, so the newest app's types land last.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, watch } from "node:fs";
@@ -16,11 +18,12 @@ import { ZxError, generate, projectFolders, sourceLocations } from "../../zx/src
 import { findLocalURL } from "./detect.ts";
 import { type Relay, relay } from "./relay.ts";
 import { SettingsError, readManifest, readSettings } from "./settings.ts";
+import { logTypes } from "./types.ts";
 
 export class DevError extends Error {}
 
 export type DevOptions = {
-  log?: (line: string) => void; // each output line, labeled [dev] or [app]
+  log?: (line: string) => void; // each output line, labeled [dev], [zx], [types], or [app]
   timeout?: number; // milliseconds to find the dev server's URL and get an answer
 };
 
@@ -81,11 +84,13 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     const env = { ...process.env, ZAPP_DEV_URL: relayed.url };
     const changes = watchSources([...projectFolders(resolve(folder))]);
     const serverStopped = serverExit.then((code): Outcome => ({ kind: "server", code }));
+    let types = Promise.resolve();
     try {
       for (;;) {
         let outcome: Outcome;
         const markup = await zx(folder, log);
         if (markup) {
+          types = types.then(() => logTypes(folder, log));
           const started = start("z", ["run", entry], folder, env);
           app = started;
           each(started, (line) => log(`[app] ${sourceLocations(line, markup, folder)}`));
