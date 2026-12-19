@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { AsyncValue, Signal } from "signals";
-import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, NamedWindow, Overlay, Picker, Popover, Progress, ProgressKind, Segmented, Sheet, Slider, Stepper, Switch, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, openNamed, signal, spawn } from "zapp";
+import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, NamedWindow, Overlay, Picker, Popover, Progress, ProgressKind, Segmented, Sheet, Slider, Stepper, Switch, Tab, Tabs, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, openNamed, signal, spawn } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
@@ -78,7 +78,8 @@ function run(): i32 {
     NamedWindow({ name: "list", window: listWindow }),
     NamedWindow({ name: "images", window: imagesWindow }),
     NamedWindow({ name: "dates", window: datesWindow }),
-    NamedWindow({ name: "library", window: libraryWindow })
+    NamedWindow({ name: "library", window: libraryWindow }),
+    NamedWindow({ name: "settings", window: settingsWindow })
   ));
   const keep = state.initialize(new AppState({ count: signal(i32(0)) }));   // as long as the App
   const shared = state.get();
@@ -187,6 +188,7 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={openNamed("images")}>Images</Button>
           <Button size={ControlSize.small} onPress={openNamed("dates")}>Stepper and Dates</Button>
           <Button size={ControlSize.small} onPress={openNamed("library")}>Library</Button>
+          <Button size={ControlSize.small} onPress={openNamed("settings")}>Settings</Button>
         </Row>
         <Split>
           <Sidebar style={{ width: Length.fixed(190), padding: Insets.all(10), gap: 8 }} contextMenu={sidebarItems()}>
@@ -482,6 +484,50 @@ function imagesWindow(): Window {
           <Image source={ImageSource.symbol("folder")} font={Font.system(SystemFont({ size: 24 }))} />
           <Image source={ImageSource.symbol("gearshape")} />
           <Image source={ImageSource.symbol("heart.fill")} font={Font.text(TextStyle.largeTitle)} color={Color.danger} />
+        </Row>
+      </Column>
+    </Window>
+  );
+}
+
+// Tabs: each tab's content is built the first time it's selected and kept
+// after. Next tab selects from code; the text reads what both tabs set.
+@thread(main)
+function settingsWindow(): Window {
+  const page = signal(usize(0));
+  const name = signal("Zapp");
+  const sync = signal(true);
+  const volume = signal(f64(0.5));
+  const row = Style({ width: Length.grow(1), gap: 10, alignY: Align.center });
+  const label = Style({ width: Length.fixed(60) });
+  return (
+    <Window title="Settings" width={460} height={300} minWidth={360} minHeight={240}>
+      <Column style={{ gap: 12, padding: Insets.all(16) }}>
+        <Tabs selection={page}>
+          <Tab label="General">
+            <Column style={{ gap: 10, padding: Insets.all(12) }}>
+              <Row style={row}>
+                <Text style={label}>Name</Text>
+                <TextField value={name} />
+              </Row>
+              <Row style={row}>
+                <Text style={label}>Sync</Text>
+                <Switch value={sync} label="Sync" />
+              </Row>
+            </Column>
+          </Tab>
+          <Tab label="Advanced">
+            <Column style={{ gap: 10, padding: Insets.all(12) }}>
+              <Row style={row}>
+                <Text style={label}>Volume</Text>
+                <Slider value={volume} />
+              </Row>
+            </Column>
+          </Tab>
+        </Tabs>
+        <Row style={row}>
+          <Button onPress={page.set((page.get() + 1) % 2)}>Next tab</Button>
+          <Text color={Color.secondaryLabel}>{`Tab ${page.get() + 1} of 2: ${name.get()}, sync ${sync.get() ? "on" : "off"}, volume ${i32(volume.get() * 100)}`}</Text>
         </Row>
       </Column>
     </Window>

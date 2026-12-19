@@ -583,6 +583,21 @@ doesn't compile, so a new platform's work list is the traits, its
   })
   ```
 
+- `Tabs` shows a native tab view with a tab for each `Tab` in `tabs`, and
+  the one at `selection` selected; the user selecting a tab sets
+  `selection`. A tab's `content` is built the first time its tab is
+  selected and kept, with its state, until the `Tabs` go; then its views
+  are removed and their effects stop. A `selection` past the tabs keeps the
+  selected tab. The tab view fills its parent, and each tab's content fills
+  the tab view's content area.
+
+  ```z
+  Tabs({ selection: page, tabs: Array<Tab>(
+    Tab({ label: "General", content: (): View => Text({ value: () => "General settings" }) }),
+    Tab({ label: "Advanced", content: (): View => Text({ value: () => "Advanced settings" }) })
+  ) })
+  ```
+
 - `Async` shows one of three builders for a `status: () => Status`, like a
   match on it: `loading` until it's ready, then `ready`, and `failed(reason)`
   after a failure. A builder's views are built when its branch comes up and
@@ -706,12 +721,14 @@ doesn't compile, so a new platform's work list is the traits, its
   | `Image` | NSImageView in an NSView that clips it; filling, the image view takes the image's shape, centered | fit (the image's own size) |
   | `WebView` | WKWebView | grow on both axes |
   | `Split` | NSSplitView | grow on both axes |
+  | `Tabs` | NSTabView; each tab's content a flipped NSView its NSTabViewItem holds | grow on both axes |
   | `Sidebar` | NSVisualEffectView, sidebar material | a column |
 
 - The window's content, its sidebar and inspector, and each split pane are
   layout roots, laid out at their view's size; their `fit` axes grow. A scroll's content is one too,
   laid out at the scroll's visible width and its own height, and so is each
-  row a `List` has on screen, at the row's size. A popover's or a sheet's
+  row a `List` has on screen, at the row's size, and each tab's content a
+  `Tabs` has built, at the tab view's content area. A popover's or a sheet's
   content is one, laid out at its fit size, which then sizes what shows it.
   When that content is a `Show` or an `Async`, what it shows grows the same
   way. A root
@@ -814,8 +831,8 @@ doesn't compile, so a new platform's work list is the traits, its
     field: `<Button>Save</Button>`, `<Text>Row {i}</Text>` (a template
     string). Text follows JSX's whitespace rule: lines are trimmed and joined
     with a space.
-  - Elements fill the struct's one `Array<T>` field of a trait
-    (`children: Array<View>(...)`), else its one required closure returning
+  - Elements fill the struct's one `Array<T>` field of a trait or a struct
+    (`children: Array<View>(...)`, `Tabs`' `tabs: Array<Tab>(...)`), else its one required closure returning
     a trait (`Show`'s `child`, `Pressable`'s `content`), else its one
     required trait-typed field (`Scroll`'s and `Window`'s `content`). A
     closure child, `{state => <Text>...</Text>}`, is that closure.

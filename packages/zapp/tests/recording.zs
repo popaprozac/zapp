@@ -207,6 +207,7 @@ export class RecordingWindow implements NativeWindow {
   private choices: Array<ChoiceHook>;
   private dates: Array<DateHook>;
   private lists: Array<ListHook>;
+  private tabs: Array<usize>;     // tabs' views
   private toolbar: Option<ToolbarHooks>;
 
   constructor(log: Log, width: f32, height: f32) {
@@ -229,6 +230,7 @@ export class RecordingWindow implements NativeWindow {
     this.choices = Array<ChoiceHook>();
     this.dates = Array<DateHook>();
     this.lists = Array<ListHook>();
+    this.tabs = Array<usize>();
     this.toolbar = Option.none;
   }
 
@@ -670,6 +672,21 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
+  // The user selecting a tab is `choose`.
+  function addTabs(inout this, parent: ViewId, selected: @thread(main) (index: usize) => void): ViewId {
+    const view = this.add(parent);
+    this.choices.push(ChoiceHook({ view: view.index, run: selected }));
+    this.record(`tabs ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function addTab(inout this, tabs: ViewId, label: String): ViewId {
+    const view = this.add(tabs);
+    this.tabs.push(view.index);
+    this.record(`tab ${view.index} in ${tabs.index}, ${label}`);
+    return view;
+  }
+
   function addScroll(inout this, parent: ViewId): ViewId {
     const view = this.add(parent);
     this.record(`scroll ${view.index} in ${parent.index}`);
@@ -838,6 +855,10 @@ export class RecordingWindow implements NativeWindow {
     this.record(`frame ${view.index} = ${i32(frame.x)},${i32(frame.y)} ${i32(frame.width)}x${i32(frame.height)}`);
     let shown = this.shown;
     shown.sizes[view.index] = Size({ width: frame.width, height: frame.height });
+    // Like AppKit, a tab's view takes the tab view's content area: here, all of it.
+    for (const tab of this.tabs) {
+      if (shown.parents[tab] == view.index) shown.sizes[tab] = Size({ width: frame.width, height: frame.height });
+    }
   }
 
   function measure(view: ViewId): Measure {

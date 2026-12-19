@@ -48,6 +48,8 @@ export {
   Split,
   Stepper,
   Switch,
+  Tab,
+  Tabs,
   Text,
   TextField,
   WebView,

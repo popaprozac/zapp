@@ -5,6 +5,33 @@
    "path": "packages/zapp/src/zapp.zs",
    "symbols": [
     {
+     "name": "NamedWindow",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "name",
+        "typeName": "String",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "window",
+        "typeName": "@thread(main) () => Window",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "single",
+        "typeName": "boolean",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
      "name": "Window",
      "kind": "struct",
      "exported": true,
@@ -79,6 +106,36 @@
        {
         "name": "ref",
         "typeName": "Option<WindowRef>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "toolbar",
+        "typeName": "Option<Toolbar>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "sidebar",
+        "typeName": "Option<View>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "inspector",
+        "typeName": "Option<View>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "sidebarShown",
+        "typeName": "Option<Signal<boolean>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "inspectorShown",
+        "typeName": "Option<Signal<boolean>>",
         "hasDefault": true,
         "optionalField": true
        },
@@ -493,6 +550,84 @@
      }
     },
     {
+     "name": "Popover",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "anchor",
+        "typeName": "View",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "content",
+        "typeName": "@thread(main) () => View",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "shown",
+        "typeName": "Signal<boolean>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "edge",
+        "typeName": "PopoverEdge",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "width",
+        "typeName": "Option<f32>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "height",
+        "typeName": "Option<f32>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Sheet",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "content",
+        "typeName": "@thread(main) () => View",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "shown",
+        "typeName": "Signal<boolean>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "width",
+        "typeName": "Option<f32>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "height",
+        "typeName": "Option<f32>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
      "name": "Async",
      "kind": "struct",
      "exported": true,
@@ -553,6 +688,51 @@
      }
     },
     {
+     "name": "List",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "items",
+        "typeName": "@thread(main) () => Array<T> throws NotReady",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "key",
+        "typeName": "@thread(main) (in item: T) => String",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "row",
+        "typeName": "@thread(main) (item: @thread(main) () => T) => View",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "rowHeight",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "selection",
+        "typeName": "Option<Signal<Option<String>>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
      "name": "Text",
      "kind": "struct",
      "exported": true,
@@ -591,6 +771,57 @@
        {
         "name": "selectable",
         "typeName": "Option<@thread(main) () => boolean throws NotReady>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "contextMenu",
+        "typeName": "Option<@thread(main) () => Array<MenuItem>>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Image",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "source",
+        "typeName": "@thread(main) () => ImageSource throws NotReady",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "scaling",
+        "typeName": "ImageScaling",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "font",
+        "typeName": "Option<@thread(main) () => Font throws NotReady>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "color",
+        "typeName": "Option<@thread(main) () => Color throws NotReady>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "label",
+        "typeName": "Option<@thread(main) () => String throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        },
@@ -874,6 +1105,96 @@
      }
     },
     {
+     "name": "Stepper",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "value",
+        "typeName": "Signal<f64>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "min",
+        "typeName": "f64",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "max",
+        "typeName": "f64",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "step",
+        "typeName": "f64",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "enabled",
+        "typeName": "@thread(main) () => boolean throws NotReady",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "size",
+        "typeName": "Option<@thread(main) () => ControlSize throws NotReady>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "DatePicker",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "value",
+        "typeName": "Signal<CalendarDate>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "kind",
+        "typeName": "DatePickerKind",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "enabled",
+        "typeName": "@thread(main) () => boolean throws NotReady",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "size",
+        "typeName": "Option<@thread(main) () => ControlSize throws NotReady>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "style",
+        "typeName": "Style",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
      "name": "Picker",
      "kind": "struct",
      "exported": true,
@@ -1037,6 +1358,48 @@
         "typeName": "Option<String>",
         "hasDefault": true,
         "optionalField": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "Tab",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "label",
+        "typeName": "String",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "content",
+        "typeName": "@thread(main) () => View",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "Tabs",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "selection",
+        "typeName": "Signal<usize>",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "tabs",
+        "typeName": "Array<Tab>",
+        "hasDefault": true,
+        "optionalField": false
        }
       ]
      }

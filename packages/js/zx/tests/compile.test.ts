@@ -71,6 +71,9 @@ test("text children follow JSX's whitespace rule and fill the first required Str
 });
 
 test("element children fill the one children, builder, or view field", () => {
+  expect(zx('<Tabs selection={s}>\n  <Tab label="One"><Spacer /></Tab>\n</Tabs>')).toBe(
+    'Tabs({ selection: s, tabs: Array<Tab>(\n  Tab({ label: "One", content: move () => Spacer({}) }),\n) })',
+  );
   expect(zx("<Column>\n  <Spacer />\n  {/* gap */}\n  {rest}\n</Column>")).toBe("Column({ children: Array<View>(\n  Spacer({}),\n  \n  rest,\n) })");
   expect(zx("<Row><>{a}<Spacer/></></Row>")).toBe("Row({ children: Array<View>(a,Spacer({}),) })");
   expect(zx("<Show when={on}>\n  <Spacer />\n</Show>")).toBe("Show({ when: move () => on, child:\n  move () => Spacer({}),\n})");

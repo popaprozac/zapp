@@ -752,8 +752,9 @@ export class WindowTree {
     }
   }
 
-  // A list's row: what `build` makes fills `container`, a layout root of its
-  // own. Like mountLater's, its effects run at the next flush.
+  // A list's row or a tab's content: what `build` makes fills `container`, a
+  // layout root of its own. Like mountLater's, its effects run at the next
+  // flush.
   function mountRow(inout this, build: @thread(main) () => View, container: ViewId): Mounted {
     const root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
     this.roots.push(LayoutRoot({ node: root, view: container, scroll: Option.none }));
