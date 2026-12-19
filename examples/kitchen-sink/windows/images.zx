@@ -1,0 +1,46 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Border, Box, Button, Color, Column, Font, Image, ImageScaling, ImageSource, Overlay, Row, Spacer, SystemFont, Text, TextStyle, View, Window, signal } from "zapp";
+
+// A shipped picture in each scaling, and system symbols that take a font and
+// a color the way text does.
+export function imagesWindow(): Window {
+  const starred = signal(false);
+  return (
+    <Window title="Images" width={420} height={300} minWidth={400} minHeight={260}>
+      <Column style={{ gap: 18, padding: Insets.all(16) }}>
+        <Row style={{ gap: 16 }}>
+          {scaled(ImageScaling.fit, "Fit")}
+          {scaled(ImageScaling.fill, "Fill")}
+          {scaled(ImageScaling.stretch, "Stretch")}
+        </Row>
+        <Row style={{ width: Length.grow(1), gap: 14, alignY: Align.center }}>
+          <Image
+            source={ImageSource.symbol(starred.get() ? "star.fill" : "star")}
+            font={Font.text(TextStyle.title)}
+            color={starred.get() ? Color.accent : Color.secondaryLabel}
+            label={starred.get() ? "Starred" : "Not starred"}
+          />
+          <Button onPress={starred.set(!starred.get())}>{starred.get() ? "Unstar" : "Star"}</Button>
+          <Spacer />
+          <Image source={ImageSource.symbol("folder")} font={Font.system(SystemFont({ size: 24 }))} />
+          <Image source={ImageSource.symbol("gearshape")} />
+          <Image source={ImageSource.symbol("heart.fill")} font={Font.text(TextStyle.largeTitle)} color={Color.danger} />
+        </Row>
+      </Column>
+    </Window>
+  );
+}
+
+// The dunes picture in a 96-point square, scaled one way, with its name.
+function scaled(scaling: ImageScaling, name: String): View {
+  return (
+    <Column style={{ gap: 6, alignX: Align.center }}>
+      <Overlay style={{ width: Length.fixed(96), height: Length.fixed(96) }} box={Box({ background: Color.surface, border: Border({ width: 1 }), radius: 6, clip: true })}>
+        <Image source={ImageSource.file("images/dunes.png")} scaling={scaling} style={{ width: Length.grow(1), height: Length.grow(1) }} />
+      </Overlay>
+      <Text color={Color.secondaryLabel}>{name}</Text>
+    </Column>
+  );
+}

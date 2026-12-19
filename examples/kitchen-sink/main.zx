@@ -3,24 +3,34 @@
 // with a page, Z commands (one runs as a task), every platform grant,
 // downloads, and window.open.
 // Runs until its last window closes. See README.md.
+//
+// This file builds the App and its main window. windows/ has one file per
+// window the app opens by name, components/ has views the windows use as
+// tags, and state.zs has the state the whole app shares.
+@thread(main);
+
 import console from "std/console";
-import math from "std/math";
-import { Once } from "std/sync";
-import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
-import { AsyncValue, Signal } from "signals";
-import { Adaptive, App, Async, Border, Box, Button, ButtonKind, CalendarDate, Checkbox, Color, ControlSize, Column, DatePicker, DatePickerKind, Each, Image, ImageScaling, ImageSource, List, NamedWindow, Overlay, Picker, Popover, Progress, ProgressKind, Segmented, Sheet, Slider, Stepper, Switch, Tab, Tabs, CustomFont, Font, PressState, Pressable, Rgb, Row, Scroll, ScrollAnchor, Shadow, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextArea, TextField, TextStyle, TitleBar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, WebView, Window, WindowRef, asyncMemo, asyncValue, effect, openNamed, signal, spawn } from "zapp";
+import { Adaptive, App, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Font, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, openNamed, signal } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
+import { PaintedCard } from "./components/painted-card.zs";
+import { AppState, state } from "./state.zs";
+import { chatWindow } from "./windows/chat.zs";
+import { controlsWindow } from "./windows/controls.zs";
+import { datesWindow } from "./windows/dates.zs";
+import { imagesWindow } from "./windows/images.zs";
+import { libraryWindow } from "./windows/library.zs";
+import { listWindow } from "./windows/list.zs";
+import { settingsWindow } from "./windows/settings.zs";
 
 export struct Event {
   line: String;
 }
 
 // Named and main-only: Z doesn't yet take a plain function as a handler.
-@thread(main)
 function greet(in name: String): String throws Nothing {
   if (name == "") return "Hello from Z! Type a name first.";
   return `Hello, ${name}! This string was built in Z.`;
@@ -28,7 +38,6 @@ function greet(in name: String): String throws Nothing {
 
 // A task command: waits 3 s on main without blocking the window, then
 // answers. Aborting the call on the page cancels it where it waits.
-@thread(main)
 async function greetSlowly(in name: String): String throws Nothing {
   const who = name == "" ? "stranger" : copy name;
   await delay(3000);
@@ -36,24 +45,8 @@ async function greetSlowly(in name: String): String throws Nothing {
   return `Hello slowly, ${who}! Z waited 3 s and the window kept running.`;
 }
 
-// State the whole app shares. The menu bar, the main window, and the
-// Controls window read it with state.get(); nothing passes it to them.
-@thread(main)
-class AppState {
-  count: Signal<i32>;
-}
-
-const state = Once<AppState>();
-
-// Pretend slow work, such as a fetch: 1.5 s, on whatever thread runs it.
-async function fetchGreeting(): String {
-  await delay(1500);
-  return "Hello from a worker thread";
-}
-
 // The sidebar's right-click menu, built each time it opens: Reset shows only
 // when there's something to reset.
-@thread(main)
 function sidebarItems(): Array<MenuItem> {
   const shared = state.get();
   const count = shared.count;
@@ -66,7 +59,6 @@ function sidebarItems(): Array<MenuItem> {
   return items;
 }
 
-@thread(main)
 function run(): i32 {
   let app = App.create();
   app.fonts(Array<String>("fonts/skeleton.ttf"));
@@ -100,9 +92,6 @@ function run(): i32 {
   });
   const main = new WindowRef();
   const pinned = signal(false);
-  const selected = signal(false);
-  const clipped = signal(true);
-  const faded = signal(false);
   app.menu(Menu({ items: Array<MenuItem>(
     MenuItem.app,
     MenuItem.edit,
@@ -210,33 +199,7 @@ function run(): i32 {
                 <Text color={state.pressed() ? Color.onAccent : Color.label}>Pressable card: {cardPresses.get()} presses</Text>
               )}
             </Pressable>
-            <Column
-              style={{ width: Length.grow(1) }}
-              box={Box({
-                background: selected.get() ? Color.selection : Color.surface,
-                border: Border({ width: 1, color: selected.get() ? Color.accent : Color.separator }),
-                radius: 10,
-                shadow: selected.get() ? Shadow.medium : Shadow.small,
-                clip: clipped.get(),
-                opacity: faded.get() ? 0.5 : 1,
-              })}
-            >
-              <Row style={{ width: Length.grow(1), padding: Insets.axes(10, 6) }} box={Box({ background: Color.accent })}>
-                <Text font={Font.text(TextStyle.headline)} color={Color.onAccent}>A painted card</Text>
-              </Row>
-              <Column style={{ width: Length.grow(1), padding: Insets.all(10), gap: 6 }}>
-                <Text font={Font.text(TextStyle.caption)} color={selected.get() ? Color.accent : Color.secondaryLabel}>
-                  {selected.get() ? "Selected: accent caption" : "Secondary caption"}
-                </Text>
-                <Row style={{ gap: 6 }}>
-                  <Button tint={selected.get() ? Color.success : Color.accent} onPress={selected.set(!selected.get())}>
-                    {selected.get() ? "Deselect" : "Select"}
-                  </Button>
-                  <Button onPress={clipped.set(!clipped.get())}>{clipped.get() ? "Unclip" : "Clip"}</Button>
-                </Row>
-                <Button onPress={faded.set(!faded.get())}>{faded.get() ? "Unfade" : "Fade"}</Button>
-              </Column>
-            </Column>
+            <PaintedCard title="A painted card" />
             <Row
               style={{ width: Length.grow(1), padding: Insets.axes(8, 4) }}
               box={Box({
@@ -271,534 +234,6 @@ function run(): i32 {
     </Window>
   );
   return app.run();
-}
-
-// A message: older ones (negative) come from Load older. Every third is
-// "mine", every fourth is long enough to wrap.
-@thread(main)
-function bubble(at: i32): View {
-  const mine = at % 3 == 0;
-  const label = at < 0 ? `Older message ${-at}` : `Message ${at}`;
-  const text = at % 4 == 0 ? `${label}: a longer one that wraps across the bubble, to show text measured inside a scroll` : label;
-  return (
-    <Row
-      style={{ padding: Insets.axes(10, 6), maxWidth: 300 }}
-      box={(): Box => {
-        if (mine) return Box({ background: Color.accent, radius: 10 });
-        return Box({ background: Color.surface, radius: 10 });
-      }}
-    >
-      <Text
-        color={(): Color => {
-          if (mine) return Color.onAccent;
-          return Color.label;
-        }}
-      >
-        {copy text}
-      </Text>
-    </Row>
-  );
-}
-
-// A chat: a bottom-anchored Scroll with one bubble per message, kept by its
-// number. Send adds the next, Load older adds three above.
-@thread(main)
-function chatWindow(): Window {
-  const sent = signal(i32(12));
-  const older = signal(false);
-  return (
-    <Window title="Chat: a bottom-anchored Scroll" width={420} height={520} minWidth={320} minHeight={300}>
-      <Column style={{ gap: 8 }}>
-        <Scroll anchor={ScrollAnchor.bottom}>
-          <Column style={{ padding: Insets.all(10), gap: 6 }}>
-            <Each<i32>
-              items={(): Array<i32> => {
-                let all = Array<i32>();
-                if (older.get()) {
-                  all.push(-3);
-                  all.push(-2);
-                  all.push(-1);
-                }
-                let at: i32 = 1;
-                while (at <= sent.get()) {
-                  all.push(at);
-                  at = at + 1;
-                }
-                return all;
-              }}
-              key={(in at) => `${at}`}
-            >
-              {message => bubble(message())}
-            </Each>
-          </Column>
-        </Scroll>
-        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
-          <Button onPress={older.set(true)}>Load older</Button>
-          <Spacer />
-          <Text color={Color.secondaryLabel}>{sent.get()} sent</Text>
-          <Button onPress={sent.set(sent.get() + 10)}>Send 10</Button>
-          <Button kind={ButtonKind.primary} onPress={sent.set(sent.get() + 1)}>Send</Button>
-        </Row>
-      </Column>
-    </Window>
-  );
-}
-
-// One of the list window's tracks. Its key is its id, so a renamed track
-// keeps its row.
-struct Track {
-  id: i32;
-  title: String;
-}
-
-// Tracks 1 to `count`.
-@thread(main)
-function tracks(count: i32): Array<Track> {
-  let all = Array<Track>();
-  let at: i32 = 1;
-  while (at <= count) {
-    all.push(Track({ id: at, title: `Track ${at}` }));
-    at = at + 1;
-  }
-  return all;
-}
-
-// `all` without the track whose key is `key`, or with it first, or with it
-// renamed.
-@thread(main)
-function without(all: Array<Track>, key: Option<String>): Array<Track> {
-  let kept = Array<Track>();
-  for (const track of all) {
-    if (!isKey(in track, in key)) kept.push(copy track);
-  }
-  return kept;
-}
-
-@thread(main)
-function toTop(all: Array<Track>, key: Option<String>): Array<Track> {
-  let moved = Array<Track>();
-  for (const track of all) {
-    if (isKey(in track, in key)) moved.push(copy track);
-  }
-  for (const track of all) {
-    if (!isKey(in track, in key)) moved.push(copy track);
-  }
-  return moved;
-}
-
-@thread(main)
-function renaming(all: Array<Track>, key: Option<String>): Array<Track> {
-  let renamed = Array<Track>();
-  for (const track of all) {
-    if (isKey(in track, in key)) {
-      renamed.push(Track({ id: track.id, title: `Track ${track.id}, renamed` }));
-    } else {
-      renamed.push(copy track);
-    }
-  }
-  return renamed;
-}
-
-@thread(main)
-function isKey(in track: Track, in key: Option<String>): boolean {
-  match (in key) {
-    some(name) => return `${track.id}` == name;
-    none => return false;
-  }
-}
-
-@thread(main)
-function trackRow(track: @thread(main) () => Track): View {
-  const first = track();
-  const id = first.id;   // the row's key, so it never changes
-  return (
-    <Row style={{ padding: Insets.axes(12, 0), gap: 8, alignY: Align.center }}>
-      <Text
-        value={(): String => {
-          const current = track();
-          return copy current.title;
-        }}
-      />
-      <Spacer />
-      <Text color={Color.secondaryLabel}>#{id}</Text>
-    </Row>
-  );
-}
-
-// A native list of 10,000 tracks: AppKit's table, with only the rows on
-// screen made. Remove, To top and Rename change the selected track; its row
-// stays while it moves or changes.
-@thread(main)
-function listWindow(): Window {
-  const all = signal(tracks(10000));
-  const picked = signal<Option<String>>(Option.none);
-  return (
-    <Window title="List: 10,000 native rows" width={420} height={520} minWidth={360} minHeight={300}>
-      <Column>
-        <List<Track> items={all.get()} key={(in track) => `${track.id}`} rowHeight={28} selection={picked}>
-          {track => trackRow(track)}
-        </List>
-        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
-          <Text
-            color={Color.secondaryLabel}
-            value={(): String => {
-              const current = picked.get();
-              match (current) {
-                some(key) => return `#${key} selected`;
-                none => return "Nothing selected";
-              }
-            }}
-          />
-          <Spacer />
-          <Button onPress={all.set(without(all.get(), picked.get()))}>Remove</Button>
-          <Button onPress={all.set(toTop(all.get(), picked.get()))}>To top</Button>
-          <Button onPress={all.set(renaming(all.get(), picked.get()))}>Rename</Button>
-        </Row>
-      </Column>
-    </Window>
-  );
-}
-
-// A shipped picture in each scaling, and system symbols that take a font and
-// a color the way text does.
-@thread(main)
-function imagesWindow(): Window {
-  const starred = signal(false);
-  return (
-    <Window title="Images" width={420} height={300} minWidth={400} minHeight={260}>
-      <Column style={{ gap: 18, padding: Insets.all(16) }}>
-        <Row style={{ gap: 16 }}>
-          {scaled(ImageScaling.fit, "Fit")}
-          {scaled(ImageScaling.fill, "Fill")}
-          {scaled(ImageScaling.stretch, "Stretch")}
-        </Row>
-        <Row style={{ width: Length.grow(1), gap: 14, alignY: Align.center }}>
-          <Image
-            source={ImageSource.symbol(starred.get() ? "star.fill" : "star")}
-            font={Font.text(TextStyle.title)}
-            color={starred.get() ? Color.accent : Color.secondaryLabel}
-            label={starred.get() ? "Starred" : "Not starred"}
-          />
-          <Button onPress={starred.set(!starred.get())}>{starred.get() ? "Unstar" : "Star"}</Button>
-          <Spacer />
-          <Image source={ImageSource.symbol("folder")} font={Font.system(SystemFont({ size: 24 }))} />
-          <Image source={ImageSource.symbol("gearshape")} />
-          <Image source={ImageSource.symbol("heart.fill")} font={Font.text(TextStyle.largeTitle)} color={Color.danger} />
-        </Row>
-      </Column>
-    </Window>
-  );
-}
-
-// Tabs: each tab's content is built the first time it's selected and kept
-// after. Next tab selects from code; the text reads what both tabs set.
-@thread(main)
-function settingsWindow(): Window {
-  const page = signal(usize(0));
-  const name = signal("Zapp");
-  const sync = signal(true);
-  const volume = signal(f64(0.5));
-  const row = Style({ width: Length.grow(1), gap: 10, alignY: Align.center });
-  const label = Style({ width: Length.fixed(60) });
-  return (
-    <Window title="Settings" width={460} height={300} minWidth={360} minHeight={240}>
-      <Column style={{ gap: 12, padding: Insets.all(16) }}>
-        <Tabs selection={page}>
-          <Tab label="General">
-            <Column style={{ gap: 10, padding: Insets.all(12) }}>
-              <Row style={row}>
-                <Text style={label}>Name</Text>
-                <TextField value={name} />
-              </Row>
-              <Row style={row}>
-                <Text style={label}>Sync</Text>
-                <Switch value={sync} label="Sync" />
-              </Row>
-            </Column>
-          </Tab>
-          <Tab label="Advanced">
-            <Column style={{ gap: 10, padding: Insets.all(12) }}>
-              <Row style={row}>
-                <Text style={label}>Volume</Text>
-                <Slider value={volume} />
-              </Row>
-            </Column>
-          </Tab>
-        </Tabs>
-        <Row style={row}>
-          <Button onPress={page.set((page.get() + 1) % 2)}>Next tab</Button>
-          <Text color={Color.secondaryLabel}>{`Tab ${page.get() + 1} of 2: ${name.get()}, sync ${sync.get() ? "on" : "off"}, volume ${i32(math.trunc(volume.get() * 100 + 0.5))}`}</Text>
-        </Row>
-      </Column>
-    </Window>
-  );
-}
-
-// A stepper, a date picker of each kind, and a text area that fills the rest,
-// each two-way with the signal the text beside it reads.
-@thread(main)
-function datesWindow(): Window {
-  const copies = signal(f64(2));
-  const due = signal(CalendarDate({ year: 2026, month: 12, day: 24 }));
-  const notes = signal("Notes go here. Return starts a new line.");
-  const editable = signal(true);
-  const row = Style({ width: Length.grow(1), gap: 10, alignY: Align.center });
-  const label = Style({ width: Length.fixed(60) });
-  return (
-    <Window title="Notes and Dates" width={440} height={540} minWidth={380} minHeight={480}>
-      <Column style={{ gap: 12, padding: Insets.all(16) }}>
-        <Row style={row}>
-          <Text style={label}>Copies</Text>
-          <Stepper value={copies} min={1.0} max={10.0} />
-          <Text>{`${i32(copies.get())}`}</Text>
-        </Row>
-        <Row style={row}>
-          <Text style={label}>Due</Text>
-          <DatePicker value={due} />
-          <Text color={Color.secondaryLabel}>{`${due.get().year}-${due.get().month}-${due.get().day}`}</Text>
-        </Row>
-        <Row style={row}>
-          <Text style={label} value="" />
-          <DatePicker value={due} kind={DatePickerKind.calendar} />
-        </Row>
-        <Row style={row}>
-          <Checkbox value={editable} title="Notes editable" />
-          <Spacer />
-          <Text color={Color.secondaryLabel}>{bytesOf(notes.get())}</Text>
-          <Button onPress={notes.set("")}>Clear</Button>
-        </Row>
-        <TextArea value={notes} enabled={editable.get()} />
-      </Column>
-    </Window>
-  );
-}
-
-// A window in AppKit's shape: a sidebar the window's full height, the
-// content, an inspector, and a toolbar over all three. The switches and the
-// toolbar's toggles show and hide the same panes.
-@thread(main)
-function libraryWindow(): Window {
-  const folder = signal("Inbox");
-  const notes = signal(i32(3));
-  const query = signal("");
-  const searches = signal(i32(0));
-  const sidebarShown = signal(true);
-  const inspectorShown = signal(true);
-  const sorting = signal(false);
-  const renaming = signal(false);
-  const draft = signal("");
-  const order = signal(usize(0));
-  const orders = Array<String>("Newest", "Oldest", "Title");
-  const folderButton = Style({ width: Length.grow(1) });
-  return (
-    <Window
-      title="Library"
-      width={900}
-      height={520}
-      minWidth={640}
-      minHeight={360}
-      toolbar={Toolbar({
-        sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
-        content: Array<ToolbarItem>(
-          ToolbarItem.button(ToolbarButton({ label: "New Note", icon: ImageSource.symbol("square.and.pencil"), onPress: move (): void => notes.set(notes.get() + 1) })),
-          ToolbarItem.button(ToolbarButton({ label: "Delete", icon: ImageSource.symbol("trash"), enabled: move () => notes.get() > 0, onPress: move (): void => notes.set(notes.get() - 1) })),
-          ToolbarItem.flexibleSpace,
-          ToolbarItem.search(ToolbarSearch({ value: query, placeholder: "Search notes", onSubmit: move (): void => searches.set(searches.get() + 1) }))
-        ),
-        inspector: Array<ToolbarItem>(ToolbarItem.toggleInspector),
-      })}
-      sidebar={
-        <Column style={{ padding: Insets.all(10), gap: 4 }}>
-          <Text font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>Folders</Text>
-          <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Inbox")}>Inbox</Button>
-          <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Drafts")}>Drafts</Button>
-          <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Archive")}>Archive</Button>
-        </Column>
-      }
-      inspector={
-        <Column style={{ padding: Insets.all(12), gap: 6 }}>
-          <Text font={Font.text(TextStyle.headline)}>Inspector</Text>
-          <Text color={Color.secondaryLabel}>{`${folder.get()}: ${notes.get()} notes`}</Text>
-        </Column>
-      }
-      sidebarShown={sidebarShown}
-      inspectorShown={inspectorShown}
-    >
-      <Column style={{ padding: Insets.all(16), gap: 10 }}>
-        <Text font={Font.text(TextStyle.title)}>{folder.get()}</Text>
-        <Text>{`${notes.get()} notes. New Note adds one; Delete is off at none.`}</Text>
-        <Text color={Color.secondaryLabel}>{`Search "${query.get()}", submitted ${searches.get()} times`}</Text>
-        <Row style={{ gap: 8, alignY: Align.center }}>
-          <Text>Sidebar</Text>
-          <Switch value={sidebarShown} label="Sidebar" />
-          <Text>Inspector</Text>
-          <Switch value={inspectorShown} label="Inspector" />
-        </Row>
-        <Row style={{ gap: 8, alignY: Align.center }}>
-          <Popover shown={sorting} anchor={<Button onPress={sorting.set(true)}>Sort…</Button>}>
-            <Column style={{ padding: Insets.all(14), gap: 10 }}>
-              <Text font={Font.text(TextStyle.headline)}>Sort notes</Text>
-              <Segmented selection={order} options={Array<String>("Newest", "Oldest", "Title")} />
-              <Row>
-                <Spacer />
-                <Button kind={ButtonKind.primary} onPress={sorting.set(false)}>Done</Button>
-              </Row>
-            </Column>
-          </Popover>
-          <Text color={Color.secondaryLabel}>{`By ${orders[order.get()]}; the popover is ${sorting.get() ? "open" : "closed"}`}</Text>
-        </Row>
-        <Row style={{ gap: 8, alignY: Align.center }}>
-          <Button onPress={(): void => {
-            draft.set(folder.get());
-            renaming.set(true);
-          }}>Rename…</Button>
-          <Text color={Color.secondaryLabel}>{`The sheet is ${renaming.get() ? "open" : "closed"}`}</Text>
-          <Sheet shown={renaming} width={320}>
-            <Column style={{ padding: Insets.all(20), gap: 12 }}>
-              <Text font={Font.text(TextStyle.headline)}>Rename folder</Text>
-              <TextField value={draft} placeholder="Folder name" />
-              <Row style={{ gap: 8 }}>
-                <Spacer />
-                <Button onPress={renaming.set(false)}>Cancel</Button>
-                <Button kind={ButtonKind.primary} onPress={(): void => {
-                  folder.set(draft.get());
-                  renaming.set(false);
-                }}>Rename</Button>
-              </Row>
-            </Column>
-          </Sheet>
-        </Row>
-      </Column>
-    </Window>
-  );
-}
-
-@thread(main)
-function bytesOf(text: String): String {
-  const length: usize = text.length;
-  return `${length} bytes`;
-}
-
-// The dunes picture in a 96-point square, scaled one way, with its name.
-@thread(main)
-function scaled(scaling: ImageScaling, name: String): View {
-  return (
-    <Column style={{ gap: 6, alignX: Align.center }}>
-      <Overlay style={{ width: Length.fixed(96), height: Length.fixed(96) }} box={Box({ background: Color.surface, border: Border({ width: 1 }), radius: 6, clip: true })}>
-        <Image source={ImageSource.file("images/dunes.png")} scaling={scaling} style={{ width: Length.grow(1), height: Length.grow(1) }} />
-      </Overlay>
-      <Text color={Color.secondaryLabel}>{name}</Text>
-    </Column>
-  );
-}
-
-// Every form control, bound to signals that the texts beside them read back.
-@thread(main)
-function controlsWindow(): Window {
-  // An async value: loading until the worker's result comes back to main.
-  const greeting = asyncValue<String>();
-  // The App owns the load: quitting cancels it instead of waiting.
-  spawn(async move (): void => {
-    const worker = thread.spawn(async move (): String => await fetchGreeting());
-    const text = await worker;
-    greeting.resolve(text);   // back on main: a plain signal write
-  });
-  // Derived from it, and pending while it is: reads like sync code, with try.
-  const shout = asyncMemo(move (): String => `${try greeting.get()}!`);
-  // An effect that reads it with try waits, then runs once it's ready.
-  effect(move (): void => console.log(`greeting ready: ${try shout.get()}`));
-  const enabled = signal(true);
-  const live = signal(true);
-  const volume = signal(f64(40));
-  const size = signal(usize(1));
-  const huge = signal(false);
-  const agreed = signal(false);
-  const row = Style({ width: Length.grow(1), gap: 10, alignY: Align.center });
-  const label = Style({ width: Length.fixed(70) });
-  const shared = state.get();
-  return (
-    <Window title="Controls" width={480} height={480} minWidth={400} minHeight={440}>
-      <Column style={{ gap: 14, padding: Insets.all(16) }}>
-        <Row style={row}>
-          <Text style={label}>Count</Text>
-          <Text>{shared.count.get()}, shared with the main window</Text>
-          <Spacer />
-          <Button onPress={shared.count.set(shared.count.get() + 1)}>Add One</Button>
-        </Row>
-        <Checkbox value={enabled} title="Controls enabled" />
-        <Row style={row}>
-          <Text style={label}>Live</Text>
-          <Switch value={live} label="Live" enabled={enabled.get()} />
-          <Text
-            value={(): String => {
-              if (live.get()) return "on: the spinner below turns";
-              return "off";
-            }}
-            color={Color.secondaryLabel}
-          />
-        </Row>
-        <Row style={row}>
-          <Text style={label}>Volume</Text>
-          <Slider value={volume} max={100.0} enabled={enabled.get()} />
-          <Text style={{ width: Length.fixed(30) }} align={TextAlign.trailing}>{`${i32(math.trunc(volume.get() + 0.5))}`}</Text>
-        </Row>
-        <Row style={row}>
-          <Text style={label}>Size</Text>
-          <Picker
-            selection={size}
-            options={(): Array<String> => {
-              if (huge.get()) return Array<String>("Small", "Medium", "Large", "Huge");
-              return Array<String>("Small", "Medium", "Large");
-            }}
-            enabled={enabled.get()}
-          />
-          <Segmented selection={size} options={Array<String>("S", "M", "L")} size={ControlSize.small} enabled={enabled.get()} />
-          <Spacer />
-          <Text color={Color.secondaryLabel}>index {size.get()}</Text>
-        </Row>
-        <Row style={row}>
-          <Text style={label} value="" />
-          <Button
-            title={(): String => {
-              if (huge.get()) return "Remove Huge";
-              return "Add Huge";
-            }}
-            onPress={huge.set(!huge.get())}
-          />
-        </Row>
-        <Row style={row}>
-          <Text style={label}>Progress</Text>
-          <Progress value={volume.get() / 100.0} />
-        </Row>
-        <Row style={row}>
-          <Text style={label}>Spinner</Text>
-          <Show when={live.get()}><Progress kind={ProgressKind.spinner} /></Show>
-        </Row>
-        <Row style={row}>
-          <Text style={label}>Async</Text>
-          {/* One view per status, like a match on it. */}
-          <Async
-            status={shout.state()}
-            loading={
-              <Row style={{ gap: 10, alignY: Align.center }}>
-                <Progress kind={ProgressKind.spinner} />
-                <Text color={Color.secondaryLabel}>loading on a worker thread...</Text>
-              </Row>
-            }
-            failed={reason => <Text>couldn't load: {reason}</Text>}
-            ready={<Text color={Color.secondaryLabel}>{try shout.get()}</Text>}
-          />
-        </Row>
-        <Checkbox
-          value={agreed}
-          title={(): String => {
-            if (agreed.get()) return "Agreed: this title follows its own checkbox";
-            return "Agree to nothing in particular";
-          }}
-        />
-      </Column>
-    </Window>
-  );
 }
 
 export function main(): i32 {

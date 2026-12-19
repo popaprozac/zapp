@@ -1,0 +1,46 @@
+// A card that keeps its own state, the way a frontend component does: each
+// <PaintedCard /> has its own Select, Clip and Fade.
+@thread(main);
+
+import { Insets, Length, Style } from "layout";
+import { Border, Box, Button, Color, Column, Font, Row, Shadow, Text, TextStyle, View, signal } from "zapp";
+
+export struct PaintedCardProps {
+  title: String;
+}
+
+export function PaintedCard(props: PaintedCardProps): View {
+  const { title } = move props;
+  const selected = signal(false);
+  const clipped = signal(true);
+  const faded = signal(false);
+  return (
+    <Column
+      style={{ width: Length.grow(1) }}
+      box={Box({
+        background: selected.get() ? Color.selection : Color.surface,
+        border: Border({ width: 1, color: selected.get() ? Color.accent : Color.separator }),
+        radius: 10,
+        shadow: selected.get() ? Shadow.medium : Shadow.small,
+        clip: clipped.get(),
+        opacity: faded.get() ? 0.5 : 1,
+      })}
+    >
+      <Row style={{ width: Length.grow(1), padding: Insets.axes(10, 6) }} box={Box({ background: Color.accent })}>
+        <Text font={Font.text(TextStyle.headline)} color={Color.onAccent}>{title}</Text>
+      </Row>
+      <Column style={{ width: Length.grow(1), padding: Insets.all(10), gap: 6 }}>
+        <Text font={Font.text(TextStyle.caption)} color={selected.get() ? Color.accent : Color.secondaryLabel}>
+          {selected.get() ? "Selected: accent caption" : "Secondary caption"}
+        </Text>
+        <Row style={{ gap: 6 }}>
+          <Button tint={selected.get() ? Color.success : Color.accent} onPress={selected.set(!selected.get())}>
+            {selected.get() ? "Deselect" : "Select"}
+          </Button>
+          <Button onPress={clipped.set(!clipped.get())}>{clipped.get() ? "Unclip" : "Clip"}</Button>
+        </Row>
+        <Button onPress={faded.set(!faded.get())}>{faded.get() ? "Unfade" : "Fade"}</Button>
+      </Column>
+    </Column>
+  );
+}

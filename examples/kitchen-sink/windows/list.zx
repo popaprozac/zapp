@@ -1,0 +1,112 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Button, Color, Column, List, Row, Spacer, Text, View, Window, signal } from "zapp";
+
+// One of the list window's tracks. Its key is its id, so a renamed track
+// keeps its row.
+struct Track {
+  id: i32;
+  title: String;
+}
+
+// Tracks 1 to `count`.
+function tracks(count: i32): Array<Track> {
+  let all = Array<Track>();
+  let at: i32 = 1;
+  while (at <= count) {
+    all.push(Track({ id: at, title: `Track ${at}` }));
+    at = at + 1;
+  }
+  return all;
+}
+
+// `all` without the track whose key is `key`, or with it first, or with it
+// renamed.
+function without(all: Array<Track>, key: Option<String>): Array<Track> {
+  let kept = Array<Track>();
+  for (const track of all) {
+    if (!isKey(in track, in key)) kept.push(copy track);
+  }
+  return kept;
+}
+
+function toTop(all: Array<Track>, key: Option<String>): Array<Track> {
+  let moved = Array<Track>();
+  for (const track of all) {
+    if (isKey(in track, in key)) moved.push(copy track);
+  }
+  for (const track of all) {
+    if (!isKey(in track, in key)) moved.push(copy track);
+  }
+  return moved;
+}
+
+function renaming(all: Array<Track>, key: Option<String>): Array<Track> {
+  let renamed = Array<Track>();
+  for (const track of all) {
+    if (isKey(in track, in key)) {
+      renamed.push(Track({ id: track.id, title: `Track ${track.id}, renamed` }));
+    } else {
+      renamed.push(copy track);
+    }
+  }
+  return renamed;
+}
+
+function isKey(in track: Track, in key: Option<String>): boolean {
+  match (in key) {
+    some(name) => return `${track.id}` == name;
+    none => return false;
+  }
+}
+
+function trackRow(track: @thread(main) () => Track): View {
+  const first = track();
+  const id = first.id;   // the row's key, so it never changes
+  return (
+    <Row style={{ padding: Insets.axes(12, 0), gap: 8, alignY: Align.center }}>
+      <Text
+        value={(): String => {
+          const current = track();
+          return copy current.title;
+        }}
+      />
+      <Spacer />
+      <Text color={Color.secondaryLabel}>#{id}</Text>
+    </Row>
+  );
+}
+
+// A native list of 10,000 tracks: AppKit's table, with only the rows on
+// screen made. Remove, To top and Rename change the selected track; its row
+// stays while it moves or changes.
+export function listWindow(): Window {
+  const all = signal(tracks(10000));
+  const picked = signal<Option<String>>(Option.none);
+  return (
+    <Window title="List: 10,000 native rows" width={420} height={520} minWidth={360} minHeight={300}>
+      <Column>
+        <List<Track> items={all.get()} key={(in track) => `${track.id}`} rowHeight={28} selection={picked}>
+          {track => trackRow(track)}
+        </List>
+        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
+          <Text
+            color={Color.secondaryLabel}
+            value={(): String => {
+              const current = picked.get();
+              match (current) {
+                some(key) => return `#${key} selected`;
+                none => return "Nothing selected";
+              }
+            }}
+          />
+          <Spacer />
+          <Button onPress={all.set(without(all.get(), picked.get()))}>Remove</Button>
+          <Button onPress={all.set(toTop(all.get(), picked.get()))}>To top</Button>
+          <Button onPress={all.set(renaming(all.get(), picked.get()))}>Rename</Button>
+        </Row>
+      </Column>
+    </Window>
+  );
+}

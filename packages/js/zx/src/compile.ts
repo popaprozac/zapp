@@ -273,7 +273,15 @@ class Compiler {
   ): { text: string; closing: string } | undefined {
     const content = children.filter((c) => c.kind === "expr" || c.kind === "element" || (c.kind === "text" && c.text.trim() !== ""));
     if (content.length === 0) return undefined;
-    if (!component) this.fail(at, `<${tag}> isn't an exported struct in z.json's path dependencies, so its children have no field to fill`);
+    // A tag that isn't in the metadata, like the app's own component, takes
+    // its children as `children: Array<View>`, by convention.
+    if (!component) {
+      const text = content.find((c) => c.kind === "text");
+      if (text) this.fail(text.at, `<${tag}> isn't in z.json's path dependencies, so its children fill children: Array<View> and can't be text`);
+      const given = attrs.find((a) => a.name === "children");
+      if (given) this.fail(given.at, `<${tag}>'s children fill children, so it can't also be a prop`);
+      return { text: `children: ${childArray("View", children)}`, closing: " " };
+    }
     const lead = match(/\s*/y, region, 0)!; // spaces without a line break are text's own
     const trail = region.slice(region.trimEnd().length);
     // The value on the children's lines: the line breaks the value doesn't keep
@@ -293,11 +301,7 @@ class Compiler {
     if (given) this.fail(given.at, `<${tag}>'s children fill ${field.name}, so it can't also be a prop`);
     const text = content.find((c) => c.kind === "text");
     if (text) this.fail(text.at, `<${tag}> takes no text; its children fill ${field.name}`);
-    if (field.kind === "children") {
-      let inner = "";
-      for (const c of children) inner += c.kind === "space" ? c.out : c.kind === "text" ? c.raw : `${c.out},`;
-      return { text: `${field.name}: Array<${field.element}>(${inner})`, closing: " " };
-    }
+    if (field.kind === "children") return { text: `${field.name}: ${childArray(field.element, children)}`, closing: " " };
     if (content.length > 1) this.fail(content[1]!.at, `<${tag}> takes one child, for ${field.name}; put several in one container`);
     const child = content[0] as { out: string; at: number };
     const value = field.kind === "builder" ? this.closure(field, child.out, child.at) : child.out;
@@ -373,6 +377,13 @@ function arrowAt(text: string): number {
     else if (")>]}".includes(c)) depth--;
   }
   return -1;
+}
+
+// Children as an `Array<element>`, on their lines.
+function childArray(element: string, children: Child[]): string {
+  let inner = "";
+  for (const c of children) inner += c.kind === "space" ? c.out : c.kind === "text" ? c.raw : `${c.out},`;
+  return `Array<${element}>(${inner})`;
 }
 
 // A `() => String` field's value from text and {expression} children: the

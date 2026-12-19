@@ -88,11 +88,11 @@ test("a tag's type arguments go on the struct, as in TSX", () => {
   expect(fails("x(<Each<Array<i32>")).toBe("app.zx:1:8: <Each>'s type arguments are never closed");
 });
 
-test("a tag the metadata doesn't have gets its props as written", () => {
+test("a tag the metadata doesn't have gets its props as written, and its children as children: Array<View>", () => {
   expect(zx('<Card title="Hi" size={2} wide />')).toBe('Card({ title: "Hi", size: 2, wide: true })');
-  expect(fails("<Card><Spacer /></Card>")).toBe(
-    "app.zx:1:1: <Card> isn't an exported struct in z.json's path dependencies, so its children have no field to fill",
-  );
+  expect(zx("<Card title={t}>\n  <Spacer />\n  {list}\n</Card>")).toBe("Card({ title: t, children: Array<View>(\n  Spacer({}),\n  list,\n) })");
+  expect(fails("<Card>Hi</Card>")).toBe("app.zx:1:7: <Card> isn't in z.json's path dependencies, so its children fill children: Array<View> and can't be text");
+  expect(fails("<Card children={a}><Spacer /></Card>")).toBe("app.zx:1:7: <Card>'s children fill children, so it can't also be a prop");
 });
 
 test("mistakes point at their line and column", () => {

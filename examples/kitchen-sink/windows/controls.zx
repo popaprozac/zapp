@@ -1,0 +1,115 @@
+// Not main-only file-wide, as the other files are: fetchGreeting runs on a
+// worker thread.
+import console from "std/console";
+import math from "std/math";
+import { thread } from "std/thread";
+import { delay } from "std/time";
+import { Align, Insets, Length, Style } from "layout";
+import { Async, Button, Checkbox, Color, Column, ControlSize, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, Window, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { FormRow } from "../components/form-row.zs";
+import { state } from "../state.zs";
+
+// Pretend slow work, such as a fetch: 1.5 s, on whatever thread runs it.
+async function fetchGreeting(): String {
+  await delay(1500);
+  return "Hello from a worker thread";
+}
+
+// Every form control, bound to signals that the texts beside them read back.
+@thread(main)
+export function controlsWindow(): Window {
+  // An async value: loading until the worker's result comes back to main.
+  const greeting = asyncValue<String>();
+  // The App owns the load: quitting cancels it instead of waiting.
+  spawn(async move (): void => {
+    const worker = thread.spawn(async move (): String => await fetchGreeting());
+    const text = await worker;
+    greeting.resolve(text);   // back on main: a plain signal write
+  });
+  // Derived from it, and pending while it is: reads like sync code, with try.
+  const shout = asyncMemo(move (): String => `${try greeting.get()}!`);
+  // An effect that reads it with try waits, then runs once it's ready.
+  effect(move (): void => console.log(`greeting ready: ${try shout.get()}`));
+  const enabled = signal(true);
+  const live = signal(true);
+  const volume = signal(f64(40));
+  const size = signal(usize(1));
+  const huge = signal(false);
+  const agreed = signal(false);
+  const shared = state.get();
+  return (
+    <Window title="Controls" width={480} height={480} minWidth={400} minHeight={440}>
+      <Column style={{ gap: 14, padding: Insets.all(16) }}>
+        <FormRow label="Count">
+          <Text>{shared.count.get()}, shared with the main window</Text>
+          <Spacer />
+          <Button onPress={shared.count.set(shared.count.get() + 1)}>Add One</Button>
+        </FormRow>
+        <Checkbox value={enabled} title="Controls enabled" />
+        <FormRow label="Live">
+          <Switch value={live} label="Live" enabled={enabled.get()} />
+          <Text
+            value={(): String => {
+              if (live.get()) return "on: the spinner below turns";
+              return "off";
+            }}
+            color={Color.secondaryLabel}
+          />
+        </FormRow>
+        <FormRow label="Volume">
+          <Slider value={volume} max={100.0} enabled={enabled.get()} />
+          <Text style={{ width: Length.fixed(30) }} align={TextAlign.trailing}>{`${i32(math.trunc(volume.get() + 0.5))}`}</Text>
+        </FormRow>
+        <FormRow label="Size">
+          <Picker
+            selection={size}
+            options={(): Array<String> => {
+              if (huge.get()) return Array<String>("Small", "Medium", "Large", "Huge");
+              return Array<String>("Small", "Medium", "Large");
+            }}
+            enabled={enabled.get()}
+          />
+          <Segmented selection={size} options={Array<String>("S", "M", "L")} size={ControlSize.small} enabled={enabled.get()} />
+          <Spacer />
+          <Text color={Color.secondaryLabel}>index {size.get()}</Text>
+        </FormRow>
+        <FormRow label="">
+          <Button
+            title={(): String => {
+              if (huge.get()) return "Remove Huge";
+              return "Add Huge";
+            }}
+            onPress={huge.set(!huge.get())}
+          />
+        </FormRow>
+        <FormRow label="Progress">
+          <Progress value={volume.get() / 100.0} />
+        </FormRow>
+        <FormRow label="Spinner">
+          <Show when={live.get()}><Progress kind={ProgressKind.spinner} /></Show>
+        </FormRow>
+        <FormRow label="Async">
+          {/* One view per status, like a match on it. */}
+          <Async
+            status={shout.state()}
+            loading={
+              <Row style={{ gap: 10, alignY: Align.center }}>
+                <Progress kind={ProgressKind.spinner} />
+                <Text color={Color.secondaryLabel}>loading on a worker thread...</Text>
+              </Row>
+            }
+            failed={reason => <Text>couldn't load: {reason}</Text>}
+            ready={<Text color={Color.secondaryLabel}>{try shout.get()}</Text>}
+          />
+        </FormRow>
+        <Checkbox
+          value={agreed}
+          title={(): String => {
+            if (agreed.get()) return "Agreed: this title follows its own checkbox";
+            return "Agree to nothing in particular";
+          }}
+        />
+      </Column>
+    </Window>
+  );
+}

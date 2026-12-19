@@ -1,9 +1,13 @@
 # Kitchen sink
 
 One app that uses all of Zapp, to click through by hand after a change. It
-is written in `.zx`: `main.zx` is Z with its views as markup, and
-[zx](../../packages/js/zx) compiles it to `main.zs`, which git ignores. It
-opens one window, and its buttons open the others:
+is written in `.zx`, Z with its views as markup, and
+[zx](../../packages/js/zx) compiles each `.zx` to the `.zs` beside it, which
+git ignores. `main.zx` builds the App and its main window, `windows/` has one
+file per window it opens by name, `components/` has the views those windows
+use as tags (`<FormRow>`, `<PaintedCard>`), and `state.zs` is plain Z for the
+state the whole app shares. It opens one window, and its buttons open the
+others:
 
 - **Zapp progress**: a sidebar of native views (buttons, `Show`,
   `Pressable`, text in the bundled `skeleton` font) beside a WebView. The
@@ -45,9 +49,9 @@ With `z` on `PATH`, from this folder:
 bun ../../packages/js/cli/src/zapp.ts dev
 ```
 
-`zapp dev` starts Bun's dev server for `web/`, compiles `main.zx`, and runs
-the app. A change to `main.zx` restarts the app; a page edit shows without
-one. To make a
+`zapp dev` starts Bun's dev server for `web/`, compiles the `.zx` files,
+and runs the app. A change to a `.zx` or `.zs` file restarts the app; a page
+edit shows without one. To make a
 signed `build/Kitchen Sink.app` instead:
 
 ```sh

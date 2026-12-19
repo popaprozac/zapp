@@ -842,8 +842,27 @@ doesn't compile, so a new platform's work list is the traits, its
     drop.
 - A `<` starts markup where an expression can start, before a capital
   letter or `>`, so `a < B` and `Array<View>` stay Z.
-- A tag not in the dependencies' metadata, such as a struct the app defines,
-  gets its props as written and no children. Spread props aren't supported.
+- A tag not in the dependencies' metadata, such as the app's own component,
+  gets its props as written and its children as `children: Array<View>(...)`,
+  so they can't be text. An app's component is a function that takes one
+  props struct and returns a view:
+
+  ```z
+  export struct FormRowProps {
+    label: String;
+    children: Array<View>;
+  }
+
+  @thread(main)
+  export function FormRow(props: FormRowProps): View { ... }
+  ```
+
+  `<FormRow label="Name"><TextField value={name} /></FormRow>` is
+  `FormRow({ label: "Name", children: Array<View>(TextField({ value: name }),) })`.
+  zx doesn't know the props' types, so it makes none of them a closure: a
+  value that changes comes in as a signal, or as a closure written out. The
+  file imports `View`, which the children's array names.
+- Spread props aren't supported.
 - Editors: `packages/js/zx/vscode` is a VS Code and Cursor extension that
   builds on Z's. Its grammar puts markup over Z's grammar. Its language server
   (`src/lsp.ts`) compiles each open `.zx` in memory and reports markup
