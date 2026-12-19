@@ -40,8 +40,9 @@ examples/
 Dependencies point one way: `zapp` depends on `signals` and `layout` through
 path dependencies in its `z.json`, and applications depend on `zapp` the same
 way. `signals` and `layout` depend on nothing in this repository, so each can
-move to its own repository once its API is stable. Framework adapters (`js/solid`, `js/react`,
-`js/svelte`, `js/vue`) and a `js/vite` plugin are added beside `js/client`.
+move to its own repository once its API is stable. Framework adapters live in
+`js/client` as `@zapp/client/react`, `/solid` and `/vue`; a `js/vite` plugin
+is added beside it.
 
 ## Platform backends
 
@@ -1073,12 +1074,15 @@ JS contract (`@zapp/client`):
   `post(message)`, each present only with that access.
 - `ZAsyncSignal<T, E>` adds `status` and `error` (with async memos; not
   bridged yet).
-- Frameworks read signals through their own APIs: a `ZSignal` meets the
-  Svelte store contract, so `$name` and `bind:value={$name}` work as is;
-  React uses `useSyncExternalStore(signal.subscribe, signal.get)`; Solid 2
-  uses `createMemo(() => from(signal.subscribe))`. Vue's is
-  `useSignal(signal)` from `@zapp/client/vue`, a `customRef` that stops
-  listening when its effect scope ends.
+- Frameworks read signals in their own shape: a `ZSignal` meets the Svelte
+  store contract, so `$name` and `bind:value={$name}` work as is. React,
+  Solid and Vue each have `useSignal(signal)` (`@zapp/client/react`,
+  `/solid`, `/vue`). React's gives `[value, setter]` through
+  `useSyncExternalStore`; Solid 2's gives `[accessor, setter]` through
+  `createMemo(() => from(signal.subscribe))`, a tick behind the signal; Vue's
+  gives a `customRef`. React's and Solid's setters take a value or a function
+  of the current one, as the frameworks' own do. Each stops listening when
+  its component, owner or effect scope ends.
 
 ## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`, window and menu grants)
 
