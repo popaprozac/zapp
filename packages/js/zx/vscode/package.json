@@ -1,7 +1,7 @@
 {
   "name": "zx",
   "displayName": "zx",
-  "description": "Zapp's .zx files: Z with markup. Highlighting, markup errors as you type, and z check errors on save.",
+  "description": "Zapp's .zx files: Z with markup. Highlighting, markup and Z errors as you type, hover, go to definition, and Z's colors.",
   "version": "0.1.0",
   "publisher": "zapp",
   "private": true,
@@ -21,6 +21,11 @@
       "language": "zx",
       "scopeName": "source.zx",
       "path": "./syntaxes/zx.tmLanguage.json"
-    }]
+    }],
+    "configurationDefaults": {
+      "[zx]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    }
   }
 }

@@ -69,17 +69,23 @@ checkout's code. It gives:
   field's);
 - completion of tags after `<`, of a tag's props not yet given, and of a
   `{{ }}` value's keys not yet given;
-- z's errors on open and save, on the `.zx` line and column, with a hint
-  to write `{flag.get()}` where a Signal is given in place of its value.
+- z's errors as you type, on the `.zx` line and column, with a hint to
+  write `{flag.get()}` where a Signal is given in place of its value;
+- Z's hover elsewhere, go to definition (a definition in a `.zs` zx wrote
+  opens its `.zx`), and Z's colors on the Z zx copied.
 
 Its language server, `src/lsp.ts`, compiles each open `.zx` in memory and
-gives the Z to Z's language server (`ZX_Z_SERVER`, which the extension finds
-from Z's) as the `.zs` beside it. It maps what that server says back to the
-`.zx`: line N is line N, and `src/columns.ts` lines up the characters the two
-lines share. It writes the `.zs` on open and save, since Z's server runs
-`z check` on the file on disk. If Z's server exits, a request it hadn't
-answered gets an error, and only markup mistakes show until the editor starts
-the language server again. Hover and completion come from `src/editor.ts`,
+gives the Z to `z lsp` as the `.zs` beside it. It asks at the same place in
+the `.zs` and maps what `z lsp` says back to the `.zx`: line N is line N, and
+`src/columns.ts` lines up the characters the two lines share. A color on text
+zx added, such as a field's name or `move () =>`, has nowhere to go and is
+dropped. It writes the `.zs` on open and save, since `z lsp` checks the
+unsaved Z only of a file on disk. The `z` is `z.compilerPath`, then `z` on
+`PATH`, then the one Z's checkout bootstrapped. Without a `z lsp`, or if it
+exits, a request it hadn't answered gets an error, and only markup mistakes,
+zx's hover and completion show until the editor starts the language server
+again. The first check of a file takes about 15 seconds on the kitchen sink,
+and each later one about 3. Hover and completion come from `src/editor.ts`,
 which reads the props contract and the text around the cursor, and the doc
 comments from the struct's module. The app's own components aren't in the
 contract, so their tags get no hover or completion. While `z metadata` runs
@@ -101,9 +107,9 @@ With `z` on `PATH`, `tests/z.test.ts` also compiles them against the real
 metadata and runs `z check` on the output (about 40 seconds); a golden that
 differs there means the fixture is out of date. `tests/editor.test.ts` checks
 hover and completion against a small contract. `tests/lsp.test.ts` drives
-the language server against `tests/fake-z-server.ts`; with `ZX_Z_SERVER` set
-to Z's `compiler/src/lsp.ts` as well, it also checks that z's real errors
-reach the `.zx` line and column.
+the language server against `tests/fake-z-server.ts`, which the fake `z`
+runs as `z lsp`; with `z` on `PATH` as well, it also checks that the real
+`z lsp`'s errors and colors reach the `.zx` line and column.
 
 Make the fixture again from the repository root:
 

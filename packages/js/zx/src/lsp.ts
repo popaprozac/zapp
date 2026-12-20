@@ -1,17 +1,18 @@
 #!/usr/bin/env bun
 // The zx language server, for .zx files. It compiles each open .zx in memory
-// and gives the Z to Z's own language server as the .zs beside it, then maps
-// what that server says back to the .zx: line N is line N, and columns follow
-// columns.ts. Markup mistakes are its own diagnostics, and hover and
-// completion on tags and props are its own (editor.ts). It writes the .zs on
-// open and save, since Z's server runs `z check` on the file on disk.
+// and gives the Z to `z lsp` as the .zs beside it, then maps what that server
+// says back to the .zx: line N is line N, and columns follow columns.ts.
+// Markup mistakes are its own diagnostics, and hover and completion on tags
+// and props are its own (editor.ts); Z's errors, hover elsewhere, definitions
+// and colors come from `z lsp`. It writes the .zs on open and save: `z lsp`
+// checks the unsaved Z only of a file on disk.
 //
-// ZX_Z_SERVER is Z's compiler/src/lsp.ts (the editor extension finds it);
-// without it only markup mistakes show. The compiler is Z_COMPILER_PATH, then
-// z on PATH, then the one Z's checkout bootstrapped.
+// The compiler is Z_COMPILER_PATH, then z on PATH, then the one bootstrapped
+// in ZX_Z_CHECKOUT, Z's checkout (the editor extension finds it). Without a z
+// that has `z lsp`, only markup mistakes show.
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { columnMaps } from "./columns.ts";
 import { completions, hover } from "./editor.ts";
@@ -29,6 +30,8 @@ type Document = {
   text: string;
   version: number;
   z?: string; // the Z from the last text that compiled
+  zSource?: string; // that text
+  lines?: Map<number, number[]>; // each .zs line's columns in zSource, as asked for
   zVersion: number; // what Z's server last got
   markup: Diagnostic[]; // zx's own
   checked: Diagnostic[]; // Z's server's, mapped to the .zx
@@ -70,6 +73,7 @@ const changeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const compiler = findCompiler();
 const editor = new Channel(process.stdin, process.stdout, (message) => void fromEditor(message));
 let zServer: { channel: Channel; child: ChildProcess; pending: Map<number | string, (message: Message) => void>; nextId: number } | undefined;
+let zCapabilities: { definitionProvider?: boolean; semanticTokensProvider?: { legend: unknown } } = {};
 
 // Z's server goes when this one does, however the editor stops it.
 process.stdin.on("end", () => process.exit(0));
@@ -88,6 +92,8 @@ async function fromEditor(message: Message): Promise<void> {
               textDocumentSync: { openClose: true, change: 1, save: { includeText: true } },
               hoverProvider: true,
               completionProvider: { triggerCharacters: ["<", " "] },
+              ...(zCapabilities.definitionProvider ? { definitionProvider: true } : {}),
+              ...(zCapabilities.semanticTokensProvider ? { semanticTokensProvider: { legend: zCapabilities.semanticTokensProvider.legend, full: true } } : {}),
             },
             serverInfo: { name: "zx-language-server", version: "0.1.0" },
           },
@@ -141,8 +147,27 @@ async function fromEditor(message: Message): Promise<void> {
       case "textDocument/hover": {
         const document = documents.get(message.params.textDocument.uri);
         const found = document && hover(document.text, offsetAt(document.text, message.params.position), await rules(document));
-        const range = found && { start: positionAt(document!.text, found.start), end: positionAt(document!.text, found.end) };
-        editor.send({ id: message.id, result: found ? { contents: { kind: "markdown", value: found.markdown }, range } : null });
+        if (found) {
+          const range = { start: positionAt(document!.text, found.start), end: positionAt(document!.text, found.end) };
+          editor.send({ id: message.id, result: { contents: { kind: "markdown", value: found.markdown }, range } });
+          return;
+        }
+        const answer = document && (await askZ(document, "textDocument/hover", message.params.position));
+        editor.send({ id: message.id, result: answer?.result ? { ...answer.result, range: answer.result.range && toSourceRange(document!, answer.result.range) } : null });
+        return;
+      }
+      case "textDocument/definition": {
+        const document = documents.get(message.params.textDocument.uri);
+        const answer = document && (await askZ(document, "textDocument/definition", message.params.position));
+        const found = answer?.result;
+        editor.send({ id: message.id, result: found ? (Array.isArray(found) ? found.map(toSourceLocation) : toSourceLocation(found)) : null });
+        return;
+      }
+      case "textDocument/semanticTokens/full": {
+        const document = documents.get(message.params.textDocument.uri);
+        const answer = document && zServer && document.zVersion > 0 ? await requestZ("textDocument/semanticTokens/full", { textDocument: { uri: zsUri(document) } }) : undefined;
+        const data = answer?.result?.data;
+        editor.send({ id: message.id, result: Array.isArray(data) ? { data: toSourceTokens(document!, data) } : null });
         return;
       }
       case "textDocument/completion": {
@@ -199,7 +224,10 @@ async function refresh(document: Document, why: "open" | "change" | "save"): Pro
 async function compile(document: Document, fresh: boolean): Promise<boolean> {
   try {
     const folder = document.folder;
-    document.z = emit(document.text, document.file, basename(document.file), folder ? await contractFor(folder, fresh) : new Map());
+    const text = document.text;
+    document.z = emit(text, document.file, basename(document.file), folder ? await contractFor(folder, fresh) : new Map());
+    document.zSource = text;
+    document.lines = undefined;
     document.markup = [];
     return true;
   } catch (error) {
@@ -277,16 +305,7 @@ function publish(document: Document): void {
 }
 
 async function startZ(rootUri: string | null): Promise<void> {
-  const server = process.env.ZX_Z_SERVER;
-  if (!server || !existsSync(server)) {
-    log("zx: no ZX_Z_SERVER, so only markup mistakes show");
-    return;
-  }
-  const child = spawn(process.execPath, [server], {
-    cwd: resolve(dirname(server), "../.."),
-    env: compiler ? { ...process.env, Z_COMPILER_PATH: compiler } : process.env,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  const child = spawn(compiler, ["lsp"], { stdio: ["pipe", "pipe", "pipe"] });
   const pending = new Map<number | string, (message: Message) => void>();
   child.stderr!.on("data", (chunk: Buffer) => log(chunk.toString().trimEnd()));
   // A request it never answered gets an error, so nothing waits on it forever.
@@ -296,7 +315,7 @@ async function startZ(rootUri: string | null): Promise<void> {
     for (const done of pending.values()) done({ error: { code: -32603, message: `Z's language server ${why}` } });
     pending.clear();
   };
-  child.on("exit", (code) => gone(`exited (${code})`));
+  child.on("exit", (code) => gone(`exited (${code}); only markup mistakes show`));
   child.on("error", (error) => gone(`failed: ${error.message}`));
   child.stdin!.on("error", () => {}); // a write after it exited; "exit" covers it
   const channel = new Channel(child.stdout!, child.stdin!, (message) => {
@@ -310,8 +329,17 @@ async function startZ(rootUri: string | null): Promise<void> {
     }
   });
   zServer = { channel, child, pending, nextId: 1 };
-  await requestZ("initialize", { processId: process.pid, rootUri, capabilities: {} });
+  const answer = await requestZ("initialize", { processId: process.pid, rootUri, capabilities: {} });
+  zCapabilities = (answer.result as { capabilities?: typeof zCapabilities } | undefined)?.capabilities ?? {};
   channel.send({ method: "initialized", params: {} });
+}
+
+// What `z lsp` says at the .zx position, asked at the same place in the .zs.
+// Nothing while the .zx has changed since its Z did, as its columns may not
+// match.
+async function askZ(document: Document, method: string, position: Position): Promise<any> {
+  if (!zServer || document.zVersion === 0 || document.zSource !== document.text) return undefined;
+  return requestZ(method, { textDocument: { uri: zsUri(document) }, position: toGenerated(document, position) });
 }
 
 function requestZ(method: string, params: unknown): Promise<Message> {
@@ -327,9 +355,9 @@ function fromZDiagnostics(uri: string, diagnostics: Diagnostic[]): void {
   const document = documents.get(uri.replace(/\.zs$/, ".zx"));
   if (!document) return;
   document.checked = diagnostics.map((d) => {
-    const start = toSource(document, d.range.start);
-    const end = toSource(document, d.range.end);
-    const range = { start, end: end.line > start.line || end.character > start.character ? end : { ...start, character: start.character + 1 } };
+    const range = toSourceRange(document, d.range);
+    const { start, end } = range;
+    if (end.line === start.line && end.character <= start.character) range.end = { ...start, character: start.character + 1 };
     return { ...d, range, message: withHint(document, d.message, start) };
   });
   publish(document);
@@ -348,11 +376,82 @@ function withHint(document: Document, message: string, at: Position): string {
 
 // A position in the .zs as the same line of the .zx.
 function toSource(document: Document, position: Position): Position {
-  const source = document.text.split("\n");
-  const line = Math.min(position.line, source.length - 1);
-  const generated = (document.z ?? "").split("\n")[line] ?? "";
-  const { toSource } = columnMaps(source[line]!, generated);
-  return { line, character: toSource[Math.min(position.character, generated.length)]! };
+  const line = Math.min(position.line, (document.zSource ?? document.text).split("\n").length - 1);
+  const columns = lineColumns(document, line);
+  return { line, character: columns[Math.min(position.character, columns.length - 1)]! };
+}
+
+// The end is just past the range's last character, which maps; the column
+// after it may be text zx added or one it dropped.
+function toSourceRange(document: Document, range: Range): Range {
+  const start = toSource(document, range.start);
+  if (range.end.line !== range.start.line || range.end.character <= range.start.character) return { start, end: toSource(document, range.end) };
+  const last = toSource(document, { line: range.end.line, character: range.end.character - 1 });
+  return { start, end: { line: last.line, character: Math.max(last.character + 1, start.character + 1) } };
+}
+
+// A .zx position in the .zs: the column its character was copied to (the
+// last .zs column that maps to it), or for a character zx dropped (as `{`),
+// the start of what zx put next.
+function toGenerated(document: Document, position: Position): Position {
+  const columns = lineColumns(document, position.line);
+  const copied = columns.findLastIndex((column) => column === position.character);
+  const next = columns.findIndex((column) => column > position.character);
+  return { line: position.line, character: copied >= 0 ? copied : next >= 0 ? next : columns.length - 1 };
+}
+
+// toSource for one line, kept until the document compiles again.
+function lineColumns(document: Document, line: number): number[] {
+  document.lines ??= new Map();
+  let columns = document.lines.get(line);
+  if (!columns) {
+    columns = columnMaps((document.zSource ?? document.text).split("\n")[line] ?? "", (document.z ?? "").split("\n")[line] ?? "").toSource;
+    document.lines.set(line, columns);
+  }
+  return columns;
+}
+
+// A definition in a .zs that zx wrote points at its .zx instead: the open
+// document's, or the one beside it on disk.
+function toSourceLocation(location: { uri: string; range: Range }): { uri: string; range: Range } {
+  if (!location.uri.endsWith(".zs")) return location;
+  const uri = location.uri.replace(/\.zs$/, ".zx");
+  const open = documents.get(uri);
+  if (open?.z !== undefined) return { uri, range: toSourceRange(open, location.range) };
+  const zx = decodeURIComponent(new URL(uri).pathname);
+  if (!existsSync(zx)) return location;
+  try {
+    const z = readFileSync(decodeURIComponent(new URL(location.uri).pathname), "utf8");
+    const document = { text: readFileSync(zx, "utf8"), z } as Document;
+    return { uri, range: toSourceRange(document, location.range) };
+  } catch {
+    return location;
+  }
+}
+
+// Z's colors for the .zs, on the .zx: each token zx copied keeps its color at
+// its .zx column; one in text zx added (a field's name, `move () =>`) goes.
+// Tokens come as five numbers each, their line and column after the last's.
+function toSourceTokens(document: Document, data: number[]): number[] {
+  const source = (document.zSource ?? document.text).split("\n");
+  const generated = (document.z ?? "").split("\n");
+  const out: number[] = [];
+  let line = 0;
+  let character = 0;
+  let lastLine = 0;
+  let lastCharacter = 0;
+  for (let at = 0; at + 4 < data.length; at += 5) {
+    const [deltaLine, deltaCharacter, length, type, modifiers] = data.slice(at, at + 5) as [number, number, number, number, number];
+    line += deltaLine;
+    character = deltaLine === 0 ? character + deltaCharacter : deltaCharacter;
+    const start = lineColumns(document, line)[character];
+    const text = generated[line]?.slice(character, character + length);
+    if (start === undefined || !text || source[line]?.slice(start, start + length) !== text) continue;
+    out.push(line - lastLine, line === lastLine ? start - lastCharacter : start, length, type, modifiers);
+    lastLine = line;
+    lastCharacter = start;
+  }
+  return out;
 }
 
 function zsUri(document: Document): string {
@@ -362,8 +461,8 @@ function zsUri(document: Document): string {
 function findCompiler(): string {
   if (process.env.Z_COMPILER_PATH) return process.env.Z_COMPILER_PATH;
   if (Bun.which("z")) return "z";
-  const server = process.env.ZX_Z_SERVER;
-  const bootstrap = server ? resolve(dirname(server), "../../.z-cache/bootstrap/z") : "";
+  const checkout = process.env.ZX_Z_CHECKOUT;
+  const bootstrap = checkout ? resolve(checkout, ".z-cache/bootstrap/z") : "";
   return existsSync(bootstrap) ? bootstrap : "z";
 }
 
