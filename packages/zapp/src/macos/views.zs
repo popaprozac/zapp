@@ -2149,14 +2149,11 @@ class AppWindow extends WebKit.NSWindow {
     // A sheet left on a closed window never ends, so a dialog waiting on it
     // would wait forever. Cancel ends each: a waiting dialog gets none. The
     // next queued sheet attaches as one ends.
-    let ending = true;
-    while (ending) {
-      ending = false;
+    while (true) {
       const sheet = this.attachedSheet;
-      if (sheet != null) {
-        super.endSheet(sheet, returnCode: WebKit.NSModalResponseCancel);
-        ending = this.attachedSheet != sheet;   // stop at one AppKit wouldn't end
-      }
+      if (sheet == null) break;
+      super.endSheet(sheet, returnCode: WebKit.NSModalResponseCancel);
+      if (this.attachedSheet == sheet) break;   // stop at one AppKit wouldn't end
     }
     super.close();
   }

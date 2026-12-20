@@ -31,7 +31,7 @@ The previous Tauri-style implementation is archived at the tag
 
 ## Checking the packages
 
-The packages build with the `z` compiler from z-lang fe837a2d or later. From
+The packages build with the `z` compiler from z-lang d48405a3 or later. From
 the repository root:
 
 ```sh

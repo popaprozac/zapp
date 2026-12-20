@@ -483,7 +483,7 @@ export class Runtime {
     let climbing = true;
     while (climbing) {
       climbing = false;
-      match (above) {
+      match (copy above) {
         some(link) => {
           const upgraded = attempt link.upgrade();
           match (upgraded) {
