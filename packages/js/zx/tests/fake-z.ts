@@ -1,7 +1,8 @@
 // A temporary app folder depending on ui/, with a shell script standing in for
 // `z` on PATH. Its metadata declares the view Label { text: () => String } on
-// ui.zs's line 2, and it counts its runs in the folder's `runs` file. Callers
-// restore PATH and remove the folder.
+// ui.zs's line 2, and it counts its runs in the folder's `runs` file. Its
+// `z lsp` is fake-z-server.ts when FAKE_Z_LSP is set, and otherwise fails, as
+// a z without one does. Callers restore PATH and remove the folder.
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,7 +39,7 @@ export function fakeApp(files: Record<string, string>): string {
   writeFileSync(join(folder, "metadata.json"), JSON.stringify(metadata));
   writeFileSync(
     join(folder, "bin", "z"),
-    `#!/bin/sh\n[ "$1 $2" = "metadata ${join(folder, "ui")}" ] || exit 9\necho run >> "${join(folder, "runs")}"\ncat "${join(folder, "metadata.json")}"\n`,
+    `#!/bin/sh\nif [ "$1" = "lsp" ]; then\n  [ -n "$FAKE_Z_LSP" ] || exit 9\n  exec "${process.execPath}" "${join(import.meta.dir, "fake-z-server.ts")}"\nfi\n[ "$1 $2" = "metadata ${join(folder, "ui")}" ] || exit 9\necho run >> "${join(folder, "runs")}"\ncat "${join(folder, "metadata.json")}"\n`,
   );
   chmodSync(join(folder, "bin", "z"), 0o755);
   process.env.PATH = `${join(folder, "bin")}:${path}`;

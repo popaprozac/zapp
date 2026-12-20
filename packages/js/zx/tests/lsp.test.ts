@@ -1,6 +1,7 @@
 // The zx language server, driven over JSON-RPC the way an editor drives it:
-// markup mistakes with a fake z, and z check's errors on the .zx line and
-// column with the real z and Z's server (ZX_Z_SERVER; skipped without both).
+// markup mistakes with a fake z, what `z lsp` says with a fake one (FAKE_Z_LSP),
+// and z check's errors on the .zx line and column with the real z (skipped
+// without one).
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,6 +25,7 @@ afterEach(() => {
 
 class Editor {
   readonly child;
+  capabilities: Record<string, unknown> = {};
   private buffer = Buffer.alloc(0);
   private nextId = 1;
   private waiting: Array<(message: any) => boolean> = [];
@@ -81,7 +83,8 @@ class Editor {
 
 async function start(env: Record<string, string | undefined>): Promise<Editor> {
   editor = new Editor(env);
-  await editor.request("initialize", { processId: null, rootUri: null, capabilities: {} });
+  const answer = (await editor.request("initialize", { processId: null, rootUri: null, capabilities: {} })) as { capabilities: Record<string, unknown> };
+  editor.capabilities = answer.capabilities;
   editor.send({ method: "initialized", params: {} });
   return editor;
 }
@@ -91,8 +94,11 @@ test("markup mistakes show as you type; the .zs is written on save", async () =>
   const zx = join(folder, "app.zx");
   const zs = join(folder, "app.zs");
   const uri = `file://${zx}`;
-  const lsp = await start({ ...process.env, ZX_Z_SERVER: "" });
+  const lsp = await start(process.env);
 
+  // This z has no `z lsp`, so nothing is offered that only it answers.
+  expect(lsp.capabilities.definitionProvider).toBeUndefined();
+  expect(lsp.capabilities.semanticTokensProvider).toBeUndefined();
   let shown = lsp.diagnostics(uri);
   lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text: 'const a = <Label titel="x" />;\n' } } });
   expect(await shown).toEqual([
@@ -114,7 +120,7 @@ test("markup mistakes show as you type; the .zs is written on save", async () =>
 test("a .zs that zx didn't write stays, and says so", async () => {
   folder = fakeApp({ "app.zs": "// mine\n" });
   const uri = `file://${join(folder, "app.zx")}`;
-  const lsp = await start({ ...process.env, ZX_Z_SERVER: "" });
+  const lsp = await start(process.env);
   const shown = lsp.diagnostics(uri);
   lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text: "const a = <Label>Hi</Label>;\n" } } });
   expect((await shown).map((d) => d.message)).toEqual(["app.zs wasn't written by zx; move it so zx can put app.zx's Z there"]);
@@ -124,7 +130,7 @@ test("a .zs that zx didn't write stays, and says so", async () => {
 test("tags and props hover and complete", async () => {
   folder = fakeApp({});
   const uri = `file://${join(folder, "app.zx")}`;
-  const lsp = await start({ ...process.env, ZX_Z_SERVER: "" });
+  const lsp = await start(process.env);
   const shown = lsp.diagnostics(uri);
   lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text: "const a = <Label text={a} />;\nconst b = <Label \n" } } });
   await shown;
@@ -146,7 +152,7 @@ test("while z metadata runs, hover answers from the contract cached before", asy
   const z = join(folder, "bin", "z");
   writeFileSync(z, readFileSync(z, "utf8").replace("\n", "\nsleep 3\n")); // a rebuilt z: the cache is stale
   const uri = `file://${join(folder, "app.zx")}`;
-  const lsp = await start({ ...process.env, ZX_Z_SERVER: "" });
+  const lsp = await start(process.env);
   lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text: "const a = <Label text={a} />;\n" } } });
   const asked = performance.now();
   const shown = (await lsp.request("textDocument/hover", { textDocument: { uri }, position: { line: 0, character: 13 } })) as { contents: { value: string } };
@@ -154,13 +160,11 @@ test("while z metadata runs, hover answers from the contract cached before", asy
   expect(shown.contents.value).toStartWith("```z\nLabel {");
 });
 
-const fakeServer = join(import.meta.dir, "fake-z-server.ts");
-
-test("Z's server's errors show on the .zx line and column", async () => {
+test("z lsp's errors show on the .zx line and column", async () => {
   folder = fakeApp({});
   const uri = `file://${join(folder, "app.zx")}`;
   const text = "const a = <Label>{count}</Label>;\n";
-  const lsp = await start({ ...process.env, ZX_Z_SERVER: fakeServer });
+  const lsp = await start({ ...process.env, FAKE_Z_LSP: "1" });
   const checked = lsp.diagnostics(uri, (all) => all.some((d) => d.source === "z"));
   lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text } } });
   const [error] = await checked;
@@ -172,7 +176,7 @@ test("Z's server's errors show on the .zx line and column", async () => {
 test("a Signal given where its value goes gets a hint to read it", async () => {
   folder = fakeApp({});
   const uri = `file://${join(folder, "app.zx")}`;
-  const lsp = await start({ ...process.env, ZX_Z_SERVER: fakeServer });
+  const lsp = await start({ ...process.env, FAKE_Z_LSP: "1" });
   const checked = lsp.diagnostics(uri, (all) => all.some((d) => d.source === "z"));
   lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text: "const a = <Label text={flag} />;\n" } } });
   const [error] = await checked;
@@ -181,15 +185,60 @@ test("a Signal given where its value goes gets a hint to read it", async () => {
   );
 });
 
-test("when Z's server exits before it answers, the editor still gets its answer", async () => {
+test("when z lsp exits before it answers, the editor still gets its answer", async () => {
   folder = fakeApp({});
   // It exits instead of answering initialize: zx's own initialize still answers.
-  let lsp = await start({ ...process.env, ZX_Z_SERVER: fakeServer, FAKE_Z_SERVER_EXIT: "initialize" });
+  let lsp = await start({ ...process.env, FAKE_Z_LSP: "1", FAKE_Z_SERVER_EXIT: "initialize" });
   expect(await lsp.request("shutdown", null)).toBeNull();
   lsp.child.kill();
   // It exits instead of answering shutdown.
-  lsp = await start({ ...process.env, ZX_Z_SERVER: fakeServer, FAKE_Z_SERVER_EXIT: "shutdown" });
+  lsp = await start({ ...process.env, FAKE_Z_LSP: "1", FAKE_Z_SERVER_EXIT: "shutdown" });
   expect(await lsp.request("shutdown", null)).toBeNull();
+});
+
+test("z lsp's hover, definitions and colors land on the .zx", async () => {
+  folder = fakeApp({});
+  writeFileSync(join(folder, "ui", "ui.zx"), readFileSync(join(folder, "ui", "ui.zs"))); // as if zx wrote ui.zs
+  const uri = `file://${join(folder, "app.zx")}`;
+  // After `count`, zx drops `}` and pairs the space after it.
+  const text = "const count = 1;\nconst a = <Label text={count} />;\n";
+  const lsp = await start({ ...process.env, FAKE_Z_LSP: "1" });
+  expect(lsp.capabilities.definitionProvider).toBe(true);
+  expect(lsp.capabilities.semanticTokensProvider).toEqual({ legend: { tokenTypes: ["keyword", "variable"], tokenModifiers: [] }, full: true });
+  const checked = lsp.diagnostics(uri, (all) => all.some((d) => d.source === "z"));
+  lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text } } });
+  await checked;
+  const line = text.split("\n")[1]!;
+  const generated = readFileSync(join(folder, "app.zs"), "utf8").split("\n")[1]!;
+  const position = (character: number) => ({ textDocument: { uri }, position: { line: 1, character } });
+
+  // Asked where zx put `count` in the .zs, answered over `count` in the .zx.
+  const count = line.indexOf("count");
+  expect(await lsp.request("textDocument/hover", position(count + 2))).toEqual({
+    contents: { kind: "markdown", value: `count at 1:${generated.indexOf("count") + 2}` },
+    range: { start: { line: 1, character: count }, end: { line: 1, character: count + 5 } },
+  });
+  expect(await lsp.request("textDocument/definition", position(count))).toEqual({
+    uri,
+    range: { start: { line: 0, character: 6 }, end: { line: 0, character: 11 } },
+  });
+  // A definition in another .zs zx wrote opens its .zx.
+  expect(await lsp.request("textDocument/definition", position(line.indexOf("Label")))).toEqual({
+    uri: `file://${join(folder, "ui", "ui.zx")}`,
+    range: { start: { line: 1, character: 14 }, end: { line: 1, character: 19 } },
+  });
+
+  // Every word is a token in the .zs; the one zx added (`move`) goes.
+  const tokens = (await lsp.request("textDocument/semanticTokens/full", { textDocument: { uri } })) as { data: number[] };
+  expect(tokens.data).toEqual([
+    [0, 0, 5, 0, 0], // const
+    [0, 6, 5, 1, 0], // count
+    [1, 0, 5, 0, 0], // const
+    [0, 6, 1, 1, 0], // a
+    [0, 5, 5, 1, 0], // Label, at 11
+    [0, 6, 4, 1, 0], // text, at 17
+    [0, 6, 5, 1, 0], // count, at 23
+  ].flat());
 });
 
 test("columns map through the text zx adds", () => {
@@ -202,12 +251,11 @@ test("columns map through the text zx adds", () => {
 });
 
 const z = Bun.which("z", { PATH: path ?? "" });
-const zServer = process.env.ZX_Z_SERVER;
 
-test.skipIf(!z || !zServer || !existsSync(zServer))(
+test.skipIf(!z)(
   "z check's errors show on the .zx line and column",
   async () => {
-    // z prints real paths, and Z's server matches them to the open file.
+    // z prints real paths, and z lsp matches them to the open file.
     folder = realpathSync(mkdtempSync(join(tmpdir(), "zx-lsp-")));
     const packages = resolve(import.meta.dir, "../../..");
     const dependencies = Object.fromEntries(["layout", "signals", "zapp"].map((name) => [name, { path: join(packages, name) }]));
@@ -221,6 +269,15 @@ test.skipIf(!z || !zServer || !existsSync(zServer))(
     const line = text.split("\n")[3]!;
     expect(error!.range).toEqual({ start: { line: 3, character: line.indexOf("count") }, end: { line: 3, character: line.indexOf("count") + 1 } });
     expect(error!.message).toBe("unknown name count");
+    // Colors too: `return` on its .zx line and column.
+    const { data } = (await lsp.request("textDocument/semanticTokens/full", { textDocument: { uri } })) as { data: number[] };
+    const tokens: Array<[number, number, number]> = [];
+    for (let at = 0, line = 0, character = 0; at < data.length; at += 5) {
+      line += data[at]!;
+      character = data[at]! === 0 ? character + data[at + 1]! : data[at + 1]!;
+      tokens.push([line, character, data[at + 2]!]);
+    }
+    expect(tokens).toContainEqual([3, 2, 6]);
   },
   180_000,
 );

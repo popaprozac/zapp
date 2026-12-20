@@ -1002,12 +1002,14 @@ doesn't compile, so a new platform's work list is the traits, its
 - Editors: `packages/js/zx/vscode` is a VS Code and Cursor extension that
   builds on Z's. Its grammar puts markup over Z's grammar. Its language server
   (`src/lsp.ts`) compiles each open `.zx` in memory and reports markup
-  mistakes as you type. It gives the Z to Z's language server as the `.zs`,
-  and maps that server's diagnostics back to the `.zx` line and column
-  (`src/columns.ts` aligns the characters a `.zs` line copied from its `.zx`
-  line). It writes the `.zs` on open and save, because Z's server runs
-  `z check` on the file on disk; z's errors show then. Hover and completion
-  on markup are its own (`src/editor.ts`), from the props contract: a tag
+  mistakes as you type. It gives the Z to `z lsp` as the `.zs`, asks at the
+  same place in the `.zs`, and maps the answers back to the `.zx` line and
+  column (`src/columns.ts` aligns the characters a `.zs` line copied from its
+  `.zx` line): z's errors as you type, hover outside markup, go to
+  definition (into a `.zs` zx wrote, its `.zx`), and Z's colors on the Z the
+  `.zx` holds; a color on text zx added is dropped. It writes the `.zs` on
+  open and save, because `z lsp` checks the unsaved Z only of a file on
+  disk. Hover and completion on markup are its own (`src/editor.ts`), from the props contract: a tag
   shows its struct's fields and doc comment, a prop its field's type and
   comment, and completion offers the tags after `<` and a tag's props not yet
   given. A key in a struct prop's `{{ }}` value, such as `gap` in

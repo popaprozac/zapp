@@ -1,7 +1,8 @@
 // The zx extension: .zx highlighting, and the zx language server
 // (../src/lsp.ts), which hovers and completes tags and props and hands each
-// file's Z to Z's own server. It uses Z's extension for Z's grammar, its
-// server, and its z.bunPath and z.compilerPath settings.
+// file's Z to `z lsp` for Z's errors, hover, definitions and colors. It uses
+// Z's extension for Z's grammar, its checkout (whose bootstrapped z is the
+// last resort), and its z.bunPath and z.compilerPath settings.
 const vscode = require("vscode");
 const { spawn } = require("node:child_process");
 const { existsSync, realpathSync } = require("node:fs");
@@ -13,7 +14,7 @@ let client = null;
 async function activate(context) {
   const server = path.join(realpathSync(context.extensionPath), "../src/lsp.ts");
   const z = vscode.extensions.getExtension("z-lang.z-lang");
-  const zServer = z ? path.join(realpathSync(z.extensionPath), "../../compiler/src/lsp.ts") : "";
+  const zCheckout = z ? path.join(realpathSync(z.extensionPath), "../..") : "";
   const settings = vscode.workspace.getConfiguration("z");
   const configuredBun = settings.get("bunPath", "bun");
   const userBun = path.join(os.homedir(), ".bun/bin/bun");
@@ -25,10 +26,14 @@ async function activate(context) {
 
   client = new RpcClient(spawn(bun, [server], {
     cwd: path.dirname(server),
-    env: { ...process.env, ZX_Z_SERVER: zServer, ...(compiler ? { Z_COMPILER_PATH: compiler } : {}) },
+    env: { ...process.env, ZX_Z_CHECKOUT: zCheckout, ...(compiler ? { Z_COMPILER_PATH: compiler } : {}) },
     stdio: ["pipe", "pipe", "pipe"],
   }), output);
+  // A check is done when its errors come: colors may have changed too.
+  const tokensChanged = new vscode.EventEmitter();
+  context.subscriptions.push(tokensChanged);
   client.onNotification("textDocument/publishDiagnostics", (params) => {
+    tokensChanged.fire();
     diagnostics.set(vscode.Uri.parse(params.uri), params.diagnostics.map((item) => {
       const diagnostic = new vscode.Diagnostic(toRange(item.range), item.message, vscode.DiagnosticSeverity.Error);
       diagnostic.source = item.source || "zx";
@@ -37,12 +42,32 @@ async function activate(context) {
     }));
   });
   client.onNotification("window/logMessage", (params) => output.appendLine(params.message));
-  await client.request("initialize", {
+  const { capabilities } = await client.request("initialize", {
     processId: process.pid,
     rootUri: vscode.workspace.workspaceFolders?.[0]?.uri.toString() || null,
     capabilities: {},
   });
   client.notify("initialized", {});
+  // Only with `z lsp`, which answers them.
+  if (capabilities.definitionProvider) {
+    context.subscriptions.push(vscode.languages.registerDefinitionProvider("zx", {
+      async provideDefinition(document, position) {
+        const result = await client.request("textDocument/definition", at(document, position));
+        const locations = result ? (Array.isArray(result) ? result : [result]) : [];
+        return locations.map((location) => new vscode.Location(vscode.Uri.parse(location.uri), toRange(location.range)));
+      },
+    }));
+  }
+  const legend = capabilities.semanticTokensProvider?.legend;
+  if (legend) {
+    context.subscriptions.push(vscode.languages.registerDocumentSemanticTokensProvider("zx", {
+      onDidChangeSemanticTokens: tokensChanged.event,
+      async provideDocumentSemanticTokens(document) {
+        const result = await client.request("textDocument/semanticTokens/full", { textDocument: { uri: document.uri.toString() } });
+        return new vscode.SemanticTokens(new Uint32Array(result?.data || []));
+      },
+    }, new vscode.SemanticTokensLegend(legend.tokenTypes, legend.tokenModifiers)));
+  }
 
   const isZx = (document) => document.languageId === "zx" && document.uri.scheme === "file";
   const open = (document) => {
