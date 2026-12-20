@@ -42,6 +42,22 @@ function toTop(all: Array<Track>, key: Option<String>): Array<Track> {
   return moved;
 }
 
+// `all` with the track at `index` moved to `to`, as a row dragged there.
+function moving(all: Array<Track>, index: usize, to: usize): Array<Track> {
+  const dragged = copy all[index];
+  let moved = Array<Track>();
+  let at: usize = 0;
+  for (const track of all) {
+    if (at != index) {
+      if (moved.length == to) moved.push(copy dragged);
+      moved.push(copy track);
+    }
+    at = at + 1;
+  }
+  if (moved.length == to) moved.push(copy dragged);
+  return moved;
+}
+
 function renaming(all: Array<Track>, key: Option<String>): Array<Track> {
   let renamed = Array<Track>();
   for (const track of all) {
@@ -79,15 +95,21 @@ function trackRow(track: @thread(main) () => Track): View {
 }
 
 // A native list of 10,000 tracks: AppKit's table, with only the rows on
-// screen made. Remove, To top and Rename change the selected track; its row
-// stays while it moves or changes.
+// screen made. Remove, To top and Rename change the selected track, and a
+// row drags to a new place; its row stays while it moves or changes.
 export function listWindow(): Window {
   const all = signal(tracks(10000));
   const picked = signal<Option<String>>(Option.none);
   return (
     <Window title="List: 10,000 native rows" width={420} height={520} minWidth={360} minHeight={300}>
       <Column>
-        <List<Track> items={all.get()} key={(in track) => `${track.id}`} rowHeight={28} selection={picked}>
+        <List<Track>
+          items={all.get()}
+          key={(in track) => `${track.id}`}
+          rowHeight={28}
+          selection={picked}
+          onMove={(index, to) => all.set(moving(all.get(), index, to))}
+        >
           {track => trackRow(track)}
         </List>
         <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>

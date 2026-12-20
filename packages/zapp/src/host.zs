@@ -378,8 +378,10 @@ export trait NativeWindow {
   // new row's index and its container, which the row fills, `resized` after a
   // container's size changes, `removed` with the container of a row the list
   // dropped. `selected` with the row the user selects, or none; unless
-  // `selectable`, no row can be selected. It starts with no rows.
-  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void): ViewId;
+  // `selectable`, no row can be selected. `moved` when the user drags a row
+  // to a new place: its index, and the index it has once moved; with none,
+  // rows don't drag. It starts with no rows.
+  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId;
   // A list's rows changed: `changes` in order.
   function updateRows(list: ViewId, in changes: Array<RowChange>): void;
   // A view that takes every click inside it and holds one container, which

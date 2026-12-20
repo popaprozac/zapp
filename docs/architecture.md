@@ -715,12 +715,17 @@ doesn't compile, so a new platform's work list is the traits, its
   row's size. With `selection: Signal<Option<String>>` the user can select
   one row, and the signal holds its key; setting the signal selects that
   key's row. Without it, no row can be selected. A repeated key's items each
-  get a row, and selecting the key selects the first. Keys are matched by a
-  map, and each move rebuilds the kept keys, so a big reorder of a long list
-  costs rows squared. The list has no size of its own: its default style
-  grows on both axes. On macOS it is an NSTableView with one column and no
-  header, in an NSScrollView; the table asks for rows as they scroll on
-  screen, drops them as they leave, and draws the selection.
+  get a row, and selecting the key selects the first. With
+  `onMove: (index, to) => void` the user can drag a row to a new place
+  within the list: `onMove` runs with the row's index and the index it
+  should have once moved, and sets the items so it does; the rows follow
+  the new items by key, as for any change. Without it, rows don't drag.
+  Keys are matched by a map, and each move rebuilds the kept keys, so a big
+  reorder of a long list costs rows squared. The list has no size of its
+  own: its default style grows on both axes. On macOS it is an NSTableView
+  with one column and no header, in an NSScrollView; the table asks for
+  rows as they scroll on screen, drops them as they leave, and draws the
+  selection and, while a row drags, the line where it would land.
 
   ```z
   List<Todo>({
@@ -732,6 +737,7 @@ doesn't compile, so a new platform's work list is the traits, its
     } }),
     rowHeight: 28,
     selection: selected,   // Signal<Option<String>>
+    onMove: move (index: usize, to: usize): void => todos.set(moving(todos.get(), index, to)),
   })
   ```
 

@@ -542,9 +542,23 @@ export struct List<T> implements View {
   row: @thread(main) (item: @thread(main) () => T) => View;
   rowHeight: f32 = 24;
   selection?: Signal<Option<String>>;
+  // The user dragged the row at `index` to a new place: set items so that
+  // item is at `to`. Unset, rows don't drag.
+  onMove?: @thread(main) (index: usize, to: usize) => void;
   style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
+    let moved: Option<@thread(main) (index: usize, to: usize) => void> = Option.none;
+    match (this.onMove) {
+      some(run) => {
+        const settles = tree.settle;
+        moved = Option.some(move (index: usize, to: usize): void => {
+          run(index, to);
+          settles();
+        });
+      }
+      none => {}
+    }
     const rows = new ListRows<T>({ items: Array<T>(), keys: Array<String>(), at: Map<String, usize>(), shown: Array<ListRow<T>>(), closed: false });
     const rt = tree.runtime();
     const settle = tree.settle;
@@ -598,7 +612,7 @@ export struct List<T> implements View {
         }
         none => {}
       }
-    });
+    }, moved);
     const node = Node.leaf(this.style, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })));
     tree.place(node, list);
     const items = this.items;

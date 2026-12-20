@@ -11,9 +11,9 @@ import { pageSpecOf } from "../src/view.zs";
 import { nsColor } from "../src/macos/color.zs";
 import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
 import { addFontFile, appFile, nsFont } from "../src/macos/font.zs";
-import { FlippedView, MacWindow, interpolateFrame, makeWindow, paintContainer } from "../src/macos/views.zs";
+import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { CalendarDate, Interaction, ToolbarGroup, ToolbarKind, ToolbarSlot, WindowPane } from "../src/host.zs";
+import { CalendarDate, Interaction, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "../src/host.zs";
 import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
@@ -850,6 +850,36 @@ test "a pasteboard's file URL reads as its path; text alone has none" {
   board.setString(note, forType: WebKit.NSPasteboardTypeString);
   expect(filePaths(in board).length).toEqual(0);
   board.releaseGlobally();
+}
+
+@thread(main)
+test "a row dropped above a row lands at that row's index, one less when it came from above" {
+  expect(movedTo(0, 3)).toEqual(2);     // the first of four, dropped at the end
+  expect(movedTo(3, 0)).toEqual(0);     // the last, dropped at the top
+  expect(movedTo(1, 1)).toEqual(1);     // above itself: no move
+  expect(movedTo(1, 2)).toEqual(1);     // below itself: no move
+  expect(movedTo(2, 1)).toEqual(1);
+}
+
+@thread(main)
+test "a list's table takes its own row drags only when the list has moved" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const fixed = window.addList(window.content(), 24, false, (index: usize, container: ViewId): void => {}, (container: ViewId): void => {}, (container: ViewId): void => {}, (index: Option<usize>): void => {}, Option.none);
+  const sorted = window.addList(window.content(), 24, false, (index: usize, container: ViewId): void => {}, (container: ViewId): void => {}, (container: ViewId): void => {}, (index: Option<usize>): void => {}, Option.some((index: usize, to: usize): void => {}));
+  expect(draggedTypes(window, 0)).toEqual(0);
+  expect(draggedTypes(window, 1)).toEqual(1);
+}
+
+// How many pasteboard types the table in the content's `index`th scroll takes.
+@thread(main)
+function draggedTypes(window: MacWindow, index: usize): usize {
+  const found = viewAt(window, Array<usize>(index));
+  if (found instanceof WebKit.NSScrollView) {
+    const table = found.documentView;
+    if (table instanceof WebKit.NSTableView) return table.registeredDraggedTypes.count;
+  }
+  return 99;
 }
 
 @thread(main)
