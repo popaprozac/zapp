@@ -1212,6 +1212,31 @@ test "a list's selection holds the selected row's key, and setting the key selec
 }
 
 @thread(main)
+test "a list with onMove lets its rows drag: a drag runs onMove, then settles, and the rows follow the new order" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const names = rt.signal(Array<String>("a", "b", "c"));
+  const content: View = List<String>({
+    items: move () => names.get(),
+    key: (in name: String): String => copy name,
+    row: (name: @thread(main) () => String): View => Text({ value: move () => name() }),
+    onMove: move (index: usize, to: usize): void => {
+      log.add(`moved ${index} to ${to}`);
+      names.set(Array<String>("b", "c", "a"));
+    },
+  });
+  let tree = mount(window, rt, in content, move (): void => {
+    log.add("settled");
+  });
+  expect(log.takeStarting(Array<String>("list", "rows"))).toEqual("list 1 in 0, rows 24 tall, rows drag\nrows 1: insert 0+3");
+  window.moveRow(1, 0, 2);
+  rt.flush();
+  // The moves apply in order: a, b, c to b, a, c to b, c, a.
+  expect(log.takeStarting(Array<String>("moved", "settled", "rows"))).toEqual("moved 0 to 2\nsettled\nrows 1: move 1 to 0, move 2 to 1");
+}
+
+@thread(main)
 test "a list gives a repeated key's items a row each, and selecting the key selects the first" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);

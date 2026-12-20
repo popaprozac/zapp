@@ -587,7 +587,8 @@ export class MacWindow implements NativeWindow {
 
   // An NSTableView in a scroll view, which is the list's view. Each row's
   // container is a view of the list's; the table holds it in a row view.
-  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void): ViewId {
+  // With `moved`, a row drags within its table only.
+  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
     const scroll = WebKit.NSScrollView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
     scroll.hasVerticalScroller = true;
     scroll.automaticallyAdjustsContentInsets = false;
@@ -637,7 +638,13 @@ export class MacWindow implements NativeWindow {
         }
       },
       selected: selected,
+      moved: moved,
+      drag: new RowDrag({ row: Option.none }),
     });
+    if (rows.drags()) {
+      table.registerForDraggedTypes(WebKit.NSArray.arrayWithObject(rowType()));
+      table.setDraggingSourceOperationMask(WebKit.NSDragOperationMove, forLocal: true);
+    }
     const source = objc.adapt<WebKit.NSTableViewDataSource>(rows);
     const delegate = objc.adapt<WebKit.NSTableViewDelegate>(rows);
     table.dataSource = source;
@@ -1336,6 +1343,8 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
   make: @thread(main) (index: usize) => WebKit.NSView;
   dropped: @thread(main) (view: WebKit.NSView) => void;
   selected: @thread(main) (index: Option<usize>) => void;
+  moved: Option<@thread(main) (index: usize, to: usize) => void>;
+  drag: RowDrag;
 
   function numberOfRows(in table: WebKit.NSTableView): isize as "numberOfRowsInTableView:" {
     return isize(this.count);
@@ -1363,6 +1372,80 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
       else this.selected(Option.some(usize(row)));
     }
   }
+
+  function drags(): boolean {
+    match (in this.moved) {
+      some(run) => return true;
+      none => return false;
+    }
+  }
+
+  // A row drag starts here. shortcut: the older, deprecated form;
+  // tableView:pasteboardWriterForRow: must return an NSPasteboardWriting,
+  // which Z can't make from an NSPasteboardItem yet. Move to it then.
+  function write(in table: WebKit.NSTableView, in rows: WebKit.NSIndexSet, in pasteboard: WebKit.NSPasteboard): boolean as "tableView:writeRowsWithIndexes:toPasteboard:" {
+    if (!this.drags() || rows.count == 0) return false;
+    let drag = this.drag;
+    drag.row = Option.some(rows.firstIndex);
+    pasteboard.declareTypes(WebKit.NSArray.arrayWithObject(rowType()), owner: null);
+    const marker: WebKit.NSString = "row";
+    return pasteboard.setString(marker, forType: rowType());
+  }
+
+  // Only this table's own drag drops, between rows, where it moves the row.
+  function validate(in table: WebKit.NSTableView, in info: WebKit.NSDraggingInfo, row: isize, operation: WebKit.NSTableViewDropOperation): WebKit.NSDragOperation as "tableView:validateDrop:proposedRow:proposedDropOperation:" {
+    match (this.drag.row) {
+      some(dragged) => {
+        if (movedTo(dragged, row) == dragged) return WebKit.NSDragOperationNone;
+        table.setDropRow(row, dropOperation: WebKit.NSTableViewDropAbove);
+        return WebKit.NSDragOperationMove;
+      }
+      none => return WebKit.NSDragOperationNone;
+    }
+  }
+
+  function accept(in table: WebKit.NSTableView, in info: WebKit.NSDraggingInfo, row: isize, operation: WebKit.NSTableViewDropOperation): boolean as "tableView:acceptDrop:row:dropOperation:" {
+    const started = this.drag.row;
+    let drag = this.drag;
+    drag.row = Option.none;
+    match (started) {
+      some(dragged) => {
+        const to = movedTo(dragged, row);
+        if (to == dragged) return false;
+        match (in this.moved) {
+          some(run) => run(dragged, to);
+          none => return false;
+        }
+        return true;
+      }
+      none => return false;
+    }
+  }
+
+  // A drag that ends anywhere else, or is cancelled, moves nothing.
+  function ended(in table: WebKit.NSTableView, in session: WebKit.NSDraggingSession, point: WebKit.NSPoint, operation: WebKit.NSDragOperation): void as "tableView:draggingSession:endedAtPoint:operation:" {
+    let drag = this.drag;
+    drag.row = Option.none;
+  }
+}
+
+// The row a table's drag started from, while it lasts.
+@thread(main)
+class RowDrag {
+  row: Option<usize>;
+}
+
+// Where row `dragged`, dropped above row `row`, ends up: its index once moved.
+@thread(main)
+internal function movedTo(dragged: usize, row: isize): usize {
+  const above = usize(row);
+  return above > dragged ? above - 1 : above;
+}
+
+// The pasteboard type of a list's own row drag.
+@thread(main)
+function rowType(): WebKit.NSString {
+  return "dev.zapp.list-row";
 }
 
 // A text area's text view's delegate: the text after each change the user

@@ -183,6 +183,7 @@ struct ListHook {
   resized: @thread(main) (container: ViewId) => void;
   removed: @thread(main) (container: ViewId) => void;
   selected: @thread(main) (index: Option<usize>) => void;
+  moved: Option<@thread(main) (index: usize, to: usize) => void>;
 }
 
 // What the window shows, by ViewId: a class, so calls that aren't inout can
@@ -429,6 +430,19 @@ export class RecordingWindow implements NativeWindow {
       if (hook.view == list && !this.shown.removed[list]) {
         const run = hook.selected;
         run(index);
+      }
+    }
+  }
+
+  // The user drags row `index` of `list` to a new place, `to` its index once
+  // moved, if its rows drag.
+  function moveRow(list: usize, index: usize, to: usize): void {
+    for (const hook of this.lists) {
+      if (hook.view == list && !this.shown.removed[list]) {
+        match (in hook.moved) {
+          some(run) => run(index, to);
+          none => {}
+        }
       }
     }
   }
@@ -862,11 +876,15 @@ export class RecordingWindow implements NativeWindow {
     this.record(`color ${view.index} = ${colorName(in color)}`);
   }
 
-  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void): ViewId {
+  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
     const view = this.add(parent);
-    this.lists.push(ListHook({ view: view.index, rowHeight: rowHeight, row: row, resized: resized, removed: removed, selected: selected }));
-    if (selectable) this.record(`list ${view.index} in ${parent.index}, rows ${i32(rowHeight)} tall, selectable`);
-    else this.record(`list ${view.index} in ${parent.index}, rows ${i32(rowHeight)} tall`);
+    const drags = match (in moved) {
+      some(run) => ", rows drag";
+      none => "";
+    };
+    this.lists.push(ListHook({ view: view.index, rowHeight: rowHeight, row: row, resized: resized, removed: removed, selected: selected, moved: moved }));
+    if (selectable) this.record(`list ${view.index} in ${parent.index}, rows ${i32(rowHeight)} tall, selectable${drags}`);
+    else this.record(`list ${view.index} in ${parent.index}, rows ${i32(rowHeight)} tall${drags}`);
     return view;
   }
 
