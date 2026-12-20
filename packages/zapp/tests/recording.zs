@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PaneLimits, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -97,7 +97,9 @@ export class RecordingHost implements Host {
   }
 
   function openWindow(inout this, in spec: WindowSpec): NativeWindow {
-    const panes = spec.sidebar && spec.inspector ? ", sidebar, inspector" : spec.sidebar ? ", sidebar" : spec.inspector ? ", inspector" : "";
+    const sidebar = spec.sidebar ? `, sidebar ${f64(spec.sidebarWidth)}` : "";
+    const inspector = spec.inspector ? `, inspector ${f64(spec.inspectorWidth)}` : "";
+    const panes = `${sidebar}${inspector}`;
     this.log.add(`open ${i32(spec.width)}x${i32(spec.height)}${panes}`);
     const window = new RecordingWindow(this.log, spec.width, spec.height);
     this.windows.push(window);
@@ -581,6 +583,12 @@ export class RecordingWindow implements NativeWindow {
     }
   }
 
+  function setPaneLimits(pane: WindowPane, limits: PaneLimits): void {
+    const resizes = limits.resizable ? `${f64(limits.minWidth)} to ${f64(limits.maxWidth)}` : "fixed";
+    const hides = limits.collapsible ? "" : ", can't hide";
+    this.record(`${paneName(pane)} limits ${resizes}${hides}`);
+  }
+
   function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId {
     const content = this.add(anchor);
     this.hooks.push(Hook({ event: "dismiss", view: content.index, run: closed }));
@@ -656,13 +664,9 @@ export class RecordingWindow implements NativeWindow {
     return removed;
   }
 
-  function addContainer(inout this, parent: ViewId, sidebar: boolean): ViewId {
+  function addContainer(inout this, parent: ViewId): ViewId {
     const view = this.add(parent);
-    if (sidebar) {
-      this.record(`sidebar ${view.index} in ${parent.index}`);
-    } else {
-      this.record(`container ${view.index} in ${parent.index}`);
-    }
+    this.record(`container ${view.index} in ${parent.index}`);
     return view;
   }
 

@@ -18,7 +18,7 @@ function counter(): View {
       ) }),
       
       Show({ when: move () => editing.get(), child:
-        move () => TextField({ value: draft, placeholder: "New name" }),
+        move () => TextField({ value: draft, placeholder: move () => "New name" }),
       }),
     ) })
   );

@@ -9,7 +9,7 @@ import { thread } from "std/thread";
 import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageSource, NativeWindow, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "./host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
 
@@ -199,16 +199,27 @@ export class WindowTree {
     root.append(top);
   }
 
-  // The window's sidebar or inspector: its own layout root, which `view`
-  // fills.
-  function mountWindowPane(inout this, in view: View, pane: WindowPane): void {
+  // The window's sidebar or inspector: its own layout root, which a column of
+  // `children` fills.
+  function mountWindowPane(inout this, pane: WindowPane, in children: Array<View>, style: Style, contextMenu: Option<@thread(main) () => Array<MenuItem>>): void {
     const arranges = weak this;
     const id = this.native.windowPane(pane, move (): void => arrangeTree(in arranges));
     let root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
     this.roots.push(LayoutRoot({ node: root, view: id, scroll: Option.none }));
-    let top = view.mount(inout this, id);
+    let top = this.mountStack(in children, style, Option.none, contextMenu, Direction.column, id);
     top.setStyle(filling(top.style()));
     root.append(top);
+  }
+
+  // How far the user can drag a window pane and whether they can hide it,
+  // as the closures say.
+  function bindPaneLimits(inout this, pane: WindowPane, minWidth: @thread(main) () => f32 throws NotReady, maxWidth: @thread(main) () => f32 throws NotReady, resizable: @thread(main) () => boolean throws NotReady, collapsible: @thread(main) () => boolean throws NotReady): void {
+    this.bindProp(move () => PaneLimits({
+      minWidth: try minWidth(),
+      maxWidth: try maxWidth(),
+      resizable: try resizable(),
+      collapsible: try collapsible(),
+    }), move (tree: WindowTree, limits: PaneLimits): void => tree.native.setPaneLimits(pane, limits));
   }
 
   // Gives the window its toolbar. A button presses and settles; a search
@@ -784,9 +795,8 @@ export class WindowTree {
     this.native.sendPages();
   }
 
-  // A sidebar is a column drawn with the sidebar material.
-  function mountStack(inout this, in children: Array<View>, style: Style, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId, sidebar: boolean): Node {
-    const container = this.native.addContainer(parent, sidebar);
+  function mountStack(inout this, in children: Array<View>, style: Style, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId): Node {
+    const container = this.native.addContainer(parent);
     this.attachMenu(container, contextMenu);
     match (box) {
       some(paint) => this.bindBox(container, paint);

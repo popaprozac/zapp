@@ -28,9 +28,9 @@ type Child =
   | { kind: "space"; out: string } // a line break and indentation, or a {/* comment */}
   | { kind: "text"; at: number; text: string; raw: string }
   | { kind: "expr"; at: number; out: string }
-  | { kind: "element"; at: number; out: string };
+  | { kind: "element"; at: number; out: string; tag: string };
 
-type Built = { kind: "element"; out: string; end: number } | { kind: "fragment"; children: Child[]; end: number };
+type Built = { kind: "element"; out: string; end: number; tag: string } | { kind: "fragment"; children: Child[]; end: number };
 
 // Keywords after which an expression starts, so `<` there opens markup.
 export const leadsExpression = new Set(["return", "throw", "await", "try", "attempt", "else", "in", "yield", "case"]);
@@ -163,10 +163,10 @@ class Compiler {
     for (;;) {
       const ws = match(/\s*/y, s, i)!;
       i += ws.length;
-      if (s.startsWith("/>", i)) return { kind: "element", out: this.emit(tag, typeArgs, at, attrs, ws, undefined), end: i + 2 };
+      if (s.startsWith("/>", i)) return { kind: "element", out: this.emit(tag, typeArgs, at, attrs, ws, undefined), end: i + 2, tag };
       if (s[i] === ">") {
         const { children, end, region, after } = this.children(at, i + 1, tag);
-        return { kind: "element", out: this.emit(tag, typeArgs, at, attrs, ws, { children, region }) + after, end };
+        return { kind: "element", out: this.emit(tag, typeArgs, at, attrs, ws, { children, region }) + after, end, tag };
       }
       if (s[i] === "{") this.fail(i, "a prop is name={value}; {...spread} props aren't supported");
       const name = match(/[A-Za-z_]\w*/y, s, i);
@@ -214,7 +214,7 @@ class Compiler {
       if (s[i] === "<") {
         const built = this.element(i);
         if (built.kind === "fragment") children.push(...built.children);
-        else children.push({ kind: "element", at: i, out: built.out });
+        else children.push({ kind: "element", at: i, out: built.out, tag: built.tag });
         i = built.end;
       } else if (s[i] === "{") {
         const inner = this.code(i + 1, true);
@@ -282,6 +282,7 @@ class Compiler {
       if (given) this.fail(given.at, `<${tag}>'s children fill children, so it can't also be a prop`);
       return { text: `children: ${childArray("View", children)}`, closing: " " };
     }
+    if (children.some((c) => this.slotOf(component, c))) return this.slotted(component, tag, at, attrs, children);
     const lead = match(/\s*/y, region, 0)!; // spaces without a line break are text's own
     const trail = region.slice(region.trimEnd().length);
     // The value on the children's lines: the line breaks the value doesn't keep
@@ -301,11 +302,73 @@ class Compiler {
     if (given) this.fail(given.at, `<${tag}>'s children fill ${field.name}, so it can't also be a prop`);
     const text = content.find((c) => c.kind === "text");
     if (text) this.fail(text.at, `<${tag}> takes no text; its children fill ${field.name}`);
+    const element = field.kind === "children" ? field.element : field.kind === "view" ? field.type : undefined;
+    if (element) for (const c of content) if (c.kind === "element") this.fits(c, element, tag);
     if (field.kind === "children") return { text: `${field.name}: ${childArray(field.element, children)}`, closing: " " };
     if (content.length > 1) this.fail(content[1]!.at, `<${tag}> takes one child, for ${field.name}; put several in one container`);
     const child = content[0] as { out: string; at: number };
     const value = field.kind === "builder" ? this.closure(field, child.out, child.at) : child.out;
     return one(field.name, value);
+  }
+
+  // The field `child` fills by its tag: the one field whose type is its
+  // struct, as <Sidebar> fills <Window>'s sidebar.
+  slotOf(component: Component, child: Child): Field | undefined {
+    if (child.kind !== "element") return undefined;
+    const name = lastPart(child.tag);
+    const fields = [...component.fields.values()].filter((f) => f.kind === "struct" && f.type === name);
+    return fields.length === 1 ? fields[0] : undefined;
+  }
+
+  // Children some of which fill fields by their tag. The others fill the
+  // children field as usual; they stay together, so each child keeps its line.
+  slotted(component: Component, tag: string, at: number, attrs: Attr[], children: Child[]): { text: string; closing: string } {
+    const filled = new Set<string>();
+    const rest: number[] = [];
+    children.forEach((c, k) => {
+      const field = this.slotOf(component, c);
+      if (field && c.kind === "element") {
+        if (filled.has(field.name)) this.fail(c.at, `<${tag}> takes one <${lastPart(c.tag)}>, for ${field.name}`);
+        if (attrs.some((a) => a.name === field.name)) this.fail(c.at, `<${tag}>'s ${field.name} is a prop already, so it can't also be a child`);
+        filled.add(field.name);
+      } else if (c.kind !== "space" && !(c.kind === "text" && c.text.trim() === "")) {
+        rest.push(k);
+      }
+    });
+    const first = rest[0] ?? -1;
+    const last = rest[rest.length - 1] ?? -1;
+    for (let k = first + 1; k < last; k++) {
+      const c = children[k]!;
+      if (c.kind === "element" && this.slotOf(component, c)) this.fail(c.at, `<${lastPart(c.tag)}> goes before or after <${tag}>'s other children`);
+    }
+    let text = "";
+    for (let k = 0; k < children.length; k++) {
+      const c = children[k]!;
+      if (k === first) {
+        const others = children.slice(first, last + 1);
+        const item = this.childrenItem(component, tag, at, attrs, others, others.map(source).join(""));
+        // The others end at a child, so their item has no line breaks to close with.
+        const body = item ? item.text.trimEnd() : "";
+        if (item) text += `${body},${item.text.slice(body.length)}`;
+        k = last;
+        continue;
+      }
+      const field = this.slotOf(component, c);
+      if (field && c.kind === "element") text += `${field.name}: ${c.out},`;
+      else text += source(c);
+    }
+    const body = text.trimEnd();
+    return { text: body.endsWith(",") ? body.slice(0, -1) : body, closing: text.slice(body.length) };
+  }
+
+  // Fails unless the struct `child` names is an `element`, when that is a
+  // trait: a <Sidebar> isn't a View, so it can't be a <Column>'s child.
+  fits(child: { at: number; tag: string }, element: string, tag: string) {
+    const name = lastPart(child.tag);
+    const component = this.contract.get(name);
+    if (!component || this.contract.has(element) || component.traits.includes(element)) return;
+    const owner = [...this.contract].find(([, c]) => [...c.fields.values()].some((f) => f.kind === "struct" && f.type === name));
+    this.fail(child.at, `<${name}> isn't a ${element}, so it can't be a child of <${lastPart(tag)}>${owner ? `; it goes directly in <${owner[0]}>` : ""}`);
   }
 
   // A closure-typed field's value: a closure as written, made `move` (a prop
@@ -377,6 +440,11 @@ function arrowAt(text: string): number {
     else if (")>]}".includes(c)) depth--;
   }
   return -1;
+}
+
+// A child as it stands in the output, for keeping lines.
+function source(c: Child): string {
+  return c.kind === "text" ? c.raw : c.out;
 }
 
 // Children as an `Array<element>`, on their lines.

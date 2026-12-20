@@ -14,6 +14,7 @@ import { AsyncMemo, AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Schedul
 import { Animation, Host, NativeWindow, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, defaultMenu } from "./menu.zs";
 import { Toolbar } from "./toolbar.zs";
+import { Inspector, Sidebar } from "./panes.zs";
 import { View, WindowTree } from "./mount.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
 import { platform, platformHost } from "./target.zs";
@@ -45,7 +46,6 @@ export {
   Segmented,
   Sheet,
   Show,
-  Sidebar,
   Slider,
   Spacer,
   Split,
@@ -82,6 +82,7 @@ export {
 } from "./host.zs";
 // A window's toolbar (toolbar.zs).
 export { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "./toolbar.zs";
+export { Inspector, Sidebar } from "./panes.zs";
 
 // The runtime App.create() made, for as long as that App lives, so app code
 // makes its state with signal() and the rest without passing a runtime.
@@ -299,12 +300,10 @@ export struct Window {
   focused?: Signal<boolean>;       // the window is key; set by the window only
   ref?: WindowRef;                 // for actions on this window, from any callback
   toolbar?: Toolbar;
-  sidebar?: View;                  // a pane before the content, the window's full height
-  inspector?: View;                // a pane after the content
-  // Two-way, like fullscreen: the user hiding or showing a pane sets its
-  // signal, and setting one shows or hides the pane.
-  sidebarShown?: Signal<boolean>;
-  inspectorShown?: Signal<boolean>;
+  // The panes beside the content, the window's full height. In markup a
+  // <Sidebar> or an <Inspector> child fills them.
+  sidebar?: Sidebar;
+  inspector?: Inspector;
   content: View;
 }
 
@@ -756,12 +755,22 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   const quits = weak app;
   let tree = WindowTree.create(native, rt, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
   tree.mountContent(in window.content);
+  let sidebarOpen = Option<Signal<boolean>>.none;
   match (in window.sidebar) {
-    some(view) => tree.mountWindowPane(in view, WindowPane.sidebar);
+    some(pane) => {
+      tree.mountWindowPane(WindowPane.sidebar, in pane.children, pane.style, pane.contextMenu);
+      tree.bindPaneLimits(WindowPane.sidebar, pane.minWidth, pane.maxWidth, pane.resizable, pane.collapsible);
+      sidebarOpen = pane.open;
+    }
     none => {}
   }
+  let inspectorOpen = Option<Signal<boolean>>.none;
   match (in window.inspector) {
-    some(view) => tree.mountWindowPane(in view, WindowPane.inspector);
+    some(pane) => {
+      tree.mountWindowPane(WindowPane.inspector, in pane.children, pane.style, pane.contextMenu);
+      tree.bindPaneLimits(WindowPane.inspector, pane.minWidth, pane.maxWidth, pane.resizable, pane.collapsible);
+      inspectorOpen = pane.open;
+    }
     none => {}
   }
   match (in window.toolbar) {
@@ -769,7 +778,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     none => {}
   }
   tree.bindTitle(window.title);
-  const { fullscreen, minimized, zoomed, focused, ref, sidebarShown, inspectorShown } = move window;
+  const { fullscreen, minimized, zoomed, focused, ref } = move window;
   match (ref) {
     some(handle) => {
       let bound = handle;
@@ -778,7 +787,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     none => {}
   }
   tree.bindState(fullscreen, minimized, zoomed, focused);
-  tree.bindPanes(sidebarShown, inspectorShown);
+  tree.bindPanes(sidebarOpen, inspectorOpen);
   const closes = weak app;
   tree.listen(move (closing: WindowTree): void => closeWindow(in closes, closing));
   tree.start();
@@ -786,6 +795,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
 }
 
 // What the platform makes `window`'s native window from.
+@thread(main)
 internal function specOf(in window: Window): WindowSpec {
   const hidden = match (window.titleBar) {
     standard => false;
@@ -799,12 +809,20 @@ internal function specOf(in window: Window): WindowSpec {
     resizable: window.resizable,
     hiddenTitleBar: hidden,
     sidebar: match (in window.sidebar) {
-      some(view) => true;
+      some(pane) => true;
       none => false;
     },
     inspector: match (in window.inspector) {
-      some(view) => true;
+      some(pane) => true;
       none => false;
+    },
+    sidebarWidth: match (in window.sidebar) {
+      some(pane) => pane.width;
+      none => 220;
+    },
+    inspectorWidth: match (in window.inspector) {
+      some(pane) => pane.width;
+      none => 270;
     },
   });
 }
