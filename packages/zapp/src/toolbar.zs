@@ -26,8 +26,8 @@ export enum ToolbarItem {
 
 @thread(main)
 export struct ToolbarButton {
-  label: String;                    // shown or read out on every platform
-  icon?: ImageSource;
+  label: @thread(main) () => String throws NotReady;   // shown or read out on every platform
+  icon?: @thread(main) () => ImageSource throws NotReady;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   onPress: @thread(main) () => void;
 }
@@ -37,6 +37,6 @@ export struct ToolbarButton {
 @thread(main)
 export struct ToolbarSearch {
   value: Signal<String>;
-  placeholder: String = "Search";
+  placeholder: @thread(main) () => String throws NotReady = () => "Search";
   onSubmit?: @thread(main) () => void;   // Return in the field
 }

@@ -7,7 +7,7 @@ import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, Shadow, SystemFont, TextAlign, TextStyle, ViewId } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 import { focusOnIn } from "../src/zapp.zs";
 
@@ -757,12 +757,12 @@ test "tabs show the tab at selection, build its content the first time it's sele
   const content: View = Tabs({
     selection: selection,
     tabs: Array<Tab>(
-      Tab({ label: "General", content: (): View => Text({ value: () => "general" }) }),
-      Tab({ label: "Advanced", content: (): View => Text({ value: () => "advanced" }) }),
+      Tab({ label: () => "General", content: (): View => Text({ value: () => "general" }) }),
+      Tab({ label: () => "Advanced", content: (): View => Text({ value: () => "advanced" }) }),
     ),
   });
   let tree = started(window, log, rt, in content);
-  expect(log.take()).toEqual("tabs 1 in 0\ntab 2 in 1, General\ntab 3 in 1, Advanced\nselection 1 = 1\ntext 4 in 3\ntext 4 = advanced");
+  expect(log.take()).toEqual("tabs 1 in 0\ntab 2 in 1\ntab 3 in 1\ntab label 2 = General\ntab label 3 = Advanced\nselection 1 = 1\ntext 4 in 3\ntext 4 = advanced");
   window.choose(1, 0);
   rt.flush();
   tree.arrange();
@@ -790,15 +790,15 @@ test "when tabs go, what their tabs show stops and goes first" {
     child: move (): View => Tabs({
       selection: selection,
       tabs: Array<Tab>(
-        Tab({ label: "One", content: (): View => Text({ value: () => "one" }) }),
-        Tab({ label: "Two", content: (): View => Text({ value: () => "two" }) }),
+        Tab({ label: () => "One", content: (): View => Text({ value: () => "one" }) }),
+        Tab({ label: () => "Two", content: (): View => Text({ value: () => "two" }) }),
       ),
     }),
   });
   let tree = started(window, log, rt, in content);
   selection.set(1);
   rt.flush();
-  expect(log.take()).toEqual("tabs 1 in 0\ntab 2 in 1, One\ntab 3 in 1, Two\nselection 1 = 0\ntext 4 in 2\ntext 4 = one\nselection 1 = 1\ntext 5 in 3\ntext 5 = two");
+  expect(log.take()).toEqual("tabs 1 in 0\ntab 2 in 1\ntab 3 in 1\ntab label 2 = One\ntab label 3 = Two\nselection 1 = 0\ntext 4 in 2\ntext 4 = one\nselection 1 = 1\ntext 5 in 3\ntext 5 = two");
   shown.set(false);
   rt.flush();
   expect(log.take()).toEqual("remove 4\nremove 5\nremove 1 2 3");
@@ -928,7 +928,8 @@ test "a slider starts in its range; dragging sets its signal and settles, and se
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
   const volume = rt.signal(f64(2.5));
-  const content: View = Slider({ value: volume, max: 10.0 });
+  const top = rt.signal(f64(10));
+  const content: View = Slider({ value: volume, max: move () => top.get() });
   let tree = started(window, log, rt, in content);
   expect(log.take()).toEqual("slider 1 in 0\nrange 1 = 0 to 10\nvalue 1 = 2.5\nenabled 1 = true");
   window.slide(1, 7.5);
@@ -938,6 +939,16 @@ test "a slider starts in its range; dragging sets its signal and settles, and se
   volume.set(1.0);
   rt.flush();
   expect(log.take()).toEqual("value 1 = 1");
+  // A range that moves past the value clamps the signal, so what a text
+  // shows of it matches the slider; growing the range again keeps it.
+  top.set(0.5);
+  rt.flush();
+  expect(log.take()).toEqual("range 1 = 0 to 0.5\nvalue 1 = 0.5");
+  expect(volume.get()).toEqual(0.5);
+  top.set(10.0);
+  rt.flush();
+  expect(log.take()).toEqual("range 1 = 0 to 10");
+  expect(volume.get()).toEqual(0.5);
 }
 
 @thread(main)
@@ -965,9 +976,10 @@ test "a stepper starts in its range with its step; a click sets its signal and s
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
   const copies = rt.signal(f64(2));
-  const content: View = Stepper({ value: copies, min: 1.0, max: 10.0, step: 2.0 });
+  const by = rt.signal(f64(2));
+  const content: View = Stepper({ value: copies, min: () => 1.0, max: () => 10.0, step: move () => by.get() });
   let tree = started(window, log, rt, in content);
-  expect(log.take()).toEqual("stepper 1 in 0, step 2\nrange 1 = 1 to 10\nvalue 1 = 2\nenabled 1 = true");
+  expect(log.take()).toEqual("stepper 1 in 0\nrange 1 = 1 to 10\nstep 1 = 2\nvalue 1 = 2\nenabled 1 = true");
   window.slide(1, 4.0);
   rt.flush();
   expect(copies.get()).toEqual(4.0);
@@ -975,6 +987,35 @@ test "a stepper starts in its range with its step; a click sets its signal and s
   copies.set(9.0);
   rt.flush();
   expect(log.take()).toEqual("value 1 = 9");
+  by.set(3.0);
+  rt.flush();
+  expect(log.take()).toEqual("step 1 = 3");
+}
+
+@thread(main)
+test "a text field's placeholder, a tab's label and a page's zoom change with the signals they read" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const count = rt.signal(i32(3));
+  const zoom = rt.signal(f64(1));
+  const content: View = Column({
+    children: Array<View>(
+      TextField({ value: rt.signal(""), placeholder: move () => `Search ${count.get()} notes` }),
+      Tabs({
+        selection: rt.signal(usize(0)),
+        tabs: Array<Tab>(Tab({ label: move () => `Inbox (${count.get()})`, content: (): View => Text({ value: () => "inbox" }) })),
+      }),
+      WebView({ entry: "web/index.html", zoom: move () => zoom.get() }),
+    ),
+  });
+  let tree = started(window, log, rt, in content);
+  const watched = Array<String>("placeholder", "tab label", "zoom");
+  expect(log.takeStarting(in watched)).toEqual("placeholder 2 = Search 3 notes\ntab label 4 = Inbox (3)\nzoom 5 = 1");
+  count.set(4);
+  zoom.set(1.25);
+  rt.flush();
+  expect(log.takeStarting(in watched)).toEqual("placeholder 2 = Search 4 notes\ntab label 4 = Inbox (4)\nzoom 5 = 1.25");
 }
 
 @thread(main)

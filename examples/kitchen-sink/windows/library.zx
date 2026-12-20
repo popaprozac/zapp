@@ -11,6 +11,7 @@ export function libraryWindow(): Window {
   const notes = signal(i32(3));
   const query = signal("");
   const searches = signal(i32(0));
+  const pinned = signal(false);
   const sidebarShown = signal(true);
   const inspectorShown = signal(true);
   const sorting = signal(false);
@@ -29,10 +30,16 @@ export function libraryWindow(): Window {
       toolbar={Toolbar({
         sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
         content: Array<ToolbarItem>(
-          ToolbarItem.button(ToolbarButton({ label: "New Note", icon: ImageSource.symbol("square.and.pencil"), onPress: move (): void => notes.set(notes.get() + 1) })),
-          ToolbarItem.button(ToolbarButton({ label: "Delete", icon: ImageSource.symbol("trash"), enabled: move () => notes.get() > 0, onPress: move (): void => notes.set(notes.get() - 1) })),
+          ToolbarItem.button(ToolbarButton({ label: () => "New Note", icon: () => ImageSource.symbol("square.and.pencil"), onPress: move (): void => notes.set(notes.get() + 1) })),
+          ToolbarItem.button(ToolbarButton({ label: () => "Delete", icon: () => ImageSource.symbol("trash"), enabled: move () => notes.get() > 0, onPress: move (): void => notes.set(notes.get() - 1) })),
+          // Its label and icon follow the signal.
+          ToolbarItem.button(ToolbarButton({
+            label: move () => pinned.get() ? "Unpin" : "Pin",
+            icon: move () => ImageSource.symbol(pinned.get() ? "pin.slash" : "pin"),
+            onPress: move (): void => pinned.set(!pinned.get()),
+          })),
           ToolbarItem.flexibleSpace,
-          ToolbarItem.search(ToolbarSearch({ value: query, placeholder: "Search notes", onSubmit: move (): void => searches.set(searches.get() + 1) }))
+          ToolbarItem.search(ToolbarSearch({ value: query, placeholder: move () => `Search ${notes.get()} notes`, onSubmit: move (): void => searches.set(searches.get() + 1) }))
         ),
         inspector: Array<ToolbarItem>(ToolbarItem.toggleInspector),
       })}
@@ -55,7 +62,7 @@ export function libraryWindow(): Window {
     >
       <Column style={{ padding: Insets.all(16), gap: 10 }}>
         <Text font={Font.text(TextStyle.title)}>{folder.get()}</Text>
-        <Text>{`${notes.get()} notes. New Note adds one; Delete is off at none.`}</Text>
+        <Text>{`${notes.get()} notes${pinned.get() ? ", pinned" : ""}. New Note adds one; Delete is off at none; the search field counts them.`}</Text>
         <Text color={Color.secondaryLabel}>{`Search "${query.get()}", submitted ${searches.get()} times`}</Text>
         <Row style={{ gap: 8, alignY: Align.center }}>
           <Text>Sidebar</Text>

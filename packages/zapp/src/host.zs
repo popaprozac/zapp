@@ -61,8 +61,6 @@ export enum PopoverEdge {
 export struct ToolbarSlot {
   group: ToolbarGroup;            // the pane it sits over
   kind: ToolbarKind;
-  label: String;                  // a button's label; a search field's placeholder
-  icon: Option<ImageSource>;      // a button's
 }
 
 export enum ToolbarGroup {
@@ -84,7 +82,6 @@ export enum ToolbarKind {
 export struct PageSpec {
   entry: String;                   // "web/index.html", never a URL
   inspectable: boolean;
-  zoom: f64;
   pinchToZoom: boolean;
   underPageColor: Option<Color>;
   userAgent: Option<String>;
@@ -309,12 +306,15 @@ export trait NativeWindow {
   // whether it shows.
   function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId;
   function setPaneShown(pane: WindowPane, shown: boolean): void;
-  // The window's toolbar, replacing any before it. `pressed` with a button's
+  // The window's toolbar, replacing any before it; its buttons and search
+  // fields are unlabeled until setToolbarLabel. `pressed` with a button's
   // index in `items`; `edited` with a search field's index and its text as the
   // user types; `submitted` with its index on Return.
   function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void;
   function setToolbarEnabled(index: usize, enabled: boolean): void;   // a button's
   function setToolbarText(index: usize, in text: String): void;       // a search field's, when it differs
+  function setToolbarLabel(index: usize, in label: String): void;     // a button's label, a search field's placeholder
+  function setToolbarIcon(index: usize, in icon: ImageSource): void;  // a button's
   // A popover against `anchor`'s bounds, on `edge`, open once the window
   // shows. Returns its content: a view laid out on its own, the size
   // setPresentedSize gives it. `closed` runs after the user closes it (a
@@ -339,7 +339,7 @@ export trait NativeWindow {
   function addButton(inout this, parent: ViewId, pressed: @thread(main) () => void): ViewId;
   // Return in it calls `submitted`; without one, Return presses the window's
   // primary button.
-  function addTextField(inout this, parent: ViewId, in placeholder: String, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId;
+  function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId;
   // A checkbox, which setText titles, or a switch: `toggled` when the user
   // turns it on or off.
   function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: @thread(main) (checked: boolean) => void): ViewId;
@@ -349,9 +349,9 @@ export trait NativeWindow {
   // A plain-text editor that wraps to its width and scrolls: `edited` with
   // the whole text after each change the user makes. Return starts a line.
   function addTextArea(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void): ViewId;
-  // Up and down arrows that change a value by `step`, from 0 to 1 until
-  // setRange: `stepped` with each new value. Holding an arrow repeats.
-  function addStepper(inout this, parent: ViewId, step: f64, stepped: @thread(main) (value: f64) => void): ViewId;
+  // Up and down arrows that change a value by 1 until setStep, from 0 to 1
+  // until setRange: `stepped` with each new value. Holding an arrow repeats.
+  function addStepper(inout this, parent: ViewId, stepped: @thread(main) (value: f64) => void): ViewId;
   // A compact field, or a month's calendar, that picks a day: `picked` with
   // each day the user picks.
   function addDatePicker(inout this, parent: ViewId, calendar: boolean, picked: @thread(main) (in date: CalendarDate) => void): ViewId;
@@ -373,10 +373,10 @@ export trait NativeWindow {
   // A tab view: `selected` with the index of each tab the user selects, not
   // the ones setSelection selects.
   function addTabs(inout this, parent: ViewId, selected: @thread(main) (index: usize) => void): ViewId;
-  // A tab labeled `label` at the end of `tabs`, and the view it shows, laid
-  // out on its own. While its tab is selected, the view fills the tab view's
-  // content area and follows its resizes.
-  function addTab(inout this, tabs: ViewId, label: String): ViewId;
+  // A tab, unlabeled until setTabLabel, at the end of `tabs`, and the view it
+  // shows, laid out on its own. While its tab is selected, the view fills the
+  // tab view's content area and follows its resizes.
+  function addTab(inout this, tabs: ViewId): ViewId;
   // A view that scrolls its content vertically; addScrollContent makes the
   // content. Its insets don't follow the title bar.
   function addScroll(inout this, parent: ViewId): ViewId;
@@ -420,6 +420,10 @@ export trait NativeWindow {
   function setFieldText(view: ViewId, in text: String): void;   // a text field's or a text area's, when it differs
   function setOn(view: ViewId, checked: boolean): void;              // a toggle's, when it differs
   function setRange(view: ViewId, min: f64, max: f64): void;    // a slider's or a stepper's
+  function setStep(view: ViewId, step: f64): void;              // a stepper's
+  function setPlaceholder(view: ViewId, in placeholder: String): void;   // a text field's
+  function setTabLabel(tab: ViewId, in label: String): void;    // `tab` as addTab returned it
+  function setPageZoom(view: ViewId, zoom: f64): void;          // a WebView's, like View > Zoom In in Safari
   function setValue(view: ViewId, value: f64): void;            // a slider's, a stepper's or a progress's, when it differs
   // A date picker's, when it differs. A day past its month's end rolls into
   // the next month, as the calendar counts it.

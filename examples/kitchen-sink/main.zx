@@ -10,6 +10,7 @@
 @thread(main);
 
 import console from "std/console";
+import math from "std/math";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { Adaptive, App, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Font, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
@@ -125,6 +126,7 @@ function run(): i32 {
   const minimized = signal(false);
   const zoomed = signal(false);
   const focused = signal(false);
+  const pageZoom = signal(f64(1.1));
   let events = new Channel<Event>();
   const heard = events.listen(move (in event: Event): void => {
     last.set(copy event.line);
@@ -271,8 +273,13 @@ function run(): i32 {
             <Text font={Font.monospaced(SystemFont({ size: 12 }))}>count = {count.get()}</Text>
             <Text>text field = "{note.get()}"</Text>
             <Button kind={ButtonKind.destructive} size={ControlSize.small} tint={Color.danger} onPress={count.set(0)}>Reset count</Button>
+            <Row style={{ gap: 6, alignY: Align.center }}>
+              <Button size={ControlSize.small} onPress={pageZoom.set(pageZoom.get() - 0.1)}>Page −</Button>
+              <Button size={ControlSize.small} onPress={pageZoom.set(pageZoom.get() + 0.1)}>Page +</Button>
+              <Text color={Color.secondaryLabel}>{`zoom ${i32(math.trunc(pageZoom.get() * 100 + 0.5))}%`}</Text>
+            </Row>
           </Sidebar>
-          <WebView entry="web/index.html" inspectable zoom={1.1} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
+          <WebView entry="web/index.html" inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
         </Split>
         <Text lines={1} style={{ width: Length.grow(1) }}>Last page event (sent over a channel): {last.get()}</Text>
         <Text align={TextAlign.trailing} selectable style={{ width: Length.grow(1) }}>

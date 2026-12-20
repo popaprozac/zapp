@@ -608,7 +608,7 @@ export class RecordingWindow implements NativeWindow {
   function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void {
     let names = "";
     for (const item of items) {
-      const name = item.label == "" ? `${groupName(item.group)} ${toolbarKindName(item.kind)}` : `${groupName(item.group)} ${toolbarKindName(item.kind)} ${item.label}`;
+      const name = `${groupName(item.group)} ${toolbarKindName(item.kind)}`;
       names = names == "" ? name : `${names}, ${name}`;
     }
     this.toolbar = Option.some(ToolbarHooks({ pressed: pressed, edited: edited, submitted: submitted }));
@@ -621,6 +621,17 @@ export class RecordingWindow implements NativeWindow {
 
   function setToolbarText(index: usize, in text: String): void {
     this.record(`toolbar text ${index} = ${text}`);
+  }
+
+  function setToolbarLabel(index: usize, in label: String): void {
+    this.record(`toolbar label ${index} = ${label}`);
+  }
+
+  function setToolbarIcon(index: usize, in icon: ImageSource): void {
+    match (in icon) {
+      file(path) => this.record(`toolbar icon ${index} = file ${path}`);
+      symbol(name) => this.record(`toolbar icon ${index} = symbol ${name}`);
+    }
   }
 
   function release(inout this): void {
@@ -668,7 +679,7 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
-  function addTextField(inout this, parent: ViewId, in placeholder: String, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
+  function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
     const view = this.add(parent);
     this.edits.push(EditHook({ view: view.index, run: edited }));
     match (submitted) {
@@ -704,10 +715,10 @@ export class RecordingWindow implements NativeWindow {
   }
 
   // Its steps, like a slider's drags, come from slide().
-  function addStepper(inout this, parent: ViewId, step: f64, stepped: @thread(main) (value: f64) => void): ViewId {
+  function addStepper(inout this, parent: ViewId, stepped: @thread(main) (value: f64) => void): ViewId {
     const view = this.add(parent);
     this.slides.push(SlideHook({ view: view.index, run: stepped }));
-    this.record(`stepper ${view.index} in ${parent.index}, step ${step}`);
+    this.record(`stepper ${view.index} in ${parent.index}`);
     return view;
   }
 
@@ -774,10 +785,10 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
-  function addTab(inout this, tabs: ViewId, label: String): ViewId {
+  function addTab(inout this, tabs: ViewId): ViewId {
     const view = this.add(tabs);
     this.tabs.push(view.index);
-    this.record(`tab ${view.index} in ${tabs.index}, ${label}`);
+    this.record(`tab ${view.index} in ${tabs.index}`);
     return view;
   }
 
@@ -843,6 +854,22 @@ export class RecordingWindow implements NativeWindow {
 
   function setRange(view: ViewId, min: f64, max: f64): void {
     this.record(`range ${view.index} = ${min} to ${max}`);
+  }
+
+  function setStep(view: ViewId, step: f64): void {
+    this.record(`step ${view.index} = ${step}`);
+  }
+
+  function setPlaceholder(view: ViewId, in placeholder: String): void {
+    this.record(`placeholder ${view.index} = ${placeholder}`);
+  }
+
+  function setTabLabel(tab: ViewId, in label: String): void {
+    this.record(`tab label ${tab.index} = ${label}`);
+  }
+
+  function setPageZoom(view: ViewId, zoom: f64): void {
+    this.record(`zoom ${view.index} = ${zoom}`);
   }
 
   function setValue(view: ViewId, value: f64): void {

@@ -262,17 +262,23 @@ export class WindowTree {
       const index = slots.length;
       match (in item) {
         button(button) => {
-          slots.push(ToolbarSlot({ group: group, kind: ToolbarKind.button, label: copy button.label, icon: copy button.icon }));
+          slots.push(ToolbarSlot({ group: group, kind: ToolbarKind.button }));
           acts.presses.push(Option.some(button.onPress));
           acts.values.push(Option.none);
           acts.submits.push(Option.none);
+          this.bindProp(button.label, move (tree: WindowTree, label: String): void => tree.native.setToolbarLabel(index, in label));
+          match (button.icon) {
+            some(icon) => this.bindProp(icon, move (tree: WindowTree, shown: ImageSource): void => tree.native.setToolbarIcon(index, in shown));
+            none => {}
+          }
           this.bindProp(button.enabled, move (tree: WindowTree, on: boolean): void => tree.native.setToolbarEnabled(index, on));
         }
         search(search) => {
-          slots.push(ToolbarSlot({ group: group, kind: ToolbarKind.search, label: copy search.placeholder, icon: Option.none }));
+          slots.push(ToolbarSlot({ group: group, kind: ToolbarKind.search }));
           acts.presses.push(Option.none);
           acts.values.push(Option.some(search.value));
           acts.submits.push(search.onSubmit);
+          this.bindProp(search.placeholder, move (tree: WindowTree, label: String): void => tree.native.setToolbarLabel(index, in label));
           const value = search.value;
           this.bindProp(move () => value.get(), move (tree: WindowTree, text: String): void => tree.native.setToolbarText(index, in text));
         }
@@ -287,7 +293,7 @@ export class WindowTree {
   // An item the platform runs itself.
   private function addToolbarMark(kind: ToolbarKind, group: ToolbarGroup, inout slots: Array<ToolbarSlot>, actions: ToolbarActions): void {
     let acts = actions;
-    slots.push(ToolbarSlot({ group: group, kind: kind, label: "", icon: Option.none }));
+    slots.push(ToolbarSlot({ group: group, kind: kind }));
     acts.presses.push(Option.none);
     acts.values.push(Option.none);
     acts.submits.push(Option.none);
@@ -846,6 +852,48 @@ export class WindowTree {
   // Shows each value in a slider or a progress.
   function bindValue(inout this, view: ViewId, value: @thread(main) () => f64 throws NotReady): void {
     this.bindProp(value, move (tree: WindowTree, shown: f64): void => tree.native.setValue(view, shown));
+  }
+
+  // A slider's or a stepper's range. A range that moves past the value clamps
+  // it, so the signal holds what the control shows; the write lands in this
+  // flush, and bindValue shows it.
+  function bindRange(inout this, view: ViewId, min: @thread(main) () => f64 throws NotReady, max: @thread(main) () => f64 throws NotReady, value: Signal<f64>): void {
+    const link = weak this;
+    this.effects.items.push(move (): void => {
+      const low = try min();
+      const high = try max();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => {
+          tree.native.setRange(view, low, high);
+          const held = value.peek();
+          if (held > high) value.set(high);
+          else if (held < low) value.set(low);
+        }
+        failure(error) => {}
+      }
+    });
+  }
+
+  function bindStep(inout this, view: ViewId, step: @thread(main) () => f64 throws NotReady): void {
+    this.bindProp(step, move (tree: WindowTree, by: f64): void => tree.native.setStep(view, by));
+  }
+
+  // A text field's placeholder; it can change the field's measured size.
+  function bindPlaceholder(inout this, view: ViewId, node: Node, placeholder: @thread(main) () => String throws NotReady): void {
+    this.bindProp(placeholder, move (tree: WindowTree, value: String): void => {
+      tree.native.setPlaceholder(view, in value);
+      let changed = node;
+      changed.invalidate();
+    });
+  }
+
+  function bindTabLabel(inout this, tab: ViewId, label: @thread(main) () => String throws NotReady): void {
+    this.bindProp(label, move (tree: WindowTree, value: String): void => tree.native.setTabLabel(tab, in value));
+  }
+
+  function bindPageZoom(inout this, view: ViewId, zoom: @thread(main) () => f64 throws NotReady): void {
+    this.bindProp(zoom, move (tree: WindowTree, value: f64): void => tree.native.setPageZoom(view, value));
   }
 
   // Shows each list of options in a choice, with the signal's selection;
