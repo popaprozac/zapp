@@ -1,0 +1,114 @@
+// Hover and completion on markup (src/editor.ts), against a small contract
+// whose module is a real file, so the doc comments come from it.
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Metadata, contract } from "../src/contract.ts";
+import { completions, hover } from "../src/editor.ts";
+
+const folder = mkdtempSync(join(tmpdir(), "zx-editor-"));
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+const module = join(folder, "ui.zs");
+writeFileSync(
+  module,
+  [
+    "// Children top to bottom.",
+    "@thread(main)",
+    "export struct Column implements View {",
+    "  style: Style = Style();",
+    "  children: Array<View> = Array<View>();",
+    "}",
+    "",
+    "// A line of text.",
+    "export struct Label implements View {",
+    "  // What it says.",
+    "  text: @thread(main) () => String;",
+    "  color?: @thread(main) () => Color;   // the label's color",
+    "}",
+    "",
+    "export struct Style {",
+    "  gap: f64 = 0;",
+    "}",
+  ].join("\n"),
+);
+const fields = (list: [string, string, boolean?][]) => list.map(([name, typeName, required]) => ({ name, typeName, hasDefault: !required, optionalField: false }));
+const metadata: Metadata = {
+  schemaVersion: 1,
+  modules: [
+    {
+      path: module,
+      symbols: [
+        { name: "View", kind: "trait", exported: true, typeSignature: null },
+        {
+          name: "Column",
+          kind: "struct",
+          exported: true,
+          location: { line: 3 },
+          typeSignature: { fields: fields([["style", "Style"], ["children", "Array<View>"]]), implementedTraits: ["View"] },
+        },
+        {
+          name: "Label",
+          kind: "struct",
+          exported: true,
+          location: { line: 9 },
+          typeSignature: { fields: fields([["text", "@thread(main) () => String", true], ["color", "@thread(main) () => Color"]]), implementedTraits: ["View"] },
+        },
+        { name: "Style", kind: "struct", exported: true, location: { line: 15 }, typeSignature: { fields: fields([["gap", "f64"]]), implementedTraits: [] } },
+      ],
+    },
+  ],
+};
+const rules = contract([metadata]);
+
+// The text with `|` marking the cursor, and the cursor's offset.
+const at = (marked: string) => ({ text: marked.replace("|", ""), offset: marked.indexOf("|") });
+const hoverAt = (marked: string) => {
+  const { text, offset } = at(marked);
+  return hover(text, offset, rules);
+};
+const complete = (marked: string) => {
+  const { text, offset } = at(marked);
+  return completions(text, offset, rules).map((item) => item.label);
+};
+
+test("a tag's hover lists its struct's fields, its doc, and what children fill", () => {
+  const shown = hoverAt("return <Col|umn style={{ gap: 8 }}></Column>;")!;
+  expect(shown.markdown).toBe("```z\nColumn {\n  style?: Style\n  children?: Array<View>\n}\n```\n\nChildren top to bottom.\n\nChildren fill `children`.");
+  expect(hoverAt("return <Column></Col|umn>;")?.markdown).toBe(shown.markdown);
+  expect(hoverAt("return <Label>Hi</Label|>;")?.markdown).toStartWith("```z\nLabel {\n  text: @thread(main) () => String\n");
+});
+
+test("a prop's hover gives its type, its comment, and whether it's required", () => {
+  expect(hoverAt('return <Label col|or={Color.red} text="Hi" />;')?.markdown).toBe(
+    "```z\ncolor?: @thread(main) () => Color\n```\n\nthe label's color\n\nA prop of `<Label>`.",
+  );
+  expect(hoverAt('return <Label color={Color.red} te|xt="Hi" />;')?.markdown).toBe(
+    "```z\ntext: @thread(main) () => String\n```\n\nWhat it says.\n\nA prop of `<Label>`. Required.",
+  );
+});
+
+test("Z code gets no markup hover", () => {
+  expect(hoverAt("const views = Array<Col|umn>();")).toBeUndefined();
+  expect(hoverAt("return <Label text={col|or} />;")).toBeUndefined();
+  expect(hoverAt("return <Column><Label text={() => a > b ? x : y} /> sty|le</Column>;")).toBeUndefined();
+});
+
+test("after < completion offers the views, not other structs", () => {
+  expect(complete("return <|")).toEqual(["Column", "Label"]);
+  expect(complete("return <La|")).toEqual(["Column", "Label"]);
+  expect(complete("const a = b <|")).toEqual([]);
+});
+
+test("in an opening tag completion offers the props not yet given, while it's half typed", () => {
+  expect(complete("return <Label |")).toEqual(["text", "color"]);
+  expect(complete('return <Label text="Hi" c|')).toEqual(["color"]);
+  expect(complete("return <Label text={() => a > b ? x : y} |\n")).toEqual(["color"]);
+  expect(complete("return <Label<i32> |")).toEqual(["text", "color"]);
+});
+
+test("a prop's value, children and Z code get no prop completion", () => {
+  expect(complete("return <Label text={a |} />;")).toEqual([]);
+  expect(complete("return <Column> |</Column>;")).toEqual([]);
+  expect(complete("const a = b |")).toEqual([]);
+});

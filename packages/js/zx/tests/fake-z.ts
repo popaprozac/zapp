@@ -1,7 +1,7 @@
 // A temporary app folder depending on ui/, with a shell script standing in for
-// `z` on PATH. Its metadata declares Label { text: () => String }, and it
-// counts its runs in the folder's `runs` file. Callers restore PATH and remove
-// the folder.
+// `z` on PATH. Its metadata declares the view Label { text: () => String } on
+// ui.zs's line 2, and it counts its runs in the folder's `runs` file. Callers
+// restore PATH and remove the folder.
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ export function fakeApp(files: Record<string, string>): string {
   mkdirSync(join(folder, "bin"));
   writeFileSync(join(folder, "z.json"), JSON.stringify({ dependencies: { ui: { path: "ui" } }, target: { name: "app", entry: "app.zs" } }));
   writeFileSync(join(folder, "ui", "z.json"), "{}");
-  writeFileSync(join(folder, "ui", "ui.zs"), "");
+  writeFileSync(join(folder, "ui", "ui.zs"), "// A line of text.\nexport struct Label implements View {\n  text: @thread(main) () => String;\n}\n");
   const metadata = {
     schemaVersion: 1,
     modules: [
@@ -25,7 +25,11 @@ export function fakeApp(files: Record<string, string>): string {
             name: "Label",
             kind: "struct",
             exported: true,
-            typeSignature: { fields: [{ name: "text", typeName: "@thread(main) () => String", hasDefault: false, optionalField: false }] },
+            location: { line: 2 },
+            typeSignature: {
+              fields: [{ name: "text", typeName: "@thread(main) () => String", hasDefault: false, optionalField: false }],
+              implementedTraits: ["View"],
+            },
           },
         ],
       },

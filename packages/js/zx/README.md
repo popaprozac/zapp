@@ -63,6 +63,9 @@ checkout's code. It gives:
 
 - highlighting: Z's grammar, with tags, props, and `{expressions}` over it;
 - markup mistakes as you type;
+- hover on a tag (its struct's fields and doc comment) and on a prop (its
+  type and comment);
+- completion of tags after `<`, and of a tag's props not yet given;
 - z's errors on open and save, on the `.zx` line and column.
 
 Its language server, `src/lsp.ts`, compiles each open `.zx` in memory and
@@ -72,7 +75,10 @@ from Z's) as the `.zs` beside it. It maps what that server says back to the
 lines share. It writes the `.zs` on open and save, since Z's server runs
 `z check` on the file on disk. If Z's server exits, a request it hadn't
 answered gets an error, and only markup mistakes show until the editor starts
-the language server again. It uses Z's `z.bunPath` and `z.compilerPath`
+the language server again. Hover and completion come from `src/editor.ts`,
+which reads the props contract and the text around the cursor, and the doc
+comments from the struct's module. The app's own components aren't in the
+contract, so their tags get no hover or completion. It uses Z's `z.bunPath` and `z.compilerPath`
 settings; the server's log is the "zx Language Server" output channel.
 
 ## Tests
@@ -85,7 +91,8 @@ cd packages/js/zx && bun test
 `tests/fixtures/metadata.json`, a trimmed copy of `z metadata packages/zapp`.
 With `z` on `PATH`, `tests/z.test.ts` also compiles them against the real
 metadata and runs `z check` on the output (about 40 seconds); a golden that
-differs there means the fixture is out of date. `tests/lsp.test.ts` drives
+differs there means the fixture is out of date. `tests/editor.test.ts` checks
+hover and completion against a small contract. `tests/lsp.test.ts` drives
 the language server against `tests/fake-z-server.ts`; with `ZX_Z_SERVER` set
 to Z's `compiler/src/lsp.ts` as well, it also checks that z's real errors
 reach the `.zx` line and column.
