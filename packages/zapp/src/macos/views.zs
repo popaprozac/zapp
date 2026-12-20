@@ -1838,6 +1838,7 @@ class AppWindow extends WebKit.NSWindow {
   override function close(inout this): void as "close" {
     this.closing = true;
     this.stopTransition();
+    this.endSheets();
     super.close();
     match (in this.closed) {
       some(link) => {
@@ -1848,6 +1849,18 @@ class AppWindow extends WebKit.NSWindow {
         }
       }
       none => {}
+    }
+  }
+
+  // A sheet left on a closed window never ends, so a dialog waiting on it
+  // would wait forever. Cancel ends each: a waiting dialog gets none. The
+  // next queued sheet attaches as one ends.
+  internal function endSheets(inout this): void {
+    while (true) {
+      const sheet = this.attachedSheet;
+      if (sheet == null) return;
+      this.endSheet(sheet, returnCode: WebKit.NSModalResponseCancel);
+      if (this.attachedSheet == sheet) return;   // one AppKit wouldn't end
     }
   }
 

@@ -1,6 +1,6 @@
-// Native file panels and alerts, app-modal. The page's bridge must grant each
-// call (dialogOpenFile and the rest from zapp/grants). Each resolves to null
-// when the user cancels.
+// Native file panels and alerts, as sheets on the page's window. The page's
+// bridge must grant each call (dialogOpenFile and the rest from zapp/grants).
+// Each resolves to null when the user cancels.
 import { granted } from "./granted.ts";
 
 export interface FileFilter {

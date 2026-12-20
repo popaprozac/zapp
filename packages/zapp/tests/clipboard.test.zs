@@ -2,6 +2,10 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
 import { putText, textOf } from "../src/macos/clipboard.zs";
+// shortcut: builds the dialog module, which declares the callback types the
+// Platform trait names; Z leaves them out of a build that uses none. Drop once
+// Z declares a trait's closure types itself.
+import { openFile } from "../src/dialog.zs";
 
 function shown(in text: Option<String>): String {
   return match (in text) {

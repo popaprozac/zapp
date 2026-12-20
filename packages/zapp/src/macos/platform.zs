@@ -42,24 +42,24 @@ export struct MacPlatform implements Platform {
     try trashPath(in path);
   }
 
-  function openFile(in options: OpenDialogOptions): Option<String> {
-    return pickFile(in options);
+  function openFile(in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void {
+    pickFile(in options, window, done);
   }
 
-  function openFiles(in options: OpenDialogOptions): Option<Array<String>> {
-    return pickFiles(in options);
+  function openFiles(in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<Array<String>>) => void): void {
+    pickFiles(in options, window, done);
   }
 
-  function openDirectory(in options: OpenDialogOptions): Option<String> {
-    return pickDirectory(in options);
+  function openDirectory(in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void {
+    pickDirectory(in options, window, done);
   }
 
-  function saveFile(in options: SaveDialogOptions): Option<String> {
-    return pickSave(in options);
+  function saveFile(in options: SaveDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void {
+    pickSave(in options, window, done);
   }
 
-  function message(in options: MessageOptions): Option<usize> {
-    return alert(in options);
+  function message(in options: MessageOptions, window: isize, done: @thread(main) (answer: Option<usize>) => void): void {
+    alert(in options, window, done);
   }
 
   function minimizeWindow(window: isize): void {

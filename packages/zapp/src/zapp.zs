@@ -15,6 +15,7 @@ import { Host, NativeWindow, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, defaultMenu } from "./menu.zs";
 import { Toolbar } from "./toolbar.zs";
 import { View, WindowTree } from "./mount.zs";
+import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
 import { platform, platformHost } from "./target.zs";
 
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
@@ -282,6 +283,41 @@ export class WindowRef {
   // app in front of other apps.
   function focus(): void {
     platform().focusWindow(this.number());
+  }
+
+  // Sheets on this window: the user answers without leaving it, and other
+  // windows keep working. Each is none when the user cancels or the window
+  // isn't open. zapp/dialog has the same calls for the app's own panels.
+  async function openFile(in options: OpenDialogOptions): Option<String> {
+    const window = this.number();
+    if (window == 0) return Option.none;
+    return await openFileOn(in options, window);
+  }
+
+  async function openFiles(in options: OpenDialogOptions): Option<Array<String>> {
+    const window = this.number();
+    if (window == 0) return Option.none;
+    return await openFilesOn(in options, window);
+  }
+
+  async function openDirectory(in options: OpenDialogOptions): Option<String> {
+    const window = this.number();
+    if (window == 0) return Option.none;
+    return await openDirectoryOn(in options, window);
+  }
+
+  // Where to save, or none. Nothing is written.
+  async function saveFile(in options: SaveDialogOptions): Option<String> {
+    const window = this.number();
+    if (window == 0) return Option.none;
+    return await saveFileOn(in options, window);
+  }
+
+  // The index of the button pressed, or none.
+  async function message(in options: MessageOptions): Option<usize> {
+    const window = this.number();
+    if (window == 0) return Option.none;
+    return await messageOn(in options, window);
   }
 
   // The platform's number for the window; 0, which names none, when it isn't

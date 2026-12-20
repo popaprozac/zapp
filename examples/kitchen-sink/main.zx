@@ -12,7 +12,9 @@
 import console from "std/console";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
-import { Adaptive, App, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Font, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, openNamed, signal } from "zapp";
+import { Adaptive, App, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Font, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, openNamed, signal, spawn } from "zapp";
+import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
+import { Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
@@ -43,6 +45,42 @@ async function greetSlowly(in name: String): String throws Nothing {
   await delay(3000);
   console.log(`slow greeting finished for ${who}`);   // never printed for a cancelled call
   return `Hello slowly, ${who}! Z waited 3 s and the window kept running.`;
+}
+
+// Dialogs from Z: a sheet on a window, or the app's own panel. Each waits in
+// a spawned task, so the press returns at once and the app keeps running.
+function openOnWindow(window: WindowRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = OpenDialogOptions({ title: "Pick a file (a sheet on this window)" });
+    const path = await window.openFile(in options);
+    answer.set(chosen(in path));
+  });
+}
+
+function askOnWindow(window: WindowRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = MessageOptions({ message: "Keep this note?", detail: "A sheet on this window. Nothing is deleted.", buttons: Array<String>("Keep", "Delete") });
+    const pressed = await window.message(in options);
+    answer.set(match (pressed) {
+      some(index) => `pressed button ${index}`;
+      none => "no button";
+    });
+  });
+}
+
+function openOnItsOwn(answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
+    const path = await openFile(in options);
+    answer.set(chosen(in path));
+  });
+}
+
+function chosen(in path: Option<String>): String {
+  return match (path) {
+    some(text) => copy text;
+    none => "cancelled";
+  };
 }
 
 // The sidebar's right-click menu, built each time it opens: Reset shows only
@@ -90,7 +128,8 @@ function run(): i32 {
   const heard = events.listen(move (in event: Event): void => {
     last.set(copy event.line);
   });
-  const main = new WindowRef();
+  const mainWindow = new WindowRef();
+  const answered = signal("nothing yet");
   const pinned = signal(false);
   app.menu(Menu({ items: Array<MenuItem>(
     MenuItem.app,
@@ -106,7 +145,7 @@ function run(): i32 {
       MenuItem.item({ title: () => "Pinned", checked: move () => pinned.get(), onSelect: move () => pinned.set(!pinned.get()) }),
       MenuItem.item({ title: () => "Shown at Count 3 or More", visible: move () => count.get() >= 3, onSelect: move () => last.set("the item last at count 3 ran") }),
       MenuItem.separator,
-      MenuItem.item({ title: () => "Center Window", shortcut: Shortcut({ key: Key.c, shift: true }), onSelect: move () => main.center({ animate: true }) })
+      MenuItem.item({ title: () => "Center Window", shortcut: Shortcut({ key: Key.c, shift: true }), onSelect: move () => mainWindow.center({ animate: true }) })
     )}),
     MenuItem.window
   )}));
@@ -146,7 +185,7 @@ function run(): i32 {
   app.open(
     <Window
       title="Zapp progress"
-      ref={main}
+      ref={mainWindow}
       width={1000}
       height={700}
       minWidth={720}
@@ -160,9 +199,9 @@ function run(): i32 {
       <Column style={{ padding: Insets({ top: 32, right: 0, bottom: 0, left: 0 }), gap: 8 }}>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Button kind={ButtonKind.primary} onPress={count.set(count.get() + 1)}>Native +1</Button>
-          <Button kind={ButtonKind.plain} onPress={main.center()}>main.center()</Button>
-          <Button size={ControlSize.large} onPress={main.zoom()}>main.zoom()</Button>
-          <Button kind={ButtonKind.destructive} onPress={main.close()}>main.close()</Button>
+          <Button kind={ButtonKind.plain} onPress={mainWindow.center()}>mainWindow.center()</Button>
+          <Button size={ControlSize.large} onPress={mainWindow.zoom()}>mainWindow.zoom()</Button>
+          <Button kind={ButtonKind.destructive} onPress={mainWindow.close()}>mainWindow.close()</Button>
           <Text>count = {count.get()}</Text>
           <Spacer />
           <Text>Submitted {submits.get()} →</Text>
@@ -178,6 +217,13 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={openNamed("dates")}>Notes and Dates</Button>
           <Button size={ControlSize.small} onPress={openNamed("library")}>Library</Button>
           <Button size={ControlSize.small} onPress={openNamed("settings")}>Settings</Button>
+        </Row>
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>Dialogs from native:</Text>
+          <Button size={ControlSize.small} onPress={openOnWindow(mainWindow, answered)}>Open… (sheet)</Button>
+          <Button size={ControlSize.small} onPress={askOnWindow(mainWindow, answered)}>Ask… (sheet)</Button>
+          <Button size={ControlSize.small} onPress={openOnItsOwn(answered)}>Open… (app panel)</Button>
+          <Text lines={1} style={{ width: Length.grow(1) }}>{answered.get()}</Text>
         </Row>
         <Split>
           <Sidebar style={{ width: Length.fixed(190), padding: Insets.all(10), gap: 8 }} contextMenu={sidebarItems()}>

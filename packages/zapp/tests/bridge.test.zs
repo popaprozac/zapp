@@ -234,6 +234,21 @@ test "a task that doesn't wait answers in its call's batch" {
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":3}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}},{"id":3,"result":{"bridge":{"code":"bad-input","message":"expected JSON object"}}}],"messages":[],"errors":[]})`);
 }
 
+// A caller task: answers with the calling page's window.
+@thread(main)
+async function callerWindow(in caller: Caller, in input: Nothing): i32 throws Nothing {
+  return i32(caller.window);
+}
+
+@thread(main)
+test "a caller task gets the calling page's window" {
+  let session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.taskWithCaller("where", callerWindow)) }));
+  session.bind(Caller({ window: 7 }), (): void => {});
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"where\",\"id\":1}\n{\"value\":{}}");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}}],"messages":[],"errors":[]})`);
+}
+
 // Keeps each call's Reply so the test can answer it later, as a waiting task does.
 @thread(main)
 class Held {

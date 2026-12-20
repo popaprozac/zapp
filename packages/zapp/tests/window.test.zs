@@ -15,6 +15,8 @@ import { FlippedView, MacWindow, interpolateFrame, makeWindow, paintContainer } 
 import { nsTextAlignment } from "../src/macos/text.zs";
 import { CalendarDate, Interaction, ToolbarGroup, ToolbarKind, ToolbarSlot, WindowPane } from "../src/host.zs";
 import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
+import { message } from "../src/macos/dialog.zs";
+import { MessageOptions } from "../src/platform.zs";
 import { Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, TextAlign, TextStyle, TitleBar, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
 
 @thread(main)
@@ -129,6 +131,36 @@ test "an animated frame change on a hidden window applies at once" {
   expect(native.frame.size.width).toEqual(500.0);
   expect(native.frame.size.height).toEqual(400.0);
   native.close();
+}
+
+// What each sheet's dialog answered, in order.
+@thread(main)
+class Ended {
+  answers: Array<String>;
+
+  function add(inout this, in answer: Option<usize>): void {
+    match (answer) {
+      some(index) => this.answers.push(`${index}`);
+      none => this.answers.push("none");
+    }
+  }
+}
+
+@thread(main)
+test "closing a window ends its sheets, so each dialog answers none" {
+  const options = Window({ title: () => "", content: Spacer() });
+  const spec = specOf(in options);
+  const native = makeWindow(in spec);
+  native.releasedWhenClosed = false;
+  let ended = new Ended({ answers: Array<String>() });
+  const ask = MessageOptions({ message: "Save changes?" });
+  message(in ask, native.windowNumber, move (answer: Option<usize>): void => ended.add(in answer));
+  message(in ask, native.windowNumber, move (answer: Option<usize>): void => ended.add(in answer));   // queued behind the first
+  expect(ended.answers.length).toEqual(usize(0));
+  native.close();
+  expect(ended.answers.length).toEqual(usize(2));
+  expect(ended.answers[0]).toEqual("none");
+  expect(ended.answers[1]).toEqual("none");
 }
 
 @thread(main)

@@ -4,7 +4,7 @@ import AppKit from "AppKit/AppKit.h";
 import { thread } from "std/thread";
 
 @thread(main)
-function found(window: isize): AppKit.NSWindow | null {
+internal function found(window: isize): AppKit.NSWindow | null {
   return AppKit.NSApplication.sharedApplication.windowWithWindowNumber(window);
 }
 
