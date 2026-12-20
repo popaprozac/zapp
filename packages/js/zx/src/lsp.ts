@@ -152,7 +152,7 @@ async function fromEditor(message: Message): Promise<void> {
           kind: item.kind === "tag" ? 7 : 10, // Class, Property
           detail: item.detail,
           insertText: item.snippet,
-          insertTextFormat: item.kind === "prop" ? 2 : 1, // a prop's is a snippet
+          insertTextFormat: item.kind === "tag" ? 1 : 2, // a prop's and a key's are snippets
           sortText: `${item.required ? 0 : 1}${item.label}`,
         }));
         editor.send({ id: message.id, result: { isIncomplete: false, items } });

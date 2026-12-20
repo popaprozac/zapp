@@ -915,8 +915,10 @@ doesn't compile, so a new platform's work list is the traits, its
   on markup are its own (`src/editor.ts`), from the props contract: a tag
   shows its struct's fields and doc comment, a prop its field's type and
   comment, and completion offers the tags after `<` and a tag's props not yet
-  given. A tag is a struct that implements a trait some struct's children
-  are made of. It reads the text around the cursor, so it works while the
+  given. A key in a struct prop's `{{ }}` value, such as `gap` in
+  `style={{ gap: 8 }}`, hovers and completes as that struct's field; a
+  struct nested inside the value gets none. A tag is a struct that
+  implements a trait some struct's children are made of. It reads the text around the cursor, so it works while the
   markup is half typed. Tags the contract doesn't have, such as the app's own
   components, get none.
 

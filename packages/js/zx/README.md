@@ -63,9 +63,10 @@ checkout's code. It gives:
 
 - highlighting: Z's grammar, with tags, props, and `{expressions}` over it;
 - markup mistakes as you type;
-- hover on a tag (its struct's fields and doc comment) and on a prop (its
-  type and comment);
-- completion of tags after `<`, and of a tag's props not yet given;
+- hover on a tag (its struct's fields and doc comment), on a prop (its
+  type and comment), and on a key of a `{{ }}` value (its struct field's);
+- completion of tags after `<`, of a tag's props not yet given, and of a
+  `{{ }}` value's keys not yet given;
 - z's errors on open and save, on the `.zx` line and column.
 
 Its language server, `src/lsp.ts`, compiles each open `.zx` in memory and
