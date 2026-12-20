@@ -27,6 +27,8 @@ export {
   Column,
   DatePicker,
   DatePickerKind,
+  DropState,
+  DropTarget,
   Each,
   Image,
   List,

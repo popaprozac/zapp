@@ -18,6 +18,7 @@ import { Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
+import { dropZone } from "./components/drop-zone.zs";
 import { PaintedCard } from "./components/painted-card.zs";
 import { AppState, state } from "./state.zs";
 import { chatWindow } from "./windows/chat.zs";
@@ -246,6 +247,7 @@ function run(): i32 {
               )}
             </Pressable>
             <PaintedCard title="A painted card" />
+            {dropZone()}
             <Row
               style={{ width: Length.grow(1), padding: Insets.axes(8, 4) }}
               box={Box({

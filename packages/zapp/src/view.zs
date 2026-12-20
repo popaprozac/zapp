@@ -1058,6 +1058,68 @@ export class PressState {
   }
 }
 
+// A container that takes files dragged onto it from Finder or another app.
+// Its box and content read its state, as a Pressable's do: `over()` while
+// a drag carrying files is over it.
+@thread(main)
+export struct DropTarget implements View {
+  onDrop: @thread(main) (paths: Array<String>) => void;   // the dropped files' paths
+  content: @thread(main) (state: DropState) => View;   // one view, inside the padding
+  box?: @thread(main) (state: DropState) => Box throws NotReady;
+  style: Style = Style();
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const state = new DropState(tree.runtime());
+    const reported = state;
+    const drop = this.onDrop;
+    const settle = tree.settle;
+    const settles = tree.settle;
+    const target = tree.native.addDropTarget(parent, move (over: boolean): void => {
+      if (reported.apply(over)) settles();
+    }, move (paths: Array<String>): void => {
+      drop(paths);
+      settle();
+    });
+    const surface = tree.native.addContainer(target, false);
+    match (this.box) {
+      some(paint) => {
+        const painted = state;
+        tree.bindBox(surface, move (): Box => try paint(painted));
+      }
+      none => {}
+    }
+    const style = this.style;
+    let node = Node.container(Style({ ...style, stack: Direction.overlay }));
+    tree.place(node, target);
+    const build = this.content;
+    const content = build(state);
+    node.append(content.mount(inout tree, surface));
+    return node;
+  }
+}
+
+// A DropTarget's state, which its view sets. Reading it in the box or the
+// content subscribes them to it.
+@thread(main)
+export class DropState {
+  private overSignal: Signal<boolean>;
+
+  constructor(rt: Runtime) {
+    this.overSignal = rt.signal(false);
+  }
+
+  function over(): boolean {      // a drag carrying files is over it
+    return this.overSignal.get();
+  }
+
+  // Sets the signal if it differs; whether it did.
+  internal function apply(over: boolean): boolean {
+    if (this.overSignal.get() == over) return false;
+    this.overSignal.set(over);
+    return true;
+  }
+}
+
 @thread(main)
 export struct TextField implements View {
   value: Signal<String>;           // two-way: edits set it, sets show up

@@ -1,0 +1,25 @@
+// Files dragged onto it from Finder: it lights up while a drag is over it,
+// then says how many came and the first one's path.
+@thread(main);
+
+import { Insets, Length, Style } from "layout";
+import { Border, Box, Color, DropState, DropTarget, Text, View, signal } from "zapp";
+
+export function dropZone(): View {
+  const dropped = signal("Drop files here");
+  return (
+    <DropTarget
+      onDrop={(paths) => dropped.set(`${paths.length} dropped: ${paths[0]}`)}
+      style={{ width: Length.grow(1), padding: Insets.all(10) }}
+      box={(state: DropState) => Box({
+        background: state.over() ? Color.selection : Color.surface,
+        border: Border({ width: 1, color: state.over() ? Color.accent : Color.separator }),
+        radius: 8,
+      })}
+    >
+      {(state: DropState) => (
+        <Text lines={3}>{state.over() ? "Release to drop" : dropped.get()}</Text>
+      )}
+    </DropTarget>
+  );
+}

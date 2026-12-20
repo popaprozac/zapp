@@ -570,6 +570,28 @@ doesn't compile, so a new platform's work list is the traits, its
   })
   ```
 
+- `DropTarget` is a container that takes files dragged onto it from Finder
+  or another app. Its `DropState` has `over` (a drag carrying files is over
+  it), handed to `box` and to `content` as a Pressable's state is.
+  `onDrop` runs with the dropped files' paths, then the app settles. A drag
+  without files passes over it. To take drops on a whole window, put one
+  around the window's content. On macOS it is a view registered for file
+  URLs, and Finder shows the copy cursor over it. A WebView's page keeps its
+  own HTML5 drag and drop, which gives the files' contents but not their
+  paths: a WebView subclass can't yet hand a drag back to WebKit's own
+  handling in Z, so Zapp leaves the page's drops alone.
+
+  ```z
+  DropTarget({
+    onDrop: move (paths: Array<String>) => attach(paths),
+    box: (state: DropState) => Box({
+      border: Border({ width: 2, color: state.over() ? Color.accent : Color.separator }),
+      radius: 8,
+    }),
+    content: (state: DropState) => Text({ value: move () => state.over() ? "Release to attach" : "Drop files here" }),
+  })
+  ```
+
 - `Show` holds what its `child` builder makes while `when: () => boolean` is
   true. The child sits in the parent's stack as the parent's own child would,
   with its gaps and alignment; `Show` adds no view. Each time `when` turns
@@ -751,6 +773,7 @@ doesn't compile, so a new platform's work list is the traits, its
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
   | `Button` | push NSButton; borderless when plain | fit |
   | `Pressable` | NSView holding a flipped NSView that fills it | fit (layout) |
+  | `DropTarget` | NSView registered for file URLs, holding a flipped NSView that fills it | fit (layout) |
   | `TextField` | NSTextField | grow in width, fit in height |
   | `Checkbox` | NSButton, switch type | fit |
   | `Switch` | NSSwitch | fit |

@@ -24,6 +24,7 @@ import { NativePopover, makePopover } from "./popover.zs";
 import { NativeSheet, makeSheet } from "./sheet.zs";
 import { NativeTabs, makeTabs } from "./tabs.zs";
 import { FocusReport, focusMoved } from "./focus.zs";
+import { DropListener, makeDropTarget } from "./drop.zs";
 import { PressListener, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
 import { NativeToolbar, makeToolbar } from "./toolbar.zs";
@@ -45,6 +46,7 @@ export class MacWindow implements NativeWindow {
   private listeners: Array<Kept<Listener>>;   // native views hold them weakly
   private edits: Array<Kept<EditListener>>;
   private presses: Array<PressListener>;      // pressables hold them weakly; each knows its view
+  private dropTargets: Array<DropListener>;   // drop targets hold them weakly; each knows its view
   private pages: Array<Kept<Page>>;
   private lists: Array<Kept<ListParts>>;     // tables hold their data sources weakly
   private popovers: Array<Kept<NativePopover>>;   // by content view
@@ -109,6 +111,7 @@ export class MacWindow implements NativeWindow {
     this.listeners = Array<Kept<Listener>>();
     this.edits = Array<Kept<EditListener>>();
     this.presses = Array<PressListener>();
+    this.dropTargets = Array<DropListener>();
     this.pages = Array<Kept<Page>>();
     this.lists = Array<Kept<ListParts>>();
     this.popovers = Array<Kept<NativePopover>>();
@@ -347,6 +350,7 @@ export class MacWindow implements NativeWindow {
     this.listeners = Array<Kept<Listener>>();
     this.edits = Array<Kept<EditListener>>();
     this.presses = Array<PressListener>();
+    this.dropTargets = Array<DropListener>();
     this.lists = Array<Kept<ListParts>>();
     for (const kept of this.popovers) {
       kept.item.close();
@@ -415,6 +419,13 @@ export class MacWindow implements NativeWindow {
       index = index + 1;
     }
     this.presses = move presses;
+    let dropTargets = Array<DropListener>();
+    index = 0;
+    while (index < this.dropTargets.length) {
+      if (!gone.has(this.dropTargets[index].view)) dropTargets.push(this.dropTargets[index]);
+      index = index + 1;
+    }
+    this.dropTargets = move dropTargets;
     return removed;
   }
 
@@ -545,6 +556,12 @@ export class MacWindow implements NativeWindow {
     const listener = PressListener.create(this.views.length, pressed, changed);
     this.presses.push(listener);
     return this.add(parent, makePressable(listener), false);
+  }
+
+  function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId {
+    const listener = new DropListener({ view: this.views.length, over: over, dropped: dropped });
+    this.dropTargets.push(listener);
+    return this.add(parent, makeDropTarget(listener), false);
   }
 
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId {

@@ -387,6 +387,10 @@ export trait NativeWindow {
   // it has keyboard focus, or a screen reader's), `changed` when what it
   // reports changes. Disabled, it takes no press, hover, or focus.
   function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId;
+  // A view that takes files dragged onto it and holds one container, which
+  // fills it: `over` true when a drag carrying files comes over it, false
+  // when it leaves or drops; `dropped` with the files' paths on a drop.
+  function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId;
   // A page and its bridge session; `settle` after each message it handles.
   function addWebView(inout this, parent: ViewId, in page: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): ViewId;
   // A menu built from `items` each time it opens. A view without one passes
