@@ -1,9 +1,9 @@
 // A card that keeps its own state, the way a frontend component does: each
-// <PaintedCard /> has its own Select, Clip and Fade.
+// <PaintedCard /> has its own Select, Clip and Fade. Fade animates.
 @thread(main);
 
 import { Insets, Length, Style } from "layout";
-import { Border, Box, Button, Color, Column, Font, Row, Shadow, Text, TextStyle, View, signal } from "zapp";
+import { Border, Box, Button, Color, Column, Font, Row, Shadow, Text, TextStyle, View, animate, signal } from "zapp";
 
 export struct PaintedCardProps {
   title: String;
@@ -39,7 +39,7 @@ export function PaintedCard(props: PaintedCardProps): View {
           </Button>
           <Button onPress={clipped.set(!clipped.get())}>{clipped.get() ? "Unclip" : "Clip"}</Button>
         </Row>
-        <Button onPress={faded.set(!faded.get())}>{faded.get() ? "Unfade" : "Fade"}</Button>
+        <Button onPress={animate(() => faded.set(!faded.get()))}>{faded.get() ? "Unfade" : "Fade"}</Button>
       </Column>
     </Column>
   );

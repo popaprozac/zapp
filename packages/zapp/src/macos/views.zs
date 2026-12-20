@@ -8,10 +8,11 @@ import { Set } from "std/collections";
 import { thread } from "std/thread";
 import QuartzCore from "QuartzCore/CADisplayLink.h";
 import clock from "QuartzCore/CABase.h";
+import timing from "QuartzCore/CAMediaTimingFunction.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PopoverEdge, RowChange, Shadow, TextAlign, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PopoverEdge, RowChange, Shadow, TextAlign, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -32,6 +33,7 @@ import { NativeToolbar, makeToolbar } from "./toolbar.zs";
 @thread(main)
 export class MacWindow implements NativeWindow {
   private window: AppWindow;
+  private ticks: ViewTicks;   // what the window's view display link calls
   private root: HostView;
   private views: Array<WebKit.NSView>;        // by ViewId; the content view first
   private wraps: Array<boolean>;              // by ViewId: a text, measured wrapped
@@ -64,6 +66,7 @@ export class MacWindow implements NativeWindow {
 
   constructor(spec: WindowSpec) {
     this.window = makeWindow(in spec);
+    this.ticks = new ViewTicks({ run: (time: f64): boolean => false });
     // AppKit resizes it to the content area.
     this.root = new HostView(WebKit.NSMakeRect(0, 0, f64(spec.width), f64(spec.height)));
     this.sidebarItem = null;
@@ -734,7 +737,9 @@ export class MacWindow implements NativeWindow {
 
   function addPane(inout this, split: ViewId, width: f32, resized: @thread(main) () => void): ViewId {
     let pane = new HostView(WebKit.NSMakeRect(0, 0, f64(width), 0));
-    const id = this.add(split, pane, false);
+    // Not add(): the split takes the pane's first width from the frame it starts at.
+    this.views[split.index].addSubview(pane);
+    const id = this.register(split, pane, false);
     pane.listen(this.keep(id.index, resized));
     return id;
   }
@@ -935,9 +940,15 @@ export class MacWindow implements NativeWindow {
     }
   }
 
-  function setBox(view: ViewId, in box: Box): void {
+  function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
     match (this.containers[view.index]) {
-      some(container) => paintContainer(container, in box);
+      some(container) => match (animation) {
+        some(how) => {
+          const paint = copy box;
+          animated(how, move (): void => paintContainer(container, in paint));
+        }
+        none => paintContainer(container, in box);
+      }
       none => {}
     }
   }
@@ -992,6 +1003,18 @@ export class MacWindow implements NativeWindow {
   function size(view: ViewId): Size {
     const size = this.views[view.index].bounds.size;
     return Size({ width: math.toF32(size.width), height: math.toF32(size.height) });
+  }
+
+  function startTicks(tick: @thread(main) (time: f64) => boolean): boolean {
+    let ticks = this.ticks;
+    ticks.run = tick;
+    let window = this.window;
+    return window.startViewTicks(ticks);
+  }
+
+  function setClipped(view: ViewId, clipped: boolean): void {
+    const native = this.views[view.index];
+    native.clipsToBounds = clipped;
   }
 
   function setFrame(view: ViewId, frame: Frame): void {
@@ -1064,6 +1087,7 @@ export class MacWindow implements NativeWindow {
       }
       none => {}
     }
+    view.frame = WebKit.NSMakeRect(0, 0, 0, 0);   // where the host contract says a view starts
     into.addSubview(view);
     return this.register(parent, view, wraps);
   }
@@ -1604,6 +1628,31 @@ internal function paintContainer(view: FlippedView, in box: Box): void {
   clipChildren(view, in box);
 }
 
+// Runs `change` in an animation group, so the opacity it sets fades on the
+// compositor. With Reduce Motion on, it changes at once.
+@thread(main)
+function animated(how: Animation, change: @thread(main) () => void): void {
+  const still = WebKit.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+  const duration = still ? f64(0) : how.duration;
+  const curve = how.curve;
+  WebKit.NSAnimationContext.runAnimationGroup(move (context: WebKit.NSAnimationContext): void => {
+    context.duration = duration;
+    context.timingFunction = timingOf(curve);
+    context.allowsImplicitAnimation = true;
+    change();
+  });
+}
+
+@thread(main)
+function timingOf(curve: Curve): timing.CAMediaTimingFunction {
+  match (curve) {
+    linear => return timing.CAMediaTimingFunction.functionWithName(timing.kCAMediaTimingFunctionLinear);
+    easeIn => return timing.CAMediaTimingFunction.functionWithName(timing.kCAMediaTimingFunctionEaseIn);
+    easeOut => return timing.CAMediaTimingFunction.functionWithName(timing.kCAMediaTimingFunctionEaseOut);
+    easeInOut => return timing.CAMediaTimingFunction.functionWithName(timing.kCAMediaTimingFunctionEaseInEaseOut);
+  }
+}
+
 // A clipping box cuts its children to its shape inside its border, like CSS's
 // overflow: hidden. The first time, they move into a clipper above the
 // backdrop; it stays, and fills the view again when the box stops clipping.
@@ -1781,6 +1830,8 @@ class SplitView extends WebKit.NSSplitView {
 class AppWindow extends WebKit.NSWindow {
   private focus: Option<Weak<FocusReport>>;
   private displayLink: QuartzCore.CADisplayLink | null;   // only while a transition runs
+  private viewLink: QuartzCore.CADisplayLink | null;      // only while views in it move
+  private viewTicks: Option<Weak<ViewTicks>>;           // the MacWindow holds it
   private startFrame: WebKit.CGRect;
   private targetFrame: WebKit.CGRect;
   private restoreFrame: WebKit.CGRect;   // what unzooming returns to
@@ -1805,6 +1856,8 @@ class AppWindow extends WebKit.NSWindow {
       defer: false
     );
     this.displayLink = null;
+    this.viewLink = null;
+    this.viewTicks = Option.none;
     this.startFrame = rect;
     this.targetFrame = rect;
     this.restoreFrame = rect;
@@ -1990,12 +2043,39 @@ class AppWindow extends WebKit.NSWindow {
     if (progress >= 1 && this.updateRestoreOnCompletion) this.restoreFrame = this.frame;
   }
 
+  // Calls `ticks` at each display refresh until it returns false; false when
+  // the window can't animate now.
+  function startViewTicks(inout this, ticks: ViewTicks): boolean {
+    if (!this.canAnimate()) return false;
+    this.viewTicks = Option.some(weak ticks);
+    if (this.viewLink == null) this.viewLink = createViewDisplay(this);
+    return true;
+  }
+
+  function onViewTick(inout this, in link: QuartzCore.CADisplayLink): void as "zappViewTick:" {
+    const active = this.viewLink;
+    if (active == null || link != active) {
+      link.invalidate();
+      return;
+    }
+    if (!ticked(copy this.viewTicks, link.targetTimestamp)) this.stopViewTicks();
+  }
+
+  // The link retains the window, so ticking ends by invalidating it.
+  private function stopViewTicks(inout this): void {
+    this.viewTicks = Option.none;
+    const link = this.viewLink;
+    if (link != null) link.invalidate();
+    this.viewLink = null;
+  }
+
   // WindowEvents reports the close, from inside super.close(). Calls into
   // AppKit go through super, which lets go of the window, so AppKit can call
   // back into it: any other call, or Z code run here, would trap.
   override function close(inout this): void as "close" {
     this.closing = true;
     this.stopTransition();
+    this.stopViewTicks();
     // A sheet left on a closed window never ends, so a dialog waiting on it
     // would wait forever. Cancel ends each: a waiting dialog gets none. The
     // next queued sheet attaches as one ends.
@@ -2042,10 +2122,42 @@ class AppWindow extends WebKit.NSWindow {
   }
 }
 
+// What a window's display link calls while views in it move. A class: the
+// window holds it weakly, since a native class stores no closure.
+@thread(main)
+class ViewTicks {
+  run: @thread(main) (time: f64) => boolean;
+}
+
+@thread(main)
+function ticked(link: Option<Weak<ViewTicks>>, time: f64): boolean {
+  let going = false;
+  match (in link) {
+    some(weakTicks) => {
+      const upgraded = attempt weakTicks.upgrade();
+      match (upgraded) {
+        success(ticks) => going = ticks.run(time);
+        failure(error) => {}
+      }
+    }
+    none => {}
+  }
+  return going;
+}
+
 // A display link on the window's screen, ticking at up to its refresh rate.
 @thread(main)
+function createViewDisplay(in window: AppWindow): QuartzCore.CADisplayLink {
+  return scheduled(window, window.displayLinkWithTarget(window, selector: objc.selector(AppWindow.onViewTick)));
+}
+
+@thread(main)
 function createDisplay(in window: AppWindow): QuartzCore.CADisplayLink {
-  const link = window.displayLinkWithTarget(window, selector: objc.selector(AppWindow.onDisplay));
+  return scheduled(window, window.displayLinkWithTarget(window, selector: objc.selector(AppWindow.onDisplay)));
+}
+
+@thread(main)
+function scheduled(in window: AppWindow, link: QuartzCore.CADisplayLink): QuartzCore.CADisplayLink {
   const screen = window.screen;
   if (screen != null) {
     const maximum = f32(screen.maximumFramesPerSecond);

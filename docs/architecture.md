@@ -148,6 +148,35 @@ doesn't compile, so a new platform's work list is the traits, its
   }
   // onPress: move (): void => refresh(status)
   ```
+- `animate(run)` runs `run`, then animates what its writes change when the
+  next settle shows them (`app.animate(run, animation)` on any App), as
+  SwiftUI's `withAnimation` does. Zapp moves each view whose frame the new
+  layout changes a step at every display refresh, from where it shows now,
+  so a change made mid-way turns back from there. What `Show` or `Each`
+  adds grows in from nothing where it goes, and what they take away
+  shrinks out where it is and then goes, cut to its bounds while it does
+  (a box's shadow too); the views around it move in step. A `Show` shown
+  again while its child shrinks out puts a new child in its place, growing
+  from that height. A box's `opacity` fades on the platform's compositor.
+  Text, a page's content, and anything else a write changes show at once;
+  a `List` animates its own rows. `Animation` gives the `duration` in
+  seconds (0.25 by default) and the `curve`, one of CoreAnimation's:
+  `Curve.linear`, `easeIn`, `easeOut`, or `easeInOut` (the default). `run`
+  is a non-escaping parameter, so a plain closure that captures signals
+  needs no `move`. Writes that change nothing animate nothing later. With
+  Reduce Motion on, or in a hidden window, changes show at once.
+
+  Frames step on the main thread: the host calls back at each refresh
+  (`startTicks`; on macOS a `CADisplayLink` on the window's screen) and
+  core code sets each moving view's frame (`setFrame`), so a platform
+  animates with nothing more. A motion ends on time however busy the main
+  thread is, in fewer steps when frames drop. On a 120 Hz MacBook Pro, 200
+  moving views took about 0.5 ms a refresh and 1,000 about 2.3 ms.
+
+  ```zx
+  <Button onPress={animate(() => open.set(!open.get()))}>Details</Button>
+  <Button onPress={animate(() => faded.set(true), Animation({ duration: 0.4, curve: Curve.easeOut }))}>Fade</Button>
+  ```
 - App state that windows and deep views share lives the way Zapp keeps its
   runtime: in a module-level `Once` holding a class whose fields are
   signals. Any function reads it with `get()`, so no view takes it as a
