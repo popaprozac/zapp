@@ -13,7 +13,7 @@ import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
 import { addFontFile, appFile, nsFont } from "../src/macos/font.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { Animation, CalendarDate, Curve, Interaction, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "../src/host.zs";
+import { Animation, CalendarDate, Curve, ImageSource, Interaction, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "../src/host.zs";
 import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
@@ -273,7 +273,6 @@ test "WebView options reach the WebView and its configuration" {
   const web = WebView({
     entry: "web/index.html",
     inspectable: true,
-    zoom: 1.25,
     pinchToZoom: true,
     underPageColor: Color.rgb(Rgb({ red: 0.25, green: 0.5, blue: 0.75 })),
     userAgent: "Notes/2.0",
@@ -283,7 +282,6 @@ test "WebView options reach the WebView and its configuration" {
   const spec = pageSpecOf(in web);
   const view: WebKit.WKWebView = makeWebView(in spec, configuration, false);
   expect(view.inspectable).toEqual(true);
-  expect(view.pageZoom).toEqual(1.25);
   expect(view.allowsMagnification).toEqual(true);
   const agent = view.customUserAgent;
   expect(agent != null).toEqual(true);
@@ -560,11 +558,10 @@ test "Return in a field submits it; in a field without onSubmit, it presses the 
     tally.primary = tally.primary + 1;
   });
   window.setButtonKind(button, ButtonKind.primary);
-  const empty = "";
-  const own = window.addTextField(window.content(), in empty, (in text: String): void => {}, Option.some(move (): void => {
+  const own = window.addTextField(window.content(), (in text: String): void => {}, Option.some(move (): void => {
     tally.submits = tally.submits + 1;
   }));
-  const plain = window.addTextField(window.content(), in empty, (in text: String): void => {}, Option.none);
+  const plain = window.addTextField(window.content(), (in text: String): void => {}, Option.none);
   const submitting = viewAt(window, Array<usize>(1));
   const passing = viewAt(window, Array<usize>(2));
   expect(submitting != null && passing != null).toEqual(true);
@@ -1060,9 +1057,10 @@ test "a stepper has its step and range and reports the user's steps" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const seen = new Reported({ text: "" });
-  const stepper = window.addStepper(window.content(), 2, move (value: f64): void => {
+  const stepper = window.addStepper(window.content(), move (value: f64): void => {
     seen.text = `${seen.text}${value}; `;
   });
+  window.setStep(stepper, 2);
   window.setRange(stepper, 0, 5);
   window.setValue(stepper, 2);
   const found = viewAt(window, Array<usize>(0));
@@ -1205,7 +1203,7 @@ test "a toolbar's search field reports its text as the user types, and submits o
   const options = Window({ title: () => "", width: 600, height: 400, content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const seen = new Reported({ text: "" });
-  const slots = Array<ToolbarSlot>(ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.search, label: "Search", icon: Option.none }));
+  const slots = Array<ToolbarSlot>(ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.search }));
   window.setToolbar(in slots, (index: usize): void => {}, move (index: usize, in text: String): void => {
     seen.text = `${seen.text}${text}; `;
   }, move (index: usize): void => {
@@ -1243,6 +1241,77 @@ test "a toolbar's search field reports its text as the user types, and submits o
 }
 
 @thread(main)
+test "a toolbar button's label and icon, and a search field's placeholder, change after the toolbar is set" {
+  const options = Window({ title: () => "", width: 600, height: 400, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const slots = Array<ToolbarSlot>(
+    ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.button }),
+    ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.search })
+  );
+  window.setToolbar(in slots, (index: usize): void => {}, (index: usize, in text: String): void => {}, (index: usize): void => {});
+  window.setToolbarLabel(0, "Play");
+  const icon = ImageSource.symbol("play.fill");
+  window.setToolbarIcon(0, in icon);
+  window.setToolbarLabel(1, "Search 3 notes");
+  window.setToolbarLabel(0, "Pause");
+  let native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native != null) {
+    const toolbar = native.toolbar;
+    expect(toolbar != null).toEqual(true);
+    if (toolbar != null) {
+      const button = toolbar.items.objectAtIndex(0);
+      expect(button instanceof WebKit.NSToolbarItem).toEqual(true);
+      if (button instanceof WebKit.NSToolbarItem) {
+        const label: String = button.label;
+        expect(label).toEqual("Pause");
+        expect(button.image != null).toEqual(true);
+      }
+      const search = toolbar.items.objectAtIndex(1);
+      expect(search instanceof WebKit.NSSearchToolbarItem).toEqual(true);
+      if (search instanceof WebKit.NSSearchToolbarItem) {
+        const placeholder = search.searchField.placeholderString;
+        expect(placeholder != null).toEqual(true);
+        if (placeholder != null) {
+          const text: String = placeholder;
+          expect(text).toEqual("Search 3 notes");
+        }
+      }
+    }
+  }
+}
+
+@thread(main)
+test "a field's placeholder and each tab's label change in AppKit" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const field = window.addTextField(window.content(), (in text: String): void => {}, Option.none);
+  window.setPlaceholder(field, "Name");
+  const tabs = window.addTabs(window.content(), (index: usize): void => {});
+  const first = window.addTab(tabs);
+  const second = window.addTab(tabs);
+  window.setTabLabel(second, "Advanced");
+  window.setTabLabel(first, "General");
+  const typed = viewAt(window, Array<usize>(0));
+  expect(typed instanceof WebKit.NSTextField).toEqual(true);
+  if (typed instanceof WebKit.NSTextField) {
+    const placeholder = typed.placeholderString;
+    expect(placeholder != null).toEqual(true);
+    if (placeholder != null) {
+      const text: String = placeholder;
+      expect(text).toEqual("Name");
+    }
+  }
+  const tabView = viewAt(window, Array<usize>(1));
+  expect(tabView instanceof WebKit.NSTabView).toEqual(true);
+  if (tabView instanceof WebKit.NSTabView) {
+    const general: String = tabView.tabViewItemAtIndex(0).label;
+    const advanced: String = tabView.tabViewItemAtIndex(1).label;
+    expect(`${general}, ${advanced}`).toEqual("General, Advanced");
+  }
+}
+
+@thread(main)
 test "a window with a sidebar and an inspector splits into AppKit's panes, and its toolbar follows their edges" {
   const options = Window({ title: () => "", width: 900, height: 500, sidebar: Spacer(), inspector: Spacer(), content: Spacer() });
   let window = new MacWindow(specOf(in options));
@@ -1255,10 +1324,10 @@ test "a window with a sidebar and an inspector splits into AppKit's panes, and i
     expect(controller instanceof WebKit.NSSplitViewController).toEqual(true);
     if (controller instanceof WebKit.NSSplitViewController) expect(controller.splitViewItems.count).toEqual(usize(3));
     const slots = Array<ToolbarSlot>(
-      ToolbarSlot({ group: ToolbarGroup.sidebar, kind: ToolbarKind.toggleSidebar, label: "", icon: Option.none }),
-      ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.button, label: "Add", icon: Option.none }),
-      ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.search, label: "Search", icon: Option.none }),
-      ToolbarSlot({ group: ToolbarGroup.inspector, kind: ToolbarKind.toggleInspector, label: "", icon: Option.none })
+      ToolbarSlot({ group: ToolbarGroup.sidebar, kind: ToolbarKind.toggleSidebar }),
+      ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.button }),
+      ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.search }),
+      ToolbarSlot({ group: ToolbarGroup.inspector, kind: ToolbarKind.toggleInspector })
     );
     window.setToolbar(in slots, (index: usize): void => {}, (index: usize, in text: String): void => {}, (index: usize): void => {});
     const toolbar = native.toolbar;

@@ -232,6 +232,20 @@ export class MacWindow implements NativeWindow {
     }
   }
 
+  function setToolbarLabel(index: usize, in label: String): void {
+    match (in this.toolbar) {
+      some(toolbar) => toolbar.setLabel(index, in label);
+      none => {}
+    }
+  }
+
+  function setToolbarIcon(index: usize, in icon: ImageSource): void {
+    match (in this.toolbar) {
+      some(toolbar) => toolbar.setIcon(index, in icon);
+      none => {}
+    }
+  }
+
   function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId {
     const content = new HostView(WebKit.NSMakeRect(0, 0, 0, 0));
     const id = this.register(anchor, content, false);
@@ -455,9 +469,8 @@ export class MacWindow implements NativeWindow {
     return id;
   }
 
-  function addTextField(inout this, parent: ViewId, in placeholder: String, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
+  function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
     let control = new EditableField(WebKit.NSMakeRect(0, 0, 0, 0));
-    control.placeholderString = copy placeholder;
     const listener = new EditListener({ run: edited });
     control.listen(listener);
     const id = this.add(parent, control, false);
@@ -511,11 +524,11 @@ export class MacWindow implements NativeWindow {
     return id;
   }
 
-  function addStepper(inout this, parent: ViewId, step: f64, stepped: @thread(main) (value: f64) => void): ViewId {
+  function addStepper(inout this, parent: ViewId, stepped: @thread(main) (value: f64) => void): ViewId {
     const control = WebKit.NSStepper.alloc().init();
     control.minValue = 0;
     control.maxValue = 1;
-    control.increment = step;
+    control.increment = 1;
     control.autorepeat = true;
     control.valueWraps = false;
     const id = this.add(parent, control, false);
@@ -752,12 +765,14 @@ export class MacWindow implements NativeWindow {
   }
 
   // The tab's view isn't a subview: the tab view shows it while it's selected.
-  function addTab(inout this, tabs: ViewId, label: String): ViewId {
+  function addTab(inout this, tabs: ViewId): ViewId {
     const content = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
+    const id = this.register(tabs, content, false);
+    const identifier = tabIdentifier(id);
     for (const kept of this.tabViews) {
-      if (kept.view == tabs.index) kept.item.add(label, content);
+      if (kept.view == tabs.index) kept.item.add(in identifier, content);
     }
-    return this.register(tabs, content, false);
+    return id;
   }
 
   function addWebView(inout this, parent: ViewId, in spec: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): ViewId {
@@ -862,6 +877,28 @@ export class MacWindow implements NativeWindow {
       native.minValue = min;
       native.maxValue = max;
     }
+  }
+
+  function setStep(view: ViewId, step: f64): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSStepper) native.increment = step;
+  }
+
+  function setPlaceholder(view: ViewId, in placeholder: String): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.NSTextField) native.placeholderString = copy placeholder;
+  }
+
+  function setTabLabel(tab: ViewId, in label: String): void {
+    const identifier = tabIdentifier(tab);
+    for (const kept of this.tabViews) {
+      kept.item.setLabel(in identifier, in label);
+    }
+  }
+
+  function setPageZoom(view: ViewId, zoom: f64): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.WKWebView) native.pageZoom = zoom;
   }
 
   function setValue(view: ViewId, value: f64): void {
@@ -2232,4 +2269,9 @@ class EditableField extends WebKit.NSTextField {
       none => {}
     }
   }
+}
+
+// What a tab view knows a tab by: the view the tab shows.
+function tabIdentifier(tab: ViewId): String {
+  return `zapp.tab.${tab.index}`;
 }

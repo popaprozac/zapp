@@ -6,7 +6,7 @@ import { delay } from "std/time";
 import { Signal } from "signals";
 import { View } from "../src/mount.zs";
 import { Button, Column, Each, Show, Text } from "../src/view.zs";
-import { Animation, Box, Curve, WindowState } from "../src/host.zs";
+import { Animation, Box, Curve, ImageSource, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, NamedWindow, Window, animate, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
@@ -375,7 +375,7 @@ test "a pane's shown signal is two-way" {
 }
 
 @thread(main)
-test "a toolbar's buttons press and settle, follow enabled, and its search field is two-way" {
+test "a toolbar's buttons press and settle, follow their label, icon and enabled, and its search field is two-way" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -389,7 +389,12 @@ test "a toolbar's buttons press and settle, follow enabled, and its search field
     toolbar: Toolbar({
       sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
       content: Array<ToolbarItem>(
-        ToolbarItem.button(ToolbarButton({ label: "Add", enabled: move () => count.get() < 2, onPress: move (): void => count.set(count.get() + 1) })),
+        ToolbarItem.button(ToolbarButton({
+          label: move () => count.get() < 2 ? "Add" : "Full",
+          icon: move () => ImageSource.symbol(count.get() < 2 ? "plus" : "checkmark"),
+          enabled: move () => count.get() < 2,
+          onPress: move (): void => count.set(count.get() + 1),
+        })),
         ToolbarItem.flexibleSpace,
         ToolbarItem.search(ToolbarSearch({ value: query, onSubmit: move (): void => submits.set(submits.get() + 1) }))
       ),
@@ -397,11 +402,11 @@ test "a toolbar's buttons press and settle, follow enabled, and its search field
     }),
     content: content,
   }));
-  expect(log.takeStarting(Array<String>("toolbar"))).toEqual("toolbar sidebar toggleSidebar, content button Add, content flexibleSpace, content search Search, inspector toggleInspector\ntoolbar enabled 1 = true\ntoolbar text 3 = ");
+  expect(log.takeStarting(Array<String>("toolbar"))).toEqual("toolbar sidebar toggleSidebar, content button, content flexibleSpace, content search, inspector toggleInspector\ntoolbar label 1 = Add\ntoolbar icon 1 = symbol plus\ntoolbar enabled 1 = true\ntoolbar label 3 = Search\ntoolbar text 3 = ");
   let window = host.windows[0];
   window.pressToolbar(1);
   window.pressToolbar(1);
-  expect(log.takeStarting(Array<String>("toolbar", "text"))).toEqual("text 1 = 1 \ntoolbar enabled 1 = true\ntext 1 = 2 \ntoolbar enabled 1 = false");
+  expect(log.takeStarting(Array<String>("toolbar", "text"))).toEqual("text 1 = 1 \ntoolbar label 1 = Add\ntoolbar icon 1 = symbol plus\ntoolbar enabled 1 = true\ntext 1 = 2 \ntoolbar label 1 = Full\ntoolbar icon 1 = symbol checkmark\ntoolbar enabled 1 = false");
   window.editToolbar(3, "cat");
   expect(query.get()).toEqual("cat");
   window.submitToolbar(3);

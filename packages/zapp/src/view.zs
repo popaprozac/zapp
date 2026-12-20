@@ -1162,7 +1162,7 @@ export class DropState {
 @thread(main)
 export struct TextField implements View {
   value: Signal<String>;           // two-way: edits set it, sets show up
-  placeholder: String = "";
+  placeholder?: @thread(main) () => String throws NotReady;   // shown while it's empty
   onSubmit?: @thread(main) () => void;   // Return in the field; unset, Return presses the window's primary button
   focused?: Signal<boolean>;   // two-way: true while it has keyboard focus; set true to take focus, false to give it back
   style: Style = Style({ width: Length.grow(1) });
@@ -1181,12 +1181,16 @@ export struct TextField implements View {
       }
       none => {}
     }
-    const control = tree.native.addTextField(parent, in this.placeholder, move (in text: String): void => {
+    const control = tree.native.addTextField(parent, move (in text: String): void => {
       edits.set(copy text);
       settle();
     }, submitted);
     const node = Node.leaf(this.style, tree.native.measure(control));
     tree.place(node, control);
+    match (this.placeholder) {
+      some(read) => tree.bindPlaceholder(control, node, read);
+      none => {}
+    }
     tree.bindField(control, this.value);
     tree.bindFocus(control, this.focused);
     return node;
@@ -1254,8 +1258,8 @@ export struct Switch implements View {
 @thread(main)
 export struct Slider implements View {
   value: Signal<f64>;
-  min: f64 = 0.0;
-  max: f64 = 1.0;
+  min: @thread(main) () => f64 throws NotReady = () => 0.0;
+  max: @thread(main) () => f64 throws NotReady = () => 1.0;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
@@ -1268,9 +1272,9 @@ export struct Slider implements View {
       value.set(dragged);
       settle();
     });
-    tree.native.setRange(control, this.min, this.max);
     const node = Node.leaf(this.style, tree.native.measure(control));
     tree.place(node, control);
+    tree.bindRange(control, this.min, this.max, this.value);
     const shown = this.value;
     tree.bindValue(control, move (): f64 => shown.get());
     tree.bindControl(control, node, this.enabled, this.size);
@@ -1311,9 +1315,9 @@ export struct TextArea implements View {
 @thread(main)
 export struct Stepper implements View {
   value: Signal<f64>;
-  min: f64 = 0.0;
-  max: f64 = 100.0;
-  step: f64 = 1.0;
+  min: @thread(main) () => f64 throws NotReady = () => 0.0;
+  max: @thread(main) () => f64 throws NotReady = () => 100.0;
+  step: @thread(main) () => f64 throws NotReady = () => 1.0;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
@@ -1322,13 +1326,14 @@ export struct Stepper implements View {
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const value = this.value;
     const settle = tree.settle;
-    const control = tree.native.addStepper(parent, this.step, move (stepped: f64): void => {
+    const control = tree.native.addStepper(parent, move (stepped: f64): void => {
       value.set(stepped);
       settle();
     });
-    tree.native.setRange(control, this.min, this.max);
     const node = Node.leaf(this.style, tree.native.measure(control));
     tree.place(node, control);
+    tree.bindRange(control, this.min, this.max, this.value);
+    tree.bindStep(control, this.step);
     const shown = this.value;
     tree.bindValue(control, move (): f64 => shown.get());
     tree.bindControl(control, node, this.enabled, this.size);
@@ -1469,7 +1474,7 @@ export struct WebView implements View {
   focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
   inspectable: boolean = false;    // Safari's Web Inspector may attach (Develop menu); macOS 13.3+
-  zoom: f64 = 1;                   // page zoom, like View > Zoom In in Safari
+  zoom: @thread(main) () => f64 throws NotReady = () => 1;   // page zoom, like View > Zoom In in Safari
   pinchToZoom: boolean = false;    // a trackpad pinch magnifies the page
   underPageColor?: Color;          // past the page's edges when it scrolls beyond them; else the page's background
   userAgent?: String;              // replaces WebKit's user agent
@@ -1495,6 +1500,7 @@ export struct WebView implements View {
     const page = tree.native.addWebView(parent, in spec, session, settle);
     const node = Node.leaf(this.style, measureNothing());
     tree.place(node, page);
+    tree.bindPageZoom(page, this.zoom);
     tree.bindFocus(page, this.focused);
     return node;
   }
@@ -1504,7 +1510,7 @@ export struct WebView implements View {
 // the tab is selected.
 @thread(main)
 export struct Tab {
-  label: String;
+  label: @thread(main) () => String throws NotReady;
   content: @thread(main) () => View;
 }
 
@@ -1530,7 +1536,9 @@ export struct Tabs implements View {
     const opened = new OpenedTabs({ views: Array<ViewId>(), builds: Array<@thread(main) () => View>(), mounted: Array<Option<Mounted>>() });
     let adding = opened;
     for (const tab of this.tabs) {
-      adding.views.push(tree.native.addTab(tabView, copy tab.label));
+      const view = tree.native.addTab(tabView);
+      tree.bindTabLabel(view, tab.label);
+      adding.views.push(view);
       adding.builds.push(tab.content);
       adding.mounted.push(Option.none);
     }
@@ -1633,7 +1641,6 @@ internal function pageSpecOf(in web: WebView): PageSpec {
   return PageSpec({
     entry: copy web.entry,
     inspectable: web.inspectable,
-    zoom: web.zoom,
     pinchToZoom: web.pinchToZoom,
     underPageColor: web.underPageColor,
     userAgent: copy web.userAgent,

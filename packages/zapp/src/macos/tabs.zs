@@ -12,17 +12,26 @@ export class NativeTabs {
   events: TabEvents;
   delegate: objc.Adapter<WebKit.NSTabViewDelegate>;   // the tab view holds it weakly
 
-  // A tab labeled `label` that shows `content`, at the end. AppKit selects
-  // the first tab it gets; that isn't the user's doing.
-  function add(label: String, content: WebKit.NSView): void {
-    const item = WebKit.NSTabViewItem.alloc().initWithIdentifier(null);
-    item.label = label;
+  // An unlabeled tab known by `identifier` that shows `content`, at the end.
+  // AppKit selects the first tab it gets; that isn't the user's doing.
+  function add(in identifier: String, content: WebKit.NSView): void {
+    const item = WebKit.NSTabViewItem.alloc().initWithIdentifier(WebKit.NSString.stringWithString(identifier));
     item.view = content;
     let events = this.events;
     events.quiet = true;
     const view = this.view;
     view.addTabViewItem(item);
     events.quiet = false;
+  }
+
+  // Labels the tab known by `identifier`, if it's one of these.
+  function setLabel(in identifier: String, in label: String): void {
+    const view = this.view;
+    const at = view.indexOfTabViewItemWithIdentifier(WebKit.NSString.stringWithString(identifier));
+    if (at < 0 || at >= view.numberOfTabViewItems) return;
+    const item = view.tabViewItemAtIndex(at);
+    const shown: String = item.label;
+    if (shown != label) item.label = copy label;
   }
 
   // Selects the tab at `index`; past the tabs, keeps the selected one.

@@ -251,8 +251,9 @@ doesn't compile, so a new platform's work list is the traits, its
   Return), a `space`, a `flexibleSpace`, or `toggleSidebar` and
   `toggleInspector`, which AppKit runs. The search field's text reaches
   `value` as the user types and on clearing. The items are
-  set once, when the window opens; a button's `enabled` and a search's
-  `value` follow their signals.
+  set once, when the window opens; a button's `label`, `icon` and
+  `enabled`, and a search's `value` and `placeholder`, follow their
+  signals.
 - Zooming, from any source (the green button, the title bar, Window > Zoom,
   `zoom`, the `zoomed` signal), animates a frame at a time: AppKit picks the
   target, then a display link on the window's screen sets a plain frame on
@@ -407,14 +408,18 @@ doesn't compile, so a new platform's work list is the traits, its
   and `contextMenu` don't take `try`. `TextField` takes a
   `Signal<String>`: edits set it, and sets show in the field. The form
   controls are two-way the same way: `Checkbox` and `Switch` take a
-  `Signal<boolean>`, `Slider` a `Signal<f64>` between its `min` and `max`
-  (0 to 1 by default) that updates as the knob drags, and `Picker` (a pop-up
+  `Signal<boolean>`, `Slider` a `Signal<f64>` between its reactive `min`
+  and `max` (0 to 1 by default) that updates as the knob drags, and `Picker` (a pop-up
   button) and `Segmented` a `Signal<usize>`, the index of the chosen entry in
   their reactive `options`. A selection past the options shows none chosen;
   Zapp leaves the signal as it is. `TextArea` takes a `Signal<String>` like a
   field, for many lines of plain text, and scrolls. `Stepper` takes a
   `Signal<f64>` that its arrows change by `step` (1) between `min` and `max`
-  (0 to 100); it shows no number, so a Text beside it does. `DatePicker`
+  (0 to 100), all three reactive; it shows no number, so a Text beside it
+  does. A range that moves past the value clamps it: the signal takes the
+  nearest end of the range, as the control shows, and keeps it if the range
+  grows again. A
+  `TextField`'s `placeholder` is reactive too. `DatePicker`
   takes a `Signal<CalendarDate>`, a day as `{ year, month, day }` with no
   time or time zone, shown as a compact field or (`kind: calendar`) a month's
   calendar; a day past its month's end shows as the day it rolls over to, and
@@ -632,7 +637,7 @@ doesn't compile, so a new platform's work list is the traits, its
   ```z
   Show({
     when: move () => editing.get(),
-    child: move (): View => TextField({ value: draft, placeholder: "Title" }),
+    child: move (): View => TextField({ value: draft, placeholder: () => "Title" }),
   })
   ```
 
@@ -686,8 +691,8 @@ doesn't compile, so a new platform's work list is the traits, its
 
   ```z
   Tabs({ selection: page, tabs: Array<Tab>(
-    Tab({ label: "General", content: (): View => Text({ value: () => "General settings" }) }),
-    Tab({ label: "Advanced", content: (): View => Text({ value: () => "Advanced settings" }) })
+    Tab({ label: () => "General", content: (): View => Text({ value: () => "General settings" }) }),
+    Tab({ label: move () => `Advanced (${changes.get()})`, content: (): View => Text({ value: () => "Advanced settings" }) })
   ) })
   ```
 
@@ -852,9 +857,10 @@ doesn't compile, so a new platform's work list is the traits, its
   `navigationPolicy` in `src/navigation.zs` decides each navigation without
   WebKit; the backend reports it (scheme, host, target frame, download) and
   acts on the answer. All WebViews share the default persistent data store.
-- `WebView` options, set once when the view is built: `inspectable` (Safari's
-  Web Inspector can attach through its Develop menu; macOS 13.3+; default
-  off, and on in dev mode), `zoom` (page zoom, default 1), `pinchToZoom` (trackpad
+- `WebView`'s `zoom` (page zoom, as View > Zoom In in Safari; default 1) is
+  reactive. Its other options are set once when the view is built:
+  `inspectable` (Safari's Web Inspector can attach through its Develop menu;
+  macOS 13.3+; default off, and on in dev mode), `pinchToZoom` (trackpad
   magnification, default off), `underPageColor` (a `Color`,
   shown past the page's edges when it scrolls beyond them, and in the strip a
   live resize uncovers before WebKit redraws the page; default the page's own
@@ -865,7 +871,7 @@ doesn't compile, so a new platform's work list is the traits, its
   WebView({
     entry: "web/index.html",
     inspectable: true,
-    zoom: 1.25,
+    zoom: move () => pageZoom.get(),
     underPageColor: Color.rgb(Rgb({ red: 0.12, green: 0.12, blue: 0.13 })),
   })
   ```
@@ -926,7 +932,7 @@ doesn't compile, so a new platform's work list is the traits, its
   - For a struct-typed field, `style={{ gap: 8 }}` is `Style({ gap: 8 })`.
     The file imports `Style`, as written Z would.
   - Any other field gets the value as written: `value={draft}` for a
-    `Signal<String>`, `placeholder="Name"` for a `String`.
+    `Signal<String>`, `entry="web/index.html"` for a `String`.
 - Children:
   - Text and `{expressions}` fill the struct's first required `() => String`
     field: `<Button>Save</Button>`, `<Text>Row {i}</Text>` (a template

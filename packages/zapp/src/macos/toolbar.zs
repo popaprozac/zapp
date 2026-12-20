@@ -5,7 +5,7 @@
 import objc from "std/objc";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { ToolbarGroup, ToolbarKind, ToolbarSlot } from "../host.zs";
+import { ImageSource, ToolbarGroup, ToolbarKind, ToolbarSlot } from "../host.zs";
 import { nsImage } from "./image.zs";
 
 // What a window keeps of its toolbar. AppKit holds the delegate and the
@@ -31,6 +31,24 @@ export class NativeToolbar {
       if (shown != text) field.stringValue = copy text;
     }
   }
+
+  // A button's label, which its tooltip and the customize palette show too,
+  // or a search field's placeholder.
+  function setLabel(index: usize, in label: String): void {
+    const item = this.buttons[index];
+    if (item != null) {
+      item.label = copy label;
+      item.paletteLabel = copy label;
+      item.toolTip = copy label;
+    }
+    const field = this.fields[index];
+    if (field != null) field.placeholderString = copy label;
+  }
+
+  function setIcon(index: usize, in icon: ImageSource): void {
+    const item = this.buttons[index];
+    if (item != null) item.image = nsImage(in icon);
+  }
 }
 
 // `name` must be the window's own: AppKit keeps toolbars with one name alike
@@ -51,15 +69,8 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
     match (slots[at].kind) {
       button => {
         const item = WebKit.NSToolbarItem.alloc().initWithItemIdentifier(identifier);
-        item.label = copy slots[at].label;
-        item.paletteLabel = copy slots[at].label;
-        item.toolTip = copy slots[at].label;
         item.bordered = true;
         item.autovalidates = false;   // enabled follows core code's effect
-        match (in slots[at].icon) {
-          some(icon) => item.image = nsImage(in icon);
-          none => {}
-        }
         connections.push(objc.connect(item, move (): void => pressed(at)));
         built.push(item);
         button = item;
@@ -67,7 +78,6 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
       search => {
         const item = WebKit.NSSearchToolbarItem.alloc().initWithItemIdentifier(identifier);
         let search = item.searchField;
-        search.placeholderString = copy slots[at].label;
         search.sendsWholeSearchString = true;   // the action comes on Return and on clearing
         // Each keystroke reports the text through the delegate. The action
         // submits on Return, and reports the empty text, without submitting,

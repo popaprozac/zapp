@@ -88,7 +88,6 @@ internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebView
   }
   const webview = new PageWebView(WebKit.CGRectMake(0, 0, 0, 0), configuration, dev);
   webview.inspectable = spec.inspectable || dev;
-  webview.pageZoom = spec.zoom;
   webview.allowsMagnification = spec.pinchToZoom;
   match (in spec.underPageColor) {
     some(color) => webview.underPageBackgroundColor = nsColor(in color);
