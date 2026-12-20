@@ -2,7 +2,8 @@
 // The zx language server, for .zx files. It compiles each open .zx in memory
 // and gives the Z to Z's own language server as the .zs beside it, then maps
 // what that server says back to the .zx: line N is line N, and columns follow
-// columns.ts. Markup mistakes are its own diagnostics. It writes the .zs on
+// columns.ts. Markup mistakes are its own diagnostics, and hover and
+// completion on tags and props are its own (editor.ts). It writes the .zs on
 // open and save, since Z's server runs `z check` on the file on disk.
 //
 // ZX_Z_SERVER is Z's compiler/src/lsp.ts (the editor extension finds it);
@@ -13,6 +14,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { columnMaps } from "./columns.ts";
+import { completions, hover } from "./editor.ts";
 import { type Contract, ZxError, emit, loadContract, projectFolder, write } from "./zx.ts";
 
 type Message = { id?: number | string; method?: string; params?: any; result?: unknown; error?: { code: number; message: string } };
@@ -81,7 +83,11 @@ async function fromEditor(message: Message): Promise<void> {
         editor.send({
           id: message.id,
           result: {
-            capabilities: { textDocumentSync: { openClose: true, change: 1, save: { includeText: true } } },
+            capabilities: {
+              textDocumentSync: { openClose: true, change: 1, save: { includeText: true } },
+              hoverProvider: true,
+              completionProvider: { triggerCharacters: ["<", " "] },
+            },
             serverInfo: { name: "zx-language-server", version: "0.1.0" },
           },
         });
@@ -131,6 +137,27 @@ async function fromEditor(message: Message): Promise<void> {
         editor.send({ method: "textDocument/publishDiagnostics", params: { uri: document.uri, diagnostics: [] } });
         return;
       }
+      case "textDocument/hover": {
+        const document = documents.get(message.params.textDocument.uri);
+        const found = document && hover(document.text, offsetAt(document.text, message.params.position), await rules(document));
+        const range = found && { start: positionAt(document!.text, found.start), end: positionAt(document!.text, found.end) };
+        editor.send({ id: message.id, result: found ? { contents: { kind: "markdown", value: found.markdown }, range } : null });
+        return;
+      }
+      case "textDocument/completion": {
+        const document = documents.get(message.params.textDocument.uri);
+        const found = document ? completions(document.text, offsetAt(document.text, message.params.position), await rules(document)) : [];
+        const items = found.map((item) => ({
+          label: item.label,
+          kind: item.kind === "tag" ? 7 : 10, // Class, Property
+          detail: item.detail,
+          insertText: item.snippet,
+          insertTextFormat: item.kind === "prop" ? 2 : 1, // a prop's is a snippet
+          sortText: `${item.required ? 0 : 1}${item.label}`,
+        }));
+        editor.send({ id: message.id, result: { isIncomplete: false, items } });
+        return;
+      }
       default:
         if (message.id !== undefined) editor.send({ id: message.id, result: null });
     }
@@ -171,8 +198,7 @@ async function compile(document: Document): Promise<boolean> {
   try {
     const folder = document.folder;
     if (folder && !contracts.has(folder)) contracts.set(folder, loadContract(folder, compiler));
-    const rules = folder ? await contracts.get(folder)! : new Map();
-    document.z = emit(document.text, document.file, basename(document.file), rules);
+    document.z = emit(document.text, document.file, basename(document.file), folder ? await contracts.get(folder)! : new Map());
     document.markup = [];
     return true;
   } catch (error) {
@@ -181,6 +207,27 @@ async function compile(document: Document): Promise<boolean> {
     document.markup = [diagnostic(error)];
     return false;
   }
+}
+
+// The props contract the document compiles against; none while it can't load.
+async function rules(document: Document): Promise<Contract> {
+  const loading = document.folder ? contracts.get(document.folder) : undefined;
+  return (await loading?.catch(() => undefined)) ?? new Map();
+}
+
+function offsetAt(text: string, position: Position): number {
+  let offset = 0;
+  for (let line = 0; line < position.line; line++) {
+    const end = text.indexOf("\n", offset);
+    if (end < 0) return text.length;
+    offset = end + 1;
+  }
+  return Math.min(offset + position.character, text.length);
+}
+
+function positionAt(text: string, offset: number): Position {
+  const before = text.slice(0, offset);
+  return { line: before.split("\n").length - 1, character: offset - before.lastIndexOf("\n") - 1 };
 }
 
 function diagnostic(error: ZxError): Diagnostic {

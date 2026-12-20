@@ -120,6 +120,25 @@ test("a .zs that zx didn't write stays, and says so", async () => {
   expect(readFileSync(join(folder, "app.zs"), "utf8")).toBe("// mine\n");
 });
 
+test("tags and props hover and complete", async () => {
+  folder = fakeApp({});
+  const uri = `file://${join(folder, "app.zx")}`;
+  const lsp = await start({ ...process.env, ZX_Z_SERVER: "" });
+  const shown = lsp.diagnostics(uri);
+  lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text: "const a = <Label text={a} />;\nconst b = <Label \n" } } });
+  await shown;
+  const position = (line: number, character: number) => ({ textDocument: { uri }, position: { line, character } });
+  expect(await lsp.request("textDocument/hover", position(0, 13))).toEqual({
+    contents: { kind: "markdown", value: "```z\nLabel {\n  text: @thread(main) () => String\n}\n```\n\nA line of text.\n\nText fills `text`." },
+    range: { start: { line: 0, character: 11 }, end: { line: 0, character: 16 } },
+  });
+  expect(await lsp.request("textDocument/completion", position(1, 17))).toEqual({
+    isIncomplete: false,
+    items: [{ label: "text", kind: 10, detail: "@thread(main) () => String", insertText: "text={$1}", insertTextFormat: 2, sortText: "0text" }],
+  });
+  expect(await lsp.request("textDocument/completion", position(0, 26))).toEqual({ isIncomplete: false, items: [] });
+});
+
 const fakeServer = join(import.meta.dir, "fake-z-server.ts");
 
 test("Z's server's errors show on the .zx line and column", async () => {

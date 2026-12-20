@@ -1,7 +1,7 @@
 // The zx extension: .zx highlighting, and the zx language server
-// (../src/lsp.ts), which hands each file's Z to Z's own server. It uses Z's
-// extension for Z's grammar, its server, and its z.bunPath and z.compilerPath
-// settings.
+// (../src/lsp.ts), which hovers and completes tags and props and hands each
+// file's Z to Z's own server. It uses Z's extension for Z's grammar, its
+// server, and its z.bunPath and z.compilerPath settings.
 const vscode = require("vscode");
 const { spawn } = require("node:child_process");
 const { existsSync, realpathSync } = require("node:fs");
@@ -70,7 +70,29 @@ async function activate(context) {
       client.notify("textDocument/didClose", { textDocument: { uri: document.uri.toString() } });
       diagnostics.delete(document.uri);
     }),
+    vscode.languages.registerHoverProvider("zx", {
+      async provideHover(document, position) {
+        const result = await client.request("textDocument/hover", at(document, position));
+        return result ? new vscode.Hover(new vscode.MarkdownString(result.contents.value), result.range && toRange(result.range)) : null;
+      },
+    }),
+    vscode.languages.registerCompletionItemProvider("zx", {
+      async provideCompletionItems(document, position) {
+        const result = await client.request("textDocument/completion", at(document, position));
+        return (result?.items ?? []).map((item) => {
+          const completion = new vscode.CompletionItem(item.label, item.kind === 7 ? vscode.CompletionItemKind.Class : vscode.CompletionItemKind.Property);
+          completion.detail = item.detail;
+          completion.sortText = item.sortText;
+          completion.insertText = item.insertTextFormat === 2 ? new vscode.SnippetString(item.insertText) : item.insertText;
+          return completion;
+        });
+      },
+    }, "<", " "),
   );
+}
+
+function at(document, position) {
+  return { textDocument: { uri: document.uri.toString() }, position: { line: position.line, character: position.character } };
 }
 
 async function deactivate() {

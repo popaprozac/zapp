@@ -33,7 +33,7 @@ type Child =
 type Built = { kind: "element"; out: string; end: number } | { kind: "fragment"; children: Child[]; end: number };
 
 // Keywords after which an expression starts, so `<` there opens markup.
-const leadsExpression = new Set(["return", "throw", "await", "try", "attempt", "else", "in", "yield", "case"]);
+export const leadsExpression = new Set(["return", "throw", "await", "try", "attempt", "else", "in", "yield", "case"]);
 
 class Compiler {
   constructor(
@@ -411,7 +411,7 @@ function jsxText(raw: string): string {
   return out;
 }
 
-function lastPart(tag: string): string {
+export function lastPart(tag: string): string {
   return tag.slice(tag.lastIndexOf(".") + 1);
 }
 
