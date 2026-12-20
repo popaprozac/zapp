@@ -31,6 +31,9 @@ test("app and build, for zapp build", () => {
     build: { command: "bunx vite build web", resources: { web: "web/dist", ".": "static" } },
   });
   expect(parseSettings(`{ "app": { "id": "com.example.notes" }, "build": {} }`)).toEqual({ app: { id: "com.example.notes" }, build: {} });
+  expect(parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["notes", "x-notes+v2", "notes"] } }`)).toEqual({
+    app: { id: "com.example.notes", urlSchemes: ["notes", "x-notes+v2"] },
+  });
 });
 
 test("a bad bundle identifier, name, or resource path is an error", () => {
@@ -38,6 +41,10 @@ test("a bad bundle identifier, name, or resource path is an error", () => {
   expect(() => parseSettings(`{ "app": { "id": "notes" } }`)).toThrow(`"app.id"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example notes" } }`)).toThrow(`"app.id"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "name": "a/b" } }`)).toThrow(`"app.name"`);
+  expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": "notes" } }`)).toThrow(`"app.urlSchemes"`);
+  expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["Notes"] } }`)).toThrow(`"app.urlSchemes"`);
+  expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["notes://"] } }`)).toThrow(`"app.urlSchemes"`);
+  expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["2notes"] } }`)).toThrow(`"app.urlSchemes"`);
   expect(() => parseSettings(`{ "build": { "resources": { "web": "../dist" } } }`)).toThrow(`"build.resources"`);
   expect(() => parseSettings(`{ "build": { "resources": { "/web": "dist" } } }`)).toThrow(`"build.resources"`);
   expect(() => parseSettings(`{ "build": { "resources": { "web": 1 } } }`)).toThrow(`"build.resources"`);

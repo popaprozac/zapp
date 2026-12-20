@@ -1,7 +1,10 @@
 // zapp dev: starts the dev server from zapp.json, waits until it answers, then
-// compiles .zx files with zx and runs the app (`z run` on z.json's target) with
-// ZAPP_DEV_URL set to a relay in front of the dev server (see relay.ts), so a
-// dev build's pages come from the dev server. A change
+// compiles .zx files with zx, builds z.json's target with `z build`, and runs
+// it from build/dev/<name>.app with ZAPP_DEV_URL set to a relay in front of the
+// dev server (see relay.ts), so a dev build's pages come from the dev server.
+// The bundle gives the app zapp.json's id, name and URL schemes, which macOS
+// keys to a bundle (notifications, links); its Resources is a link to the
+// app's folder, so files load from there as they would without one. A change
 // to a .zs or .zx file or z.json, in the app's folder or a path dependency,
 // restarts the app while the dev server keeps running; an app that fails to
 // build or exits with an error starts again at the next change. Ctrl-C, or the
@@ -10,14 +13,15 @@
 // it, one run at a time, so the newest app's types land last.
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, watch } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, projectFolders, sourceLocations } from "../../zx/src/zx.ts";
+import { infoPlist, readTarget } from "./build.ts";
 import { findLocalURL } from "./detect.ts";
 import { type Relay, relay } from "./relay.ts";
-import { SettingsError, readManifest, readSettings } from "./settings.ts";
+import { type Settings, SettingsError, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
 
 export class DevError extends Error {}
@@ -34,7 +38,7 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   if (settings.dev === undefined) {
     throw new SettingsError(`zapp.json: "dev.command" must be the command that starts the dev server`);
   }
-  const entry = await targetEntry(folder);
+  const target = await readTarget(folder);
   // Every build runs z, so no edit can fix its absence: stop instead of waiting.
   if (!Bun.which("z", { PATH: process.env.PATH ?? "" })) throw new DevError("zapp dev runs z, and z isn't on PATH");
   // Any answer means the server is up, so an old one there would pass for ours
@@ -44,6 +48,12 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     throw new DevError(`something already serves ${fixed}; stop it, or change "dev.url" in zapp.json`);
   }
 
+  const bundle = devBundle(folder, settings, target);
+  const built = join(folder, "build", target.name);
+  const executable = join(bundle, "Contents", "MacOS", target.name);
+  // LaunchServices sends links to a registered app, and only once its
+  // executable is in place: register at each start, and let go at the end.
+  const schemes = (settings.app?.urlSchemes?.length ?? 0) > 0;
   const server = start("sh", ["-c", settings.dev.command], folder, process.env);
   let app: ChildProcess | undefined;
   let relayed: Relay | undefined;
@@ -91,11 +101,14 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
         const markup = await zx(folder, log);
         if (markup) {
           types = types.then(() => logTypes(folder, log));
-          const started = start("z", ["run", entry], folder, env);
+          // A fresh file, not one copied over: macOS kills a process whose
+          // executable changed in place under its signature.
+          const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && { [ -z "$4" ] || "$4" -f "$5" || true; } && exec "$3"`;
+          const started = start("sh", ["-c", run, "sh", folder, built, executable, schemes ? lsregister : "", bundle], folder, env);
           app = started;
           each(started, (line) => log(`[app] ${sourceLocations(line, markup, folder)}`));
           outcome = await first<Outcome>(
-            exited(started, "z").then((code): Outcome => ({ kind: "app", code })),
+            exited(started, "the app").then((code): Outcome => ({ kind: "app", code })),
             serverStopped,
             changes.next(),
           );
@@ -105,7 +118,7 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
             outcome = await first<Outcome>(serverStopped, changes.next());
           }
           stop(started);
-          await exited(started, "z");
+          await exited(started, "the app");
         } else {
           outcome = await first<Outcome>(serverStopped, changes.next());
         }
@@ -123,7 +136,26 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     process.off("SIGTERM", interrupted);
     process.off("SIGHUP", interrupted);
     stopAll();
+    if (schemes) Bun.spawnSync([lsregister, "-u", bundle]);
   }
+}
+
+const lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+
+// build/dev/<name>.app without its executable, which each start copies in.
+function devBundle(folder: string, settings: Settings, target: { name: string; minimumVersion?: string }): string {
+  const name = settings.app?.name ?? target.name;
+  const bundle = join(folder, "build", "dev", `${name}.app`);
+  const contents = join(bundle, "Contents");
+  rmSync(bundle, { recursive: true, force: true });
+  mkdirSync(join(contents, "MacOS"), { recursive: true });
+  const id = settings.app?.id ?? `dev.zapp.${target.name.replace(/[^A-Za-z0-9-]/g, "-")}`;
+  writeFileSync(
+    join(contents, "Info.plist"),
+    infoPlist({ executable: target.name, id, name, minimumVersion: target.minimumVersion, urlSchemes: settings.app?.urlSchemes }),
+  );
+  symlinkSync(resolve(folder), join(contents, "Resources"));
+  return bundle;
 }
 
 type Outcome = { kind: "app" | "server"; code: number } | { kind: "change"; file: string };
@@ -175,13 +207,6 @@ function source(file: string): boolean {
   const parts = file.split(sep);
   const name = parts[parts.length - 1] ?? "";
   return (/\.z[sx]$/.test(name) || name === "z.json") && !parts.some((part) => part.startsWith(".") || part === "node_modules");
-}
-
-async function targetEntry(folder: string): Promise<string> {
-  const manifest = (await readManifest(folder)) as { target?: { entry?: unknown } };
-  const entry = manifest.target?.entry;
-  if (typeof entry !== "string") throw new SettingsError(`zapp dev runs z.json's target, and ${folder}/z.json has no "target.entry"`);
-  return entry;
 }
 
 // Its own process group, so stopping it stops what it started too.

@@ -1,7 +1,8 @@
 // zapp dev end to end, with a small Bun server as the dev server and a
-// shell script standing in for `z` on PATH.
+// shell script standing in for `z` on PATH, whose `z build` "builds" a script
+// that stands in for the app.
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DevError, dev } from "../src/dev.ts";
@@ -14,8 +15,9 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-// An app folder: z.json, zapp.json with `command`, a dev server, and a fake z.
-function app(command: string, z: string) {
+// An app folder: z.json, zapp.json with `command`, a dev server, and a fake z
+// whose build is a script that runs `app` from the app's folder.
+function app(command: string, app: string) {
   folder = mkdtempSync(join(tmpdir(), "zapp-dev-"));
   writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "app", entry: "main.zs" } }));
   writeFileSync(join(folder, "zapp.json"), JSON.stringify({ dev: { command } }));
@@ -26,9 +28,12 @@ console.log("  Local:   \\x1b[36mhttp://localhost:" + server.port + "/\\x1b[39m"
 if (process.argv[2]) setTimeout(() => process.exit(0), Number(process.argv[2]));`,
   );
   mkdirSync(join(folder, "bin"));
-  // `z metadata` (the page's types) finds no Bridge; only `z run` counts as a run.
-  writeFileSync(join(folder, "bin", "z"), `#!/bin/sh\n[ "$1" = metadata ] && { echo '{"schemaVersion":1,"modules":[]}'; exit; }\n${z}\n`);
+  writeFileSync(join(folder, "bin", "app"), `#!/bin/sh\n${app}\n`);
+  // `z metadata` (the page's types) finds no Bridge; `z build` copies the app script.
+  const build = `[ "$1" = build ] && { mkdir -p "$2/build" && cp "$2/bin/app" "$2/build/app"; exit; }`;
+  writeFileSync(join(folder, "bin", "z"), `#!/bin/sh\n[ "$1" = metadata ] && { echo '{"schemaVersion":1,"modules":[]}'; exit; }\n${build}\nexit 9\n`);
   chmodSync(join(folder, "bin", "z"), 0o755);
+  chmodSync(join(folder, "bin", "app"), 0o755);
   process.env.PATH = `${join(folder, "bin")}:${path}`;
 }
 
@@ -45,16 +50,28 @@ async function down(url: string) {
 }
 
 test("runs the app's target through a relay to the URL the dev server printed, then stops both", async () => {
-  app("bun server.ts", `echo "ran $1 $2 with $ZAPP_DEV_URL, which says $(curl -s $ZAPP_DEV_URL)"; exit 0`);
+  app("bun server.ts", `echo "ran in $(pwd -P) with $ZAPP_DEV_URL, which says $(curl -s $ZAPP_DEV_URL)"; exit 0`);
   const lines: string[] = [];
   const code = await dev(folder, { log: (line) => lines.push(line) });
   expect(code).toBe(0);
-  const ran = lines.find((line) => line.startsWith("[app] ran run main.zs with http://127.0.0.1:"));
+  const ran = lines.find((line) => line.startsWith(`[app] ran in ${realpathSync(folder)} with http://127.0.0.1:`));
   expect(ran).toEndWith(", which says ok");
   const printed = lines.find((line) => line.includes("[dev]   Local:"))?.match(/http:\/\/localhost:\d+/)?.[0];
   expect(printed).toBeDefined();
   expect(await down(ran!.slice(ran!.indexOf("http://"), ran!.indexOf(", which")))).toBe(true);
   expect(await down(printed!)).toBe(true);
+});
+
+test("the app runs from build/dev/<name>.app, whose Info.plist is zapp.json's and whose Resources is the app's folder", async () => {
+  app("bun server.ts", `echo "ran $0"; exit 0`);
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", name: "Notes" }, dev: { command: "bun server.ts" } }));
+  const lines: string[] = [];
+  expect(await dev(folder, { log: (line) => lines.push(line) })).toBe(0);
+  const bundle = join(folder, "build", "dev", "Notes.app");
+  expect(lines).toContain(`[app] ran ${join(bundle, "Contents", "MacOS", "app")}`);
+  const plist = Bun.spawnSync(["plutil", "-convert", "json", "-o", "-", join(bundle, "Contents", "Info.plist")]);
+  expect(JSON.parse(plist.stdout.toString())).toMatchObject({ CFBundleExecutable: "app", CFBundleIdentifier: "dev.zapp.notes", CFBundleName: "Notes" });
+  expect(readlinkSync(join(bundle, "Contents", "Resources"))).toBe(folder);
 });
 
 test("the app stops when the dev server does", async () => {

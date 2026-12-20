@@ -30,9 +30,17 @@ a page edit shows without rebuilding the app.
 | `dev.url` | The dev server's address. Without it, `zapp dev` uses the first local http address the command prints, such as Vite's `Local:` line. If something already answers there when `zapp dev` starts, it stops with an error instead of starting the dev server. |
 
 `zapp dev` stops with an error, before starting the dev server, when `z`
-isn't on `PATH`. It waits up to 30 seconds for the dev server to answer, then runs
-`z run` on `z.json`'s target with `ZAPP_DEV_URL` set to a relay on
-`127.0.0.1` in front of the dev server. A dev build forwards `zapp://app`
+isn't on `PATH`. It waits up to 30 seconds for the dev server to answer, then
+builds `z.json`'s target with `z build` and runs it from
+`build/dev/<name>.app`, with `ZAPP_DEV_URL` set to a relay on `127.0.0.1` in
+front of the dev server. The bundle has the `Info.plist` `zapp build` writes,
+so the app has its id, name and URL schemes in development too (macOS keys
+links and notifications to a bundle); its `Resources` is a link to the app's
+folder, so the app reads its files there, as `z run` would. With
+`app.urlSchemes`, each start registers the bundle with LaunchServices, so a
+link such as `open notes://open/1` reaches the running app, and `zapp dev`
+unregisters it when it stops. LaunchServices ignores apps in temporary
+folders, so links don't reach an app folder under `/tmp`. A dev build forwards `zapp://app`
 requests there; a `--release` build ignores it. The relay passes requests
 through as they are, and opens each WebSocket to the dev server with the dev
 server's own origin, so live reload works for a dev server that refuses a
@@ -57,6 +65,7 @@ Makes a signed macOS app bundle, `build/<name>.app`.
 |---|---|
 | `app.id` | The bundle identifier. Required. |
 | `app.name` | The bundle's name, shown in the menu bar and Finder. `z.json`'s target name when left out. |
+| `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
 | `build.command` | Builds the pages; runs in the app's folder through `sh -c`. Optional. |
 | `build.resources` | Folders to copy into `Contents/Resources`: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
 

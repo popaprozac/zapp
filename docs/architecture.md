@@ -109,7 +109,19 @@ doesn't compile, so a new platform's work list is the traits, its
   `app.open(Window({ title, width, height, content }))` opens a window,
   shown once its title, props, and first layout are set, and
   `app.run()` returns when the last window closes (0) or after
-  `app.quit(code)`.
+  `app.quit(code)`. `App.create(AppOptions({ quitsWithLastWindow: false }))`
+  keeps it running with no windows until `quit`; `AppOptions` holds how the
+  app behaves for the whole run, while what it is (id, name, URL schemes)
+  is `zapp.json`'s, since the system reads those from the bundle.
+- `app.onOpenURL((url) => ...)` gets each link with one of `zapp.json`'s
+  `app.urlSchemes`, at launch or while the app runs; links that come before
+  a handler wait for it, and the app settles after each. `app.onReopen((visibleWindows)
+  => ...)` hears the user ask for the running app again: its Dock icon, or a
+  second launch, which macOS sends to the running copy rather than starting
+  another (so an app is one instance on macOS without more code). The host
+  gets both through `Host.listenApp`, which the macOS backend answers with
+  an `NSApplicationDelegate` set before `run()`. A page gets links the way
+  it gets other state: a `BridgeSignal.read` the handler writes.
 - `openWindow(window)` opens a window in the App `App.create()` made, like
   `app.open`, from code that has no App to call: a button's `onPress`, a
   bridge command, a menu item. It may be called before or during `run()`;
@@ -1483,9 +1495,17 @@ only through grants (below).
   the dev server answers like any other request. Bun's dev server does both
   from the page's address.
 - `zapp dev` (`packages/js/cli`) starts the dev server named in the app's
-  `zapp.json`, waits until it answers, then runs `z run` on `z.json`'s target
-  with `ZAPP_DEV_URL` set to a relay on `127.0.0.1` in front of the dev
-  server. The relay passes requests and answers through as they are, and
+  `zapp.json`, waits until it answers, then builds `z.json`'s target with
+  `z build` and runs it from `build/dev/<name>.app`, with `ZAPP_DEV_URL` set
+  to a relay on `127.0.0.1` in front of the dev server. The bundle has the
+  `Info.plist` `zapp build` writes, so links and notifications, which macOS
+  keys to a bundle, work in development; its `Resources` is a link to the
+  app's folder, so files load from there as without a bundle. Each start
+  copies the executable in as a new file (one overwritten in place would be
+  killed for its changed signature) and, with `app.urlSchemes`, registers the
+  bundle with LaunchServices, which binds a scheme only to a bundle whose
+  executable is in place and never to one under a temporary folder;
+  `zapp dev` unregisters it when it stops. The relay passes requests and answers through as they are, and
   opens each WebSocket to the dev server with the dev server's own origin:
   a dev server can refuse a live-reload socket from `zapp://app` (Bun's
   answers 403). It answers only requests for `127.0.0.1` at its own port,
@@ -1524,8 +1544,9 @@ only through grants (below).
   A `build.resources` key is a folder in `Resources` and matches the WebView
   entry's folder, so `"web/index.html"` loads the built
   `web/dist/index.html`. `Info.plist` gets `app.id`, `app.name` (z.json's
-  target name when left out; the menu bar and the app menu use it), and
-  z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
+  target name when left out; the menu bar and the app menu use it),
+  `app.urlSchemes` as `CFBundleURLTypes`, and z.json's
+  `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
   Anyone can still read the files by opening the bundle.
 - Not built yet: an app icon, Info.plist usage strings, Developer ID signing

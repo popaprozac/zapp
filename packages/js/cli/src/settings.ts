@@ -9,6 +9,7 @@ export type DevSettings = {
 export type AppSettings = {
   id: string; // the bundle identifier, like "com.example.notes"
   name?: string; // shown in the menu bar and Finder; z.json's target name when left out
+  urlSchemes?: string[]; // links like notes://open/1 open the app and reach app.onOpenURL
 };
 
 export type BuildSettings = {
@@ -52,16 +53,30 @@ export function parseSettings(text: string): Settings {
 
 export const bundleID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 
+// A URL scheme as RFC 3986 spells one, in lowercase: the system matches
+// schemes without case.
+export const urlScheme = /^[a-z][a-z0-9+.-]*$/;
+
 function parseApp(app: Record<string, unknown>): AppSettings {
-  only(app, ["id", "name"], "app.");
+  only(app, ["id", "name", "urlSchemes"], "app.");
   if (typeof app.id !== "string" || !bundleID.test(app.id)) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
-  if (app.name === undefined) return { id: app.id };
-  if (typeof app.name !== "string" || app.name.trim() === "" || app.name.includes("/")) {
-    throw new SettingsError(`zapp.json: "app.name" must be the app's name, without "/"`);
+  const parsed: AppSettings = { id: app.id };
+  if (app.name !== undefined) {
+    if (typeof app.name !== "string" || app.name.trim() === "" || app.name.includes("/")) {
+      throw new SettingsError(`zapp.json: "app.name" must be the app's name, without "/"`);
+    }
+    parsed.name = app.name;
   }
-  return { id: app.id, name: app.name };
+  if (app.urlSchemes !== undefined) {
+    const schemes = app.urlSchemes;
+    if (!Array.isArray(schemes) || !schemes.every((scheme) => typeof scheme === "string" && urlScheme.test(scheme))) {
+      throw new SettingsError(`zapp.json: "app.urlSchemes" must list URL schemes like "notes": lowercase letters, digits, "+", "-" and "."`);
+    }
+    parsed.urlSchemes = [...new Set(schemes as string[])];
+  }
+  return parsed;
 }
 
 function parseBuild(build: Record<string, unknown>): BuildSettings {

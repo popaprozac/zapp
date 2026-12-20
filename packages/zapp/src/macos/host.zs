@@ -1,6 +1,7 @@
 // The macOS Host: the AppKit application, its menu bar, and its windows.
 // Making one makes the process a regular app (Dock icon, menu bar).
 
+import objc from "std/objc";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { Host, NativeWindow, WindowSpec } from "../host.zs";
@@ -12,9 +13,13 @@ import { MacWindow } from "./views.zs";
 @thread(main)
 export class MacHost implements Host {
   private bar: Option<NativeMenu>;
+  private events: Option<AppEvents>;
+  private delegate: Option<objc.Adapter<WebKit.NSApplicationDelegate>>;   // NSApplication holds it weakly
 
   constructor() {
     this.bar = Option.none;
+    this.events = Option.none;
+    this.delegate = Option.none;
     const application = WebKit.NSApplication.sharedApplication;
     application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
   }
@@ -52,5 +57,45 @@ export class MacHost implements Host {
 
   function later(run: @thread(main) () => void): void {
     WebKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => run());
+  }
+
+  // The application's delegate. Set before run(), so a link that launches
+  // the app, which AppKit hands over while it finishes launching, reaches it.
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void): void {
+    const events = new AppEvents({ opened: opened, reopened: reopened });
+    const delegate = objc.adapt<WebKit.NSApplicationDelegate>(events);
+    WebKit.NSApplication.sharedApplication.delegate = delegate;
+    this.events = Option.some(events);
+    this.delegate = Option.some(delegate);
+  }
+}
+
+@thread(main)
+class AppEvents implements WebKit.NSApplicationDelegate {
+  opened: @thread(main) (in url: String) => void;
+  reopened: @thread(main) (visibleWindows: boolean) => void;
+
+  // Links with one of the app's schemes (Info.plist's CFBundleURLTypes), at
+  // launch or while it runs.
+  function openURLs(in application: WebKit.NSApplication, in urls: WebKit.NSArray): void as "application:openURLs:" {
+    let index: usize = 0;
+    while (index < urls.count) {
+      const url = urls.objectAtIndex(index);
+      if (url instanceof WebKit.NSURL) {
+        const link = url.absoluteString;
+        if (link != null) {
+          const text: String = link;
+          this.opened(in text);
+        }
+      }
+      index = index + 1;
+    }
+  }
+
+  // The Dock icon, or a second launch. AppKit then does its own part, such
+  // as bringing back a minimized window.
+  function shouldHandleReopen(in sender: WebKit.NSApplication, visibleWindows: boolean): boolean as "applicationShouldHandleReopen:hasVisibleWindows:" {
+    this.reopened(visibleWindows);
+    return true;
   }
 }

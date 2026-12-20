@@ -412,6 +412,16 @@ export enum TitleBar {
   hidden,          // no title text; the content runs under the traffic lights
 }
 
+// How the app behaves for the whole run, given to App.create. What the app
+// is (its id, name and URL schemes) is zapp.json's, as the system reads it
+// from the bundle.
+export struct AppOptions {
+  // Quit when the last window closes. With false the app keeps running with
+  // no windows, as many macOS apps do, until quit(); onReopen hears the Dock
+  // icon.
+  quitsWithLastWindow: boolean = true;
+}
+
 @thread(main)
 export class App {
   private rt: Runtime;
@@ -425,8 +435,12 @@ export class App {
   private spawner: Spawner;
   private spawnLifetime: Option<OnceLifetime<Spawner>>;   // set when this app published spawner
   private openLifetime: Option<OnceLifetime<AppLink>>;   // set when this app published itself
+  private quitsWithLastWindow: boolean;
+  private urlHandler: Option<@thread(main) (url: String) => void>;
+  private waitingURLs: Array<String>;   // asked for before there was a handler
+  private reopenHandler: Option<@thread(main) (visibleWindows: boolean) => void>;
 
-  private constructor(rt: Runtime, host: Host, later: SettleLater) {
+  private constructor(rt: Runtime, host: Host, later: SettleLater, options: AppOptions) {
     this.rt = rt;
     this.trees = Array<WindowTree>();
     this.named = Array<NamedWindow>();
@@ -438,6 +452,10 @@ export class App {
     this.spawner = new Spawner();
     this.spawnLifetime = Option.none;
     this.openLifetime = Option.none;
+    this.quitsWithLastWindow = options.quitsWithLastWindow;
+    this.urlHandler = Option.none;
+    this.waitingURLs = Array<String>();
+    this.reopenHandler = Option.none;
   }
 
   // The platform's application and a runtime. Zapp flushes it after each
@@ -445,23 +463,26 @@ export class App {
   // else, such as a task resolving an asyncValue, is flushed after the current
   // event. The runtime is the one signal() and the rest use until this App is
   // gone. Call it once: a second call stops the program.
-  static function create(): App {
-    return App.publishing(platformHost());
+  static function create(options: AppOptions = AppOptions({})): App {
+    return App.publishing(platformHost(), options);
   }
 
   // An app on `host` with a runtime of its own: tests pass one that records,
   // and may make many.
-  internal static function withHost(host: Host): App {
+  internal static function withHost(host: Host, options: AppOptions = AppOptions({})): App {
     const later = new SettleLater();
-    let app = new App(new Runtime(RuntimeOptions({ scheduler: SettleScheduler({ later: copy later }) })), host, later);
+    let app = new App(new Runtime(RuntimeOptions({ scheduler: SettleScheduler({ later: copy later }) })), host, later, options);
     later.app = Option.some(weak app);
+    const opens = weak app;
+    const reopens = weak app;
+    app.host.listenApp(move (in url: String): void => openedApp(in opens, url), move (visibleWindows: boolean): void => reopenedApp(in reopens, visibleWindows));
     return app;
   }
 
   // An app on `host` whose runtime signal() and the rest use, and whose
   // spawn() spawn uses. Once per process.
-  internal static function publishing(host: Host): App {
-    let app = App.withHost(host);
+  internal static function publishing(host: Host, options: AppOptions = AppOptions({})): App {
+    let app = App.withHost(host, options);
     const shared = app.rt;
     app.lifetime = Option.some(published.initialize(move shared));
     const spawner = app.spawner;
@@ -569,6 +590,54 @@ export class App {
     this.menuSet = true;
   }
 
+  // Calls `handle` with each URL the app is asked to open: a link with one of
+  // zapp.json's app.urlSchemes, from a browser, another app, or `open`, at
+  // launch or while the app runs. URLs that come before there is a handler
+  // wait for one, so a link that launches the app isn't lost. The last call
+  // wins; the app settles after each URL.
+  function onOpenURL(inout this, handle: @thread(main) (url: String) => void): void {
+    const waiting = copy this.waitingURLs;
+    this.waitingURLs = Array<String>();
+    for (const url of waiting) {
+      handle(copy url);
+      this.settle();   // so the next one sees what this one wrote
+    }
+    this.urlHandler = Option.some(handle);
+  }
+
+  // Calls `handle` when the user asks for the running app again: its Dock
+  // icon, or launching it a second time, which on macOS comes here rather
+  // than starting another copy. `visibleWindows` is whether any of its
+  // windows show; with none, an app that keeps running without windows
+  // usually opens one. The last call wins; the app settles after.
+  function onReopen(inout this, handle: @thread(main) (visibleWindows: boolean) => void): void {
+    this.reopenHandler = Option.some(handle);
+  }
+
+  internal function opened(inout this, in url: String): void {
+    const handler = this.urlHandler;
+    match (handler) {
+      some(handle) => {
+        handle(copy url);
+        this.settle();
+      }
+      none => {
+        this.waitingURLs.push(copy url);
+      }
+    }
+  }
+
+  internal function reopened(visibleWindows: boolean): void {
+    const handler = this.reopenHandler;
+    match (handler) {
+      some(handle) => {
+        handle(visibleWindows);
+        this.settle();
+      }
+      none => {}
+    }
+  }
+
   // Font files whose families text can name with Font.custom, before the
   // windows that use them open. Each path is like a page's entry: from the
   // working folder, or the app's Resources once bundled (ship them with
@@ -581,7 +650,8 @@ export class App {
     }
   }
 
-  // Runs until the last window closes or quit(); returns the quit code.
+  // Runs until the last window closes (unless AppOptions says to keep
+  // running) or quit(); returns the quit code.
   function run(inout this): i32 {
     if (!this.menuSet) this.menu(defaultMenu());
     this.settle();
@@ -634,7 +704,7 @@ export class App {
       index = index + 1;
     }
     this.trees = kept;
-    if (this.trees.length == 0) this.quit(0);
+    if (this.trees.length == 0 && this.quitsWithLastWindow) this.quit(0);
   }
 }
 
@@ -720,6 +790,29 @@ function quitApp(in link: Weak<App>): void {
     success(app) => {
       let live = app;
       live.quit(0);
+    }
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function openedApp(in link: Weak<App>, in url: String): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.opened(in url);
+    }
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function reopenedApp(in link: Weak<App>, visibleWindows: boolean): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      app.reopened(visibleWindows);
     }
     failure(error) => {}
   }
