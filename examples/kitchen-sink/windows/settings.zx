@@ -2,24 +2,36 @@
 
 import math from "std/math";
 import { Align, Insets, Length, Style } from "layout";
-import { Button, Color, Column, Row, Slider, Switch, Tab, Tabs, Text, TextField, View, Window, signal } from "zapp";
+import { Button, Color, Column, Row, Slider, Switch, Tab, Tabs, Text, TextField, View, Window, focusOn, signal } from "zapp";
 import { FormRow } from "../components/form-row.zs";
 
+enum Field {
+  name,
+  email,
+}
+
 // Tabs: each tab's content is built the first time it's selected and kept
-// after. Next tab selects from code; the text reads what both tabs set.
+// after. Next tab selects from code; the text reads what both tabs set. One
+// signal names the General field with focus: Name when the window opens, and
+// Edit email moves it.
 export function settingsWindow(): Window {
   const page = signal(usize(0));
   const name = signal("Zapp");
+  const email = signal("zapp@example.com");
+  const editing = signal<Option<Field>>(Option.some(Field.name));
   const sync = signal(true);
   const volume = signal(f64(0.5));
   return (
-    <Window title="Settings" width={460} height={300} minWidth={360} minHeight={240}>
+    <Window title="Settings" width={460} height={340} minWidth={360} minHeight={280}>
       <Column style={{ gap: 12, padding: Insets.all(16) }}>
         <Tabs selection={page}>
           <Tab label="General">
             <Column style={{ gap: 10, padding: Insets.all(12) }}>
               <FormRow label="Name">
-                <TextField value={name} />
+                <TextField value={name} focused={focusOn(editing, Field.name)} />
+              </FormRow>
+              <FormRow label="Email">
+                <TextField value={email} focused={focusOn(editing, Field.email)} />
               </FormRow>
               <FormRow label="Sync">
                 <Switch value={sync} label="Sync" />
@@ -36,9 +48,21 @@ export function settingsWindow(): Window {
         </Tabs>
         <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
           <Button onPress={page.set((page.get() + 1) % 2)}>Next tab</Button>
-          <Text color={Color.secondaryLabel}>{`Tab ${page.get() + 1} of 2: ${name.get()}, sync ${sync.get() ? "on" : "off"}, volume ${i32(math.trunc(volume.get() * 100 + 0.5))}`}</Text>
+          <Button onPress={editing.set(Option.some(Field.email))}>Edit email</Button>
+          <Text color={Color.secondaryLabel}>{`Tab ${page.get() + 1} of 2: ${name.get()}, sync ${sync.get() ? "on" : "off"}, volume ${i32(math.trunc(volume.get() * 100 + 0.5))}, editing ${fieldName(editing.get())}`}</Text>
         </Row>
       </Column>
     </Window>
   );
+}
+
+function fieldName(editing: Option<Field>): String {
+  match (editing) {
+    some(field) => {
+      return field == Field.name ? "name" : "email";
+    }
+    none => {
+      return "nothing";
+    }
+  }
 }

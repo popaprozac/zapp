@@ -393,6 +393,29 @@ doesn't compile, so a new platform's work list is the traits, its
   `label` is for screen readers, and a Text beside it shows one. `Progress`
   only displays: `value: () => f64` from 0 to 1, or, without one, an
   indeterminate bar or spinner (`kind`) that animates. Style is static.
+- Keyboard focus is two-way too. `TextField`, `TextArea`, `WebView`,
+  `Pressable`, `Button`, and the form controls take an optional `focused:
+  Signal<boolean>`. Setting it true gives the view focus; setting it false
+  gives focus back to the window. The window sets the signals after each
+  event that moved focus (Tab, a click, a page taking it), so the view with
+  focus is the one whose signal holds true, and a signal true when its view
+  can't take focus turns false (a button takes it only with Keyboard
+  navigation on). Several set true in one update: the one set last takes
+  focus. A signal true when its view mounts, a window opening or a `Show`
+  turning true, takes focus then, so `signal(true)` is a window's initial
+  focus. A view that goes leaves its signal as it was. A WebView's is true
+  while its page has focus; which element has it is the page's. A view
+  inside a sheet works as in the window. A view inside a popover takes focus
+  only while the popover is open, and moves inside it set the signals only
+  when the window's key state changes. Tab follows where the views sit, top
+  to bottom and leading to trailing, including views added later. For a
+  form, `focusOn(editing, Field.email)` from `zapp` makes the `focused`
+  signal for one view out of a `Signal<Option<T>>` that names the view with
+  focus, as SwiftUI's `@FocusState` does with an enum: setting `editing` to
+  `some(Field.email)` focuses that view, `none` gives focus back to the
+  window, and the user's moves set it. Values compare with `==` (an enum
+  without payloads, a `String`, a number). Its two effects belong to the
+  current owner, as `effect`'s do.
 - `Row`, `Column`, and `Overlay` take an optional `box: () => Box`, how the
   container is painted: `background`, `border` (width and color), `radius`,
   and `shadow` (`none`, `small`, `medium`, `large`). The border draws inside

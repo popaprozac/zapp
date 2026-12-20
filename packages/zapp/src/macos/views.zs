@@ -23,6 +23,7 @@ import { Page, openPage } from "./page.zs";
 import { NativePopover, makePopover } from "./popover.zs";
 import { NativeSheet, makeSheet } from "./sheet.zs";
 import { NativeTabs, makeTabs } from "./tabs.zs";
+import { FocusReport, focusMoved } from "./focus.zs";
 import { PressListener, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
 import { NativeToolbar, makeToolbar } from "./toolbar.zs";
@@ -51,6 +52,7 @@ export class MacWindow implements NativeWindow {
   private tabViews: Array<Kept<NativeTabs>>;
   private areas: Array<Kept<TextAreaParts>>;  // text views hold their delegates weakly
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
+  private focus: FocusReport;   // the window and its sheets hold it weakly
   // The panes the spec asked for: each split item and the layout root in it.
   private sidebarItem: WebKit.NSSplitViewItem | null;
   private sidebarRoot: HostView | null;
@@ -114,6 +116,9 @@ export class MacWindow implements NativeWindow {
     this.tabViews = Array<Kept<NativeTabs>>();
     this.areas = Array<Kept<TextAreaParts>>();
     this.events = Option.none;
+    this.focus = new FocusReport({ run: (): void => {}, queued: false });
+    let window = this.window;
+    window.listenFocus(this.focus);
   }
 
   function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void): void {
@@ -129,8 +134,9 @@ export class MacWindow implements NativeWindow {
       content.listen(this.keep(0, resized));
     }
     let window = this.window;
-    window.listen(this.keep(0, closed));
-    const events = new WindowEvents({ window: this.window, changed: changed });
+    let focus = this.focus;
+    focus.run = changed;
+    const events = new WindowEvents({ window: this.window, changed: changed, closed: closed });
     const delegate = objc.adapt<WebKit.NSWindowDelegate>(events);
     window.delegate = delegate;
     this.events = Option.some(delegate);
@@ -231,7 +237,7 @@ export class MacWindow implements NativeWindow {
     const parent = this.sheetParent(over);
     const content = new HostView(WebKit.NSMakeRect(0, 0, 0, 0));
     const id = this.register(over, content, false);
-    this.sheets.push(new Kept<NativeSheet>({ view: id.index, item: makeSheet(content, parent, closed) }));
+    this.sheets.push(new Kept<NativeSheet>({ view: id.index, item: makeSheet(content, parent, closed, this.focus) }));
     return id;
   }
 
@@ -289,6 +295,39 @@ export class MacWindow implements NativeWindow {
   function setZoomed(value: boolean): void {
     const window = this.window;
     if (value != window.zoomed) window.zoom(null);
+  }
+
+  // shortcut: a popover's own window isn't Zapp's, so focus moving inside a
+  // popover reports only when key state changes, and a view in a popover
+  // takes focus only while it's open. Upgrade if popovers need focus.
+  function isFocused(view: ViewId): boolean {
+    const native = this.views[view.index];
+    const window = native.window;
+    if (window == null) return false;
+    const responder = window.firstResponder;
+    if (responder instanceof WebKit.NSView) return responder.isDescendantOf(native);   // a field's editor is inside it
+    return false;
+  }
+
+  function setFocus(view: ViewId, focused: boolean): void {
+    const native = this.views[view.index];
+    const window = native.window;
+    if (window == null) {
+      // Not in a window, as on a tab that isn't selected: the report turns its signal false.
+      let report = this.focus;
+      if (focused) report.queue();
+      return;
+    }
+    if (!focused) {
+      window.makeFirstResponder(null);
+      return;
+    }
+    let target = native;
+    const area = textViewIn(native);   // a text area's text view, not its scroll view
+    if (area != null) target = area;
+    // AppKit focuses the initial first responder the first time a window shows.
+    if (!window.visible) window.initialFirstResponder = target;
+    window.makeFirstResponder(target);
   }
 
   function content(): ViewId {
@@ -1188,6 +1227,13 @@ function measureText(label: WebKit.NSTextField): Measure {
 class WindowEvents implements WebKit.NSWindowDelegate {
   window: AppWindow;
   changed: @thread(main) () => void;
+  closed: @thread(main) () => void;
+
+  // AppKit sends it from the window's super.close(), which lets go of the
+  // window, so the views the close removes can call back into it.
+  function willClose(in notification: WebKit.NSNotification): void as "windowWillClose:" {
+    this.closed();
+  }
 
   function willMove(in notification: WebKit.NSNotification): void as "windowWillMove:" {
     let window = this.window;
@@ -1633,7 +1679,7 @@ class SplitView extends WebKit.NSSplitView {
 // hidden window, and fullscreen get AppKit's frames at once.
 @thread(main)
 class AppWindow extends WebKit.NSWindow {
-  private closed: Option<Weak<Listener>>;
+  private focus: Option<Weak<FocusReport>>;
   private displayLink: QuartzCore.CADisplayLink | null;   // only while a transition runs
   private startFrame: WebKit.CGRect;
   private targetFrame: WebKit.CGRect;
@@ -1658,7 +1704,6 @@ class AppWindow extends WebKit.NSWindow {
       backing: WebKit.NSBackingStoreBuffered,
       defer: false
     );
-    this.closed = Option.none;
     this.displayLink = null;
     this.startFrame = rect;
     this.targetFrame = rect;
@@ -1675,10 +1720,20 @@ class AppWindow extends WebKit.NSWindow {
     this.systemResize = false;
     this.closing = false;
     this.needsDisplay = true;
+    this.focus = Option.none;
+    this.autorecalculatesKeyViewLoop = true;   // Tab follows where views sit, as views come and go
   }
 
-  function listen(inout this, closed: Listener): void {
-    this.closed = Option.some(weak closed);
+  function listenFocus(inout this, focus: FocusReport): void {
+    this.focus = Option.some(weak focus);
+  }
+
+  // Shared, so AppKit can call it while the window runs other code: removing
+  // a view with focus calls it.
+  override function makeFirstResponder(in responder: WebKit.NSResponder | null): boolean as "makeFirstResponder:" {
+    const made = super.makeFirstResponder(responder);
+    focusMoved(copy this.focus);
+    return made;
   }
 
   // While zooming, the state it's zooming to.
@@ -1835,33 +1890,25 @@ class AppWindow extends WebKit.NSWindow {
     if (progress >= 1 && this.updateRestoreOnCompletion) this.restoreFrame = this.frame;
   }
 
+  // WindowEvents reports the close, from inside super.close(). Calls into
+  // AppKit go through super, which lets go of the window, so AppKit can call
+  // back into it: any other call, or Z code run here, would trap.
   override function close(inout this): void as "close" {
     this.closing = true;
     this.stopTransition();
-    this.endSheets();
-    super.close();
-    match (in this.closed) {
-      some(link) => {
-        const upgraded = attempt link.upgrade();
-        match (upgraded) {
-          success(listener) => listener.call();
-          failure(error) => {}
-        }
-      }
-      none => {}
-    }
-  }
-
-  // A sheet left on a closed window never ends, so a dialog waiting on it
-  // would wait forever. Cancel ends each: a waiting dialog gets none. The
-  // next queued sheet attaches as one ends.
-  internal function endSheets(inout this): void {
-    while (true) {
+    // A sheet left on a closed window never ends, so a dialog waiting on it
+    // would wait forever. Cancel ends each: a waiting dialog gets none. The
+    // next queued sheet attaches as one ends.
+    let ending = true;
+    while (ending) {
+      ending = false;
       const sheet = this.attachedSheet;
-      if (sheet == null) return;
-      this.endSheet(sheet, returnCode: WebKit.NSModalResponseCancel);
-      if (this.attachedSheet == sheet) return;   // one AppKit wouldn't end
+      if (sheet != null) {
+        super.endSheet(sheet, returnCode: WebKit.NSModalResponseCancel);
+        ending = this.attachedSheet != sheet;   // stop at one AppKit wouldn't end
+      }
     }
+    super.close();
   }
 
   // The user moving or resizing the window ends a transition where it is.

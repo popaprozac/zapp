@@ -928,6 +928,7 @@ export struct Button implements View {
   kind?: @thread(main) () => ButtonKind throws NotReady;      // standard when unset
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   tint?: @thread(main) () => Color throws NotReady;           // the platform's when unset
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style();
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
@@ -955,6 +956,7 @@ export struct Button implements View {
       some(tint) => tree.bindTint(control, tint);
       none => {}
     }
+    tree.bindFocus(control, this.focused);
     return node;
   }
 }
@@ -970,6 +972,7 @@ export struct Pressable implements View {
   box?: @thread(main) (state: PressState) => Box throws NotReady;
   label?: @thread(main) () => String throws NotReady;          // what a screen reader says; unset: its content
   enabled: @thread(main) () => boolean throws NotReady = () => true;
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style();
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
@@ -1005,6 +1008,7 @@ export struct Pressable implements View {
     const build = this.content;
     const content = build(state);
     node.append(content.mount(inout tree, surface));
+    tree.bindFocus(pressable, this.focused);
     return node;
   }
 }
@@ -1059,6 +1063,7 @@ export struct TextField implements View {
   value: Signal<String>;           // two-way: edits set it, sets show up
   placeholder: String = "";
   onSubmit?: @thread(main) () => void;   // Return in the field; unset, Return presses the window's primary button
+  focused?: Signal<boolean>;   // two-way: true while it has keyboard focus; set true to take focus, false to give it back
   style: Style = Style({ width: Length.grow(1) });
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1082,6 +1087,7 @@ export struct TextField implements View {
     const node = Node.leaf(this.style, tree.native.measure(control));
     tree.place(node, control);
     tree.bindField(control, this.value);
+    tree.bindFocus(control, this.focused);
     return node;
   }
 }
@@ -1094,6 +1100,7 @@ export struct Checkbox implements View {
   title: @thread(main) () => String throws NotReady;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style();
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1108,6 +1115,7 @@ export struct Checkbox implements View {
     tree.bindText(control, node, this.title);
     tree.bindOn(control, this.value);
     tree.bindControl(control, node, this.enabled, this.size);
+    tree.bindFocus(control, this.focused);
     return node;
   }
 }
@@ -1120,6 +1128,7 @@ export struct Switch implements View {
   label: @thread(main) () => String throws NotReady;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style();
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1134,6 +1143,7 @@ export struct Switch implements View {
     tree.bindLabel(control, this.label);
     tree.bindOn(control, this.value);
     tree.bindControl(control, node, this.enabled, this.size);
+    tree.bindFocus(control, this.focused);
     return node;
   }
 }
@@ -1147,6 +1157,7 @@ export struct Slider implements View {
   max: f64 = 1.0;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style({ width: Length.grow(1) });
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1162,6 +1173,7 @@ export struct Slider implements View {
     const shown = this.value;
     tree.bindValue(control, move (): f64 => shown.get());
     tree.bindControl(control, node, this.enabled, this.size);
+    tree.bindFocus(control, this.focused);
     return node;
   }
 }
@@ -1173,6 +1185,7 @@ export struct Slider implements View {
 export struct TextArea implements View {
   value: Signal<String>;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1186,6 +1199,7 @@ export struct TextArea implements View {
     tree.place(node, control);
     tree.bindField(control, this.value);
     tree.bindEnabled(control, this.enabled);
+    tree.bindFocus(control, this.focused);
     return node;
   }
 }
@@ -1201,6 +1215,7 @@ export struct Stepper implements View {
   step: f64 = 1.0;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style();
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1216,6 +1231,7 @@ export struct Stepper implements View {
     const shown = this.value;
     tree.bindValue(control, move (): f64 => shown.get());
     tree.bindControl(control, node, this.enabled, this.size);
+    tree.bindFocus(control, this.focused);
     return node;
   }
 }
@@ -1227,6 +1243,7 @@ export struct DatePicker implements View {
   kind: DatePickerKind = DatePickerKind.field;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style();
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1244,6 +1261,7 @@ export struct DatePicker implements View {
     tree.place(node, control);
     tree.bindDate(control, this.value);
     tree.bindControl(control, node, this.enabled, this.size);
+    tree.bindFocus(control, this.focused);
     return node;
   }
 }
@@ -1261,10 +1279,11 @@ export struct Picker implements View {
   options: @thread(main) () => Array<String> throws NotReady;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style();
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return mountChoice(inout tree, parent, false, this.selection, this.options, this.enabled, this.size, this.style);
+    return mountChoice(inout tree, parent, false, this.selection, this.options, this.enabled, this.size, this.focused, this.style);
   }
 }
 
@@ -1275,15 +1294,16 @@ export struct Segmented implements View {
   options: @thread(main) () => Array<String> throws NotReady;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style();
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return mountChoice(inout tree, parent, true, this.selection, this.options, this.enabled, this.size, this.style);
+    return mountChoice(inout tree, parent, true, this.selection, this.options, this.enabled, this.size, this.focused, this.style);
   }
 }
 
 @thread(main)
-function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: @thread(main) () => Array<String> throws NotReady, enabled: @thread(main) () => boolean throws NotReady, size: Option<@thread(main) () => ControlSize throws NotReady>, style: Style): Node {
+function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: @thread(main) () => Array<String> throws NotReady, enabled: @thread(main) () => boolean throws NotReady, size: Option<@thread(main) () => ControlSize throws NotReady>, focused: Option<Signal<boolean>>, style: Style): Node {
   const chosen = selection;
   const settle = tree.settle;
   const control = tree.native.addChoice(parent, segmented, move (index: usize): void => {
@@ -1294,6 +1314,7 @@ function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean,
   tree.place(node, control);
   tree.bindChoice(control, node, options, selection);
   tree.bindControl(control, node, enabled, size);
+  tree.bindFocus(control, focused);
   return node;
 }
 
@@ -1344,6 +1365,7 @@ export enum ProgressKind {
 export struct WebView implements View {
   entry: String;                   // "web/index.html", never a URL
   bridge: Bridge = Bridge();       // what the page may reach in native; empty installs nothing
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
   inspectable: boolean = false;    // Safari's Web Inspector may attach (Develop menu); macOS 13.3+
   zoom: f64 = 1;                   // page zoom, like View > Zoom In in Safari
@@ -1372,6 +1394,7 @@ export struct WebView implements View {
     const page = tree.native.addWebView(parent, in spec, session, settle);
     const node = Node.leaf(this.style, measureNothing());
     tree.place(node, page);
+    tree.bindFocus(page, this.focused);
     return node;
   }
 }

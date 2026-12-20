@@ -190,6 +190,7 @@ class Shown {
   contents: Array<usize>;    // by view: a scroll's content view
   options: Array<String>;    // by view: a choice's, joined with ", "
   state: WindowState;
+  focus: Option<usize>;      // the view with keyboard focus
 }
 
 // Every view measures 100 by 20 and the scale is 1, so frames are whole
@@ -221,6 +222,7 @@ export class RecordingWindow implements NativeWindow {
       contents: Array<usize>(0),
       options: Array<String>(""),
       state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
+      focus: Option.none,
     });
     this.hooks = Array<Hook>();
     this.edits = Array<EditHook>();
@@ -420,6 +422,14 @@ export class RecordingWindow implements NativeWindow {
     this.fire("close", 0);
   }
 
+  // The user moving keyboard focus to `view`, or out of every view; the
+  // window reports it as a change.
+  function moveFocus(view: Option<usize>): void {
+    let shown = this.shown;
+    shown.focus = view;
+    this.fire("change", 0);
+  }
+
   // The window's state as the user changed it: full screen, Dock, and so on.
   function change(state: WindowState): void {
     let shown = this.shown;
@@ -451,6 +461,25 @@ export class RecordingWindow implements NativeWindow {
 
   function state(): WindowState {
     return this.shown.state;
+  }
+
+  function isFocused(view: ViewId): boolean {
+    match (this.shown.focus) {
+      some(index) => {
+        return index == view.index;
+      }
+      none => {
+        return false;
+      }
+    }
+  }
+
+  // A real window reports the move after the current event; this one doesn't
+  // report it.
+  function setFocus(view: ViewId, focused: boolean): void {
+    this.record(`focus ${view.index} ${focused}`);
+    let shown = this.shown;
+    shown.focus = focused ? Option.some(view.index) : Option.none;
   }
 
   // A real window reports its new state later; this one has it at once.

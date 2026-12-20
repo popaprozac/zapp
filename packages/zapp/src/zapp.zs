@@ -129,6 +129,57 @@ export function effect(run: @thread(main) () => void throws NotReady): void {
   rt.effect(run);
 }
 
+// One signal for which of several views has keyboard focus, as SwiftUI's
+// @FocusState with an enum: `focusOn(editing, Field.email)` is the `focused`
+// signal for Field.email's view. Setting `focus` to some(value) focuses that
+// view and none gives focus back to the window; the user's moves set it.
+// Values compare with ==: an enum without payloads, a String, a number. Its
+// two effects belong to the current owner, as effect's do: in a Show, Each,
+// or List builder they stop with it, in a window-building function they last
+// as long as the App.
+@thread(main)
+export function focusOn<T>(focus: Signal<Option<T>>, value: T): Signal<boolean> {
+  return focusOnIn(published.get(), focus, value);
+}
+
+// focusOn in `rt`.
+@thread(main)
+internal function focusOnIn<T>(rt: Runtime, focus: Signal<Option<T>>, value: T): Signal<boolean> {
+  const focused = rt.signal(holds(focus.peek(), copy value));
+  const shown = focused;
+  const read = focus;
+  const mine = copy value;
+  rt.effect(move (): void => {
+    const now = holds(read.get(), copy mine);
+    if (shown.peek() != now) shown.set(now);
+  });
+  const wanted = focused;
+  const written = focus;
+  const own = copy value;
+  rt.effect(move (): void => {
+    const want = wanted.get();
+    if (want) {
+      if (!holds(written.peek(), copy own)) written.set(Option.some(copy own));
+      return;
+    }
+    // update, not set: another view's effect may have just set it to that view.
+    const gone = copy own;
+    written.update(move (in current: Option<T>): Option<T> => holds(copy current, copy gone) ? Option.none : copy current);
+  });
+  return focused;
+}
+
+function holds<T>(option: Option<T>, value: T): boolean {
+  match (option) {
+    some(current) => {
+      return current == value;
+    }
+    none => {
+      return false;
+    }
+  }
+}
+
 // The App App.create() made schedules spawn()'s work, for as long as it lives.
 const spawning = Once<Spawner>();
 

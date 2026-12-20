@@ -270,7 +270,9 @@ export struct RowMove {
 @thread(main)
 export trait NativeWindow {
   // `resized` after the content view's size changes, `closed` when the
-  // window closes, `changed` when its WindowState may have changed.
+  // window closes, `changed` when its WindowState may have changed and,
+  // after the current event, when keyboard focus moved in it or a sheet on
+  // it.
   function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void): void;
   // The platform's number for the window, which Platform's window calls take.
   function number(): isize;
@@ -281,6 +283,12 @@ export trait NativeWindow {
   function setFullscreen(value: boolean): void;
   function setMinimized(value: boolean): void;
   function setZoomed(value: boolean): void;
+  // Whether the view, or a view inside it, has keyboard focus in the window
+  // it's in (the window, or a sheet on it), key or not.
+  function isFocused(view: ViewId): boolean;
+  // True: the view takes keyboard focus, if it can (a button only with
+  // Keyboard navigation on). False: the window takes it back.
+  function setFocus(view: ViewId, focused: boolean): void;
   function content(): ViewId;
   // The sidebar or inspector the spec asked for: a view laid out on its own,
   // `resized` after its size changes. The user can hide it; state() says
