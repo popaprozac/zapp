@@ -8,7 +8,7 @@ import console from "std/console";
 import objc from "std/objc";
 import { thread } from "std/thread";
 import { Align, Insets, Length, Style } from "layout";
-import { App, Button, Column, Row, Sidebar, Spacer, Split, Text, TextField, View, WebView, Window } from "zapp";
+import { App, Button, Column, Row, Spacer, Split, Text, TextField, View, WebView, Window } from "zapp";
 import WebKit from "WebKit/WebKit.h";
 
 // The views the script finds in the window, by AppKit class.
@@ -20,7 +20,7 @@ class Found {
   search: WebKit.NSTextField;
   status: WebKit.NSTextField;
   webview: WebKit.WKWebView;
-  sidebar: WebKit.NSVisualEffectView;
+  first: WebKit.NSView;      // the split's first pane
   split: WebKit.NSSplitView;
   failures: i32;
   step: i32;
@@ -41,7 +41,7 @@ class Found {
 
   function report(): void {
     console.log(`  button ${describe(this.place(this.button))} search ${describe(this.place(this.search))}`);
-    console.log(`  sidebar ${describe(this.place(this.sidebar))} webview ${describe(this.place(this.webview))}`);
+    console.log(`  first pane ${describe(this.place(this.first))} webview ${describe(this.place(this.webview))}`);
     console.log(`  status ${describe(this.place(this.status))}`);
   }
 }
@@ -108,8 +108,8 @@ function step(found: Found): boolean {
     found.check(title == "Notes", "window title comes from the title closure");
     const status = found.place(found.status);
     found.check(status.origin.x == 8 && status.size.width == 384, "status spans the padded width");
-    const sidebar = found.place(found.sidebar);
-    found.check(sidebar.origin.x == 8 && sidebar.size.width == 120, "sidebar pane starts at its fixed width");
+    const first = found.place(found.first);
+    found.check(first.origin.x == 8 && first.size.width == 120, "the split's first pane starts at firstWidth");
     const webview = found.place(found.webview);
     found.check(webview.origin.x == 128 + divider && webview.size.width == 264 - divider, "webview fills the pane after the divider");
     const search = found.place(found.search);
@@ -145,8 +145,8 @@ function step(found: Found): boolean {
   if (found.step == 4) {
     console.log("4 after dragging the divider to 200");
     found.report();
-    const sidebar = found.place(found.sidebar);
-    found.check(sidebar.size.width == 200, "sidebar content fills the wider pane");
+    const first = found.place(found.first);
+    found.check(first.size.width == 200, "the first pane widens with its divider");
     const webview = found.place(found.webview);
     found.check(webview.size.width == 184 - divider, "webview fills the narrower pane");
     found.window.setContentSize(WebKit.NSMakeSize(800, 400));
@@ -156,8 +156,8 @@ function step(found: Found): boolean {
     console.log("5 after resizing to 800x400");
     found.report();
     found.check(width == 800, "content view is 800 wide");
-    const sidebar = found.place(found.sidebar);
-    found.check(sidebar.size.width == 200, "sidebar keeps its width");
+    const first = found.place(found.first);
+    found.check(first.size.width == 200, "the first pane keeps its width");
     const webview = found.place(found.webview);
     found.check(webview.size.width == 584 - divider, "webview pane takes the added width");
     const search = found.place(found.search);
@@ -185,11 +185,13 @@ function collect(in view: WebKit.NSView, inout found: Found): void {
       } else {
         found.status = child;
       }
-    } else if (child instanceof WebKit.NSVisualEffectView) {
-      found.sidebar = child;
-      collect(in child, inout found);
     } else if (child instanceof WebKit.NSSplitView) {
       found.split = child;
+      const panes = child.subviews;
+      if (panes.count > 0) {
+        const first = panes.objectAtIndex(0);
+        if (first instanceof WebKit.NSView) found.first = first;
+      }
       collect(in child, inout found);
     } else if (child instanceof WebKit.NSView) {
       collect(in child, inout found);
@@ -223,8 +225,9 @@ function run(): i32 {
           ),
         }),
         Split({
+          firstWidth: 120,
           panes: Array<View>(
-            Sidebar({ style: Style({ width: Length.fixed(120) }) }),
+            Column(),
             WebView({ entry: "web/index.html" })
           ),
         }),
@@ -246,7 +249,7 @@ function run(): i32 {
     search: WebKit.NSTextField.labelWithString(""),
     status: WebKit.NSTextField.labelWithString(""),
     webview: WebKit.WKWebView.alloc().init(),
-    sidebar: WebKit.NSVisualEffectView.alloc().init(),
+    first: WebKit.NSView.alloc().init(),
     split: WebKit.NSSplitView.alloc().init(),
     failures: 0,
     step: 0,

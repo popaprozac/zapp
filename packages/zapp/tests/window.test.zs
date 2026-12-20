@@ -11,9 +11,10 @@ import { pageSpecOf } from "../src/view.zs";
 import { nsColor } from "../src/macos/color.zs";
 import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
 import { addFontFile, appFile, nsFont } from "../src/macos/font.zs";
+import { Inspector, Sidebar } from "../src/panes.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { Animation, CalendarDate, Curve, ImageSource, Interaction, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "../src/host.zs";
+import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "../src/host.zs";
 import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
@@ -605,7 +606,7 @@ test "removing a view takes it and the views inside it out of the window, and dr
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Presses({ count: 0 });
-  const group = window.addContainer(window.content(), false);
+  const group = window.addContainer(window.content());
   const label = window.addText(group);
   const button = window.addButton(group, move (): void => {
     tally.count = tally.count + 1;
@@ -632,7 +633,7 @@ test "removing a view takes it and the views inside it out of the window, and dr
 test "removing a view takes only what's still inside it: not what went before, and a scroll's content with the scroll" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
-  const group = window.addContainer(window.content(), false);
+  const group = window.addContainer(window.content());
   const first = window.addText(group);
   expect(window.removeView(first).length).toEqual(usize(1));
   const second = window.addText(group);
@@ -653,7 +654,7 @@ test "removing a view takes only what's still inside it: not what went before, a
 test "a view added to a clipping box after it clips goes in its clipper, so it's cut too" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
-  const card = window.addContainer(window.content(), false);
+  const card = window.addContainer(window.content());
   window.addText(card);
   const clipping = Box({ radius: 10, clip: true });
   window.setBox(card, in clipping, Option.none);
@@ -671,7 +672,7 @@ test "a view added to a clipping box after it clips goes in its clipper, so it's
 test "an animated fade ends at its new opacity, and the backdrop follows the frame" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
-  const card = window.addContainer(window.content(), false);
+  const card = window.addContainer(window.content());
   const painted = Box({ background: Color.surface });
   window.setBox(card, in painted, Option.none);
   window.setFrame(card, Frame({ x: 0, y: 0, width: 100, height: 40 }));
@@ -693,7 +694,7 @@ test "an animated fade ends at its new opacity, and the backdrop follows the fra
 }
 
 @thread(main)
-test "a lone pane fills its split, a sidebar or not" {
+test "a lone pane fills its split, held or not" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const plain = window.addSplit(window.content(), false);
@@ -702,9 +703,9 @@ test "a lone pane fills its split, a sidebar or not" {
   const pane = viewAt(window, Array<usize>(0, 0));
   expect(pane != null).toEqual(true);
   if (pane != null) expect(pane.frame.size.width).toEqual(300.0);
-  const sidebar = window.addSplit(window.content(), true);
-  window.addPane(sidebar, 240, move (): void => {});
-  window.setFrame(sidebar, Frame({ x: 0, y: 0, width: 300, height: 200 }));
+  const holding = window.addSplit(window.content(), true);
+  window.addPane(holding, 240, move (): void => {});
+  window.setFrame(holding, Frame({ x: 0, y: 0, width: 300, height: 200 }));
   const held = viewAt(window, Array<usize>(1, 0));
   if (held != null) expect(held.frame.size.width).toEqual(300.0);
 }
@@ -772,7 +773,7 @@ test "a click on a pressable's label reaches it: pressed while down and inside, 
   }, move (state: Interaction): void => {
     tally.pressed = state.pressed;
   });
-  const surface = window.addContainer(pressable, false);
+  const surface = window.addContainer(pressable);
   const label = window.addText(surface);
   const text = "Inbox";
   const shown = window.setText(label, in text);
@@ -840,7 +841,7 @@ test "a drop target takes file URLs, and its container fills it" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const target = window.addDropTarget(window.content(), (over: boolean): void => {}, (paths: Array<String>): void => {});
-  const surface = window.addContainer(target, false);
+  const surface = window.addContainer(target);
   window.setFrame(target, Frame({ x: 0, y: 0, width: 200, height: 40 }));
   const found = viewAt(window, Array<usize>(0));
   expect(found != null).toEqual(true);
@@ -1313,7 +1314,7 @@ test "a field's placeholder and each tab's label change in AppKit" {
 
 @thread(main)
 test "a window with a sidebar and an inspector splits into AppKit's panes, and its toolbar follows their edges" {
-  const options = Window({ title: () => "", width: 900, height: 500, sidebar: Spacer(), inspector: Spacer(), content: Spacer() });
+  const options = Window({ title: () => "", width: 900, height: 500, sidebar: Sidebar(), inspector: Inspector(), content: Spacer() });
   let window = new MacWindow(specOf(in options));
   let native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
   expect(native != null).toEqual(true);
@@ -1339,4 +1340,48 @@ test "a window with a sidebar and an inspector splits into AppKit's panes, and i
   window.setPaneShown(WindowPane.inspector, false);
   expect(window.state().inspectorShown).toEqual(false);
   expect(window.state().sidebarShown).toEqual(true);
+}
+
+// The window's split items, in order: sidebar, content, inspector.
+@thread(main)
+function paneItem(in window: MacWindow, index: usize): WebKit.NSSplitViewItem | null {
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  if (native == null) return null;
+  const controller = native.contentViewController;
+  if (!(controller instanceof WebKit.NSSplitViewController)) return null;
+  const item = controller.splitViewItems.objectAtIndex(index);
+  if (item instanceof WebKit.NSSplitViewItem) return item;
+  return null;
+}
+
+@thread(main)
+test "a pane's limits set how far AppKit lets the user drag it and whether they can hide it" {
+  const options = Window({ title: () => "", width: 900, height: 500, sidebar: Sidebar({ width: 200 }), inspector: Inspector(), content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const sidebar = paneItem(in window, 0);
+  const inspector = paneItem(in window, 2);
+  expect(sidebar != null && inspector != null).toEqual(true);
+  if (sidebar == null || inspector == null) return;
+  // The panes start at the widths asked for.
+  expect(sidebar.viewController.view.frame.size.width).toEqual(200.0);
+  expect(inspector.viewController.view.frame.size.width).toEqual(270.0);
+  window.setPaneLimits(WindowPane.sidebar, PaneLimits({ minWidth: 180, maxWidth: 320, resizable: true, collapsible: false }));
+  expect(sidebar.minimumThickness).toEqual(180.0);
+  expect(sidebar.maximumThickness).toEqual(320.0);
+  expect(sidebar.canCollapse).toEqual(false);
+  // No limits: AppKit's own minimum, and no maximum, which unpins an inspector.
+  window.setPaneLimits(WindowPane.inspector, PaneLimits({ minWidth: 0, maxWidth: 0, resizable: true, collapsible: true }));
+  expect(inspector.minimumThickness).toEqual(270.0);
+  expect(inspector.maximumThickness).toEqual(-1.0);
+  expect(inspector.canCollapse).toEqual(true);
+  // Not resizable: it stays at the width it has.
+  window.setPaneLimits(WindowPane.sidebar, PaneLimits({ minWidth: 0, maxWidth: 0, resizable: false, collapsible: true }));
+  expect(sidebar.minimumThickness).toEqual(200.0);
+  expect(sidebar.maximumThickness).toEqual(200.0);
+  // A sidebar that starts narrower than AppKit's minimum keeps its width.
+  const narrow = Window({ title: () => "", width: 900, height: 500, sidebar: Sidebar({ width: 120 }), content: Spacer() });
+  let small = new MacWindow(specOf(in narrow));
+  small.setPaneLimits(WindowPane.sidebar, PaneLimits({ minWidth: 0, maxWidth: 0, resizable: true, collapsible: true }));
+  const item = paneItem(in small, 0);
+  if (item != null) expect(item.minimumThickness).toEqual(120.0);
 }

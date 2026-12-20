@@ -41,12 +41,22 @@ export struct WindowSpec {
   hiddenTitleBar: boolean;  // no title text; the content runs under the title bar
   sidebar: boolean = false;     // a sidebar pane before the content, which windowPane gives
   inspector: boolean = false;   // an inspector pane after the content
+  sidebarWidth: f32 = 220;      // where each pane starts
+  inspectorWidth: f32 = 270;
 }
 
 // A window's pane beside its content.
 export enum WindowPane {
   sidebar,
   inspector,
+}
+
+// How far the user can drag a window pane, and whether they can hide it.
+export struct PaneLimits {
+  minWidth: f32;        // 0: the platform's own minimum
+  maxWidth: f32;        // 0: none
+  resizable: boolean;   // false: it stays at the width it has
+  collapsible: boolean; // false: the user can't hide it; setPaneShown still can
 }
 
 // The side of its anchor a popover opens on.
@@ -306,6 +316,7 @@ export trait NativeWindow {
   // whether it shows.
   function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId;
   function setPaneShown(pane: WindowPane, shown: boolean): void;
+  function setPaneLimits(pane: WindowPane, limits: PaneLimits): void;
   // The window's toolbar, replacing any before it; its buttons and search
   // fields are unlabeled until setToolbarLabel. `pressed` with a button's
   // index in `items`; `edited` with a search field's index and its text as the
@@ -334,7 +345,7 @@ export trait NativeWindow {
 
   // Each add puts a new view last in `parent` and returns it.
   // A container: top-left origin; layout places its children.
-  function addContainer(inout this, parent: ViewId, sidebar: boolean): ViewId;
+  function addContainer(inout this, parent: ViewId): ViewId;
   function addText(inout this, parent: ViewId): ViewId;   // wraps to its width; not selectable
   function addButton(inout this, parent: ViewId, pressed: @thread(main) () => void): ViewId;
   // Return in it calls `submitted`; without one, Return presses the window's
@@ -364,8 +375,8 @@ export trait NativeWindow {
   // An image, empty until setImage, that fills its frame by `scaling`. A
   // screen reader skips it until it has a label.
   function addImage(inout this, parent: ViewId, scaling: ImageScaling): ViewId;
-  // Side-by-side panes; when it resizes, a leading sidebar (holdsFirst)
-  // keeps its width.
+  // Side-by-side panes; when it resizes, the first pane keeps its width if
+  // holdsFirst.
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId;
   // A pane `width` wide in `split`, laid out on its own: `resized` after its
   // size changes.

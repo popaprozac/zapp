@@ -20,7 +20,7 @@ export struct Row implements View {
   contextMenu?: @thread(main) () => Array<MenuItem>;   // built each time it opens
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.row, parent, false);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.row, parent);
   }
 }
 
@@ -33,7 +33,7 @@ export struct Column implements View {
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.column, parent, false);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.column, parent);
   }
 }
 
@@ -46,19 +46,7 @@ export struct Overlay implements View {
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.overlay, parent, false);
-  }
-}
-
-// A column with the sidebar material; a split's first pane.
-@thread(main)
-export struct Sidebar implements View {
-  style: Style = Style();
-  children: Array<View> = Array<View>();
-  contextMenu?: @thread(main) () => Array<MenuItem>;
-
-  function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, Option.none, this.contextMenu, Direction.column, parent, true);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.overlay, parent);
   }
 }
 
@@ -1028,7 +1016,7 @@ export struct Pressable implements View {
       if (reported.apply(interaction)) settles();
     });
     tree.attachMenu(pressable, this.contextMenu);
-    const surface = tree.native.addContainer(pressable, false);
+    const surface = tree.native.addContainer(pressable);
     match (this.box) {
       some(paint) => {
         const painted = state;
@@ -1119,7 +1107,7 @@ export struct DropTarget implements View {
       drop(paths);
       settle();
     });
-    const surface = tree.native.addContainer(target, false);
+    const surface = tree.native.addContainer(target);
     match (this.box) {
       some(paint) => {
         const painted = state;
@@ -1612,21 +1600,28 @@ class OpenedTabs {
 // platform sizes the panes and drags the dividers.
 @thread(main)
 export struct Split implements View {
-  panes: Array<View> = Array<View>();   // a sidebar, if any, comes first
+  panes: Array<View> = Array<View>();
+  // The first pane starts this wide and keeps its width when the split
+  // resizes. Unset, every pane shares the width.
+  firstWidth?: f32;
 
-  // A leading sidebar starts at its fixed width, else 200; other panes start
-  // at 0 and share what's left.
+  // Panes without a width start at 0 and share what's left.
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    const holdsFirst = this.panes.length > 0 && this.panes[0] instanceof Sidebar;
+    const holdsFirst = match (this.firstWidth) {
+      some(width) => this.panes.length > 0;
+      none => false;
+    };
     const splitView = tree.native.addSplit(parent, holdsFirst);
     const node = Node.leaf(Style({ width: Length.grow(1), height: Length.grow(1) }), measureNothing());
     tree.place(node, splitView);
     let index: usize = 0;
     while (index < this.panes.length) {
       let width: f32 = 0;
-      if (index == 0 && holdsFirst) {
-        width = sidebarWidth(in this.panes[0]);
-        if (width == 0) width = 200;
+      if (index == 0) {
+        match (this.firstWidth) {
+          some(first) => width = first;
+          none => {}
+        }
       }
       tree.mountPane(in this.panes[index], splitView, width);
       index = index + 1;
@@ -1646,25 +1641,6 @@ internal function pageSpecOf(in web: WebView): PageSpec {
     userAgent: copy web.userAgent,
     userAgentSuffix: copy web.userAgentSuffix,
   });
-}
-
-// A sidebar's fixed width, or 0.
-@thread(main)
-function sidebarWidth(in pane: View): f32 {
-  if (pane instanceof Sidebar) {
-    match (pane.style.width) {
-      fixed(points) => {
-        return points;
-      }
-      fit => {
-        return 0;
-      }
-      grow(weight) => {
-        return 0;
-      }
-    }
-  }
-  return 0;
 }
 
 function measureNothing(): Measure {

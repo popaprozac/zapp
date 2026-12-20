@@ -40,10 +40,13 @@ export function completions(text: string, offset: number, contract: Contract): C
   const before = text.slice(0, offset);
   const typed = /<([A-Za-z_][\w.]*)?$/.exec(before);
   if (typed && startsMarkup(text, typed.index)) {
-    // A tag is a struct implementing a trait that children are made of.
-    const children = new Set([...contract.values()].flatMap((c) => [...c.fields.values()].flatMap((f) => (f.kind === "children" ? [f.element] : []))));
+    // A tag is a struct implementing a trait that children are made of, or one
+    // that fills a field by its tag and takes children, as <Sidebar> does.
+    const fields = [...contract.values()].flatMap((c) => [...c.fields.values()]);
+    const children = new Set(fields.flatMap((f) => (f.kind === "children" ? [f.element] : [])));
+    const slots = new Set(fields.flatMap((f) => (f.kind === "struct" ? [f.type] : [])));
     return [...contract]
-      .filter(([, component]) => component.traits.some((name) => children.has(name)))
+      .filter(([name, component]) => component.traits.some((trait) => children.has(trait)) || (slots.has(name) && component.children !== undefined))
       .map(([name, component]) => ({ label: name, kind: "tag", detail: doc(component)?.split("\n")[0] ?? "", snippet: name, required: false }));
   }
   const prefix = /[A-Za-z_]\w*$/.exec(before)?.[0] ?? "";

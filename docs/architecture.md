@@ -232,15 +232,40 @@ doesn't compile, so a new platform's work list is the traits, its
   Setting `focused` does nothing. A page gets the state through the same
   signals in its bridge (`BridgeSignal.write("fullscreen", fullscreen)`).
   A `Window(...)` can leave them out.
-- A window can have a `sidebar` and an `inspector`, views in panes before
-  and after its content, and a `toolbar`. On macOS such a window is AppKit's
-  split window, as in Mail or Xcode: an NSSplitViewController's sidebar,
-  content and inspector items, the sidebar the window's full height under
-  the title bar. Each pane's view keeps its layout root within the area the
-  title bar and toolbar leave clear (its safe area). A pane that collapses
-  gives its room to the content. `sidebarShown` and `inspectorShown` are
-  two-way like `fullscreen`: the toolbar's toggles and the signals both show
-  and hide the panes, and setting one animates the pane.
+- A window can have a `Sidebar` and an `Inspector`, panes before and after
+  its content, and a `toolbar`. In markup they are the window's first and
+  last children; in Z, `Window({ sidebar: Sidebar({ ... }), inspector:
+  Inspector({ ... }), content: ... })`. Neither is a `View`, so no other view
+  can hold one. A pane's `children` stack in a column that fills it, with
+  its `style` and `contextMenu`. On macOS such a window is AppKit's split
+  window, as in Mail or Xcode: an NSSplitViewController's sidebar, content
+  and inspector items, the sidebar the window's full height under the title
+  bar, drawn with AppKit's sidebar background. Each pane's view keeps its
+  layout root within the area the title bar and toolbar leave clear (its
+  safe area). A pane that collapses gives its room to the content.
+  - `open` is two-way like `fullscreen`: the toolbar's toggles and the
+    signal both show and hide the pane, and setting it animates the pane.
+  - `width` is where the pane starts: 220 points for a sidebar, 270 for an
+    inspector (AppKit's inspector minimum).
+  - `minWidth` and `maxWidth` are how far the user can drag it; 0 is the
+    platform's own minimum (AppKit's: 144 for a sidebar, 270 for an
+    inspector, or the start width if that is narrower) and no maximum.
+    `resizable: false` keeps it at the width it has.
+  - `collapsible: false` stops the user hiding it, by its toggle or by
+    dragging; `open` still can.
+  - The limits are closures, so they follow the signals they read.
+
+  ```zx
+  <Window title="Notes" toolbar={toolbar}>
+    <Sidebar open={sidebarOpen} minWidth={180} maxWidth={320}>
+      <NoteFolders />
+    </Sidebar>
+    <NoteEditor />
+    <Inspector open={inspectorOpen} collapsible={!editing.get()}>
+      <NoteDetails />
+    </Inspector>
+  </Window>
+  ```
 - `Toolbar({ sidebar, content, inspector })` holds `ToolbarItem`s in three
   groups, each over its pane; on macOS the NSToolbar's tracking separators
   keep a group with its pane's edge, and a window without that pane puts the
@@ -359,8 +384,8 @@ doesn't compile, so a new platform's work list is the traits, its
   gets the window list, so an app with its own File > Close shows Close in
   both (the same action). Menus use `objc.action`, and `objc.connect`'s
   `validate:` for item state.
-- `Row`, `Column`, `Overlay`, `Sidebar`, `Text`, and `Button` take
-  `contextMenu: () => Array<MenuItem>`. Zapp calls it each time the menu
+- `Row`, `Column`, `Overlay`, `Text`, and `Button`, and a window's
+  `Sidebar` and `Inspector`, take `contextMenu: () => Array<MenuItem>`. Zapp calls it each time the menu
   opens (right-click or Control-click), so the items follow whatever state
   it reads, a signal or a plain field; build the Array with `if`s to add or
   leave out items. A view without one passes the click to its parent, so a
@@ -386,8 +411,8 @@ doesn't compile, so a new platform's work list is the traits, its
     style: Style({ padding: Insets.all(8), gap: 8 }),
     children: Array<View>(
       Button({ title: () => "Save", onPress: move () => save() }),
-      Split({ panes: Array<View>(
-        Sidebar({ style: Style({ width: Length.fixed(220) }) }),
+      Split({ firstWidth: 220, panes: Array<View>(
+        Column({ style: Style({ padding: Insets.all(8) }) }),
         WebView({ entry: "web/index.html" })
       ) }),
       Text({ value: move () => status.get() })
@@ -828,7 +853,6 @@ doesn't compile, so a new platform's work list is the traits, its
   | `WebView` | WKWebView | grow on both axes |
   | `Split` | NSSplitView | grow on both axes |
   | `Tabs` | NSTabView; each tab's content a flipped NSView its NSTabViewItem holds | grow on both axes |
-  | `Sidebar` | NSVisualEffectView, sidebar material | a column |
 
 - The window's content, its sidebar and inspector, and each split pane are
   layout roots, laid out at their view's size; their `fit` axes grow. A scroll's content is one too,
@@ -838,11 +862,10 @@ doesn't compile, so a new platform's work list is the traits, its
   content is one, laid out at its fit size, which then sizes what shows it.
   When that content is a `Show` or an `Async`, what it shows grows the same
   way. A root
-  inside another is laid out after it, in the same pass. A split's first
-  pane, if it is a `Sidebar`, starts at its fixed width (else 200 points) and
-  keeps it when the split resizes; the other panes share the rest in
-  proportion, equally at first. A lone pane fills the split. AppKit drags
-  the dividers.
+  inside another is laid out after it, in the same pass. A split with a
+  `firstWidth` starts its first pane that wide and keeps it when the split
+  resizes; the other panes share the rest in proportion, equally at first.
+  A lone pane fills the split. AppKit drags the dividers.
 - After each callback Zapp dispatches (a button action, a text edit, Return
   in a field, `open`, `run`), it runs `rt.flush()` and lays out every window.
   A resize lays out synchronously. A signal write made anywhere else (a
@@ -943,6 +966,14 @@ doesn't compile, so a new platform's work list is the traits, its
     a trait (`Show`'s `child`, `Pressable`'s `content`), else its one
     required trait-typed field (`Scroll`'s and `Window`'s `content`). A
     closure child, `{state => <Text>...</Text>}`, is that closure.
+  - An element whose tag is the struct type of one of the parent's fields
+    fills that field instead: `<Window>`'s `<Sidebar>` child is `sidebar:
+    Sidebar({ ... })`. The other children fill as above and stay together,
+    with such children before or after them. Each field takes one, and not
+    as a prop as well.
+  - An element a field can't hold is an error: `<Sidebar>` isn't a `View`,
+    so in a `<Column>` it's `<Sidebar> isn't a View, so it can't be a child
+    of <Column>; it goes directly in <Window>`.
   - A fragment `<>...</>` puts its children in its parent's; `{/* comments */}`
     drop.
 - A `<` starts markup where an expression can start, before a capital

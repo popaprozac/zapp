@@ -13,7 +13,7 @@ import console from "std/console";
 import math from "std/math";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
-import { Adaptive, App, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Font, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
+import { Adaptive, App, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Font, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
@@ -184,7 +184,9 @@ function run(): i32 {
     ),
     channels: Array<BridgeChannel>(BridgeChannel.post("events", events)),
   });
-  // The title bar is hidden, so the content starts 32 down, below the traffic lights.
+  // The title bar is hidden; each pane keeps its views below the traffic lights.
+  // The sidebar runs the window's full height, and the user can't hide it, as
+  // the window has no toggle to show it again.
   app.open(
     <Window
       title="Zapp progress"
@@ -199,7 +201,57 @@ function run(): i32 {
       zoomed={zoomed}
       focused={focused}
     >
-      <Column style={{ padding: Insets({ top: 32, right: 0, bottom: 0, left: 0 }), gap: 8 }}>
+      <Sidebar width={190} minWidth={160} maxWidth={320} collapsible={false} style={{ padding: Insets.all(10), gap: 8 }} contextMenu={sidebarItems()}>
+        <Text font={Font.text(TextStyle.title)}>Native sidebar</Text>
+        <Text lines={2} font={Font.custom(CustomFont({ family: "skeleton", size: 14 }))}>
+          A long note that wraps to two lines, then cuts itself short with an ellipsis.
+        </Text>
+        <Pressable
+          onPress={cardPresses.set(cardPresses.get() + 1)}
+          label="Pressable card"
+          style={{ width: Length.grow(1), padding: Insets.all(10) }}
+          box={(state: PressState) => Box({
+            background: state.pressed() ? Color.accent : state.hovered() ? Color.selection : Color.surface,
+            border: Border({ width: 1, color: state.focused() ? Color.accent : Color.separator }),
+            radius: 8,
+          })}
+        >
+          {(state: PressState) => (
+            <Text color={state.pressed() ? Color.onAccent : Color.label}>Pressable card: {cardPresses.get()} presses</Text>
+          )}
+        </Pressable>
+        <PaintedCard title="A painted card" />
+        {/* The details grow open and shrink shut; the views below them slide. */}
+        <Button size={ControlSize.small} onPress={animate(() => details.set(!details.get()))}>{details.get() ? "Hide details" : "Show details"}</Button>
+        <Show when={details.get()}>
+          <Column
+            style={{ width: Length.grow(1), padding: Insets.all(8), gap: 6 }}
+            box={Box({ background: Color.surface, border: Border({ width: 1 }), radius: 6 })}
+          >
+            <Text>Shown by Show</Text>
+            <Button size={ControlSize.small} onPress={detailPresses.set(detailPresses.get() + 1)}>Pressed {detailPresses.get()}</Button>
+          </Column>
+        </Show>
+        {dropZone()}
+        <Row
+          style={{ width: Length.grow(1), padding: Insets.axes(8, 4) }}
+          box={Box({
+            background: Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0.85, blue: 0.6 }), dark: Rgb({ red: 0.15, green: 0.25, blue: 0.55 }) })),
+            radius: 6,
+          })}
+        >
+          <Text>Peach in light, navy in dark</Text>
+        </Row>
+        <Text font={Font.monospaced(SystemFont({ size: 12 }))}>count = {count.get()}</Text>
+        <Text>text field = "{note.get()}"</Text>
+        <Button kind={ButtonKind.destructive} size={ControlSize.small} tint={Color.danger} onPress={count.set(0)}>Reset count</Button>
+        <Row style={{ gap: 6, alignY: Align.center }}>
+          <Button size={ControlSize.small} onPress={pageZoom.set(pageZoom.get() - 0.1)}>Page −</Button>
+          <Button size={ControlSize.small} onPress={pageZoom.set(pageZoom.get() + 0.1)}>Page +</Button>
+          <Text color={Color.secondaryLabel}>{`zoom ${i32(math.trunc(pageZoom.get() * 100 + 0.5))}%`}</Text>
+        </Row>
+      </Sidebar>
+      <Column style={{ gap: 8 }}>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Button kind={ButtonKind.primary} onPress={count.set(count.get() + 1)}>Native +1</Button>
           <Button kind={ButtonKind.plain} onPress={mainWindow.center()}>mainWindow.center()</Button>
@@ -228,59 +280,7 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={openOnItsOwn(answered)}>Open… (app panel)</Button>
           <Text lines={1} style={{ width: Length.grow(1) }}>{answered.get()}</Text>
         </Row>
-        <Split>
-          <Sidebar style={{ width: Length.fixed(190), padding: Insets.all(10), gap: 8 }} contextMenu={sidebarItems()}>
-            <Text font={Font.text(TextStyle.title)}>Native sidebar</Text>
-            <Text lines={2} font={Font.custom(CustomFont({ family: "skeleton", size: 14 }))}>
-              A long note that wraps to two lines, then cuts itself short with an ellipsis.
-            </Text>
-            <Pressable
-              onPress={cardPresses.set(cardPresses.get() + 1)}
-              label="Pressable card"
-              style={{ width: Length.grow(1), padding: Insets.all(10) }}
-              box={(state: PressState) => Box({
-                background: state.pressed() ? Color.accent : state.hovered() ? Color.selection : Color.surface,
-                border: Border({ width: 1, color: state.focused() ? Color.accent : Color.separator }),
-                radius: 8,
-              })}
-            >
-              {(state: PressState) => (
-                <Text color={state.pressed() ? Color.onAccent : Color.label}>Pressable card: {cardPresses.get()} presses</Text>
-              )}
-            </Pressable>
-            <PaintedCard title="A painted card" />
-            {/* The details grow open and shrink shut; the views below them slide. */}
-            <Button size={ControlSize.small} onPress={animate(() => details.set(!details.get()))}>{details.get() ? "Hide details" : "Show details"}</Button>
-            <Show when={details.get()}>
-              <Column
-                style={{ width: Length.grow(1), padding: Insets.all(8), gap: 6 }}
-                box={Box({ background: Color.surface, border: Border({ width: 1 }), radius: 6 })}
-              >
-                <Text>Shown by Show</Text>
-                <Button size={ControlSize.small} onPress={detailPresses.set(detailPresses.get() + 1)}>Pressed {detailPresses.get()}</Button>
-              </Column>
-            </Show>
-            {dropZone()}
-            <Row
-              style={{ width: Length.grow(1), padding: Insets.axes(8, 4) }}
-              box={Box({
-                background: Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0.85, blue: 0.6 }), dark: Rgb({ red: 0.15, green: 0.25, blue: 0.55 }) })),
-                radius: 6,
-              })}
-            >
-              <Text>Peach in light, navy in dark</Text>
-            </Row>
-            <Text font={Font.monospaced(SystemFont({ size: 12 }))}>count = {count.get()}</Text>
-            <Text>text field = "{note.get()}"</Text>
-            <Button kind={ButtonKind.destructive} size={ControlSize.small} tint={Color.danger} onPress={count.set(0)}>Reset count</Button>
-            <Row style={{ gap: 6, alignY: Align.center }}>
-              <Button size={ControlSize.small} onPress={pageZoom.set(pageZoom.get() - 0.1)}>Page −</Button>
-              <Button size={ControlSize.small} onPress={pageZoom.set(pageZoom.get() + 0.1)}>Page +</Button>
-              <Text color={Color.secondaryLabel}>{`zoom ${i32(math.trunc(pageZoom.get() * 100 + 0.5))}%`}</Text>
-            </Row>
-          </Sidebar>
-          <WebView entry="web/index.html" inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
-        </Split>
+        <WebView entry="web/index.html" inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
         <Text lines={1} style={{ width: Length.grow(1) }}>Last page event (sent over a channel): {last.get()}</Text>
         <Text align={TextAlign.trailing} selectable style={{ width: Length.grow(1) }}>
           Native view of window signals: fullscreen={fullscreen.get()} zoomed={zoomed.get()} focused={focused.get()}

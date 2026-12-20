@@ -110,13 +110,14 @@ Make the fixture again from the repository root:
 ```sh
 z metadata packages/zapp | bun -e '
 const m = JSON.parse(await Bun.stdin.text());
-const keep = ["zapp/src/view.zs", "zapp/src/mount.zs", "layout/src/layout.zs", "zapp/src/zapp.zs"];
+const keep = ["zapp/src/view.zs", "zapp/src/mount.zs", "layout/src/layout.zs", "zapp/src/zapp.zs", "zapp/src/panes.zs"];
 const modules = m.modules.filter((x) => keep.some((k) => x.path.endsWith(k))).map((x) => ({
   path: x.path.slice(x.path.indexOf("packages/")),
   symbols: x.symbols
     .filter((s) => s.kind === "trait" || (s.kind === "struct" && s.exported && s.typeSignature?.fields))
     .map((s) => ({ name: s.name, kind: s.kind, exported: s.exported, typeSignature: s.kind === "trait" ? null : {
       fields: s.typeSignature.fields.map(({ name, typeName, hasDefault, optionalField }) => ({ name, typeName, hasDefault, optionalField })),
+      implementedTraits: s.typeSignature.implementedTraits,
     } })),
 }));
 console.log(JSON.stringify({ schemaVersion: m.schemaVersion, modules }, null, 1));

@@ -31,6 +31,16 @@ writeFileSync(
     "  gap: f64 = 0;",
     "  padding: Insets = Insets.all(0);   // space inside the edges",
     "}",
+    "",
+    "// A window's side pane; not a View, so only a Frame holds one.",
+    "export struct Pane {",
+    "  children: Array<View> = Array<View>();",
+    "}",
+    "",
+    "export struct Frame {",
+    "  pane?: Pane;",
+    "  content: View;",
+    "}",
   ].join("\n"),
 );
 const fields = (list: [string, string, boolean?][]) => list.map(([name, typeName, required]) => ({ name, typeName, hasDefault: !required, optionalField: false }));
@@ -56,6 +66,14 @@ const metadata: Metadata = {
           typeSignature: { fields: fields([["text", "@thread(main) () => String", true], ["color", "@thread(main) () => Color"]]), implementedTraits: ["View"] },
         },
         { name: "Style", kind: "struct", exported: true, location: { line: 15 }, typeSignature: { fields: fields([["gap", "f64"], ["padding", "Insets"]]), implementedTraits: [] } },
+        { name: "Pane", kind: "struct", exported: true, location: { line: 21 }, typeSignature: { fields: fields([["children", "Array<View>"]]), implementedTraits: [] } },
+        {
+          name: "Frame",
+          kind: "struct",
+          exported: true,
+          location: { line: 25 },
+          typeSignature: { fields: [{ name: "pane", typeName: "Option<Pane>", hasDefault: false, optionalField: true }, { name: "content", typeName: "View", hasDefault: false, optionalField: false }], implementedTraits: [] },
+        },
       ],
     },
   ],
@@ -100,8 +118,9 @@ test("Z code gets no markup hover", () => {
 });
 
 test("after < completion offers the views, not other structs", () => {
-  expect(complete("return <|")).toEqual(["Column", "Label"]);
-  expect(complete("return <La|")).toEqual(["Column", "Label"]);
+  // Pane fills Frame's pane by its tag; Style fills a field too, but takes no children.
+  expect(complete("return <|")).toEqual(["Column", "Label", "Pane"]);
+  expect(complete("return <La|")).toEqual(["Column", "Label", "Pane"]);
   expect(complete("const a = b <|")).toEqual([]);
 });
 

@@ -1,19 +1,21 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Button, ButtonKind, Color, Column, Font, ImageSource, Popover, Row, Segmented, Sheet, Spacer, Switch, Text, TextField, TextStyle, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, Window, signal } from "zapp";
+import { Button, ButtonKind, Color, Column, Font, ImageSource, Inspector, Popover, Row, Segmented, Sheet, Sidebar, Spacer, Switch, Text, TextField, TextStyle, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, Window, signal } from "zapp";
 
 // A window in AppKit's shape: a sidebar the window's full height, the
 // content, an inspector, and a toolbar over all three. The switches and the
-// toolbar's toggles show and hide the same panes.
+// toolbar's toggles show and hide the same panes; Lock keeps the inspector
+// at its width and stops the user hiding it.
 export function libraryWindow(): Window {
   const folder = signal("Inbox");
   const notes = signal(i32(3));
   const query = signal("");
   const searches = signal(i32(0));
   const pinned = signal(false);
-  const sidebarShown = signal(true);
-  const inspectorShown = signal(true);
+  const sidebarOpen = signal(true);
+  const inspectorOpen = signal(true);
+  const locked = signal(false);
   const sorting = signal(false);
   const renaming = signal(false);
   const draft = signal("");
@@ -43,32 +45,25 @@ export function libraryWindow(): Window {
         ),
         inspector: Array<ToolbarItem>(ToolbarItem.toggleInspector),
       })}
-      sidebar={
-        <Column style={{ padding: Insets.all(10), gap: 4 }}>
-          <Text font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>Folders</Text>
-          <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Inbox")}>Inbox</Button>
-          <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Drafts")}>Drafts</Button>
-          <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Archive")}>Archive</Button>
-        </Column>
-      }
-      inspector={
-        <Column style={{ padding: Insets.all(12), gap: 6 }}>
-          <Text font={Font.text(TextStyle.headline)}>Inspector</Text>
-          <Text color={Color.secondaryLabel}>{`${folder.get()}: ${notes.get()} notes`}</Text>
-        </Column>
-      }
-      sidebarShown={sidebarShown}
-      inspectorShown={inspectorShown}
     >
+      <Sidebar open={sidebarOpen} minWidth={160} maxWidth={300} resizable={!locked.get()}
+        collapsible={!locked.get()} style={{ padding: Insets.all(10), gap: 4 }}>
+        <Text font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>Folders</Text>
+        <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Inbox")}>Inbox</Button>
+        <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Drafts")}>Drafts</Button>
+        <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Archive")}>Archive</Button>
+      </Sidebar>
       <Column style={{ padding: Insets.all(16), gap: 10 }}>
         <Text font={Font.text(TextStyle.title)}>{folder.get()}</Text>
         <Text>{`${notes.get()} notes${pinned.get() ? ", pinned" : ""}. New Note adds one; Delete is off at none; the search field counts them.`}</Text>
         <Text color={Color.secondaryLabel}>{`Search "${query.get()}", submitted ${searches.get()} times`}</Text>
         <Row style={{ gap: 8, alignY: Align.center }}>
           <Text>Sidebar</Text>
-          <Switch value={sidebarShown} label="Sidebar" />
+          <Switch value={sidebarOpen} label="Sidebar" />
           <Text>Inspector</Text>
-          <Switch value={inspectorShown} label="Inspector" />
+          <Switch value={inspectorOpen} label="Inspector" />
+          <Text>Lock inspector</Text>
+          <Switch value={locked} label="Lock inspector" />
         </Row>
         <Row style={{ gap: 8, alignY: Align.center }}>
           <Popover shown={sorting} anchor={<Button onPress={sorting.set(true)}>Sort…</Button>}>
@@ -105,6 +100,18 @@ export function libraryWindow(): Window {
           </Sheet>
         </Row>
       </Column>
+      <Inspector
+        open={inspectorOpen}
+        minWidth={240}
+        maxWidth={420}
+        resizable={!locked.get()}
+        collapsible={!locked.get()}
+        style={{ padding: Insets.all(12), gap: 6 }}
+      >
+        <Text font={Font.text(TextStyle.headline)}>Inspector</Text>
+        <Text color={Color.secondaryLabel}>{`${folder.get()}: ${notes.get()} notes`}</Text>
+        <Text color={Color.secondaryLabel}>{locked.get() ? "Locked: it keeps its width and can't be hidden" : "Drag its edge between 240 and 420"}</Text>
+      </Inspector>
     </Window>
   );
 }

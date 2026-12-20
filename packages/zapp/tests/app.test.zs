@@ -5,7 +5,8 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Signal } from "signals";
 import { View } from "../src/mount.zs";
-import { Button, Column, Each, Show, Text } from "../src/view.zs";
+import { Button, Column, Each, Show, Spacer, Text } from "../src/view.zs";
+import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Box, Curve, ImageSource, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, NamedWindow, Window, animate, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
@@ -345,24 +346,25 @@ test "a window's sidebar and inspector are panes of their own, each laid out at 
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
-  const sidebar: View = Text({ value: () => "Side" });
-  const inspector: View = Text({ value: () => "Info" });
+  const sidebar = Sidebar({ children: Array<View>(Text({ value: () => "Side" })) });
+  const inspector = Inspector({ width: 300, children: Array<View>(Text({ value: () => "Info" })) });
   const content: View = Text({ value: () => "Main" });
   app.open(Window({ title: () => "Main", width: 600, height: 400, sidebar: sidebar, inspector: inspector, content: content }));
   // Each root is laid out in turn; a pane's views wait for their own root.
-  expect(log.take()).toEqual("open 600x400, sidebar, inspector\ntext 1 in 0\nsidebar pane 2\ntext 3 in 2\ninspector pane 4\ntext 5 in 4\ntext 1 = Main\ntext 3 = Side\ntext 5 = Info\ntitle Main\nframe 1 = 0,0 600x400\nframe 3 = 0,0 200x400\nframe 5 = 0,0 200x400\nshow");
+  // Each pane's children stack in a column that fills it.
+  expect(log.take()).toEqual("open 600x400, sidebar 220, inspector 300\ntext 1 in 0\nsidebar pane 2\ncontainer 3 in 2\ntext 4 in 3\ninspector pane 5\ncontainer 6 in 5\ntext 7 in 6\ntext 1 = Main\ntext 4 = Side\nsidebar limits 0 to 0\ntext 7 = Info\ninspector limits 0 to 0\ntitle Main\nframe 1 = 0,0 600x400\nframe 3 = 0,0 200x400\nframe 4 = 0,0 100x20\nframe 6 = 0,0 200x400\nframe 7 = 0,0 100x20\nshow");
 }
 
 @thread(main)
-test "a pane's shown signal is two-way" {
+test "a pane's open signal is two-way" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
   const rt = app.runtime();
   const shown = rt.signal(true);
-  const sidebar: View = Text({ value: () => "Side" });
+  const sidebar = Sidebar({ open: shown, children: Array<View>(Text({ value: () => "Side" })) });
   const content: View = Text({ value: () => "Main" });
-  app.open(Window({ title: () => "Main", sidebar: sidebar, sidebarShown: shown, content: content }));
+  app.open(Window({ title: () => "Main", sidebar: sidebar, content: content }));
   log.clear();
   shown.set(false);
   host.runLater();
@@ -372,6 +374,32 @@ test "a pane's shown signal is two-way" {
   expect(shown.get()).toEqual(true);
   host.runLater();
   expect(log.takeStarting(Array<String>("sidebar"))).toEqual("");
+}
+
+@thread(main)
+test "a pane's limits follow the signals they read" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const widest = rt.signal(f32(320));
+  const locked = rt.signal(false);
+  const editing = rt.signal(false);
+  const inspector = Inspector({
+    minWidth: () => 240,
+    maxWidth: move () => widest.get(),
+    resizable: move () => !locked.get(),
+    collapsible: move () => !editing.get(),
+  });
+  app.open(Window({ title: () => "Main", inspector: inspector, content: Spacer() }));
+  expect(log.takeStarting(Array<String>("inspector limits"))).toEqual("inspector limits 240 to 320");
+  widest.set(400);
+  host.runLater();
+  expect(log.takeStarting(Array<String>("inspector limits"))).toEqual("inspector limits 240 to 400");
+  locked.set(true);
+  editing.set(true);
+  host.runLater();
+  expect(log.takeStarting(Array<String>("inspector limits"))).toEqual("inspector limits fixed, can't hide");
 }
 
 @thread(main)

@@ -7,7 +7,7 @@ import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, Shadow, SystemFont, TextAlign, TextStyle, ViewId } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 import { focusOnIn } from "../src/zapp.zs";
 
@@ -453,16 +453,13 @@ test "one signal names the field with focus: setting it moves focus, none gives 
 }
 
 @thread(main)
-test "a split's leading sidebar starts at its fixed width, else 200; other panes start at 0" {
-  const plain: View = Split({ panes: Array<View>(Sidebar(), Column()) });
-  const plainAdds = adds(in plain);
-  expect(plainAdds).toEqual("split 1 in 0, holds first\npane 2 in 1, 200 wide\nsidebar 3 in 2\npane 4 in 1, 0 wide\ncontainer 5 in 4");
-  const fixed: View = Split({ panes: Array<View>(Sidebar({ style: Style({ width: Length.fixed(240) }) }), Column()) });
-  const fixedAdds = adds(in fixed);
-  expect(fixedAdds).toEqual("split 1 in 0, holds first\npane 2 in 1, 240 wide\nsidebar 3 in 2\npane 4 in 1, 0 wide\ncontainer 5 in 4");
-  const none: View = Split({ panes: Array<View>(Column(), Column()) });
-  const noneAdds = adds(in none);
-  expect(noneAdds).toEqual("split 1 in 0\npane 2 in 1, 0 wide\ncontainer 3 in 2\npane 4 in 1, 0 wide\ncontainer 5 in 4");
+test "a split's first pane holds firstWidth; other panes start at 0" {
+  const held: View = Split({ firstWidth: 240, panes: Array<View>(Column(), Column()) });
+  const heldAdds = adds(in held);
+  expect(heldAdds).toEqual("split 1 in 0, holds first\npane 2 in 1, 240 wide\ncontainer 3 in 2\npane 4 in 1, 0 wide\ncontainer 5 in 4");
+  const shared: View = Split({ panes: Array<View>(Column(), Column()) });
+  const sharedAdds = adds(in shared);
+  expect(sharedAdds).toEqual("split 1 in 0\npane 2 in 1, 0 wide\ncontainer 3 in 2\npane 4 in 1, 0 wide\ncontainer 5 in 4");
 }
 
 @thread(main)

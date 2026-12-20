@@ -53,7 +53,8 @@ test("a closure prop gets its value as the body, or the closure made move", () =
 });
 
 test("plain, struct, and string props", () => {
-  expect(zx('<TextField value={draft} placeholder="Name" />')).toBe('TextField({ value: draft, placeholder: "Name" })');
+  expect(zx('<TextField value={draft} placeholder="Name" />')).toBe('TextField({ value: draft, placeholder: move () => "Name" })');
+  expect(zx('<WebView entry="web/index.html" />')).toBe('WebView({ entry: "web/index.html" })');
   expect(zx("<Row style={{ gap: 4 }} />")).toBe("Row({ style: Style({ gap: 4 }) })");
   expect(zx("<Row style={narrow} />")).toBe("Row({ style: narrow })");
   expect(zx("<Scroll content=<Spacer /> />")).toBe("Scroll({ content: Spacer({}) })");
@@ -72,7 +73,7 @@ test("text children follow JSX's whitespace rule and fill the first required Str
 
 test("element children fill the one children, builder, or view field", () => {
   expect(zx('<Tabs selection={s}>\n  <Tab label="One"><Spacer /></Tab>\n</Tabs>')).toBe(
-    'Tabs({ selection: s, tabs: Array<Tab>(\n  Tab({ label: "One", content: move () => Spacer({}) }),\n) })',
+    'Tabs({ selection: s, tabs: Array<Tab>(\n  Tab({ label: move () => "One", content: move () => Spacer({}) }),\n) })',
   );
   expect(zx("<Column>\n  <Spacer />\n  {/* gap */}\n  {rest}\n</Column>")).toBe("Column({ children: Array<View>(\n  Spacer({}),\n  \n  rest,\n) })");
   expect(zx("<Row><>{a}<Spacer/></></Row>")).toBe("Row({ children: Array<View>(a,Spacer({}),) })");
@@ -86,6 +87,17 @@ test("a tag's type arguments go on the struct, as in TSX", () => {
     "Each<i32>({ items: move () => all, key: move (in n) => `${n}`, view: move (n) => Text({ value: move () => n() }) })",
   );
   expect(fails("x(<Each<Array<i32>")).toBe("app.zx:1:8: <Each>'s type arguments are never closed");
+});
+
+test("a child whose tag is the struct type of one of its parent's fields fills that field, on its own lines", () => {
+  expect(zx('<Window title="A">\n  <Sidebar width={200}><Spacer /></Sidebar>\n  <Spacer />\n  <Inspector />\n</Window>')).toBe(
+    'Window({ title: move () => "A", \n  sidebar: Sidebar({ width: 200, children: Array<View>(Spacer({}),) }),\n  content: Spacer({}),\n  inspector: Inspector({}),\n})',
+  );
+  expect(zx('<Window title="A"><Spacer /><Sidebar /></Window>')).toBe('Window({ title: move () => "A", content: Spacer({}),sidebar: Sidebar({}) })');
+  expect(fails('<Window title="A"><Sidebar /><Sidebar /><Spacer /></Window>')).toBe("app.zx:1:30: <Window> takes one <Sidebar>, for sidebar");
+  expect(fails('<Window title="A" sidebar={s}><Sidebar /><Spacer /></Window>')).toBe("app.zx:1:31: <Window>'s sidebar is a prop already, so it can't also be a child");
+  expect(fails('<Window title="A"><Spacer /><Sidebar /><Spacer /></Window>')).toBe("app.zx:1:29: <Sidebar> goes before or after <Window>'s other children");
+  expect(fails("<Column><Sidebar /></Column>")).toBe("app.zx:1:9: <Sidebar> isn't a View, so it can't be a child of <Column>; it goes directly in <Window>");
 });
 
 test("a tag the metadata doesn't have gets its props as written, and its children as children: Array<View>", () => {
