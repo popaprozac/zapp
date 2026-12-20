@@ -1,15 +1,16 @@
 // Hover and completion for a .zx file's markup, from the props contract: a
-// tag shows its struct's fields, a prop its field's type, and completion
-// offers tag names after `<` and a tag's unused props among its props. They
-// read the text around the cursor, not the compiled file, so they keep
-// working while the markup is half typed.
+// tag shows its struct's fields, a prop or a key of a `{{ }}` value its
+// field's type, and completion offers tag names after `<`, a tag's unused
+// props among its props, and a `{{ }}` value's unused keys. They read the
+// text around the cursor, not the compiled file, so they keep working while
+// the markup is half typed.
 
 import { readFileSync, statSync } from "node:fs";
 import { leadsExpression, lastPart } from "./compile.ts";
 import { type Component, type Contract, type Field, closes } from "./contract.ts";
 
 export type Hover = { markdown: string; start: number; end: number };
-export type Completion = { label: string; kind: "tag" | "prop"; detail: string; snippet: string; required: boolean };
+export type Completion = { label: string; kind: "tag" | "prop" | "key"; detail: string; snippet: string; required: boolean };
 
 export function hover(text: string, offset: number, contract: Contract): Hover | undefined {
   const word = wordAt(text, offset);
@@ -21,10 +22,18 @@ export function hover(text: string, offset: number, contract: Contract): Hover |
     return component && { markdown: tagMarkdown(lastPart(name), component), start: word.start, end: word.end };
   }
   const tag = tagAt(text, word.start);
+  if (tag?.value) {
+    const literal = keyAt(text, tag, word.start, contract);
+    const field = literal?.component.fields.get(name);
+    return field && { markdown: fieldMarkdown(literal!.component, field, `A field of \`${literal!.struct}\`.`), start: word.start, end: word.end };
+  }
   const field = tag && /^\s*(?:=|\/?>|\s[A-Za-z_]|$)/.test(text.slice(word.end)) ? contract.get(lastPart(tag.name))?.fields.get(name) : undefined;
   if (!tag || !field) return undefined;
   const component = contract.get(lastPart(tag.name))!;
-  return { markdown: fieldMarkdown(lastPart(tag.name), component, field), start: word.start, end: word.end };
+  // zx makes a value for a `() => T` prop that closure: the view calls it for the value.
+  const reads = field.kind === "closure" && field.params.length === 0 && field.returns !== "void";
+  const note = reads ? "zx makes the value a closure the view calls, so a signal read in it, as in `{flag.get()}`, keeps it current." : undefined;
+  return { markdown: fieldMarkdown(component, field, `A prop of \`<${lastPart(tag.name)}>\`.`, note), start: word.start, end: word.end };
 }
 
 export function completions(text: string, offset: number, contract: Contract): Completion[] {
@@ -38,10 +47,16 @@ export function completions(text: string, offset: number, contract: Contract): C
       .map(([name, component]) => ({ label: name, kind: "tag", detail: doc(component)?.split("\n")[0] ?? "", snippet: name, required: false }));
   }
   const prefix = /[A-Za-z_]\w*$/.exec(before)?.[0] ?? "";
-  if (prefix === "" && !/\s$/.test(before)) return [];
   const tag = tagAt(text, offset - prefix.length);
   const component = tag && contract.get(lastPart(tag.name));
   if (!tag || !component) return [];
+  if (tag.value) {
+    const literal = keyAt(text, tag, offset - prefix.length, contract);
+    return [...(literal?.component.fields.values() ?? [])]
+      .filter((field) => !literal!.keys.has(field.name))
+      .map((field) => ({ label: field.name, kind: "key", detail: field.type, snippet: `${field.name}: $1`, required: field.required }));
+  }
+  if (prefix === "" && !/\s$/.test(before)) return [];
   return [...component.fields.values()]
     .filter((field) => !tag.props.has(field.name))
     .map((field) => ({ label: field.name, kind: "prop", detail: field.type, snippet: `${field.name}={$1}`, required: field.required }));
@@ -71,13 +86,15 @@ function startsMarkup(text: string, at: number): boolean {
   return !")]".includes(text[i]!);
 }
 
+type TagAt = { name: string; props: Set<string>; value?: { prop: string; at: number } };
+
 // The tag whose props `offset` is among, with the props before it: the
 // nearest `<Name` whose opening tag is still open at `offset`, stepping over
-// "strings" and {values}. None when `offset` is inside a value, in children,
-// or in Z code.
+// "strings" and {values}. When `offset` is inside a value, `value` is that
+// prop and where its value starts. None in children or in Z code.
 // shortcut: a prop whose value is a tag (name=<Tag />) ends the search, and
 // braces in a template string inside a value aren't counted; both are rare.
-function tagAt(text: string, offset: number): { name: string; props: Set<string> } | undefined {
+function tagAt(text: string, offset: number): TagAt | undefined {
   let from = offset;
   for (let tries = 0; tries < 50; tries++) {
     const at = text.lastIndexOf("<", from - 1);
@@ -87,15 +104,15 @@ function tagAt(text: string, offset: number): { name: string; props: Set<string>
     name.lastIndex = at + 1;
     const found = name.exec(text)?.[0];
     if (!found || !/[A-Z]/.test(lastPart(found)[0] ?? "") || !startsMarkup(text, at)) continue;
-    const props = openProps(text, at + 1 + found.length, offset);
-    if (props) return { name: found, props };
+    const open = openProps(text, at + 1 + found.length, offset);
+    if (open) return { name: found, ...open };
   }
   return undefined;
 }
 
 // The props from `at` (after a tag's name) to `offset` if the opening tag
-// is still open there.
-function openProps(text: string, at: number, offset: number): Set<string> | undefined {
+// is still open there, and the prop whose value `offset` is in.
+function openProps(text: string, at: number, offset: number): Omit<TagAt, "name"> | undefined {
   const props = new Set<string>();
   let i = text[at] === "<" ? closes(text, at) + 1 : at;
   while (i < offset) {
@@ -109,16 +126,52 @@ function openProps(text: string, at: number, offset: number): Set<string> | unde
     const found = name.exec(text)?.[0];
     if (!found) return undefined;
     i += found.length;
-    if (i >= offset) return props; // the cursor is in this name
+    if (i >= offset) return { props }; // the cursor is in this name
     props.add(found);
     if (text[i] !== "=") continue;
-    i++;
+    const value = ++i;
     if (text[i] === '"' || text[i] === "'") i = stringEnd(text, i);
     else if (text[i] === "{") i = braceEnd(text, i);
     else return undefined;
-    if (i > offset) return undefined; // the cursor is in the value
+    if (i > offset) return { props, value: { prop: found, at: value } };
   }
-  return props;
+  return { props };
+}
+
+// When the tag's value is `{{ }}` for a struct prop and `offset` is where one
+// of its keys goes, that struct and the keys already given.
+// shortcut: only the value's own keys; a struct nested inside it gets none.
+function keyAt(text: string, tag: TagAt, offset: number, contract: Contract): { struct: string; component: Component; keys: Set<string> } | undefined {
+  const field = contract.get(lastPart(tag.name))?.fields.get(tag.value!.prop);
+  const opens = /\{\s*\{/y;
+  opens.lastIndex = tag.value!.at;
+  const component = field?.kind === "struct" && opens.exec(text) ? contract.get(field.type) : undefined;
+  if (!component) return undefined;
+  const literal = keysOf(text, opens.lastIndex - 1, offset);
+  return literal.atKey ? { struct: field!.type, component, keys: literal.keys } : undefined;
+}
+
+// The `key:` names of the struct literal whose `{` is at `open`, and whether
+// `offset` is where a key goes: at its top level, right after `{` or `,`.
+function keysOf(text: string, open: number, offset: number): { keys: Set<string>; atKey: boolean } {
+  const keys = new Set<string>();
+  let atKey = false;
+  let depth = 0;
+  let pair = open + 1; // where the current `key: value` starts
+  for (let i = open + 1; i <= text.length; i++) {
+    if (i === offset) atKey = depth === 0 && /^\s*$/.test(text.slice(pair, offset));
+    const c = text[i];
+    const ends = c === undefined || (c === "}" && depth === 0) || (c === "," && depth === 0);
+    if (ends) {
+      const key = /^\s*([A-Za-z_]\w*)\s*:/.exec(text.slice(pair, i))?.[1];
+      if (key) keys.add(key);
+      if (c !== ",") break;
+      pair = i + 1;
+    } else if (c === '"' || c === "'" || c === "`") i = stringEnd(text, i) - 1;
+    else if ("([{".includes(c!)) depth++;
+    else if (")]}".includes(c!)) depth--;
+  }
+  return { keys, atKey };
 }
 
 function stringEnd(text: string, at: number): number {
@@ -150,9 +203,10 @@ function tagMarkdown(name: string, component: Component): string {
   return [`\`\`\`z\n${name} {\n${fields}\n}\n\`\`\``, doc(component), fills.join(" ")].filter(Boolean).join("\n\n");
 }
 
-function fieldMarkdown(tag: string, component: Component, field: Field): string {
+// A prop's or a struct key's hover: `of` says what it belongs to.
+function fieldMarkdown(component: Component, field: Field, of: string, note?: string): string {
   const notes = [field.required && "Required.", component.children === field.name && "Children fill it."].filter(Boolean);
-  return [`\`\`\`z\n${signature(field)}\n\`\`\``, fieldDoc(component, field.name), `A prop of \`<${tag}>\`. ${notes.join(" ")}`.trim()]
+  return [`\`\`\`z\n${signature(field)}\n\`\`\``, fieldDoc(component, field.name), `${of} ${notes.join(" ")}`.trim(), note]
     .filter(Boolean)
     .join("\n\n");
 }

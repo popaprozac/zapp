@@ -116,15 +116,12 @@ function zxFiles(folder: string): string[] {
 type Cached = { z: string; files: Record<string, number>; metadata: Metadata };
 
 async function metadata(folder: string, z: string): Promise<Metadata[]> {
-  const dependencies = manifestDependencies(folder);
   const binary = Bun.which(z, { PATH: process.env.PATH ?? "" });
   if (!binary) throw new ZxError(`zx reads props from \`${z} metadata\`, and ${z} isn't on PATH`);
   const identity = `${binary} ${statSync(binary).mtimeMs}`;
   const all: Metadata[] = [];
-  for (const dependency of Object.values(dependencies)) {
-    if (typeof dependency?.path !== "string") continue;
-    const dir = resolve(folder, dependency.path);
-    const cache = join(folder, ".z-cache", "zx", `${createHash("sha1").update(dir).digest("hex")}.json`);
+  for (const dir of pathDependencies(folder)) {
+    const cache = cachePath(folder, dir);
     const cached = readCache(cache);
     if (cached && cached.z === identity && Object.entries(cached.files).every(([path, time]) => mtime(path) === time)) {
       all.push(cached.metadata);
@@ -132,11 +129,32 @@ async function metadata(folder: string, z: string): Promise<Metadata[]> {
     }
     const found = await runMetadata<Metadata>(binary, dir);
     const files = Object.fromEntries([join(dir, "z.json"), ...found.modules.map((m) => m.path)].map((path) => [path, mtime(path)]));
-    mkdirSync(join(folder, ".z-cache", "zx"), { recursive: true });
+    mkdirSync(dirname(cache), { recursive: true });
     writeFileSync(cache, JSON.stringify({ z: identity, files, metadata: found } satisfies Cached));
     all.push(found);
   }
   return all;
+}
+
+// The contract from each dependency's last cached metadata, however old; none
+// unless every dependency has one. The language server answers from it while
+// a fresh contract loads.
+export function cachedContract(folder: string): Contract | undefined {
+  const all: Metadata[] = [];
+  for (const dir of pathDependencies(folder)) {
+    const cached = readCache(cachePath(folder, dir));
+    if (!cached?.metadata) return undefined;
+    all.push(cached.metadata);
+  }
+  return contract(all);
+}
+
+function pathDependencies(folder: string): string[] {
+  return Object.values(manifestDependencies(folder)).flatMap((dependency) => (typeof dependency?.path === "string" ? [resolve(folder, dependency.path)] : []));
+}
+
+function cachePath(folder: string, dir: string): string {
+  return join(folder, ".z-cache", "zx", `${createHash("sha1").update(dir).digest("hex")}.json`);
 }
 
 // `z metadata` on a project folder (absolute: z resolves z.json's paths from

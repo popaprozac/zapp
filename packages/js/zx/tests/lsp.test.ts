@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { columnMaps } from "../src/columns.ts";
+import { loadContract } from "../src/zx.ts";
 import { fakeApp } from "./fake-z.ts";
 
 type Diagnostic = { range: { start: { line: number; character: number }; end: { line: number; character: number } }; message: string; source: string };
@@ -139,6 +140,20 @@ test("tags and props hover and complete", async () => {
   expect(await lsp.request("textDocument/completion", position(0, 26))).toEqual({ isIncomplete: false, items: [] });
 });
 
+test("while z metadata runs, hover answers from the contract cached before", async () => {
+  folder = fakeApp({});
+  await loadContract(folder); // caches it
+  const z = join(folder, "bin", "z");
+  writeFileSync(z, readFileSync(z, "utf8").replace("\n", "\nsleep 3\n")); // a rebuilt z: the cache is stale
+  const uri = `file://${join(folder, "app.zx")}`;
+  const lsp = await start({ ...process.env, ZX_Z_SERVER: "" });
+  lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text: "const a = <Label text={a} />;\n" } } });
+  const asked = performance.now();
+  const shown = (await lsp.request("textDocument/hover", { textDocument: { uri }, position: { line: 0, character: 13 } })) as { contents: { value: string } };
+  expect(performance.now() - asked).toBeLessThan(2000);
+  expect(shown.contents.value).toStartWith("```z\nLabel {");
+});
+
 const fakeServer = join(import.meta.dir, "fake-z-server.ts");
 
 test("Z's server's errors show on the .zx line and column", async () => {
@@ -152,6 +167,18 @@ test("Z's server's errors show on the .zx line and column", async () => {
   const at = text.indexOf("count");
   expect(error!.range).toEqual({ start: { line: 0, character: at }, end: { line: 0, character: at + 5 } });
   expect(error!.message).toBe("unknown name count");
+});
+
+test("a Signal given where its value goes gets a hint to read it", async () => {
+  folder = fakeApp({});
+  const uri = `file://${join(folder, "app.zx")}`;
+  const lsp = await start({ ...process.env, ZX_Z_SERVER: fakeServer });
+  const checked = lsp.diagnostics(uri, (all) => all.some((d) => d.source === "z"));
+  lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text: "const a = <Label text={flag} />;\n" } } });
+  const [error] = await checked;
+  expect(error!.message).toBe(
+    "expected boolean, found Signal<boolean>\nA Signal holds the value: read it with {flag.get()}. The prop reads it again when it changes.",
+  );
 });
 
 test("when Z's server exits before it answers, the editor still gets its answer", async () => {
