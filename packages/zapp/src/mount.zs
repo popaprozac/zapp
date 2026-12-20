@@ -36,6 +36,13 @@ struct Placed {
   applied: Frame;
 }
 
+// A view's two-way focused signal.
+@thread(main)
+struct FocusBinding {
+  view: ViewId;
+  focused: Signal<boolean>;
+}
+
 // A view mounted after its window opened, by Show: its node in the
 // fragment that holds it, the native view at its top, if it has one, and the
 // owner of its effects.
@@ -118,6 +125,7 @@ export class WindowTree {
   focused: Option<Signal<boolean>>;
   sidebarShown: Option<Signal<boolean>>;
   inspectorShown: Option<Signal<boolean>>;
+  focusBindings: Array<FocusBinding>;
   arranging: boolean;
   rt: Runtime;                     // the app's: views that keep state make their signals in it
   name: String;                    // the name the app opened it by, or ""
@@ -137,6 +145,7 @@ export class WindowTree {
       focused: Option.none,
       sidebarShown: Option.none,
       inspectorShown: Option.none,
+      focusBindings: Array<FocusBinding>(),
       arranging: false,
       rt: rt,
       name: "",
@@ -397,6 +406,12 @@ export class WindowTree {
       }
       none => {}
     }
+    let index: usize = 0;
+    while (index < this.focusBindings.length) {
+      const signal = this.focusBindings[index].focused;
+      changed = report(in signal, this.native.isFocused(this.focusBindings[index].view)) || changed;
+      index = index + 1;
+    }
     if (changed) {
       this.settle();
     }
@@ -555,6 +570,22 @@ export class WindowTree {
 
   function bindEnabled(inout this, view: ViewId, enabled: @thread(main) () => boolean throws NotReady): void {
     this.bindProp(enabled, move (tree: WindowTree, on: boolean): void => tree.native.setEnabled(view, on));
+  }
+
+  // Gives the view keyboard focus while the signal is true, and takes it back
+  // when it turns false. The window sets the signal when focus moves, so the
+  // view with focus is the one whose signal holds true.
+  function bindFocus(inout this, view: ViewId, focused: Option<Signal<boolean>>): void {
+    match (focused) {
+      some(signal) => {
+        this.focusBindings.push(FocusBinding({ view: view, focused: signal }));
+        const wanted = signal;
+        this.bindProp(move () => wanted.get(), move (tree: WindowTree, want: boolean): void => {
+          if (want != tree.native.isFocused(view)) tree.native.setFocus(view, want);
+        });
+      }
+      none => {}
+    }
   }
 
   // Shows the signal's value in a text field.
@@ -796,6 +827,13 @@ export class WindowTree {
       index = index + 1;
     }
     this.placed = move placed;
+    let bindings = Array<FocusBinding>();
+    index = 0;
+    while (index < this.focusBindings.length) {
+      if (!removed.has(this.focusBindings[index].view.index)) bindings.push(FocusBinding({ view: this.focusBindings[index].view, focused: this.focusBindings[index].focused }));
+      index = index + 1;
+    }
+    this.focusBindings = move bindings;
     let roots = Array<LayoutRoot>();
     index = 0;
     while (index < this.roots.length) {

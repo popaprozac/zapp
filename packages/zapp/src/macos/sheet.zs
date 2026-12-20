@@ -4,6 +4,7 @@
 import objc from "std/objc";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
+import { FocusReport, focusMoved } from "./focus.zs";
 
 // What a window keeps of a sheet.
 @thread(main)
@@ -48,6 +49,7 @@ class Cancel {
 @thread(main)
 class SheetWindow extends WebKit.NSWindow {
   private cancelled: Option<Weak<Cancel>>;
+  private focus: Option<Weak<FocusReport>>;
 
   constructor(rect: WebKit.NSRect) {
     super.initWithContentRect(
@@ -57,10 +59,21 @@ class SheetWindow extends WebKit.NSWindow {
       defer: false
     );
     this.cancelled = Option.none;
+    this.focus = Option.none;
+    this.autorecalculatesKeyViewLoop = true;
   }
 
-  function listen(inout this, cancelled: Cancel): void {
+  function listen(inout this, cancelled: Cancel, focus: FocusReport): void {
     this.cancelled = Option.some(weak cancelled);
+    this.focus = Option.some(weak focus);
+  }
+
+  // Focus in a sheet reports as the window's. Shared, as the window's: Esc
+  // ends the sheet inside cancelOperation, and its views going call this.
+  override function makeFirstResponder(in responder: WebKit.NSResponder | null): boolean as "makeFirstResponder:" {
+    const made = super.makeFirstResponder(responder);
+    focusMoved(copy this.focus);
+    return made;
   }
 
   override function cancelOperation(in sender: objc.Object | null): void as "cancelOperation:" {
@@ -81,11 +94,11 @@ class SheetWindow extends WebKit.NSWindow {
 }
 
 @thread(main)
-export function makeSheet(content: WebKit.NSView, parent: WebKit.NSWindow, cancelled: @thread(main) () => void): NativeSheet {
+export function makeSheet(content: WebKit.NSView, parent: WebKit.NSWindow, cancelled: @thread(main) () => void, focus: FocusReport): NativeSheet {
   let sheet = new SheetWindow(WebKit.NSMakeRect(0, 0, 0, 0));
   sheet.releasedWhenClosed = false;
   sheet.contentView = content;
   const cancel = new Cancel({ run: cancelled });
-  sheet.listen(cancel);
+  sheet.listen(cancel, focus);
   return new NativeSheet({ sheet: sheet, parent: parent, cancel: cancel, sized: false, presented: false });
 }

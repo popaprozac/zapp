@@ -4,11 +4,12 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
 import { Runtime, RuntimeOptions, Signal, Status } from "signals";
-import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, Shadow, SystemFont, TextAlign, TextStyle } from "../src/host.zs";
+import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, Shadow, SystemFont, TextAlign, TextStyle, ViewId } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
 import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
+import { focusOnIn } from "../src/zapp.zs";
 
 // What mounting `content` asks of a new window.
 @thread(main)
@@ -275,6 +276,142 @@ test "a field's edits set its signal and settle; setting the signal shows in the
   draft.set("bye");
   rt.flush();
   expect(log.take()).toEqual("field 1 = bye");
+}
+
+@thread(main)
+test "a focused signal gives its view focus; the window's moves set it; false gives focus back to the window" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const nameFocused = rt.signal(true);
+  const notesFocused = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      TextField({ value: rt.signal(""), focused: nameFocused }),
+      TextArea({ value: rt.signal(""), focused: notesFocused })
+    ),
+  });
+  let tree = mount(window, rt, in content, move (): void => {
+    log.add("settled");
+  });
+  expect(window.isFocused(ViewId({ index: 2 }))).toEqual(true);
+  log.clear();
+  window.moveFocus(Option.some(3));    // the user presses Tab
+  rt.flush();
+  expect(nameFocused.get()).toEqual(false);
+  expect(notesFocused.get()).toEqual(true);
+  expect(log.take()).toEqual("settled");
+  notesFocused.set(false);
+  rt.flush();
+  expect(log.take()).toEqual("focus 3 false");
+  window.moveFocus(Option.none);
+  rt.flush();
+  expect(log.take()).toEqual("");
+  nameFocused.set(true);
+  rt.flush();
+  expect(log.take()).toEqual("focus 2 true");
+}
+
+@thread(main)
+test "two focused signals turned true at once: the one set last takes focus, and the window's report turns the other false" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const first = rt.signal(false);
+  const second = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      TextField({ value: rt.signal(""), focused: first }),
+      TextField({ value: rt.signal(""), focused: second })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  log.clear();
+  second.set(true);
+  first.set(true);
+  rt.flush();
+  expect(log.take()).toEqual("focus 3 true\nfocus 2 true");
+  window.moveFocus(Option.some(2));    // what the window reports after the event
+  rt.flush();
+  expect(first.get()).toEqual(true);
+  expect(second.get()).toEqual(false);
+  expect(log.take()).toEqual("");
+}
+
+@thread(main)
+test "a view that goes keeps its focused signal, and takes focus when it comes back with the signal true" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const open = rt.signal(true);
+  const focused = rt.signal(true);
+  const content: View = Column({
+    children: Array<View>(
+      Show({ when: move () => open.get(), child: move (): View => TextField({ value: rt.signal(""), focused: focused }) })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  log.clear();
+  open.set(false);
+  rt.flush();
+  window.moveFocus(Option.none);    // the window took focus back from the removed field
+  rt.flush();
+  expect(focused.get()).toEqual(true);
+  expect(log.take()).toEqual("remove 2");
+  open.set(true);
+  rt.flush();
+  expect(log.take()).toEqual("field 3 in 1\nfield 3 = \nfocus 3 true");
+}
+
+enum Field {
+  name,
+  email,
+}
+
+@thread(main)
+function nameOf(in focus: Signal<Option<Field>>): String {
+  match (focus.get()) {
+    some(field) => {
+      return field == Field.name ? "name" : "email";
+    }
+    none => {
+      return "none";
+    }
+  }
+}
+
+@thread(main)
+test "one signal names the field with focus: setting it moves focus, none gives it back, and the window's moves set it" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const editing = rt.signal<Option<Field>>(Option.some(Field.name));
+  const content: View = Column({
+    children: Array<View>(
+      TextField({ value: rt.signal(""), focused: focusOnIn(rt, editing, Field.name) }),
+      TextField({ value: rt.signal(""), focused: focusOnIn(rt, editing, Field.email) })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(window.isFocused(ViewId({ index: 2 }))).toEqual(true);
+  log.clear();
+  editing.set(Option.some(Field.email));
+  rt.flush();
+  expect(log.take()).toEqual("focus 2 false\nfocus 3 true");
+  window.moveFocus(Option.some(2));    // the user presses Shift-Tab
+  rt.flush();
+  expect(nameOf(in editing)).toEqual("name");
+  expect(log.take()).toEqual("");
+  editing.set(Option.none);
+  rt.flush();
+  expect(log.take()).toEqual("focus 2 false");
+  window.moveFocus(Option.some(3));    // the user clicks the second field
+  rt.flush();
+  expect(nameOf(in editing)).toEqual("email");
+  window.moveFocus(Option.none);
+  rt.flush();
+  expect(nameOf(in editing)).toEqual("none");
+  expect(log.take()).toEqual("");
 }
 
 @thread(main)
