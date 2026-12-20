@@ -10,7 +10,8 @@ state the whole app shares. It opens one window, and its buttons open the
 others:
 
 - **Zapp progress**: a sidebar of native views (buttons, `Show`,
-  `Pressable`, text in the bundled `skeleton` font) beside a WebView. The
+  `Pressable`, a `DropTarget` that takes files from Finder, text in the
+  bundled `skeleton` font) beside a WebView. The
   page shares signals with Z, calls Z commands (one as a cancellable task),
   posts on a channel, and tries every platform grant: clipboard, shell,
   dialogs (sheets on the page's window), downloads, window controls and

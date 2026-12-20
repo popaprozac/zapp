@@ -15,6 +15,7 @@ import { FlippedView, MacWindow, interpolateFrame, makeWindow, paintContainer } 
 import { nsTextAlignment } from "../src/macos/text.zs";
 import { CalendarDate, Interaction, ToolbarGroup, ToolbarKind, ToolbarSlot, WindowPane } from "../src/host.zs";
 import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
+import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
 import { Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, TextAlign, TextStyle, TitleBar, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
@@ -810,6 +811,45 @@ test "a pressable is a button to accessibility, with its label, and a screen rea
     expect(found.accessibilityPerformPress()).toEqual(true);
     expect(tally.presses).toEqual(1);
   }
+}
+
+@thread(main)
+test "a drop target takes file URLs, and its container fills it" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const target = window.addDropTarget(window.content(), (over: boolean): void => {}, (paths: Array<String>): void => {});
+  const surface = window.addContainer(target, false);
+  window.setFrame(target, Frame({ x: 0, y: 0, width: 200, height: 40 }));
+  const found = viewAt(window, Array<usize>(0));
+  expect(found != null).toEqual(true);
+  if (found != null) {
+    const types = found.registeredDraggedTypes;
+    expect(types.count).toEqual(1);
+    expect(types.containsObject(WebKit.NSPasteboardTypeFileURL)).toEqual(true);
+    const filled = viewAt(window, Array<usize>(0, 0));
+    expect(filled != null).toEqual(true);
+    if (filled != null) {
+      expect(filled.frame.size.width).toEqual(200);
+      expect(filled.frame.size.height).toEqual(40);
+    }
+  }
+}
+
+@thread(main)
+test "a pasteboard's file URL reads as its path; text alone has none" {
+  const board = WebKit.NSPasteboard.pasteboardWithUniqueName();
+  board.clearContents();
+  const file = WebKit.NSURL.fileURLWithPath("/tmp/a b.txt");
+  const link = file.absoluteString;
+  if (link != null) board.setString(link, forType: WebKit.NSPasteboardTypeFileURL);
+  const paths = filePaths(in board);
+  expect(paths.length).toEqual(1);
+  if (paths.length == 1) expect(copy paths[0]).toEqual("/tmp/a b.txt");
+  board.clearContents();
+  const note: WebKit.NSString = "hello";
+  board.setString(note, forType: WebKit.NSPasteboardTypeString);
+  expect(filePaths(in board).length).toEqual(0);
+  board.releaseGlobally();
 }
 
 @thread(main)

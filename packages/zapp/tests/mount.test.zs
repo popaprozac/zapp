@@ -7,7 +7,7 @@ import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, Shadow, SystemFont, TextAlign, TextStyle, ViewId } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Sidebar, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 import { focusOnIn } from "../src/zapp.zs";
 
@@ -250,6 +250,44 @@ test "a pressable's box and content follow its state; a change settles, and a pr
   expect(log.take()).toEqual("");
   window.press(1);
   expect(log.take()).toEqual("pressed\nsettled");
+}
+
+@thread(main)
+function attachments(log: Log): View {
+  return DropTarget({
+    onDrop: move (paths: Array<String>): void => {
+      log.add(`dropped ${paths.length}: ${paths[0]}`);
+    },
+    box: (state: DropState) => Box({ background: state.over() ? Color.selection : Color.surface }),
+    content: (state: DropState) => Text({ value: move () => state.over() ? "Release to attach" : "Drop files here" }),
+  });
+}
+
+@thread(main)
+test "a drop target holds a container, which holds its content" {
+  const content = attachments(new Log({ lines: Array<String>() }));
+  expect(adds(in content)).toEqual("drop target 1 in 0\ncontainer 2 in 1\ntext 3 in 2");
+}
+
+@thread(main)
+test "a drop target's box and content follow a drag over it; a drop runs onDrop with the paths, then settles" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const content = attachments(log);
+  let tree = mount(window, rt, in content, move (): void => {
+    log.add("settled");
+  });
+  log.clear();
+  window.dragOver(1, true);
+  rt.flush();
+  expect(log.take()).toEqual("settled\nbox 2 = selection, border 0 separator, radius 0, shadow none\ntext 3 = Release to attach");
+  window.dragOver(1, true);
+  rt.flush();
+  expect(log.take()).toEqual("");
+  window.drop(1, Array<String>("/tmp/a b.txt", "/tmp/c.png"));
+  rt.flush();
+  expect(log.take()).toEqual("settled\ndropped 2: /tmp/a b.txt\nsettled\nbox 2 = surface, border 0 separator, radius 0, shadow none\ntext 3 = Drop files here");
 }
 
 @thread(main)

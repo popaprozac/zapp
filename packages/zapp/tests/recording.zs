@@ -138,6 +138,12 @@ struct PressHook {
   run: @thread(main) (state: Interaction) => void;
 }
 
+struct DropHook {
+  view: usize;
+  over: @thread(main) (over: boolean) => void;
+  dropped: @thread(main) (paths: Array<String>) => void;
+}
+
 struct EditHook {
   view: usize;
   run: @thread(main) (in text: String) => void;
@@ -203,6 +209,7 @@ export class RecordingWindow implements NativeWindow {
   private hooks: Array<Hook>;
   private edits: Array<EditHook>;
   private interactions: Array<PressHook>;
+  private drops: Array<DropHook>;
   private toggles: Array<ToggleHook>;
   private slides: Array<SlideHook>;
   private choices: Array<ChoiceHook>;
@@ -227,6 +234,7 @@ export class RecordingWindow implements NativeWindow {
     this.hooks = Array<Hook>();
     this.edits = Array<EditHook>();
     this.interactions = Array<PressHook>();
+    this.drops = Array<DropHook>();
     this.toggles = Array<ToggleHook>();
     this.slides = Array<SlideHook>();
     this.choices = Array<ChoiceHook>();
@@ -281,6 +289,32 @@ export class RecordingWindow implements NativeWindow {
       if (this.interactions[index].view == view && !this.shown.removed[view]) {
         const run = this.interactions[index].run;
         run(Interaction({ hovered: hovered, pressed: pressed, focused: focused }));
+      }
+      index = index + 1;
+    }
+  }
+
+  // A drag carrying files comes over a drop target (true) or leaves (false).
+  function dragOver(view: usize, over: boolean): void {
+    let index: usize = 0;
+    while (index < this.drops.length) {
+      if (this.drops[index].view == view && !this.shown.removed[view]) {
+        const run = this.drops[index].over;
+        run(over);
+      }
+      index = index + 1;
+    }
+  }
+
+  // Files dropped on a drop target: it leaves, then takes them, as AppKit's does.
+  function drop(view: usize, paths: Array<String>): void {
+    let index: usize = 0;
+    while (index < this.drops.length) {
+      if (this.drops[index].view == view && !this.shown.removed[view]) {
+        const leave = this.drops[index].over;
+        leave(false);
+        const run = this.drops[index].dropped;
+        run(copy paths);
       }
       index = index + 1;
     }
@@ -854,6 +888,13 @@ export class RecordingWindow implements NativeWindow {
     this.hooks.push(Hook({ event: "press", view: view.index, run: pressed }));
     this.interactions.push(PressHook({ view: view.index, run: changed }));
     this.record(`pressable ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId {
+    const view = this.add(parent);
+    this.drops.push(DropHook({ view: view.index, over: over, dropped: dropped }));
+    this.record(`drop target ${view.index} in ${parent.index}`);
     return view;
   }
 
