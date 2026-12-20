@@ -100,7 +100,8 @@ export enum ScrollAnchor {
 // What `child` makes, while `when` is true. It sits in the parent's stack as
 // the parent's own child would, with its gaps and alignment, and adds no view
 // of its own. Each time `when` turns true, `child` builds it anew; when it
-// turns false, its views go and their effects stop.
+// turns false, its views go and their effects stop. Under `animate`, it
+// grows in and shrinks out before it goes.
 @thread(main)
 export struct Show implements View {
   when: @thread(main) () => boolean throws NotReady;
@@ -108,7 +109,7 @@ export struct Show implements View {
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const fragment = Node.fragment();
-    const showing = new Showing({ mounted: Option.none });
+    const showing = new Showing({ mounted: Option.none, left: Option.none });
     const link = weak tree;
     const when = this.when;
     const build = this.child;
@@ -122,9 +123,12 @@ export struct Show implements View {
           let window = live;
           let state = shows;
           if (wanted && !state.shown()) {
-            state.mounted = Option.some(window.mountLater(build, parent, holder, 0));
+            const mounted = window.mountLater(build, parent, holder, 0);
+            window.enters(in mounted, copy state.left);
+            state.mounted = Option.some(mounted);
+            state.left = Option.none;
           } else if (!wanted) {
-            state.hide(inout window);
+            state.leave(inout window);
           }
         }
         failure(error) => {}
@@ -155,6 +159,7 @@ export struct Show implements View {
 @thread(main)
 class Showing {
   mounted: Option<Mounted>;
+  left: Option<ViewId>;    // what shrinks out since it last hid, which a new child takes the place of
 
   function shown(): boolean {
     match (in this.mounted) {
@@ -166,6 +171,23 @@ class Showing {
   function hide(inout this, inout tree: WindowTree): void {
     match (this.mounted) {
       some(mounted) => tree.unmount(in mounted);
+      none => {}
+    }
+    this.mounted = Option.none;
+  }
+
+  // Under an animation, what it shows shrinks out before it goes.
+  function leave(inout this, inout tree: WindowTree): void {
+    let gone: Option<ViewId> = Option.none;
+    match (this.mounted) {
+      some(mounted) => {
+        tree.leave(in mounted);
+        gone = copy mounted.view;
+      }
+      none => {}
+    }
+    match (gone) {
+      some(view) => this.left = Option.some(view);
       none => {}
     }
     this.mounted = Option.none;
@@ -313,7 +335,7 @@ export struct Async implements View {
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const fragment = Node.fragment();
-    const showing = new Branch({ status: Status.loading, view: new Showing({ mounted: Option.none }) });
+    const showing = new Branch({ status: Status.loading, view: new Showing({ mounted: Option.none, left: Option.none }) });
     const link = weak tree;
     const status = this.status;
     const loading = this.loading;
@@ -401,7 +423,8 @@ class Branch {
 // Show's child is. `view` builds the child for each new key; the child stays
 // while its key does, and `item()` reads its item's latest value. When a key
 // goes, its child's views go and their effects stop. A repeated key gets a
-// child of its own.
+// child of its own. Under `animate`, a new child grows in and a gone one
+// shrinks out, as Show's does.
 @thread(main)
 export struct Each<T> implements View {
   items: @thread(main) () => Array<T> throws NotReady;
@@ -488,7 +511,7 @@ class Listing<T> {
     while (index < old) {
       if (!claimed[index]) {
         const gone = this.entries[index].mounted;
-        tree.unmount(in gone);
+        tree.leave(in gone);
       }
       index = index + 1;
     }
@@ -499,6 +522,8 @@ class Listing<T> {
         const item = rt.signal<T>(copy all[index]);
         const reads = item;
         const mounted = tree.mountLater(move (): View => build(move (): T => reads.get()), parent, fragment, index);
+        // shortcut: a key that comes back while its old child shrinks out gets a new child beside it; take the old one's place, as Show does, if lists churn mid-animation.
+        tree.enters(in mounted, Option.none);
         next.push(new Entry<T>({ key: copy names[index], item: item, mounted: mounted }));
       } else {
         const entry = this.entries[matches[index]];

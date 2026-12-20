@@ -5,10 +5,10 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Signal } from "signals";
 import { View } from "../src/mount.zs";
-import { Button, Text } from "../src/view.zs";
-import { WindowState } from "../src/host.zs";
+import { Button, Column, Each, Show, Text } from "../src/view.zs";
+import { Animation, Box, Curve, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
-import { App, NamedWindow, Window, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
+import { App, NamedWindow, Window, animate, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
@@ -112,6 +112,147 @@ test "a callback's own settle leaves nothing for the late one" {
 }
 
 @thread(main)
+test "under animate, views move a step each tick, Show's view grows in and shrinks out, and opacity fades" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const open = rt.signal(false);
+  const faded = rt.signal(false);
+  const content: View = Column({
+    box: move (): Box => Box({ opacity: faded.get() ? 0.5 : 1 }),
+    children: Array<View>(
+      Show({ when: move () => open.get(), child: (): View => Column({ box: () => Box({ radius: 4 }), children: Array<View>(Text({ value: () => "Details" })) }) }),
+      Text({ value: () => "Below" })
+    ),
+  });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  host.runLater();
+  log.clear();
+  app.animate((): void => {
+    open.set(true);
+    faded.set(true);
+  }, Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  // The new box starts closed where it goes, cut to its bounds; its text is in place inside it.
+  expect(log.takeStarting(Array<String>("box", "frame", "clip", "ticks"))).toEqual("box 1 = clear, border 0 separator, radius 0, shadow none, opacity 50%, animated 400ms linear\nbox 3 = clear, border 0 separator, radius 4, shadow none\nframe 3 = 0,0 100x0\nclip 3 on\nframe 4 = 0,0 100x20\nticks");
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.2);
+  window.tick(10.4);
+  // It grows open while the text below it moves down, a step each tick.
+  expect(log.takeStarting(Array<String>("frame", "clip", "ticks"))).toEqual("frame 2 = 0,0 100x20\nframe 3 = 0,0 100x0\nframe 2 = 0,10 100x20\nframe 3 = 0,0 100x10\nframe 2 = 0,20 100x20\nframe 3 = 0,0 100x20\nclip 3 off\nticks end");
+  app.animate((): void => open.set(false), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  window.tick(20);
+  window.tick(20.2);
+  window.tick(20.4);
+  // It shrinks out while the text below moves up into its place, then goes.
+  expect(log.takeStarting(Array<String>("frame", "clip", "ticks", "remove"))).toEqual("clip 3 on\nticks\nframe 3 = 0,0 100x20\nframe 2 = 0,20 100x20\nframe 3 = 0,0 100x10\nframe 2 = 0,10 100x20\nframe 3 = 0,0 100x0\nframe 2 = 0,0 100x20\nremove 3 4\nticks end");
+  // Writes that change nothing leave nothing to animate later.
+  app.animate((): void => {}, Animation());
+  faded.set(false);
+  host.runLater();
+  expect(log.takeStarting(Array<String>("box"))).toEqual("box 1 = clear, border 0 separator, radius 0, shadow none");
+}
+
+@thread(main)
+test "an animation's curve is CoreAnimation's: ease-in is under a third of the way at half time" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const open = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      Show({ when: move () => open.get(), child: (): View => Column({ children: Array<View>(Text({ value: () => "1" }), Text({ value: () => "2" }), Text({ value: () => "3" }), Text({ value: () => "4" }), Text({ value: () => "5" })) }) }),
+      Text({ value: () => "Below" })
+    ),
+  });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  host.runLater();
+  log.clear();
+  app.animate((): void => open.set(true), Animation({ duration: 0.4, curve: Curve.easeIn }));
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.2);
+  window.tick(10.4);
+  // 31.5% of 100 at half time, as CoreAnimation's ease-in: 0.42,0 1,1.
+  expect(log.takeStarting(Array<String>("frame 2 ", "frame 3 "))).toEqual("frame 3 = 0,0 100x0\nframe 2 = 0,0 100x20\nframe 3 = 0,0 100x0\nframe 2 = 0,32 100x20\nframe 3 = 0,0 100x32\nframe 2 = 0,100 100x20\nframe 3 = 0,0 100x100");
+}
+
+@thread(main)
+test "under animate, a Show that flips mid-way turns back from where its view shows" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const open = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      Show({ when: move () => open.get(), child: (): View => Text({ value: () => "Details" }) }),
+      Text({ value: () => "Below" })
+    ),
+  });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  host.runLater();
+  log.clear();
+  const linear = Animation({ duration: 0.4, curve: Curve.linear });
+  app.animate((): void => open.set(true), linear);
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.2);
+  app.animate((): void => open.set(false), linear);
+  host.runLater();
+  window.tick(20);
+  window.tick(20.2);
+  // Half open, it turns back from there: it shrinks from 10 while the text below follows it up.
+  expect(log.takeStarting(Array<String>("frame", "clip", "ticks", "remove"))).toEqual("frame 3 = 0,0 100x0\nclip 3 on\nticks\nframe 2 = 0,0 100x20\nframe 3 = 0,0 100x0\nframe 2 = 0,10 100x20\nframe 3 = 0,0 100x10\nclip 3 on\nframe 3 = 0,0 100x10\nframe 2 = 0,10 100x20\nframe 3 = 0,0 100x5\nframe 2 = 0,5 100x20");
+  app.animate((): void => open.set(true), linear);
+  host.runLater();
+  window.tick(30);
+  window.tick(30.2);
+  window.tick(30.4);
+  // Shown again while it shrinks, a new one takes its place at its height and grows from there.
+  expect(log.takeStarting(Array<String>("frame", "clip", "ticks", "remove"))).toEqual("remove 3\nframe 4 = 0,0 100x5\nclip 4 on\nframe 2 = 0,5 100x20\nframe 4 = 0,0 100x5\nframe 2 = 0,13 100x20\nframe 4 = 0,0 100x13\nframe 2 = 0,20 100x20\nframe 4 = 0,0 100x20\nclip 4 off\nticks end");
+}
+
+@thread(main)
+test "under animate, an Each's gone item shrinks out and a new one grows in, the others moving" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const items = rt.signal(Array<i32>(1, 2));
+  const content: View = Column({
+    children: Array<View>(
+      Each<i32>({ items: move () => items.get(), key: (in item) => `${item}`, view: (item) => Text({ value: move () => `Item ${item()}` }) })
+    ),
+  });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  host.runLater();
+  log.clear();
+  const linear = Animation({ duration: 0.4, curve: Curve.linear });
+  app.animate((): void => items.set(Array<i32>(2)), linear);
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.2);
+  window.tick(10.4);
+  // Item 1 shrinks out while item 2 moves up into its place, then goes.
+  expect(log.takeStarting(Array<String>("frame", "clip", "ticks", "remove"))).toEqual("clip 2 on\nticks\nframe 2 = 0,0 100x20\nframe 3 = 0,20 100x20\nframe 2 = 0,0 100x10\nframe 3 = 0,10 100x20\nframe 2 = 0,0 100x0\nframe 3 = 0,0 100x20\nremove 2\nticks end");
+  app.animate((): void => items.set(Array<i32>(5, 2)), linear);
+  host.runLater();
+  window.tick(20);
+  window.tick(20.2);
+  window.tick(20.4);
+  // Item 5 grows in above item 2, which moves down as it does.
+  expect(log.takeStarting(Array<String>("frame", "clip", "ticks", "remove"))).toEqual("frame 4 = 0,0 100x0\nclip 4 on\nticks\nframe 3 = 0,0 100x20\nframe 4 = 0,0 100x0\nframe 3 = 0,10 100x20\nframe 4 = 0,0 100x10\nframe 3 = 0,20 100x20\nframe 4 = 0,0 100x20\nclip 4 off\nticks end");
+}
+
+@thread(main)
 test "a prop that reads an unready value waits, then keeps the last value it showed" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
@@ -168,7 +309,9 @@ test "signal, memo, effect, spawn, and openWindow use the app that published" {
   app.settle();
   name.set("a");    // equal, so nothing runs
   app.settle();
-  expect(seen.take()).toEqual("2 a!\n4 a!");
+  animate((): void => count.set(3));
+  app.settle();
+  expect(seen.take()).toEqual("2 a!\n4 a!\n6 a!");
   const status = signal("idle");
   const content: View = Button({ title: move () => status.get(), onPress: move (): void => startRefresh(status) });
   app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
@@ -207,7 +350,7 @@ test "a window's sidebar and inspector are panes of their own, each laid out at 
   const content: View = Text({ value: () => "Main" });
   app.open(Window({ title: () => "Main", width: 600, height: 400, sidebar: sidebar, inspector: inspector, content: content }));
   // Each root is laid out in turn; a pane's views wait for their own root.
-  expect(log.take()).toEqual("open 600x400, sidebar, inspector\ntext 1 in 0\nsidebar pane 2\ntext 3 in 2\ninspector pane 4\ntext 5 in 4\ntext 1 = Main\ntext 3 = Side\ntext 5 = Info\ntitle Main\nframe 1 = 0,0 600x400\nframe 3 = 0,0 0x0\nframe 5 = 0,0 0x0\nframe 3 = 0,0 200x400\nframe 5 = 0,0 200x400\nshow");
+  expect(log.take()).toEqual("open 600x400, sidebar, inspector\ntext 1 in 0\nsidebar pane 2\ntext 3 in 2\ninspector pane 4\ntext 5 in 4\ntext 1 = Main\ntext 3 = Side\ntext 5 = Info\ntitle Main\nframe 1 = 0,0 600x400\nframe 3 = 0,0 200x400\nframe 5 = 0,0 200x400\nshow");
 }
 
 @thread(main)

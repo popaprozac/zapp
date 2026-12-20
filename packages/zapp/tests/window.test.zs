@@ -13,7 +13,7 @@ import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
 import { addFontFile, appFile, nsFont } from "../src/macos/font.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { CalendarDate, Interaction, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "../src/host.zs";
+import { Animation, CalendarDate, Curve, Interaction, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "../src/host.zs";
 import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
@@ -659,7 +659,7 @@ test "a view added to a clipping box after it clips goes in its clipper, so it's
   const card = window.addContainer(window.content(), false);
   window.addText(card);
   const clipping = Box({ radius: 10, clip: true });
-  window.setBox(card, in clipping);
+  window.setBox(card, in clipping, Option.none);
   window.addText(card);
   const view = viewAt(window, Array<usize>(0));
   expect(view != null).toEqual(true);
@@ -667,6 +667,31 @@ test "a view added to a clipping box after it clips goes in its clipper, so it's
     expect(view.subviews.count).toEqual(usize(2));
     const clipper = view.subviews.objectAtIndex(1);
     if (clipper instanceof WebKit.NSView) expect(clipper.subviews.count).toEqual(usize(2));
+  }
+}
+
+@thread(main)
+test "an animated fade ends at its new opacity, and the backdrop follows the frame" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const card = window.addContainer(window.content(), false);
+  const painted = Box({ background: Color.surface });
+  window.setBox(card, in painted, Option.none);
+  window.setFrame(card, Frame({ x: 0, y: 0, width: 100, height: 40 }));
+  window.setFrame(card, Frame({ x: 10, y: 20, width: 200, height: 80 }));
+  const quick = Animation({ duration: 0.05, curve: Curve.linear });
+  const faded = Box({ background: Color.surface, opacity: 0.5 });
+  window.setBox(card, in faded, Option.some(quick));
+  // A hidden window's views have no layers, so AppKit steps them on a timer.
+  WebKit.NSRunLoop.currentRunLoop.runUntilDate(WebKit.NSDate.dateWithTimeIntervalSinceNow(0.3));
+  const view = viewAt(window, Array<usize>(0));
+  expect(view != null).toEqual(true);
+  if (view != null) {
+    expect(view.frame.origin.x).toEqual(10.0);
+    expect(view.frame.size.width).toEqual(200.0);
+    expect(view.alphaValue).toEqual(0.5);
+    const backdrop = view.subviews.objectAtIndex(0);
+    if (backdrop instanceof WebKit.NSBox) expect(backdrop.frame.size.height).toEqual(80.0);
   }
 }
 

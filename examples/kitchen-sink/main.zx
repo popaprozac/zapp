@@ -12,7 +12,7 @@
 import console from "std/console";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
-import { Adaptive, App, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Font, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, openNamed, signal, spawn } from "zapp";
+import { Adaptive, App, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Font, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, Split, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
@@ -247,6 +247,17 @@ function run(): i32 {
               )}
             </Pressable>
             <PaintedCard title="A painted card" />
+            {/* The details grow open and shrink shut; the views below them slide. */}
+            <Button size={ControlSize.small} onPress={animate(() => details.set(!details.get()))}>{details.get() ? "Hide details" : "Show details"}</Button>
+            <Show when={details.get()}>
+              <Column
+                style={{ width: Length.grow(1), padding: Insets.all(8), gap: 6 }}
+                box={Box({ background: Color.surface, border: Border({ width: 1 }), radius: 6 })}
+              >
+                <Text>Shown by Show</Text>
+                <Button size={ControlSize.small} onPress={detailPresses.set(detailPresses.get() + 1)}>Pressed {detailPresses.get()}</Button>
+              </Column>
+            </Show>
             {dropZone()}
             <Row
               style={{ width: Length.grow(1), padding: Insets.axes(8, 4) }}
@@ -260,17 +271,6 @@ function run(): i32 {
             <Text font={Font.monospaced(SystemFont({ size: 12 }))}>count = {count.get()}</Text>
             <Text>text field = "{note.get()}"</Text>
             <Button kind={ButtonKind.destructive} size={ControlSize.small} tint={Color.danger} onPress={count.set(0)}>Reset count</Button>
-            <Button size={ControlSize.small} onPress={details.set(!details.get())}>{details.get() ? "Hide details" : "Show details"}</Button>
-            <Show when={details.get()}>
-              <Column
-                style={{ width: Length.grow(1), padding: Insets.all(8), gap: 6 }}
-                box={Box({ background: Color.surface, border: Border({ width: 1 }), radius: 6 })}
-              >
-                <Text>Shown by Show</Text>
-                <Button size={ControlSize.small} onPress={detailPresses.set(detailPresses.get() + 1)}>Pressed {detailPresses.get()}</Button>
-              </Column>
-            </Show>
-            <Text color={Color.secondaryLabel}>Below the details</Text>
           </Sidebar>
           <WebView entry="web/index.html" inspectable zoom={1.1} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
         </Split>

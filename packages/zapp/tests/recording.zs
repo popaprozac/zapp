@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -200,6 +200,12 @@ class Shown {
   focus: Option<usize>;      // the view with keyboard focus
 }
 
+// What a window's display refreshes call while views move.
+@thread(main)
+class Ticker {
+  run: Option<@thread(main) (time: f64) => boolean>;
+}
+
 // Every view measures 100 by 20 and the scale is 1, so frames are whole
 // points. Pages aren't loaded, and sendPages isn't recorded: every settle
 // calls it.
@@ -218,6 +224,7 @@ export class RecordingWindow implements NativeWindow {
   private lists: Array<ListHook>;
   private tabs: Array<usize>;     // tabs' views
   private toolbar: Option<ToolbarHooks>;
+  private ticker: Ticker;
 
   constructor(log: Log, width: f32, height: f32) {
     this.log = log;
@@ -243,6 +250,7 @@ export class RecordingWindow implements NativeWindow {
     this.lists = Array<ListHook>();
     this.tabs = Array<usize>();
     this.toolbar = Option.none;
+    this.ticker = new Ticker({ run: Option.none });
   }
 
   // The user clicking toolbar item `index`, typing `text` in it, or pressing
@@ -864,8 +872,9 @@ export class RecordingWindow implements NativeWindow {
     this.record(`selection ${view.index} = ${index}`);
   }
 
-  function setBox(view: ViewId, in box: Box): void {
-    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}`);
+  function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
+    const faded = box.opacity < 1 ? `, opacity ${i32(box.opacity * 100)}%` : "";
+    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}${faded}${animated(in animation)}`);
   }
 
   function setFont(view: ViewId, in font: Font): void {
@@ -946,6 +955,32 @@ export class RecordingWindow implements NativeWindow {
 
   function size(view: ViewId): Size {
     return this.shown.sizes[view.index];
+  }
+
+  function startTicks(tick: @thread(main) (time: f64) => boolean): boolean {
+    this.record("ticks");
+    let ticker = this.ticker;
+    ticker.run = Option.some(tick);
+    return true;
+  }
+
+  function setClipped(view: ViewId, clipped: boolean): void {
+    this.record(`clip ${view.index} ${clipped ? "on" : "off"}`);
+  }
+
+  // A display refresh at `time` seconds.
+  function tick(time: f64): void {
+    let ticker = this.ticker;
+    const current = copy ticker.run;
+    match (current) {
+      some(run) => {
+        if (!run(time)) {
+          ticker.run = Option.none;
+          this.record("ticks end");
+        }
+      }
+      none => {}
+    }
   }
 
   function setFrame(view: ViewId, frame: Frame): void {
@@ -1087,6 +1122,23 @@ function textStyleName(style: TextStyle): String {
     body => return "body";
     callout => return "callout";
     caption => return "caption";
+  }
+}
+
+// Nothing for a change that shows at once.
+function animated(in animation: Option<Animation>): String {
+  match (in animation) {
+    some(how) => return `, animated ${i32(how.duration * 1000)}ms ${curveName(how.curve)}`;
+    none => return "";
+  }
+}
+
+function curveName(curve: Curve): String {
+  match (curve) {
+    linear => return "linear";
+    easeIn => return "ease in";
+    easeOut => return "ease out";
+    easeInOut => return "ease in out";
   }
 }
 

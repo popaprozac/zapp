@@ -150,6 +150,20 @@ export enum Shadow {
   large,
 }
 
+// How a change on screen animates: over `duration` seconds, along `curve`.
+export struct Animation {
+  duration: f64 = 0.25;
+  curve: Curve = Curve.easeInOut;
+}
+
+// How an animation's speed changes from start to end.
+export enum Curve {
+  linear,
+  easeIn,       // starts slow
+  easeOut,      // ends slow
+  easeInOut,    // starts and ends slow
+}
+
 // A text style, which each platform sizes its own way, the system font at a
 // size, or an installed font family at a size.
 export enum Font {
@@ -413,7 +427,8 @@ export trait NativeWindow {
   // A choice's options, when they differ; whether they did.
   function setOptions(view: ViewId, in options: Array<String>): boolean;
   function setSelection(view: ViewId, index: usize): void;      // a choice's, a list's or a tab view's; past its options or rows, none (a tab view keeps its tab)
-  function setBox(view: ViewId, in box: Box): void;              // a container's paint
+  // A container's paint. With an animation, its opacity changes over it.
+  function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void;
   function setFont(view: ViewId, in font: Font): void;           // a text's, or an image's symbol's size and weight
   function setTextColor(view: ViewId, in color: Color): void;    // a text's
   function setTextAlign(view: ViewId, align: TextAlign): void;   // a text's
@@ -429,7 +444,15 @@ export trait NativeWindow {
   // line.
   function setImage(view: ViewId, in source: ImageSource): void;
   function size(view: ViewId): Size;
-  function setFrame(view: ViewId, frame: Frame): void;   // relative to its parent
+  // Relative to its parent. A view starts at 0,0 0x0. Under an animation,
+  // core code calls it again at each tick, a step closer each time.
+  function setFrame(view: ViewId, frame: Frame): void;
+  // Calls `tick` with the time in seconds at each display refresh until it
+  // returns false. False when the window can't tick now (hidden, or Reduce
+  // Motion on): then `tick` isn't called, and changes show at once.
+  function startTicks(tick: @thread(main) (time: f64) => boolean): boolean;
+  // Cuts `view`'s children to its bounds, while it grows in or shrinks out.
+  function setClipped(view: ViewId, clipped: boolean): void;
   // How layout sizes the view: a text wraps to the proposed width (none: one
   // line); any other view takes its fitting size.
   function measure(view: ViewId): Measure;

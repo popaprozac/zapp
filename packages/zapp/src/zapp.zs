@@ -11,7 +11,7 @@ import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
-import { Host, NativeWindow, WindowPane, WindowSpec } from "./host.zs";
+import { Animation, Host, NativeWindow, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, defaultMenu } from "./menu.zs";
 import { Toolbar } from "./toolbar.zs";
 import { View, WindowTree } from "./mount.zs";
@@ -58,15 +58,17 @@ export {
   TextField,
   WebView,
 } from "./view.zs";
-// Colors, paint, and fonts the view kinds take (host.zs).
+// Colors, paint, fonts, and animations the view kinds take (host.zs).
 export {
   Adaptive,
+  Animation,
   Border,
   Box,
   ButtonKind,
   CalendarDate,
   Color,
   ControlSize,
+  Curve,
   CustomFont,
   Font,
   ImageScaling,
@@ -214,6 +216,20 @@ export function openWindow(window: Window): void {
       live.open(window);
     }
     none => {}
+  }
+}
+
+// Runs `run` and animates what its writes change on screen, in the App
+// App.create() made, like App.animate.
+@thread(main)
+export function animate(in run: @thread(main) () => void, animation: Animation = Animation()): void {
+  match (liveApp()) {
+    some(app) => {
+      app.animateNext(animation);
+      run();
+      app.animatedNext();
+    }
+    none => run();
   }
 }
 
@@ -470,6 +486,30 @@ export class App {
     this.spawner.spawn(work);
   }
 
+  // Runs `run`, then animates what its writes change on screen when they
+  // show, as `animation` says: views that move or resize as the layout
+  // changes go a step at each display refresh, what Show or Each adds grows
+  // in and what they take away shrinks out, and a box's opacity fades.
+  // Everything else shows at once, as do all changes with Reduce Motion on
+  // or in a hidden window. Writes that change nothing animate nothing later.
+  function animate(in run: @thread(main) () => void, animation: Animation): void {
+    this.animateNext(animation);
+    run();
+    this.animatedNext();
+  }
+
+  // The next settle animates as `animation` says...
+  internal function animateNext(animation: Animation): void {
+    let later = this.later;
+    later.animation = Option.some(animation);
+  }
+
+  // ...if writes since are waiting for it.
+  internal function animatedNext(): void {
+    let later = this.later;
+    if (!later.owed) later.animation = Option.none;
+  }
+
   function open(inout this, window: Window): void {
     this.openAs(window, "");
   }
@@ -563,14 +603,21 @@ export class App {
 
   // Applies queued signal writes, runs effects, and lays out every window.
   internal function settle(): void {
-    const later = this.later;
+    let later = this.later;
     later.owed = false;
+    const animation = later.animation;
+    later.animation = Option.none;
+    for (const tree of this.trees) {
+      let animating = tree;
+      animating.animation = animation;
+    }
     this.rt.flush();
     let index: usize = 0;
     while (index < this.trees.length) {
       let tree = this.trees[index];
       tree.arrange();
       tree.send();
+      tree.animation = Option.none;
       index = index + 1;
     }
   }
@@ -628,11 +675,13 @@ class SettleLater {
   app: Option<Weak<App>>;
   owed: boolean;      // a write is queued that no settle has flushed
   waiting: boolean;   // the host has a late settle queued
+  animation: Option<Animation>;   // how the next settle animates: animate()'s
 
   constructor() {
     this.app = Option.none;
     this.owed = false;
     this.waiting = false;
+    this.animation = Option.none;
   }
 
   function request(inout this): void {

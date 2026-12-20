@@ -653,7 +653,7 @@ test "a popover builds its content against its anchor while shown; the user clos
   shown.set(true);
   rt.flush();
   tree.arrange();
-  expect(log.take()).toEqual("popover 3 at 2 bottom\ntext 4 in 3\ntext 4 = B\nframe 4 = 0,0 0x0\nsize 3 = 100x20\nframe 4 = 0,0 100x20");
+  expect(log.take()).toEqual("popover 3 at 2 bottom\ntext 4 in 3\ntext 4 = B\nsize 3 = 100x20\nframe 4 = 0,0 100x20");
   window.dismiss(3);
   rt.flush();
   tree.arrange();
@@ -665,7 +665,7 @@ test "a popover builds its content against its anchor while shown; the user clos
   shown.set(true);
   rt.flush();
   tree.arrange();
-  expect(log.take()).toEqual("popover 5 at 2 bottom\ntext 6 in 5\ntext 6 = B2\nframe 6 = 0,0 0x0\nsize 5 = 100x20\nframe 6 = 0,0 100x20");
+  expect(log.take()).toEqual("popover 5 at 2 bottom\ntext 6 in 5\ntext 6 = B2\nsize 5 = 100x20\nframe 6 = 0,0 100x20");
   tree.dispose();
   expect(log.take()).toEqual("close 5\nremove 5 6\nrelease");
 }
@@ -688,7 +688,7 @@ test "a popover is its width and height where given; an anchor with no view poin
     ),
   });
   let tree = mount(window, rt, in content, (): void => {});
-  expect(log.take()).toEqual("container 1 in 0\npopover 2 at 1 trailing\ncontainer 3 in 2\ntext 4 in 3\ntext 5 in 3\ntext 4 = A\ntext 5 = B\nframe 1 = 0,0 400x300\nframe 3 = 0,0 0x0\nframe 4 = 0,0 0x0\nframe 5 = 0,0 0x0\nsize 2 = 240x40\nframe 3 = 0,0 240x40\nframe 4 = 0,0 100x20\nframe 5 = 0,20 100x20");
+  expect(log.take()).toEqual("container 1 in 0\npopover 2 at 1 trailing\ncontainer 3 in 2\ntext 4 in 3\ntext 5 in 3\ntext 4 = A\ntext 5 = B\nframe 1 = 0,0 400x300\nsize 2 = 240x40\nframe 3 = 0,0 240x40\nframe 4 = 0,0 100x20\nframe 5 = 0,20 100x20");
 }
 
 @thread(main)
@@ -710,7 +710,7 @@ test "a sheet adds nothing in place, builds its content over the window while sh
   shown.set(true);
   rt.flush();
   tree.arrange();
-  expect(log.take()).toEqual("sheet 4 over 1\ntext 5 in 4\ntext 5 = Inbox\nframe 5 = 0,0 0x0\nsize 4 = 320x20\nframe 5 = 0,0 320x20");
+  expect(log.take()).toEqual("sheet 4 over 1\ntext 5 in 4\ntext 5 = Inbox\nsize 4 = 320x20\nframe 5 = 0,0 320x20");
   window.dismiss(4);
   rt.flush();
   tree.arrange();
@@ -719,7 +719,7 @@ test "a sheet adds nothing in place, builds its content over the window while sh
   shown.set(true);
   rt.flush();
   tree.arrange();
-  expect(log.take()).toEqual("sheet 6 over 1\ntext 7 in 6\ntext 7 = Inbox\nframe 7 = 0,0 0x0\nsize 6 = 320x20\nframe 7 = 0,0 320x20");
+  expect(log.take()).toEqual("sheet 6 over 1\ntext 7 in 6\ntext 7 = Inbox\nsize 6 = 320x20\nframe 7 = 0,0 320x20");
   tree.dispose();
   expect(log.take()).toEqual("close 6\nremove 6 7\nrelease");
 }
@@ -741,7 +741,7 @@ test "a sheet in a sheet slides over it, and closing the outer one closes the in
     }),
   });
   let tree = mount(window, rt, in content, (): void => {});
-  expect(log.take()).toEqual("sheet 1 over 0\ncontainer 2 in 1\ntext 3 in 2\ntext 3 = outer\nsheet 4 over 2\ntext 5 in 4\ntext 5 = inner\nframe 2 = 0,0 0x0\nframe 3 = 0,0 0x0\nframe 5 = 0,0 0x0\nsize 1 = 100x20\nframe 2 = 0,0 100x20\nframe 3 = 0,0 100x20\nsize 4 = 100x20\nframe 5 = 0,0 100x20");
+  expect(log.take()).toEqual("sheet 1 over 0\ncontainer 2 in 1\ntext 3 in 2\ntext 3 = outer\nsheet 4 over 2\ntext 5 in 4\ntext 5 = inner\nsize 1 = 100x20\nframe 2 = 0,0 100x20\nframe 3 = 0,0 100x20\nsize 4 = 100x20\nframe 5 = 0,0 100x20");
   outer.set(false);
   rt.flush();
   tree.arrange();
@@ -767,7 +767,7 @@ test "tabs show the tab at selection, build its content the first time it's sele
   rt.flush();
   tree.arrange();
   expect(selection.get()).toEqual(usize(0));
-  expect(log.take()).toEqual("settled\nselection 1 = 0\ntext 5 in 2\ntext 5 = general\nframe 1 = 0,0 400x300\nframe 4 = 0,0 0x0\nframe 5 = 0,0 0x0\nframe 4 = 0,0 400x300\nframe 5 = 0,0 400x300");
+  expect(log.take()).toEqual("settled\nselection 1 = 0\ntext 5 in 2\ntext 5 = general\nframe 1 = 0,0 400x300\nframe 4 = 0,0 400x300\nframe 5 = 0,0 400x300");
   window.choose(1, 1);
   rt.flush();
   tree.arrange();
@@ -825,7 +825,7 @@ test "a scroll's content is as wide as the scroll and as tall as it needs; scrol
   const content: View = Scroll({ content: Column({ children: history(older) }) });
   let tree = mount(window, rt, in content, (): void => {});
   const watched = Array<String>("scroll", "frame 1 ", "frame 2 ", "frame 3 ", "frame 4 ");
-  expect(log.takeStarting(in watched)).toEqual("scroll 1 in 0\nscroll content 2 in 1\nframe 1 = 0,0 400x300\nframe 3 = 0,0 0x0\nframe 4 = 0,0 0x0\nframe 2 = 0,0 400x400\nframe 3 = 0,0 400x400\nframe 4 = 0,0 100x20");
+  expect(log.takeStarting(in watched)).toEqual("scroll 1 in 0\nscroll content 2 in 1\nframe 1 = 0,0 400x300\nframe 2 = 0,0 400x400\nframe 3 = 0,0 400x400\nframe 4 = 0,0 100x20");
   window.scroll(1, 100);
   older.set(true);
   rt.flush();
@@ -866,7 +866,7 @@ test "a bottom-anchored scroll starts at the end and stays there; scrolled up, n
   const content: View = Scroll({ anchor: ScrollAnchor.bottom, content: Column({ children: chat(older, count) }) });
   let tree = mount(window, rt, in content, (): void => {});
   const watched = Array<String>("scroll 1", "frame 2 ", "frame 3 ");
-  expect(log.takeStarting(in watched)).toEqual("scroll 1 in 0\nframe 3 = 0,0 0x0\nframe 2 = 0,0 400x300\nframe 3 = 0,240 400x60");
+  expect(log.takeStarting(in watched)).toEqual("scroll 1 in 0\nframe 2 = 0,0 400x300\nframe 3 = 0,240 400x60");
   count.set(20);
   rt.flush();
   tree.arrange();
