@@ -1,6 +1,7 @@
 // Stands in for Z's language server in the zx language server's tests. It
 // answers initialize and shutdown, and reports "unknown name count" where
-// `count` is in each .zs it opens. With FAKE_Z_SERVER_EXIT=<method> it exits
+// `count` is in each .zs it opens, and a Signal where a boolean goes where
+// `flag` is. With FAKE_Z_SERVER_EXIT=<method> it exits
 // when that request comes, without answering.
 let buffer = Buffer.alloc(0);
 
@@ -24,11 +25,16 @@ process.stdin.on("data", (chunk: Buffer) => {
     else if (message.method === "textDocument/didOpen") {
       const { uri, text } = message.params.textDocument as { uri: string; text: string };
       const lines = text.split("\n");
-      const line = lines.findIndex((each) => each.includes("count"));
-      if (line < 0) continue;
-      const character = lines[line]!.indexOf("count");
-      const range = { start: { line, character }, end: { line, character: character + 5 } };
-      send({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics: [{ range, severity: 1, source: "z", message: "unknown name count" }] } });
+      const diagnostics = [
+        ["count", "unknown name count"],
+        ["flag", "expected boolean, found Signal<boolean>"],
+      ].flatMap(([word, message]) => {
+        const line = lines.findIndex((each) => each.includes(word!));
+        if (line < 0) return [];
+        const character = lines[line]!.indexOf(word!);
+        return [{ range: { start: { line, character }, end: { line, character: character + word!.length } }, severity: 1, source: "z", message }];
+      });
+      if (diagnostics.length > 0) send({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics } });
     }
   }
 });

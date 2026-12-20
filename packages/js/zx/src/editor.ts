@@ -30,7 +30,10 @@ export function hover(text: string, offset: number, contract: Contract): Hover |
   const field = tag && /^\s*(?:=|\/?>|\s[A-Za-z_]|$)/.test(text.slice(word.end)) ? contract.get(lastPart(tag.name))?.fields.get(name) : undefined;
   if (!tag || !field) return undefined;
   const component = contract.get(lastPart(tag.name))!;
-  return { markdown: fieldMarkdown(component, field, `A prop of \`<${lastPart(tag.name)}>\`.`), start: word.start, end: word.end };
+  // zx makes a value for a `() => T` prop that closure: the view calls it for the value.
+  const reads = field.kind === "closure" && field.params.length === 0 && field.returns !== "void";
+  const note = reads ? "zx makes the value a closure the view calls, so a signal read in it, as in `{flag.get()}`, keeps it current." : undefined;
+  return { markdown: fieldMarkdown(component, field, `A prop of \`<${lastPart(tag.name)}>\`.`, note), start: word.start, end: word.end };
 }
 
 export function completions(text: string, offset: number, contract: Contract): Completion[] {
@@ -201,9 +204,9 @@ function tagMarkdown(name: string, component: Component): string {
 }
 
 // A prop's or a struct key's hover: `of` says what it belongs to.
-function fieldMarkdown(component: Component, field: Field, of: string): string {
+function fieldMarkdown(component: Component, field: Field, of: string, note?: string): string {
   const notes = [field.required && "Required.", component.children === field.name && "Children fill it."].filter(Boolean);
-  return [`\`\`\`z\n${signature(field)}\n\`\`\``, fieldDoc(component, field.name), `${of} ${notes.join(" ")}`.trim()]
+  return [`\`\`\`z\n${signature(field)}\n\`\`\``, fieldDoc(component, field.name), `${of} ${notes.join(" ")}`.trim(), note]
     .filter(Boolean)
     .join("\n\n");
 }

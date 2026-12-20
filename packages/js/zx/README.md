@@ -64,10 +64,13 @@ checkout's code. It gives:
 - highlighting: Z's grammar, with tags, props, and `{expressions}` over it;
 - markup mistakes as you type;
 - hover on a tag (its struct's fields and doc comment), on a prop (its
-  type and comment), and on a key of a `{{ }}` value (its struct field's);
+  type and comment, and for a `() => T` prop, that a signal read in its
+  value keeps it current), and on a key of a `{{ }}` value (its struct
+  field's);
 - completion of tags after `<`, of a tag's props not yet given, and of a
   `{{ }}` value's keys not yet given;
-- z's errors on open and save, on the `.zx` line and column.
+- z's errors on open and save, on the `.zx` line and column, with a hint
+  to write `{flag.get()}` where a Signal is given in place of its value.
 
 Its language server, `src/lsp.ts`, compiles each open `.zx` in memory and
 gives the Z to Z's language server (`ZX_Z_SERVER`, which the extension finds
@@ -79,8 +82,12 @@ answered gets an error, and only markup mistakes show until the editor starts
 the language server again. Hover and completion come from `src/editor.ts`,
 which reads the props contract and the text around the cursor, and the doc
 comments from the struct's module. The app's own components aren't in the
-contract, so their tags get no hover or completion. It uses Z's `z.bunPath` and `z.compilerPath`
-settings; the server's log is the "zx Language Server" output channel.
+contract, so their tags get no hover or completion. While `z metadata` runs
+again, after z is rebuilt or a dependency changes, typing, hover, and
+completion answer from the last contract, or from the one cached on disk
+however old; the `.zs` written on open and save waits for the new one. It
+uses Z's `z.bunPath` and `z.compilerPath` settings; the server's log is the
+"zx Language Server" output channel.
 
 ## Tests
 

@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { columnMaps } from "./columns.ts";
 import { completions, hover } from "./editor.ts";
-import { type Contract, ZxError, emit, loadContract, projectFolder, write } from "./zx.ts";
+import { type Contract, ZxError, cachedContract, emit, loadContract, projectFolder, write } from "./zx.ts";
 
 type Message = { id?: number | string; method?: string; params?: any; result?: unknown; error?: { code: number; message: string } };
 type Position = { line: number; character: number };
@@ -64,7 +64,8 @@ class Channel {
 }
 
 const documents = new Map<string, Document>();
-const contracts = new Map<string, Promise<Contract>>();
+const contracts = new Map<string, Promise<Contract>>(); // each project folder's latest load
+const served = new Map<string, Contract>(); // what answers while a newer one loads
 const changeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const compiler = findCompiler();
 const editor = new Channel(process.stdin, process.stdout, (message) => void fromEditor(message));
@@ -172,7 +173,7 @@ async function fromEditor(message: Message): Promise<void> {
 // gets the Z too.
 async function refresh(document: Document, why: "open" | "change" | "save"): Promise<void> {
   const version = document.version;
-  const compiled = await compile(document);
+  const compiled = await compile(document, why !== "change");
   if (document.version !== version || documents.get(document.uri) !== document) return; // a newer edit took over
   if (compiled && why !== "change") {
     try {
@@ -194,11 +195,11 @@ async function refresh(document: Document, why: "open" | "change" | "save"): Pro
   publish(document);
 }
 
-async function compile(document: Document): Promise<boolean> {
+// `fresh` waits for the folder's latest contract, for the .zs written to disk.
+async function compile(document: Document, fresh: boolean): Promise<boolean> {
   try {
     const folder = document.folder;
-    if (folder && !contracts.has(folder)) contracts.set(folder, loadContract(folder, compiler));
-    document.z = emit(document.text, document.file, basename(document.file), folder ? await contracts.get(folder)! : new Map());
+    document.z = emit(document.text, document.file, basename(document.file), folder ? await contractFor(folder, fresh) : new Map());
     document.markup = [];
     return true;
   } catch (error) {
@@ -211,8 +212,44 @@ async function compile(document: Document): Promise<boolean> {
 
 // The props contract the document compiles against; none while it can't load.
 async function rules(document: Document): Promise<Contract> {
-  const loading = document.folder ? contracts.get(document.folder) : undefined;
-  return (await loading?.catch(() => undefined)) ?? new Map();
+  return document.folder ? await Promise.resolve(contractFor(document.folder)).catch(() => new Map()) : new Map();
+}
+
+// The folder's contract: the latest load's when `fresh`, else the one to use
+// now. While a load runs, the last one loaded answers, or before any has, the
+// one cached on disk however old, so a slow `z metadata` (after z is rebuilt,
+// or a dependency changes) doesn't hold up typing, hover, or completion. A
+// load that finds a different contract compiles the folder's open documents
+// again in memory; one that fails keeps the old contract and logs why.
+// shortcut: a .zs written before that load stays until its .zx is saved.
+function contractFor(folder: string, fresh = false): Contract | Promise<Contract> {
+  if (!contracts.has(folder)) {
+    const loading = loadContract(folder, compiler);
+    contracts.set(folder, loading);
+    if (!served.has(folder)) {
+      const cached = cachedContract(folder);
+      if (cached) served.set(folder, cached);
+    }
+    loading.then(
+      (fresh) => {
+        if (contracts.get(folder) !== loading) return;
+        const before = served.get(folder);
+        served.set(folder, fresh);
+        if (!before || fingerprint(before) === fingerprint(fresh)) return;
+        for (const document of documents.values()) {
+          if (document.folder === folder) refresh(document, "change").catch((error) => log(String(error)));
+        }
+      },
+      (error) => {
+        if (served.has(folder)) log(`kept the last props contract: ${error instanceof Error ? error.message : String(error)}`);
+      },
+    );
+  }
+  return (!fresh && served.get(folder)) || contracts.get(folder)!;
+}
+
+function fingerprint(contract: Contract): string {
+  return JSON.stringify([...contract].map(([name, c]) => [name, [...c.fields.values()], c.children, c.text, c.traits, c.at]));
 }
 
 function offsetAt(text: string, position: Position): number {
@@ -292,9 +329,21 @@ function fromZDiagnostics(uri: string, diagnostics: Diagnostic[]): void {
   document.checked = diagnostics.map((d) => {
     const start = toSource(document, d.range.start);
     const end = toSource(document, d.range.end);
-    return { ...d, range: { start, end: end.line > start.line || end.character > start.character ? end : { ...start, character: start.character + 1 } } };
+    const range = { start, end: end.line > start.line || end.character > start.character ? end : { ...start, character: start.character + 1 } };
+    return { ...d, range, message: withHint(document, d.message, start) };
   });
   publish(document);
+}
+
+// Z's error for a Signal given where its value goes, as `enabled={flag}` for
+// a prop zx makes `() => boolean`, with how to read it instead.
+function withHint(document: Document, message: string, at: Position): string {
+  const found = /^expected (.+), found Signal<(.+)>$/.exec(message);
+  if (!found || found[1] !== found[2]) return message;
+  const name = /[A-Za-z_][\w.]*/y;
+  name.lastIndex = at.character;
+  const signal = name.exec(document.text.split("\n")[at.line] ?? "")?.[0] ?? "signal";
+  return `${message}\nA Signal holds the value: read it with {${signal}.get()}. The prop reads it again when it changes.`;
 }
 
 // A position in the .zs as the same line of the .zx.

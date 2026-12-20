@@ -918,9 +918,14 @@ doesn't compile, so a new platform's work list is the traits, its
   given. A key in a struct prop's `{{ }}` value, such as `gap` in
   `style={{ gap: 8 }}`, hovers and completes as that struct's field; a
   struct nested inside the value gets none. A tag is a struct that
-  implements a trait some struct's children are made of. It reads the text around the cursor, so it works while the
-  markup is half typed. Tags the contract doesn't have, such as the app's own
-  components, get none.
+  implements a trait some struct's children are made of. It reads the text
+  around the cursor, so it works while the markup is half typed. Tags the
+  contract doesn't have, such as the app's own components, get none. While `z metadata` runs again (after z is rebuilt,
+  or a dependency changes), typing, hover, and completion use the last
+  contract, or the one cached on disk however old, and the documents compile
+  again when the new one differs; a `.zs` written on open or save waits for
+  the new one. Z's error for a Signal given where its value goes, as
+  `enabled={flag}`, says to write `{flag.get()}`.
 
 ## Reactivity (`packages/signals`)
 
