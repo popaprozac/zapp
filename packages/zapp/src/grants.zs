@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { BridgeCommand, Caller, Nothing } from "./bridge.zs";
 import { ClipboardError, readText, writeText } from "./clipboard.zs";
-import { MessageOptions, OpenDialogOptions, SaveDialogOptions, message, openDirectory, openFile, openFiles, saveFile } from "./dialog.zs";
+import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
 import { PagePopup } from "./platform.zs";
 import { ShellError, openURL } from "./shell.zs";
 import { platform } from "./target.zs";
@@ -33,30 +33,32 @@ export function shellOpenURL(): BridgeCommand {
   return BridgeCommand.sync("zapp.shell.openURL", pageOpenURL);
 }
 
-// The user picks every path, so a page learns only what the user chose.
+// Sheets on the calling page's window, which the page waits on without
+// holding up the app. The user picks every path, so a page learns only what
+// the user chose.
 @thread(main)
 export function dialogOpenFile(): BridgeCommand {
-  return BridgeCommand.sync("zapp.dialog.openFile", pageOpenFile);
+  return BridgeCommand.taskWithCaller("zapp.dialog.openFile", pageOpenFile);
 }
 
 @thread(main)
 export function dialogOpenFiles(): BridgeCommand {
-  return BridgeCommand.sync("zapp.dialog.openFiles", pageOpenFiles);
+  return BridgeCommand.taskWithCaller("zapp.dialog.openFiles", pageOpenFiles);
 }
 
 @thread(main)
 export function dialogOpenDirectory(): BridgeCommand {
-  return BridgeCommand.sync("zapp.dialog.openDirectory", pageOpenDirectory);
+  return BridgeCommand.taskWithCaller("zapp.dialog.openDirectory", pageOpenDirectory);
 }
 
 @thread(main)
 export function dialogSaveFile(): BridgeCommand {
-  return BridgeCommand.sync("zapp.dialog.saveFile", pageSaveFile);
+  return BridgeCommand.taskWithCaller("zapp.dialog.saveFile", pageSaveFile);
 }
 
 @thread(main)
 export function dialogMessage(): BridgeCommand {
-  return BridgeCommand.sync("zapp.dialog.message", pageMessage);
+  return BridgeCommand.taskWithCaller("zapp.dialog.message", pageMessage);
 }
 
 // The calling page's own window, and no other.
@@ -133,30 +135,36 @@ function pageOpenURL(in address: String): Nothing throws ShellError {
   return Nothing({});
 }
 
+// Each awaits into a local: Z generates C that doesn't compile for a stored
+// async handler that does `return await`.
 @thread(main)
-function pageOpenFile(in options: OpenDialogOptions): Option<String> throws Nothing {
-  return openFile(in options);
+async function pageOpenFile(in caller: Caller, in options: OpenDialogOptions): Option<String> throws Nothing {
+  const answer = await openFileOn(in options, caller.window);
+  return answer;
 }
 
 @thread(main)
-function pageOpenFiles(in options: OpenDialogOptions): Option<Array<String>> throws Nothing {
-  return openFiles(in options);
+async function pageOpenFiles(in caller: Caller, in options: OpenDialogOptions): Option<Array<String>> throws Nothing {
+  const answer = await openFilesOn(in options, caller.window);
+  return answer;
 }
 
 @thread(main)
-function pageOpenDirectory(in options: OpenDialogOptions): Option<String> throws Nothing {
-  return openDirectory(in options);
+async function pageOpenDirectory(in caller: Caller, in options: OpenDialogOptions): Option<String> throws Nothing {
+  const answer = await openDirectoryOn(in options, caller.window);
+  return answer;
 }
 
 @thread(main)
-function pageSaveFile(in options: SaveDialogOptions): Option<String> throws Nothing {
-  return saveFile(in options);
+async function pageSaveFile(in caller: Caller, in options: SaveDialogOptions): Option<String> throws Nothing {
+  const answer = await saveFileOn(in options, caller.window);
+  return answer;
 }
 
 // The index as i32: bridged types carry no 64-bit integers.
 @thread(main)
-function pageMessage(in options: MessageOptions): Option<i32> throws Nothing {
-  const pressed = message(in options);
+async function pageMessage(in caller: Caller, in options: MessageOptions): Option<i32> throws Nothing {
+  const pressed = await messageOn(in options, caller.window);
   return match (pressed) {
     some(index) => Option.some(i32(index));
     none => Option<i32>.none;

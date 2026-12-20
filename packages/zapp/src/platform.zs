@@ -81,13 +81,16 @@ export trait Platform {
   // Moves the file or folder to the trash.
   function trash(in path: String): void throws ShellError;
 
-  // App-modal; each returns when the user answers: a path, or none on cancel.
-  function openFile(in options: OpenDialogOptions): Option<String>;
-  function openFiles(in options: OpenDialogOptions): Option<Array<String>>;
-  function openDirectory(in options: OpenDialogOptions): Option<String>;
-  function saveFile(in options: SaveDialogOptions): Option<String>;   // writes nothing
-  // The index of the button pressed, or none when the app closed the alert.
-  function message(in options: MessageOptions): Option<usize>;
+  // Each is a sheet on `window`, or the app's own panel when `window` is 0,
+  // and calls `done` once: with a path, or none when the user cancels or the
+  // window is gone. A window that closes ends its sheets with no answer.
+  function openFile(in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void;
+  function openFiles(in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<Array<String>>) => void): void;
+  function openDirectory(in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void;
+  function saveFile(in options: SaveDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void;   // writes nothing
+  // The index of the button pressed, or none when the alert ended another
+  // way. With no window it's app-modal: the platform has no other alert.
+  function message(in options: MessageOptions, window: isize, done: @thread(main) (answer: Option<usize>) => void): void;
 
   function minimizeWindow(window: isize): void;
   function zoomWindow(window: isize): void;

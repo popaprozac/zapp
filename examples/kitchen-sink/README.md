@@ -13,7 +13,10 @@ others:
   `Pressable`, text in the bundled `skeleton` font) beside a WebView. The
   page shares signals with Z, calls Z commands (one as a cancellable task),
   posts on a channel, and tries every platform grant: clipboard, shell,
-  dialogs, downloads, window controls and state, and context menus. The menu
+  dialogs (sheets on the page's window), downloads, window controls and
+  state, and context menus. A row of native buttons shows dialogs from Z: two
+  as sheets on the window, through `mainWindow`, and one as the app's own
+  panel, through `zapp/dialog`. The menu
   bar has a Demo menu. The app names each window below with `app.windows()`;
   a row of native buttons opens them with `openNamed`, and the page's
   Windows section with `openWindow` from `@zapp/client/window`. Each press

@@ -53,6 +53,7 @@ test("types each entry of a named Bridge, and the structs they carry", () => {
     entry("BridgeSignal.untyped", "layout", []),
     entry("BridgeCommand.sync", "greet", ["Nothing", "String", "Nothing"]),
     entry("BridgeCommand.task", "save", ["__z_module_3_Doc", "Option<f64>", "Nothing"]),
+    entry("BridgeCommand.taskWithCaller", "share", ["Nothing", "String", "Nothing"]),
     entry("BridgeChannel.post", "events", ["Event"]),
     entry("BridgeChannel.both", "presence", ["Array<Option<boolean>>"]),
   ];
@@ -91,6 +92,7 @@ declare module "@zapp/client" {
       commands: {
         greet: ZCommand<Nothing, string>;
         save: ZCommand<Doc, number | null>;
+        share: ZCommand<Nothing, string>;
       };
       channels: {
         events: ZPoster<Event>;

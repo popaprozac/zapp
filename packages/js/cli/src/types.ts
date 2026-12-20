@@ -35,6 +35,7 @@ const entries: Record<string, { group: "signals" | "commands" | "channels"; type
   "BridgeCommand.sync": { group: "commands", type: "ZCommand" },
   "BridgeCommand.withCaller": { group: "commands", type: "ZCommand" },
   "BridgeCommand.task": { group: "commands", type: "ZCommand" },
+  "BridgeCommand.taskWithCaller": { group: "commands", type: "ZCommand" },
   "BridgeChannel.listen": { group: "channels", type: "ZListener" },
   "BridgeChannel.post": { group: "channels", type: "ZPoster" },
   "BridgeChannel.both": { group: "channels", type: "ZChannel" },

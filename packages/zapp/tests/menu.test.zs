@@ -7,6 +7,10 @@ import objc from "std/objc";
 import { ContextMenu, MenuHooks, NativeMenu, attachContextMenu, buildMenu, buildPageMenu, dropPageNavigation } from "../src/macos/menu.zs";
 import { Key, Menu, MenuItem, MenuRole, Shortcut, defaultMenu } from "../src/menu.zs";
 import { PageMenuItem } from "../src/platform.zs";
+// shortcut: builds the dialog module, which declares the callback types the
+// Platform trait names; Z leaves them out of a build that uses none. Drop once
+// Z declares a trait's closure types itself.
+import { openFile } from "../src/dialog.zs";
 
 class Calls {
   selected: i32;

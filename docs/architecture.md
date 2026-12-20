@@ -246,14 +246,32 @@ doesn't compile, so a new platform's work list is the traits, its
   `center()` moves it to the middle of its screen's area outside the menu bar
   and Dock, like Window > Center (a new window opens a little above the
   middle, where AppKit puts Mac windows). It jumps there unless `animate` is
-  true: `main.center({ animate: true })`. The ref holds the window weakly.
+  true: `mainWindow.center({ animate: true })`. The ref holds the window
+  weakly. Its async `openFile`, `openFiles`, `openDirectory`, `saveFile`,
+  and `message` show `zapp/dialog`'s dialogs as sheets on the window: the
+  user answers without leaving it, and other windows keep working. Each is
+  none when the user cancels or the window isn't open. A button's handler
+  awaits one in `spawn`.
 
   ```z
-  const main = new WindowRef();
+  @thread(main)
+  function openNote(window: WindowRef, picked: Signal<String>): void {
+    spawn(async move (): void => {
+      const options = OpenDialogOptions({ title: "Open a note" });
+      const path = await window.openFile(in options);
+      match (path) {
+        some(text) => picked.set(copy text);
+        none => {}
+      }
+    });
+  }
+
+  const mainWindow = new WindowRef();
+  const picked = signal("");
   app.open(Window({
     title: () => "Notes",
-    ref: main,
-    content: Button({ title: () => "Close", onPress: move () => main.close() }),
+    ref: mainWindow,
+    content: Button({ title: () => "Open", onPress: move () => openNote(mainWindow, picked) }),
   }));
   ```
 - `app.menu(Menu({ items }))` (from `zapp/menu`) sets the menu bar; the last
@@ -1104,7 +1122,9 @@ WebView({
 - `BridgeCommand.withCaller` handlers also get a `Caller`: `window` is the
   page's window number (`NSWindow.windowNumber`), set when the page mounts,
   or 0 when its session isn't in a window. `bridge.zs` stays free of WebKit;
-  the handler looks the window up.
+  the handler looks the window up. `BridgeCommand.taskWithCaller` is the same
+  for a task handler, `@thread(main) async (in caller: Caller, in input: I)
+  => O throws E`; the dialog grants use it.
 - `new Channel<T>()` carries messages without state; `T` is a struct.
   `channel.post(message)` reaches Z listeners and pages that listen;
   `listen(handler)` returns a `Subscription`. A page's post reaches every
@@ -1217,12 +1237,19 @@ only through grants (below).
 - `zapp/shell`: `openURL(address)` opens it in the default app for its scheme
   and refuses text without one; `openPath(path)`, `reveal(path)` (Finder), and
   `trash(path)` refuse a missing file. Each throws `ShellError { message }`.
-- `zapp/dialog`: `openFile`, `openFiles`, and `openDirectory` take
+- `zapp/dialog`: async `openFile`, `openFiles`, and `openDirectory` take
   `OpenDialogOptions { title, defaultPath, filters }`; `saveFile` takes
   `SaveDialogOptions`, which adds `defaultName`, and writes nothing. Each
   returns none when the user cancels. `message(MessageOptions { message,
-  detail, buttons, critical })` returns the pressed button's index. All are
-  app-modal; there are no sheets yet.
+  detail, buttons, critical })` returns the pressed button's index. These
+  belong to the app, not a window: a file panel opens on its own and leaves
+  every window working, and an alert is app-modal, since AppKit has no other
+  alert without a window. A `WindowRef`'s methods of the same names show them
+  as sheets on its window. `Platform`'s dialog calls take the window's number
+  (0 for the app's own) and a `done` callback the backend calls once;
+  `zapp/dialog` awaits that answer on a one-shot channel. A window that closes
+  ends its sheets with Cancel first, so a dialog waiting on one answers none.
+  AppKit queues a second sheet on a window until the first ends.
 - `zapp/grants` turns them into commands a bridge lists in `commands`, one
   per call so a bridge grants exactly what its page needs:
   `clipboardReadText()`, `clipboardWriteText()`, `shellOpenURL()`,
@@ -1230,7 +1257,10 @@ only through grants (below).
   `dialogSaveFile()`, `dialogMessage()`. Each is named `zapp.<module>.<call>`
   on the wire. `shellOpenURL` opens only http, https, and mailto links;
   `openPath`, `reveal`, and `trash` have no grant, since a page could name any
-  file. Dialogs need no limit: the user picks every path.
+  file. Dialogs need no limit: the user picks every path. A page's dialog is a
+  sheet on its own window, and the page waits on it as a task, so the app
+  keeps running. A page that aborts the call or reloads leaves the sheet up;
+  its answer then goes nowhere.
 - Window grants act on the calling page's own window, never another:
   `windowMinimize()`, `windowZoom()`, `windowClose()`,
   `windowStartDragging()`, and `windowDoubleClickTitleBar()`. One opens
@@ -1281,7 +1311,8 @@ only through grants (below).
   use `@thread(main)` tests, and `navigation.test.zs` tests the policy
   without WebKit. None touch the user's clipboard, open an app, show a panel, or
   show a window, and menus are built without being installed; downloads
-  works in a temporary folder.
+  works in a temporary folder. Dialog sheets go on windows that are never
+  ordered front, and the tests end them.
 - `mount.test.zs`, `windowstate.test.zs`, and `app.test.zs` test core code
   without AppKit, against `RecordingHost` and `RecordingWindow` in
   `tests/recording.zs`. They implement `Host` and `NativeWindow` by logging
