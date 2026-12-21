@@ -2,161 +2,6 @@
  "schemaVersion": 1,
  "modules": [
   {
-   "path": "packages/zapp/src/zapp.zs",
-   "symbols": [
-    {
-     "name": "NamedWindow",
-     "kind": "struct",
-     "exported": true,
-     "typeSignature": {
-      "fields": [
-       {
-        "name": "name",
-        "typeName": "String",
-        "hasDefault": false,
-        "optionalField": false
-       },
-       {
-        "name": "window",
-        "typeName": "@thread(main) () => Window",
-        "hasDefault": false,
-        "optionalField": false
-       },
-       {
-        "name": "single",
-        "typeName": "boolean",
-        "hasDefault": true,
-        "optionalField": false
-       }
-      ],
-      "implementedTraits": []
-     }
-    },
-    {
-     "name": "Window",
-     "kind": "struct",
-     "exported": true,
-     "typeSignature": {
-      "fields": [
-       {
-        "name": "title",
-        "typeName": "@thread(main) () => String",
-        "hasDefault": false,
-        "optionalField": false
-       },
-       {
-        "name": "width",
-        "typeName": "f32",
-        "hasDefault": true,
-        "optionalField": false
-       },
-       {
-        "name": "height",
-        "typeName": "f32",
-        "hasDefault": true,
-        "optionalField": false
-       },
-       {
-        "name": "minWidth",
-        "typeName": "f32",
-        "hasDefault": true,
-        "optionalField": false
-       },
-       {
-        "name": "minHeight",
-        "typeName": "f32",
-        "hasDefault": true,
-        "optionalField": false
-       },
-       {
-        "name": "resizable",
-        "typeName": "boolean",
-        "hasDefault": true,
-        "optionalField": false
-       },
-       {
-        "name": "titleBar",
-        "typeName": "TitleBar",
-        "hasDefault": true,
-        "optionalField": false
-       },
-       {
-        "name": "fullscreen",
-        "typeName": "Option<Signal<boolean>>",
-        "hasDefault": true,
-        "optionalField": true
-       },
-       {
-        "name": "minimized",
-        "typeName": "Option<Signal<boolean>>",
-        "hasDefault": true,
-        "optionalField": true
-       },
-       {
-        "name": "zoomed",
-        "typeName": "Option<Signal<boolean>>",
-        "hasDefault": true,
-        "optionalField": true
-       },
-       {
-        "name": "focused",
-        "typeName": "Option<Signal<boolean>>",
-        "hasDefault": true,
-        "optionalField": true
-       },
-       {
-        "name": "ref",
-        "typeName": "Option<WindowRef>",
-        "hasDefault": true,
-        "optionalField": true
-       },
-       {
-        "name": "toolbar",
-        "typeName": "Option<Toolbar>",
-        "hasDefault": true,
-        "optionalField": true
-       },
-       {
-        "name": "sidebar",
-        "typeName": "Option<Sidebar>",
-        "hasDefault": true,
-        "optionalField": true
-       },
-       {
-        "name": "inspector",
-        "typeName": "Option<Inspector>",
-        "hasDefault": true,
-        "optionalField": true
-       },
-       {
-        "name": "content",
-        "typeName": "View",
-        "hasDefault": false,
-        "optionalField": false
-       }
-      ],
-      "implementedTraits": []
-     }
-    },
-    {
-     "name": "CenterOptions",
-     "kind": "struct",
-     "exported": true,
-     "typeSignature": {
-      "fields": [
-       {
-        "name": "animate",
-        "typeName": "boolean",
-        "hasDefault": true,
-        "optionalField": false
-       }
-      ],
-      "implementedTraits": []
-     }
-    }
-   ]
-  },
-  {
    "path": "packages/zapp/src/mount.zs",
    "symbols": [
     {
@@ -1543,11 +1388,39 @@
         "typeName": "Option<String>",
         "hasDefault": true,
         "optionalField": true
+       },
+       {
+        "name": "storage",
+        "typeName": "WebStorage",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "ref",
+        "typeName": "Option<WebViewRef>",
+        "hasDefault": true,
+        "optionalField": true
        }
       ],
       "implementedTraits": [
        "View"
       ]
+     }
+    },
+    {
+     "name": "ScriptError",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "message",
+        "typeName": "String",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ],
+      "implementedTraits": []
      }
     },
     {
@@ -1618,6 +1491,283 @@
       "implementedTraits": [
        "View"
       ]
+     }
+    }
+   ]
+  },
+  {
+   "path": "packages/zapp/src/window.zs",
+   "symbols": [
+    {
+     "name": "NamedWindow",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "name",
+        "typeName": "String",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "window",
+        "typeName": "@thread(main) (key: String) => Window",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "single",
+        "typeName": "boolean",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ],
+      "implementedTraits": []
+     }
+    },
+    {
+     "name": "Window",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "title",
+        "typeName": "@thread(main) () => String",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "width",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "height",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "minWidth",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "minHeight",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "maxWidth",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "maxHeight",
+        "typeName": "f32",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "resizable",
+        "typeName": "boolean",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "titleBar",
+        "typeName": "TitleBar",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "closable",
+        "typeName": "Option<@thread(main) () => boolean>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "minimizable",
+        "typeName": "Option<@thread(main) () => boolean>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "zoomable",
+        "typeName": "Option<@thread(main) () => boolean>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "alwaysOnTop",
+        "typeName": "Option<@thread(main) () => boolean>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "fullscreen",
+        "typeName": "Option<Signal<boolean>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "minimized",
+        "typeName": "Option<Signal<boolean>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "zoomed",
+        "typeName": "Option<Signal<boolean>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "focused",
+        "typeName": "Option<Signal<boolean>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "size",
+        "typeName": "Option<Signal<Size>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "ref",
+        "typeName": "Option<WindowRef>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "onCloseRequest",
+        "typeName": "Option<@thread(main) async () => boolean>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "onClosed",
+        "typeName": "Option<@thread(main) () => void>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "toolbar",
+        "typeName": "Option<Toolbar>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "shortcuts",
+        "typeName": "Array<WindowShortcut>",
+        "hasDefault": true,
+        "optionalField": false
+       },
+       {
+        "name": "sidebar",
+        "typeName": "Option<Sidebar>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "inspector",
+        "typeName": "Option<Inspector>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "content",
+        "typeName": "View",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ],
+      "implementedTraits": []
+     }
+    },
+    {
+     "name": "WindowShortcut",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "shortcut",
+        "typeName": "Shortcut",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "enabled",
+        "typeName": "Option<@thread(main) () => boolean>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "onPress",
+        "typeName": "@thread(main) () => void",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ],
+      "implementedTraits": []
+     }
+    },
+    {
+     "name": "CenterOptions",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "animate",
+        "typeName": "boolean",
+        "hasDefault": true,
+        "optionalField": false
+       }
+      ],
+      "implementedTraits": []
+     }
+    },
+    {
+     "name": "OpenWindow",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "name",
+        "typeName": "String",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "key",
+        "typeName": "String",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "focused",
+        "typeName": "boolean",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "ref",
+        "typeName": "WindowRef",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ],
+      "implementedTraits": []
      }
     }
    ]
