@@ -30,6 +30,42 @@ export trait Host {
   // `clicked` with the id of a notification of the app's the user clicked,
   // also when that click started the app.
   function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void): void;
+  // The app's icon in the menu bar, shown until its remove(). `clicked` runs
+  // on a click on it, with whether it was a secondary click (the right
+  // button, or Control and a click), except while its menu opens on any
+  // click.
+  function addTray(inout this, clicked: @thread(main) (secondary: boolean) => void): NativeTray;
+  // The app's Dock icon. Hiding it also hides the app's menu bar and takes
+  // it out of the app switcher.
+  function setDockShown(shown: boolean): void;
+  function setDockBadge(in label: String): void;   // "" for none
+  // Items above the system's own when the user right-clicks the Dock icon;
+  // none for only the system's. Items settle after they run.
+  function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
+}
+
+// The app's icon in the menu bar, from Host.addTray.
+@thread(main)
+export trait NativeTray {
+  function setIcon(in icon: ImageSource): void;   // drawn as a template, in the menu bar's color
+  function setTitle(in title: String): void;      // "" for none
+  function setTooltip(in tooltip: String): void;  // "" for none
+  function setVisible(visible: boolean): void;
+  // Its menu. With `onAnyClick`, any click on the icon opens it and
+  // `clicked` doesn't run; else openMenu() opens it. Items settle after they
+  // run; the quit role calls `quit`.
+  function setMenu(inout this, in menu: Menu, onAnyClick: boolean, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
+  function openMenu(): void;   // under the icon, as a click opens it
+  // A window that is never shown, asked for once: its views go in a
+  // popover that points at `anchor`, the icon.
+  function panel(inout this): TrayPanelHost;
+  // Takes the icon out of the menu bar and lets go of the panel's window.
+  function remove(inout this): void;
+}
+
+export struct TrayPanelHost {
+  window: NativeWindow;
+  anchor: ViewId;
 }
 
 // A view in a NativeWindow: the backend's number for it while the window is

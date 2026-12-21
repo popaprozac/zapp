@@ -54,7 +54,7 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   }
   writeFileSync(
     join(contents, "Info.plist"),
-    infoPlist({ executable: target.name, id: settings.app.id, name, minimumVersion: target.minimumVersion, urlSchemes: settings.app.urlSchemes }),
+    infoPlist({ executable: target.name, id: settings.app.id, name, minimumVersion: target.minimumVersion, urlSchemes: settings.app.urlSchemes, dock: settings.app.dock }),
   );
   await run("codesign", "codesign", ["--force", "--sign", "-", app], folder, (line) => log(`[sign] ${line}`));
   return app;
@@ -81,7 +81,7 @@ export async function readTarget(folder: string): Promise<Target> {
   return typeof minimumVersion === "string" ? { name, minimumVersion } : { name };
 }
 
-export function infoPlist(app: { executable: string; id: string; name: string; minimumVersion?: string; urlSchemes?: string[] }): string {
+export function infoPlist(app: { executable: string; id: string; name: string; minimumVersion?: string; urlSchemes?: string[]; dock?: boolean }): string {
   const strings: [string, string][] = [
     ["CFBundleExecutable", app.executable],
     ["CFBundleIdentifier", app.id],
@@ -105,11 +105,13 @@ ${app.urlSchemes.map((scheme) => `        <string>${xml(scheme)}</string>\n`).jo
   </array>
 `
     : "";
+  // An agent app: no Dock icon or menu bar from launch, until app.dock shows them.
+  const agent = app.dock === false ? `  <key>LSUIElement</key>\n  <true/>\n` : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-${entries}${schemes}  <key>NSHighResolutionCapable</key>
+${entries}${schemes}${agent}  <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
 </plist>

@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PaneLimits, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageSpec, PaneLimits, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -73,12 +73,14 @@ export class RecordingHost implements Host {
   windows: Array<RecordingWindow>;   // in the order opened
   queued: Later;
   app: AppHooks;   // what listenApp gave it
+  trays: Array<RecordingTray>;       // in the order added
 
   constructor(log: Log) {
     this.log = log;
     this.windows = Array<RecordingWindow>();
     this.queued = new Later({ runs: Array<@thread(main) () => void>() });
     this.app = new AppHooks({ opened: Option.none, reopened: Option.none, clicked: Option.none });
+    this.trays = Array<RecordingTray>();
   }
 
   // As the system asking the app to open `url`.
@@ -91,7 +93,6 @@ export class RecordingHost implements Host {
     }
   }
 
-  // As the user clicking the app's Dock icon.
   // As the user clicking the app's notification `id`.
   function clickNotification(in id: String): void {
     const hooks = this.app;
@@ -102,6 +103,7 @@ export class RecordingHost implements Host {
     }
   }
 
+  // As the user clicking the app's Dock icon.
   function reopen(visibleWindows: boolean): void {
     const hooks = this.app;
     const reopened = hooks.reopened;
@@ -163,6 +165,103 @@ export class RecordingHost implements Host {
     hooks.opened = Option.some(opened);
     hooks.reopened = Option.some(reopened);
     hooks.clicked = Option.some(clicked);
+  }
+
+  function addTray(inout this, clicked: @thread(main) (secondary: boolean) => void): NativeTray {
+    this.log.add("tray added");
+    const tray = new RecordingTray(this.log, clicked);
+    this.trays.push(tray);
+    return tray;
+  }
+
+  function setDockShown(shown: boolean): void {
+    let log = this.log;
+    log.add(`dock shown ${shown}`);
+  }
+
+  function setDockBadge(in label: String): void {
+    let log = this.log;
+    log.add(`dock badge "${label}"`);
+  }
+
+  function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    match (in menu) {
+      some(items) => this.log.add(`dock menu, ${items.items.length} items`);
+      none => this.log.add("dock menu, none");
+    }
+  }
+}
+
+// The app's icon in the menu bar, as core code sets it. Its panel is a
+// RecordingWindow whose view 1 is the icon.
+@thread(main)
+export class RecordingTray implements NativeTray {
+  private log: Log;
+  private clicked: @thread(main) (secondary: boolean) => void;
+  private menuOnAnyClick: boolean;
+  window: Option<RecordingWindow>;
+
+  constructor(log: Log, clicked: @thread(main) (secondary: boolean) => void) {
+    this.log = log;
+    this.clicked = clicked;
+    this.menuOnAnyClick = false;
+    this.window = Option.none;
+  }
+
+  // As the user clicking the icon; a secondary click is a right-click.
+  function click(secondary: boolean): void {
+    if (this.menuOnAnyClick) {
+      this.openMenu();
+      return;
+    }
+    const run = this.clicked;
+    run(secondary);
+  }
+
+  function setIcon(in icon: ImageSource): void {
+    let log = this.log;
+    match (in icon) {
+      file(path) => log.add(`tray icon file ${path}`);
+      symbol(name) => log.add(`tray icon symbol ${name}`);
+    }
+  }
+
+  function setTitle(in title: String): void {
+    let log = this.log;
+    log.add(`tray title "${title}"`);
+  }
+
+  function setTooltip(in tooltip: String): void {
+    let log = this.log;
+    log.add(`tray tooltip "${tooltip}"`);
+  }
+
+  function setVisible(visible: boolean): void {
+    let log = this.log;
+    log.add(`tray visible ${visible}`);
+  }
+
+  function setMenu(inout this, in menu: Menu, onAnyClick: boolean, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    this.menuOnAnyClick = onAnyClick;
+    const opens = onAnyClick ? "on any click" : "on request";
+    this.log.add(`tray menu, ${menu.items.length} items, ${opens}`);
+  }
+
+  function openMenu(): void {
+    let log = this.log;
+    log.add("tray menu opens");
+  }
+
+  function panel(inout this): TrayPanelHost {
+    let made = new RecordingWindow(this.log, 0, 0);
+    const anchor = made.addAnchor();
+    this.window = Option.some(made);
+    this.log.add("tray panel window");
+    return TrayPanelHost({ window: made, anchor: anchor });
+  }
+
+  function remove(inout this): void {
+    this.log.add("tray removed");
   }
 }
 
@@ -1075,6 +1174,12 @@ export class RecordingWindow implements NativeWindow {
   }
 
   function sendPages(): void {}
+
+  // A view core code didn't make, in the content view, for a popover to
+  // point at: a tray panel's icon.
+  function addAnchor(): ViewId {
+    return this.add(ViewId({ index: 0 }));
+  }
 
   private function add(parent: ViewId): ViewId {
     let shown = this.shown;

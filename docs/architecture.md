@@ -129,6 +129,27 @@ doesn't compile, so a new platform's work list is the traits, its
   click that started the app to the delegate the center has when launching
   ends. A page gets links and clicks the way it gets other state: a
   `BridgeSignal.read` the handler writes.
+- `app.tray(Tray({ icon, title, tooltip, visible, menu, panel, panelShown,
+  onClick }))` puts an icon in the menu bar, and the last call wins. A tray
+  with only a menu opens it on any click. With a panel, a click opens and
+  closes it under the icon, as a popover; with `onClick`, a click runs it;
+  a right-click or Control-click then opens the menu. A tray with both a
+  panel and `onClick` logs that `onClick` never runs. The panel is a window
+  tree over a window that is never shown, whose view table holds the icon,
+  so the popover code places it, sizes it to fit, and builds its views on
+  each open; it doesn't count as a window for `quitsWithLastWindow`, which
+  stays the app's own choice. The macOS backend makes an `NSStatusItem` and
+  shows its icon as a template image, which macOS tints for the menu bar.
+- `app.dock(Dock({ shown, badge, menu }))` sets the Dock icon, and the last
+  call wins: `shown` shows or hides it (and with it the app's menu bar),
+  `badge` is the label on it (`""` for none), and `menu` adds items above
+  the Dock menu's own. `zapp.json`'s `app.dock: false` sets the start: the
+  bundle says `LSUIElement`, so the app launches with no Dock icon, as a
+  menu bar app does, until `shown` says otherwise. The macOS backend sets
+  the activation policy (regular or accessory), the Dock tile's badge, and
+  answers `applicationDockMenu:`. Windows bring the app forward when they
+  show, since macOS doesn't for an app with no Dock icon; `run()` doesn't,
+  so an app that starts with only a tray stays behind the app in front.
 - `openWindow(window)` opens a window in the App `App.create()` made, like
   `app.open`, from code that has no App to call: a button's `onPress`, a
   bridge command, a menu item. It may be called before or during `run()`;
@@ -1574,8 +1595,8 @@ only through grants (below).
   entry's folder, so `"web/index.html"` loads the built
   `web/dist/index.html`. `Info.plist` gets `app.id`, `app.name` (z.json's
   target name when left out; the menu bar and the app menu use it),
-  `app.urlSchemes` as `CFBundleURLTypes`, and z.json's
-  `target.minimumVersion`. The bundle is signed ad hoc, so the
+  `app.urlSchemes` as `CFBundleURLTypes`, `app.dock: false` as
+  `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
   Anyone can still read the files by opening the bundle.
 - Not built yet: an app icon, Info.plist usage strings, Developer ID signing

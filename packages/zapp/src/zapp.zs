@@ -10,9 +10,10 @@ import { TaskScope } from "std/async";
 import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
-import { AsyncMemo, AsyncValue, Memo, NotReady, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
+import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import { Animation, Host, NativeWindow, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, defaultMenu } from "./menu.zs";
+import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { Toolbar } from "./toolbar.zs";
 import { Inspector, Sidebar } from "./panes.zs";
 import { View, WindowTree } from "./mount.zs";
@@ -83,6 +84,7 @@ export {
 // A window's toolbar (toolbar.zs).
 export { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "./toolbar.zs";
 export { Inspector, Sidebar } from "./panes.zs";
+export { Dock, Tray } from "./tray.zs";
 
 // The runtime App.create() made, for as long as that App lives, so app code
 // makes its state with signal() and the rest without passing a runtime.
@@ -441,6 +443,8 @@ export class App {
   private reopenHandler: Option<@thread(main) (visibleWindows: boolean) => void>;
   private clickHandler: Option<@thread(main) (id: String) => void>;
   private waitingClicks: Array<String>;   // clicked before there was a handler
+  private trayState: Option<TrayState>;
+  private dockOwner: Option<Owner>;        // the Dock's effects
 
   private constructor(rt: Runtime, host: Host, later: SettleLater, options: AppOptions) {
     this.rt = rt;
@@ -460,6 +464,8 @@ export class App {
     this.reopenHandler = Option.none;
     this.clickHandler = Option.none;
     this.waitingClicks = Array<String>();
+    this.trayState = Option.none;
+    this.dockOwner = Option.none;
   }
 
   // The platform's application and a runtime. Zapp flushes it after each
@@ -599,6 +605,63 @@ export class App {
     this.menuSet = true;
   }
 
+  // Gives the app an icon in the menu bar, as Tray says; the last call wins.
+  // A tray doesn't keep the app running when its last window closes:
+  // App.create(AppOptions({ quitsWithLastWindow: false })) does.
+  function tray(inout this, tray: Tray): void {
+    match (this.trayState) {
+      some(state) => {
+        let old = state;
+        old.remove();
+      }
+      none => {}
+    }
+    this.trayState = Option.none;
+    const clicks = weak this;
+    const native = this.host.addTray(move (secondary: boolean): void => trayClickedApp(in clicks, secondary));
+    const settles = weak this;
+    const quits = weak this;
+    this.trayState = Option.some(makeTray(native, this.rt, tray, move (): void => settleApp(in settles), move (): void => quitApp(in quits)));
+    this.settle();
+  }
+
+  // Sets the app's Dock icon, as Dock says; the last call wins.
+  function dock(inout this, dock: Dock): void {
+    match (this.dockOwner) {
+      some(owner) => owner.dispose();
+      none => {}
+    }
+    const settles = weak this;
+    const quits = weak this;
+    this.host.setDockMenu(in dock.menu, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
+    if (!hasBadge(in dock)) this.host.setDockBadge("");   // a badge an earlier Dock set
+    let effects = Array<@thread(main) () => void throws NotReady>();
+    match (dock.shown) {
+      some(read) => effects.push(dockShownEffect(weak this, read));
+      none => {}
+    }
+    match (dock.badge) {
+      some(read) => effects.push(dockBadgeEffect(weak this, read));
+      none => {}
+    }
+    const running = new DockEffects({ items: effects });
+    const rt = this.rt;
+    this.dockOwner = Option.some(this.rt.root(move (): void => {
+      for (const effect of running.items) {
+        rt.effect(effect);
+      }
+    }));
+    this.settle();
+  }
+
+  internal function showDock(shown: boolean): void {
+    this.host.setDockShown(shown);
+  }
+
+  internal function badgeDock(in label: String): void {
+    this.host.setDockBadge(in label);
+  }
+
   // Calls `handle` with each URL the app is asked to open: a link with one of
   // zapp.json's app.urlSchemes, from a browser, another app, or `open`, at
   // launch or while the app runs. URLs that come before there is a handler
@@ -664,6 +727,14 @@ export class App {
     }
   }
 
+  internal function trayClicked(secondary: boolean): void {
+    match (in this.trayState) {
+      some(state) => state.clicked(secondary);
+      none => {}
+    }
+    this.settle();
+  }
+
   internal function reopened(visibleWindows: boolean): void {
     const handler = this.reopenHandler;
     match (handler) {
@@ -717,6 +788,14 @@ export class App {
       let animating = tree;
       animating.animation = animation;
     }
+    const panel = this.panelTree();
+    match (in panel) {
+      some(tree) => {
+        let animating = tree;
+        animating.animation = animation;
+      }
+      none => {}
+    }
     this.rt.flush();
     let index: usize = 0;
     while (index < this.trees.length) {
@@ -725,6 +804,23 @@ export class App {
       tree.send();
       tree.animation = Option.none;
       index = index + 1;
+    }
+    match (panel) {
+      some(tree) => {
+        let open = tree;
+        open.arrange();
+        open.send();
+        open.animation = Option.none;
+      }
+      none => {}
+    }
+  }
+
+  // The tray panel's views, which settle with the windows'.
+  private function panelTree(): Option<WindowTree> {
+    match (in this.trayState) {
+      some(state) => return state.panel;
+      none => return Option.none;
     }
   }
 
@@ -852,6 +948,62 @@ function clickedApp(in link: Weak<App>, in id: String): void {
       let live = app;
       live.clicked(in id);
     }
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+class DockEffects {
+  items: Array<@thread(main) () => void throws NotReady>;
+}
+
+@thread(main)
+function hasBadge(in dock: Dock): boolean {
+  match (in dock.badge) {
+    some(read) => return true;
+    none => return false;
+  }
+}
+
+@thread(main)
+function dockShownEffect(link: Weak<App>, read: @thread(main) () => boolean throws NotReady): @thread(main) () => void throws NotReady {
+  return move (): void => {
+    const value = try read();
+    dockShownApp(in link, value);
+  };
+}
+
+@thread(main)
+function dockBadgeEffect(link: Weak<App>, read: @thread(main) () => String throws NotReady): @thread(main) () => void throws NotReady {
+  return move (): void => {
+    const label = try read();
+    dockBadgeApp(in link, label);
+  };
+}
+
+@thread(main)
+function dockShownApp(in link: Weak<App>, shown: boolean): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.showDock(shown);
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function dockBadgeApp(in link: Weak<App>, in label: String): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.badgeDock(in label);
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function trayClickedApp(in link: Weak<App>, secondary: boolean): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.trayClicked(secondary);
     failure(error) => {}
   }
 }

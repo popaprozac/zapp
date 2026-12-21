@@ -1,15 +1,18 @@
-// The macOS Host: the AppKit application, its menu bar, and its windows.
-// Making one makes the process a regular app (Dock icon, menu bar).
+// The macOS Host: the AppKit application, its menu bar, Dock icon and tray,
+// and its windows. Making one makes the process a regular app (Dock icon,
+// menu bar), unless its Info.plist says LSUIElement, as zapp.json's
+// app.dock false writes.
 
 import objc from "std/objc";
 import { thread } from "std/thread";
 import UN from "UserNotifications/UserNotifications.h";
 import WebKit from "WebKit/WebKit.h";
-import { Host, NativeWindow, WindowSpec } from "../host.zs";
+import { Host, NativeTray, NativeWindow, WindowSpec } from "../host.zs";
 import { Menu } from "../menu.zs";
 import { addFontFile } from "./font.zs";
-import { NativeMenu, installMenuBar } from "./menu.zs";
+import { NativeMenu, buildMenu, installMenuBar } from "./menu.zs";
 import { NotificationEvents, listen as listenToNotifications } from "./notification.zs";
+import { MacTray } from "./tray.zs";
 import { MacWindow } from "./views.zs";
 
 @thread(main)
@@ -19,6 +22,7 @@ export class MacHost implements Host {
   private delegate: Option<objc.Adapter<WebKit.NSApplicationDelegate>>;   // NSApplication holds it weakly
   private notificationEvents: Option<NotificationEvents>;
   private notificationDelegate: Option<objc.Adapter<UN.UNUserNotificationCenterDelegate>>;   // the center holds it weakly
+  private dockMenu: Option<NativeMenu>;   // its connections run the items
 
   constructor() {
     this.bar = Option.none;
@@ -26,8 +30,10 @@ export class MacHost implements Host {
     this.delegate = Option.none;
     this.notificationEvents = Option.none;
     this.notificationDelegate = Option.none;
+    this.dockMenu = Option.none;
+    // A bare executable, as z build makes, has no Dock icon until this.
     const application = WebKit.NSApplication.sharedApplication;
-    application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
+    if (!agentApp()) application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
   }
 
   function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
@@ -42,10 +48,10 @@ export class MacHost implements Host {
     addFontFile(in path);
   }
 
+  // Brings the app forward only through its windows, which show() brings
+  // forward: an app with only a tray stays behind the app in front.
   function run(): void {
-    const application = WebKit.NSApplication.sharedApplication;
-    application.activate();
-    application.run();
+    WebKit.NSApplication.sharedApplication.run();
   }
 
   // app.stop takes effect after the current event, so post one to end the loop.
@@ -68,7 +74,7 @@ export class MacHost implements Host {
   // The application's delegate. Set before run(), so a link that launches
   // the app, which AppKit hands over while it finishes launching, reaches it.
   function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void): void {
-    const events = new AppEvents({ opened: opened, reopened: reopened });
+    const events = new AppEvents({ opened: opened, reopened: reopened, dockMenu: null });
     const delegate = objc.adapt<WebKit.NSApplicationDelegate>(events);
     WebKit.NSApplication.sharedApplication.delegate = delegate;
     this.events = Option.some(events);
@@ -79,12 +85,59 @@ export class MacHost implements Host {
     this.notificationDelegate = listenToNotifications(in notifications);
     this.notificationEvents = Option.some(notifications);
   }
+
+  function addTray(inout this, clicked: @thread(main) (secondary: boolean) => void): NativeTray {
+    return new MacTray(clicked);
+  }
+
+  // The activation policy: regular, or accessory, which has no Dock icon or
+  // menu bar.
+  function setDockShown(shown: boolean): void {
+    const application = WebKit.NSApplication.sharedApplication;
+    application.setActivationPolicy(shown ? WebKit.NSApplicationActivationPolicyRegular : WebKit.NSApplicationActivationPolicyAccessory);
+  }
+
+  function setDockBadge(in label: String): void {
+    const tile = WebKit.NSApplication.sharedApplication.dockTile;
+    if (label == "") {
+      tile.badgeLabel = null;
+    } else {
+      tile.badgeLabel = copy label;
+    }
+  }
+
+  // AppKit asks the delegate for it each time the Dock opens the menu.
+  function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    match (in menu) {
+      some(items) => this.dockMenu = Option.some(buildMenu(in items, settle, quit));
+      none => this.dockMenu = Option.none;
+    }
+    match (this.events) {
+      some(events) => {
+        let shared = events;
+        match (in this.dockMenu) {
+          some(built) => shared.dockMenu = built.native;
+          none => shared.dockMenu = null;
+        }
+      }
+      none => {}
+    }
+  }
+}
+
+// Whether the bundle's Info.plist says LSUIElement: an app with no Dock
+// icon, which macOS starts as an accessory.
+@thread(main)
+function agentApp(): boolean {
+  const value = WebKit.NSBundle.mainBundle.objectForInfoDictionaryKey("LSUIElement");
+  return value instanceof WebKit.NSNumber && value.boolValue;
 }
 
 @thread(main)
 class AppEvents implements WebKit.NSApplicationDelegate {
   opened: @thread(main) (in url: String) => void;
   reopened: @thread(main) (visibleWindows: boolean) => void;
+  dockMenu: WebKit.NSMenu | null;   // setDockMenu's
 
   // Links with one of the app's schemes (Info.plist's CFBundleURLTypes), at
   // launch or while it runs.
@@ -108,5 +161,9 @@ class AppEvents implements WebKit.NSApplicationDelegate {
   function shouldHandleReopen(in sender: WebKit.NSApplication, visibleWindows: boolean): boolean as "applicationShouldHandleReopen:hasVisibleWindows:" {
     this.reopened(visibleWindows);
     return true;
+  }
+
+  function applicationDockMenu(in sender: WebKit.NSApplication): WebKit.NSMenu | null as "applicationDockMenu:" {
+    return this.dockMenu;
   }
 }

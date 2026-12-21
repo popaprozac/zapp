@@ -61,6 +61,15 @@ test("app.urlSchemes become the bundle's URL types", async () => {
   expect(Bun.spawnSync(["codesign", "--verify", "--strict", bundle]).exitCode).toBe(0);
 });
 
+test("app.dock false makes an agent app, with no Dock icon from launch", async () => {
+  app({ app: { id: "dev.zapp.notes", dock: false } });
+  const bundle = await build(folder, { log: () => {} });
+  expect(plist(bundle).LSUIElement).toBe(true);
+  rmSync(folder, { recursive: true, force: true });
+  app({ app: { id: "dev.zapp.notes" } });
+  expect(plist(await build(folder, { log: () => {} })).LSUIElement).toBeUndefined();
+});
+
 test("without a name or a build command, the bundle is named for z.json's target", async () => {
   app({ app: { id: "dev.zapp.notes" } });
   const bundle = await build(folder, { log: () => {} });

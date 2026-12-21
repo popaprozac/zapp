@@ -1,0 +1,127 @@
+// App.tray and App.dock over a RecordingHost: what each click does, and the
+// icons following their signals, with no AppKit.
+import { expect } from "std/test";
+import { thread } from "std/thread";
+import { View } from "../src/mount.zs";
+import { Text } from "../src/view.zs";
+import { ImageSource } from "../src/host.zs";
+import { Menu, MenuEntry, MenuItem } from "../src/menu.zs";
+import { App, AppOptions, Dock, Tray, Window } from "../src/zapp.zs";
+import { Log, RecordingHost } from "./recording.zs";
+
+@thread(main)
+function oneItem(): Menu {
+  return Menu({ items: Array<MenuItem>(MenuItem.item(MenuEntry({ title: () => "Open", onSelect: () => {} }))) });
+}
+
+@thread(main)
+test "a tray shows its icon, title and tooltip, and follows their signals" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host, AppOptions({ quitsWithLastWindow: false }));
+  const rt = app.runtime();
+  const unread = rt.signal(3);
+  const symbol = rt.signal("bolt");
+  const titled = unread;   // a move closure takes what it captures
+  const seen = unread;
+  app.tray(Tray({
+    icon: move () => ImageSource.symbol(symbol.get()),
+    title: move () => `${titled.get()}`,
+    tooltip: () => "Kitchen Sink",
+    visible: move () => seen.get() > 0,
+  }));
+  expect(log.take()).toEqual("tray added\ntray icon symbol bolt\ntray title \"3\"\ntray tooltip \"Kitchen Sink\"\ntray visible true");
+  unread.set(0);
+  symbol.set("bolt.slash");
+  host.runLater();   // a write outside a callback settles after the current event
+  expect(log.take()).toEqual("tray title \"0\"\ntray visible false\ntray icon symbol bolt.slash");
+}
+
+@thread(main)
+test "a tray with only a menu opens it on any click" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  app.tray(Tray({ icon: () => ImageSource.symbol("bolt"), menu: oneItem() }));
+  expect(log.takeStarting(Array<String>("tray menu"))).toEqual("tray menu, 1 items, on any click");
+  host.trays[0].click(false);
+  host.trays[0].click(true);
+  expect(log.takeStarting(Array<String>("tray menu"))).toEqual("tray menu opens\ntray menu opens");
+}
+
+@thread(main)
+test "a click opens and closes a tray's panel, and a right-click opens its menu" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const shown = rt.signal(false);
+  app.tray(Tray({
+    icon: () => ImageSource.symbol("bolt"),
+    menu: oneItem(),
+    panel: () => Text({ value: () => "Hi" }),
+    panelShown: shown,
+  }));
+  expect(log.takeStarting(Array<String>("tray menu", "tray panel"))).toEqual("tray menu, 1 items, on request\ntray panel window");
+  host.trays[0].click(false);
+  expect(shown.peek()).toEqual(true);
+  expect(log.takeStarting(Array<String>("popover", "text", "size"))).toEqual("popover 2 at 1 bottom\ntext 3 in 2\ntext 3 = Hi\nsize 2 = 100x20");
+  host.trays[0].click(true);
+  expect(log.takeStarting(Array<String>("tray menu", "close"))).toEqual("tray menu opens");
+  host.trays[0].click(false);
+  expect(shown.peek()).toEqual(false);
+  expect(log.takeStarting(Array<String>("close"))).toEqual("close 2");
+}
+
+@thread(main)
+test "onClick runs on a tray click, and a right-click opens the menu" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const clicks = rt.signal(0);
+  const content: View = Text({ value: move () => `${clicks.get()} clicks` });
+  app.open(Window({ title: () => "Main", content: content }));
+  app.tray(Tray({ icon: () => ImageSource.symbol("bolt"), menu: oneItem(), onClick: move () => clicks.set(clicks.get() + 1) }));
+  log.clear();
+  host.trays[0].click(false);
+  expect(log.takeStarting(Array<String>("text", "tray"))).toEqual("text 1 = 1 clicks");
+  host.trays[0].click(true);
+  expect(log.takeStarting(Array<String>("text", "tray"))).toEqual("tray menu opens");
+}
+
+@thread(main)
+test "a second tray takes the first one's place" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  app.tray(Tray({ icon: () => ImageSource.symbol("bolt") }));
+  log.clear();
+  app.tray(Tray({ icon: () => ImageSource.symbol("star") }));
+  expect(log.take()).toEqual("tray removed\ntray added\ntray icon symbol star");
+}
+
+@thread(main)
+test "the Dock's badge and icon follow their signals, and a new Dock clears an old badge" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const unread = rt.signal(2);
+  const settingsOpen = rt.signal(false);
+  const counted = unread;
+  app.dock(Dock({
+    shown: move () => settingsOpen.get(),
+    badge: move () => counted.get() > 0 ? `${counted.get()}` : "",
+    menu: oneItem(),
+  }));
+  expect(log.take()).toEqual("dock menu, 1 items\ndock shown false\ndock badge \"2\"");
+  unread.set(0);
+  settingsOpen.set(true);
+  host.runLater();
+  expect(log.take()).toEqual("dock badge \"\"\ndock shown true");
+  app.dock(Dock({}));
+  unread.set(5);
+  host.runLater();
+  expect(log.take()).toEqual("dock menu, none\ndock badge \"\"");
+}
