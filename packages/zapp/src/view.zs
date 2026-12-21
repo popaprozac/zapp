@@ -1685,6 +1685,11 @@ export struct WebView implements View {
   userAgentSuffix?: String;        // added to the end of WebKit's: "MyApp/1.0"
   storage: WebStorage = WebStorage.shared;   // cookies, localStorage, IndexedDB and cache; set when it's made
   ref?: WebViewRef;                // reload, back, forward and scripts, from native code
+  // Runs when the page's web process ends (it crashed, or macOS reclaimed
+  // it), which leaves the view blank; then Zapp settles. Without it, Zapp
+  // loads the page again. With it, the app chooses: ref.reload(), or other
+  // views in its place.
+  onProcessEnded?: @thread(main) () => void;
 
   // A bridged page's session is bound to this window and its effects join
   // the tree's; the platform loads the page and delivers its messages.
@@ -1708,6 +1713,17 @@ export struct WebView implements View {
     tree.place(node, page);
     tree.bindPageZoom(page, this.zoom);
     tree.bindFocus(page, this.focused);
+    match (this.onProcessEnded) {
+      some(ended) => {
+        const run = ended;
+        const settles = tree.settle;
+        tree.native.setProcessEnded(page, move (): void => {
+          run();
+          settles();
+        });
+      }
+      none => {}
+    }
     match (this.ref) {
       some(handle) => {
         let ref = handle;

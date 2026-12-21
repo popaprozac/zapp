@@ -1441,6 +1441,31 @@ function keyOf(selection: Signal<Option<String>>): String {
 }
 
 @thread(main)
+test "a WebView's onProcessEnded runs and settles when its web process ends" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const stopped = rt.signal(false);
+  const marks = stopped;
+  const content: View = Column({
+    children: Array<View>(
+      WebView({ entry: "web/index.html", onProcessEnded: move () => marks.set(true) }),
+      Text({ value: move () => stopped.get() ? "The page stopped." : "" })
+    ),
+  });
+  const settles = log;
+  let tree = mount(window, rt, in content, move (): void => {
+    let lines = settles;
+    lines.add("settle");
+  });
+  log.clear();
+  window.endProcess(2);
+  expect(log.take()).toEqual("settle");
+  rt.flush();
+  expect(log.take()).toEqual("text 3 = The page stopped.");
+}
+
+@thread(main)
 test "a WebView's ref reaches its page while it shows, nothing once it goes, and the new page when it comes back" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);

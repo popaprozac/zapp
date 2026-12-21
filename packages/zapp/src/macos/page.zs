@@ -53,6 +53,7 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
     messages: Option.none,
     navigation: Option.none,
     ui: Option.none,
+    ended: Option.none,
   });
   match (session) {
     some(bridged) => page.connect(bridged, settle);
@@ -60,7 +61,7 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
   }
   page.refresh();
   const saver = new Downloads({ folder: downloadsFolder() });
-  const navigation = new Navigation({ page: weak page, downloads: objc.adapt<WebKit.WKDownloadDelegate>(saver) });
+  const navigation = new Navigation({ page: weak page, downloads: objc.adapt<WebKit.WKDownloadDelegate>(saver), restart: new Restart({ reloading: false }) });
   const delegate = objc.adapt<WebKit.WKNavigationDelegate>(navigation);
   webview.navigationDelegate = delegate;
   page.navigation = Option.some(delegate);
@@ -187,6 +188,7 @@ internal class Page {
   messages: Option<objc.Registration>;
   navigation: Option<objc.Adapter<WebKit.WKNavigationDelegate>>;
   ui: Option<objc.Adapter<WebKit.WKUIDelegate>>;
+  ended: Option<@thread(main) () => void>;   // the app's onProcessEnded, in place of loading again
 
   // Gives the page its bridge session and the message handler.
   function connect(inout this, session: BridgeSession, settle: @thread(main) () => void): void {
@@ -295,6 +297,38 @@ class Messages implements WebKit.WKScriptMessageHandler {
 class Navigation implements WebKit.WKNavigationDelegate {
   page: Weak<Page>;
   downloads: objc.Adapter<WebKit.WKDownloadDelegate>;   // a download holds its delegate weakly
+  restart: Restart;
+
+  // The page's web process ended: it crashed, or macOS reclaimed it. That
+  // leaves the view blank, so tell the app if it asked; else load the page
+  // again, as Safari does, but not twice before a load finishes, so a page
+  // that ends its process as it loads stays blank instead of starting one
+  // after another.
+  function processEnded(in webView: WebKit.WKWebView): void as "webViewWebContentProcessDidTerminate:" {
+    const link = this.page;
+    const upgraded = attempt link.upgrade();
+    match (upgraded) {
+      success(page) => {
+        match (in page.ended) {
+          some(ended) => {
+            ended();
+            return;
+          }
+          none => {}
+        }
+      }
+      failure(error) => {}
+    }
+    let restart = this.restart;
+    if (restart.reloading) return;
+    restart.reloading = true;
+    webView.reload();
+  }
+
+  function finished(in webView: WebKit.WKWebView, in navigation: WebKit.WKNavigation): void as "webView:didFinishNavigation:" {
+    let restart = this.restart;
+    restart.reloading = false;
+  }
 
   function decide(
     in webView: WebKit.WKWebView,
@@ -332,6 +366,12 @@ class Navigation implements WebKit.WKNavigationDelegate {
   ): void as "webView:navigationAction:didBecomeDownload:" {
     download.delegate = this.downloads;
   }
+}
+
+// Whether the page is loading again after its web process ended.
+@thread(main)
+class Restart {
+  reloading: boolean;
 }
 
 // A navigation as navigationPolicy takes it. No target frame means a new

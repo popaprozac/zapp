@@ -1036,6 +1036,15 @@ export class MacWindow implements NativeWindow {
     }
   }
 
+  function setProcessEnded(inout this, view: ViewId, ended: @thread(main) () => void): void {
+    for (const kept of this.pages) {
+      if (kept.view == view.index) {
+        let page = kept.item;
+        page.ended = Option.some(ended);
+      }
+    }
+  }
+
   // In the page's own world, so the script sees the page's globals.
   function evaluateScript(view: ViewId, in script: String, done: @thread(main) (answer: ScriptAnswer) => void): void {
     const native = this.views[view.index];
