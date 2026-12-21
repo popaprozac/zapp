@@ -66,7 +66,7 @@ export function libraryWindow(): Window {
           <Switch value={locked} label="Lock inspector" />
         </Row>
         <Row style={{ gap: 8, alignY: Align.center }}>
-          <Popover shown={sorting} anchor={<Button onPress={sorting.set(true)}>Sort…</Button>}>
+          <Popover open={sorting} anchor={<Button onPress={sorting.set(true)}>Sort…</Button>}>
             <Column style={{ padding: Insets.all(14), gap: 10 }}>
               <Text font={Font.text(TextStyle.headline)}>Sort notes</Text>
               <Segmented selection={order} options={Array<String>("Newest", "Oldest", "Title")} />
@@ -84,7 +84,7 @@ export function libraryWindow(): Window {
             renaming.set(true);
           }}>Rename…</Button>
           <Text color={Color.secondaryLabel}>{`The sheet is ${renaming.get() ? "open" : "closed"}`}</Text>
-          <Sheet shown={renaming} width={320}>
+          <Sheet open={renaming} width={320}>
             <Column style={{ padding: Insets.all(20), gap: 12 }}>
               <Text font={Font.text(TextStyle.headline)}>Rename folder</Text>
               <TextField value={draft} placeholder="Folder name" />

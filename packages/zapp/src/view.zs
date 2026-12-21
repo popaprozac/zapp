@@ -183,17 +183,17 @@ class Showing {
 }
 
 // `anchor` in place, and what `content` makes in a popover against it while
-// `shown` is true. The popover opens on `edge` once the window shows. It is
+// `open` is true. The popover opens on `edge` once the window shows. It is
 // as big as its content's fit size, or `width` and `height` where given.
 // Each time it opens, `content` builds it anew; when it closes, its views go
 // and their effects stop. A click outside it or Esc closes it and sets
-// `shown` false. An anchor with no view of its own, like a Show, points it
+// `open` false. An anchor with no view of its own, like a Show, points it
 // from the anchor's parent.
 @thread(main)
 export struct Popover implements View {
   anchor: View;
   content: @thread(main) () => View;
-  shown: Signal<boolean>;
+  open: Signal<boolean>;
   edge: PopoverEdge = PopoverEdge.bottom;
   width?: f32;
   height?: f32;
@@ -205,7 +205,7 @@ export struct Popover implements View {
       some(view) => at = view;
       none => {}
     }
-    presentPopover(inout tree, at, this.edge, this.width, this.height, this.content, this.shown);
+    presentPopover(inout tree, at, this.edge, this.width, this.height, this.content, this.open);
     return node;
   }
 }
@@ -223,21 +223,21 @@ internal function presentPopover(inout tree: WindowTree, anchor: ViewId, edge: P
 }
 
 // What `content` makes, in a sheet that slides down over the window while
-// `shown` is true. It adds nothing where it sits. Placed inside another
+// `open` is true. It adds nothing where it sits. Placed inside another
 // sheet, it slides down over that sheet. It is as big as its content's fit
 // size, or `width` and `height` where given. Each time it opens, `content`
 // builds it anew; when it closes, or the views around it go, its views go
-// and their effects stop. Esc closes it and sets `shown` false; a button in
-// it closes it by setting `shown` false.
+// and their effects stop. Esc closes it and sets `open` false; a button in
+// it closes it by setting `open` false.
 @thread(main)
 export struct Sheet implements View {
   content: @thread(main) () => View;
-  shown: Signal<boolean>;
+  open: Signal<boolean>;
   width?: f32;
   height?: f32;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    const shown = this.shown;
+    const shown = this.open;
     const build = this.content;
     const width = this.width;
     const height = this.height;
@@ -245,7 +245,7 @@ export struct Sheet implements View {
       let live = window;
       return live.openSheet(parent, width, height, build, shown);
     };
-    presentWhile(inout tree, this.shown, open);
+    presentWhile(inout tree, this.open, open);
     return Node.fragment();
   }
 }
@@ -415,7 +415,8 @@ class Branch {
 // while its key does, and `item()` reads its item's latest value. When a key
 // goes, its child's views go and their effects stop. A repeated key gets a
 // child of its own. Under `animate`, a new child grows in and a gone one
-// shrinks out, as Show's does.
+// shrinks out, as Show's does; a key that comes back while its old child
+// shrinks out takes that child's place.
 @thread(main)
 export struct Each<T> implements View {
   items: @thread(main) () => Array<T> throws NotReady;
@@ -424,7 +425,7 @@ export struct Each<T> implements View {
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const fragment = Node.fragment();
-    const listing = new Listing<T>({ entries: Array<Entry<T>>() });
+    const listing = new Listing<T>({ entries: Array<Entry<T>>(), left: Array<Left>() });
     const link = weak tree;
     const items = this.items;
     const key = this.key;
@@ -468,6 +469,7 @@ export struct Each<T> implements View {
 @thread(main)
 class Listing<T> {
   entries: Array<Entry<T>>;
+  left: Array<Left>;   // gone keys' views, which may still shrink out
 
   // Keeps each key's child that stays, moved to its item's place and given
   // its item; builds a child for each new key; takes out the rest.
@@ -498,11 +500,19 @@ class Listing<T> {
       matches.push(found);
       index = index + 1;
     }
+    let left = Array<Left>();
+    for (const gone of this.left) {
+      if (tree.isLeaving(gone.view)) left.push(Left({ key: copy gone.key, view: gone.view }));
+    }
     index = 0;
     while (index < old) {
       if (!claimed[index]) {
         const gone = this.entries[index].mounted;
         tree.leave(in gone);
+        match (gone.view) {
+          some(view) => left.push(Left({ key: copy this.entries[index].key, view: view }));
+          none => {}
+        }
       }
       index = index + 1;
     }
@@ -513,8 +523,20 @@ class Listing<T> {
         const item = rt.signal<T>(copy all[index]);
         const reads = item;
         const mounted = tree.mountLater(move (): View => build(move (): T => reads.get()), parent, fragment, index);
-        // shortcut: a key that comes back while its old child shrinks out gets a new child beside it; take the old one's place, as Show does, if lists churn mid-animation.
-        tree.enters(in mounted, Option.none);
+        // A key that comes back while its old child shrinks out takes that child's place.
+        let replacing: Option<ViewId> = Option.none;
+        let rest = Array<Left>();
+        for (const gone of left) {
+          let taken = false;
+          match (in replacing) {
+            some(view) => taken = true;
+            none => {}
+          }
+          if (!taken && gone.key == names[index]) replacing = Option.some(gone.view);
+          else rest.push(Left({ key: copy gone.key, view: gone.view }));
+        }
+        left = move rest;
+        tree.enters(in mounted, replacing);
         next.push(new Entry<T>({ key: copy names[index], item: item, mounted: mounted }));
       } else {
         const entry = this.entries[matches[index]];
@@ -526,6 +548,7 @@ class Listing<T> {
       index = index + 1;
     }
     this.entries = move next;
+    this.left = move left;
   }
 
   function clear(inout this, inout tree: WindowTree): void {
@@ -534,7 +557,15 @@ class Listing<T> {
       tree.unmount(in mounted);
     }
     this.entries = Array<Entry<T>>();
+    this.left = Array<Left>();
   }
+}
+
+// A gone key and its view.
+@thread(main)
+struct Left {
+  key: String;
+  view: ViewId;
 }
 
 // One of an Each's children: its key, its item, and what it mounted.

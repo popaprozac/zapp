@@ -364,14 +364,26 @@ function fromZDiagnostics(uri: string, diagnostics: Diagnostic[]): void {
 }
 
 // Z's error for a Signal given where its value goes, as `enabled={flag}` for
-// a prop zx makes `() => boolean`, with how to read it instead.
+// a prop zx makes `() => boolean`, with how to read it instead; and for the
+// reverse, a value read out where the prop takes the Signal itself to write
+// it back, as `value={name.get()}`.
 function withHint(document: Document, message: string, at: Position): string {
+  const line = document.text.split("\n")[at.line] ?? "";
   const found = /^expected (.+), found Signal<(.+)>$/.exec(message);
-  if (!found || found[1] !== found[2]) return message;
-  const name = /[A-Za-z_][\w.]*/y;
-  name.lastIndex = at.character;
-  const signal = name.exec(document.text.split("\n")[at.line] ?? "")?.[0] ?? "signal";
-  return `${message}\nA Signal holds the value: read it with {${signal}.get()}. The prop reads it again when it changes.`;
+  if (found && found[1] === found[2]) {
+    const name = /[A-Za-z_][\w.]*/y;
+    name.lastIndex = at.character;
+    const signal = name.exec(line)?.[0] ?? "signal";
+    return `${message}\nA Signal holds the value: read it with {${signal}.get()}. The prop reads it again when it changes.`;
+  }
+  const wanted = /^expected Signal<(.+)>, found (.+)$/.exec(message);
+  if (wanted && wanted[1] === wanted[2]) {
+    // Z points into `name.get()`, at the call.
+    const read = [...line.matchAll(/([A-Za-z_][\w.]*)\.get\(\)/g)].find((m) => m.index <= at.character && at.character < m.index + m[0].length);
+    const signal = read?.[1] ?? "the signal";
+    return `${message}\nThis prop takes the Signal itself, so the view can write it back: give {${signal}}, not its value.`;
+  }
+  return message;
 }
 
 // A position in the .zs as the same line of the .zx.

@@ -26,7 +26,7 @@ export struct Tray {
   // content's fit size, built anew each time it opens, and closes on a click
   // outside it or Esc.
   panel?: @thread(main) () => View;
-  panelShown?: Signal<boolean>;   // two-way: whether the panel is open
+  panelOpen?: Signal<boolean>;   // two-way: whether the panel is open
   onClick?: @thread(main) () => void;
 }
 
@@ -129,7 +129,7 @@ internal function makeTray(native: NativeTray, rt: Runtime, tray: Tray, settle: 
     hasClick = false;
   }
   let shown = rt.signal(false);
-  match (tray.panelShown) {
+  match (tray.panelOpen) {
     some(given) => shown = given;
     none => {}
   }

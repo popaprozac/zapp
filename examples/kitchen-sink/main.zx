@@ -212,7 +212,7 @@ function run(): i32 {
     title: move () => count.get() > 0 ? `${count.get()}` : "",
     tooltip: () => "Kitchen Sink",
     panel: move () => trayPanel(trayOpen),
-    panelShown: trayOpen,
+    panelOpen: trayOpen,
     menu: Menu({ items: Array<MenuItem>(
       MenuItem.item({ title: () => "Open Controls", onSelect: () => openNamed("controls") }),
       MenuItem.item({ title: () => "Show in Dock", checked: move () => inDock.get(), onSelect: move () => inDock.set(!inDock.get()) }),

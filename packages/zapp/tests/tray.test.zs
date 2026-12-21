@@ -60,7 +60,7 @@ test "a click opens and closes a tray's panel, and a right-click opens its menu"
     icon: () => ImageSource.symbol("bolt"),
     menu: oneItem(),
     panel: () => Text({ value: () => "Hi" }),
-    panelShown: shown,
+    panelOpen: shown,
   }));
   expect(log.takeStarting(Array<String>("tray menu", "tray panel"))).toEqual("tray menu, 1 items, on request\ntray panel window");
   host.trays[0].click(false);
