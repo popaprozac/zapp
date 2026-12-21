@@ -5,7 +5,8 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
-import { Async, Button, Checkbox, Color, Column, ControlSize, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { Signal } from "signals";
+import { Async, Button, Checkbox, Color, Column, ControlSize, Errored, Loading, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
 import { Window } from "zapp/window";
 import { FormRow } from "../components/form-row.zs";
 import { state } from "../state.zs";
@@ -14,6 +15,31 @@ import { state } from "../state.zs";
 async function fetchGreeting(): String {
   await delay(1500);
   return "Hello from a worker thread";
+}
+
+// A profile from two loads at once. Each build loads them again, so the
+// Errored's retry reloads it; every other build's second load fails.
+@thread(main)
+function profile(builds: Signal<i32>): View {
+  const build = builds.peek() + 1;
+  builds.set(build);
+  const name = asyncValue<String>();
+  const plan = asyncValue<String>();
+  spawn(async move (): void => {
+    await delay(800);
+    name.resolve("Ada Lovelace");
+  });
+  spawn(async move (): void => {
+    await delay(1600);
+    if (build % 2 == 1) plan.fail("the plan server didn't answer");
+    else plan.resolve("Pro");
+  });
+  return (
+    <Column>
+      <Text>{try name.get()}</Text>
+      <Text color={Color.secondaryLabel}>{try plan.get()} plan</Text>
+    </Column>
+  );
 }
 
 // Every form control, bound to signals that the texts beside them read back.
@@ -37,9 +63,10 @@ export function controlsWindow(): Window {
   const size = signal(usize(1));
   const huge = signal(false);
   const agreed = signal(false);
+  const builds = signal(0);
   const shared = state.get();
   return (
-    <Window title="Controls" width={480} height={480} minWidth={400} minHeight={440}>
+    <Window title="Controls" width={480} height={540} minWidth={400} minHeight={500}>
       <Column style={{ gap: 14, padding: Insets.all(16) }}>
         <FormRow label="Count">
           <Text>{shared.count.get()}, shared with the main window</Text>
@@ -103,6 +130,21 @@ export function controlsWindow(): Window {
             failed={reason => <Text>couldn't load: {reason}</Text>}
             ready={<Text color={Color.secondaryLabel}>{try shout.get()}</Text>}
           />
+        </FormRow>
+        <FormRow label="Boundaries">
+          {/* One spinner until both loads are in, and one place for a failure. */}
+          <Errored
+            fallback={(reason, retry) => (
+              <Row style={{ gap: 10, alignY: Align.center }}>
+                <Text>couldn't load: {reason}</Text>
+                <Button onPress={retry()}>Try Again</Button>
+              </Row>
+            )}
+          >
+            <Loading fallback={<Progress kind={ProgressKind.spinner} />}>
+              {profile(builds)}
+            </Loading>
+          </Errored>
         </FormRow>
         <Checkbox
           value={agreed}

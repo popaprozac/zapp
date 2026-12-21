@@ -42,6 +42,7 @@ export class MacWindow implements NativeWindow {
   private images: Array<Option<ImageParts>>;        // by ViewId: an image's NSImageView, inside its view
   private parents: Array<usize>;              // by ViewId: the view it was added to
   private children: Array<Array<usize>>;      // by ViewId: the views added to it, still there
+  private layers: Array<Option<boolean>>;     // by ViewId: a layer, and whether it's hidden
   private vacant: WebKit.NSView;              // in a removed view's place
   // What each view keeps alive, by its ViewId, so removing it drops them.
   private connections: Array<Kept<objc.Connection>>;
@@ -124,6 +125,7 @@ export class MacWindow implements NativeWindow {
     this.images = Array<Option<ImageParts>>(Option.none);
     this.parents = Array<usize>(0);
     this.children = Array<Array<usize>>(Array<usize>());
+    this.layers = Array<Option<boolean>>(Option.none);
     this.vacant = WebKit.NSView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
     this.connections = Array<Kept<objc.Connection>>();
     this.menus = Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>();
@@ -336,7 +338,7 @@ export class MacWindow implements NativeWindow {
   function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId {
     const content = new HostView(WebKit.NSMakeRect(0, 0, 0, 0));
     const id = this.register(anchor, content, false);
-    this.popovers.push(new Kept<NativePopover>({ view: id.index, item: makePopover(content, this.views[anchor.index], edge, closed) }));
+    this.popovers.push(new Kept<NativePopover>({ view: id.index, item: makePopover(content, this.views[this.placedIn(anchor.index)], edge, closed) }));
     return id;
   }
 
@@ -499,7 +501,7 @@ export class MacWindow implements NativeWindow {
   // Costs what's removed and what the window still holds, not every view it
   // ever made.
   function removeView(inout this, view: ViewId): Array<ViewId> {
-    this.views[view.index].removeFromSuperview();
+    this.detach(view.index);
     let siblings = Array<usize>();
     for (const child of this.children[this.parents[view.index]]) {
       if (child != view.index) siblings.push(child);
@@ -518,6 +520,7 @@ export class MacWindow implements NativeWindow {
       this.views[id] = this.vacant;
       this.containers[id] = Option.none;
       this.images[id] = Option.none;
+      this.layers[id] = Option.none;
       this.children[id] = Array<usize>();
       index = index + 1;
     }
@@ -554,6 +557,18 @@ export class MacWindow implements NativeWindow {
     }
     this.dropTargets = move dropTargets;
     return removed;
+  }
+
+  function addLayer(inout this, parent: ViewId): ViewId {
+    const vacant = this.vacant;
+    const id = this.register(parent, vacant, false);
+    this.layers[id.index] = Option.some(false);
+    return id;
+  }
+
+  function setLayerHidden(inout this, layer: ViewId, hidden: boolean): void {
+    this.layers[layer.index] = Option.some(hidden);
+    this.showIn(layer.index, this.hiddenAt(layer.index));
   }
 
   function addContainer(inout this, parent: ViewId): ViewId {
@@ -1258,8 +1273,9 @@ export class MacWindow implements NativeWindow {
   // Once the parent's box clips, its children live in its clipper, so a view
   // mounted later (a Show's or an Async's) goes there and is cut like them.
   private function add(inout this, parent: ViewId, view: WebKit.NSView, wraps: boolean): ViewId {
-    let into: WebKit.NSView = this.views[parent.index];
-    match (this.containers[parent.index]) {
+    const host = this.placedIn(parent.index);
+    let into: WebKit.NSView = this.views[host];
+    match (this.containers[host]) {
       some(container) => {
         const clipper = container.clipperView();
         if (clipper != null) into = clipper;
@@ -1267,6 +1283,7 @@ export class MacWindow implements NativeWindow {
       none => {}
     }
     view.frame = WebKit.NSMakeRect(0, 0, 0, 0);   // where the host contract says a view starts
+    if (this.hiddenAt(parent.index)) view.hidden = true;
     into.addSubview(view);
     return this.register(parent, view, wraps);
   }
@@ -1277,9 +1294,62 @@ export class MacWindow implements NativeWindow {
     return this.register(this.content(), view, false);
   }
 
+  // The view `id`'s views go into: its own, or for a layer its parent's.
+  private function placedIn(id: usize): usize {
+    let at = id;
+    while (this.isLayer(at)) {
+      at = this.parents[at];
+    }
+    return at;
+  }
+
+  private function isLayer(id: usize): boolean {
+    match (in this.layers[id]) {
+      some(hidden) => return true;
+      none => return false;
+    }
+  }
+
+  // Whether what's added to `id` is hidden: it's in a hidden layer.
+  private function hiddenAt(id: usize): boolean {
+    let at = id;
+    while (this.isLayer(at)) {
+      match (in this.layers[at]) {
+        some(hidden) => {
+          if (hidden) return true;
+        }
+        none => {}
+      }
+      at = this.parents[at];
+    }
+    return false;
+  }
+
+  // Hides or shows the views in layer `id`, through the layers inside it.
+  private function showIn(id: usize, hidden: boolean): void {
+    for (const child of this.children[id]) {
+      match (in this.layers[child]) {
+        some(own) => this.showIn(child, hidden || own);
+        none => this.views[child].hidden = hidden;
+      }
+    }
+  }
+
+  // Takes `id`'s view out of its superview, or for a layer the views in it.
+  private function detach(id: usize): void {
+    if (!this.isLayer(id)) {
+      this.views[id].removeFromSuperview();
+      return;
+    }
+    for (const child of this.children[id]) {
+      this.detach(child);
+    }
+  }
+
   private function register(inout this, parent: ViewId, view: WebKit.NSView, wraps: boolean): ViewId {
     const id = this.views.length;
     this.views.push(view);
+    this.layers.push(Option.none);
     this.wraps.push(wraps);
     this.containers.push(Option.none);
     this.images.push(Option.none);

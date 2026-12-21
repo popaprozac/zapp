@@ -466,6 +466,60 @@
      }
     },
     {
+     "name": "Loading",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "child",
+        "typeName": "@thread(main) () => View",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "fallback",
+        "typeName": "@thread(main) () => View",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "pending",
+        "typeName": "Option<Signal<boolean>>",
+        "hasDefault": true,
+        "optionalField": true
+       }
+      ],
+      "implementedTraits": [
+       "View"
+      ]
+     }
+    },
+    {
+     "name": "Errored",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "child",
+        "typeName": "@thread(main) () => View",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "fallback",
+        "typeName": "@thread(main) (reason: String, retry: @thread(main) () => void) => View",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ],
+      "implementedTraits": [
+       "View"
+      ]
+     }
+    },
+    {
      "name": "Async",
      "kind": "struct",
      "exported": true,

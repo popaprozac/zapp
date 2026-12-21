@@ -1,6 +1,6 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
-import { Memo, Runtime, RuntimeOptions, Scheduler } from "../src/signals.zs";
+import { BoundaryKind, Memo, Owner, Runtime, RuntimeOptions, Scheduler } from "../src/signals.zs";
 
 // Closures stored in the runtime own their captures, so tests record through
 // a shared class instead of a local.
@@ -26,6 +26,12 @@ class Log {
   function at(index: usize): i32 {
     return this.entries[index];
   }
+}
+
+// Keeps a nested root alive past the body that made it, as a view keeps
+// what it mounts.
+class Kept {
+  owners: Array<Owner>;
 }
 
 // Counts flush requests.
@@ -597,4 +603,78 @@ test "an effect that re-runs often for one signal still runs once for another, a
   expect(log.count()).toEqual(usize(55));
   expect(log.last()).toEqual(102);
   first.dispose();
+}
+
+@thread(main)
+test "effects under a boundary root report their waits until each runs with its value or goes, and an effect made after them sees that at once" {
+  const rt = manual();
+  const log = Log.create();
+  const total = rt.asyncValue<i32>();
+  const name = rt.asyncValue<String>();
+  const boundary = rt.boundary(BoundaryKind.loading);
+  const owner = rt.boundaryRoot(boundary, move (): void => {
+    rt.effect(move (): void => {
+      const value = try total.get();
+    });
+    rt.effect(move (): void => {
+      const value = try name.get();
+    });
+  });
+  rt.effect(move (): void => log.add(boundary.isLoading() ? 1 : 0));
+  rt.flush();
+  expect(log.at(0)).toEqual(1);   // its first run, in the flush that made the reports
+  total.resolve(5);
+  rt.flush();
+  expect(log.last()).toEqual(1);  // name still waits
+  owner.dispose();                // the waiting effect goes, and its report with it
+  rt.flush();
+  expect(log.last()).toEqual(0);
+}
+
+@thread(main)
+test "a failed read passes a loading boundary for the nearest failed one, and goes from it with its effect" {
+  const rt = manual();
+  const log = Log.create();
+  const total = rt.asyncValue<i32>();
+  const failures = rt.boundary(BoundaryKind.failed);
+  const loading = rt.boundary(BoundaryKind.loading);
+  const kept = new Kept({ owners: Array<Owner>() });
+  const outer = rt.boundaryRoot(failures, move (): void => {
+    let keeps = kept;
+    keeps.owners.push(rt.boundaryRoot(loading, move (): void => {
+      rt.effect(move (): void => {
+        const value = try total.get();
+      });
+    }));
+  });
+  rt.effect(move (): void => {
+    log.add(loading.isLoading() ? 1 : 0);
+    match (failures.failure()) {
+      some(reason) => log.add(reason == "offline" ? 2 : 3);
+      none => {}
+    }
+  });
+  rt.flush();
+  expect(log.last()).toEqual(1);
+  total.fail("offline");
+  rt.flush();
+  expect(log.at(log.count() - 2)).toEqual(0);   // no longer waiting
+  expect(log.last()).toEqual(2);                 // and the failed boundary has the reason
+  kept.owners[0].dispose();   // a root made inside another goes on its own, as a view's mounted child does
+  rt.flush();
+  expect(log.last()).toEqual(0);                 // the failure went with the effect
+}
+
+@thread(main)
+test "an effect with no boundary root above it reports nowhere" {
+  const rt = manual();
+  const log = Log.create();
+  const total = rt.asyncValue<i32>();
+  const boundary = rt.boundary(BoundaryKind.loading);
+  rt.effect(move (): void => {
+    const value = try total.get();
+  });
+  rt.effect(move (): void => log.add(boundary.isLoading() ? 1 : 0));
+  rt.flush();
+  expect(log.last()).toEqual(0);
 }

@@ -6,7 +6,7 @@ import { Channel, OneshotSender } from "std/channel";
 import { Map } from "std/collections";
 import { thread } from "std/thread";
 import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
-import { NotReady, Runtime, Signal, Status } from "signals";
+import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PopoverEdge, RowChange, RowMove, RowSpan, ScriptAnswer, TextAlign, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
@@ -378,6 +378,187 @@ export struct Async implements View {
     });
     return fragment;
   }
+}
+
+// Its child once what the child reads has loaded, and `fallback` until then,
+// like Solid's <Loading>. The child is built at once, hidden: a read in it
+// that waits for a value (`try x.get()` of an AsyncValue or AsyncMemo still
+// loading) holds the fallback up. A read whose load failed doesn't; put an
+// Errored around the Loading for that. Only the first load waits: after it
+// the child stays, and `pending`, if given, is true while a read in it waits
+// again. Adds no view, like Show.
+@thread(main)
+export struct Loading implements View {
+  child: @thread(main) () => View;
+  fallback: @thread(main) () => View;
+  pending?: Signal<boolean>;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const fragment = Node.fragment();
+    const rt = tree.runtime();
+    const boundary = rt.boundary(BoundaryKind.loading);
+    const layer = tree.native.addLayer(parent);
+    tree.native.setLayerHidden(layer, true);
+    const inner = Node.fragment();
+    const child = tree.mountUnder(boundary, this.child, layer, inner, 0);
+    const state = new Waiting({ fallback: new Showing({ mounted: Option.none, left: Option.none }), shown: false, quiet: false });
+    const look = rt.signal<u64>(0);
+    const link = weak tree;
+    const fallback = this.fallback;
+    const pending = this.pending;
+    const holder = fragment;
+    const waiting = state;
+    tree.addEffect(move (): void => {
+      const loading = boundary.isLoading();
+      const looked = look.get();
+      let now = waiting;
+      if (now.shown) {
+        match (in pending) {
+          some(flag) => {
+            if (flag.peek() != loading) flag.set(loading);
+          }
+          none => {}
+        }
+        return;
+      }
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(live) => {
+          let window = live;
+          let shows = now.fallback;
+          if (loading) {
+            now.quiet = false;
+            if (!shows.shown()) shows.mounted = Option.some(window.mountLater(fallback, parent, holder, 0));
+            return;
+          }
+          // Nothing waits: look once more, after the effects this look's flush
+          // made, since what the child mounts as it runs may wait too.
+          if (!now.quiet) {
+            now.quiet = true;
+            look.update((in count: u64): u64 => count + 1);
+            return;
+          }
+          shows.hide(inout window);
+          let into = holder;
+          into.append(inner);
+          window.native.setLayerHidden(layer, false);
+          now.shown = true;
+        }
+        failure(error) => {}
+      }
+    });
+    // Never re-runs: its cleanup runs when the views around it go.
+    const hides = weak tree;
+    const gone = state;
+    tree.addEffect(move (): void => {
+      rt.onCleanup(move (): void => {
+        const upgraded = attempt hides.upgrade();
+        match (upgraded) {
+          success(live) => {
+            let window = live;
+            let shows = gone.fallback;
+            shows.hide(inout window);
+            window.unmount(in child);
+            window.removeViews(layer);
+          }
+          failure(error) => {}
+        }
+      });
+    });
+    return fragment;
+  }
+}
+
+// A Loading's fallback, and whether its child shows yet.
+@thread(main)
+class Waiting {
+  fallback: Showing;
+  shown: boolean;   // its first load is over
+  quiet: boolean;   // nothing waited at its last look, which it checks once more
+}
+
+// Its child, or `fallback` once a read in it fails, like Solid's <Errored>: a
+// `try x.get()` of an AsyncValue or AsyncMemo whose load failed. `fallback`
+// gets the first failed read's reason, and `retry`, which builds the child
+// again: a value the child makes loads again, while one made outside it
+// stays failed until the app loads it again. A read that waits for a value
+// doesn't count; put a Loading inside for that. Adds no view, like Show.
+@thread(main)
+export struct Errored implements View {
+  child: @thread(main) () => View;
+  fallback: @thread(main) (reason: String, retry: @thread(main) () => void) => View;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const fragment = Node.fragment();
+    const rt = tree.runtime();
+    const boundary = rt.boundary(BoundaryKind.failed);
+    const retries = rt.signal<u64>(0);
+    const first = tree.mountUnder(boundary, this.child, parent, fragment, 0);
+    const state = new Failing({ view: new Showing({ mounted: Option.some(first), left: Option.none }), failed: false, tries: 0 });
+    const link = weak tree;
+    const child = this.child;
+    const fallback = this.fallback;
+    const holder = fragment;
+    const failing = state;
+    const retry: @thread(main) () => void = move (): void => retries.update((in count: u64): u64 => count + 1);
+    tree.addEffect(move (): void => {
+      const reason = boundary.failure();
+      const tries = retries.get();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(live) => {
+          let window = live;
+          let now = failing;
+          let shows = now.view;
+          if (tries != now.tries) {
+            now.tries = tries;
+            if (!now.failed) return;
+            shows.hide(inout window);
+            shows.mounted = Option.some(window.mountUnder(boundary, child, parent, holder, 0));
+            now.failed = false;
+            return;
+          }
+          if (now.failed) return;
+          match (reason) {
+            some(why) => {
+              shows.hide(inout window);
+              const build = fallback;
+              const again = retry;
+              shows.mounted = Option.some(window.mountLater(move (): View => build(copy why, again), parent, holder, 0));
+              now.failed = true;
+            }
+            none => {}
+          }
+        }
+        failure(error) => {}
+      }
+    });
+    // Never re-runs: its cleanup runs when the views around it go.
+    const hides = weak tree;
+    const gone = state;
+    tree.addEffect(move (): void => {
+      rt.onCleanup(move (): void => {
+        const upgraded = attempt hides.upgrade();
+        match (upgraded) {
+          success(live) => {
+            let window = live;
+            let shows = gone.view;
+            shows.hide(inout window);
+          }
+          failure(error) => {}
+        }
+      });
+    });
+    return fragment;
+  }
+}
+
+// What an Errored shows, and the retries it has acted on.
+@thread(main)
+class Failing {
+  view: Showing;
+  failed: boolean;
+  tries: u64;
 }
 
 // An Async's view, and the status it's for.

@@ -73,9 +73,11 @@ function prop(typeName: string, traits: Set<string>, structs: Set<string>): Prop
   return { kind: "plain" };
 }
 
-// Children go to the only children field, else the only required builder or
-// view field. A children field with a default comes after those, so Window's
-// shortcuts leave its children to its content. Text goes to the first
+// Children go to the only children field, else the only required builder
+// (or among several, the one named child, as a Loading's beside its
+// fallback), else the only required view field. A children field with a
+// default comes after those, so Window's shortcuts leave its children to its
+// content. Text goes to the first
 // required `() => String` field.
 function targets(fields: Field[]): { children?: string; text?: string } {
   const only = (list: Field[]) => (list.length === 1 ? list[0] : undefined);
@@ -83,6 +85,7 @@ function targets(fields: Field[]): { children?: string; text?: string } {
   const children =
     (list?.required ? list : undefined) ??
     only(fields.filter((f) => f.kind === "builder" && f.required)) ??
+    fields.find((f) => f.kind === "builder" && f.required && f.name === "child") ??
     only(fields.filter((f) => f.kind === "view" && f.required)) ??
     list;
   const text = fields.find((f) => f.kind === "closure" && f.required && f.params.length === 0 && f.returns === "String");

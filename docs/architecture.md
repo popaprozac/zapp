@@ -84,7 +84,7 @@ doesn't compile, so a new platform's work list is the traits, its
   the native views through the tree's `NativeWindow` during the flush (a
   title, a text, a button's enabled state, a field's value, a window state);
   the tree lays out after it. A view mounted after the window opens (by
-  `Show`, `Async` or `Each`, or a `List` row) gets its effects under an owner of its own,
+  `Show`, `Async`, `Each`, `Loading` or `Errored`, or a `List` row) gets its effects under an owner of its own,
   built and mounted untracked, so they stop when it's taken out, not when
   the effect that mounted it re-runs. The backend gets a page's options as a
   `PageSpec`, as it gets a window's as a `WindowSpec`.
@@ -861,6 +861,36 @@ doesn't compile, so a new platform's work list is the traits, its
   })
   ```
 
+- `Loading` shows its `child` once what the child reads has loaded, and its
+  `fallback` until then, like Solid's `<Loading>`. It builds the child at
+  once, hidden, so the child's reads say what it waits for: a read that
+  throws `NotReady.loading` (`try x.get()` of an async value or memo still
+  loading) holds the fallback up, wherever it is in the child, a `Show`'s
+  content included. Only the first load waits; after it the child stays, and
+  `pending`, a `Signal<boolean>` it's given, is true while a read in it waits
+  again. A read whose load failed doesn't hold it up. `Errored` shows its
+  `child` until a read in it throws `NotReady.failed(reason)`, then
+  `fallback(reason, retry)` with the first failed read's reason; it stays
+  until `retry()` builds the child again. A value the child makes loads
+  again with it; one made outside it stays failed until the app loads it
+  again. A read reaches the nearest `Loading` or `Errored` around it, so one
+  of each covers every value in a screen:
+
+  ```tsx
+  <Errored fallback={(reason, retry) => (
+    <Row>
+      <Text>couldn't load: {reason}</Text>
+      <Button onPress={retry()}>Try Again</Button>
+    </Row>
+  )}>
+    <Loading fallback={<Progress kind={ProgressKind.spinner} />}>
+      <Text>{try user.get().name}, {try plan.get()} plan</Text>
+    </Loading>
+  </Errored>
+  ```
+
+  `Async` stays for one value's three states; these are for a screen of them.
+
 - `Each` builds one child per item of `items: () => Array<T>`, in the
   items' order, each in the parent's stack as `Show`'s child is; `Each` adds
   no view. `key` names an item, and `view` builds the child for each new key
@@ -944,7 +974,10 @@ doesn't compile, so a new platform's work list is the traits, its
   ```
 
 - Each view gets a layout `Node` and, except `Spacer`, `Show`, `Async`,
-  `Each`, `Popover` and `Sheet`, one AppKit view:
+  `Each`, `Loading`, `Errored`, `Popover` and `Sheet`, one AppKit view. A
+  `Loading`'s child goes in a layer, which has no AppKit view: the
+  `NativeWindow` adds what's in it to the layer's parent and hides each of
+  those views while the layer is hidden.
 
   | View | AppKit | Default size |
   | --- | --- | --- |
@@ -1125,7 +1158,8 @@ doesn't compile, so a new platform's work list is the traits, its
     with a space.
   - Elements fill the struct's one `Array<T>` field of a trait or a struct
     (`children: Array<View>(...)`, `Tabs`' `tabs: Array<Tab>(...)`), else its one required closure returning
-    a trait (`Show`'s `child`, `Pressable`'s `content`), else its one
+    a trait (`Show`'s `child`, `Pressable`'s `content`) or, among several,
+    the one named `child` (`Loading`'s, beside its `fallback`), else its one
     required trait-typed field (`Scroll`'s and `Window`'s `content`). An
     `Array<T>` field with a default comes after those two, so `Window`'s
     `shortcuts` leave its children to `content`. A closure child,
@@ -1271,6 +1305,14 @@ rt.effect(move (): void => title.set(try greeting.get()));
   error.
 - `isLoading()` and `failure()` (the reason, or none) read the status. Both
   track the read and never throw.
+- `rt.boundary(kind)` makes a `Boundary` that hears reads of one kind:
+  `BoundaryKind.loading` (`NotReady.loading`) or `BoundaryKind.failed`
+  (`NotReady.failed`). Under `rt.boundaryRoot(boundary, body)`, an effect
+  whose run throws `NotReady` of that kind reports it to the nearest such
+  boundary above it, through the owners it was made under, until it runs
+  again or goes. `isLoading()` and `failure()` (the oldest failed read's
+  reason) read the reports, tracked; a read sees a report at once, within
+  the flush that made it. `Loading` and `Errored` are built on it.
 - `rt.effect` takes `() => void throws NotReady`. A run that throws it stops
   there and waits: what it read before the throw is tracked, so it runs again
   when that changes, including when the value resolves. A closure that can't

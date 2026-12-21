@@ -54,6 +54,7 @@ class Node {
   cleanups: Array<@thread(main) () => void>;
   // Memo: recompute and report whether the value changed. Effect: run, false.
   run: @thread(main) () => boolean;
+  boundary: Option<Boundary>;   // a boundary root's: what effects under it report to
 
   static function create(state: NodeState, isEffect: boolean): Node {
     return new Node({
@@ -68,6 +69,7 @@ class Node {
       parent: Option<Weak<Node>>.none,
       cleanups: Array<@thread(main) () => void>(),
       run: move (): boolean => false,
+      boundary: Option<Boundary>.none,
     });
   }
 
@@ -335,17 +337,19 @@ export class Runtime {
 
   // Runs at the next flush, then again after each flush that changed what it
   // read. A run that throws NotReady stops there and waits: what it read before
-  // throwing is tracked, so it runs again when that changes. Owned by the
-  // current root or computation, else by the runtime; dispose it through that
-  // owner.
+  // throwing is tracked, so it runs again when that changes. Under a
+  // boundaryRoot, the nearest boundary of that kind hears it until the effect
+  // runs again or goes. Owned by the current root or computation, else by the
+  // runtime; dispose it through that owner.
   function effect(run: @thread(main) () => void throws NotReady): void {
     const state = this.state;
     const node = Node.create(NodeState.dirty, true);
+    const self = weak node;
     node.run = move (): boolean => {
       const outcome = attempt run();
       match (outcome) {
         success => {}
-        failure(_) => {}
+        failure(reason) => report(self, reason);
       }
       return false;
     };
@@ -355,10 +359,27 @@ export class Runtime {
     this.requestFlush();
   }
 
+  // A boundary that hears reads of `kind`; give it to boundaryRoot.
+  function boundary(kind: BoundaryKind): Boundary {
+    return new Boundary(kind, this.signal<u64>(0));
+  }
+
+  // Like root, and an effect under it whose run throws NotReady of
+  // `boundary`'s kind reports to it, unless a nearer boundary root of that
+  // kind is between them.
+  function boundaryRoot(boundary: Boundary, body: @thread(main) () => void): Owner {
+    return this.rootOf(Option.some(boundary), body);
+  }
+
   // Runs `body` untracked, owning what it creates until the Owner is disposed.
   function root(body: @thread(main) () => void): Owner {
+    return this.rootOf(Option<Boundary>.none, body);
+  }
+
+  private function rootOf(boundary: Option<Boundary>, body: @thread(main) () => void): Owner {
     const state = this.state;
     const node = Node.create(NodeState.clean, false);
+    node.boundary = boundary;
     const previousObserver = state.observer;
     const previousOwner = state.owner;
     node.parent = Option.some(weak previousOwner);
@@ -656,6 +677,140 @@ export enum Status {
   loading,
   ready,
   failed String,
+}
+
+// Which reads a Boundary hears: ones that wait for a value, or ones whose
+// load failed.
+export enum BoundaryKind {
+  loading,
+  failed,
+}
+
+// What the effects under a boundary root report while a run throws NotReady
+// of its kind (Runtime.boundaryRoot): how many wait for a value, and why the
+// oldest failed read failed. A report lasts until that effect runs again or
+// goes. Its reads see a report at once, even within the flush that made it, so
+// an effect created after the ones under it sees what they reported.
+@thread(main)
+export class Boundary {
+  internal kind: BoundaryKind;
+  private waiting: i32;
+  private failures: Array<BoundaryFailure>;
+  private nextId: u64;
+  private changed: Signal<u64>;   // bumped by each report, so reads re-run
+
+  internal constructor(kind: BoundaryKind, changed: Signal<u64>) {
+    this.kind = kind;
+    this.waiting = 0;
+    this.failures = Array<BoundaryFailure>();
+    this.nextId = 0;
+    this.changed = changed;
+  }
+
+  // Tracked: whether an effect under it waits for a value.
+  function isLoading(): boolean {
+    const seen = this.changed.get();
+    return this.waiting > 0;
+  }
+
+  // Tracked: why the oldest failed read under it failed; none while none has.
+  function failure(): Option<String> {
+    const seen = this.changed.get();
+    if (this.failures.length == 0) return Option<String>.none;
+    return Option.some(copy this.failures[0].reason);
+  }
+
+  internal function waits(inout this, by: i32): void {
+    this.waiting = this.waiting + by;
+    this.changed.update((in count: u64): u64 => count + 1);
+  }
+
+  internal function fails(inout this, reason: String): u64 {
+    this.nextId = this.nextId + 1;
+    this.failures.push(BoundaryFailure({ id: this.nextId, reason: reason }));
+    this.changed.update((in count: u64): u64 => count + 1);
+    return this.nextId;
+  }
+
+  internal function recovers(inout this, id: u64): void {
+    let kept = Array<BoundaryFailure>();
+    for (const failure of this.failures) {
+      if (failure.id != id) kept.push(BoundaryFailure({ id: failure.id, reason: copy failure.reason }));
+    }
+    this.failures = move kept;
+    this.changed.update((in count: u64): u64 => count + 1);
+  }
+}
+
+struct BoundaryFailure {
+  id: u64;
+  reason: String;
+}
+
+// Tells the nearest boundary of the reason's kind above `link`'s effect, and
+// takes the report back when that effect next cleans up.
+@thread(main)
+function report(link: Weak<Node>, reason: NotReady): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(effect) => {
+      const kind = match (in reason) {
+        loading => BoundaryKind.loading;
+        failed(_) => BoundaryKind.failed;
+      };
+      match (nearestBoundary(effect, kind)) {
+        some(found) => {
+          let boundary = found;
+          let node = effect;
+          match (in reason) {
+            loading => {
+              boundary.waits(1);
+              const heard = found;
+              node.addCleanup(move (): void => {
+                let told = heard;
+                told.waits(-1);
+              });
+            }
+            failed(why) => {
+              const id = boundary.fails(copy why);
+              const heard = found;
+              node.addCleanup(move (): void => {
+                let told = heard;
+                told.recovers(id);
+              });
+            }
+          }
+        }
+        none => {}
+      }
+    }
+    failure(gone) => {}
+  }
+}
+
+@thread(main)
+function nearestBoundary(node: Node, kind: BoundaryKind): Option<Boundary> {
+  let above = copy node.parent;
+  while (true) {
+    match (copy above) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(owner) => {
+            match (in owner.boundary) {
+              some(boundary) => {
+                if (boundary.kind == kind) return Option.some(boundary);
+              }
+              none => {}
+            }
+            above = copy owner.parent;
+          }
+          failure(expired) => return Option<Boundary>.none;
+        }
+      }
+      none => return Option<Boundary>.none;
+    }
+  }
 }
 
 // A value that arrives later, such as a file read or a fetch. Its status and its
