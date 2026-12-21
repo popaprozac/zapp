@@ -39,7 +39,7 @@ z check packages/signals/src/signals.zs
 z test packages/signals/tests/signals.test.zs
 z check packages/layout/src/layout.zs
 z test packages/layout/tests/layout.test.zs
-for t in bridge grants shell clipboard dialog downloads pageui navigation mount app window windowstate menu devserver; do z test packages/zapp/tests/$t.test.zs; done
+for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate menu devserver; do z test packages/zapp/tests/$t.test.zs; done
 (cd templates/hybrid && bun ../../packages/js/zx/src/cli.ts) && z check templates/hybrid/app.zs
 z check examples/minimal/main.zs
 (cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs

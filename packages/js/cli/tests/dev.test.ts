@@ -9,6 +9,7 @@ import { DevError, dev } from "../src/dev.ts";
 
 const path = process.env.PATH;
 let folder = "";
+const lsregister = () => join(folder, "bin", "lsregister");
 
 afterEach(() => {
   process.env.PATH = path;
@@ -33,6 +34,10 @@ if (process.argv[2]) setTimeout(() => process.exit(0), Number(process.argv[2]));
   const build = `[ "$1" = build ] && { mkdir -p "$2/build" && cp "$2/bin/app" "$2/build/app"; exit; }`;
   writeFileSync(join(folder, "bin", "z"), `#!/bin/sh\n[ "$1" = metadata ] && { echo '{"schemaVersion":1,"modules":[]}'; exit; }\n${build}\nexit 9\n`);
   chmodSync(join(folder, "bin", "z"), 0o755);
+  // Stands in for LaunchServices' lsregister, so tests register nothing: it
+  // writes down each call.
+  writeFileSync(join(folder, "bin", "lsregister"), `#!/bin/sh\necho "$@" >> "${folder}/registered"\n`);
+  chmodSync(join(folder, "bin", "lsregister"), 0o755);
   chmodSync(join(folder, "bin", "app"), 0o755);
   process.env.PATH = `${join(folder, "bin")}:${path}`;
 }
@@ -52,7 +57,7 @@ async function down(url: string) {
 test("runs the app's target through a relay to the URL the dev server printed, then stops both", async () => {
   app("bun server.ts", `echo "ran in $(pwd -P) with $ZAPP_DEV_URL, which says $(curl -s $ZAPP_DEV_URL)"; exit 0`);
   const lines: string[] = [];
-  const code = await dev(folder, { log: (line) => lines.push(line) });
+  const code = await dev(folder, { lsregister: lsregister(), log: (line) => lines.push(line) });
   expect(code).toBe(0);
   const ran = lines.find((line) => line.startsWith(`[app] ran in ${realpathSync(folder)} with http://127.0.0.1:`));
   expect(ran).toEndWith(", which says ok");
@@ -66,19 +71,21 @@ test("the app runs from build/dev/<name>.app, whose Info.plist is zapp.json's an
   app("bun server.ts", `echo "ran $0"; exit 0`);
   writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", name: "Notes" }, dev: { command: "bun server.ts" } }));
   const lines: string[] = [];
-  expect(await dev(folder, { log: (line) => lines.push(line) })).toBe(0);
+  expect(await dev(folder, { lsregister: lsregister(), log: (line) => lines.push(line) })).toBe(0);
   const bundle = join(folder, "build", "dev", "Notes.app");
   expect(lines).toContain(`[app] ran ${join(bundle, "Contents", "MacOS", "app")}`);
   const plist = Bun.spawnSync(["plutil", "-convert", "json", "-o", "-", join(bundle, "Contents", "Info.plist")]);
   expect(JSON.parse(plist.stdout.toString())).toMatchObject({ CFBundleExecutable: "app", CFBundleIdentifier: "dev.zapp.notes", CFBundleName: "Notes" });
   expect(readlinkSync(join(bundle, "Contents", "Resources"))).toBe(folder);
+  // Registered once the executable is in place, and let go when zapp dev ends.
+  expect(readFileSync(join(folder, "registered"), "utf8")).toBe(`-f ${bundle}\n-u ${bundle}\n`);
 });
 
 test("the app stops when the dev server does", async () => {
   app("bun server.ts 800", "sleep 10");
   const lines: string[] = [];
   const started = Date.now();
-  expect(await dev(folder, { log: (line) => lines.push(line) })).toBe(1);
+  expect(await dev(folder, { lsregister: lsregister(), log: (line) => lines.push(line) })).toBe(1);
   expect(lines).toContain("[dev] the dev server exited (0), so the app stops too");
   expect(Date.now() - started).toBeLessThan(5000);
 });
@@ -90,7 +97,7 @@ const counted = (first: string) =>
 test("a change to a .zs file restarts the app, and the dev server keeps running", async () => {
   app("bun server.ts", counted("sleep 10"));
   const lines: string[] = [];
-  const code = await dev(folder, {
+  const code = await dev(folder, { lsregister: lsregister(),
     log: (line) => {
       lines.push(line);
       if (line === "[app] run 1") writeFileSync(join(folder, "main.zs"), "// changed\n");
@@ -109,7 +116,7 @@ test("a change in a path dependency outside the app's folder restarts it too", a
   writeFileSync(join(folder, "z.json"), JSON.stringify({ dependencies: { lib: { path: library } }, target: { name: "app", entry: "main.zs" } }));
   const lines: string[] = [];
   try {
-    const code = await dev(folder, {
+    const code = await dev(folder, { lsregister: lsregister(),
       log: (line) => {
         lines.push(line);
         if (line === "[app] run 1") writeFileSync(join(library, "lib.zs"), "// changed\n");
@@ -125,7 +132,7 @@ test("a change in a path dependency outside the app's folder restarts it too", a
 test("an app that fails to build starts again at the next change", async () => {
   app("bun server.ts", counted("exit 3"));
   const lines: string[] = [];
-  const code = await dev(folder, {
+  const code = await dev(folder, { lsregister: lsregister(),
     log: (line) => {
       lines.push(line);
       if (line.startsWith("[dev] the app exited (3)")) writeFileSync(join(folder, "main.zs"), "// fixed\n");
@@ -138,10 +145,10 @@ test("an app that fails to build starts again at the next change", async () => {
 
 test("a dev server that exits, or prints no address, is an error", async () => {
   app("echo starting; exit 4", "exit 0");
-  await expect(dev(folder, { log: () => {} })).rejects.toThrow("the dev server exited (4) before printing a local http address");
+  await expect(dev(folder, { lsregister: lsregister(), log: () => {} })).rejects.toThrow("the dev server exited (4) before printing a local http address");
   rmSync(folder, { recursive: true, force: true });
   app("echo starting; sleep 10", "exit 0");
-  await expect(dev(folder, { log: () => {}, timeout: 300 })).rejects.toThrow(DevError);
+  await expect(dev(folder, { lsregister: lsregister(), log: () => {}, timeout: 300 })).rejects.toThrow(DevError);
 });
 
 test("a dev.url that something already serves is an error, and the dev server doesn't start", async () => {
@@ -150,7 +157,7 @@ test("a dev.url that something already serves is an error, and the dev server do
   try {
     const url = `http://127.0.0.1:${busy.port}`;
     writeFileSync(join(folder, "zapp.json"), JSON.stringify({ dev: { command: "touch started", url } }));
-    await expect(dev(folder, { log: () => {} })).rejects.toThrow(`something already serves ${url}`);
+    await expect(dev(folder, { lsregister: lsregister(), log: () => {} })).rejects.toThrow(`something already serves ${url}`);
     expect(existsSync(join(folder, "started"))).toBe(false);
   } finally {
     busy.stop(true);
@@ -161,14 +168,14 @@ test("a z.json that isn't JSON is an error, and one that breaks while it runs wa
   app("touch started", "exit 0");
   const manifest = readFileSync(join(folder, "z.json"), "utf8");
   writeFileSync(join(folder, "z.json"), "{");
-  await expect(dev(folder, { log: () => {} })).rejects.toThrow(`${folder}/z.json isn't JSON`);
+  await expect(dev(folder, { lsregister: lsregister(), log: () => {} })).rejects.toThrow(`${folder}/z.json isn't JSON`);
   expect(existsSync(join(folder, "started"))).toBe(false);
   rmSync(folder, { recursive: true, force: true });
 
   app("bun server.ts", `n=$(cat count 2>/dev/null || echo 0); n=$((n+1)); echo $n > count; echo "run $n"; [ $n -ge 2 ] && exit 0; sleep 10`);
   writeFileSync(join(folder, "main.zx"), "const v = <Card />;\n");
   const lines: string[] = [];
-  const code = await dev(folder, {
+  const code = await dev(folder, { lsregister: lsregister(),
     log: (line) => {
       lines.push(line);
       if (line === "[app] run 1") writeFileSync(join(folder, "z.json"), "{");
@@ -182,7 +189,7 @@ test("a z.json that isn't JSON is an error, and one that breaks while it runs wa
 test("without z on PATH, it stops before starting the dev server", async () => {
   app("touch started", "exit 0");
   process.env.PATH = join(folder, "nothing");
-  await expect(dev(folder, { log: () => {} })).rejects.toThrow("zapp dev runs z, and z isn't on PATH");
+  await expect(dev(folder, { lsregister: lsregister(), log: () => {} })).rejects.toThrow("zapp dev runs z, and z isn't on PATH");
   expect(existsSync(join(folder, "started"))).toBe(false);
 });
 
@@ -191,7 +198,7 @@ test("a .zx file compiles before the app runs, and a change to it restarts the a
   app("bun server.ts", `n=$(cat count 2>/dev/null || echo 0); n=$((n+1)); echo $n > count; echo "run $n"; [ $n -ge 2 ] && { sleep 1; exit 0; }; sleep 10`);
   writeFileSync(join(folder, "main.zx"), "const v = <Card />;\n");
   const lines: string[] = [];
-  const code = await dev(folder, {
+  const code = await dev(folder, { lsregister: lsregister(),
     log: (line) => {
       lines.push(line);
       if (line === "[app] run 1") writeFileSync(join(folder, "main.zx"), "const v = <Card wide />;\n");
@@ -207,7 +214,7 @@ test("a .zx mistake waits for the next change, like a failed build", async () =>
   app("bun server.ts", `echo ran; exit 0`);
   writeFileSync(join(folder, "main.zx"), "const v = <Card>;\n");
   const lines: string[] = [];
-  const code = await dev(folder, {
+  const code = await dev(folder, { lsregister: lsregister(),
     log: (line) => {
       lines.push(line);
       if (line.startsWith("[zx] main.zx")) writeFileSync(join(folder, "main.zx"), "const v = <Card />;\n");

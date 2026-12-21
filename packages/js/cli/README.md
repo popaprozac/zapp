@@ -36,11 +36,11 @@ builds `z.json`'s target with `z build` and runs it from
 front of the dev server. The bundle has the `Info.plist` `zapp build` writes,
 so the app has its id, name and URL schemes in development too (macOS keys
 links and notifications to a bundle); its `Resources` is a link to the app's
-folder, so the app reads its files there, as `z run` would. With
-`app.urlSchemes`, each start registers the bundle with LaunchServices, so a
-link such as `open notes://open/1` reaches the running app, and `zapp dev`
-unregisters it when it stops. LaunchServices ignores apps in temporary
-folders, so links don't reach an app folder under `/tmp`. A dev build forwards `zapp://app`
+folder, so the app reads its files there, as `z run` would. Each start
+registers the bundle with LaunchServices, which macOS needs before it shows
+the app's notifications or sends it a link such as `open notes://open/1`,
+and `zapp dev` unregisters it when it stops. LaunchServices ignores apps in
+temporary folders, so links don't reach an app folder under `/tmp`. A dev build forwards `zapp://app`
 requests there; a `--release` build ignores it. The relay passes requests
 through as they are, and opens each WebSocket to the dev server with the dev
 server's own origin, so live reload works for a dev server that refuses a

@@ -1,11 +1,13 @@
 // Platform calls a bridge may grant its page. Each function returns one
 // command for a bridge's `commands`, named `zapp.<module>.<call>`; the page
-// calls it through @zapp/client/clipboard, /shell, /dialog, /window, or /menu.
+// calls it through @zapp/client/clipboard, /shell, /dialog, /window, /menu,
+// or /notification.
 
 import { thread } from "std/thread";
 import { BridgeCommand, Caller, Nothing } from "./bridge.zs";
 import { ClipboardError, readText, writeText } from "./clipboard.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
+import { Notification, NotificationError, notify } from "./notification.zs";
 import { PagePopup } from "./platform.zs";
 import { ShellError, openURL } from "./shell.zs";
 import { platform } from "./target.zs";
@@ -31,6 +33,13 @@ export function clipboardWriteText(): BridgeCommand {
 @thread(main)
 export function shellOpenURL(): BridgeCommand {
   return BridgeCommand.sync("zapp.shell.openURL", pageOpenURL);
+}
+
+// Shows a notification, asking the user first if they haven't been asked.
+// A click on it goes to the app's onNotificationClick, not to the page.
+@thread(main)
+export function notificationNotify(): BridgeCommand {
+  return BridgeCommand.task("zapp.notification.notify", pageNotify);
 }
 
 // Sheets on the calling page's window, which the page waits on without
@@ -159,6 +168,16 @@ async function pageOpenDirectory(in caller: Caller, in options: OpenDialogOption
 async function pageSaveFile(in caller: Caller, in options: SaveDialogOptions): Option<String> throws Nothing {
   const answer = await saveFileOn(in options, caller.window);
   return answer;
+}
+
+@thread(main)
+async function pageNotify(in notification: Notification): Nothing throws NotificationError {
+  const shown = attempt await notify(in notification);
+  match (shown) {
+    success => {}
+    failure(error) => throw error;
+  }
+  return Nothing({});
 }
 
 // The index as i32: bridged types carry no 64-bit integers.

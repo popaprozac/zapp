@@ -439,6 +439,8 @@ export class App {
   private urlHandler: Option<@thread(main) (url: String) => void>;
   private waitingURLs: Array<String>;   // asked for before there was a handler
   private reopenHandler: Option<@thread(main) (visibleWindows: boolean) => void>;
+  private clickHandler: Option<@thread(main) (id: String) => void>;
+  private waitingClicks: Array<String>;   // clicked before there was a handler
 
   private constructor(rt: Runtime, host: Host, later: SettleLater, options: AppOptions) {
     this.rt = rt;
@@ -456,6 +458,8 @@ export class App {
     this.urlHandler = Option.none;
     this.waitingURLs = Array<String>();
     this.reopenHandler = Option.none;
+    this.clickHandler = Option.none;
+    this.waitingClicks = Array<String>();
   }
 
   // The platform's application and a runtime. Zapp flushes it after each
@@ -475,7 +479,12 @@ export class App {
     later.app = Option.some(weak app);
     const opens = weak app;
     const reopens = weak app;
-    app.host.listenApp(move (in url: String): void => openedApp(in opens, url), move (visibleWindows: boolean): void => reopenedApp(in reopens, visibleWindows));
+    const clicks = weak app;
+    app.host.listenApp(
+      move (in url: String): void => openedApp(in opens, url),
+      move (visibleWindows: boolean): void => reopenedApp(in reopens, visibleWindows),
+      move (in id: String): void => clickedApp(in clicks, id)
+    );
     return app;
   }
 
@@ -614,6 +623,21 @@ export class App {
     this.reopenHandler = Option.some(handle);
   }
 
+  // Calls `handle` with the id of each of the app's notifications the user
+  // clicks (zapp/notification's notify). A click on one while the app isn't
+  // running starts it, and that click waits for a handler like any that
+  // comes before one, so set it before run(). The last call wins; the app
+  // settles after each click.
+  function onNotificationClick(inout this, handle: @thread(main) (id: String) => void): void {
+    const waiting = copy this.waitingClicks;
+    this.waitingClicks = Array<String>();
+    for (const id of waiting) {
+      handle(copy id);
+      this.settle();   // so the next one sees what this one wrote
+    }
+    this.clickHandler = Option.some(handle);
+  }
+
   internal function opened(inout this, in url: String): void {
     const handler = this.urlHandler;
     match (handler) {
@@ -623,6 +647,19 @@ export class App {
       }
       none => {
         this.waitingURLs.push(copy url);
+      }
+    }
+  }
+
+  internal function clicked(inout this, in id: String): void {
+    const handler = this.clickHandler;
+    match (handler) {
+      some(handle) => {
+        handle(copy id);
+        this.settle();
+      }
+      none => {
+        this.waitingClicks.push(copy id);
       }
     }
   }
@@ -802,6 +839,18 @@ function openedApp(in link: Weak<App>, in url: String): void {
     success(app) => {
       let live = app;
       live.opened(in url);
+    }
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function clickedApp(in link: Weak<App>, in id: String): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.clicked(in id);
     }
     failure(error) => {}
   }

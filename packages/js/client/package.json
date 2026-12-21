@@ -8,6 +8,7 @@
     "./clipboard": "./src/clipboard.ts",
     "./dialog": "./src/dialog.ts",
     "./menu": "./src/menu.ts",
+    "./notification": "./src/notification.ts",
     "./shell": "./src/shell.ts",
     "./window": "./src/window.ts",
     "./react": "./src/react.ts",

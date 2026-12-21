@@ -4,6 +4,7 @@
 // misses a call doesn't compile. target.zs picks the backend; nothing else
 // names one.
 
+import { OneshotSender } from "std/channel";
 import { thread } from "std/thread";
 
 export struct ClipboardError {
@@ -38,6 +39,26 @@ export struct MessageOptions {
   detail: String = "";
   buttons: Array<String> = Array<String>("OK");   // the first is the default
   critical: boolean = false;
+}
+
+// One notification in the system's notification center. A click on it gives
+// App's onNotificationClick its `id`; posting an `id` again replaces the one
+// shown.
+export struct Notification {
+  id: String;
+  title: String;
+  subtitle: String = "";
+  body: String = "";
+}
+
+export struct NotificationError {
+  message: String;
+}
+
+export enum NotificationPermission {
+  notAsked,
+  granted,
+  denied,
 }
 
 // What a page sends to show a native menu (@zapp/client/menu). Items nest for
@@ -108,5 +129,14 @@ export trait Platform {
   // Shows a page's menu in the window until it closes: the chosen item's id,
   // or none.
   function popUpMenu(window: isize, in popup: PagePopup): Option<i32>;
+
+  // The system answers these on its own threads, so each answer goes to a
+  // one-shot sender, which any thread may use, not to a main-thread callback.
+  // Whether the app may show notifications, without asking.
+  function notificationPermission(answer: OneshotSender<NotificationPermission>): void;
+  // Asks the user the first time; after that, their answer without asking.
+  function requestNotificationPermission(answer: OneshotSender<NotificationPermission>): void;
+  // Hands `notification` to the system: "" once it has it, else why not.
+  function postNotification(in notification: Notification, answer: OneshotSender<String>): void;
 }
 

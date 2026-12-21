@@ -3,6 +3,7 @@ import { BridgeError, CommandError, disconnectForTesting } from "../src/index.ts
 import { readText, writeText } from "../src/clipboard.ts";
 import { message, openFile } from "../src/dialog.ts";
 import { showContextMenu } from "../src/menu.ts";
+import { notify } from "../src/notification.ts";
 import { openURL } from "../src/shell.ts";
 import { currentWindow, inDragRegion, openWindow } from "../src/window.ts";
 
@@ -90,6 +91,23 @@ test("dialogs send their options and resolve to the answer", async () => {
   deliver(2, { ok: { value: 1 } });
   expect(await chosen).toBe("/notes/a.md");
   expect(await pressed).toBe(1);
+});
+
+test("notify sends the notification, and one the system won't show rejects with its error", async () => {
+  const sent = page(["zapp.notification.notify"]);
+  const shown = notify({ id: "build-42", title: "Build done", body: "3 warnings" });
+  const refused = notify({ id: "build-43", title: "Build failed" });
+  await Promise.resolve();   // later messages go at the microtask
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.notification.notify","id":1}\n{"value":{"id":"build-42","title":"Build done","body":"3 warnings"}}`,
+    `{"kind":"call","name":"zapp.notification.notify","id":2}\n{"value":{"id":"build-43","title":"Build failed"}}`,
+  ]);
+  deliver(1, { ok: { value: {} } });
+  deliver(2, { error: { value: { message: "Notifications are not allowed for this application" } } });
+  expect(await shown).toBeUndefined();
+  const error = (await refused.catch((error) => error)) as CommandError<{ message: string }>;
+  expect(error).toBeInstanceOf(CommandError);
+  expect(error.error.message).toBe("Notifications are not allowed for this application");
 });
 
 test("a context menu sends its items with ids and runs the chosen one's onSelect", async () => {
