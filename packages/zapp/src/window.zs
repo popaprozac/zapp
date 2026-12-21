@@ -9,6 +9,7 @@ import { Size } from "layout";
 import { View, WindowTree } from "./mount.zs";
 import { Inspector, Sidebar } from "./panes.zs";
 import { Toolbar } from "./toolbar.zs";
+import { Shortcut } from "./menu.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
 import { platform } from "./target.zs";
 
@@ -54,11 +55,25 @@ export struct Window {
   onCloseRequest?: @thread(main) async () => boolean;
   onClosed?: @thread(main) () => void;   // once it has closed, however it closed; not at quit
   toolbar?: Toolbar;
+  // Keys for this window alone, set when it opens. They run while it's the
+  // key window, ahead of the focused view, a page in it and the menu bar.
+  shortcuts: Array<WindowShortcut> = Array<WindowShortcut>();
   // The panes beside the content, the window's full height. In markup a
   // <Sidebar> or an <Inspector> child fills them.
   sidebar?: Sidebar;
   inspector?: Inspector;
   content: View;
+}
+
+// A key that runs onPress while its window is the key window, ahead of the
+// focused view, a page in the window and the menu bar; then Zapp settles, as
+// after a Button's onPress. It matches keys as a menu item's shortcut does.
+export struct WindowShortcut {
+  shortcut: Shortcut;
+  // Read at each press; while false, the key goes on to the focused view,
+  // the page and the menu bar as if there were no shortcut. Default true.
+  enabled?: @thread(main) () => boolean;
+  onPress: @thread(main) () => void;
 }
 
 export struct CenterOptions {

@@ -6,7 +6,7 @@ import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageSpec, PaneLimits, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
-import { Menu, MenuItem } from "../src/menu.zs";
+import { Menu, MenuItem, Shortcut } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
 export class Log {
@@ -389,6 +389,7 @@ export class RecordingWindow implements NativeWindow {
   private lists: Array<ListHook>;
   private tabs: Array<usize>;     // tabs' views
   private toolbar: Option<ToolbarHooks>;
+  private shortcutPressed: Option<@thread(main) (index: usize) => boolean>;
   private ticker: Ticker;
   private closing: Option<@thread(main) () => boolean>;   // listen's
 
@@ -416,12 +417,21 @@ export class RecordingWindow implements NativeWindow {
     this.lists = Array<ListHook>();
     this.tabs = Array<usize>();
     this.toolbar = Option.none;
+    this.shortcutPressed = Option.none;
     this.ticker = new Ticker({ run: Option.none });
     this.closing = Option.none;
   }
 
   // The user clicking toolbar item `index`, typing `text` in it, or pressing
   // Return in it.
+  // As if the window's shortcut at `index` matched a key: whether it ran.
+  function pressShortcut(index: usize): boolean {
+    match (in this.shortcutPressed) {
+      some(pressed) => return pressed(index);
+      none => return false;
+    }
+  }
+
   function pressToolbar(index: usize): void {
     match (in this.toolbar) {
       some(hooks) => {
@@ -811,6 +821,11 @@ export class RecordingWindow implements NativeWindow {
     this.record(`size ${content.index} = ${i32(size.width)}x${i32(size.height)}`);
     let shown = this.shown;
     shown.sizes[content.index] = size;
+  }
+
+  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {
+    this.shortcutPressed = Option.some(pressed);
+    this.record(`shortcuts ${shortcuts.length}`);
   }
 
   function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void {

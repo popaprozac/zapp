@@ -18,8 +18,8 @@ import { nsColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
 import { nsFont, symbolConfiguration } from "./font.zs";
 import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
-import { MenuItem } from "../menu.zs";
-import { attachContextMenu } from "./menu.zs";
+import { MenuItem, Shortcut } from "../menu.zs";
+import { ShortcutMenu, attachContextMenu, shortcutMenu, shortcutRan } from "./menu.zs";
 import { Page, openPage } from "./page.zs";
 import { NativePopover, makePopover } from "./popover.zs";
 import { NativeSheet, makeSheet } from "./sheet.zs";
@@ -69,6 +69,7 @@ export class MacWindow implements NativeWindow {
   private inspectorStart: f64;
   private inspectorFloor: f64;
   private toolbar: Option<NativeToolbar>;
+  private shortcuts: Option<ShortcutMenu>;   // the window's shortcuts, which it holds weakly
 
   constructor(spec: WindowSpec) {
     this.window = makeWindow(in spec);
@@ -84,6 +85,7 @@ export class MacWindow implements NativeWindow {
     this.inspectorStart = f64(spec.inspectorWidth);
     this.inspectorFloor = -1;
     this.toolbar = Option.none;
+    this.shortcuts = Option.none;
     if (spec.sidebar || spec.inspector) {
       // AppKit's sidebar, content and inspector, as in Mail or Xcode. A pane
       // that collapses gives its room to the content.
@@ -267,6 +269,13 @@ export class MacWindow implements NativeWindow {
     // AppKit's minimum, unless the pane starts narrower.
     item.minimumThickness = limits.minWidth > 0 ? f64(limits.minWidth) : (floor > start ? start : floor);
     item.maximumThickness = limits.maxWidth > 0 ? f64(limits.maxWidth) : -1;
+  }
+
+  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {
+    const menu = shortcutMenu(in shortcuts, pressed);
+    let window = this.window;
+    window.setShortcuts(menu);
+    this.shortcuts = Option.some(menu);
   }
 
   function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void {
@@ -1938,6 +1947,7 @@ class SplitView extends WebKit.NSSplitView {
 @thread(main)
 class AppWindow extends WebKit.NSWindow {
   private focus: Option<Weak<FocusReport>>;
+  private shortcuts: Option<Weak<ShortcutMenu>>;   // the MacWindow keeps it
   private displayLink: QuartzCore.CADisplayLink | null;   // only while a transition runs
   private viewTarget: WebKit.NSResponder;   // a ViewTickTarget: a native field holds it as its AppKit class
   private startFrame: WebKit.CGRect;
@@ -1981,6 +1991,7 @@ class AppWindow extends WebKit.NSWindow {
     this.closing = false;
     this.needsDisplay = true;
     this.focus = Option.none;
+    this.shortcuts = Option.none;
     this.autorecalculatesKeyViewLoop = true;   // Tab follows where views sit, as views come and go
   }
 
@@ -1994,6 +2005,18 @@ class AppWindow extends WebKit.NSWindow {
     const made = super.makeFirstResponder(responder);
     focusMoved(copy this.focus);
     return made;
+  }
+
+  function setShortcuts(inout this, menu: ShortcutMenu): void {
+    this.shortcuts = Option.some(weak menu);
+  }
+
+  // The window's shortcuts come first: AppKit asks the key window before the
+  // menu bar, and the window asks its views, a page included. A key that
+  // matched a shortcut that didn't run goes on to them.
+  override function performKeyEquivalent(in event: WebKit.NSEvent): boolean as "performKeyEquivalent:" {
+    if (shortcutRan(copy this.shortcuts, event)) return true;
+    return super.performKeyEquivalent(event);
   }
 
   // While zooming, the state it's zooming to.

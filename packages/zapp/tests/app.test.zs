@@ -10,7 +10,8 @@ import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Box, Curve, ImageSource, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, AppOptions, Size, animate, effect, memo, memoWith, signal, signalWith, spawn } from "../src/zapp.zs";
-import { NamedWindow, OpenWindow, Window, allWindows, focusedWindow, openWindow } from "../src/window.zs";
+import { NamedWindow, OpenWindow, Window, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
+import { Key, Shortcut } from "../src/menu.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
@@ -610,6 +611,39 @@ test "a pane's limits follow the signals they read" {
   editing.set(true);
   host.runLater();
   expect(log.takeStarting(Array<String>("inspector limits"))).toEqual("inspector limits fixed, can't hide");
+}
+
+@thread(main)
+test "a window's shortcuts run and settle while enabled; a disabled one says it didn't run" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const count = rt.signal(i32(0));
+  const unlocked = rt.signal(false);
+  const content: View = Text({ value: move () => `${count.get()}` });
+  app.open(Window({
+    title: () => "Main",
+    shortcuts: Array<WindowShortcut>(
+      WindowShortcut({ shortcut: Shortcut({ key: Key.k }), onPress: move (): void => count.set(count.get() + 1) }),
+      WindowShortcut({
+        shortcut: Shortcut({ key: Key.k, shift: true }),
+        enabled: move () => unlocked.get(),
+        onPress: move (): void => count.set(count.get() + 10),
+      })
+    ),
+    content: content,
+  }));
+  expect(log.takeStarting(Array<String>("shortcuts"))).toEqual("shortcuts 2");
+  let window = host.windows[0];
+  expect(window.pressShortcut(0)).toEqual(true);
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = 1");
+  expect(window.pressShortcut(1)).toEqual(false);
+  expect(count.get()).toEqual(1);
+  unlocked.set(true);
+  host.runLater();
+  expect(window.pressShortcut(1)).toEqual(true);
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = 11");
 }
 
 @thread(main)
