@@ -1,7 +1,8 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Button, CalendarDate, Checkbox, Color, Column, DatePicker, DatePickerKind, Row, Spacer, Stepper, Text, TextArea, View, Window, WindowRef, signal } from "zapp";
+import { Button, CalendarDate, Checkbox, Color, Column, DatePicker, DatePickerKind, Row, Spacer, Stepper, Text, TextArea, View, signal } from "zapp";
+import { Window, WindowRef } from "zapp/window";
 import { MessageOptions } from "zapp/dialog";
 import { Signal } from "signals";
 import { FormRow } from "../components/form-row.zs";

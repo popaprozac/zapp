@@ -6,7 +6,7 @@ import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
 import { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openFileOn } from "../src/dialog.zs";
 import { alertFor, configure, message, saveFile } from "../src/macos/dialog.zs";
-import { WindowRef } from "../src/zapp.zs";
+import { WindowRef } from "../src/window.zs";
 
 function text(in value: AppKit.NSString | null): String {
   if (value == null) return "<none>";

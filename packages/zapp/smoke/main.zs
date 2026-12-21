@@ -8,7 +8,8 @@ import console from "std/console";
 import objc from "std/objc";
 import { thread } from "std/thread";
 import { Align, Insets, Length, Style } from "layout";
-import { App, Button, Column, Row, Spacer, Split, Text, TextField, View, WebView, Window } from "zapp";
+import { App, Button, Column, Row, Spacer, Split, Text, TextField, View, WebView } from "zapp";
+import { Window } from "zapp/window";
 import WebKit from "WebKit/WebKit.h";
 
 // The views the script finds in the window, by AppKit class.

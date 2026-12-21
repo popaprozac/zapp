@@ -1,7 +1,8 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Button, Color, Column, List, Row, Spacer, Text, View, Window, signal } from "zapp";
+import { Button, Color, Column, List, Row, Spacer, Text, View, signal } from "zapp";
+import { Window } from "zapp/window";
 
 // One of the list window's tracks. Its key is its id, so a renamed track
 // keeps its row.

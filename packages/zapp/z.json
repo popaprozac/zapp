@@ -16,7 +16,8 @@
       "./grants": "src/grants.zs",
       "./menu": "src/menu.zs",
       "./notification": "src/notification.zs",
-      "./shell": "src/shell.zs"
+      "./shell": "src/shell.zs",
+      "./window": "src/window.zs"
     },
     "native": {
       "platforms": {

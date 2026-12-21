@@ -150,19 +150,31 @@ doesn't compile, so a new platform's work list is the traits, its
   answers `applicationDockMenu:`. Windows bring the app forward when they
   show, since macOS doesn't for an app with no Dock icon; `run()` doesn't,
   so an app that starts with only a tray stays behind the app in front.
-- `openWindow(window)` opens a window in the App `App.create()` made, like
-  `app.open`, from code that has no App to call: a button's `onPress`, a
-  bridge command, a menu item. It may be called before or during `run()`;
-  while the App is being dropped it opens nothing, and like `spawn` it
-  stops the program before `App.create()` or after the App is gone.
+- `zapp/window` has the window: `Window`, `WindowRef`, `TitleBar`,
+  `CenterOptions`, the panes (`Sidebar`, `Inspector`) and the toolbar
+  (`Toolbar` and its items), and the calls for the app's named windows.
+  `"zapp"` doesn't export these, so each has one import path. `app.open`
+  and `app.windows` stay on `App`.
 - Named windows: `app.windows(Array<NamedWindow>(NamedWindow({ name, window,
-  single })))` gives the app's windows names, where `window` builds one.
-  `app.openNamed(name)`, or `openNamed(name)` from code with no App, opens
-  another each time; a `single` one opens once, and opening it again while
-  it is open brings it to the front. A name the app didn't give logs a line
-  and opens nothing. The `windowOpen()` grant lets a page open the same
-  names (see the grants below), so a page opens windows without a command
-  of the app's own.
+  single })))` gives the app's windows names, where `window` builds one from
+  the key it opens with. From any callback, `openWindow(name, key = "")`
+  opens one: with a key, a window already open by that name and key comes
+  to the front instead, so a document opens once per file; without one,
+  each call opens another. A `single` one is one window by that name,
+  whatever the key. A name the app didn't give logs a line and opens
+  nothing. `closeWindow(name, key = "")` closes the windows open by that
+  name, or only the one with that key, as their close buttons do: each asks
+  its `onCloseRequest`. `allWindows()` lists the open windows, in the order
+  they opened, as `OpenWindow({ name, key, focused, ref })` (`app.open`'s
+  have the name `""`), and `focusedWindow()` gives the one the keyboard goes
+  to, none while another app is in front. Read in a view or an effect,
+  either updates it as windows open, close and take focus. The calls work
+  before or during `run()`; while the App is being dropped they do
+  nothing, and like `spawn` they stop the program before `App.create()` or
+  after the App is gone. They reach the App through a link `App.create()`
+  sets, since `zapp.zs` imports `window.zs` and Z has no import cycles. The
+  `windowOpen()` grant lets a page open the same names (see the grants
+  below), so a page opens windows without a command of the app's own.
 - `spawn(work)` runs async work on the main thread for the App
   `App.create()` made (`app.spawn(work)` on any App), such as a load a
   button starts. The work starts in the call and runs until it first waits,
@@ -1499,9 +1511,10 @@ only through grants (below).
   `windowMinimize()`, `windowZoom()`, `windowClose()`,
   `windowStartDragging()`, and `windowDoubleClickTitleBar()`. One opens
   new windows, and changes none that is open but to bring a single one to
-  the front: `windowOpen()` (`zapp.window.open`, `openWindow(name)` on the page)
-  opens a window the app named with `app.windows()`, as `openNamed` does,
-  and refuses any other name with `{ message }`. Close works like
+  the front: `windowOpen()` (`zapp.window.open`, `openWindow(name, key)` on
+  the page) opens a window the app named with `app.windows()`, as
+  `zapp/window`'s `openWindow` does, and refuses any other name with
+  `{ message }`. Close works like
   the close button and runs after the message that asked for it, since
   closing tears down the page's WebView. Dragging hands the press to the
   window server (`performWindowDragWithEvent`), so it moves the window only

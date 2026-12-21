@@ -1,7 +1,8 @@
 // The smallest Zapp app, in plain Z: a window with a count and a button that
 // adds one. From this folder, with z on PATH: z run main.zs
 import { Align, Insets, Style } from "layout";
-import { App, Button, ButtonKind, Column, Text, View, Window, signal } from "zapp";
+import { App, Button, ButtonKind, Column, Text, View, signal } from "zapp";
+import { Window } from "zapp/window";
 
 @thread(main)
 function run(): i32 {

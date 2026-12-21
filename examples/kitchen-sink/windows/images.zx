@@ -1,7 +1,8 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Border, Box, Button, Color, Column, Font, Image, ImageScaling, ImageSource, Overlay, Row, Spacer, SystemFont, Text, TextStyle, View, Window, signal } from "zapp";
+import { Border, Box, Button, Color, Column, Font, Image, ImageScaling, ImageSource, Overlay, Row, Spacer, SystemFont, Text, TextStyle, View, signal } from "zapp";
+import { Window } from "zapp/window";
 
 // A shipped picture in each scaling, and system symbols that take a font and
 // a color the way text does.

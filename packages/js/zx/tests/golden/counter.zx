@@ -1,5 +1,6 @@
 import { Style } from "layout";
-import { App, Button, Color, Column, Row, Show, Text, TextField, View, Window, signal } from "zapp";
+import { App, Button, Color, Column, Row, Show, Text, TextField, View, signal } from "zapp";
+import { Window } from "zapp/window";
 
 @thread(main)
 function counter(): View {

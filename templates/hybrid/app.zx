@@ -2,7 +2,8 @@
 // Z owns the state and the native parts (the window and the menu bar); the
 // page reaches them through the bridge. See README.md.
 import { build } from "std/build";
-import { App, WebView, Window, signal } from "zapp";
+import { App, WebView, signal } from "zapp";
+import { Window } from "zapp/window";
 import { Bridge, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
 import { shellOpenURL } from "zapp/grants";
 import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";

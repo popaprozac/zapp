@@ -1,7 +1,8 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Button, ButtonKind, Color, Column, Font, ImageSource, Inspector, Popover, Row, Segmented, Sheet, Sidebar, Spacer, Switch, Text, TextField, TextStyle, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, View, Window, signal } from "zapp";
+import { Button, ButtonKind, Color, Column, Font, ImageSource, Popover, Row, Segmented, Sheet, Spacer, Switch, Text, TextField, TextStyle, View, signal } from "zapp";
+import { Inspector, Sidebar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, Window } from "zapp/window";
 
 // A window in AppKit's shape: a sidebar the window's full height, the
 // content, an inspector, and a toolbar over all three. The switches and the

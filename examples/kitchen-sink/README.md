@@ -27,9 +27,13 @@ its menu adds Add One.
   as sheets on the window, through `mainWindow`, and one as the app's own
   panel, through `zapp/dialog`. The menu
   bar has a Demo menu. The app names each window below with `app.windows()`;
-  a row of native buttons opens them with `openNamed`, and the page's
-  Windows section with `openWindow` from `@zapp/client/window`. Each press
-  opens another, except Controls, which opens once and comes to the front.
+  a row of native buttons opens them with `openWindow` from `zapp/window`,
+  and the page's Windows section with `openWindow` from
+  `@zapp/client/window`. Each press opens another, except Controls, which
+  opens once and comes to the front. Team chat and Design chat open the chat
+  with a key, once per room, Close chats closes every chat with
+  `closeWindow`, and a line beside them counts `allWindows()` and names
+  `focusedWindow()`.
 - **Controls**: every form control, bound to signals that the text beside
   each one reads back, and an async value loaded with `spawn`.
 - **Chat**: a bottom-anchored `Scroll` of bubbles, one per message by `Each`,

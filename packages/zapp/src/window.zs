@@ -1,0 +1,255 @@
+// Windows: what a window is, with its panes and toolbar; WindowRef, for
+// acting on one; and the windows an app names with app.windows(), which any
+// callback opens, closes and lists by name.
+
+import console from "std/console";
+import { Once, OnceLifetime } from "std/sync";
+import { Signal } from "signals";
+import { Size } from "layout";
+import { View, WindowTree } from "./mount.zs";
+import { Inspector, Sidebar } from "./panes.zs";
+import { Toolbar } from "./toolbar.zs";
+import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
+import { platform } from "./target.zs";
+
+export { Inspector, Sidebar } from "./panes.zs";
+export { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "./toolbar.zs";
+
+// A window the app opens by name with openWindow, from Z or from a page with
+// the windowOpen grant. `window` builds it, given the key it opened with.
+// With a key, an opening brings the window already open by that name and key
+// to the front; without one, each opening makes another window. A single one
+// is one window by that name, whatever the key: an opening while it's open
+// brings it to the front.
+export struct NamedWindow {
+  name: String;
+  window: @thread(main) (key: String) => Window;
+  single: boolean = false;
+}
+
+export struct Window {
+  title: @thread(main) () => String;
+  width: f32 = 800;                // initial content size in points, unless `size` is set
+  height: f32 = 600;
+  minWidth: f32 = 0;               // smallest content size the user can drag to
+  minHeight: f32 = 0;
+  maxWidth: f32 = 0;               // largest; 0 for no limit
+  maxHeight: f32 = 0;
+  resizable: boolean = true;
+  titleBar: TitleBar = TitleBar.standard;
+  // Two-way: the user's changes set them, and setting them moves the window.
+  fullscreen?: Signal<boolean>;
+  minimized?: Signal<boolean>;
+  zoomed?: Signal<boolean>;
+  focused?: Signal<boolean>;       // the window is key; set by the window only
+  // The content size: the window opens at it, writes it as the user resizes,
+  // and resizes to what's set, keeping its top-left corner. Under animate()
+  // it moves there over the animation.
+  size?: Signal<Size>;
+  ref?: WindowRef;                 // for actions on this window, from any callback
+  // Asked before the close button, Close in the menu, WindowRef.close(),
+  // closeWindow() or a quit closes the window, which stays open until it answers: false keeps
+  // it open, as for unsaved changes. It can await a sheet first.
+  // WindowRef.destroy() doesn't ask.
+  onCloseRequest?: @thread(main) async () => boolean;
+  onClosed?: @thread(main) () => void;   // once it has closed, however it closed; not at quit
+  toolbar?: Toolbar;
+  // The panes beside the content, the window's full height. In markup a
+  // <Sidebar> or an <Inspector> child fills them.
+  sidebar?: Sidebar;
+  inspector?: Inspector;
+  content: View;
+}
+
+export struct CenterOptions {
+  animate: boolean = false;   // slide there, like Window > Center
+}
+
+// A handle for acting on a window: make one, pass it as Window.ref, and call
+// it from callbacks, including the window's own views. Before its window
+// opens and after it closes, its calls do nothing.
+@thread(main)
+export class WindowRef {
+  private tree: Option<Weak<WindowTree>>;
+
+  constructor() {
+    this.tree = Option.none;
+  }
+
+  internal function bind(inout this, tree: WindowTree): void {
+    this.tree = Option.some(weak tree);
+  }
+
+  // Like the close button, after the current event: closing tears down the
+  // views whose callback may be calling this.
+  function close(): void {
+    platform().closeWindow(this.number());
+  }
+
+  // Closes the window after the current event without asking its
+  // onCloseRequest, and ends its sheets: a dialog waiting on one gets no
+  // answer.
+  function destroy(): void {
+    match (in this.tree) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(tree) => tree.native.destroy();
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+  }
+
+  function minimize(): void {
+    platform().minimizeWindow(this.number());
+  }
+
+  function zoom(): void {
+    platform().zoomWindow(this.number());
+  }
+
+  // Like Window > Center: the middle of the screen's area outside the menu
+  // bar and Dock. (A new window opens a little above the middle, as Mac
+  // windows do.)
+  function center(options: CenterOptions = CenterOptions()): void {
+    platform().centerWindow(this.number(), options.animate);
+  }
+
+  // Brings the window to the front of the app's windows. Doesn't bring the
+  // app in front of other apps.
+  function focus(): void {
+    platform().focusWindow(this.number());
+  }
+
+  // Sheets on this window: the user answers without leaving it, and other
+  // windows keep working. Each is none when the user cancels or the window
+  // isn't open. zapp/dialog has the same calls for the app's own panels.
+  async function openFile(in options: OpenDialogOptions): Option<String> {
+    const window = this.number();
+    if (window == 0) return Option.none;
+    return await openFileOn(in options, window);
+  }
+
+  async function openFiles(in options: OpenDialogOptions): Option<Array<String>> {
+    const window = this.number();
+    if (window == 0) return Option.none;
+    return await openFilesOn(in options, window);
+  }
+
+  async function openDirectory(in options: OpenDialogOptions): Option<String> {
+    const window = this.number();
+    if (window == 0) return Option.none;
+    return await openDirectoryOn(in options, window);
+  }
+
+  // Where to save, or none. Nothing is written.
+  async function saveFile(in options: SaveDialogOptions): Option<String> {
+    const window = this.number();
+    if (window == 0) return Option.none;
+    return await saveFileOn(in options, window);
+  }
+
+  // The index of the button pressed, or none.
+  async function message(in options: MessageOptions): Option<usize> {
+    const window = this.number();
+    if (window == 0) return Option.none;
+    return await messageOn(in options, window);
+  }
+
+  // The platform's number for the window; 0, which names none, when it isn't
+  // open.
+  private function number(): isize {
+    match (in this.tree) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(tree) => {
+            return tree.native.number();
+          }
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+    return 0;
+  }
+}
+
+export enum TitleBar {
+  standard,
+  hidden,          // no title text; the content runs under the traffic lights
+}
+
+// An open window, as allWindows() and focusedWindow() give it.
+export struct OpenWindow {
+  name: String;       // the NamedWindow it opened as, or "" for app.open
+  key: String;        // the key it opened with, or ""
+  focused: boolean;   // it's the key window, which the keyboard goes to
+  ref: WindowRef;     // for acting on it
+}
+
+// Opens the window app.windows() named `name`, from any callback: a button's
+// onPress, a bridge command, a menu item. With a key, the window open by that
+// name and key comes to the front instead; without one, each call opens
+// another, unless the NamedWindow is single. A name the app didn't give logs
+// a line and opens nothing. Calling it before App.create() or after the App is
+// gone stops the program.
+@thread(main)
+export function openWindow(name: String, key: String = ""): void {
+  if (!openPublished(in name, in key)) console.log(`No window named "${name}" to open; name it with app.windows()`);
+}
+
+// Closes the windows open by `name`, or only the one opened with `key`, as
+// their close buttons do, after the current event: each asks its
+// onCloseRequest first.
+@thread(main)
+export function closeWindow(name: String, key: String = ""): void {
+  const link = windowing.get();
+  link.close(copy name, copy key);
+}
+
+// The app's open windows, in the order they opened, app.open's included.
+// Read in a view or an effect, it updates it as windows open, close and take
+// focus.
+@thread(main)
+export function allWindows(): Array<OpenWindow> {
+  const link = windowing.get();
+  return link.all();
+}
+
+// The open window the keyboard goes to; none while another app is in front.
+@thread(main)
+export function focusedWindow(): Option<OpenWindow> {
+  const all = allWindows();
+  for (const open of all) {
+    if (open.focused) return Option.some(copy open);
+  }
+  return Option.none;
+}
+
+// Like openWindow, for the windowOpen grant: false when the app has no window
+// by that name.
+@thread(main)
+internal function openPublished(in name: String, in key: String): boolean {
+  const link = windowing.get();
+  return link.open(copy name, copy key);
+}
+
+// The App App.create() made, which the calls above reach through this link:
+// zapp.zs imports this module, so this one can't name App.
+@thread(main)
+internal class Windowing {
+  open: @thread(main) (name: String, key: String) => boolean;
+  close: @thread(main) (name: String, key: String) => void;
+  all: @thread(main) () => Array<OpenWindow>;
+}
+
+const windowing = Once<Windowing>();
+
+// Makes `link` the one the calls above use, until the lifetime is dropped.
+@thread(main)
+internal function publishWindowing(link: Windowing): OnceLifetime<Windowing> {
+  return windowing.initialize(move link);
+}

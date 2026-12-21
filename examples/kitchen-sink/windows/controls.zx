@@ -5,7 +5,8 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
-import { Async, Button, Checkbox, Color, Column, ControlSize, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, Window, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { Async, Button, Checkbox, Color, Column, ControlSize, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { Window } from "zapp/window";
 import { FormRow } from "../components/form-row.zs";
 import { state } from "../state.zs";
 

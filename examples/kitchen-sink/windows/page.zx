@@ -1,7 +1,8 @@
 @thread(main);
 
 import { Bridge } from "zapp/bridge";
-import { WebStorage, WebView, Window } from "zapp";
+import { WebStorage, WebView } from "zapp";
+import { Window } from "zapp/window";
 
 // The demo page in a window of its own, keeping its cookies, localStorage
 // and cache in `storage`. The page's Storage section counts its visits there.
