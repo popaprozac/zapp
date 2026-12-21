@@ -16,11 +16,15 @@ export class ZxError extends Error {
   }
 }
 
-export function compile(source: string, file: string, contract: Contract): string {
-  const out = new Compiler(source, file, contract).code(0, false).out;
+// `closings`, when given, gets each tag's name and its closing tag's name, as
+// offsets in `source`, for an editor to color both alike.
+export function compile(source: string, file: string, contract: Contract, closings: ClosingTag[] = []): string {
+  const out = new Compiler(source, file, contract, closings).code(0, false).out;
   if (lines(out) !== lines(source)) throw new Error(`zx: ${file} compiled to ${lines(out)} line breaks, not ${lines(source)}`);
   return out;
 }
+
+export type ClosingTag = { open: number; close: number; length: number };
 
 type Attr = { at: number; ws: string; name: string; kind: "true" | "string" | "expr" | "element"; out: string; source: string };
 
@@ -40,6 +44,7 @@ class Compiler {
     readonly src: string,
     readonly file: string,
     readonly contract: Contract,
+    readonly closings: ClosingTag[],
   ) {}
 
   fail(at: number, reason: string): never {
@@ -209,6 +214,7 @@ class Compiler {
       if (s.startsWith("</", i)) {
         const close = match(/<\/\s*([\w.]*)\s*>/y, s, i);
         if (close === undefined || close.slice(2, -1).trim() !== tag) this.fail(i, `expected </${tag}>`);
+        if (tag) this.closings.push({ open: open + 1, close: i + close.indexOf(tag, 2), length: tag.length });
         return { children, end: i + close.length, region: s.slice(at, i), after: breaks(close) };
       }
       if (s[i] === "<") {

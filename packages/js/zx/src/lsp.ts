@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { columnMaps } from "./columns.ts";
 import { completions, hover } from "./editor.ts";
-import { type Contract, ZxError, cachedContract, emit, loadContract, projectFolder, write } from "./zx.ts";
+import { type ClosingTag, type Contract, ZxError, cachedContract, emit, loadContract, projectFolder, write } from "./zx.ts";
 
 type Message = { id?: number | string; method?: string; params?: any; result?: unknown; error?: { code: number; message: string } };
 type Position = { line: number; character: number };
@@ -31,6 +31,7 @@ type Document = {
   version: number;
   z?: string; // the Z from the last text that compiled
   zSource?: string; // that text
+  closings: ClosingTag[]; // its tags' names and their closing tags', to color alike
   lines?: Map<number, number[]>; // each .zs line's columns in zSource, as asked for
   zVersion: number; // what Z's server last got
   markup: Diagnostic[]; // zx's own
@@ -112,7 +113,7 @@ async function fromEditor(message: Message): Promise<void> {
         const { uri, text, version } = message.params.textDocument;
         if (!uri.startsWith("file://")) return; // zx needs the project folder the file is in
         const file = decodeURIComponent(new URL(uri).pathname);
-        const document: Document = { uri, file, folder: projectFolder(file), text, version, zVersion: 0, markup: [], checked: [] };
+        const document: Document = { uri, file, folder: projectFolder(file), text, version, zVersion: 0, markup: [], checked: [], closings: [] };
         documents.set(uri, document);
         await refresh(document, "open");
         return;
@@ -225,8 +226,10 @@ async function compile(document: Document, fresh: boolean): Promise<boolean> {
   try {
     const folder = document.folder;
     const text = document.text;
-    document.z = emit(text, document.file, basename(document.file), folder ? await contractFor(folder, fresh) : new Map());
+    const closings: ClosingTag[] = [];
+    document.z = emit(text, document.file, basename(document.file), folder ? await contractFor(folder, fresh) : new Map(), closings);
     document.zSource = text;
+    document.closings = closings;
     document.lines = undefined;
     document.markup = [];
     return true;
@@ -442,26 +445,42 @@ function toSourceLocation(location: { uri: string; range: Range }): { uri: strin
 }
 
 // Z's colors for the .zs, on the .zx: each token zx copied keeps its color at
-// its .zx column; one in text zx added (a field's name, `move () =>`) goes.
+// its .zx column; one in text zx added (a field's name, `move () =>`) goes. A
+// closing tag, which the .zs doesn't hold, takes its tag's colors, as in TSX.
 // Tokens come as five numbers each, their line and column after the last's.
 function toSourceTokens(document: Document, data: number[]): number[] {
-  const source = (document.zSource ?? document.text).split("\n");
+  const text = document.zSource ?? document.text;
+  const source = text.split("\n");
   const generated = (document.z ?? "").split("\n");
-  const out: number[] = [];
+  const tokens: number[][] = [];
+  const at = new Map<string, number[]>();
   let line = 0;
   let character = 0;
-  let lastLine = 0;
-  let lastCharacter = 0;
-  for (let at = 0; at + 4 < data.length; at += 5) {
-    const [deltaLine, deltaCharacter, length, type, modifiers] = data.slice(at, at + 5) as [number, number, number, number, number];
+  for (let next = 0; next + 4 < data.length; next += 5) {
+    const [deltaLine, deltaCharacter, length, type, modifiers] = data.slice(next, next + 5) as [number, number, number, number, number];
     line += deltaLine;
     character = deltaLine === 0 ? character + deltaCharacter : deltaCharacter;
     const start = lineColumns(document, line)[character];
-    const text = generated[line]?.slice(character, character + length);
-    if (start === undefined || !text || source[line]?.slice(start, start + length) !== text) continue;
-    out.push(line - lastLine, line === lastLine ? start - lastCharacter : start, length, type, modifiers);
-    lastLine = line;
-    lastCharacter = start;
+    const copied = generated[line]?.slice(character, character + length);
+    if (start === undefined || !copied || source[line]?.slice(start, start + length) !== copied) continue;
+    const token = [line, start, length, type, modifiers];
+    tokens.push(token);
+    at.set(`${line}:${start}`, token);
+  }
+  for (const { open, close, length } of document.closings) {
+    const from = positionAt(text, open);
+    const to = positionAt(text, close);
+    for (let offset = 0; offset < length; offset++) {
+      const token = at.get(`${from.line}:${from.character + offset}`);
+      if (token) tokens.push([to.line, to.character + offset, ...token.slice(2)]);
+    }
+  }
+  tokens.sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!);
+  const out: number[] = [];
+  let last = [0, 0];
+  for (const [line, start, length, type, modifiers] of tokens as [number, number, number, number, number][]) {
+    out.push(line - last[0]!, line === last[0] ? start - last[1]! : start, length, type, modifiers);
+    last = [line, start];
   }
   return out;
 }

@@ -1100,7 +1100,8 @@ doesn't compile, so a new platform's work list is the traits, its
   column (`src/columns.ts` aligns the characters a `.zs` line copied from its
   `.zx` line): z's errors as you type, hover outside markup, go to
   definition (into a `.zs` zx wrote, its `.zx`), and Z's colors on the Z the
-  `.zx` holds; a color on text zx added is dropped. It writes the `.zs` on
+  `.zx` holds, with a closing tag in its tag's colors, as in TSX; a color on
+  text zx added is dropped. It writes the `.zs` on
   open and save, because `z lsp` checks the unsaved Z only of a file on
   disk. Hover and completion on markup are its own (`src/editor.ts`), from the props contract: a tag
   shows its struct's fields and doc comment, a prop its field's type and

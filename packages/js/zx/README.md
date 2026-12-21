@@ -72,7 +72,8 @@ checkout's code. It gives:
 - z's errors as you type, on the `.zx` line and column, with a hint to
   write `{flag.get()}` where a Signal is given in place of its value;
 - Z's hover elsewhere, go to definition (a definition in a `.zs` zx wrote
-  opens its `.zx`), and Z's colors on the Z zx copied.
+  opens its `.zx`), and Z's colors on the Z zx copied, with a closing tag
+  in its tag's colors.
 
 Its language server, `src/lsp.ts`, compiles each open `.zx` in memory and
 gives the Z to `z lsp` as the `.zs` beside it. It asks at the same place in

@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { ZxError, compile } from "../src/compile.ts";
+import { type ClosingTag, ZxError, compile } from "../src/compile.ts";
 import { type Metadata, contract } from "../src/contract.ts";
 
 const rules = contract([JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "metadata.json"), "utf8")) as Metadata]);
@@ -29,6 +29,14 @@ for (const name of readdirSync(golden).filter((f) => f.endsWith(".zx"))) {
 test("a closing tag may break its line, and the lines stay the .zx file's", () => {
   expect(zx("<Spacer></Spacer\n>;")).toBe("Spacer({})\n;");
   expect(zx("<Column>\n  <>\n    <Spacer/>\n  </\n  >\n</Column>")).toBe("Column({ children: Array<View>(\n  \n    Spacer({}),\n  \n\n) })");
+});
+
+test("each closing tag's name is recorded with its tag's, for an editor to color alike", () => {
+  const source = "<Column>\n  <>\n    <Spacer></ Spacer >\n  </>\n</Column>";
+  const closings: ClosingTag[] = [];
+  compile(source, "app.zx", rules, closings);
+  const names = closings.map(({ open, close, length }) => [source.slice(open, open + length), source.slice(close, close + length)]);
+  expect(names).toEqual([["Spacer", "Spacer"], ["Column", "Column"]]);
 });
 
 test("a < only starts markup where an expression starts", () => {

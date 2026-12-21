@@ -253,6 +253,26 @@ test("z lsp's hover, definitions and colors land on the .zx", async () => {
   ].flat());
 });
 
+test("a closing tag takes its tag's colors, on its own line too", async () => {
+  folder = fakeApp({});
+  const uri = `file://${join(folder, "app.zx")}`;
+  const text = "const count = 1;\nconst a = <Label>\n  {count}\n</Label>;\n";
+  const lsp = await start({ ...process.env, FAKE_Z_LSP: "1" });
+  const checked = lsp.diagnostics(uri, (all) => all.some((d) => d.source === "z"));
+  lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text } } });
+  await checked;
+  const tokens = (await lsp.request("textDocument/semanticTokens/full", { textDocument: { uri } })) as { data: number[] };
+  expect(tokens.data).toEqual([
+    [0, 0, 5, 0, 0], // const
+    [0, 6, 5, 1, 0], // count
+    [1, 0, 5, 0, 0], // const
+    [0, 6, 1, 1, 0], // a
+    [0, 5, 5, 1, 0], // Label, at 11
+    [1, 3, 5, 1, 0], // count
+    [1, 2, 5, 1, 0], // the closing Label, as the opening one
+  ].flat());
+});
+
 test("columns map through the text zx adds", () => {
   const source = "const a = <Label>{count}</Label>;";
   const generated = "const a = Label({ text: move () => count });";
