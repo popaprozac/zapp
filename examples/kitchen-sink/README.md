@@ -18,7 +18,8 @@ its menu adds Add One.
   `Pressable`, a `DropTarget` that takes files from Finder, text in the
   bundled `skeleton` font) beside a WebView. Show details and the painted
   card's Fade use `animate`: the details grow open and shrink shut while
-  the views below them slide, and the card fades. The
+  the views below them slide, and the card fades. The window's `size` signal
+  shows its size as you drag an edge; Default and Larger animate it there. The
   page shares signals with Z, calls Z commands (one as a cancellable task),
   posts on a channel, and tries every platform grant: clipboard, shell,
   dialogs (sheets on the page's window), downloads, window controls and

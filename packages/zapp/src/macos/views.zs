@@ -371,6 +371,22 @@ export class MacWindow implements NativeWindow {
     if (value != window.zoomed) window.zoom(null);
   }
 
+  function contentSize(): Size {
+    const window = this.window;
+    const content = window.contentRectForFrameRect(window.frame);
+    return Size({ width: math.toF32(content.size.width), height: math.toF32(content.size.height) });
+  }
+
+  // From the top-left corner: AppKit's frames grow up from the bottom-left.
+  function setContentSize(size: Size): void {
+    let window = this.window;
+    const old = window.frame;
+    const content = window.contentRectForFrameRect(old);
+    const resized = window.frameRectForContentRect(WebKit.NSMakeRect(content.origin.x, content.origin.y, f64(size.width), f64(size.height)));
+    const top = old.origin.y + old.size.height;
+    window.setFrame(WebKit.NSMakeRect(old.origin.x, top - resized.size.height, resized.size.width, resized.size.height), display: true);
+  }
+
   // shortcut: a popover's own window isn't Zapp's, so focus moving inside a
   // popover reports only when key state changes, and a view in a popover
   // takes focus only while it's open. Upgrade if popovers need focus.
@@ -1311,9 +1327,8 @@ function paneController(root: HostView, width: f64): WebKit.NSViewController {
 internal function makeWindow(in spec: WindowSpec): AppWindow {
   const minWidth = f64(spec.minWidth);
   const minHeight = f64(spec.minHeight);
-  // AppKit applies the minimum only to the user's resizing.
-  const width = f64(spec.width) < minWidth ? minWidth : f64(spec.width);
-  const height = f64(spec.height) < minHeight ? minHeight : f64(spec.height);
+  const width = f64(spec.width);
+  const height = f64(spec.height);
   let style = WebKit.NSWindowStyleMaskTitled | WebKit.NSWindowStyleMaskClosable | WebKit.NSWindowStyleMaskMiniaturizable;
   if (spec.resizable) style = style | WebKit.NSWindowStyleMaskResizable;
   // Panes run the window's full height, under the title bar.
@@ -1321,6 +1336,9 @@ internal function makeWindow(in spec: WindowSpec): AppWindow {
   let native = new AppWindow(WebKit.NSMakeRect(0, 0, width, height), style);
   native.releasedWhenClosed = false;
   native.contentMinSize = WebKit.NSMakeSize(minWidth, minHeight);
+  // AppKit's default maximum is no limit.
+  const most = native.contentMaxSize;
+  native.contentMaxSize = WebKit.NSMakeSize(spec.maxWidth > 0 ? f64(spec.maxWidth) : most.width, spec.maxHeight > 0 ? f64(spec.maxHeight) : most.height);
   if (spec.hiddenTitleBar) {
     native.titlebarAppearsTransparent = true;
     native.titleVisibility = WebKit.NSWindowTitleHidden;
@@ -1909,8 +1927,7 @@ class SplitView extends WebKit.NSSplitView {
 class AppWindow extends WebKit.NSWindow {
   private focus: Option<Weak<FocusReport>>;
   private displayLink: QuartzCore.CADisplayLink | null;   // only while a transition runs
-  private viewLink: QuartzCore.CADisplayLink | null;      // only while views in it move
-  private viewTicks: Option<Weak<ViewTicks>>;           // the MacWindow holds it
+  private viewTarget: WebKit.NSResponder;   // a ViewTickTarget: a native field holds it as its AppKit class
   private startFrame: WebKit.CGRect;
   private targetFrame: WebKit.CGRect;
   private restoreFrame: WebKit.CGRect;   // what unzooming returns to
@@ -1935,8 +1952,7 @@ class AppWindow extends WebKit.NSWindow {
       defer: false
     );
     this.displayLink = null;
-    this.viewLink = null;
-    this.viewTicks = Option.none;
+    this.viewTarget = new ViewTickTarget();
     this.startFrame = rect;
     this.targetFrame = rect;
     this.restoreFrame = rect;
@@ -2126,26 +2142,20 @@ class AppWindow extends WebKit.NSWindow {
   // the window can't animate now.
   function startViewTicks(inout this, ticks: ViewTicks): boolean {
     if (!this.canAnimate()) return false;
-    this.viewTicks = Option.some(weak ticks);
-    if (this.viewLink == null) this.viewLink = createViewDisplay(this);
+    const target = this.viewTarget;
+    if (target instanceof ViewTickTarget) {
+      let ticking = target;
+      ticking.start(this, ticks);
+    }
     return true;
   }
 
-  function onViewTick(inout this, in link: QuartzCore.CADisplayLink): void as "zappViewTick:" {
-    const active = this.viewLink;
-    if (active == null || link != active) {
-      link.invalidate();
-      return;
-    }
-    if (!ticked(copy this.viewTicks, link.targetTimestamp)) this.stopViewTicks();
-  }
-
-  // The link retains the window, so ticking ends by invalidating it.
   private function stopViewTicks(inout this): void {
-    this.viewTicks = Option.none;
-    const link = this.viewLink;
-    if (link != null) link.invalidate();
-    this.viewLink = null;
+    const target = this.viewTarget;
+    if (target instanceof ViewTickTarget) {
+      let ticking = target;
+      ticking.stop();
+    }
   }
 
   // WindowEvents reports the close, from inside super.close(). Calls into
@@ -2222,9 +2232,43 @@ function ticked(link: Option<Weak<ViewTicks>>, time: f64): boolean {
 }
 
 // A display link on the window's screen, ticking at up to its refresh rate.
+// What a window's view display link calls: an object of its own, not the
+// window, so a tick can resize the window (the window's methods trap while
+// one of them runs). A responder only because Z subclasses only AppKit's
+// main-thread classes; it's in no responder chain.
 @thread(main)
-function createViewDisplay(in window: AppWindow): QuartzCore.CADisplayLink {
-  return scheduled(window, window.displayLinkWithTarget(window, selector: objc.selector(AppWindow.onViewTick)));
+class ViewTickTarget extends WebKit.NSResponder {
+  private link: QuartzCore.CADisplayLink | null;   // only while views move
+  private ticks: Option<Weak<ViewTicks>>;          // the MacWindow holds it
+
+  constructor() {
+    super.init();
+    this.link = null;
+    this.ticks = Option.none;
+  }
+
+  // The link follows `window`'s screen.
+  function start(inout this, in window: AppWindow, ticks: ViewTicks): void {
+    this.ticks = Option.some(weak ticks);
+    if (this.link == null) this.link = scheduled(window, window.displayLinkWithTarget(this, selector: objc.selector(ViewTickTarget.onTick)));
+  }
+
+  function onTick(inout this, in link: QuartzCore.CADisplayLink): void as "zappViewTick:" {
+    const active = this.link;
+    if (active == null || link != active) {
+      link.invalidate();
+      return;
+    }
+    if (!ticked(copy this.ticks, link.targetTimestamp)) this.stop();
+  }
+
+  // The link retains its target, so ticking ends by invalidating it.
+  function stop(inout this): void {
+    this.ticks = Option.none;
+    const link = this.link;
+    if (link != null) link.invalidate();
+    this.link = null;
+  }
 }
 
 @thread(main)

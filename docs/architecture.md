@@ -255,9 +255,10 @@ doesn't compile, so a new platform's work list is the traits, its
   }
   ```
 
-- A window's other options are set once, when it opens. `minWidth` and
-  `minHeight` limit the user's resizing (a smaller `width` or `height` starts
-  at the minimum), and `resizable: false` removes resizing. `titleBar:
+- A window's other options are set once, when it opens. `minWidth`,
+  `minHeight`, `maxWidth`, and `maxHeight` (0: no limit) limit the user's
+  resizing (a `width` or `height` outside them starts at the nearest limit),
+  and `resizable: false` removes resizing. `titleBar:
   TitleBar.hidden` hides the title and makes the title bar transparent, so the
   content runs under the traffic lights. The content must leave room for
   them. A page draws its own title bar by marking elements `data-zapp-drag`
@@ -272,6 +273,16 @@ doesn't compile, so a new platform's work list is the traits, its
   Setting `focused` does nothing. A page gets the state through the same
   signals in its bridge (`BridgeSignal.write("fullscreen", fullscreen)`).
   A `Window(...)` can leave them out.
+- A window's `size` is a two-way `Signal<Size>` of its content size in
+  points. The window opens at it in place of `width` and `height`, writes it
+  as the user resizes or zooms, and resizes to what's set, keeping its
+  top-left corner. A size outside the limits is clamped, and the signal takes
+  what the window shows; while the window is full screen, a set changes
+  nothing. Under `animate`, the window steps to the new size at each display
+  tick, on the animation's curve, and lays out each step as a drag does. The
+  signal holds where it's going, and a new set turns it back from where it
+  shows. A view that the same `animate` is moving jumps to its place once a
+  step of the window's resize moves it.
 - A window can have a `Sidebar` and an `Inspector`, panes before and after
   its content, and a `toolbar`. In markup they are the window's first and
   last children; in Z, `Window({ sidebar: Sidebar({ ... }), inspector:

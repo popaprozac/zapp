@@ -9,7 +9,7 @@ import { Button, Column, Each, Show, Spacer, Text } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Box, Curve, ImageSource, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
-import { App, AppOptions, NamedWindow, Window, animate, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
+import { App, AppOptions, NamedWindow, Size, Window, animate, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
@@ -472,6 +472,70 @@ test "a pane's open signal is two-way" {
   expect(shown.get()).toEqual(true);
   host.runLater();
   expect(log.takeStarting(Array<String>("sidebar"))).toEqual("");
+}
+
+@thread(main)
+test "a window's size is two-way: it opens there, the user's resize writes it, and a set resizes within its limits" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const size = rt.signal(Size({ width: 500, height: 400 }));
+  const content: View = Text({ value: () => "Main" });
+  app.open(Window({ title: () => "Main", size: size, minWidth: 300, minHeight: 200, maxWidth: 900, content: content }));
+  expect(log.takeStarting(Array<String>("open", "window size"))).toEqual("open 500x400");
+  // The user drags its edge.
+  host.windows[0].resize(640, 480);
+  expect(sized(size.get())).toEqual("640x480");
+  host.runLater();
+  expect(log.takeStarting(Array<String>("window size"))).toEqual("");
+  size.set(Size({ width: 800, height: 600 }));
+  host.runLater();
+  expect(log.takeStarting(Array<String>("window size"))).toEqual("window size 800x600");
+  // Past its limits, it takes the nearest size it can be.
+  size.set(Size({ width: 2000, height: 100 }));
+  host.runLater();
+  expect(log.takeStarting(Array<String>("window size"))).toEqual("window size 900x200");
+  expect(sized(size.get())).toEqual("900x200");
+  // Full screen keeps its size.
+  host.windows[0].change(WindowState({ fullscreen: true, minimized: false, zoomed: false, focused: false }));
+  size.set(Size({ width: 400, height: 300 }));
+  host.runLater();
+  expect(log.takeStarting(Array<String>("window size"))).toEqual("");
+  expect(sized(size.get())).toEqual("900x200");
+}
+
+@thread(main)
+test "under animate, a window steps to its new size each tick, turning back from where it shows" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const size = rt.signal(Size({ width: 400, height: 300 }));
+  const content: View = Text({ value: () => "Main" });
+  app.open(Window({ title: () => "Main", size: size, content: content }));
+  host.runLater();
+  log.clear();
+  app.animate((): void => size.set(Size({ width: 600, height: 500 })), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.2);
+  // The signal holds where it's going, not each step.
+  expect(sized(size.get())).toEqual("600x500");
+  expect(log.takeStarting(Array<String>("ticks", "window size"))).toEqual("ticks\nwindow size 400x300\nwindow size 500x400");
+  // Sent back half way, it turns from there.
+  app.animate((): void => size.set(Size({ width: 400, height: 300 })), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  window.tick(11);
+  window.tick(11.2);
+  window.tick(11.4);
+  expect(log.takeStarting(Array<String>("ticks", "window size"))).toEqual("window size 500x400\nwindow size 450x350\nwindow size 400x300\nticks end");
+  expect(sized(size.get())).toEqual("400x300");
+}
+
+function sized(size: Size): String {
+  return `${i32(size.width)}x${i32(size.height)}`;
 }
 
 @thread(main)

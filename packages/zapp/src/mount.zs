@@ -55,9 +55,18 @@ struct Motion {
   clipped: boolean;   // cut to its bounds until it arrives
 }
 
+// The window's content on its way to a new size, a step at each display tick.
+struct WindowMotion {
+  origin: Size;
+  destination: Size;
+  animation: Animation;
+  start: f64;         // the first tick's time; -1 before it
+}
+
 @thread(main)
 class Motions {
   items: Array<Motion>;
+  window: Option<WindowMotion>;
   ticking: boolean;
 }
 
@@ -154,6 +163,7 @@ export class WindowTree {
   minimized: Option<Signal<boolean>>;
   zoomed: Option<Signal<boolean>>;
   focused: Option<Signal<boolean>>;
+  size: Option<Signal<Size>>;
   sidebarShown: Option<Signal<boolean>>;
   inspectorShown: Option<Signal<boolean>>;
   focusBindings: Array<FocusBinding>;
@@ -177,12 +187,13 @@ export class WindowTree {
       minimized: Option.none,
       zoomed: Option.none,
       focused: Option.none,
+      size: Option.none,
       sidebarShown: Option.none,
       inspectorShown: Option.none,
       focusBindings: Array<FocusBinding>(),
       arranging: false,
       animation: Option.none,
-      motions: new Motions({ items: Array<Motion>(), ticking: false }),
+      motions: new Motions({ items: Array<Motion>(), window: Option.none, ticking: false }),
       entering: Array<Entering>(),
       rt: rt,
       name: "",
@@ -377,6 +388,58 @@ export class WindowTree {
     this.focused = focused;
   }
 
+  // Two-way, as bindState: the window writes the signal when the user
+  // resizes it, and setting it resizes the window. A size past `min` or `max`
+  // (0: no limit) is clamped, and the signal takes what the window shows;
+  // full screen keeps its size. Under an animation the window steps there
+  // each tick, from where it shows, and the signal holds where it's going.
+  function bindSize(inout this, size: Signal<Size>, min: Size, max: Size): void {
+    const link = weak this;
+    const wanted = size;
+    this.effects.items.push(move (): void => {
+      const want = wanted.get();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => {
+          let live = tree;
+          const fits = within(want, min, max);
+          if (live.native.state().fullscreen) {
+            const shown = live.native.contentSize();
+            if (!sameSize(want, shown)) wanted.set(shown);
+          } else if (!sameSize(want, fits)) wanted.set(fits);   // the write lands in this flush
+          else live.resizeTo(fits);
+        }
+        failure(error) => {}
+      }
+    });
+    this.size = Option.some(size);
+  }
+
+  function resizeTo(inout this, size: Size): void {
+    let motions = this.motions;
+    match (in motions.window) {
+      some(going) => {
+        if (sameSize(going.destination, size)) return;
+      }
+      none => {}
+    }
+    const shown = this.native.contentSize();
+    const animation = copy this.animation;
+    match (animation) {
+      some(how) => {
+        if (sameSize(shown, size)) motions.window = Option.none;
+        else {
+          motions.window = Option.some(WindowMotion({ origin: shown, destination: size, animation: how, start: -1 }));
+          this.startTicking();
+        }
+      }
+      none => {
+        motions.window = Option.none;
+        if (!sameSize(shown, size)) this.native.setContentSize(size);
+      }
+    }
+  }
+
   // Lays the tree out when the platform resizes it, updates the state
   // signals when the window changes, and calls `closed` when it closes.
   function listen(inout this, closed: @thread(main) (tree: WindowTree) => void): void {
@@ -445,6 +508,13 @@ export class WindowTree {
     match (in this.focused) {
       some(signal) => {
         changed = report(in signal, now.focused) || changed;
+      }
+      none => {}
+    }
+    match (in this.size) {
+      some(signal) => {
+        // Moving to a size, the signal already holds it.
+        if (!this.resizing()) changed = reportSize(in signal, this.native.contentSize()) || changed;
       }
       none => {}
     }
@@ -638,9 +708,16 @@ export class WindowTree {
     motions.items = move kept;
   }
 
+  function resizing(): boolean {
+    match (in this.motions.window) {
+      some(going) => return true;
+      none => return false;
+    }
+  }
+
   function startTicking(inout this): void {
     let motions = this.motions;
-    if (motions.ticking || motions.items.length == 0) return;
+    if (motions.ticking || (motions.items.length == 0 && !this.resizing())) return;
     const link = weak this;
     const started = this.native.startTicks(move (time: f64): boolean => {
       let going = false;
@@ -658,10 +735,28 @@ export class WindowTree {
     else this.arriveAll();
   }
 
-  // One display tick: each moving view a step on. False once none moves.
+  // One display tick: the window and each moving view a step on. False once
+  // none moves. The window goes first: resizing it lays the tree out again.
   function tick(inout this, time: f64): boolean {
     let motions = this.motions;
     const scale = this.native.scale();
+    const window = copy motions.window;
+    match (window) {
+      some(going) => {
+        let step = going;
+        if (step.start < 0) step.start = time;
+        const duration = step.animation.duration;
+        const progress = duration <= 0 ? f32(1) : math.toF32((time - step.start) / duration);
+        const done = progress >= 1;
+        const origin = Frame({ x: 0, y: 0, width: step.origin.width, height: step.origin.height });
+        const destination = Frame({ x: 0, y: 0, width: step.destination.width, height: step.destination.height });
+        const frame = done ? destination : between(origin, destination, eased(step.animation.curve, progress), scale);
+        // Arrived, the window reports its size again: what it settled on.
+        motions.window = done ? Option.none : Option.some(step);
+        this.native.setContentSize(Size({ width: frame.width, height: frame.height }));
+      }
+      none => {}
+    }
     let still = Array<Motion>();
     let gone = Array<ViewId>();
     let index: usize = 0;
@@ -683,7 +778,7 @@ export class WindowTree {
     for (const view of gone) {
       this.removeViews(view);
     }
-    if (motions.items.length > 0) return true;
+    if (motions.items.length > 0 || this.resizing()) return true;
     motions.ticking = false;
     return false;
   }
@@ -695,6 +790,15 @@ export class WindowTree {
     while (index < motions.items.length) {
       motions.items[index].start = 0;
       index = index + 1;
+    }
+    const window = copy motions.window;
+    match (window) {
+      some(going) => {
+        let arriving = going;
+        arriving.start = 0;
+        motions.window = Option.some(arriving);
+      }
+      none => {}
     }
     let ending = this.tick(1e9);
     ending = false;
@@ -1313,11 +1417,33 @@ function chainY(in chain: Array<Node>): Option<f32> {
   return Option.some(y);
 }
 
+// Untracked: a resize Zapp sets reports from inside the effect that set it.
 @thread(main)
 function report(in signal: Signal<boolean>, actual: boolean): boolean {
-  if (signal.get() == actual) return false;
+  if (signal.peek() == actual) return false;
   signal.set(actual);
   return true;
+}
+
+@thread(main)
+function reportSize(in signal: Signal<Size>, actual: Size): boolean {
+  if (sameSize(signal.peek(), actual)) return false;
+  signal.set(actual);
+  return true;
+}
+
+function sameSize(left: Size, right: Size): boolean {
+  return left.width == right.width && left.height == right.height;
+}
+
+// `size` no smaller than `min` and, where `max` is above 0, no larger.
+internal function within(size: Size, min: Size, max: Size): Size {
+  return Size({ width: limited(size.width, min.width, max.width), height: limited(size.height, min.height, max.height) });
+}
+
+function limited(value: f32, min: f32, max: f32): f32 {
+  const capped = max > 0 && value > max ? max : value;
+  return capped < min ? min : capped;
 }
 
 function filling(style: Style): Style {
