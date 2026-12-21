@@ -2,7 +2,8 @@
 
 import { Align, Insets, Length, Style } from "layout";
 import { Button, CalendarDate, Checkbox, Color, Column, DatePicker, DatePickerKind, Row, Spacer, Stepper, Text, TextArea, View, signal } from "zapp";
-import { Window, WindowRef } from "zapp/window";
+import { Window, WindowRef, WindowShortcut } from "zapp/window";
+import { Key, Shortcut } from "zapp/menu";
 import { MessageOptions } from "zapp/dialog";
 import { Signal } from "signals";
 import { FormRow } from "../components/form-row.zs";
@@ -10,7 +11,8 @@ import { FormRow } from "../components/form-row.zs";
 // A stepper, a date picker of each kind, and a text area that fills the rest,
 // each two-way with the signal the text beside it reads. Edit gives the notes
 // keyboard focus through the same kind of signal. Closing the window, or
-// quitting, with unsaved notes asks to save them first.
+// quitting, with unsaved notes asks to save them first. ⌘S, this window's own
+// shortcut, saves them while they're unsaved; otherwise the key goes on.
 export function datesWindow(): Window {
   const copies = signal(f64(2));
   const due = signal(CalendarDate({ year: 2026, month: 12, day: 24 }));
@@ -21,7 +23,12 @@ export function datesWindow(): Window {
   const window = new WindowRef();
   return (
     <Window title="Notes and Dates" width={440} height={540} minWidth={380} minHeight={480} ref={window}
-      onCloseRequest={await closeNotes(window, notes, saved)}>
+      onCloseRequest={await closeNotes(window, notes, saved)}
+      shortcuts={Array<WindowShortcut>(WindowShortcut({
+        shortcut: Shortcut({ key: Key.s }),
+        enabled: move () => notes.get() != saved.get(),
+        onPress: move () => saved.set(notes.get()),
+      }))}>
       <Column style={{ gap: 12, padding: Insets.all(16) }}>
         <FormRow label="Copies">
           <Stepper value={copies} min={1.0} max={10.0} />

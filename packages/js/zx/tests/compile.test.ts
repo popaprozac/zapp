@@ -46,6 +46,20 @@ test("a < only starts markup where an expression starts", () => {
   expect(zx("const v = `${<Spacer/>}`;")).toBe("const v = `${Spacer({})}`;");
 });
 
+test("children fill a required view ahead of a list with a default", () => {
+  const view = { name: "View", kind: "trait", exported: true, typeSignature: null };
+  const key = { name: "Key", kind: "struct", exported: true, typeSignature: { fields: [], implementedTraits: [] } };
+  const line = { name: "Line", kind: "struct", exported: true, typeSignature: { fields: [], implementedTraits: ["View"] } };
+  const fields = [
+    { name: "keys", typeName: "Array<Key>", hasDefault: true, optionalField: false },
+    { name: "content", typeName: "View", hasDefault: false, optionalField: false },
+  ];
+  const frame = { name: "Frame", kind: "struct", exported: true, typeSignature: { fields, implementedTraits: [] } };
+  const small = contract([{ schemaVersion: 1, modules: [{ path: "/ui.zs", symbols: [view, key, line, frame] }] } as Metadata]);
+  expect(compile("<Frame><Line/></Frame>", "app.zx", small)).toBe("Frame({ content: Line({}) })");
+  expect(compile("<Frame keys={k}><Line/></Frame>", "app.zx", small)).toBe("Frame({ keys: k, content: Line({}) })");
+});
+
 test("an async closure prop's value is the body of an async closure", () => {
   const field = { name: "onCloseRequest", typeName: "Option<@thread(main) async () => boolean>", hasDefault: true, optionalField: true };
   const window = { name: "Frame", kind: "struct", exported: true, typeSignature: { fields: [field], implementedTraits: [] } };

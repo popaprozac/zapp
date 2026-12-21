@@ -329,6 +329,63 @@ function appName(): String {
   return name;
 }
 
+// A window's shortcuts as a menu that's never shown, so AppKit matches keys
+// against them as it does against the menu bar. Each item asks `pressed`
+// and records in `press` whether its shortcut ran: AppKit counts a matched
+// item as handled even when it does nothing.
+@thread(main)
+internal class ShortcutPress {
+  ran: boolean;
+}
+
+@thread(main)
+internal class ShortcutMenu {
+  native: WebKit.NSMenu;
+  connections: Array<objc.Connection>;
+  press: ShortcutPress;
+}
+
+@thread(main)
+internal function shortcutMenu(in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): ShortcutMenu {
+  const menu = WebKit.NSMenu.alloc().initWithTitle("");
+  menu.autoenablesItems = false;
+  const press = new ShortcutPress({ ran: false });
+  let connections = Array<objc.Connection>();
+  let index: usize = 0;
+  while (index < shortcuts.length) {
+    const item = WebKit.NSMenuItem.alloc().init();
+    applyShortcut(in shortcuts[index], item);
+    const at = index;
+    const asks = pressed;
+    const records = press;
+    connections.push(objc.connect(item, move (): void => {
+      records.ran = asks(at);
+    }));
+    menu.addItem(item);
+    index = index + 1;
+  }
+  return new ShortcutMenu({ native: menu, connections: connections, press: press });
+}
+
+// Whether `event` ran one of the window's shortcuts.
+@thread(main)
+internal function shortcutRan(link: Option<Weak<ShortcutMenu>>, event: WebKit.NSEvent): boolean {
+  match (in link) {
+    some(weakMenu) => {
+      const upgraded = attempt weakMenu.upgrade();
+      match (upgraded) {
+        success(menu) => {
+          const press = menu.press;
+          press.ran = false;
+          return menu.native.performKeyEquivalent(event) && press.ran;
+        }
+        failure(error) => return false;
+      }
+    }
+    none => return false;
+  }
+}
+
 @thread(main)
 function applyShortcut(in shortcut: Shortcut, item: WebKit.NSMenuItem): void {
   let text = TextBuffer();

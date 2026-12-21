@@ -22,6 +22,7 @@ import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
 import { Adaptive, App, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, Text, TextAlign, TextStyle, View, WebStorage, WebView, specOf } from "../src/zapp.zs";
 import { TitleBar, Window, WindowRef } from "../src/window.zs";
+import { Key, Shortcut } from "../src/menu.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
@@ -632,6 +633,52 @@ function mouse(type: WebKit.NSEventType, in view: WebKit.NSView, x: f64, y: f64)
 class Returns {
   primary: i32;
   submits: i32;
+}
+
+class Unlock {
+  on: boolean;
+}
+
+// ⌘ and a letter, as AppKit asks the window about a key equivalent.
+@thread(main)
+function commandKey(native: WebKit.NSWindow, letter: String, keyCode: u16): boolean {
+  const event = WebKit.NSEvent.keyEventWithType(WebKit.NSEventTypeKeyDown, location: WebKit.NSMakePoint(0, 0),
+    modifierFlags: WebKit.NSEventModifierFlagCommand, timestamp: 0, windowNumber: native.windowNumber,
+    context: null, characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: keyCode);
+  if (event == null) return false;
+  return native.performKeyEquivalent(event);
+}
+
+@thread(main)
+test "a window's shortcut runs ahead of a page that has focus; one that doesn't run leaves the key to the window" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const presses = new Presses({ count: 0 });
+  const unlock = new Unlock({ on: false });
+  const keys = Array<Shortcut>(Shortcut({ key: Key.k }), Shortcut({ key: Key.j }));
+  window.setShortcuts(in keys, move (index: usize): boolean => {
+    if (index == 1 && !unlock.on) return false;
+    presses.count = presses.count + 1;
+    return true;
+  });
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  const page = WebKit.WKWebView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 100, 100), configuration: WebKit.WKWebViewConfiguration.alloc().init());
+  const content = native.contentView;
+  if (content != null) content.addSubview(page);
+  native.makeFirstResponder(page);
+  expect(commandKey(native, "k", 40)).toEqual(true);   // kVK_ANSI_K
+  expect(presses.count).toEqual(1);
+  const passed = commandKey(native, "j", 38);          // kVK_ANSI_J, while it can't run
+  expect(presses.count).toEqual(1);
+  native.makeFirstResponder(null);
+  expect(commandKey(native, "j", 38)).toEqual(false);  // nothing else in the window takes it
+  unlock.on = true;
+  expect(commandKey(native, "j", 38)).toEqual(true);
+  expect(presses.count).toEqual(2);
+  expect(commandKey(native, "x", 7)).toEqual(false);   // no shortcut
+  expect(presses.count).toEqual(2);
 }
 
 // Return, typed into whatever has keyboard focus in `window`.

@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
-import { Menu, MenuItem } from "./menu.zs";
+import { Menu, MenuItem, Shortcut } from "./menu.zs";
 
 @thread(main)
 export trait Host {
@@ -383,6 +383,11 @@ export trait NativeWindow {
   function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId;
   function setPaneShown(pane: WindowPane, shown: boolean): void;
   function setPaneLimits(pane: WindowPane, limits: PaneLimits): void;
+  // The window's own shortcuts, set once. While it's the key window, a key
+  // that matches one calls `pressed` with its index, ahead of the focused
+  // view, a page and the menu bar. `pressed` answers whether it ran; when it
+  // didn't, the key goes on as if no shortcut matched.
+  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void;
   // The window's toolbar, replacing any before it; its buttons and search
   // fields are unlabeled until setToolbarLabel. `pressed` with a button's
   // index in `items`; `edited` with a search field's index and its text as the

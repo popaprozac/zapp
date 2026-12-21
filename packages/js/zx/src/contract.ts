@@ -74,15 +74,19 @@ function prop(typeName: string, traits: Set<string>, structs: Set<string>): Prop
 }
 
 // Children go to the only children field, else the only required builder or
-// view field. Text goes to the first required `() => String` field.
+// view field. A children field with a default comes after those, so Window's
+// shortcuts leave its children to its content. Text goes to the first
+// required `() => String` field.
 function targets(fields: Field[]): { children?: string; text?: string } {
-  const only = (list: Field[]) => (list.length === 1 ? list[0]!.name : undefined);
+  const only = (list: Field[]) => (list.length === 1 ? list[0] : undefined);
+  const list = only(fields.filter((f) => f.kind === "children"));
   const children =
-    only(fields.filter((f) => f.kind === "children")) ??
+    (list?.required ? list : undefined) ??
     only(fields.filter((f) => f.kind === "builder" && f.required)) ??
-    only(fields.filter((f) => f.kind === "view" && f.required));
+    only(fields.filter((f) => f.kind === "view" && f.required)) ??
+    list;
   const text = fields.find((f) => f.kind === "closure" && f.required && f.params.length === 0 && f.returns === "String");
-  return { children, text: text?.name };
+  return { children: children?.name, text: text?.name };
 }
 
 // `Name<inner>` gives inner; any other type is itself.

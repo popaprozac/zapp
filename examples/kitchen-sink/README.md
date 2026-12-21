@@ -50,7 +50,9 @@ its menu adds Add One.
   keyboard focus through their `focused` signal, and the text says while
   they have it. Edited notes not yet saved with Save keep the window open
   through its async `onCloseRequest`: closing it, or Quit, asks on a sheet,
-  and Save or Don't Save lets the close or the quit go on.
+  and Save or Don't Save lets the close or the quit go on. ⌘S, a
+  `WindowShortcut` of this window alone, saves them while they're unsaved;
+  once they're saved it does nothing, and the key goes on.
 - **Library**: a window in AppKit's shape, with a sidebar the window's full
   height, the content, an inspector, and a toolbar over all three: a toggle
   for each pane, New Note and Delete (off at none), and a search field. The

@@ -368,6 +368,16 @@ doesn't compile, so a new platform's work list is the traits, its
   logout, and macOS says this app stopped it. `onClosed` runs once the
   window has closed, however it closed, but not when the app quits. Writes
   in either settle after the current event.
+- `Window({ shortcuts: Array<WindowShortcut>(WindowShortcut({ shortcut,
+  enabled, onPress })) })` gives a window keys of its own, set when it opens.
+  While it's the key window, a matching key runs `onPress` and settles, ahead
+  of the focused view, a page in the window, and the menu bar: AppKit asks
+  the key window before the menu bar, and `AppWindow.performKeyEquivalent`
+  tries the shortcuts before its views. On macOS they're the items of a menu
+  that's never shown, so a key matches as a menu item's shortcut does.
+  `enabled` is read at each press; a shortcut that's disabled leaves the key
+  to the views and the menu bar, as if it weren't there (AppKit counts a
+  disabled item's key as handled, so each item reports whether it ran).
 - Actions on a window go through a `WindowRef`: make one, pass it as
   `Window({ ref })`, and call `close`, `destroy`, `minimize`, `zoom`,
   `center`, or `focus` from any callback, including the window's own views (a
@@ -1057,8 +1067,10 @@ doesn't compile, so a new platform's work list is the traits, its
   - Elements fill the struct's one `Array<T>` field of a trait or a struct
     (`children: Array<View>(...)`, `Tabs`' `tabs: Array<Tab>(...)`), else its one required closure returning
     a trait (`Show`'s `child`, `Pressable`'s `content`), else its one
-    required trait-typed field (`Scroll`'s and `Window`'s `content`). A
-    closure child, `{state => <Text>...</Text>}`, is that closure.
+    required trait-typed field (`Scroll`'s and `Window`'s `content`). An
+    `Array<T>` field with a default comes after those two, so `Window`'s
+    `shortcuts` leave its children to `content`. A closure child,
+    `{state => <Text>...</Text>}`, is that closure.
   - An element whose tag is the struct type of one of the parent's fields
     fills that field instead: `<Window>`'s `<Sidebar>` child is `sidebar:
     Sidebar({ ... })`. The other children fill as above and stay together,

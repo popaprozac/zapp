@@ -13,11 +13,11 @@ import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import { Size } from "layout";
 import { Animation, Host, NativeWindow, WindowPane, WindowSpec } from "./host.zs";
-import { Menu, defaultMenu } from "./menu.zs";
+import { Menu, Shortcut, defaultMenu } from "./menu.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
-import { NamedWindow, OpenWindow, Window, WindowRef, Windowing, publishWindowing } from "./window.zs";
+import { NamedWindow, OpenWindow, Window, WindowRef, WindowShortcut, Windowing, publishWindowing } from "./window.zs";
 
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
 export { View } from "./mount.zs";
@@ -1029,6 +1029,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     some(toolbar) => tree.mountToolbar(in toolbar);
     none => {}
   }
+  mountShortcuts(inout tree, in window.shortcuts);
   tree.bindTitle(window.title);
   const limits = Size({ width: window.maxWidth, height: window.maxHeight });
   const least = Size({ width: window.minWidth, height: window.minHeight });
@@ -1052,6 +1053,30 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   tree.focusMoved = Option.some(move (): void => windowsMovedApp(in focuses));
   tree.start();
   return tree;
+}
+
+// Gives the window its shortcuts: a press runs one that's enabled, then settles.
+@thread(main)
+function mountShortcuts(inout tree: WindowTree, in shortcuts: Array<WindowShortcut>): void {
+  if (shortcuts.length == 0) return;
+  let keys = Array<Shortcut>();
+  for (const each of shortcuts) {
+    keys.push(copy each.shortcut);
+  }
+  const all = copy shortcuts;
+  const settle = tree.settle;
+  tree.native.setShortcuts(in keys, move (index: usize): boolean => {
+    match (in all[index].enabled) {
+      some(enabled) => {
+        if (!enabled()) return false;
+      }
+      none => {}
+    }
+    const run = all[index].onPress;
+    run();
+    settle();
+    return true;
+  });
 }
 
 // What the platform makes `window`'s native window from.
