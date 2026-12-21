@@ -3,7 +3,7 @@ import { BridgeError, CommandError, disconnectForTesting } from "../src/index.ts
 import { readText, writeText } from "../src/clipboard.ts";
 import { message, openFile } from "../src/dialog.ts";
 import { showContextMenu } from "../src/menu.ts";
-import { notify } from "../src/notification.ts";
+import { notify, removeNotification } from "../src/notification.ts";
 import { openURL } from "../src/shell.ts";
 import { currentWindow, inDragRegion, openWindow } from "../src/window.ts";
 
@@ -108,6 +108,21 @@ test("notify sends the notification, and one the system won't show rejects with 
   const error = (await refused.catch((error) => error)) as CommandError<{ message: string }>;
   expect(error).toBeInstanceOf(CommandError);
   expect(error.error.message).toBe("Notifications are not allowed for this application");
+});
+
+test("notify sends a notification's buttons, and removeNotification its id", async () => {
+  const sent = page(["zapp.notification.notify", "zapp.notification.remove"]);
+  const shown = notify({ id: "chat-7", title: "Ana", actions: [{ id: "reply", title: "Reply", textField: true }] });
+  const removed = removeNotification("chat-7");
+  await Promise.resolve();   // later messages go at the microtask
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.notification.notify","id":1}\n{"value":{"id":"chat-7","title":"Ana","actions":[{"id":"reply","title":"Reply","textField":true}]}}`,
+    `{"kind":"call","name":"zapp.notification.remove","id":2}\n{"value":"chat-7"}`,
+  ]);
+  deliver(1, { ok: { value: {} } });
+  deliver(2, { ok: { value: {} } });
+  expect(await shown).toBeUndefined();
+  expect(await removed).toBeUndefined();
 });
 
 test("a context menu sends its items with ids and runs the chosen one's onSelect", async () => {

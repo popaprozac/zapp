@@ -41,14 +41,32 @@ export struct MessageOptions {
   critical: boolean = false;
 }
 
-// One notification in the system's notification center. A click on it gives
-// App's onNotificationClick its `id`; posting an `id` again replaces the one
-// shown.
+// One notification in the system's notification center. What the user does
+// with it reaches App's onNotificationClick as a NotificationClick; posting an
+// `id` again replaces the one shown.
 export struct Notification {
   id: String;
   title: String;
   subtitle: String = "";
   body: String = "";
+  actions: Array<NotificationAction> = Array<NotificationAction>();   // its buttons, in order
+}
+
+// A button on a notification. With textField, pressing it shows a text field
+// with a send button titled `title`, and the click carries what was typed.
+export struct NotificationAction {
+  id: String;                     // the click's `action`
+  title: String;
+  destructive: boolean = false;   // it deletes or can't be undone: macOS shows it in red
+  textField: boolean = false;
+  placeholder: String = "";       // the text field's, before anything is typed
+}
+
+// What the user did with one of the app's notifications.
+export struct NotificationClick {
+  id: String;            // the notification's
+  action: String = "";   // the pressed button's id; "" for the notification itself
+  text: String = "";     // what was typed, for a button with a text field
 }
 
 export struct NotificationError {
@@ -138,5 +156,8 @@ export trait Platform {
   function requestNotificationPermission(answer: OneshotSender<NotificationPermission>): void;
   // Hands `notification` to the system: "" once it has it, else why not.
   function postNotification(in notification: Notification, answer: OneshotSender<String>): void;
+  // Takes the app's notification `id` out of the system's list, and one not
+  // shown yet; an id it doesn't have is left alone.
+  function removeNotification(in id: String): void;
 }
 

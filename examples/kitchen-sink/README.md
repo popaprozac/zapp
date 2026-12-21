@@ -24,10 +24,15 @@ forward from any app, or opens it again.
   shows its size as you drag an edge; Default and Larger animate it there. The
   page shares signals with Z, calls Z commands (one as a cancellable task),
   posts on a channel, and tries every platform grant: clipboard, shell,
-  dialogs (sheets on the page's window), downloads, window controls and
-  state, and context menus. A row of native buttons shows dialogs from Z: two
+  dialogs (sheets on the page's window), downloads, notifications, window
+  controls and state, and context menus. A row of native buttons shows
+  dialogs from Z: two
   as sheets on the window, through `mainWindow`, and one as the app's own
-  panel, through `zapp/dialog`. Under the page, a row acts on it through a
+  panel, through `zapp/dialog`. Notify posts a notification from Z with Mark
+  Done, Reply (a text field) and Delete (in red), and Remove Last takes the
+  newest away; the line beside them, and the page's log, show the last one
+  clicked with its button and text, also one used after quitting the app. The
+  page's notification has a Reply field too. Under the page, a row acts on it through a
   `WebViewRef`: Reload, Back and Forward (the page's #history link makes an
   entry to go back from), and Read, which runs a script in the page and shows
   the JSON it returns. The menu

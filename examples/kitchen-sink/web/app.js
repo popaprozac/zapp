@@ -2,7 +2,7 @@ import { BridgeError, CommandError, connect } from "@zapp/client";
 import { readText, writeText } from "@zapp/client/clipboard";
 import { message, openDirectory, openFile, openFiles, saveFile } from "@zapp/client/dialog";
 import { showContextMenu } from "@zapp/client/menu";
-import { notify } from "@zapp/client/notification";
+import { notify, removeNotification } from "@zapp/client/notification";
 import { openURL } from "@zapp/client/shell";
 import { currentWindow, openWindow } from "@zapp/client/window";
 
@@ -65,9 +65,15 @@ $("file").onclick = call("shell.openURL file://", () => openURL("file:///etc/hos
 let notices = 0;
 $("notify").onclick = call("notification.notify", () => {
   notices += 1;
-  return notify({ id: `page-${notices}`, title: "Kitchen Sink", body: `page-${notices} from the page` });
+  return notify({
+    id: `page-${notices}`,
+    title: "Kitchen Sink",
+    body: `page-${notices} from the page`,
+    actions: [{ id: "reply", title: "Reply", textField: true, placeholder: "Say something" }],
+  });
 });
-notificationClick.subscribe((id) => id && log(`clicked notification ${id} (the app's onNotificationClick)`));
+$("unnotify").onclick = call("notification.remove", () => removeNotification(`page-${notices}`));
+notificationClick.subscribe((line) => line && log(`clicked notification ${line} (the app's onNotificationClick)`));
 $("open1").onclick = call("dialog.openFile", () => openFile({ title: "Pick a file" }));
 $("openN").onclick = call("dialog.openFiles", () => openFiles({ title: "Pick some files" }));
 $("dir").onclick = call("dialog.openDirectory", () => openDirectory({ title: "Pick a folder" }));

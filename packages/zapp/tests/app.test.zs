@@ -13,6 +13,7 @@ import { App, AppOptions, Position, Size, animate, appActive, appearance, effect
 import { NamedWindow, OpenWindow, TitleBar, Window, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
+import { NotificationClick } from "../src/notification.zs";
 import { Log, RecordingHost, testScreen } from "./recording.zs";
 
 @thread(main)
@@ -73,7 +74,7 @@ test "each URL the app is asked to open goes to onOpenURL, and ones that come fi
 }
 
 @thread(main)
-test "a notification click goes to onNotificationClick, and one that started the app waits for it" {
+test "a notification click, its button and typed text go to onNotificationClick, and one that started the app waits for it" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -83,13 +84,14 @@ test "a notification click goes to onNotificationClick, and one that started the
   app.open(Window({ title: () => "Main", content: content }));
   // As a click on a notification while the app wasn't running: macOS starts
   // the app and hands the click over before the app's code sets a handler.
-  host.clickNotification("build-41");
-  host.clickNotification("build-42");
+  host.clickNotification(NotificationClick({ id: "build-41" }));
+  host.clickNotification(NotificationClick({ id: "build-42", action: "rerun" }));
   log.clear();
-  app.onNotificationClick(move (id: String): void => clicks.set(`${clicks.get()} ${id}`));
-  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 =  build-41\ntext 1 =  build-41 build-42");
-  host.clickNotification("build-43");   // while it runs; settled at once
-  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 =  build-41 build-42 build-43");
+  app.onNotificationClick(move (click: NotificationClick): void => clicks.set(`${clicks.get()} ${click.id}/${click.action}/${click.text}`));
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 =  build-41//\ntext 1 =  build-41// build-42/rerun/");
+  // while it runs; settled at once
+  host.clickNotification(NotificationClick({ id: "build-43", action: "reply", text: "on it" }));
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 =  build-41// build-42/rerun/ build-43/reply/on it");
 }
 
 @thread(main)
