@@ -330,7 +330,7 @@ class AppHooks {
 // A callback core code gave the window: what fires it, and for which view
 // (its ViewId's index; 0 for the window's own).
 struct Hook {
-  event: String;    // "press", "submit", "resize", "close", "change", or "dismiss"
+  event: String;    // "press", "submit", "resize", "close", "change", "dismiss", or "ended"
   view: usize;
   run: @thread(main) () => void;
 }
@@ -502,6 +502,11 @@ export class RecordingWindow implements NativeWindow {
   // Acting as the user. A view is its ViewId's index, as the log shows it.
   function press(view: usize): void {
     this.fire("press", view);
+  }
+
+  // As a page's web process ending: it crashed, or the system reclaimed it.
+  function endProcess(view: usize): void {
+    this.fire("ended", view);
   }
 
   // What a pressable reports: the pointer over it, the mouse down on it,
@@ -1101,6 +1106,10 @@ export class RecordingWindow implements NativeWindow {
     const view = this.add(parent);
     this.record(`page ${view.index} in ${parent.index}: ${page.entry}`);
     return view;
+  }
+
+  function setProcessEnded(inout this, view: ViewId, ended: @thread(main) () => void): void {
+    this.hooks.push(Hook({ event: "ended", view: view.index, run: ended }));
   }
 
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {

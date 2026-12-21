@@ -563,6 +563,9 @@ export trait NativeWindow {
   // `return` gives the value and `await` waits, and answers with the JSON text
   // of the value ("null" for none) or the message it threw.
   function evaluateScript(view: ViewId, in script: String, done: @thread(main) (answer: ScriptAnswer) => void): void;
+  // Calls `ended` when a WebView's web process ends (it crashed, or the
+  // system reclaimed it), in place of loading the page again.
+  function setProcessEnded(inout this, view: ViewId, ended: @thread(main) () => void): void;
   function setValue(view: ViewId, value: f64): void;            // a slider's, a stepper's or a progress's, when it differs
   // A date picker's, when it differs. A day past its month's end rolls into
   // the next month, as the calendar counts it.

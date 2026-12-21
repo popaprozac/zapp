@@ -1034,7 +1034,13 @@ doesn't compile, so a new platform's work list is the traits, its
   `navigationPolicy` in `src/navigation.zs` decides each navigation without
   WebKit; the backend reports it (scheme, host, target frame, download) and
   acts on the answer. Its `storage` says where it keeps cookies,
-  localStorage, IndexedDB and its cache (see below).
+  localStorage, IndexedDB and its cache (see below). When its web process
+  ends (it crashed, or macOS reclaimed it), the view goes blank. With
+  `onProcessEnded`, the app chooses what happens, such as calling its
+  `WebViewRef`'s `reload()` or showing other views in its place, and Zapp
+  settles after it; WebKit gives no reason. Without it, the macOS backend
+  loads the page again, as Safari does; a page that ends its process again
+  before that load finishes stays blank instead of looping.
 - `WebView`'s `zoom` (page zoom, as View > Zoom In in Safari; default 1) is
   reactive. Its other options are set once when the view is built:
   `inspectable` (Safari's Web Inspector can attach through its Develop menu;
