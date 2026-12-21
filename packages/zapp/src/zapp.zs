@@ -15,11 +15,9 @@ import { Size } from "layout";
 import { Animation, Host, NativeWindow, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, defaultMenu } from "./menu.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
-import { Toolbar } from "./toolbar.zs";
-import { Inspector, Sidebar } from "./panes.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
-import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
 import { platform, platformHost } from "./target.zs";
+import { NamedWindow, OpenWindow, Window, WindowRef, Windowing, publishWindowing } from "./window.zs";
 
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
 export { View } from "./mount.zs";
@@ -83,9 +81,6 @@ export {
   TextStyle,
   WebStorage,
 } from "./host.zs";
-// A window's toolbar (toolbar.zs).
-export { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "./toolbar.zs";
-export { Inspector, Sidebar } from "./panes.zs";
 export { Dock, Tray } from "./tray.zs";
 export { Size } from "layout";
 
@@ -202,27 +197,13 @@ export function spawn(work: @thread(main) async () => void): void {
   spawner.spawn(work);
 }
 
-// The App App.create() made opens the windows openWindow, openNamed, and the
-// windowOpen grant ask for, for as long as it lives.
+// The App App.create() made, for as long as it lives: animate() and
+// zapp/window's calls reach it through this.
 const opening = Once<AppLink>();
 
 @thread(main)
 class AppLink {
   app: Weak<App>;
-}
-
-// Opens `window` in the App App.create() made, like App.open, from code that
-// has no App to call: a button's onPress, a bridge command, a menu item.
-// Calling it before App.create() or after the App is gone stops the program.
-@thread(main)
-export function openWindow(window: Window): void {
-  match (liveApp()) {
-    some(app) => {
-      let live = app;
-      live.open(window);
-    }
-    none => {}
-  }
 }
 
 // Runs `run` and animates what its writes change on screen, in the App
@@ -239,31 +220,33 @@ export function animate(in run: @thread(main) () => void, animation: Animation =
   }
 }
 
-// Opens the window named `name` in the App App.create() made, like
-// App.openNamed.
+// zapp/window's calls, on the App App.create() made; while it's being dropped
+// they do nothing.
 @thread(main)
-export function openNamed(name: String): void {
+function openNamedLive(name: String, key: String): boolean {
   match (liveApp()) {
     some(app) => {
       let live = app;
-      live.openNamed(name);
+      return live.openName(in name, in key);
     }
+    none => return false;
+  }
+}
+
+@thread(main)
+function closeNamedLive(name: String, key: String): void {
+  match (liveApp()) {
+    some(app) => app.closeName(in name, in key);
     none => {}
   }
 }
 
-// Like openNamed, for the windowOpen grant: false when the app has no window
-// by that name.
 @thread(main)
-internal function openPublishedName(in name: String): boolean {
+function allWindowsLive(): Array<OpenWindow> {
   match (liveApp()) {
-    some(app) => {
-      let live = app;
-      return live.openName(in name);
-    }
-    none => {}
+    some(app) => return app.openWindows();
+    none => return Array<OpenWindow>();
   }
-  return false;
 }
 
 // The App App.create() made, or none while it is being dropped: a window
@@ -281,170 +264,6 @@ function liveApp(): Option<App> {
   return Option<App>.none;
 }
 
-// A window the app opens by name: from Z with openNamed, or from a page with
-// the windowOpen grant. Each opening makes another window, unless it is
-// single: then an opening while one is open brings that one to the front.
-export struct NamedWindow {
-  name: String;
-  window: @thread(main) () => Window;
-  single: boolean = false;
-}
-
-export struct Window {
-  title: @thread(main) () => String;
-  width: f32 = 800;                // initial content size in points, unless `size` is set
-  height: f32 = 600;
-  minWidth: f32 = 0;               // smallest content size the user can drag to
-  minHeight: f32 = 0;
-  maxWidth: f32 = 0;               // largest; 0 for no limit
-  maxHeight: f32 = 0;
-  resizable: boolean = true;
-  titleBar: TitleBar = TitleBar.standard;
-  // Two-way: the user's changes set them, and setting them moves the window.
-  fullscreen?: Signal<boolean>;
-  minimized?: Signal<boolean>;
-  zoomed?: Signal<boolean>;
-  focused?: Signal<boolean>;       // the window is key; set by the window only
-  // The content size: the window opens at it, writes it as the user resizes,
-  // and resizes to what's set, keeping its top-left corner. Under animate()
-  // it moves there over the animation.
-  size?: Signal<Size>;
-  ref?: WindowRef;                 // for actions on this window, from any callback
-  // Asked before the close button, Close in the menu, WindowRef.close() or a
-  // quit closes the window, which stays open until it answers: false keeps
-  // it open, as for unsaved changes. It can await a sheet first.
-  // WindowRef.destroy() doesn't ask.
-  onCloseRequest?: @thread(main) async () => boolean;
-  onClosed?: @thread(main) () => void;   // once it has closed, however it closed; not at quit
-  toolbar?: Toolbar;
-  // The panes beside the content, the window's full height. In markup a
-  // <Sidebar> or an <Inspector> child fills them.
-  sidebar?: Sidebar;
-  inspector?: Inspector;
-  content: View;
-}
-
-export struct CenterOptions {
-  animate: boolean = false;   // slide there, like Window > Center
-}
-
-// A handle for acting on a window: make one, pass it as Window.ref, and call
-// it from callbacks, including the window's own views. Before its window
-// opens and after it closes, its calls do nothing.
-@thread(main)
-export class WindowRef {
-  private tree: Option<Weak<WindowTree>>;
-
-  constructor() {
-    this.tree = Option.none;
-  }
-
-  internal function bind(inout this, tree: WindowTree): void {
-    this.tree = Option.some(weak tree);
-  }
-
-  // Like the close button, after the current event: closing tears down the
-  // views whose callback may be calling this.
-  function close(): void {
-    platform().closeWindow(this.number());
-  }
-
-  // Closes the window after the current event without asking its
-  // onCloseRequest, and ends its sheets: a dialog waiting on one gets no
-  // answer.
-  function destroy(): void {
-    match (in this.tree) {
-      some(link) => {
-        const upgraded = attempt link.upgrade();
-        match (upgraded) {
-          success(tree) => tree.native.destroy();
-          failure(error) => {}
-        }
-      }
-      none => {}
-    }
-  }
-
-  function minimize(): void {
-    platform().minimizeWindow(this.number());
-  }
-
-  function zoom(): void {
-    platform().zoomWindow(this.number());
-  }
-
-  // Like Window > Center: the middle of the screen's area outside the menu
-  // bar and Dock. (A new window opens a little above the middle, as Mac
-  // windows do.)
-  function center(options: CenterOptions = CenterOptions()): void {
-    platform().centerWindow(this.number(), options.animate);
-  }
-
-  // Brings the window to the front of the app's windows. Doesn't bring the
-  // app in front of other apps.
-  function focus(): void {
-    platform().focusWindow(this.number());
-  }
-
-  // Sheets on this window: the user answers without leaving it, and other
-  // windows keep working. Each is none when the user cancels or the window
-  // isn't open. zapp/dialog has the same calls for the app's own panels.
-  async function openFile(in options: OpenDialogOptions): Option<String> {
-    const window = this.number();
-    if (window == 0) return Option.none;
-    return await openFileOn(in options, window);
-  }
-
-  async function openFiles(in options: OpenDialogOptions): Option<Array<String>> {
-    const window = this.number();
-    if (window == 0) return Option.none;
-    return await openFilesOn(in options, window);
-  }
-
-  async function openDirectory(in options: OpenDialogOptions): Option<String> {
-    const window = this.number();
-    if (window == 0) return Option.none;
-    return await openDirectoryOn(in options, window);
-  }
-
-  // Where to save, or none. Nothing is written.
-  async function saveFile(in options: SaveDialogOptions): Option<String> {
-    const window = this.number();
-    if (window == 0) return Option.none;
-    return await saveFileOn(in options, window);
-  }
-
-  // The index of the button pressed, or none.
-  async function message(in options: MessageOptions): Option<usize> {
-    const window = this.number();
-    if (window == 0) return Option.none;
-    return await messageOn(in options, window);
-  }
-
-  // The platform's number for the window; 0, which names none, when it isn't
-  // open.
-  private function number(): isize {
-    match (in this.tree) {
-      some(link) => {
-        const upgraded = attempt link.upgrade();
-        match (upgraded) {
-          success(tree) => {
-            return tree.native.number();
-          }
-          failure(error) => {}
-        }
-      }
-      none => {}
-    }
-    return 0;
-  }
-}
-
-export enum TitleBar {
-  standard,
-  hidden,          // no title text; the content runs under the traffic lights
-}
-
 // How the app behaves for the whole run, given to App.create. What the app
 // is (its id, name and URL schemes) is zapp.json's, as the system reads it
 // from the bundle.
@@ -459,7 +278,8 @@ export struct AppOptions {
 export class App {
   private rt: Runtime;
   private trees: Array<WindowTree>;     // the open windows
-  private named: Array<NamedWindow>;    // what openNamed can open
+  private named: Array<NamedWindow>;    // what openWindow can open
+  private windowsChanged: Signal<u64>;  // set as windows open, close and take focus, for allWindows()
   private code: i32;
   private host: Host;
   private menuSet: boolean;
@@ -468,6 +288,7 @@ export class App {
   private spawner: Spawner;
   private spawnLifetime: Option<OnceLifetime<Spawner>>;   // set when this app published spawner
   private openLifetime: Option<OnceLifetime<AppLink>>;   // set when this app published itself
+  private windowLifetime: Option<OnceLifetime<Windowing>>;   // and its window calls
   private quitsWithLastWindow: boolean;
   private urlHandler: Option<@thread(main) (url: String) => void>;
   private waitingURLs: Array<String>;   // asked for before there was a handler
@@ -482,6 +303,7 @@ export class App {
     this.rt = rt;
     this.trees = Array<WindowTree>();
     this.named = Array<NamedWindow>();
+    this.windowsChanged = rt.signal<u64>(0);
     this.code = 0;
     this.host = host;
     this.menuSet = false;
@@ -490,6 +312,7 @@ export class App {
     this.spawner = new Spawner();
     this.spawnLifetime = Option.none;
     this.openLifetime = Option.none;
+    this.windowLifetime = Option.none;
     this.quitsWithLastWindow = options.quitsWithLastWindow;
     this.urlHandler = Option.none;
     this.waitingURLs = Array<String>();
@@ -539,6 +362,12 @@ export class App {
     app.spawnLifetime = Option.some(spawning.initialize(move spawner));
     const link = new AppLink({ app: weak app });
     app.openLifetime = Option.some(opening.initialize(move link));
+    const windows = new Windowing({
+      open: move (name: String, key: String): boolean => openNamedLive(name, key),
+      close: move (name: String, key: String): void => closeNamedLive(name, key),
+      all: move (): Array<OpenWindow> => allWindowsLive(),
+    });
+    app.windowLifetime = Option.some(publishWindowing(windows));
     return app;
   }
 
@@ -581,51 +410,72 @@ export class App {
   }
 
   function open(inout this, window: Window): void {
-    this.openAs(window, "");
+    this.openAs(window, "", "");
   }
 
-  // The windows openNamed and the windowOpen grant can open; the last call
-  // wins.
+  // The windows zapp/window's openWindow and the windowOpen grant can open;
+  // the last call wins.
   function windows(inout this, named: Array<NamedWindow>): void {
     this.named = named;
   }
 
-  // Opens the window named `name` with windows(). A name it doesn't have logs
-  // a line and opens nothing.
-  function openNamed(inout this, name: String): void {
-    if (!this.openName(in name)) console.log(`No window named "${name}" to open; name it with app.windows()`);
-  }
-
-  internal function openName(inout this, in name: String): boolean {
-    let index: usize = 0;
-    while (index < this.named.length) {
-      if (this.named[index].name == name) {
-        if (this.named[index].single) {
-          let open: usize = 0;
-          while (open < this.trees.length) {
-            const tree = this.trees[open];
-            if (tree.name == name) {
-              platform().focusWindow(tree.native.number());
-              return true;
-            }
-            open = open + 1;
+  // openWindow: false when no NamedWindow has that name.
+  internal function openName(inout this, in name: String, in key: String): boolean {
+    let found = Option<NamedWindow>.none;
+    for (const named of this.named) {
+      if (named.name == name) {
+        found = Option.some(copy named);
+        break;
+      }
+    }
+    match (found) {
+      some(named) => {
+        for (const tree of this.trees) {
+          if (tree.name == name && (named.single || (key != "" && tree.key == key))) {
+            platform().focusWindow(tree.native.number());
+            return true;
           }
         }
-        const make = this.named[index].window;
-        this.openAs(make(), copy name);
+        const make = named.window;
+        this.openAs(make(copy key), copy name, copy key);
         return true;
       }
-      index = index + 1;
+      none => return false;
     }
-    return false;
   }
 
-  private function openAs(inout this, window: Window, name: String): void {
+  // closeWindow: every window open by `name`, or only the one with `key`.
+  internal function closeName(in name: String, in key: String): void {
+    for (const tree of this.trees) {
+      if (tree.name == name && (key == "" || tree.key == key)) platform().closeWindow(tree.native.number());
+    }
+  }
+
+  // allWindows: read in an effect, it re-runs as windows open, close and
+  // take focus.
+  internal function openWindows(): Array<OpenWindow> {
+    this.windowsChanged.get();
+    let all = Array<OpenWindow>();
+    for (const tree of this.trees) {
+      let ref = new WindowRef();
+      ref.bind(tree);
+      all.push(OpenWindow({ name: copy tree.name, key: copy tree.key, focused: tree.native.state().focused, ref: ref }));
+    }
+    return all;
+  }
+
+  internal function windowsMoved(): void {
+    this.windowsChanged.set(this.windowsChanged.peek() + 1);
+  }
+
+  private function openAs(inout this, window: Window, name: String, key: String): void {
     const spec = specOf(in window);
     const native = this.host.openWindow(in spec);
     let tree = mountWindow(this, this.rt, window, native);
     tree.name = name;
+    tree.key = key;
     this.trees.push(tree);
+    this.windowsMoved();
     this.settle();    // effects run at a flush: the title, props, and layout
     tree.show();
   }
@@ -921,6 +771,7 @@ export class App {
       index = index + 1;
     }
     this.trees = kept;
+    this.windowsMoved();
     if (this.trees.length == 0 && this.quitsWithLastWindow) this.quit(0);
   }
 }
@@ -1129,13 +980,22 @@ function settleApp(in link: Weak<App>): void {
 }
 
 @thread(main)
-function closeWindow(in link: Weak<App>, closing: WindowTree): void {
+function closedApp(in link: Weak<App>, closing: WindowTree): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(app) => {
       let live = app;
       live.closed(closing);
     }
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function windowsMovedApp(in link: Weak<App>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.windowsMoved();
     failure(error) => {}
   }
 }
@@ -1187,7 +1047,9 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   }
   tree.bindPanes(sidebarOpen, inspectorOpen);
   const closes = weak app;
-  tree.listen(move (closing: WindowTree): void => closeWindow(in closes, closing), onCloseRequest, onClosed);
+  tree.listen(move (closing: WindowTree): void => closedApp(in closes, closing), onCloseRequest, onClosed);
+  const focuses = weak app;
+  tree.focusMoved = Option.some(move (): void => windowsMovedApp(in focuses));
   tree.start();
   return tree;
 }

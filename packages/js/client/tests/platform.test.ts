@@ -61,14 +61,14 @@ test("a refused link rejects with the shell's error", async () => {
   expect(error.error.message).toContain("only http, https, and mailto");
 });
 
-test("openWindow sends the name, and an unknown one rejects with the grant's error", async () => {
+test("openWindow sends the name and key, and an unknown name rejects with the grant's error", async () => {
   const sent = page(["zapp.window.open"]);
-  const opened = openWindow("chat");
+  const opened = openWindow("chat", "team");
   const refused = openWindow("nothing");
   await Promise.resolve();   // later messages go at the microtask
   expect(sent.slice(1)).toEqual([
-    `{"kind":"call","name":"zapp.window.open","id":1}\n{"value":"chat"}`,
-    `{"kind":"call","name":"zapp.window.open","id":2}\n{"value":"nothing"}`,
+    `{"kind":"call","name":"zapp.window.open","id":1}\n{"value":{"name":"chat","key":"team"}}`,
+    `{"kind":"call","name":"zapp.window.open","id":2}\n{"value":{"name":"nothing","key":""}}`,
   ]);
   deliver(1, { ok: { value: {} } });
   deliver(2, { error: { value: { message: "no window named nothing" } } });

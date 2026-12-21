@@ -6,7 +6,8 @@ import { View } from "../src/mount.zs";
 import { Text } from "../src/view.zs";
 import { ImageSource } from "../src/host.zs";
 import { Menu, MenuEntry, MenuItem } from "../src/menu.zs";
-import { App, AppOptions, Dock, Tray, Window } from "../src/zapp.zs";
+import { App, AppOptions, Dock, Tray } from "../src/zapp.zs";
+import { Window } from "../src/window.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)

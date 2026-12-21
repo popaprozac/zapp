@@ -20,7 +20,8 @@ import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/wind
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
-import { Adaptive, App, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, Text, TextAlign, TextStyle, TitleBar, View, WebStorage, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
+import { Adaptive, App, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, Text, TextAlign, TextStyle, View, WebStorage, WebView, specOf } from "../src/zapp.zs";
+import { TitleBar, Window, WindowRef } from "../src/window.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)

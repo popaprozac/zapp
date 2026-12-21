@@ -9,7 +9,8 @@ import { Button, Column, Each, Show, Spacer, Text } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Box, Curve, ImageSource, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
-import { App, AppOptions, NamedWindow, Size, Window, animate, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
+import { App, AppOptions, Size, animate, effect, memo, memoWith, signal, signalWith, spawn } from "../src/zapp.zs";
+import { NamedWindow, OpenWindow, Window, allWindows, focusedWindow, openWindow } from "../src/window.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
@@ -106,23 +107,63 @@ test "onReopen hears whether any window shows, and settles after" {
 }
 
 @thread(main)
-test "a named window opens another each time, a single one only once" {
+test "a named window opens another each time, a keyed one once per key, a single one only once" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
   app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "chat", window: () => Window({ title: () => "Chat", width: 200, height: 100, content: Text({ value: () => "Hi" }) }) }),
-    NamedWindow({ name: "settings", window: () => Window({ title: () => "Settings", width: 300, height: 100, content: Text({ value: () => "On" }) }), single: true })
+    NamedWindow({ name: "chat", window: (key: String) => Window({ title: move () => `Chat ${key}`, width: 200, height: 100, content: Text({ value: () => "Hi" }) }) }),
+    NamedWindow({ name: "settings", window: (key: String) => Window({ title: () => "Settings", width: 300, height: 100, content: Text({ value: () => "On" }) }), single: true })
   ));
-  app.openNamed("chat");
-  app.openNamed("chat");
-  app.openNamed("settings");
-  app.openNamed("settings");   // already open: brought to the front instead
-  app.openNamed("nothing");    // no such name: logs a line, opens nothing
-  expect(log.takeStarting(Array<String>("open", "title"))).toEqual("open 200x100\ntitle Chat\nopen 200x100\ntitle Chat\nopen 300x100\ntitle Settings");
-  host.windows[2].close();
-  app.openNamed("settings");   // closed, so it opens again
+  app.openName("chat", "");
+  app.openName("chat", "");
+  app.openName("chat", "team");
+  app.openName("chat", "team");      // open with that key: brought to the front instead
+  app.openName("settings", "");
+  app.openName("settings", "other"); // single: brought to the front whatever the key
+  expect(app.openName("nothing", "")).toEqual(false);
+  expect(log.takeStarting(Array<String>("open", "title"))).toEqual("open 200x100\ntitle Chat \nopen 200x100\ntitle Chat \nopen 200x100\ntitle Chat team\nopen 300x100\ntitle Settings");
+  host.windows[3].close();
+  app.openName("settings", "");      // closed, so it opens again
   expect(log.takeStarting(Array<String>("open"))).toEqual("open 300x100");
+}
+
+@thread(main)
+test "openWindows lists the open windows and updates as they open, close and take focus" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "doc", window: (key: String) => Window({ title: move () => key, content: Text({ value: () => "Doc" }) }) })
+  ));
+  let seen = new Log({ lines: Array<String>() });
+  const lists = app;
+  const rt = app.runtime();
+  rt.effect(move (): void => seen.add(listed(lists.openWindows())));
+  app.settle();
+  app.open(Window({ title: () => "Main", content: Text({ value: () => "Main" }) }));
+  app.openName("doc", "a.txt");
+  app.openName("doc", "b.txt");
+  host.windows[1].change(WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: true }));
+  app.settle();
+  host.windows[1].change(WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }));
+  host.windows[2].change(WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: true }));
+  app.settle();
+  host.windows[0].close();
+  app.settle();
+  expect(seen.take()).toEqual("none\n:\n: doc:a.txt\n: doc:a.txt doc:b.txt\n: doc:a.txt* doc:b.txt\n: doc:a.txt doc:b.txt*\ndoc:a.txt doc:b.txt*");
+}
+
+// Each window as name:key, the focused one starred.
+@thread(main)
+function listed(windows: Array<OpenWindow>): String {
+  if (windows.length == 0) return "none";
+  let line = "";
+  for (const open of windows) {
+    if (line != "") line = `${line} `;
+    line = `${line}${open.name}:${open.key}${open.focused ? "*" : ""}`;
+  }
+  return line;
 }
 
 @thread(main)
@@ -393,7 +434,7 @@ test "spawned work runs until it waits; when the App goes, the rest doesn't run"
 
 // The one test that publishes: a process publishes once.
 @thread(main)
-test "signal, memo, effect, spawn, and openWindow use the app that published" {
+test "signal, memo, effect, spawn, and zapp/window's calls use the app that published" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.publishing(host);
@@ -417,16 +458,23 @@ test "signal, memo, effect, spawn, and openWindow use the app that published" {
   log.clear();
   host.windows[0].press(1);
   expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = loading");
-  // A press opens a window, with no App in reach.
-  const opener: View = Button({
-    title: () => "Open",
-    onPress: (): void => openWindow(Window({ title: () => "Later", width: 200, height: 100, content: Text({ value: () => "Opened" }) })),
-  });
+  // A press opens a named window, with no App in reach, and the window calls
+  // see it.
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "later", window: (key: String) => Window({ title: move () => `Later ${key}`, width: 200, height: 100, content: Text({ value: () => "Opened" }) }) })
+  ));
+  const opener: View = Button({ title: () => "Open", onPress: (): void => openWindow("later", "1") });
   app.open(Window({ title: () => "Launcher", width: 300, height: 200, content: opener }));
   log.clear();
   host.windows[1].press(1);
-  expect(log.takeStarting(Array<String>("open", "title", "show"))).toEqual("open 200x100\ntitle Later\nshow");
+  expect(log.takeStarting(Array<String>("open", "title", "show"))).toEqual("open 200x100\ntitle Later 1\nshow");
   expect(host.windows.length).toEqual(usize(3));
+  host.windows[2].change(WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: true }));
+  expect(listed(allWindows())).toEqual(": : later:1*");
+  match (focusedWindow()) {
+    some(open) => expect(open.key).toEqual("1");
+    none => expect("no focused window").toEqual("later");
+  }
 }
 
 // A handler's work: what it writes before it waits shows when the press settles.

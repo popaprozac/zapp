@@ -8,7 +8,8 @@ style from `layout`, so an app imports from all three.
 ```z
 import { Length, Style } from "layout";
 import { Signal } from "signals";
-import { App, Button, Column, Text, View, Window, signal } from "zapp";
+import { App, Button, Column, Text, View, signal } from "zapp";
+import { Window } from "zapp/window";
 
 export function main(): i32 {
   let app = App.create();             // signal() makes state in this app's runtime
@@ -34,7 +35,8 @@ State that several windows or deep views share goes in a module-level
 
 | Import | What it has |
 |---|---|
-| `zapp` | `App` (with `AppOptions`, and `onOpenURL`, `onReopen`, and `onNotificationClick` for links, the Dock icon, and notification clicks), `Tray` and `Dock` (`app.tray`, `app.dock`: the menu bar icon, its menu and panel, and the Dock icon's badge, menu, and whether it shows), `Window` (and its `Size`), `WindowRef`, `signal`, `signalWith`, `asyncValue`, `memo`, `memoWith`, `asyncMemo`, `effect` (in the runtime `App.create()` publishes), `spawn` (async work the App owns), `animate` (with `Animation` and `Curve`), the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Show`, `Async`, `Scroll` (and its `ScrollAnchor`), `Text`, `Button`, `Pressable` (and its `PressState`), `DropTarget` (and its `DropState`), `TextField`, `Checkbox`, `Switch`, `Slider`, `Picker`, `Segmented`, `Progress` (and its `ProgressKind`), `WebView` (and its `WebStorage`), `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
+| `zapp` | `App` (with `AppOptions`, and `onOpenURL`, `onReopen`, and `onNotificationClick` for links, the Dock icon, and notification clicks), `Tray` and `Dock` (`app.tray`, `app.dock`: the menu bar icon, its menu and panel, and the Dock icon's badge, menu, and whether it shows), `Size`, `signal`, `signalWith`, `asyncValue`, `memo`, `memoWith`, `asyncMemo`, `effect` (in the runtime `App.create()` publishes), `spawn` (async work the App owns), `animate` (with `Animation` and `Curve`), the views: `Row`, `Column`, `Overlay`, `Spacer`, `Show`, `Async`, `Scroll` (and its `ScrollAnchor`), `Text`, `Button`, `Pressable` (and its `PressState`), `DropTarget` (and its `DropState`), `TextField`, `Checkbox`, `Switch`, `Slider`, `Picker`, `Segmented`, `Progress` (and its `ProgressKind`), `WebView` (and its `WebStorage`), `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
+| `zapp/window` | `Window` (with `TitleBar`), `WindowRef` (with `CenterOptions`), the panes `Sidebar` and `Inspector`, `Toolbar` and its items, and the app's named windows: `NamedWindow`, `openWindow`, `closeWindow`, `allWindows`, `focusedWindow` and `OpenWindow` |
 | `zapp/bridge` | `Bridge` and its signals, commands, and channels, for a WebView's page |
 | `zapp/grants` | Commands a bridge can grant its page: clipboard, links, dialogs, notifications, window actions, menus |
 | `zapp/menu` | `Menu`, `MenuItem`, `Shortcut`, and `defaultMenu()`, for the menu bar and context menus |

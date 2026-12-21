@@ -174,6 +174,9 @@ export class WindowTree {
   entering: Array<Entering>;       // views Show or Each added this settle, which grow in
   rt: Runtime;                     // the app's: views that keep state make their signals in it
   name: String;                    // the name the app opened it by, or ""
+  key: String;                     // and the key, or ""
+  wasFocused: boolean;             // it was the key window at the last state change
+  focusMoved: Option<@thread(main) () => void>;   // called as it becomes or stops being the key window
   closeRequest: Option<@thread(main) async () => boolean>;   // Window.onCloseRequest
   asking: boolean;                                      // closeRequest is running
   requests: TaskScope;                                  // runs it for the close button
@@ -202,6 +205,9 @@ export class WindowTree {
       entering: Array<Entering>(),
       rt: rt,
       name: "",
+      key: "",
+      wasFocused: false,
+      focusMoved: Option.none,
       closeRequest: Option.none,
       asking: false,
       requests: new TaskScope(),
@@ -474,7 +480,10 @@ export class WindowTree {
       move (): void => {
         const upgraded = attempt changes.upgrade();
         match (upgraded) {
-          success(tree) => tree.stateChanged();
+          success(tree) => {
+            let live = tree;
+            live.stateChanged();
+          }
           failure(error) => {}
         }
       },
@@ -538,8 +547,15 @@ export class WindowTree {
 
   // Sets each state signal that differs from the window, then settles once.
   // The window wins: after a change, every signal holds what it shows.
-  function stateChanged(): void {
+  function stateChanged(inout this): void {
     const now = this.native.state();
+    if (now.focused != this.wasFocused) {
+      this.wasFocused = now.focused;
+      match (in this.focusMoved) {
+        some(moved) => moved();
+        none => {}
+      }
+    }
     let changed = false;
     match (in this.fullscreen) {
       some(signal) => {

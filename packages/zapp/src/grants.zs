@@ -11,11 +11,17 @@ import { Notification, NotificationError, notify } from "./notification.zs";
 import { PagePopup } from "./platform.zs";
 import { ShellError, openURL } from "./shell.zs";
 import { platform } from "./target.zs";
-import { openPublishedName } from "./zapp.zs";
+import { openPublished } from "./window.zs";
 
 // What windowOpen refuses: a name the app didn't give a window.
 export struct WindowError {
   message: String;
+}
+
+// What a page's openWindow sends: as zapp/window's openWindow takes.
+internal struct WindowOpening {
+  name: String;
+  key: String = "";
 }
 
 @thread(main)
@@ -100,9 +106,9 @@ export function windowDoubleClickTitleBar(): BridgeCommand {
   return BridgeCommand.withCaller("zapp.window.doubleClickTitleBar", pageDoubleClickTitleBar);
 }
 
-// Opens a window the app named with app.windows(), like openNamed: another
-// each time, or the open one brought to the front if it is single. Only names
-// the app gave; any other is refused.
+// Opens a window the app named with app.windows(), as zapp/window's
+// openWindow does, with the page's name and key. Only names the app gave; any
+// other is refused.
 @thread(main)
 export function windowOpen(): BridgeCommand {
   return BridgeCommand.sync("zapp.window.open", pageOpenWindow);
@@ -224,8 +230,8 @@ function pageDoubleClickTitleBar(in caller: Caller, in input: Nothing): Nothing 
 }
 
 @thread(main)
-function pageOpenWindow(in name: String): Nothing throws WindowError {
-  if (!openPublishedName(in name)) throw WindowError({ message: `no window named ${name}` });
+function pageOpenWindow(in opening: WindowOpening): Nothing throws WindowError {
+  if (!openPublished(in opening.name, in opening.key)) throw WindowError({ message: `no window named ${opening.name}` });
   return Nothing({});
 }
 

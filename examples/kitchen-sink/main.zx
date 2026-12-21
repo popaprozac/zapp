@@ -14,7 +14,8 @@ import console from "std/console";
 import math from "std/math";
 import { delay } from "std/time";
 import { Align, Insets, Length, Size, Style } from "layout";
-import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, ImageSource, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Tray, View, WebStorage, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
+import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, ImageSource, PressState, Pressable, Rgb, Row, Show, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, Tray, View, WebStorage, WebView, animate, signal, spawn } from "zapp";
+import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { Notification, notify } from "zapp/notification";
 import { Signal } from "signals";
@@ -129,7 +130,7 @@ function trayPanel(open: Signal<boolean>): View {
         <Button size={ControlSize.small} onPress={count.set(count.get() + 1)}>Add One</Button>
         <Button size={ControlSize.small} onPress={count.set(0)}>Reset</Button>
       </Row>
-      <Button size={ControlSize.small} onPress={() => { open.set(false); openNamed("controls"); }}>Open Controls</Button>
+      <Button size={ControlSize.small} onPress={() => { open.set(false); openWindow("controls"); }}>Open Controls</Button>
     </Column>
   );
 }
@@ -172,7 +173,7 @@ function run(): i32 {
   const notifications = signal(i32(0));
   app.onNotificationClick(move (id: String): void => clicked.set(id));
   app.onReopen(move (visibleWindows: boolean): void => {
-    if (!visibleWindows) openNamed("controls");
+    if (!visibleWindows) openWindow("controls");
   });
   app.menu(Menu({ items: Array<MenuItem>(
     MenuItem.app,
@@ -205,7 +206,7 @@ function run(): i32 {
     panel: move () => trayPanel(trayOpen),
     panelOpen: trayOpen,
     menu: Menu({ items: Array<MenuItem>(
-      MenuItem.item({ title: () => "Open Controls", onSelect: () => openNamed("controls") }),
+      MenuItem.item({ title: () => "Open Controls", onSelect: () => openWindow("controls") }),
       MenuItem.item({ title: () => "Show in Dock", checked: move () => inDock.get(), onSelect: move () => inDock.set(!inDock.get()) }),
       MenuItem.separator,
       MenuItem.role(MenuRole.quit)
@@ -260,15 +261,15 @@ function run(): i32 {
   const privateBridge = copy bridge;
   const workBridge = copy bridge;
   app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "controls", window: controlsWindow, single: true }),
-    NamedWindow({ name: "chat", window: chatWindow }),
-    NamedWindow({ name: "list", window: listWindow }),
-    NamedWindow({ name: "images", window: imagesWindow }),
-    NamedWindow({ name: "dates", window: datesWindow }),
-    NamedWindow({ name: "library", window: libraryWindow }),
-    NamedWindow({ name: "settings", window: settingsWindow }),
-    NamedWindow({ name: "private-page", window: move (): Window => pageWindow("Private page", WebStorage.ephemeral, copy privateBridge) }),
-    NamedWindow({ name: "work-page", window: move (): Window => pageWindow("Work page", WebStorage.named("work"), copy workBridge) })
+    NamedWindow({ name: "controls", window: (key: String): Window => controlsWindow(), single: true }),
+    NamedWindow({ name: "chat", window: (key: String): Window => chatWindow(key) }),   // the key is the chat's room
+    NamedWindow({ name: "list", window: (key: String): Window => listWindow() }),
+    NamedWindow({ name: "images", window: (key: String): Window => imagesWindow() }),
+    NamedWindow({ name: "dates", window: (key: String): Window => datesWindow() }),
+    NamedWindow({ name: "library", window: (key: String): Window => libraryWindow() }),
+    NamedWindow({ name: "settings", window: (key: String): Window => settingsWindow() }),
+    NamedWindow({ name: "private-page", window: move (key: String): Window => pageWindow("Private page", WebStorage.ephemeral, copy privateBridge) }),
+    NamedWindow({ name: "work-page", window: move (key: String): Window => pageWindow("Work page", WebStorage.named("work"), copy workBridge) })
   ));
   // The title bar is hidden; each pane keeps its views below the traffic lights.
   // The sidebar runs the window's full height, and the user can't hide it, as
@@ -351,18 +352,26 @@ function run(): i32 {
         {/* The names app.windows() gave; the page's Windows section opens the same ones. */}
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>Open from native (Controls opens once):</Text>
-          <Button size={ControlSize.small} onPress={openNamed("controls")}>Controls</Button>
-          <Button size={ControlSize.small} onPress={openNamed("chat")}>Chat</Button>
-          <Button size={ControlSize.small} onPress={openNamed("list")}>List</Button>
-          <Button size={ControlSize.small} onPress={openNamed("images")}>Images</Button>
-          <Button size={ControlSize.small} onPress={openNamed("dates")}>Notes and Dates</Button>
-          <Button size={ControlSize.small} onPress={openNamed("library")}>Library</Button>
-          <Button size={ControlSize.small} onPress={openNamed("settings")}>Settings</Button>
+          <Button size={ControlSize.small} onPress={openWindow("controls")}>Controls</Button>
+          <Button size={ControlSize.small} onPress={openWindow("chat")}>Chat</Button>
+          <Button size={ControlSize.small} onPress={openWindow("list")}>List</Button>
+          <Button size={ControlSize.small} onPress={openWindow("images")}>Images</Button>
+          <Button size={ControlSize.small} onPress={openWindow("dates")}>Notes and Dates</Button>
+          <Button size={ControlSize.small} onPress={openWindow("library")}>Library</Button>
+          <Button size={ControlSize.small} onPress={openWindow("settings")}>Settings</Button>
+        </Row>
+        {/* A key opens one window per key: the team room comes to the front if it's open. */}
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>By key:</Text>
+          <Button size={ControlSize.small} onPress={openWindow("chat", "team")}>Team chat</Button>
+          <Button size={ControlSize.small} onPress={openWindow("chat", "design")}>Design chat</Button>
+          <Button size={ControlSize.small} onPress={closeWindow("chat")}>Close chats</Button>
+          <Text color={Color.secondaryLabel}>{allWindows().length} windows open, focused: {focusedLabel()}</Text>
         </Row>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>This page in its own store:</Text>
-          <Button size={ControlSize.small} onPress={openNamed("private-page")}>Private page</Button>
-          <Button size={ControlSize.small} onPress={openNamed("work-page")}>Work page</Button>
+          <Button size={ControlSize.small} onPress={openWindow("private-page")}>Private page</Button>
+          <Button size={ControlSize.small} onPress={openWindow("work-page")}>Work page</Button>
         </Row>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>Dialogs from native:</Text>
@@ -395,4 +404,16 @@ function run(): i32 {
 
 export function main(): i32 {
   return run();
+}
+
+// The focused window by name and key, for the sidebar's window line.
+function focusedLabel(): String {
+  match (focusedWindow()) {
+    some(open) => {
+      if (open.name == "") return "the main window";
+      if (open.key == "") return copy open.name;
+      return `${open.name} ${open.key}`;
+    }
+    none => return "none";
+  }
 }

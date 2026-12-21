@@ -6,7 +6,8 @@ import { thread } from "std/thread";
 import { Bridge, BridgeCommand, BridgeSession } from "../src/bridge.zs";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowMinimize, windowDoubleClickTitleBar, windowOpen, windowStartDragging, windowZoom } from "../src/grants.zs";
 import { Text } from "../src/view.zs";
-import { App, NamedWindow, Window } from "../src/zapp.zs";
+import { App } from "../src/zapp.zs";
+import { NamedWindow, Window } from "../src/window.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
@@ -82,12 +83,12 @@ test "a page opens only the windows the app named" {
   const host = new RecordingHost(log);
   let app = App.publishing(host);
   app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "chat", window: () => Window({ title: () => "Chat", width: 200, height: 100, content: Text({ value: () => "Hi" }) }) })
+    NamedWindow({ name: "chat", window: (key: String) => Window({ title: () => "Chat", width: 200, height: 100, content: Text({ value: () => "Hi" }) }) })
   ));
   let session = granting();
   session.receive("{\"kind\":\"hello\"}");
-  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":1}\n{\"value\":\"chat\"}");
-  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":2}\n{\"value\":\"../anything\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":1}\n{\"value\":{\"name\":\"chat\"}}");
+  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":2}\n{\"value\":{\"name\":\"../anything\",\"key\":\"x\"}}");
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":{}}}},{"id":2,"result":{"error":{"value":{"message":"no window named ../anything"}}}}],"messages":[],"errors":[]})`);
   expect(log.takeStarting(Array<String>("open", "title"))).toEqual("open 200x100\ntitle Chat");
 }

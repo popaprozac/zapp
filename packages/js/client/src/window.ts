@@ -4,11 +4,13 @@
 // zapp/grants).
 import { granted } from "./granted.ts";
 
-// Opens a window the app named with app.windows(): another each time, or the
-// open one brought to the front if the app made it single. A name the app
-// didn't give rejects with a CommandError whose error is { message }.
-export async function openWindow(name: string): Promise<void> {
-  await granted("zapp.window.open")(name);
+// Opens a window the app named with app.windows(), as zapp/window's
+// openWindow does: with a key, the window open by that name and key comes to
+// the front; without one, each call opens another, unless the app made it
+// single. A name the app didn't give rejects with a CommandError whose error
+// is { message }.
+export async function openWindow(name: string, key = ""): Promise<void> {
+  await granted("zapp.window.open")({ name, key });
 }
 
 export interface ZWindow {
