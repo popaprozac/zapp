@@ -172,7 +172,7 @@ internal function makeTray(native: NativeTray, rt: Runtime, tray: Tray, settle: 
       const { window, anchor } = move host;
       let tree = WindowTree.create(window, rt, settle, quit);
       presentPopover(inout tree, anchor, PopoverEdge.bottom, Option.none, Option.none, build, shown);
-      tree.listen(move (closing: WindowTree): void => {});   // its window is never shown, so never closes
+      tree.listen(move (closing: WindowTree): void => {}, Option.none, Option.none);   // its window is never shown, so never closes
       tree.start();
       state.panel = Option.some(tree);
     }

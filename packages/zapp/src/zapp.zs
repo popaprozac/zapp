@@ -17,7 +17,7 @@ import { Menu, defaultMenu } from "./menu.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { Toolbar } from "./toolbar.zs";
 import { Inspector, Sidebar } from "./panes.zs";
-import { View, WindowTree, within } from "./mount.zs";
+import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
 import { platform, platformHost } from "./target.zs";
 
@@ -310,6 +310,12 @@ export struct Window {
   // it moves there over the animation.
   size?: Signal<Size>;
   ref?: WindowRef;                 // for actions on this window, from any callback
+  // Asked before the close button, Close in the menu, WindowRef.close() or a
+  // quit closes the window, which stays open until it answers: false keeps
+  // it open, as for unsaved changes. It can await a sheet first.
+  // WindowRef.destroy() doesn't ask.
+  onCloseRequest?: @thread(main) async () => boolean;
+  onClosed?: @thread(main) () => void;   // once it has closed, however it closed; not at quit
   toolbar?: Toolbar;
   // The panes beside the content, the window's full height. In markup a
   // <Sidebar> or an <Inspector> child fills them.
@@ -341,6 +347,22 @@ export class WindowRef {
   // views whose callback may be calling this.
   function close(): void {
     platform().closeWindow(this.number());
+  }
+
+  // Closes the window after the current event without asking its
+  // onCloseRequest, and ends its sheets: a dialog waiting on one gets no
+  // answer.
+  function destroy(): void {
+    match (in this.tree) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(tree) => tree.native.destroy();
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
   }
 
   function minimize(): void {
@@ -454,6 +476,7 @@ export class App {
   private waitingClicks: Array<String>;   // clicked before there was a handler
   private trayState: Option<TrayState>;
   private dockOwner: Option<Owner>;        // the Dock's effects
+  private askingToQuit: boolean;           // a quit is waiting on the windows' answers
 
   private constructor(rt: Runtime, host: Host, later: SettleLater, options: AppOptions) {
     this.rt = rt;
@@ -475,6 +498,7 @@ export class App {
     this.waitingClicks = Array<String>();
     this.trayState = Option.none;
     this.dockOwner = Option.none;
+    this.askingToQuit = false;
   }
 
   // The platform's application and a runtime. Zapp flushes it after each
@@ -495,10 +519,12 @@ export class App {
     const opens = weak app;
     const reopens = weak app;
     const clicks = weak app;
+    const quits = weak app;
     app.host.listenApp(
       move (in url: String): void => openedApp(in opens, url),
       move (visibleWindows: boolean): void => reopenedApp(in reopens, visibleWindows),
-      move (in id: String): void => clickedApp(in clicks, id)
+      move (in id: String): void => clickedApp(in clicks, id),
+      move (answer: @thread(main) (agreed: boolean) => void): void => systemQuitting(in quits, answer)
     );
     return app;
   }
@@ -776,9 +802,58 @@ export class App {
     return this.code;
   }
 
+  // Asks each window's onCloseRequest first, in the order they opened,
+  // waiting for each answer: the first no keeps the app running, with every
+  // window open. A quit while the windows are still answering does nothing.
   function quit(inout this, code: i32): void {
-    this.code = code;
-    this.host.stop();
+    const stops = weak this;
+    this.askToQuit(move (agreed: boolean): void => {
+      if (!agreed) return;
+      const upgraded = attempt stops.upgrade();
+      match (upgraded) {
+        success(app) => {
+          let live = app;
+          live.code = code;
+          live.host.stop();
+        }
+        failure(error) => {}
+      }
+    });
+  }
+
+  // Asks the open windows, then calls `done` with whether they all agreed.
+  internal function askToQuit(inout this, done: @thread(main) (agreed: boolean) => void): void {
+    if (this.askingToQuit) {
+      done(false);
+      return;
+    }
+    this.askingToQuit = true;
+    let windows = Array<Weak<WindowTree>>();
+    for (const tree of this.trees) {
+      windows.push(weak tree);
+    }
+    const asks = weak this;
+    this.spawner.spawn(async move (): void => {
+      let agreed = true;
+      let index: usize = 0;
+      while (agreed && index < windows.length) {
+        const upgraded = attempt windows[index].upgrade();
+        match (upgraded) {
+          success(tree) => agreed = await agreesToClose(tree);
+          failure(error) => {}   // closed meanwhile
+        }
+        index = index + 1;
+      }
+      const app = attempt asks.upgrade();
+      match (app) {
+        success(found) => {
+          let live = found;
+          live.askingToQuit = false;
+        }
+        failure(error) => {}
+      }
+      done(agreed);
+    });
   }
 
   // Has the host settle after the current event; SettleLater calls it.
@@ -937,6 +1012,20 @@ function quitApp(in link: Weak<App>): void {
   }
 }
 
+// The system asking the app to quit: `answer` hears whether every window
+// agrees, once they all have.
+@thread(main)
+function systemQuitting(in link: Weak<App>, answer: @thread(main) (agreed: boolean) => void): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.askToQuit(answer);
+    }
+    failure(error) => answer(true);
+  }
+}
+
 @thread(main)
 function openedApp(in link: Weak<App>, in url: String): void {
   const upgraded = attempt link.upgrade();
@@ -1083,7 +1172,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   tree.bindTitle(window.title);
   const limits = Size({ width: window.maxWidth, height: window.maxHeight });
   const least = Size({ width: window.minWidth, height: window.minHeight });
-  const { fullscreen, minimized, zoomed, focused, size, ref } = move window;
+  const { fullscreen, minimized, zoomed, focused, size, ref, onCloseRequest, onClosed } = move window;
   match (ref) {
     some(handle) => {
       let bound = handle;
@@ -1098,7 +1187,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   }
   tree.bindPanes(sidebarOpen, inspectorOpen);
   const closes = weak app;
-  tree.listen(move (closing: WindowTree): void => closeWindow(in closes, closing));
+  tree.listen(move (closing: WindowTree): void => closeWindow(in closes, closing), onCloseRequest, onClosed);
   tree.start();
   return tree;
 }

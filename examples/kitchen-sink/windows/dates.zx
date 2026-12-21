@@ -1,20 +1,26 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Button, CalendarDate, Checkbox, Color, Column, DatePicker, DatePickerKind, Row, Spacer, Stepper, Text, TextArea, View, Window, signal } from "zapp";
+import { Button, CalendarDate, Checkbox, Color, Column, DatePicker, DatePickerKind, Row, Spacer, Stepper, Text, TextArea, View, Window, WindowRef, signal } from "zapp";
+import { MessageOptions } from "zapp/dialog";
+import { Signal } from "signals";
 import { FormRow } from "../components/form-row.zs";
 
 // A stepper, a date picker of each kind, and a text area that fills the rest,
 // each two-way with the signal the text beside it reads. Edit gives the notes
-// keyboard focus through the same kind of signal.
+// keyboard focus through the same kind of signal. Closing the window, or
+// quitting, with unsaved notes asks to save them first.
 export function datesWindow(): Window {
   const copies = signal(f64(2));
   const due = signal(CalendarDate({ year: 2026, month: 12, day: 24 }));
   const notes = signal("Notes go here. Return starts a new line.");
+  const saved = signal("Notes go here. Return starts a new line.");
   const editable = signal(true);
   const notesFocused = signal(false);
+  const window = new WindowRef();
   return (
-    <Window title="Notes and Dates" width={440} height={540} minWidth={380} minHeight={480}>
+    <Window title="Notes and Dates" width={440} height={540} minWidth={380} minHeight={480} ref={window}
+      onCloseRequest={await closeNotes(window, notes, saved)}>
       <Column style={{ gap: 12, padding: Insets.all(16) }}>
         <FormRow label="Copies">
           <Stepper value={copies} min={1.0} max={10.0} />
@@ -30,14 +36,30 @@ export function datesWindow(): Window {
         <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
           <Checkbox value={editable} title="Notes editable" />
           <Spacer />
-          <Text color={Color.secondaryLabel}>{`${bytesOf(notes.get())}${notesFocused.get() ? ", focused" : ""}`}</Text>
+          <Text color={Color.secondaryLabel}>{`${bytesOf(notes.get())}${notesFocused.get() ? ", focused" : ""}${notes.get() == saved.get() ? "" : ", unsaved"}`}</Text>
           <Button onPress={notesFocused.set(true)}>Edit</Button>
           <Button onPress={notes.set("")}>Clear</Button>
+          <Button onPress={saved.set(notes.get())}>Save</Button>
         </Row>
         <TextArea value={notes} enabled={editable.get()} focused={notesFocused} />
       </Column>
     </Window>
   );
+}
+
+// With unsaved notes, asks on a sheet, and the window stays open meanwhile:
+// Save and Don't Save let it close, and Cancel keeps it open.
+async function closeNotes(window: WindowRef, notes: Signal<String>, saved: Signal<String>): boolean {
+  if (notes.get() == saved.get()) return true;
+  const options = MessageOptions({ message: "Save changes to the notes?", detail: "Your changes are lost if you don't save them.", buttons: Array<String>("Save", "Don't Save", "Cancel") });
+  const pressed = await window.message(in options);
+  match (pressed) {
+    some(index) => {
+      if (index == 0) saved.set(notes.get());
+      return index < 2;
+    }
+    none => return false;
+  }
 }
 
 function bytesOf(text: String): String {

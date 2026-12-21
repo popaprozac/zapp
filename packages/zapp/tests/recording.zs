@@ -79,7 +79,7 @@ export class RecordingHost implements Host {
     this.log = log;
     this.windows = Array<RecordingWindow>();
     this.queued = new Later({ runs: Array<@thread(main) () => void>() });
-    this.app = new AppHooks({ opened: Option.none, reopened: Option.none, clicked: Option.none });
+    this.app = new AppHooks({ opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none });
     this.trays = Array<RecordingTray>();
   }
 
@@ -90,6 +90,22 @@ export class RecordingHost implements Host {
     match (opened) {
       some(open) => open(in url);
       none => {}
+    }
+  }
+
+  // As the Dock's Quit or logging out: whether the app agreed to quit.
+  // As the Dock's Quit: logs "terminate true" or "terminate false" once
+  // the app answers.
+  function systemQuit(): void {
+    const hooks = this.app;
+    const quitting = hooks.quitting;
+    const log = this.log;
+    match (quitting) {
+      some(asks) => asks(move (agreed: boolean): void => {
+        let lines = log;
+        lines.add(`terminate ${agreed}`);
+      });
+      none => log.add("terminate true");
     }
   }
 
@@ -160,11 +176,12 @@ export class RecordingHost implements Host {
     queued.add(run);
   }
 
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void): void {
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
     let hooks = this.app;
     hooks.opened = Option.some(opened);
     hooks.reopened = Option.some(reopened);
     hooks.clicked = Option.some(clicked);
+    hooks.quitting = Option.some(quitting);
   }
 
   function addTray(inout this, clicked: @thread(main) (secondary: boolean) => void): NativeTray {
@@ -270,6 +287,7 @@ class AppHooks {
   opened: Option<@thread(main) (in url: String) => void>;
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
   clicked: Option<@thread(main) (in id: String) => void>;
+  quitting: Option<@thread(main) (answer: @thread(main) (agreed: boolean) => void) => void>;
 }
 
 // A callback core code gave the window: what fires it, and for which view
@@ -372,6 +390,7 @@ export class RecordingWindow implements NativeWindow {
   private tabs: Array<usize>;     // tabs' views
   private toolbar: Option<ToolbarHooks>;
   private ticker: Ticker;
+  private closing: Option<@thread(main) () => boolean>;   // listen's
 
   constructor(log: Log, width: f32, height: f32) {
     this.log = log;
@@ -398,6 +417,7 @@ export class RecordingWindow implements NativeWindow {
     this.tabs = Array<usize>();
     this.toolbar = Option.none;
     this.ticker = new Ticker({ run: Option.none });
+    this.closing = Option.none;
   }
 
   // The user clicking toolbar item `index`, typing `text` in it, or pressing
@@ -627,6 +647,26 @@ export class RecordingWindow implements NativeWindow {
     this.fire("close", 0);
   }
 
+  // Logs "destroy" and closes without asking.
+  function destroy(): void {
+    const log = this.log;
+    log.add("destroy");
+    this.fire("close", 0);
+  }
+
+  // As the close button does: closes if the window agrees, and says whether
+  // it did.
+  function requestClose(): boolean {
+    match (in this.closing) {
+      some(asks) => {
+        if (!asks()) return false;
+      }
+      none => {}
+    }
+    this.fire("close", 0);
+    return true;
+  }
+
   // The user moving keyboard focus to `view`, or out of every view; the
   // window reports it as a change.
   function moveFocus(view: Option<usize>): void {
@@ -642,7 +682,8 @@ export class RecordingWindow implements NativeWindow {
     this.fire("change", 0);
   }
 
-  function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void): void {
+  function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void, closing: @thread(main) () => boolean): void {
+    this.closing = Option.some(closing);
     this.hooks.push(Hook({ event: "resize", view: 0, run: resized }));
     this.hooks.push(Hook({ event: "close", view: 0, run: closed }));
     this.hooks.push(Hook({ event: "change", view: 0, run: changed }));

@@ -38,6 +38,16 @@ test("a < only starts markup where an expression starts", () => {
   expect(zx("const v = `${<Spacer/>}`;")).toBe("const v = `${Spacer({})}`;");
 });
 
+test("an async closure prop's value is the body of an async closure", () => {
+  const field = { name: "onCloseRequest", typeName: "Option<@thread(main) async () => boolean>", hasDefault: true, optionalField: true };
+  const window = { name: "Frame", kind: "struct", exported: true, typeSignature: { fields: [field], implementedTraits: [] } };
+  const small = contract([{ schemaVersion: 1, modules: [{ path: "/ui.zs", symbols: [window] }] } as Metadata]);
+  const z = (source: string) => compile(source, "app.zx", small);
+  expect(z("<Frame onCloseRequest={saved.get()} />")).toBe("Frame({ onCloseRequest: async move () => saved.get() })");
+  expect(z("<Frame onCloseRequest={() => true} />")).toBe("Frame({ onCloseRequest: async move () => true })");
+  expect(z("<Frame onCloseRequest={async () => await ask(window)} />")).toBe("Frame({ onCloseRequest: async move () => await ask(window) })");
+});
+
 test("a closure prop gets its value as the body, or the closure made move", () => {
   expect(zx("<Button title={name} onPress={save()} />")).toBe("Button({ title: move () => name, onPress: move () => save() })");
   expect(zx("<Button title={() => name} onPress={move () => save()} />")).toBe(

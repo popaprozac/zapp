@@ -5,7 +5,7 @@
 export type Prop =
   | { kind: "children"; element: string } // Array<T> of a trait or a struct: <Tag> children
   | { kind: "builder"; params: string[] } // a closure returning a trait
-  | { kind: "closure"; params: string[]; returns: string } // any other closure
+  | { kind: "closure"; params: string[]; returns: string; async: boolean } // any other closure
   | { kind: "view" } // a trait-typed value
   | { kind: "struct"; type: string } // a struct: `{{ ... }}` constructs it
   | { kind: "plain" };
@@ -94,15 +94,16 @@ function unwrap(type: string, name: string): string {
 }
 
 // `@thread(main) (a: A, b: B) => R throws E` gives params and R.
-export function closureType(type: string): { params: string[]; returns: string } | undefined {
-  const t = type.trim().replace(/^(?:@\w+\([^)]*\)\s*)*/, "").replace(/^async\s+/, "");
+export function closureType(type: string): { params: string[]; returns: string; async: boolean } | undefined {
+  const bare = type.trim().replace(/^(?:@\w+\([^)]*\)\s*)*/, "");
+  const t = bare.replace(/^async\s+/, "");
   if (!t.startsWith("(")) return undefined;
   const end = closes(t, 0);
   const rest = t.slice(end + 1).trim();
   if (!rest.startsWith("=>")) return undefined;
   const after = rest.slice(2).trim();
   const returns = splitTop(after, " ")[0]!;
-  return { params: splitTop(t.slice(1, end), ",").map((p) => p.trim()).filter(Boolean), returns };
+  return { params: splitTop(t.slice(1, end), ",").map((p) => p.trim()).filter(Boolean), returns, async: t !== bare };
 }
 
 // The index of the bracket closing the one at `at`, counting ()<>[]{}.

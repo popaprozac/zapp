@@ -45,7 +45,7 @@ test "setting a state signal moves the window when it differs, and the window's 
   const zoomed = rt.signal(false);
   let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
   tree.bindState(Option.some(fullscreen), Option.none, Option.some(zoomed), Option.none);
-  tree.listen((closing: WindowTree): void => {});
+  tree.listen((closing: WindowTree): void => {}, Option.none, Option.none);
   tree.start();
   rt.flush();
   expect(log.take()).toEqual("");

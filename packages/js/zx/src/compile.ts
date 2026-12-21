@@ -376,6 +376,7 @@ class Compiler {
   // parameter and return types from the field.
   closure(field: Field, v: string, at: number): string {
     if (field.kind !== "closure" && field.kind !== "builder") return v;
+    const async = field.kind === "closure" && field.async;   // an async closure prop: its body may await
     const head = arrow(v);
     if (head) {
       if (head.params !== field.params.length) {
@@ -383,13 +384,14 @@ class Compiler {
       }
       // `x => ...` is JSX's shorthand; z needs `(x) => ...`.
       const params = head.bare ? `(${v.slice(head.paramsAt, head.after)})${v.slice(head.after)}` : v.slice(head.paramsAt);
-      return `${v.slice(0, head.at)}move ${params}`;
+      const written = v.slice(0, head.at);
+      return `${async && !/\basync\b/.test(written) ? "async " : ""}${written}move ${params}`;
     }
     const names = field.params.map((p, k) => (p.includes(":") ? splitTop(p, ":")[0]!.trim() : `p${k}`)).join(", ");
     if (field.kind === "closure" && field.params.length > 0) {
       this.fail(at, `${field.name} takes (${field.params.join(", ")}); write it as a closure, like {(${names}) => ...}`);
     }
-    return `move (${names}) =>${/^\s/.test(v) ? v : ` ${v}`}`;
+    return `${async ? "async " : ""}move (${names}) =>${/^\s/.test(v) ? v : ` ${v}`}`;
   }
 }
 
