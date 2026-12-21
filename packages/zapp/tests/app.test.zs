@@ -321,6 +321,37 @@ test "under animate, an Each's gone item shrinks out and a new one grows in, the
 }
 
 @thread(main)
+test "under animate, an Each key that comes back while it shrinks out takes its old child's place" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const items = rt.signal(Array<i32>(1, 2));
+  const content: View = Column({
+    children: Array<View>(
+      Each<i32>({ items: move () => items.get(), key: (in item) => `${item}`, view: (item) => Text({ value: move () => `Item ${item()}` }) })
+    ),
+  });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  host.runLater();
+  log.clear();
+  const linear = Animation({ duration: 0.4, curve: Curve.linear });
+  app.animate((): void => items.set(Array<i32>(2)), linear);
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.2);
+  log.clear();
+  app.animate((): void => items.set(Array<i32>(1, 2)), linear);
+  host.runLater();
+  window.tick(20);
+  window.tick(20.2);
+  window.tick(20.4);
+  // Half gone, item 1 comes back: its old child goes at once and a new one grows from its height, with no second child beside it.
+  expect(log.takeStarting(Array<String>("frame", "clip", "ticks", "remove"))).toEqual("remove 2\nframe 4 = 0,0 100x10\nclip 4 on\nframe 3 = 0,10 100x20\nframe 4 = 0,0 100x10\nframe 3 = 0,15 100x20\nframe 4 = 0,0 100x15\nframe 3 = 0,20 100x20\nframe 4 = 0,0 100x20\nclip 4 off\nticks end");
+}
+
+@thread(main)
 test "a prop that reads an unready value waits, then keeps the last value it showed" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);

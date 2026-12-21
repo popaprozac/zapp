@@ -129,7 +129,7 @@ doesn't compile, so a new platform's work list is the traits, its
   click that started the app to the delegate the center has when launching
   ends. A page gets links and clicks the way it gets other state: a
   `BridgeSignal.read` the handler writes.
-- `app.tray(Tray({ icon, title, tooltip, visible, menu, panel, panelShown,
+- `app.tray(Tray({ icon, title, tooltip, visible, menu, panel, panelOpen,
   onClick }))` puts an icon in the menu bar, and the last call wins. A tray
   with only a menu opens it on any click. With a panel, a click opens and
   closes it under the icon, as a popover; with `onClick`, a click runs it;
@@ -706,7 +706,7 @@ doesn't compile, so a new platform's work list is the traits, its
   })
   ```
 
-- `Popover` lays out its `anchor` in place, and while `shown` is true it
+- `Popover` lays out its `anchor` in place, and while `open` is true it
   shows what its `content` builder makes in a popover pointing at the
   anchor, on `edge` (`bottom` unless given; `leading` and `trailing` follow
   the layout direction). The popover is as big as its content's fit size,
@@ -714,30 +714,30 @@ doesn't compile, so a new platform's work list is the traits, its
   changes. It opens once the window is on screen. Each time it opens,
   `content` builds it anew; when it closes, or the anchor's views go, its
   views are removed and their effects stop. A click outside it or Esc
-  closes it and sets `shown` false. An anchor with no view of its own (a
+  closes it and sets `open` false. An anchor with no view of its own (a
   `Show`, a `Spacer`) points it from the anchor's parent view.
 
   ```z
   Popover({
-    shown: sorting,
+    open: sorting,
     anchor: Button({ title: () => "Sort…", onPress: move (): void => sorting.set(true) }),
     content: (): View => Segmented({ selection: order, options: Array<String>("Newest", "Oldest") }),
   })
   ```
 
 - `Sheet` shows what its `content` builder makes in a sheet that slides
-  down over the window while `shown` is true, and adds nothing where it
+  down over the window while `open` is true, and adds nothing where it
   sits. Placed inside another sheet's content, it slides down over that
   sheet. It is sized as a popover's content is: its fit size, or `width`
   and `height` where given. Each time it opens, `content` builds it anew;
   when it closes, or the views around the `Sheet` go, its views are removed
   and their effects stop, an inner sheet's before its outer one's. Esc in
-  it sets `shown` false; a button in it closes it by setting `shown` false.
-  A sheet that starts shown opens once the window is on screen.
+  it sets `open` false; a button in it closes it by setting `open` false.
+  A sheet that starts open opens once the window is on screen.
 
   ```z
   Sheet({
-    shown: renaming,
+    open: renaming,
     width: 320,
     content: move (): View => Column({ children: Array<View>(
       TextField({ value: draft }),

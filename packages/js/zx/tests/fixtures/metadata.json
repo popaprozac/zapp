@@ -555,7 +555,7 @@
         "optionalField": false
        },
        {
-        "name": "shown",
+        "name": "open",
         "typeName": "Signal<boolean>",
         "hasDefault": false,
         "optionalField": false
@@ -597,7 +597,7 @@
         "optionalField": false
        },
        {
-        "name": "shown",
+        "name": "open",
         "typeName": "Signal<boolean>",
         "hasDefault": false,
         "optionalField": false

@@ -1,7 +1,7 @@
 // Stands in for `z lsp` in the zx language server's tests; the fake z runs it
 // for `z lsp` when FAKE_Z_LSP is set. It reports "unknown name count" where
-// `count` is in each .zs it gets, and a Signal where a boolean goes where
-// `flag` is. Hover says where it was asked, over the word there; a definition
+// `count` is in each .zs it gets, a Signal where a boolean goes where
+// `flag` is, and a String where a Signal goes at `get()`, the call Z points at. Hover says where it was asked, over the word there; a definition
 // is the word's first place in the file, or for `Label`, ui/ui.zs beside it;
 // and each word is a token, `const` a keyword and the rest variables. With FAKE_Z_SERVER_EXIT=<method> it exits when that
 // request comes, without answering.
@@ -19,6 +19,7 @@ function check(uri: string, text: string): void {
   const diagnostics = [
     ["count", "unknown name count"],
     ["flag", "expected boolean, found Signal<boolean>"],
+    ["get()", "expected Signal<String>, found String"],
   ].flatMap(([word, message]) => {
     const line = lines.findIndex((each) => each.includes(word!));
     if (line < 0) return [];

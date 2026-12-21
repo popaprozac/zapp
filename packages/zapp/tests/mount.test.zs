@@ -642,7 +642,7 @@ test "a popover builds its content against its anchor while shown; the user clos
   const label = rt.signal("B");
   const content: View = Column({
     children: Array<View>(
-      Popover({ anchor: Text({ value: () => "A" }), shown: shown, content: move (): View => Text({ value: move () => label.get() }) })
+      Popover({ anchor: Text({ value: () => "A" }), open: shown, content: move (): View => Text({ value: move () => label.get() }) })
     ),
   });
   let tree = mount(window, rt, in content, (): void => {});
@@ -677,7 +677,7 @@ test "a popover is its width and height where given; an anchor with no view poin
     children: Array<View>(
       Popover({
         anchor: Spacer(),
-        shown: shown,
+        open: shown,
         edge: PopoverEdge.trailing,
         width: 240,
         content: (): View => Column({ children: Array<View>(Text({ value: () => "A" }), Text({ value: () => "B" })) }),
@@ -698,7 +698,7 @@ test "a sheet adds nothing in place, builds its content over the window while sh
   const content: View = Column({
     children: Array<View>(
       Text({ value: () => "A" }),
-      Sheet({ shown: shown, width: 320, content: move (): View => Text({ value: move () => name.get() }) }),
+      Sheet({ open: shown, width: 320, content: move (): View => Text({ value: move () => name.get() }) }),
       Text({ value: () => "B" })
     ),
   });
@@ -729,11 +729,11 @@ test "a sheet in a sheet slides over it, and closing the outer one closes the in
   const outer = rt.signal(true);
   const inner = rt.signal(true);
   const content: View = Sheet({
-    shown: outer,
+    open: outer,
     content: move (): View => Column({
       children: Array<View>(
         Text({ value: () => "outer" }),
-        Sheet({ shown: inner, content: (): View => Text({ value: () => "inner" }) })
+        Sheet({ open: inner, content: (): View => Text({ value: () => "inner" }) })
       ),
     }),
   });

@@ -185,6 +185,18 @@ test("a Signal given where its value goes gets a hint to read it", async () => {
   );
 });
 
+test("a Signal's value given where the Signal itself goes gets a hint to give the Signal", async () => {
+  folder = fakeApp({});
+  const uri = `file://${join(folder, "app.zx")}`;
+  const lsp = await start({ ...process.env, FAKE_Z_LSP: "1" });
+  const checked = lsp.diagnostics(uri, (all) => all.some((d) => d.source === "z"));
+  lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text: "const a = <Label text={name.get()} />;\n" } } });
+  const [error] = await checked;
+  expect(error!.message).toBe(
+    "expected Signal<String>, found String\nThis prop takes the Signal itself, so the view can write it back: give {name}, not its value.",
+  );
+});
+
 test("when z lsp exits before it answers, the editor still gets its answer", async () => {
   folder = fakeApp({});
   // It exits instead of answering initialize: zx's own initialize still answers.
