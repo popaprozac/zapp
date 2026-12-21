@@ -54,6 +54,13 @@ test("puts the executable and the built pages in a signed app bundle", async () 
   expect(Bun.spawnSync(["codesign", "--verify", "--strict", bundle]).exitCode).toBe(0);
 });
 
+test("app.urlSchemes become the bundle's URL types", async () => {
+  app({ app: { id: "dev.zapp.notes", urlSchemes: ["notes", "x-notes"] } });
+  const bundle = await build(folder, { log: () => {} });
+  expect(plist(bundle).CFBundleURLTypes).toEqual([{ CFBundleURLName: "dev.zapp.notes", CFBundleURLSchemes: ["notes", "x-notes"] }]);
+  expect(Bun.spawnSync(["codesign", "--verify", "--strict", bundle]).exitCode).toBe(0);
+});
+
 test("without a name or a build command, the bundle is named for z.json's target", async () => {
   app({ app: { id: "dev.zapp.notes" } });
   const bundle = await build(folder, { log: () => {} });

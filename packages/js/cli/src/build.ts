@@ -54,7 +54,7 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   }
   writeFileSync(
     join(contents, "Info.plist"),
-    infoPlist({ executable: target.name, id: settings.app.id, name, minimumVersion: target.minimumVersion }),
+    infoPlist({ executable: target.name, id: settings.app.id, name, minimumVersion: target.minimumVersion, urlSchemes: settings.app.urlSchemes }),
   );
   await run("codesign", "codesign", ["--force", "--sign", "-", app], folder, (line) => log(`[sign] ${line}`));
   return app;
@@ -74,14 +74,14 @@ async function zx(folder: string, log: (line: string) => void): Promise<Map<stri
 
 type Target = { name: string; minimumVersion?: string };
 
-async function readTarget(folder: string): Promise<Target> {
+export async function readTarget(folder: string): Promise<Target> {
   const manifest = (await readManifest(folder)) as { target?: Record<string, unknown> };
   const { name, minimumVersion } = manifest.target ?? {};
-  if (typeof name !== "string") throw new SettingsError(`zapp build makes z.json's target, and ${folder}/z.json has no "target.name"`);
+  if (typeof name !== "string") throw new SettingsError(`zapp builds z.json's target, and ${folder}/z.json has no "target.name"`);
   return typeof minimumVersion === "string" ? { name, minimumVersion } : { name };
 }
 
-export function infoPlist(app: { executable: string; id: string; name: string; minimumVersion?: string }): string {
+export function infoPlist(app: { executable: string; id: string; name: string; minimumVersion?: string; urlSchemes?: string[] }): string {
   const strings: [string, string][] = [
     ["CFBundleExecutable", app.executable],
     ["CFBundleIdentifier", app.id],
@@ -91,11 +91,25 @@ export function infoPlist(app: { executable: string; id: string; name: string; m
   ];
   if (app.minimumVersion) strings.push(["LSMinimumSystemVersion", app.minimumVersion]);
   const entries = strings.map(([key, value]) => `  <key>${key}</key>\n  <string>${xml(value)}</string>\n`).join("");
+  // The schemes LaunchServices sends to this app, which hands them to app.onOpenURL.
+  const schemes = app.urlSchemes?.length
+    ? `  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>${xml(app.id)}</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+${app.urlSchemes.map((scheme) => `        <string>${xml(scheme)}</string>\n`).join("")}      </array>
+    </dict>
+  </array>
+`
+    : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-${entries}  <key>NSHighResolutionCapable</key>
+${entries}${schemes}  <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
 </plist>

@@ -72,11 +72,33 @@ export class RecordingHost implements Host {
   log: Log;
   windows: Array<RecordingWindow>;   // in the order opened
   queued: Later;
+  app: AppHooks;   // what listenApp gave it
 
   constructor(log: Log) {
     this.log = log;
     this.windows = Array<RecordingWindow>();
     this.queued = new Later({ runs: Array<@thread(main) () => void>() });
+    this.app = new AppHooks({ opened: Option.none, reopened: Option.none });
+  }
+
+  // As the system asking the app to open `url`.
+  function openURL(in url: String): void {
+    const hooks = this.app;
+    const opened = hooks.opened;
+    match (opened) {
+      some(open) => open(in url);
+      none => {}
+    }
+  }
+
+  // As the user clicking the app's Dock icon.
+  function reopen(visibleWindows: boolean): void {
+    const hooks = this.app;
+    const reopened = hooks.reopened;
+    match (reopened) {
+      some(reopen) => reopen(visibleWindows);
+      none => {}
+    }
   }
 
   // Runs what later() queued, in order, as the run loop would after the
@@ -125,6 +147,18 @@ export class RecordingHost implements Host {
     let queued = this.queued;
     queued.add(run);
   }
+
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void): void {
+    let hooks = this.app;
+    hooks.opened = Option.some(opened);
+    hooks.reopened = Option.some(reopened);
+  }
+}
+
+@thread(main)
+class AppHooks {
+  opened: Option<@thread(main) (in url: String) => void>;
+  reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
 }
 
 // A callback core code gave the window: what fires it, and for which view

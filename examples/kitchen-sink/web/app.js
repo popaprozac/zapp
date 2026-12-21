@@ -6,7 +6,7 @@ import { openURL } from "@zapp/client/shell";
 import { currentWindow, openWindow } from "@zapp/client/window";
 
 const zapp = connect("demo");
-const { count, note, fullscreen, minimized, zoomed, focused } = zapp.signals;
+const { count, note, fullscreen, minimized, zoomed, focused, link } = zapp.signals;
 const $ = (id) => document.getElementById(id);
 
 const log = (text) => {
@@ -101,6 +101,7 @@ const showState = () =>
   ($("state").textContent = `fullscreen=${fullscreen.get()} minimized=${minimized.get()} zoomed=${zoomed.get()} focused=${focused.get()}`);
 for (const signal of [fullscreen, minimized, zoomed, focused]) signal.subscribe(showState);
 focused.subscribe((value) => log(`focused → ${value} (from the window)`));
+link.subscribe((url) => url && log(`opened ${url} (a link with the app's scheme)`));
 $("sig-full").onclick = () => fullscreen.set(!fullscreen.get());
 $("sig-zoom").onclick = () => zoomed.set(!zoomed.get());
 $("sig-min").onclick = () => minimized.set(true);

@@ -9,7 +9,7 @@ import { Button, Column, Each, Show, Spacer, Text } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Box, Curve, ImageSource, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
-import { App, NamedWindow, Window, animate, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
+import { App, AppOptions, NamedWindow, Window, animate, effect, memo, memoWith, openWindow, signal, signalWith, spawn } from "../src/zapp.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
@@ -36,6 +36,53 @@ test "closing a window releases it; closing the last one stops the host" {
   expect(log.take()).toEqual("release");
   host.windows[1].close();
   expect(log.take()).toEqual("release\nstop");
+}
+
+@thread(main)
+test "with quitsWithLastWindow false, closing the last window leaves the app running" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host, AppOptions({ quitsWithLastWindow: false }));
+  const content: View = Text({ value: () => "One" });
+  app.open(Window({ title: () => "Only", content: content }));
+  log.clear();
+  host.windows[0].close();
+  expect(log.take()).toEqual("release");
+}
+
+@thread(main)
+test "each URL the app is asked to open goes to onOpenURL, and ones that come first wait for it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const links = rt.signal("");
+  const content: View = Text({ value: move () => links.get() });
+  app.open(Window({ title: () => "Main", content: content }));
+  // As a link that launches the app: it comes before the handler.
+  host.openURL("notes://open/1");
+  host.openURL("notes://open/2");
+  log.clear();
+  app.onOpenURL(move (url: String): void => links.set(`${links.get()} ${url}`));
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 =  notes://open/1\ntext 1 =  notes://open/1 notes://open/2");
+  host.openURL("notes://open/3");   // while it runs; settled at once
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 =  notes://open/1 notes://open/2 notes://open/3");
+}
+
+@thread(main)
+test "onReopen hears whether any window shows, and settles after" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host, AppOptions({ quitsWithLastWindow: false }));
+  const rt = app.runtime();
+  const heard = rt.signal("");
+  const content: View = Text({ value: move () => heard.get() });
+  app.open(Window({ title: () => "Main", content: content }));
+  host.reopen(true);   // no handler yet: nothing happens
+  app.onReopen(move (visibleWindows: boolean): void => heard.set(`visible ${visibleWindows}`));
+  log.clear();
+  host.reopen(false);
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = visible false");
 }
 
 @thread(main)
