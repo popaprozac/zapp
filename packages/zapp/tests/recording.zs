@@ -6,7 +6,7 @@ import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
-import { Menu, MenuItem, Shortcut } from "../src/menu.zs";
+import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
 export class Log {
@@ -79,7 +79,7 @@ export class RecordingHost implements Host {
     this.log = log;
     this.windows = Array<RecordingWindow>();
     this.queued = new Later({ runs: Array<@thread(main) () => void>() });
-    this.app = new AppHooks({ opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none });
+    this.app = new AppHooks({ opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, globalPressed: Option.none });
     this.trays = Array<RecordingTray>();
   }
 
@@ -106,6 +106,16 @@ export class RecordingHost implements Host {
         lines.add(`terminate ${agreed}`);
       });
       none => log.add("terminate true");
+    }
+  }
+
+  // As the user pressing global shortcut `index`, from any app.
+  function pressGlobal(index: usize): void {
+    const hooks = this.app;
+    const pressed = hooks.globalPressed;
+    match (pressed) {
+      some(press) => press(index);
+      none => {}
     }
   }
 
@@ -208,6 +218,31 @@ export class RecordingHost implements Host {
       none => this.log.add("dock menu, none");
     }
   }
+
+  // Refuses a key the list already named, as macOS refuses a key the app
+  // already registered.
+  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize> {
+    let hooks = this.app;
+    hooks.globalPressed = Option.some(pressed);
+    let names = Array<String>();
+    let refused = Array<usize>();
+    let line = "";
+    let index: usize = 0;
+    while (index < shortcuts.length) {
+      const name = shortcutText(in shortcuts[index]);
+      for (const earlier of names) {
+        if (earlier == name) {
+          refused.push(index);
+          break;
+        }
+      }
+      names.push(copy name);
+      line = line == "" ? name : `${line}, ${name}`;
+      index = index + 1;
+    }
+    this.log.add(`global shortcuts [${line}]`);
+    return refused;
+  }
 }
 
 // The app's icon in the menu bar, as core code sets it. Its panel is a
@@ -289,6 +324,7 @@ class AppHooks {
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
   clicked: Option<@thread(main) (in id: String) => void>;
   quitting: Option<@thread(main) (answer: @thread(main) (agreed: boolean) => void) => void>;
+  globalPressed: Option<@thread(main) (index: usize) => void>;
 }
 
 // A callback core code gave the window: what fires it, and for which view

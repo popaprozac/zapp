@@ -13,7 +13,8 @@ signals kept, and Quit ends it. An icon in the menu bar shows the shared count;
 a click opens a panel under it with the count, Add One, Reset, and Open
 Controls, and a right-click opens its menu, where Show in Dock hides the
 Dock icon and the menu bar. The Dock icon carries the count as a badge, and
-its menu adds Add One.
+its menu adds Add One. ⌃⌥⌘K, a global shortcut, brings the main window
+forward from any app, or opens it again.
 
 - **Zapp progress**: a sidebar of native views (buttons, `Show`,
   `Pressable`, a `DropTarget` that takes files from Finder, text in the

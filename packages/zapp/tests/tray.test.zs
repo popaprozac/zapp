@@ -1,12 +1,12 @@
-// App.tray and App.dock over a RecordingHost: what each click does, and the
-// icons following their signals, with no AppKit.
+// App.tray, App.dock and App.globalShortcuts over a RecordingHost: what each
+// click and press does, and the icons following their signals, with no AppKit.
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { View } from "../src/mount.zs";
 import { Text } from "../src/view.zs";
 import { ImageSource } from "../src/host.zs";
-import { Menu, MenuEntry, MenuItem } from "../src/menu.zs";
-import { App, AppOptions, Dock, Tray } from "../src/zapp.zs";
+import { Key, Menu, MenuEntry, MenuItem, Shortcut } from "../src/menu.zs";
+import { App, AppOptions, Dock, GlobalShortcut, GlobalShortcutError, Tray } from "../src/zapp.zs";
 import { Window } from "../src/window.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
@@ -125,4 +125,46 @@ test "the Dock's badge and icon follow their signals, and a new Dock clears an o
   unread.set(5);
   host.runLater();
   expect(log.take()).toEqual("dock menu, none\ndock badge \"\"");
+}
+
+@thread(main)
+function refusal(result: Result<void, GlobalShortcutError>): String {
+  match (result) {
+    success => return "registered";
+    failure(error) => return copy error.message;
+  }
+}
+
+@thread(main)
+test "global shortcuts run and settle, the last call wins, and a key named twice throws naming it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const pressed = rt.signal("none");
+  const shown = pressed;
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: Text({ value: move () => shown.get() }) }));
+  log.clear();
+  const toJ = pressed;
+  const toSpace = pressed;
+  const first = attempt app.globalShortcuts(Array<GlobalShortcut>(
+    GlobalShortcut({ shortcut: Shortcut({ key: Key.j, control: true, option: true }), onPress: move () => toJ.set("J") }),
+    GlobalShortcut({ shortcut: Shortcut({ key: Key.space, command: false, option: true }), onPress: move () => toSpace.set("Space") }),
+  ));
+  expect(refusal(first)).toEqual("registered");
+  expect(log.take()).toEqual("global shortcuts [⌃⌥⌘ Key.j, ⌥ Key.space]");
+  host.pressGlobal(1);
+  expect(log.take()).toEqual("text 1 = Space");
+  const toK = pressed;
+  const again = pressed;
+  const second = attempt app.globalShortcuts(Array<GlobalShortcut>(
+    GlobalShortcut({ shortcut: Shortcut({ key: Key.k }), onPress: move () => toK.set("K") }),
+    GlobalShortcut({ shortcut: Shortcut({ key: Key.k }), onPress: move () => again.set("K again") }),
+  ));
+  expect(refusal(second)).toEqual("macOS refused the global shortcut ⌘ Key.k. It refuses a key this app already registered, as when the array names it twice. The rest work.");
+  expect(log.take()).toEqual("global shortcuts [⌘ Key.k, ⌘ Key.k]");
+  host.pressGlobal(0);
+  expect(log.take()).toEqual("text 1 = K");
+  host.pressGlobal(5);   // not one of them: nothing runs
+  expect(log.take()).toEqual("");
 }

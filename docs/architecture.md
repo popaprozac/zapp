@@ -150,6 +150,18 @@ doesn't compile, so a new platform's work list is the traits, its
   answers `applicationDockMenu:`. Windows bring the app forward when they
   show, since macOS doesn't for an app with no Dock icon; `run()` doesn't,
   so an app that starts with only a tray stays behind the app in front.
+- `app.globalShortcuts(Array<GlobalShortcut>(GlobalShortcut({ shortcut,
+  onPress })))` registers keys that run `onPress` whichever app is in
+  front, then settle; the last call wins and an empty array removes them.
+  Only native code can register them: no page grant reaches this. A key
+  macOS refuses (one this app already registered, as when the array names
+  it twice) throws `GlobalShortcutError` naming it, and the rest still work.
+  macOS doesn't say when another app or the system uses the same key, so
+  Zapp can't either. The macOS backend registers each with Carbon's
+  `RegisterEventHotKey`, which needs no Accessibility permission, from
+  `src/macos/Carbon.h.zd`. AppKit hands each press to the app as a
+  system-defined event (subtype 6) whose `data1` is the hot key's address,
+  which a local event monitor matches with `usize.addressOf`.
 - `zapp/window` has the window: `Window`, `WindowRef`, `TitleBar`,
   `CenterOptions`, the panes (`Sidebar`, `Inspector`) and the toolbar
   (`Toolbar` and its items), and the calls for the app's named windows.

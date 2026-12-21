@@ -81,6 +81,12 @@ export enum Key {
   f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12,
 }
 
+// A shortcut as error messages name it: its modifiers in the menu bar's
+// order, then its key, as in "⌃⌥⌘ Key.j".
+internal function shortcutText(in shortcut: Shortcut): String {
+  return `${shortcut.control ? "⌃" : ""}${shortcut.option ? "⌥" : ""}${shortcut.shift ? "⇧" : ""}${shortcut.command ? "⌘" : ""} ${shortcut.key}`;
+}
+
 // What an app gets when it sets no menu.
 @thread(main)
 internal function defaultMenu(): Menu {

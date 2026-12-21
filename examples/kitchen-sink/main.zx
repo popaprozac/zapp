@@ -14,7 +14,7 @@ import console from "std/console";
 import math from "std/math";
 import { delay } from "std/time";
 import { Align, Insets, Length, Size, Style } from "layout";
-import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, ImageSource, PressState, Pressable, Rgb, Row, Show, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, Tray, View, WebStorage, WebView, WebViewRef, animate, signal, spawn } from "zapp";
+import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, GlobalShortcut, ImageSource, PressState, Pressable, Rgb, Row, Show, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, Tray, View, WebStorage, WebView, WebViewRef, animate, signal, spawn } from "zapp";
 import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { Notification, notify } from "zapp/notification";
@@ -233,6 +233,15 @@ function run(): i32 {
       MenuItem.item({ title: () => "Add One", onSelect: move () => count.set(count.get() + 1) })
     )}),
   }));
+  // ⌃⌥⌘K, from any app, brings the main window forward or opens it again.
+  // Only native code can register a global shortcut.
+  const registered = attempt app.globalShortcuts(Array<GlobalShortcut>(
+    GlobalShortcut({ shortcut: Shortcut({ key: Key.k, control: true, option: true }), onPress: () => openWindow("main") })
+  ));
+  match (registered) {
+    success => {}
+    failure(error) => console.log(error.message);
+  }
   // The page's bridge: what it shares with Z, and what it may call.
   const bridge = Bridge({
     name: "demo",

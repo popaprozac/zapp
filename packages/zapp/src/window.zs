@@ -141,8 +141,8 @@ export class WindowRef {
     platform().centerWindow(this.number(), options.animate);
   }
 
-  // Brings the window to the front of the app's windows. Doesn't bring the
-  // app in front of other apps.
+  // Brings the window, and the app, to the front. macOS may keep another
+  // app in front when the user wasn't acting in this one, as after a delay.
   function focus(): void {
     platform().focusWindow(this.number());
   }
