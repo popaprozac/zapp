@@ -56,6 +56,12 @@ its menu adds Add One.
   text under the tabs reads what both set. One `focusOn` signal names the
   General field with focus: Name when the window opens, Email after Edit
   email, and whichever the user moves to.
+- **Private page** and **Work page**: the main window's page in a window of
+  its own, with the same bridge. Its Storage section counts the page's visits
+  in `localStorage`. Private page's `WebView` is `WebStorage.ephemeral`, so
+  each one opens at 1; Work page's is `WebStorage.named("work")`, so its count
+  goes on across windows and launches, apart from the main window's, which
+  uses the app's shared store.
 
 ## Run it
 

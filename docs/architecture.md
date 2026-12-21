@@ -919,7 +919,8 @@ doesn't compile, so a new platform's work list is the traits, its
   `zapp://app`; http, https, and mailto links open in the default browser.
   `navigationPolicy` in `src/navigation.zs` decides each navigation without
   WebKit; the backend reports it (scheme, host, target frame, download) and
-  acts on the answer. All WebViews share the default persistent data store.
+  acts on the answer. Its `storage` says where it keeps cookies,
+  localStorage, IndexedDB and its cache (see below).
 - `WebView`'s `zoom` (page zoom, as View > Zoom In in Safari; default 1) is
   reactive. Its other options are set once when the view is built:
   `inspectable` (Safari's Web Inspector can attach through its Develop menu;
@@ -927,8 +928,18 @@ doesn't compile, so a new platform's work list is the traits, its
   magnification, default off), `underPageColor` (a `Color`,
   shown past the page's edges when it scrolls beyond them, and in the strip a
   live resize uncovers before WebKit redraws the page; default the page's own
-  background, which hides that strip), `userAgent` (replaces WebKit's), and
-  `userAgentSuffix` (added to the end of WebKit's, such as `"Notes/1.0"`).
+  background, which hides that strip), `userAgent` (replaces WebKit's),
+  `userAgentSuffix` (added to the end of WebKit's, such as `"Notes/1.0"`),
+  and `storage`, a `WebStorage`:
+  - `shared` (default): the app's own store, kept across launches; every
+    shared WebView sees the same data.
+  - `ephemeral`: in memory and the WebView's alone, gone when it goes, like a
+    private window.
+  - `named(name)`: kept across launches, apart from the others; every WebView
+    with the same name shares it. On macOS it is WebKit's store for a version
+    8 UUID made from the name (`storeId` in `src/macos/page.zs`), under
+    `~/Library/WebKit/<bundle id>/WebsiteDataStore/`; that function never
+    changes, so a name finds the same data after an update.
 
   ```z
   WebView({

@@ -6,7 +6,7 @@ import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Length, Node, Proposal, Stack, Style, layout } from "layout";
-import { makeWebView, pageFolder } from "../src/macos/page.zs";
+import { makeWebView, pageFolder, storeId } from "../src/macos/page.zs";
 import { pageSpecOf } from "../src/view.zs";
 import { nsColor } from "../src/macos/color.zs";
 import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
@@ -19,7 +19,7 @@ import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/wind
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
-import { Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, TextAlign, TextStyle, TitleBar, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
+import { Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, TextAlign, TextStyle, TitleBar, WebStorage, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
 
 @thread(main)
 function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean {
@@ -251,6 +251,32 @@ test "a default WebView isn't inspectable, unzoomed, unpinchable, and keeps WebK
   } else {
     expect(kept == null && fresh == null).toEqual(true);
   }
+}
+
+@thread(main)
+test "a WebView keeps the app's shared store unless it asks for an ephemeral one" {
+  const shared = WebView({ entry: "web/index.html" });
+  const configuration = WebKit.WKWebViewConfiguration.new();
+  const spec = pageSpecOf(in shared);
+  const view: WebKit.WKWebView = makeWebView(in spec, configuration, false);
+  const store = view.configuration.websiteDataStore;
+  expect(store.persistent).toEqual(true);
+  expect(store.identifier == null).toEqual(true);   // the default store has no id
+  const ephemeral = WebView({ entry: "web/index.html", storage: WebStorage.ephemeral });
+  const fresh = WebKit.WKWebViewConfiguration.new();
+  const ephemeralSpec = pageSpecOf(in ephemeral);
+  const kept: WebKit.WKWebView = makeWebView(in ephemeralSpec, fresh, false);
+  expect(kept.configuration.websiteDataStore.persistent).toEqual(false);
+}
+
+// A named store isn't made here: WebKit would make its folder on disk.
+test "a named store's id is a version 8 UUID that stays the same for its name" {
+  expect(storeId("account-1")).toEqual("de637fc2-4868-8e56-ba7e-3bd88d1232fb");
+  expect(storeId("work")).toEqual(storeId("work"));
+  expect(storeId("work") == storeId("Work")).toEqual(false);
+  const id = storeId("");
+  expect(id.byteLength).toEqual(36);
+  expect(id.byteAt(14)).toEqual(56);   // "8": version 8
 }
 
 @thread(main)
