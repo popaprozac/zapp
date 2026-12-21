@@ -34,6 +34,7 @@ test("app and build, for zapp build", () => {
   expect(parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["notes", "x-notes+v2", "notes"] } }`)).toEqual({
     app: { id: "com.example.notes", urlSchemes: ["notes", "x-notes+v2"] },
   });
+  expect(parseSettings(`{ "app": { "id": "com.example.notes", "dock": false } }`)).toEqual({ app: { id: "com.example.notes", dock: false } });
 });
 
 test("a bad bundle identifier, name, or resource path is an error", () => {
@@ -45,6 +46,7 @@ test("a bad bundle identifier, name, or resource path is an error", () => {
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["Notes"] } }`)).toThrow(`"app.urlSchemes"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["notes://"] } }`)).toThrow(`"app.urlSchemes"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["2notes"] } }`)).toThrow(`"app.urlSchemes"`);
+  expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "dock": "no" } }`)).toThrow(`"app.dock"`);
   expect(() => parseSettings(`{ "build": { "resources": { "web": "../dist" } } }`)).toThrow(`"build.resources"`);
   expect(() => parseSettings(`{ "build": { "resources": { "/web": "dist" } } }`)).toThrow(`"build.resources"`);
   expect(() => parseSettings(`{ "build": { "resources": { "web": 1 } } }`)).toThrow(`"build.resources"`);

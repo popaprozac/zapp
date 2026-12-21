@@ -34,7 +34,7 @@ State that several windows or deep views share goes in a module-level
 
 | Import | What it has |
 |---|---|
-| `zapp` | `App` (with `AppOptions`, and `onOpenURL`, `onReopen`, and `onNotificationClick` for links, the Dock icon, and notification clicks), `Window`, `WindowRef`, `signal`, `signalWith`, `asyncValue`, `memo`, `memoWith`, `asyncMemo`, `effect` (in the runtime `App.create()` publishes), `spawn` (async work the App owns), `animate` (with `Animation` and `Curve`), the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Show`, `Async`, `Scroll` (and its `ScrollAnchor`), `Text`, `Button`, `Pressable` (and its `PressState`), `DropTarget` (and its `DropState`), `TextField`, `Checkbox`, `Switch`, `Slider`, `Picker`, `Segmented`, `Progress` (and its `ProgressKind`), `WebView`, `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
+| `zapp` | `App` (with `AppOptions`, and `onOpenURL`, `onReopen`, and `onNotificationClick` for links, the Dock icon, and notification clicks), `Tray` and `Dock` (`app.tray`, `app.dock`: the menu bar icon, its menu and panel, and the Dock icon's badge, menu, and whether it shows), `Window`, `WindowRef`, `signal`, `signalWith`, `asyncValue`, `memo`, `memoWith`, `asyncMemo`, `effect` (in the runtime `App.create()` publishes), `spawn` (async work the App owns), `animate` (with `Animation` and `Curve`), the views: `Row`, `Column`, `Overlay`, `Sidebar`, `Spacer`, `Show`, `Async`, `Scroll` (and its `ScrollAnchor`), `Text`, `Button`, `Pressable` (and its `PressState`), `DropTarget` (and its `DropState`), `TextField`, `Checkbox`, `Switch`, `Slider`, `Picker`, `Segmented`, `Progress` (and its `ProgressKind`), `WebView`, `Split`, and their paint, type, and controls: `Box`, `Border`, `Shadow`, `Color`, `Rgb`, `Adaptive`, `Font`, `TextStyle`, `SystemFont`, `CustomFont`, `TextAlign`, `ButtonKind`, `ControlSize` |
 | `zapp/bridge` | `Bridge` and its signals, commands, and channels, for a WebView's page |
 | `zapp/grants` | Commands a bridge can grant its page: clipboard, links, dialogs, notifications, window actions, menus |
 | `zapp/menu` | `Menu`, `MenuItem`, `Shortcut`, and `defaultMenu()`, for the menu bar and context menus |
@@ -49,7 +49,7 @@ full contract is in [docs/architecture.md](../../docs/architecture.md).
 
 ```sh
 cd packages/zapp
-for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate menu devserver; do z test tests/$t.test.zs; done
+for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate menu devserver tray; do z test tests/$t.test.zs; done
 (cd smoke && z run main.zs)   # opens a window and drives it; exits 0 when every check passes
 ```
 

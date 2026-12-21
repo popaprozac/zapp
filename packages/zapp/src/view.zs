@@ -205,18 +205,21 @@ export struct Popover implements View {
       some(view) => at = view;
       none => {}
     }
-    const shown = this.shown;
-    const build = this.content;
-    const edge = this.edge;
-    const width = this.width;
-    const height = this.height;
-    const open: @thread(main) (window: WindowTree) => Presentation = move (window: WindowTree): Presentation => {
-      let live = window;
-      return live.openPopover(at, edge, width, height, build, shown);
-    };
-    presentWhile(inout tree, this.shown, open);
+    presentPopover(inout tree, at, this.edge, this.width, this.height, this.content, this.shown);
     return node;
   }
+}
+
+// What `build` makes, in a popover against `anchor` on `edge` while `shown`
+// is true, as Popover says.
+@thread(main)
+internal function presentPopover(inout tree: WindowTree, anchor: ViewId, edge: PopoverEdge, width: Option<f32>, height: Option<f32>, build: @thread(main) () => View, shown: Signal<boolean>): void {
+  const wanted = shown;
+  const open: @thread(main) (window: WindowTree) => Presentation = move (window: WindowTree): Presentation => {
+    let live = window;
+    return live.openPopover(anchor, edge, width, height, build, wanted);
+  };
+  presentWhile(inout tree, shown, open);
 }
 
 // What `content` makes, in a sheet that slides down over the window while

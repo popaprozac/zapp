@@ -154,7 +154,7 @@ function devBundle(folder: string, settings: Settings, target: { name: string; m
   const id = settings.app?.id ?? `dev.zapp.${target.name.replace(/[^A-Za-z0-9-]/g, "-")}`;
   writeFileSync(
     join(contents, "Info.plist"),
-    infoPlist({ executable: target.name, id, name, minimumVersion: target.minimumVersion, urlSchemes: settings.app?.urlSchemes }),
+    infoPlist({ executable: target.name, id, name, minimumVersion: target.minimumVersion, urlSchemes: settings.app?.urlSchemes, dock: settings.app?.dock }),
   );
   symlinkSync(resolve(folder), join(contents, "Resources"));
   return bundle;

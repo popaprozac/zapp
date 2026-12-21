@@ -2,7 +2,8 @@
 // controls, async values and spawn, a bundled font, menus, signals shared
 // with a page, Z commands (one runs as a task), every platform grant,
 // downloads, and window.open.
-// Runs until its last window closes. See README.md.
+// Keeps running with no windows, with an icon in the menu bar too, until
+// Quit. See README.md.
 //
 // This file builds the App and its main window. windows/ has one file per
 // window the app opens by name, components/ has views the windows use as
@@ -13,7 +14,7 @@ import console from "std/console";
 import math from "std/math";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
-import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Font, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
+import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, ImageSource, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Tray, View, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { Notification, notify } from "zapp/notification";
 import { Signal } from "signals";
@@ -115,6 +116,23 @@ function sidebarItems(): Array<MenuItem> {
   return items;
 }
 
+// The tray's panel, under its icon: the shared count, and a way into the
+// app's windows.
+function trayPanel(open: Signal<boolean>): View {
+  const count = state.get().count;
+  return (
+    <Column style={{ padding: Insets.all(12), gap: 8 }}>
+      <Text font={Font.text(TextStyle.headline)}>Kitchen Sink</Text>
+      <Text>count = {count.get()}</Text>
+      <Row style={{ gap: 6 }}>
+        <Button size={ControlSize.small} onPress={count.set(count.get() + 1)}>Add One</Button>
+        <Button size={ControlSize.small} onPress={count.set(0)}>Reset</Button>
+      </Row>
+      <Button size={ControlSize.small} onPress={() => { open.set(false); openNamed("controls"); }}>Open Controls</Button>
+    </Column>
+  );
+}
+
 function run(): i32 {
   // Like many macOS apps, it keeps running with no windows: its Dock icon
   // then opens Controls (onReopen below), and Quit ends it.
@@ -183,6 +201,32 @@ function run(): i32 {
     )}),
     MenuItem.window
   )}));
+  // An icon in the menu bar as well as the Dock, as an app like Slack has.
+  // The count is the tray's title and the Dock icon's badge. A click on the
+  // tray opens its panel, a right-click its menu, where Show in Dock hides
+  // the Dock icon (and the menu bar), as a menu bar app has neither.
+  const inDock = signal(true);
+  const trayOpen = signal(false);
+  app.tray(Tray({
+    icon: () => ImageSource.symbol("square.stack.3d.up.fill"),
+    title: move () => count.get() > 0 ? `${count.get()}` : "",
+    tooltip: () => "Kitchen Sink",
+    panel: move () => trayPanel(trayOpen),
+    panelShown: trayOpen,
+    menu: Menu({ items: Array<MenuItem>(
+      MenuItem.item({ title: () => "Open Controls", onSelect: () => openNamed("controls") }),
+      MenuItem.item({ title: () => "Show in Dock", checked: move () => inDock.get(), onSelect: move () => inDock.set(!inDock.get()) }),
+      MenuItem.separator,
+      MenuItem.role(MenuRole.quit)
+    )}),
+  }));
+  app.dock(Dock({
+    shown: move () => inDock.get(),
+    badge: move () => count.get() > 0 ? `${count.get()}` : "",
+    menu: Menu({ items: Array<MenuItem>(
+      MenuItem.item({ title: () => "Add One", onSelect: move () => count.set(count.get() + 1) })
+    )}),
+  }));
   // The page's bridge: what it shares with Z, and what it may call.
   const bridge = Bridge({
     name: "demo",

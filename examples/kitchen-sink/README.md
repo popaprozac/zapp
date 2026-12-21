@@ -7,7 +7,12 @@ git ignores. `main.zx` builds the App and its main window, `windows/` has one
 file per window it opens by name, `components/` has the views those windows
 use as tags (`<FormRow>`, `<PaintedCard>`), and `state.zs` is plain Z for the
 state the whole app shares. It opens one window, and its buttons open the
-others:
+others. It keeps running with no windows: its Dock icon then opens
+Controls, and Quit ends it. An icon in the menu bar shows the shared count;
+a click opens a panel under it with the count, Add One, Reset, and Open
+Controls, and a right-click opens its menu, where Show in Dock hides the
+Dock icon and the menu bar. The Dock icon carries the count as a badge, and
+its menu adds Add One.
 
 - **Zapp progress**: a sidebar of native views (buttons, `Show`,
   `Pressable`, a `DropTarget` that takes files from Finder, text in the

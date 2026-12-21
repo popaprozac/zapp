@@ -66,6 +66,7 @@ Makes a signed macOS app bundle, `build/<name>.app`.
 | `app.id` | The bundle identifier. Required. |
 | `app.name` | The bundle's name, shown in the menu bar and Finder. `z.json`'s target name when left out. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
+| `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. Optional; the Dock icon shows by default. |
 | `build.command` | Builds the pages; runs in the app's folder through `sh -c`. Optional. |
 | `build.resources` | Folders to copy into `Contents/Resources`: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
 

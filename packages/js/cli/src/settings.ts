@@ -10,6 +10,7 @@ export type AppSettings = {
   id: string; // the bundle identifier, like "com.example.notes"
   name?: string; // shown in the menu bar and Finder; z.json's target name when left out
   urlSchemes?: string[]; // links like notes://open/1 open the app and reach app.onOpenURL
+  dock?: boolean; // false: the app starts with no Dock icon or menu bar, as a menu bar app does
 };
 
 export type BuildSettings = {
@@ -58,7 +59,7 @@ export const bundleID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 export const urlScheme = /^[a-z][a-z0-9+.-]*$/;
 
 function parseApp(app: Record<string, unknown>): AppSettings {
-  only(app, ["id", "name", "urlSchemes"], "app.");
+  only(app, ["id", "name", "urlSchemes", "dock"], "app.");
   if (typeof app.id !== "string" || !bundleID.test(app.id)) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
@@ -75,6 +76,10 @@ function parseApp(app: Record<string, unknown>): AppSettings {
       throw new SettingsError(`zapp.json: "app.urlSchemes" must list URL schemes like "notes": lowercase letters, digits, "+", "-" and "."`);
     }
     parsed.urlSchemes = [...new Set(schemes as string[])];
+  }
+  if (app.dock !== undefined) {
+    if (typeof app.dock !== "boolean") throw new SettingsError(`zapp.json: "app.dock" must be true or false`);
+    parsed.dock = app.dock;
   }
   return parsed;
 }

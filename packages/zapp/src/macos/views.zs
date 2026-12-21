@@ -177,6 +177,9 @@ export class MacWindow implements NativeWindow {
   function show(): void {
     const window = this.window;
     window.center();
+    // In front even when the app isn't: one opened from the tray, or by an
+    // app with no Dock icon, which macOS doesn't bring forward.
+    WebKit.NSApplication.sharedApplication.activate();
     window.makeKeyAndOrderFront(null);
     for (const kept of this.popovers) {
       kept.item.present();
@@ -1177,6 +1180,12 @@ export class MacWindow implements NativeWindow {
     view.frame = WebKit.NSMakeRect(0, 0, 0, 0);   // where the host contract says a view starts
     into.addSubview(view);
     return this.register(parent, view, wraps);
+  }
+
+  // `view`, which lives outside the window, as one of its views, for a
+  // popover to point at: a tray's icon. Its frame stays its own.
+  internal function adopt(inout this, view: WebKit.NSView): ViewId {
+    return this.register(this.content(), view, false);
   }
 
   private function register(inout this, parent: ViewId, view: WebKit.NSView, wraps: boolean): ViewId {
