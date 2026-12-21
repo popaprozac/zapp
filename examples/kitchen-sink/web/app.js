@@ -142,5 +142,8 @@ $("ctx-at").onclick = async () => {
     log(`menu under the button → ${describe(error)}`);
   }
 };
+const visits = Number(localStorage.getItem("visits") ?? 0) + 1;
+localStorage.setItem("visits", String(visits));
+$("visits").textContent = `opened ${visits} ${visits === 1 ? "time" : "times"} in this store`;
 log(`user agent: ${navigator.userAgent}`);
 log("page connected to Z");

@@ -139,6 +139,14 @@ export struct PageSpec {
   underPageColor: Option<Color>;
   userAgent: Option<String>;
   userAgentSuffix: Option<String>;
+  storage: WebStorage;
+}
+
+// Where a WebView keeps its cookies, localStorage, IndexedDB and cache.
+export enum WebStorage {
+  shared,          // the app's own store, kept across launches; every shared WebView sees the same data
+  ephemeral,       // in memory and the WebView's alone, gone when it goes, like a private window
+  named String,    // kept across launches; every WebView with this name shares it, apart from the rest
 }
 
 // A color by its role, which each platform draws its own way and which

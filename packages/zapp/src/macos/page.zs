@@ -4,11 +4,12 @@
 import { build } from "std/build";
 import console from "std/console";
 import objc from "std/objc";
+import { TextBuffer } from "std/text";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { BridgeSession } from "../bridge.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
-import { PageSpec } from "../host.zs";
+import { PageSpec, WebStorage } from "../host.zs";
 import { NavigationPolicy, NavigationRequest, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
 import { PageUI, openOutside } from "./pageui.zs";
@@ -21,9 +22,8 @@ import { dropPageNavigation } from "./menu.zs";
 // of it in.
 const DEV = !build.release;
 
-// A page for `spec`, loading from zapp://app/, served from the entry's folder.
-// Every WebView shares the default persistent data store, so pages share
-// storage.
+// A page for `spec`, loading from zapp://app/, served from the entry's folder,
+// keeping its data in the store `spec.storage` names.
 @thread(main)
 internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): Page {
   const entry: WebKit.NSString = copy spec.entry;
@@ -75,6 +75,63 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
   return page;
 }
 
+// WebKit's store for `storage`. A named store is WebKit's store with the
+// name's id, under ~/Library/WebKit/<bundle id>/WebsiteDataStore/.
+@thread(main)
+function dataStore(in storage: WebStorage): WebKit.WKWebsiteDataStore {
+  match (in storage) {
+    shared => return WebKit.WKWebsiteDataStore.defaultDataStore();
+    ephemeral => return WebKit.WKWebsiteDataStore.nonPersistentDataStore();
+    named(name) => {
+      const text: WebKit.NSString = storeId(in name);
+      const id = WebKit.NSUUID.alloc().initWithUUIDString(text);
+      if (id != null) return WebKit.WKWebsiteDataStore.dataStoreForIdentifier(id);
+      return WebKit.WKWebsiteDataStore.defaultDataStore();   // storeId always makes a valid UUID
+    }
+  }
+}
+
+// The UUID WebKit keeps a named store under: version 8 (made by the app), from
+// two FNV-1a hashes of the name's UTF-8 bytes. It must never change, or every
+// app's named stores move to new, empty folders.
+internal function storeId(in name: String): String {
+  const salted = `zapp:${name}`;
+  const high = (fnv(in name) & 0xffffffffffff0fff) | 0x8000;
+  const low = (fnv(in salted) & 0x3fffffffffffffff) | 0x8000000000000000;
+  let text = TextBuffer();
+  hexDigits(inout text, high, 0, 8);
+  text.appendCodePoint(45);
+  hexDigits(inout text, high, 8, 12);
+  text.appendCodePoint(45);
+  hexDigits(inout text, high, 12, 16);
+  text.appendCodePoint(45);
+  hexDigits(inout text, low, 0, 4);
+  text.appendCodePoint(45);
+  hexDigits(inout text, low, 4, 16);
+  return text.finish();
+}
+
+function fnv(in text: String): u64 {
+  let hash: u64 = 14695981039346656037;
+  let index: usize = 0;
+  while (index < text.byteLength) {
+    hash = (hash ^ u64(text.byteAt(index))).wrappingMultiply(1099511628211);
+    index = index + 1;
+  }
+  return hash;
+}
+
+// Hex digits `start` to `end` of `value`'s 16, most significant first.
+function hexDigits(inout text: TextBuffer, value: u64, start: usize, end: usize): void {
+  const digits = "0123456789abcdef";
+  let at = start;
+  while (at < end) {
+    const digit = usize((value >> u64((15 - at) * 4)) & 15);
+    text.appendCodePoint(u32(digits.byteAt(digit)));
+    at = at + 1;
+  }
+}
+
 // A page's WebView with its options, and dev mode's when `dev`; loads nothing.
 @thread(main)
 internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebViewConfiguration, dev: boolean): PageWebView {
@@ -86,6 +143,7 @@ internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebView
     some(suffix) => configuration.applicationNameForUserAgent = copy suffix;
     none => {}
   }
+  configuration.websiteDataStore = dataStore(in spec.storage);
   const webview = new PageWebView(WebKit.CGRectMake(0, 0, 0, 0), configuration, dev);
   webview.inspectable = spec.inspectable || dev;
   webview.allowsMagnification = spec.pinchToZoom;

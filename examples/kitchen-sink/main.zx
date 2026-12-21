@@ -14,7 +14,7 @@ import console from "std/console";
 import math from "std/math";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
-import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, ImageSource, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Tray, View, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
+import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, ImageSource, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Tray, View, WebStorage, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { Notification, notify } from "zapp/notification";
 import { Signal } from "signals";
@@ -30,6 +30,7 @@ import { datesWindow } from "./windows/dates.zs";
 import { imagesWindow } from "./windows/images.zs";
 import { libraryWindow } from "./windows/library.zs";
 import { listWindow } from "./windows/list.zs";
+import { pageWindow } from "./windows/page.zs";
 import { settingsWindow } from "./windows/settings.zs";
 
 export struct Event {
@@ -138,17 +139,6 @@ function run(): i32 {
   // then opens Controls (onReopen below), and Quit ends it.
   let app = App.create(AppOptions({ quitsWithLastWindow: false }));
   app.fonts(Array<String>("fonts/skeleton.ttf"));
-  // What the native buttons and the page's Windows section open by name. Controls
-  // shows the shared count, so one is enough; the rest open another each time.
-  app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "controls", window: controlsWindow, single: true }),
-    NamedWindow({ name: "chat", window: chatWindow }),
-    NamedWindow({ name: "list", window: listWindow }),
-    NamedWindow({ name: "images", window: imagesWindow }),
-    NamedWindow({ name: "dates", window: datesWindow }),
-    NamedWindow({ name: "library", window: libraryWindow }),
-    NamedWindow({ name: "settings", window: settingsWindow })
-  ));
   const keep = state.initialize(new AppState({ count: signal(i32(0)) }));   // as long as the App
   const shared = state.get();
   const count = shared.count;
@@ -262,6 +252,23 @@ function run(): i32 {
     ),
     channels: Array<BridgeChannel>(BridgeChannel.post("events", events)),
   });
+  // What the native buttons and the page's Windows section open by name. Controls
+  // shows the shared count, so one is enough; the rest open another each time.
+  // The two page windows load this window's page with the same bridge, each in
+  // a store of its own kind.
+  const privateBridge = copy bridge;
+  const workBridge = copy bridge;
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "controls", window: controlsWindow, single: true }),
+    NamedWindow({ name: "chat", window: chatWindow }),
+    NamedWindow({ name: "list", window: listWindow }),
+    NamedWindow({ name: "images", window: imagesWindow }),
+    NamedWindow({ name: "dates", window: datesWindow }),
+    NamedWindow({ name: "library", window: libraryWindow }),
+    NamedWindow({ name: "settings", window: settingsWindow }),
+    NamedWindow({ name: "private-page", window: move (): Window => pageWindow("Private page", WebStorage.ephemeral, copy privateBridge) }),
+    NamedWindow({ name: "work-page", window: move (): Window => pageWindow("Work page", WebStorage.named("work"), copy workBridge) })
+  ));
   // The title bar is hidden; each pane keeps its views below the traffic lights.
   // The sidebar runs the window's full height, and the user can't hide it, as
   // the window has no toggle to show it again.
@@ -350,6 +357,11 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={openNamed("dates")}>Notes and Dates</Button>
           <Button size={ControlSize.small} onPress={openNamed("library")}>Library</Button>
           <Button size={ControlSize.small} onPress={openNamed("settings")}>Settings</Button>
+        </Row>
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>This page in its own store:</Text>
+          <Button size={ControlSize.small} onPress={openNamed("private-page")}>Private page</Button>
+          <Button size={ControlSize.small} onPress={openNamed("work-page")}>Work page</Button>
         </Row>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>Dialogs from native:</Text>

@@ -7,7 +7,7 @@ import { thread } from "std/thread";
 import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageSpec, PopoverEdge, RowChange, RowMove, RowSpan, TextAlign, ViewId } from "./host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageSpec, PopoverEdge, RowChange, RowMove, RowSpan, TextAlign, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Mounted, Presentation, View, WindowTree } from "./mount.zs";
 
@@ -1501,6 +1501,7 @@ export struct WebView implements View {
   underPageColor?: Color;          // past the page's edges when it scrolls beyond them; else the page's background
   userAgent?: String;              // replaces WebKit's user agent
   userAgentSuffix?: String;        // added to the end of WebKit's: "MyApp/1.0"
+  storage: WebStorage = WebStorage.shared;   // cookies, localStorage, IndexedDB and cache; set when it's made
 
   // A bridged page's session is bound to this window and its effects join
   // the tree's; the platform loads the page and delivers its messages.
@@ -1674,6 +1675,7 @@ internal function pageSpecOf(in web: WebView): PageSpec {
     underPageColor: web.underPageColor,
     userAgent: copy web.userAgent,
     userAgentSuffix: copy web.userAgentSuffix,
+    storage: copy web.storage,
   });
 }
 

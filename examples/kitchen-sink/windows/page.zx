@@ -1,0 +1,14 @@
+@thread(main);
+
+import { Bridge } from "zapp/bridge";
+import { WebStorage, WebView, Window } from "zapp";
+
+// The demo page in a window of its own, keeping its cookies, localStorage
+// and cache in `storage`. The page's Storage section counts its visits there.
+export function pageWindow(title: String, storage: WebStorage, bridge: Bridge): Window {
+  return (
+    <Window title={copy title} width={760} height={560}>
+      <WebView entry="web/index.html" storage={storage} bridge={bridge} />
+    </Window>
+  );
+}

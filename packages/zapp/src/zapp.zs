@@ -80,6 +80,7 @@ export {
   SystemFont,
   TextAlign,
   TextStyle,
+  WebStorage,
 } from "./host.zs";
 // A window's toolbar (toolbar.zs).
 export { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "./toolbar.zs";
