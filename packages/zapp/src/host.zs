@@ -463,6 +463,9 @@ export trait NativeWindow {
   // Each add puts a new view last in `parent` and returns it.
   // A container: top-left origin; layout places its children.
   function addContainer(inout this, parent: ViewId): ViewId;
+  // A layer has no view of its own: what's added to it goes into `parent` as
+  // if added there, and hides and shows with the layer.
+  function addLayer(inout this, parent: ViewId): ViewId;
   function addText(inout this, parent: ViewId): ViewId;   // wraps to its width; not selectable
   function addButton(inout this, parent: ViewId, pressed: @thread(main) () => void): ViewId;
   // Return in it calls `submitted`; without one, Return presses the window's
@@ -544,6 +547,9 @@ export trait NativeWindow {
   // A text's value or a button's title; whether it changed.
   function setText(view: ViewId, in text: String): boolean;
   function setEnabled(view: ViewId, enabled: boolean): void;      // a control's, a text area's or a pressable's
+  // While a layer is hidden, what's in it doesn't draw, take clicks or focus,
+  // or show to accessibility. A layer starts shown.
+  function setLayerHidden(inout this, layer: ViewId, hidden: boolean): void;
   function setAccessibilityLabel(view: ViewId, in label: String): void;   // a pressable's or an image's
   function setFieldText(view: ViewId, in text: String): void;   // a text field's or a text area's, when it differs
   function setOn(view: ViewId, checked: boolean): void;              // a toggle's, when it differs

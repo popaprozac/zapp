@@ -25,7 +25,9 @@ the main thread (`@thread(main)`), so effects may touch main-only state; work
 on another thread writes back by awaiting a `@thread(main)` function.
 `rt.asyncValue<T>()` holds a value that arrives later; an effect that reads
 it before it's ready waits and runs again when it resolves, and
-`rt.asyncMemo` derives from it the same way. The full contract is in
+`rt.asyncMemo` derives from it the same way. Under `rt.boundaryRoot`, such
+an effect also reports what it waits for, or why its read failed, to the
+`Boundary` it's given, as a view's loading or error state. The full contract is in
 [docs/architecture.md](../../docs/architecture.md#reactivity-packagessignals).
 
 ## Tests

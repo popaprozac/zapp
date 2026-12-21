@@ -935,6 +935,12 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
+  function addLayer(inout this, parent: ViewId): ViewId {
+    const view = this.add(parent);
+    this.record(`layer ${view.index} in ${parent.index}`);
+    return view;
+  }
+
   function addText(inout this, parent: ViewId): ViewId {
     const view = this.add(parent);
     this.record(`text ${view.index} in ${parent.index}`);
@@ -1111,6 +1117,10 @@ export class RecordingWindow implements NativeWindow {
 
   function setEnabled(view: ViewId, enabled: boolean): void {
     this.record(`enabled ${view.index} = ${enabled}`);
+  }
+
+  function setLayerHidden(inout this, layer: ViewId, hidden: boolean): void {
+    this.record(`layer ${layer.index} hidden = ${hidden}`);
   }
 
   function setFieldText(view: ViewId, in text: String): void {
