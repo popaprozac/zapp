@@ -117,7 +117,7 @@ Make the fixture again from the repository root:
 ```sh
 z metadata packages/zapp | bun -e '
 const m = JSON.parse(await Bun.stdin.text());
-const keep = ["zapp/src/view.zs", "zapp/src/mount.zs", "layout/src/layout.zs", "zapp/src/zapp.zs", "zapp/src/panes.zs"];
+const keep = ["zapp/src/view.zs", "zapp/src/mount.zs", "layout/src/layout.zs", "zapp/src/window.zs", "zapp/src/panes.zs"];
 const modules = m.modules.filter((x) => keep.some((k) => x.path.endsWith(k))).map((x) => ({
   path: x.path.slice(x.path.indexOf("packages/")),
   symbols: x.symbols
