@@ -5,7 +5,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
 import WebKit from "WebKit/WebKit.h";
-import { Frame, Length, Node, Proposal, Stack, Style, layout } from "layout";
+import { Frame, Length, Node, Proposal, Size, Stack, Style, layout } from "layout";
 import { makeWebView, pageFolder, storeId } from "../src/macos/page.zs";
 import { pageSpecOf } from "../src/view.zs";
 import { nsColor } from "../src/macos/color.zs";
@@ -50,6 +50,35 @@ test "minWidth and minHeight set the content's minimum and grow a smaller start"
   const content = native.contentRectForFrameRect(native.frame);
   expect(content.size.width).toEqual(480.0);
   expect(content.size.height).toEqual(500.0);
+}
+
+@thread(main)
+test "maxWidth and maxHeight set the content's maximum and shrink a larger start" {
+  const options = Window({ title: () => "", width: 1200, height: 500, maxWidth: 900, content: Spacer() });
+  const spec = specOf(in options);
+  const native: WebKit.NSWindow = makeWindow(in spec);
+  expect(native.contentMaxSize.width).toEqual(900.0);
+  expect(native.contentMaxSize.height > 100000.0).toEqual(true);
+  const content = native.contentRectForFrameRect(native.frame);
+  expect(content.size.width).toEqual(900.0);
+  expect(content.size.height).toEqual(500.0);
+}
+
+@thread(main)
+test "setting a window's content size keeps its top-left corner" {
+  const options = Window({ title: () => "", width: 400, height: 300, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native != null) {
+    const before = native.frame;
+    window.setContentSize(Size({ width: 600, height: 500 }));
+    const after = native.frame;
+    expect(window.contentSize().width).toEqual(f32(600));
+    expect(window.contentSize().height).toEqual(f32(500));
+    expect(after.origin.x).toEqual(before.origin.x);
+    expect(after.origin.y + after.size.height).toEqual(before.origin.y + before.size.height);
+  }
 }
 
 @thread(main)

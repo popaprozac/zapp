@@ -80,6 +80,8 @@ export struct WindowSpec {
   height: f32;
   minWidth: f32;            // the smallest the user can drag it to
   minHeight: f32;
+  maxWidth: f32 = 0;        // the largest; 0 for no limit
+  maxHeight: f32 = 0;
   resizable: boolean;
   hiddenTitleBar: boolean;  // no title text; the content runs under the title bar
   sidebar: boolean = false;     // a sidebar pane before the content, which windowPane gives
@@ -355,6 +357,11 @@ export trait NativeWindow {
   function setFullscreen(value: boolean): void;
   function setMinimized(value: boolean): void;
   function setZoomed(value: boolean): void;
+  // The content area's size, the size `width` and `height` open it at.
+  // Setting it keeps the window's top-left corner where it is; the window
+  // reports it as a change, and `resized` runs.
+  function contentSize(): Size;
+  function setContentSize(size: Size): void;
   // Whether the view, or a view inside it, has keyboard focus in the window
   // it's in (the window, or a sheet on it), key or not.
   function isFocused(view: ViewId): boolean;

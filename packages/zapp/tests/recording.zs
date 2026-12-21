@@ -614,11 +614,13 @@ export class RecordingWindow implements NativeWindow {
     this.fire("dismiss", content);
   }
 
-  // The content's new size, as when the user drags the window's edge.
+  // The content's new size, as when the user drags the window's edge: like
+  // AppKit, it lays out and reports a change.
   function resize(width: f32, height: f32): void {
     let shown = this.shown;
     shown.sizes[0] = Size({ width: width, height: height });
     this.fire("resize", 0);
+    this.fire("change", 0);
   }
 
   function close(): void {
@@ -664,6 +666,18 @@ export class RecordingWindow implements NativeWindow {
 
   function state(): WindowState {
     return this.shown.state;
+  }
+
+  function contentSize(): Size {
+    return this.shown.sizes[0];
+  }
+
+  function setContentSize(size: Size): void {
+    this.record(`window size ${i32(size.width)}x${i32(size.height)}`);
+    let shown = this.shown;
+    shown.sizes[0] = size;
+    this.fire("resize", 0);
+    this.fire("change", 0);
   }
 
   function isFocused(view: ViewId): boolean {

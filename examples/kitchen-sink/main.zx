@@ -13,7 +13,7 @@
 import console from "std/console";
 import math from "std/math";
 import { delay } from "std/time";
-import { Align, Insets, Length, Style } from "layout";
+import { Align, Insets, Length, Size, Style } from "layout";
 import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, ImageSource, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, Tray, View, WebStorage, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { Notification, notify } from "zapp/notification";
@@ -152,6 +152,7 @@ function run(): i32 {
   const minimized = signal(false);
   const zoomed = signal(false);
   const focused = signal(false);
+  const size = signal(Size({ width: 1000, height: 700 }));
   const pageZoom = signal(f64(1.1));
   let events = new Channel<Event>();
   const heard = events.listen(move (in event: Event): void => {
@@ -276,10 +277,10 @@ function run(): i32 {
     <Window
       title="Zapp progress"
       ref={mainWindow}
-      width={1000}
-      height={700}
+      size={size}
       minWidth={720}
       minHeight={480}
+      maxWidth={1600}
       titleBar={TitleBar.hidden}
       fullscreen={fullscreen}
       minimized={minimized}
@@ -377,6 +378,12 @@ function run(): i32 {
         </Row>
         <WebView entry="web/index.html" inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
         <Text lines={1} style={{ width: Length.grow(1) }}>Last page event (sent over a channel): {last.get()}</Text>
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>Window size (drag an edge, or):</Text>
+          <Button size={ControlSize.small} onPress={animate(() => size.set(Size({ width: 1000, height: 700 })))}>Default</Button>
+          <Button size={ControlSize.small} onPress={animate(() => size.set(Size({ width: 1400, height: 860 })))}>Larger</Button>
+          <Text lines={1} style={{ width: Length.grow(1) }}>{`${i32(math.trunc(size.get().width + 0.5))}x${i32(math.trunc(size.get().height + 0.5))}`}</Text>
+        </Row>
         <Text align={TextAlign.trailing} selectable style={{ width: Length.grow(1) }}>
           Native view of window signals: fullscreen={fullscreen.get()} zoomed={zoomed.get()} focused={focused.get()}
         </Text>

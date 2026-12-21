@@ -11,12 +11,13 @@ import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
+import { Size } from "layout";
 import { Animation, Host, NativeWindow, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, defaultMenu } from "./menu.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { Toolbar } from "./toolbar.zs";
 import { Inspector, Sidebar } from "./panes.zs";
-import { View, WindowTree } from "./mount.zs";
+import { View, WindowTree, within } from "./mount.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
 import { platform, platformHost } from "./target.zs";
 
@@ -86,6 +87,7 @@ export {
 export { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "./toolbar.zs";
 export { Inspector, Sidebar } from "./panes.zs";
 export { Dock, Tray } from "./tray.zs";
+export { Size } from "layout";
 
 // The runtime App.create() made, for as long as that App lives, so app code
 // makes its state with signal() and the rest without passing a runtime.
@@ -290,10 +292,12 @@ export struct NamedWindow {
 
 export struct Window {
   title: @thread(main) () => String;
-  width: f32 = 800;                // initial content size in points
+  width: f32 = 800;                // initial content size in points, unless `size` is set
   height: f32 = 600;
   minWidth: f32 = 0;               // smallest content size the user can drag to
   minHeight: f32 = 0;
+  maxWidth: f32 = 0;               // largest; 0 for no limit
+  maxHeight: f32 = 0;
   resizable: boolean = true;
   titleBar: TitleBar = TitleBar.standard;
   // Two-way: the user's changes set them, and setting them moves the window.
@@ -301,6 +305,10 @@ export struct Window {
   minimized?: Signal<boolean>;
   zoomed?: Signal<boolean>;
   focused?: Signal<boolean>;       // the window is key; set by the window only
+  // The content size: the window opens at it, writes it as the user resizes,
+  // and resizes to what's set, keeping its top-left corner. Under animate()
+  // it moves there over the animation.
+  size?: Signal<Size>;
   ref?: WindowRef;                 // for actions on this window, from any callback
   toolbar?: Toolbar;
   // The panes beside the content, the window's full height. In markup a
@@ -1073,7 +1081,9 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     none => {}
   }
   tree.bindTitle(window.title);
-  const { fullscreen, minimized, zoomed, focused, ref } = move window;
+  const limits = Size({ width: window.maxWidth, height: window.maxHeight });
+  const least = Size({ width: window.minWidth, height: window.minHeight });
+  const { fullscreen, minimized, zoomed, focused, size, ref } = move window;
   match (ref) {
     some(handle) => {
       let bound = handle;
@@ -1082,6 +1092,10 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     none => {}
   }
   tree.bindState(fullscreen, minimized, zoomed, focused);
+  match (size) {
+    some(signal) => tree.bindSize(signal, least, limits);
+    none => {}
+  }
   tree.bindPanes(sidebarOpen, inspectorOpen);
   const closes = weak app;
   tree.listen(move (closing: WindowTree): void => closeWindow(in closes, closing));
@@ -1096,11 +1110,19 @@ internal function specOf(in window: Window): WindowSpec {
     standard => false;
     hidden => true;
   };
+  const asked = match (in window.size) {
+    some(signal) => signal.peek();
+    none => Size({ width: window.width, height: window.height });
+  };
+  // Platforms apply the limits only to the user's resizing.
+  const opening = within(asked, Size({ width: window.minWidth, height: window.minHeight }), Size({ width: window.maxWidth, height: window.maxHeight }));
   return WindowSpec({
-    width: window.width,
-    height: window.height,
+    width: opening.width,
+    height: opening.height,
     minWidth: window.minWidth,
     minHeight: window.minHeight,
+    maxWidth: window.maxWidth,
+    maxHeight: window.maxHeight,
     resizable: window.resizable,
     hiddenTitleBar: hidden,
     sidebar: match (in window.sidebar) {
