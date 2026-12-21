@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "./host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
 
@@ -364,6 +364,14 @@ export class WindowTree {
   // Effects reach the tree through a weak link, as native callbacks do.
   function bindTitle(inout this, title: @thread(main) () => String): void {
     this.bindProp(move () => title(), move (tree: WindowTree, text: String): void => tree.native.setTitle(in text));
+  }
+
+  function bindButton(inout this, button: WindowButton, enabled: @thread(main) () => boolean): void {
+    this.bindProp(move () => enabled(), move (tree: WindowTree, on: boolean): void => tree.native.setButtonEnabled(button, on));
+  }
+
+  function bindAlwaysOnTop(inout this, on: @thread(main) () => boolean): void {
+    this.bindProp(move () => on(), move (tree: WindowTree, value: boolean): void => tree.native.setAlwaysOnTop(value));
   }
 
   // Two-way: the window writes each signal when the user changes it, and

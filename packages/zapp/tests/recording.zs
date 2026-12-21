@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageSpec, PaneLimits, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageSpec, PaneLimits, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem, Shortcut } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -149,7 +149,8 @@ export class RecordingHost implements Host {
   function openWindow(inout this, in spec: WindowSpec): NativeWindow {
     const sidebar = spec.sidebar ? `, sidebar ${f64(spec.sidebarWidth)}` : "";
     const inspector = spec.inspector ? `, inspector ${f64(spec.inspectorWidth)}` : "";
-    const panes = `${sidebar}${inspector}`;
+    const bar = spec.noTitleBar ? ", no title bar" : "";
+    const panes = `${sidebar}${inspector}${bar}`;
     this.log.add(`open ${i32(spec.width)}x${i32(spec.height)}${panes}`);
     const window = new RecordingWindow(this.log, spec.width, spec.height);
     this.windows.push(window);
@@ -821,6 +822,19 @@ export class RecordingWindow implements NativeWindow {
     this.record(`size ${content.index} = ${i32(size.width)}x${i32(size.height)}`);
     let shown = this.shown;
     shown.sizes[content.index] = size;
+  }
+
+  function setButtonEnabled(button: WindowButton, enabled: boolean): void {
+    const name = match (button) {
+      close => "close";
+      minimize => "minimize";
+      zoom => "zoom";
+    };
+    this.record(`button ${name} ${enabled}`);
+  }
+
+  function setAlwaysOnTop(on: boolean): void {
+    this.record(`alwaysOnTop ${on}`);
   }
 
   function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {

@@ -38,6 +38,15 @@ export struct Window {
   maxHeight: f32 = 0;
   resizable: boolean = true;
   titleBar: TitleBar = TitleBar.standard;
+  // While false, the user can't close, minimize or zoom the window: its
+  // button, menu command and key are off. WindowRef and the minimized and
+  // zoomed signals still can. A window the user can't zoom doesn't go full
+  // screen. Default true; they can change while the window is open.
+  closable?: @thread(main) () => boolean;
+  minimizable?: @thread(main) () => boolean;
+  zoomable?: @thread(main) () => boolean;
+  // Above other apps' windows while true. Default false.
+  alwaysOnTop?: @thread(main) () => boolean;
   // Two-way: the user's changes set them, and setting them moves the window.
   fullscreen?: Signal<boolean>;
   minimized?: Signal<boolean>;
@@ -195,6 +204,9 @@ export class WindowRef {
 export enum TitleBar {
   standard,
   hidden,          // no title text; the content runs under the traffic lights
+  // No title bar or buttons: the content fills the window. Dragging the
+  // content's background, or a page's data-zapp-drag region, moves it.
+  none,
 }
 
 // An open window, as allWindows() and focusedWindow() give it.

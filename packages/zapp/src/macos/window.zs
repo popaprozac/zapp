@@ -8,10 +8,21 @@ internal function found(window: isize): AppKit.NSWindow | null {
   return AppKit.NSApplication.sharedApplication.windowWithWindowNumber(window);
 }
 
+// Runs `act` with `bit` in the window's style mask, so a button the user
+// can't use doesn't stop the app's own call; AppKit draws the buttons after
+// the event, so the button never shows enabled.
+@thread(main)
+internal function allowing(native: AppKit.NSWindow, bit: AppKit.NSWindowStyleMask, act: @thread(main) (window: AppKit.NSWindow) => void): void {
+  const had = (native.styleMask & bit) == bit;
+  if (!had) native.styleMask = native.styleMask | bit;
+  act(native);
+  if (!had && (native.styleMask & bit) == bit) native.styleMask = native.styleMask ^ bit;
+}
+
 @thread(main)
 export function minimize(window: isize): void {
   const native = found(window);
-  if (native != null) native.miniaturize(null);
+  if (native != null) allowing(native, AppKit.NSWindowStyleMaskMiniaturizable, move (window: AppKit.NSWindow) => window.miniaturize(null));
 }
 
 @thread(main)
@@ -26,7 +37,9 @@ export function zoom(window: isize): void {
 export function close(window: isize): void {
   const native = found(window);
   if (native != null) {
-    AppKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => native.performClose(null));
+    AppKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => {
+      allowing(native, AppKit.NSWindowStyleMaskClosable, move (window: AppKit.NSWindow) => window.performClose(null));
+    });
   }
 }
 
@@ -144,11 +157,20 @@ export function doubleClickTitleBar(window: isize): void {
   let setting: String = "";   // unset zooms
   const stored = AppKit.NSUserDefaults.standardUserDefaults.stringForKey("AppleActionOnDoubleClick");
   if (stored != null) setting = stored;
+  // The user's double-click: off where the button is.
+  const zoomButton = native.standardWindowButton(AppKit.NSWindowZoomButton);
+  const zooms = zoomButton == null || zoomButton.enabled;
   match (titleBarAction(setting)) {
-    zoom => native.zoom(null);
-    minimize => native.miniaturize(null);
+    zoom => {
+      if (zooms) native.zoom(null);
+    }
+    minimize => {
+      const bit = AppKit.NSWindowStyleMaskMiniaturizable;
+      if ((native.styleMask & bit) == bit) native.miniaturize(null);
+    }
     nothing => {}
     fill => {
+      if (!zooms) return;
       let screen = native.screen;
       if (screen == null) screen = AppKit.NSScreen.mainScreen;
       // shortcut: ignores "Tiled windows have margins"; inset by the margin

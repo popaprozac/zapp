@@ -87,10 +87,18 @@ export struct WindowSpec {
   maxHeight: f32 = 0;
   resizable: boolean;
   hiddenTitleBar: boolean;  // no title text; the content runs under the title bar
+  noTitleBar: boolean = false;   // with hiddenTitleBar: no buttons either; the content's background moves the window
   sidebar: boolean = false;     // a sidebar pane before the content, which windowPane gives
   inspector: boolean = false;   // an inspector pane after the content
   sidebarWidth: f32 = 220;      // where each pane starts
   inspectorWidth: f32 = 270;
+}
+
+// A title-bar button, with the menu command and key that do the same.
+export enum WindowButton {
+  close,
+  minimize,
+  zoom,   // and full screen
 }
 
 // A window's pane beside its content.
@@ -383,6 +391,11 @@ export trait NativeWindow {
   function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId;
   function setPaneShown(pane: WindowPane, shown: boolean): void;
   function setPaneLimits(pane: WindowPane, limits: PaneLimits): void;
+  // Whether the user can close, minimize or zoom the window: the button, its
+  // menu command and key. The app's own calls still can, except that a window
+  // the user can't zoom doesn't go full screen.
+  function setButtonEnabled(button: WindowButton, enabled: boolean): void;
+  function setAlwaysOnTop(on: boolean): void;   // above other apps' windows
   // The window's own shortcuts, set once. While it's the key window, a key
   // that matches one calls `pressed` with its index, ahead of the focused
   // view, a page and the menu bar. `pressed` answers whether it ran; when it

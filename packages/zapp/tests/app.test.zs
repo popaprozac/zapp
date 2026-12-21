@@ -10,7 +10,7 @@ import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Box, Curve, ImageSource, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, AppOptions, Size, animate, effect, memo, memoWith, signal, signalWith, spawn } from "../src/zapp.zs";
-import { NamedWindow, OpenWindow, Window, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
+import { NamedWindow, OpenWindow, TitleBar, Window, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
@@ -611,6 +611,31 @@ test "a pane's limits follow the signals they read" {
   editing.set(true);
   host.runLater();
   expect(log.takeStarting(Array<String>("inspector limits"))).toEqual("inspector limits fixed, can't hide");
+}
+
+@thread(main)
+test "a window's buttons and always-on-top follow their closures, and no title bar reaches the platform" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const busy = rt.signal(true);
+  const pinned = rt.signal(false);
+  const content: View = Text({ value: () => "" });
+  app.open(Window({
+    title: () => "Timer",
+    titleBar: TitleBar.none,
+    closable: move () => !busy.get(),
+    minimizable: () => false,
+    zoomable: () => false,
+    alwaysOnTop: move () => pinned.get(),
+    content: content,
+  }));
+  expect(log.takeStarting(Array<String>("open", "button", "alwaysOnTop"))).toEqual("open 800x600, no title bar\nbutton close false\nbutton minimize false\nbutton zoom false\nalwaysOnTop false");
+  busy.set(false);
+  pinned.set(true);
+  host.runLater();
+  expect(log.takeStarting(Array<String>("button", "alwaysOnTop"))).toEqual("button close true\nalwaysOnTop true");
 }
 
 @thread(main)

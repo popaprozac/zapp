@@ -28,6 +28,7 @@ import { AppState, state } from "./state.zs";
 import { chatWindow } from "./windows/chat.zs";
 import { controlsWindow } from "./windows/controls.zs";
 import { datesWindow } from "./windows/dates.zs";
+import { stickyWindow } from "./windows/sticky.zs";
 import { imagesWindow } from "./windows/images.zs";
 import { libraryWindow } from "./windows/library.zs";
 import { listWindow } from "./windows/list.zs";
@@ -266,6 +267,7 @@ function run(): i32 {
     NamedWindow({ name: "list", window: (key: String): Window => listWindow() }),
     NamedWindow({ name: "images", window: (key: String): Window => imagesWindow() }),
     NamedWindow({ name: "dates", window: (key: String): Window => datesWindow() }),
+    NamedWindow({ name: "sticky", window: (key: String): Window => stickyWindow(), single: true }),
     NamedWindow({ name: "library", window: (key: String): Window => libraryWindow() }),
     NamedWindow({ name: "settings", window: (key: String): Window => settingsWindow() }),
     NamedWindow({ name: "private-page", window: move (key: String): Window => pageWindow("Private page", WebStorage.ephemeral, copy privateBridge) }),
@@ -357,6 +359,7 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={openWindow("list")}>List</Button>
           <Button size={ControlSize.small} onPress={openWindow("images")}>Images</Button>
           <Button size={ControlSize.small} onPress={openWindow("dates")}>Notes and Dates</Button>
+          <Button size={ControlSize.small} onPress={openWindow("sticky")}>Sticky note</Button>
           <Button size={ControlSize.small} onPress={openWindow("library")}>Library</Button>
           <Button size={ControlSize.small} onPress={openWindow("settings")}>Settings</Button>
         </Row>

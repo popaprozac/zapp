@@ -278,6 +278,26 @@ doesn't compile, so a new platform's work list is the traits, its
   AppKit print "Warning: Window move completed without beginning" when the
   drag ends. AppKit prints it for any window whose title bar is transparent
   and whose title is hidden, without Zapp, and Zapp leaves it as is.
+  `TitleBar.none` also hides the three buttons, so the content fills the
+  window. It stays a titled window with hidden buttons, not a borderless
+  one, which would lose the rounded corners, the shadow, edge resizing and
+  key focus. Dragging the content's background moves it (AppKit's
+  `movableByWindowBackground`: controls and pages don't move it, and a
+  page's `data-zapp-drag` regions do).
+- `closable`, `minimizable`, `zoomable` and `alwaysOnTop` are closures, read
+  live. While one of the first three is false, the user can't use that
+  button, its Window menu command or its key: on macOS close and minimize
+  are style mask bits, and zoom is the zoom button, which `AppWindow` keeps
+  off across new style masks (AppKit turns it back on with each), and full
+  screen, off through the collection behavior. A page's title-bar double
+  click is the user's too. The app's own calls still work: `WindowRef.close()`
+  and `closeWindow` add the close bit for the one `performClose:` (AppKit
+  draws the buttons after the event, so it never shows enabled), and
+  `minimize()` and the `minimized` signal do the same for minimize. Zoom
+  from `WindowRef.zoom()` and the `zoomed` signal works as before, but a
+  window the user can't zoom doesn't go full screen: setting `fullscreen`
+  reports the state back, so the signal reads false. `alwaysOnTop` puts the
+  window at AppKit's floating level, above other apps' windows.
 - A window's state can be two-way `Signal<boolean>`s, like
   `TextField.value`: `fullscreen`, `minimized`, and `zoomed` move the window
   when set, and the window sets them, and `focused`, when the user changes it.

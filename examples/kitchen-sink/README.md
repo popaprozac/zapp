@@ -53,6 +53,11 @@ its menu adds Add One.
   and Save or Don't Save lets the close or the quit go on. ⌘S, a
   `WindowShortcut` of this window alone, saves them while they're unsaved;
   once they're saved it does nothing, and the key goes on.
+- **Sticky note**: a small window with `TitleBar.none`, moved by dragging
+  an empty spot. Keep on top sets `alwaysOnTop`. Lock sets `closable` false,
+  so ⌘W and Close in the menu do nothing while its own Close button, the
+  app's `WindowRef.close()`, still closes it. It can't be minimized, zoomed
+  or taken full screen.
 - **Library**: a window in AppKit's shape, with a sidebar the window's full
   height, the content, an inspector, and a toolbar over all three: a toggle
   for each pane, New Note and Delete (off at none), and a search field. The
