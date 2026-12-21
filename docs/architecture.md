@@ -177,10 +177,11 @@ doesn't compile, so a new platform's work list is the traits, its
   nothing. `closeWindow(name, key = "")` closes the windows open by that
   name, or only the one with that key, as their close buttons do: each asks
   its `onCloseRequest`. `allWindows()` lists the open windows, in the order
-  they opened, as `OpenWindow({ name, key, focused, ref })` (`app.open`'s
-  have the name `""`), and `focusedWindow()` gives the one the keyboard goes
-  to, none while another app is in front. Read in a view or an effect,
-  either updates it as windows open, close and take focus. The calls work
+  they opened, as `OpenWindow({ name, key, focused, screen, ref })`
+  (`app.open`'s have the name `""`; `screen` is the id of the `Screen` it's
+  on), and `focusedWindow()` gives the one the keyboard goes to, none while
+  another app is in front. Read in a view or an effect, either updates it as
+  windows open, close, take focus and change screen. The calls work
   before or during `run()`; while the App is being dropped they do
   nothing, and like `spawn` they stop the program before `App.create()` or
   after the App is gone. They reach the App through a link `App.create()`
@@ -327,6 +328,36 @@ doesn't compile, so a new platform's work list is the traits, its
   signal holds where it's going, and a new set turns it back from where it
   shows. A view that the same `animate` is moving jumps to its place once a
   step of the window's resize moves it.
+- A window's `position` is a two-way `Signal<Position>` of its top-left
+  corner, title bar included, in the coordinates below. The window opens
+  there instead of centered, writes it as the user drags it, and moves to
+  what's set; full screen keeps its place. Under `animate` it steps there
+  each tick, as `size` does, and the two can move together. The macOS
+  backend converts from AppKit's coordinates, which start at the primary
+  display's bottom-left with y up, and reports a move from the window
+  delegate's `windowDidMove:` and `windowDidChangeScreen:`.
+- `zapp/screen` has the displays: `allScreens()`, the primary one first, and
+  `primaryScreen()`, the one with the menu bar, each a `Screen({ id, name,
+  frame, visibleFrame, scale, primary })`. Frames are in points from the
+  primary display's top-left corner, x to the right and y down, as Electron
+  and Wails give them; `visibleFrame` leaves out the menu bar and the Dock;
+  `id` stays the same while the display is connected. Both are tracked: a
+  view reading them updates as a display is connected, removed, rearranged
+  or rescaled, which the macOS backend hears from the app delegate's
+  `applicationDidChangeScreenParameters:`.
+- The app's own state, from `"zapp"`: `appActive()`, whether the app is in
+  front, and `appearance()`, `Appearance.light` or `.dark`, are tracked like
+  the screens. `app.onSleep(() => ...)` runs before the computer sleeps and
+  `app.onWake(() => ...)` after it wakes; the last call of each wins and the
+  app settles after. The host reports all of them through
+  `Host.listenSystem`. The macOS backend hears active and inactive from the
+  app delegate, sleep and wake from `NSWorkspace`'s notification center,
+  and the appearance from the system's `AppleInterfaceThemeChangedNotification`
+  on the distributed center, reading `NSApp.effectiveAppearance` on the next
+  pass of the main queue, since AppKit's own change has no notification
+  (only KVO, which Z can't observe yet). A page has these from the web
+  platform already: `prefers-color-scheme`, focus and blur, and
+  `window.screen`.
 - A window can have a `Sidebar` and an `Inspector`, panes before and after
   its content, and a `toolbar`. In markup they are the window's first and
   last children; in Z, `Window({ sidebar: Sidebar({ ... }), inspector:

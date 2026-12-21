@@ -3,9 +3,9 @@
 // close, change the window's state). Nothing here touches AppKit.
 
 import { thread } from "std/thread";
-import { Frame, Measure, Proposal, Size } from "layout";
+import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
+import { Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -74,6 +74,7 @@ export class RecordingHost implements Host {
   queued: Later;
   app: AppHooks;   // what listenApp gave it
   trays: Array<RecordingTray>;       // in the order added
+  system: SystemHooks;               // what listenSystem gave it, and what it answers
 
   constructor(log: Log) {
     this.log = log;
@@ -81,6 +82,60 @@ export class RecordingHost implements Host {
     this.queued = new Later({ runs: Array<@thread(main) () => void>() });
     this.app = new AppHooks({ opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, globalPressed: Option.none });
     this.trays = Array<RecordingTray>();
+    this.system = new SystemHooks({
+      changed: Option.none,
+      sleeping: Option.none,
+      woke: Option.none,
+      active: true,
+      look: Appearance.light,
+      displays: Array<Screen>(testScreen(1, "Built-in", 0, 0, 1440, 900, true)),
+    });
+  }
+
+  // As the app coming to the front or leaving it.
+  function activate(active: boolean): void {
+    let system = this.system;
+    system.active = active;
+    this.systemChanged();
+  }
+
+  // As the user switching between light and dark.
+  function changeAppearance(look: Appearance): void {
+    let system = this.system;
+    system.look = look;
+    this.systemChanged();
+  }
+
+  // As a display being connected, removed or rearranged.
+  function changeScreens(displays: Array<Screen>): void {
+    let system = this.system;
+    system.displays = displays;
+    this.systemChanged();
+  }
+
+  // As the computer going to sleep, or waking.
+  function sleep(): void {
+    const sleeping = this.system.sleeping;
+    match (sleeping) {
+      some(run) => run();
+      none => {}
+    }
+  }
+
+  function wake(): void {
+    const woke = this.system.woke;
+    match (woke) {
+      some(run) => run();
+      none => {}
+    }
+  }
+
+  private function systemChanged(): void {
+    const changed = this.system.changed;
+    match (changed) {
+      some(run) => run();
+      none => {}
+    }
   }
 
   // As the system asking the app to open `url`.
@@ -162,7 +217,14 @@ export class RecordingHost implements Host {
     const bar = spec.noTitleBar ? ", no title bar" : "";
     const panes = `${sidebar}${inspector}${bar}`;
     this.log.add(`open ${i32(spec.width)}x${i32(spec.height)}${panes}`);
-    const window = new RecordingWindow(this.log, spec.width, spec.height);
+    let window = new RecordingWindow(this.log, spec.width, spec.height);
+    match (in spec.position) {
+      some(at) => {
+        this.log.add(`at ${i32(at.x)},${i32(at.y)}`);
+        window.drag(at.x, at.y);
+      }
+      none => {}
+    }
     this.windows.push(window);
     return window;
   }
@@ -221,6 +283,25 @@ export class RecordingHost implements Host {
 
   // Refuses a key the list already named, as macOS refuses a key the app
   // already registered.
+  function listenSystem(inout this, changed: @thread(main) () => void, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void {
+    let system = this.system;
+    system.changed = Option.some(changed);
+    system.sleeping = Option.some(sleeping);
+    system.woke = Option.some(woke);
+  }
+
+  function isActive(): boolean {
+    return this.system.active;
+  }
+
+  function appearance(): Appearance {
+    return this.system.look;
+  }
+
+  function screens(): Array<Screen> {
+    return copy this.system.displays;
+  }
+
   function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize> {
     let hooks = this.app;
     hooks.globalPressed = Option.some(pressed);
@@ -319,6 +400,29 @@ export class RecordingTray implements NativeTray {
 }
 
 @thread(main)
+class SystemHooks {
+  changed: Option<@thread(main) () => void>;
+  sleeping: Option<@thread(main) () => void>;
+  woke: Option<@thread(main) () => void>;
+  active: boolean;
+  look: Appearance;
+  displays: Array<Screen>;
+}
+
+// A display for tests: its visible frame leaves 25 points at the top for a
+// menu bar.
+export function testScreen(id: u32, name: String, x: f32, y: f32, width: f32, height: f32, primary: boolean): Screen {
+  return Screen({
+    id: id,
+    name: name,
+    frame: Frame({ x: x, y: y, width: width, height: height }),
+    visibleFrame: Frame({ x: x, y: y + 25, width: width, height: height - 25 }),
+    scale: 2,
+    primary: primary,
+  });
+}
+
+@thread(main)
 class AppHooks {
   opened: Option<@thread(main) (in url: String) => void>;
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
@@ -400,6 +504,8 @@ class Shown {
   options: Array<String>;    // by view: a choice's, joined with ", "
   state: WindowState;
   focus: Option<usize>;      // the view with keyboard focus
+  position: Position;           // the window's top-left corner
+  screen: u32;               // the Screen it's on
 }
 
 // What a window's display refreshes call while views move.
@@ -442,6 +548,8 @@ export class RecordingWindow implements NativeWindow {
       options: Array<String>(""),
       state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
       focus: Option.none,
+      position: Position({ x: 0, y: 0 }),
+      screen: 1,
     });
     this.hooks = Array<Hook>();
     this.edits = Array<EditHook>();
@@ -695,6 +803,20 @@ export class RecordingWindow implements NativeWindow {
     this.fire("change", 0);
   }
 
+  // As the user dragging the window to `x`, `y`.
+  function drag(x: f32, y: f32): void {
+    let shown = this.shown;
+    shown.position = Position({ x: x, y: y });
+    this.fire("change", 0);
+  }
+
+  // As the user moving the window onto another display.
+  function moveToScreen(id: u32): void {
+    let shown = this.shown;
+    shown.screen = id;
+    this.fire("change", 0);
+  }
+
   function close(): void {
     this.fire("close", 0);
   }
@@ -771,6 +893,21 @@ export class RecordingWindow implements NativeWindow {
     shown.sizes[0] = size;
     this.fire("resize", 0);
     this.fire("change", 0);
+  }
+
+  function position(): Position {
+    return this.shown.position;
+  }
+
+  function setPosition(position: Position): void {
+    this.record(`window position ${i32(position.x)},${i32(position.y)}`);
+    let shown = this.shown;
+    shown.position = position;
+    this.fire("change", 0);
+  }
+
+  function screen(): u32 {
+    return this.shown.screen;
   }
 
   function isFocused(view: ViewId): boolean {

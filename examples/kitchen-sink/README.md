@@ -38,7 +38,11 @@ forward from any app, or opens it again.
   opens once and comes to the front. Team chat and Design chat open the chat
   with a key, once per room, Close chats closes every chat with
   `closeWindow`, and a line beside them counts `allWindows()` and names
-  `focusedWindow()`.
+  `focusedWindow()` and the display it's on. The System line reads
+  `appActive()`, `appearance()` and `allScreens()`, and counts `app.onWake`;
+  it updates as you switch apps, change the appearance, plug in a display,
+  or sleep the Mac. The Sticky note line shows the note's `position` and
+  animates it to the top-left or top-right of the primary display.
 - **Controls**: every form control, bound to signals that the text beside
   each one reads back, an async value loaded with `spawn`, and a profile
   from two loads under an `Errored` and a `Loading`: one spinner until both
@@ -64,7 +68,8 @@ forward from any app, or opens it again.
   an empty spot. Keep on top sets `alwaysOnTop`. Lock sets `closable` false,
   so ⌘W and Close in the menu do nothing while its own Close button, the
   app's `WindowRef.close()`, still closes it. It can't be minimized, zoomed
-  or taken full screen.
+  or taken full screen. It opens in the top-right corner of the primary
+  display, and after that where it was last.
 - **Library**: a window in AppKit's shape, with a sidebar the window's full
   height, the content, an inspector, and a toolbar over all three: a toggle
   for each pane, New Note and Delete (off at none), and a search field. The

@@ -3,19 +3,23 @@
 import { Align, Insets, Length, Style } from "layout";
 import { Button, Checkbox, Column, Row, Spacer, TextArea, View, signal } from "zapp";
 import { TitleBar, Window, WindowRef } from "zapp/window";
+import { state } from "../state.zs";
 
 // A small note with no title bar: dragging an empty spot moves it, and Close
 // is its own button. Keep on top floats it over other apps' windows. Lock
 // turns off the user's close, so Cmd-W and Close in the menu do nothing,
 // while the note's own Close still closes it, as the app's call. It can't be
-// minimized, zoomed or taken full screen.
+// minimized, zoomed or taken full screen. It opens where it was last, which
+// the main window's buttons move it from.
 export function stickyWindow(): Window {
+  const shared = state.get();
+  const at = shared.stickyAt;
   const note = signal("A note with no title bar. Drag an empty spot to move it.");
   const onTop = signal(true);
   const locked = signal(false);
   const window = new WindowRef();
   return (
-    <Window title="Sticky note" width={300} height={220} minWidth={260} minHeight={180} ref={window}
+    <Window title="Sticky note" width={300} height={220} minWidth={260} minHeight={180} ref={window} position={at}
       titleBar={TitleBar.none} alwaysOnTop={onTop.get()} closable={!locked.get()} minimizable={false} zoomable={false}>
       <Column style={{ gap: 8, padding: Insets.all(12) }}>
         <TextArea value={note} />

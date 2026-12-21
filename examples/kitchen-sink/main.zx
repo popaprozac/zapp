@@ -13,9 +13,10 @@
 import console from "std/console";
 import math from "std/math";
 import { delay } from "std/time";
-import { Align, Insets, Length, Size, Style } from "layout";
-import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, GlobalShortcut, ImageSource, PressState, Pressable, Rgb, Row, Show, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, Tray, View, WebStorage, WebView, WebViewRef, animate, signal, spawn } from "zapp";
+import { Align, Insets, Length, Position, Size, Style } from "layout";
+import { Adaptive, App, AppOptions, Appearance, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, GlobalShortcut, ImageSource, PressState, Pressable, Rgb, Row, Show, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, Tray, View, WebStorage, WebView, WebViewRef, animate, appActive, appearance, signal, spawn } from "zapp";
 import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
+import { allScreens, primaryScreen } from "zapp/screen";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { Notification, notify } from "zapp/notification";
 import { Signal } from "signals";
@@ -152,7 +153,9 @@ function run(): i32 {
   // then opens the main window again (onReopen below), and Quit ends it.
   let app = App.create(AppOptions({ quitsWithLastWindow: false }));
   app.fonts(Array<String>("fonts/skeleton.ttf"));
-  const keep = state.initialize(new AppState({ count: signal(i32(0)) }));   // as long as the App
+  // The sticky note starts in the top-right corner of the display with the
+  // menu bar.
+  const keep = state.initialize(new AppState({ count: signal(i32(0)), stickyAt: signal(stickyCorner(false)) }));   // as long as the App
   const shared = state.get();
   const count = shared.count;
   const note = signal("");
@@ -189,6 +192,10 @@ function run(): i32 {
   app.onReopen(move (visibleWindows: boolean): void => {
     if (!visibleWindows) openWindow("main");
   });
+  // How many times the computer woke since launch, for the System line.
+  const wakes = signal(i32(0));
+  app.onWake(move (): void => wakes.set(wakes.get() + 1));
+  const stickyAt = shared.stickyAt;
   app.menu(Menu({ items: Array<MenuItem>(
     MenuItem.app,
     MenuItem.edit,
@@ -383,6 +390,16 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={closeWindow("chat")}>Close chats</Button>
           <Text color={Color.secondaryLabel}>{allWindows().length} windows open, focused: {focusedLabel()}</Text>
         </Row>
+        {/* Tracked reads: each updates as you switch apps, change the appearance, plug in a display, or sleep the Mac. */}
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>System:</Text>
+          <Text lines={1} style={{ width: Length.grow(1) }}>{appActive() ? "in front" : "behind"}, {appearance() == Appearance.dark ? "dark" : "light"}, {screensLabel()}, woke {wakes.get()} times</Text>
+        </Row>
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>Sticky note at {i32(stickyAt.get().x)},{i32(stickyAt.get().y)} (drag it, or):</Text>
+          <Button size={ControlSize.small} onPress={animate(() => stickyAt.set(stickyCorner(true)))}>Top left</Button>
+          <Button size={ControlSize.small} onPress={animate(() => stickyAt.set(stickyCorner(false)))}>Top right</Button>
+        </Row>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>This page in its own store:</Text>
           <Button size={ControlSize.small} onPress={openWindow("private-page")}>Private page</Button>
@@ -443,14 +460,48 @@ export function main(): i32 {
   return run();
 }
 
-// The focused window by name and key, for the sidebar's window line.
+// The focused window by name and key, and the display it's on, for the
+// window line.
 function focusedLabel(): String {
   match (focusedWindow()) {
     some(open) => {
-      if (open.name == "") return "the main window";
-      if (open.key == "") return copy open.name;
-      return `${open.name} ${open.key}`;
+      const on = screenName(open.screen);
+      if (open.name == "") return `the main window, on ${on}`;
+      if (open.key == "") return `${open.name}, on ${on}`;
+      return `${open.name} ${open.key}, on ${on}`;
     }
     none => return "none";
+  }
+}
+
+function screenName(id: u32): String {
+  const screens = allScreens();
+  for (const screen of screens) {
+    if (screen.id == id) return copy screen.name;
+  }
+  return "no display";
+}
+
+// Each display's name, size in points, and scale.
+function screensLabel(): String {
+  let line = "";
+  const screens = allScreens();
+  for (const screen of screens) {
+    if (line != "") line = `${line}; `;
+    line = `${line}${screen.name} ${i32(screen.frame.width)}x${i32(screen.frame.height)} @${i32(screen.scale)}x`;
+  }
+  return line;
+}
+
+// The sticky note's spot 24 points in from a top corner of the primary
+// display's area outside the menu bar and Dock.
+function stickyCorner(left: boolean): Position {
+  match (primaryScreen()) {
+    some(screen) => {
+      const area = screen.visibleFrame;
+      const x = left ? area.x + 24 : area.x + area.width - 300 - 24;
+      return Position({ x: x, y: area.y + 24 });
+    }
+    none => return Position({ x: 100, y: 100 });
   }
 }
