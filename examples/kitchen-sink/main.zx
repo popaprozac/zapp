@@ -14,7 +14,7 @@ import console from "std/console";
 import math from "std/math";
 import { delay } from "std/time";
 import { Align, Insets, Length, Size, Style } from "layout";
-import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, ImageSource, PressState, Pressable, Rgb, Row, Show, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, Tray, View, WebStorage, WebView, animate, signal, spawn } from "zapp";
+import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, ImageSource, PressState, Pressable, Rgb, Row, Show, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, Tray, View, WebStorage, WebView, WebViewRef, animate, signal, spawn } from "zapp";
 import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { Notification, notify } from "zapp/notification";
@@ -80,6 +80,17 @@ function openOnItsOwn(answer: Signal<String>): void {
     const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
     const path = await openFile(in options);
     answer.set(chosen(in path));
+  });
+}
+
+// A script in the page from Z: its title and where it is, as JSON.
+function readPage(page: WebViewRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const read = attempt await page.evaluate("return { title: document.title, hash: location.hash }");
+    answer.set(match (read) {
+      success(json) => json;
+      failure(error) => `threw ${error.message}`;
+    });
   });
 }
 
@@ -161,6 +172,8 @@ function run(): i32 {
     last.set(copy event.line);
   });
   const mainWindow = new WindowRef();
+  const page = new WebViewRef();
+  const pageRead = signal("nothing yet");
   const answered = signal("nothing yet");
   const pinned = signal(false);
   // A link like kitchensink://hello, from a browser or `open`, at launch or
@@ -378,7 +391,15 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={notifyFromNative(notified, notifications)}>Notify</Button>
           <Text lines={1} style={{ width: Length.grow(1) }}>{notified.get()}; last clicked: {clicked.get() == "" ? "none" : clicked.get()}</Text>
         </Row>
-        <WebView entry="web/index.html" inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} />
+        <WebView entry="web/index.html" ref={page} inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} />
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>The page, from Z:</Text>
+          <Button size={ControlSize.small} onPress={page.reload()}>Reload</Button>
+          <Button size={ControlSize.small} onPress={page.goBack()}>Back</Button>
+          <Button size={ControlSize.small} onPress={page.goForward()}>Forward</Button>
+          <Button size={ControlSize.small} onPress={readPage(page, pageRead)}>Read</Button>
+          <Text lines={1} style={{ width: Length.grow(1) }}>{pageRead.get()}</Text>
+        </Row>
         <Text lines={1} style={{ width: Length.grow(1) }}>Last page event (sent over a channel): {last.get()}</Text>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>Window size (drag an edge, or):</Text>

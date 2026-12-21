@@ -26,7 +26,10 @@ its menu adds Add One.
   dialogs (sheets on the page's window), downloads, window controls and
   state, and context menus. A row of native buttons shows dialogs from Z: two
   as sheets on the window, through `mainWindow`, and one as the app's own
-  panel, through `zapp/dialog`. The menu
+  panel, through `zapp/dialog`. Under the page, a row acts on it through a
+  `WebViewRef`: Reload, Back and Forward (the page's #history link makes an
+  entry to go back from), and Read, which runs a script in the page and shows
+  the JSON it returns. The menu
   bar has a Demo menu. The app names each window below with `app.windows()`;
   a row of native buttons opens them with `openWindow` from `zapp/window`,
   and the page's Windows section with `openWindow` from

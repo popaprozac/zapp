@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageSpec, PaneLimits, PopoverEdge, RowChange, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
 import { Menu, MenuItem, Shortcut } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -1103,6 +1103,27 @@ export class RecordingWindow implements NativeWindow {
 
   function setPageZoom(view: ViewId, zoom: f64): void {
     this.record(`zoom ${view.index} = ${zoom}`);
+  }
+
+  function pageAction(view: ViewId, action: PageAction): void {
+    const name = match (action) {
+      reload => "reload";
+      back => "back";
+      forward => "forward";
+    };
+    this.record(`page ${view.index} ${name}`);
+  }
+
+  // Answers at once: a script that starts with "throw " fails with the rest,
+  // and any other returns its own text.
+  function evaluateScript(view: ViewId, in script: String, done: @thread(main) (answer: ScriptAnswer) => void): void {
+    this.record(`script ${view.index}: ${script}`);
+    const thrown = "throw ";
+    if (script.startsWith(thrown)) {
+      done(ScriptAnswer.failed(script.copyBytes(thrown.byteLength, script.byteLength)));
+      return;
+    }
+    done(ScriptAnswer.returned(copy script));
   }
 
   function setValue(view: ViewId, value: f64): void {

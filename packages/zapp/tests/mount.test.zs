@@ -1,13 +1,14 @@
 // Mounting a window's views through a RecordingWindow: what core code asks
 // of the platform, with no AppKit.
+import { TaskScope } from "std/async";
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
 import { Runtime, RuntimeOptions, Signal, Status } from "signals";
-import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, Shadow, SystemFont, TextAlign, TextStyle, ViewId } from "../src/host.zs";
+import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, scriptAnswer } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView, WebViewRef } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 import { focusOnIn } from "../src/zapp.zs";
 
@@ -1302,4 +1303,101 @@ function keyOf(selection: Signal<Option<String>>): String {
     some(name) => return name;
     none => return "none";
   }
+}
+
+@thread(main)
+test "a WebView's ref reaches its page while it shows, nothing once it goes, and the new page when it comes back" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const open = rt.signal(true);
+  const page = new WebViewRef();
+  const given = page;
+  const content: View = Column({
+    children: Array<View>(
+      Show({ when: move () => open.get(), child: move (): View => WebView({ entry: "web/index.html", ref: given }) })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  log.clear();
+  page.reload();
+  page.goBack();
+  page.goForward();
+  expect(log.take()).toEqual("page 2 reload\npage 2 back\npage 2 forward");
+  open.set(false);
+  rt.flush();
+  log.clear();
+  page.reload();
+  expect(log.take()).toEqual("");
+  open.set(true);
+  rt.flush();
+  log.clear();
+  page.goBack();
+  expect(log.take()).toEqual("page 3 back");
+}
+
+@thread(main)
+test "a ref's script answers with the page's value, throws what the page threw, and throws with no page" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const page = new WebViewRef();
+  const content: View = Column({ children: Array<View>(WebView({ entry: "web/index.html", ref: page })) });
+  let tree = mount(window, rt, in content, (): void => {});
+  log.clear();
+  let answers = new Answers({ lines: Array<String>() });
+  const unshown = new WebViewRef();
+  const tasks = new TaskScope();
+  tasks.schedule(thread.main, async move (): void => {
+    const title = attempt await page.evaluate("\"Notes\"");
+    match (title) {
+      success(json) => answers.add(`value ${json}`);
+      failure(error) => answers.add(`error ${error.message}`);
+    }
+    const thrown = attempt await page.evaluate("throw ReferenceError: nope");
+    match (thrown) {
+      success(json) => answers.add(`value ${json}`);
+      failure(error) => answers.add(`error ${error.message}`);
+    }
+    const none = attempt await unshown.evaluate("1");
+    match (none) {
+      success(json) => answers.add(`value ${json}`);
+      failure(error) => answers.add(`error ${error.message}`);
+    }
+  });
+  expect(answers.take()).toEqual("value \"Notes\"\nerror ReferenceError: nope\nerror No page is showing.");
+  expect(log.take()).toEqual("script 2: \"Notes\"\nscript 2: throw ReferenceError: nope");
+}
+
+// What each script call answered, in order.
+@thread(main)
+class Answers {
+  lines: Array<String>;
+
+  function add(inout this, line: String): void {
+    this.lines.push(line);
+  }
+
+  function take(): String {
+    let text = "";
+    for (const line of this.lines) {
+      if (text.byteLength > 0) text = `${text}\n`;
+      text = `${text}${line}`;
+    }
+    return text;
+  }
+}
+
+test "a page's script answer is its JSON after =, or what it threw after !" {
+  expect(answerText(scriptAnswer("=42"))).toEqual("returned 42");
+  expect(answerText(scriptAnswer("=null"))).toEqual("returned null");
+  expect(answerText(scriptAnswer("!TypeError: x is undefined"))).toEqual("failed TypeError: x is undefined");
+  expect(answerText(scriptAnswer(""))).toEqual("failed The page gave no answer.");
+}
+
+function answerText(answer: ScriptAnswer): String {
+  return match (answer) {
+    returned(json) => `returned ${json}`;
+    failed(message) => `failed ${message}`;
+  };
 }

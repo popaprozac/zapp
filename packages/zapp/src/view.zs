@@ -2,12 +2,13 @@
 // implements View (mount.zs) and mounts itself through the window's tree;
 // zapp.zs exports them.
 
+import { Channel, OneshotSender } from "std/channel";
 import { Map } from "std/collections";
 import { thread } from "std/thread";
 import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageSpec, PopoverEdge, RowChange, RowMove, RowSpan, TextAlign, ViewId, WebStorage } from "./host.zs";
+import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PopoverEdge, RowChange, RowMove, RowSpan, ScriptAnswer, TextAlign, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Mounted, Presentation, View, WindowTree } from "./mount.zs";
 
@@ -1502,6 +1503,7 @@ export struct WebView implements View {
   userAgent?: String;              // replaces WebKit's user agent
   userAgentSuffix?: String;        // added to the end of WebKit's: "MyApp/1.0"
   storage: WebStorage = WebStorage.shared;   // cookies, localStorage, IndexedDB and cache; set when it's made
+  ref?: WebViewRef;                // reload, back, forward and scripts, from native code
 
   // A bridged page's session is bound to this window and its effects join
   // the tree's; the platform loads the page and delivers its messages.
@@ -1525,7 +1527,122 @@ export struct WebView implements View {
     tree.place(node, page);
     tree.bindPageZoom(page, this.zoom);
     tree.bindFocus(page, this.focused);
+    match (this.ref) {
+      some(handle) => {
+        let ref = handle;
+        const binding = ref.bind(tree, page);
+        // Never re-runs: its cleanup runs when the views around it go.
+        const rt = tree.runtime();
+        tree.addEffect(move (): void => {
+          rt.onCleanup(move (): void => {
+            let gone = ref;
+            gone.unbind(binding);
+          });
+        });
+      }
+      none => {}
+    }
     return node;
+  }
+}
+
+// What a page's script threw, or why it didn't run.
+export struct ScriptError {
+  message: String;
+}
+
+// A handle for acting on a WebView's page: make one, pass it as WebView.ref,
+// and call it from callbacks. While no WebView holds it, before it shows,
+// after it goes or after its window closes, its calls do nothing and
+// evaluate throws. A ref given to two WebViews acts on the last one shown.
+@thread(main)
+export class WebViewRef {
+  private tree: Option<Weak<WindowTree>>;
+  private page: ViewId;
+  private binding: usize;   // which mount bound it, so an older one's cleanup leaves a newer one
+
+  constructor() {
+    this.tree = Option.none;
+    this.page = ViewId({ index: 0 });
+    this.binding = 0;
+  }
+
+  internal function bind(inout this, tree: WindowTree, page: ViewId): usize {
+    this.tree = Option.some(weak tree);
+    this.page = page;
+    this.binding = this.binding + 1;
+    return this.binding;
+  }
+
+  internal function unbind(inout this, binding: usize): void {
+    if (binding == this.binding) this.tree = Option.none;
+  }
+
+  function reload(): void {
+    this.act(PageAction.reload);
+  }
+
+  // Back or forward through the pages it has shown; with nowhere to go, nothing.
+  function goBack(): void {
+    this.act(PageAction.back);
+  }
+
+  function goForward(): void {
+    this.act(PageAction.forward);
+  }
+
+  // Runs `script` in the page, with the page's own globals, as the body of an
+  // async function: `return` gives the value and `await` waits for a promise.
+  // Answers with the JSON text of the value, "null" for none, ready for
+  // json.decode.
+  async function evaluate(script: String): String throws ScriptError {
+    const { sender, receiver } = Channel<ScriptAnswer>.oneshot();
+    if (!this.send(in script, sender)) throw ScriptError({ message: "No page is showing." });
+    const got = await receiver.receive();
+    match (got) {
+      some(answer) => {
+        match (answer) {
+          returned(json) => return json;
+          failed(message) => throw ScriptError({ message: message });
+        }
+      }
+      none => throw ScriptError({ message: "The page went before it answered." });
+    }
+  }
+
+  private function act(action: PageAction): void {
+    match (in this.tree) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(tree) => tree.native.pageAction(this.page, action);
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+  }
+
+  private function send(in script: String, sender: OneshotSender<ScriptAnswer>): boolean {
+    match (in this.tree) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(tree) => {
+            tree.native.evaluateScript(this.page, in script, move (answer: ScriptAnswer): void => {
+              const sent = attempt sender.send(copy answer);
+              match (sent) {
+                success => {}
+                failure(_) => {}   // nobody waits: the call was cancelled
+              }
+            });
+            return true;
+          }
+          failure(error) => return false;
+        }
+      }
+      none => return false;
+    }
   }
 }
 

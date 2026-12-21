@@ -162,6 +162,34 @@ export enum WebStorage {
   named String,    // kept across launches; every WebView with this name shares it, apart from the rest
 }
 
+// A WebView's reload, back and forward, as in a browser.
+export enum PageAction {
+  reload,
+  back,
+  forward,
+}
+
+// What a page's script gave back: the JSON text of its value, or the message
+// it threw.
+export enum ScriptAnswer {
+  returned String,
+  failed String,
+}
+
+// The function body a platform runs for a page's script: the app's script in
+// an async function, its value as JSON after "=", or what it threw after "!",
+// so the platform gets back one string either way.
+export function scriptBody(in script: String): String {
+  return `try {\n  const value = await (async () => {\n${script}\n  })();\n  return "=" + (JSON.stringify(value) ?? "null");\n} catch (error) {\n  return "!" + String(error);\n}`;
+}
+
+// What scriptBody's string says.
+export function scriptAnswer(in text: String): ScriptAnswer {
+  if (text.startsWith("=")) return ScriptAnswer.returned(text.copyBytes(1, text.byteLength));
+  if (text.startsWith("!")) return ScriptAnswer.failed(text.copyBytes(1, text.byteLength));
+  return ScriptAnswer.failed("The page gave no answer.");
+}
+
 // A color by its role, which each platform draws its own way and which
 // follows light and dark mode, or an exact sRGB color.
 export enum Color {
@@ -519,6 +547,11 @@ export trait NativeWindow {
   function setPlaceholder(view: ViewId, in placeholder: String): void;   // a text field's
   function setTabLabel(tab: ViewId, in label: String): void;    // `tab` as addTab returned it
   function setPageZoom(view: ViewId, zoom: f64): void;          // a WebView's, like View > Zoom In in Safari
+  function pageAction(view: ViewId, action: PageAction): void;   // a WebView's; back or forward with nowhere to go does nothing
+  // Runs `script` in a WebView's page as the body of an async function, where
+  // `return` gives the value and `await` waits, and answers with the JSON text
+  // of the value ("null" for none) or the message it threw.
+  function evaluateScript(view: ViewId, in script: String, done: @thread(main) (answer: ScriptAnswer) => void): void;
   function setValue(view: ViewId, value: f64): void;            // a slider's, a stepper's or a progress's, when it differs
   // A date picker's, when it differs. A day past its month's end rolls into
   // the next month, as the calendar counts it.

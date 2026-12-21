@@ -41,6 +41,7 @@ export {
   Progress,
   ProgressKind,
   Row,
+  ScriptError,
   Scroll,
   ScrollAnchor,
   Segmented,
@@ -57,6 +58,7 @@ export {
   TextArea,
   TextField,
   WebView,
+  WebViewRef,
 } from "./view.zs";
 // Colors, paint, fonts, and animations the view kinds take (host.zs).
 export {
