@@ -8,6 +8,7 @@ import { thread } from "std/thread";
 import UN from "UserNotifications/UserNotifications.h";
 import WebKit from "WebKit/WebKit.h";
 import { Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
+import { NotificationClick } from "../platform.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { addFontFile } from "./font.zs";
 import { HotKeys } from "./hotkey.zs";
@@ -86,7 +87,7 @@ export class MacHost implements Host {
 
   // The application's delegate. Set before run(), so a link that launches
   // the app, which AppKit hands over while it finishes launching, reaches it.
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
     const events = new AppEvents({ opened: opened, reopened: reopened, quitting: quitting, dockMenu: null, changed: (): void => {} });
     const delegate = objc.adapt<WebKit.NSApplicationDelegate>(events);
     WebKit.NSApplication.sharedApplication.delegate = delegate;

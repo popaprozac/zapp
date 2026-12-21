@@ -6,6 +6,7 @@ import { thread } from "std/thread";
 import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
 import { Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
+import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
 
 // The calls in order. A host and its windows share one.
@@ -174,12 +175,12 @@ export class RecordingHost implements Host {
     }
   }
 
-  // As the user clicking the app's notification `id`.
-  function clickNotification(in id: String): void {
+  // As the user clicking one of the app's notifications, or a button on it.
+  function clickNotification(in click: NotificationClick): void {
     const hooks = this.app;
     const clicked = hooks.clicked;
     match (clicked) {
-      some(click) => click(in id);
+      some(handle) => handle(in click);
       none => {}
     }
   }
@@ -249,7 +250,7 @@ export class RecordingHost implements Host {
     queued.add(run);
   }
 
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
     let hooks = this.app;
     hooks.opened = Option.some(opened);
     hooks.reopened = Option.some(reopened);
@@ -426,7 +427,7 @@ export function testScreen(id: u32, name: String, x: f32, y: f32, width: f32, he
 class AppHooks {
   opened: Option<@thread(main) (in url: String) => void>;
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
-  clicked: Option<@thread(main) (in id: String) => void>;
+  clicked: Option<@thread(main) (in click: NotificationClick) => void>;
   quitting: Option<@thread(main) (answer: @thread(main) (agreed: boolean) => void) => void>;
   globalPressed: Option<@thread(main) (index: usize) => void>;
 }

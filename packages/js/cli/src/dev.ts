@@ -30,6 +30,7 @@ export type DevOptions = {
   log?: (line: string) => void; // each output line, labeled [dev], [zx], [types], or [app]
   timeout?: number; // milliseconds to find the dev server's URL and get an answer
   lsregister?: string; // the LaunchServices tool that registers the dev bundle; tests pass a stand-in
+  codesign?: string; // the tool that signs the dev bundle; tests pass a stand-in
 };
 
 export async function dev(folder: string, options: DevOptions = {}): Promise<number> {
@@ -54,8 +55,12 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   const executable = join(bundle, "Contents", "MacOS", target.name);
   // macOS sends links and shows notifications only for an app LaunchServices
   // has registered, and registers one only once its executable is in place:
-  // register at each start, and let go at the end.
+  // register at each start, and let go at the end. Its notification center
+  // also takes only a process signed as the bundle's id, and the linker's
+  // signature names the executable instead: sign the bundle, as zapp build
+  // does, once the executable is in.
   const register = options.lsregister ?? lsregister;
+  const sign = options.codesign ?? "codesign";
   const server = start("sh", ["-c", settings.dev.command], folder, process.env);
   let app: ChildProcess | undefined;
   let relayed: Relay | undefined;
@@ -105,8 +110,8 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
           types = types.then(() => logTypes(folder, log));
           // A fresh file, not one copied over: macOS kills a process whose
           // executable changed in place under its signature.
-          const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && { "$4" -f "$5" || true; } && exec "$3"`;
-          const started = start("sh", ["-c", run, "sh", folder, built, executable, register, bundle], folder, env);
+          const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && { "$6" --force --sign - "$5" || true; } && { "$4" -f "$5" || true; } && exec "$3"`;
+          const started = start("sh", ["-c", run, "sh", folder, built, executable, register, bundle, sign], folder, env);
           app = started;
           each(started, (line) => log(`[app] ${sourceLocations(line, markup, folder)}`));
           outcome = await first<Outcome>(

@@ -4,7 +4,7 @@ import { OneshotSender } from "std/channel";
 import { thread } from "std/thread";
 import { ClipboardError, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, ShellError } from "../platform.zs";
 import { popUpPageMenu } from "./menu.zs";
-import { permission as notificationsAllowed, post as postToCenter, requestPermission as askToNotify } from "./notification.zs";
+import { permission as notificationsAllowed, post as postToCenter, remove as removeFromCenter, requestPermission as askToNotify } from "./notification.zs";
 import { clear as clearText, readText, writeText } from "./clipboard.zs";
 import { message as alert, openDirectory as pickDirectory, openFile as pickFile, openFiles as pickFiles, saveFile as pickSave } from "./dialog.zs";
 import { openPath as openFileAt, openURL as openAddress, reveal as revealPath, trash as trashPath, urlScheme as schemeOf } from "./shell.zs";
@@ -106,5 +106,9 @@ export struct MacPlatform implements Platform {
 
   function postNotification(in notification: Notification, answer: OneshotSender<String>): void {
     postToCenter(in notification, answer);
+  }
+
+  function removeNotification(in id: String): void {
+    removeFromCenter(in id);
   }
 }

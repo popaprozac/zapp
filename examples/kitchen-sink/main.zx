@@ -18,11 +18,11 @@ import { Adaptive, App, AppOptions, Appearance, Border, Box, Button, ButtonKind,
 import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
 import { allScreens, primaryScreen } from "zapp/screen";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
-import { Notification, notify } from "zapp/notification";
+import { Notification, NotificationAction, NotificationClick, notify, removeNotification } from "zapp/notification";
 import { Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
-import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationNotify, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
+import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationNotify, notificationRemove, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
 import { dropZone } from "./components/drop-zone.zs";
 import { PaintedCard } from "./components/painted-card.zs";
 import { AppState, state } from "./state.zs";
@@ -95,19 +95,34 @@ function readPage(page: WebViewRef, answer: Signal<String>): void {
   });
 }
 
-// A notification from Z. The first asks the user; a click on one goes to
-// onNotificationClick in run(), also a click after the app has quit.
+// A notification from Z, with buttons and a reply field. The first asks the
+// user; a click on one or a button goes to onNotificationClick in run(), also
+// one after the app has quit.
 function notifyFromNative(answer: Signal<String>, sent: Signal<i32>): void {
-  sent.set(sent.get() + 1);
-  const id = `native-${sent.get()}`;
+  // A set shows in get() only after the next flush: use the new count itself.
+  const count = sent.get() + 1;
+  sent.set(count);
+  const id = `native-${count}`;
   spawn(async move (): void => {
-    const note = Notification({ id: copy id, title: "Kitchen Sink", body: `${id} from Z. Click it, or quit the app first and click it in Notification Center.` });
+    let actions = Array<NotificationAction>();
+    actions.push(NotificationAction({ id: "done", title: "Mark Done" }));
+    actions.push(NotificationAction({ id: "reply", title: "Reply", textField: true, placeholder: "Say something" }));
+    actions.push(NotificationAction({ id: "delete", title: "Delete", destructive: true }));
+    const note = Notification({ id: copy id, title: "Kitchen Sink", body: `${id} from Z. Press a button or reply, or quit the app first and use it in Notification Center.`, actions: actions });
     const shown = attempt await notify(in note);
     answer.set(match (shown) {
       success => `posted ${id}`;
       failure(error) => copy error.message;
     });
   });
+}
+
+// A click as the native row and the page's log show it: the notification's
+// id, then the button pressed and what was typed.
+function clickLine(in click: NotificationClick): String {
+  const pressed = click.action == "" ? "" : `, pressed ${click.action}`;
+  const typed = click.text == "" ? "" : `, typed "${click.text}"`;
+  return `${click.id}${pressed}${typed}`;
 }
 
 function chosen(in path: Option<String>): String {
@@ -183,12 +198,13 @@ function run(): i32 {
   // while it runs (zapp.json's app.urlSchemes). The page logs each one.
   const link = signal("");
   app.onOpenURL(move (url: String): void => link.set(url));
-  // The id of the last notification clicked, also one clicked while the app
-  // wasn't running, which started it. The page logs each one.
+  // The last notification clicked, with its button and text, also one
+  // clicked while the app wasn't running, which started it. The page logs
+  // each one.
   const clicked = signal("");
   const notified = signal("nothing yet");
   const notifications = signal(i32(0));
-  app.onNotificationClick(move (id: String): void => clicked.set(id));
+  app.onNotificationClick(move (click: NotificationClick): void => clicked.set(clickLine(in click)));
   app.onReopen(move (visibleWindows: boolean): void => {
     if (!visibleWindows) openWindow("main");
   });
@@ -280,7 +296,8 @@ function run(): i32 {
       windowDoubleClickTitleBar(),
       windowOpen(),
       menuPopup(),
-      notificationNotify()
+      notificationNotify(),
+      notificationRemove()
     ),
     channels: Array<BridgeChannel>(BridgeChannel.post("events", events)),
   });
@@ -415,6 +432,7 @@ function run(): i32 {
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>Notifications from native:</Text>
           <Button size={ControlSize.small} onPress={notifyFromNative(notified, notifications)}>Notify</Button>
+          <Button size={ControlSize.small} onPress={removeNotification(`native-${notifications.get()}`)}>Remove Last</Button>
           <Text lines={1} style={{ width: Length.grow(1) }}>{notified.get()}; last clicked: {clicked.get() == "" ? "none" : clicked.get()}</Text>
         </Row>
         <WebView entry="web/index.html" ref={page} inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} />

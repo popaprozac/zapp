@@ -1,13 +1,13 @@
-// Notifications in the system's notification center. A click on one goes to
-// App's onNotificationClick, also when the click starts the app. Main thread
-// only.
+// Notifications in the system's notification center. What the user does with
+// one, a click or a button, goes to App's onNotificationClick, also when it
+// starts the app. Main thread only.
 
 import { Channel, Receiver } from "std/channel";
 import { thread } from "std/thread";
 import { Notification, NotificationError, NotificationPermission } from "./platform.zs";
 import { platform } from "./target.zs";
 
-export { Notification, NotificationError, NotificationPermission } from "./platform.zs";
+export { Notification, NotificationAction, NotificationClick, NotificationError, NotificationPermission } from "./platform.zs";
 
 // Whether the app may show notifications, without asking.
 @thread(main)
@@ -40,6 +40,14 @@ export async function notify(in notification: Notification): void throws Notific
     none => "the system gave no answer";
   };
   if (problem != "") throw NotificationError({ message: problem });
+}
+
+// Takes the app's notification `id` away: out of the system's list if it
+// shows there, and not shown at all if it hasn't been yet. An id the app
+// never posted, or one the user already cleared, is left alone.
+@thread(main)
+export function removeNotification(in id: String): void {
+  platform().removeNotification(in id);
 }
 
 // The permission, or denied when the platform dropped the sender unanswered.

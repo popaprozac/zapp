@@ -7,7 +7,7 @@ import { thread } from "std/thread";
 import { BridgeCommand, Caller, Nothing } from "./bridge.zs";
 import { ClipboardError, readText, writeText } from "./clipboard.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
-import { Notification, NotificationError, notify } from "./notification.zs";
+import { Notification, NotificationError, notify, removeNotification } from "./notification.zs";
 import { PagePopup } from "./platform.zs";
 import { ShellError, openURL } from "./shell.zs";
 import { platform } from "./target.zs";
@@ -42,10 +42,18 @@ export function shellOpenURL(): BridgeCommand {
 }
 
 // Shows a notification, asking the user first if they haven't been asked.
-// A click on it goes to the app's onNotificationClick, not to the page.
+// A click on it or a button goes to the app's onNotificationClick, not to the
+// page.
 @thread(main)
 export function notificationNotify(): BridgeCommand {
   return BridgeCommand.task("zapp.notification.notify", pageNotify);
+}
+
+// Takes a notification away by id, as zapp/notification's removeNotification
+// does: any of the app's, not only those the page showed.
+@thread(main)
+export function notificationRemove(): BridgeCommand {
+  return BridgeCommand.sync("zapp.notification.remove", pageRemoveNotification);
 }
 
 // Sheets on the calling page's window, which the page waits on without
@@ -183,6 +191,12 @@ async function pageNotify(in notification: Notification): Nothing throws Notific
     success => {}
     failure(error) => throw error;
   }
+  return Nothing({});
+}
+
+@thread(main)
+function pageRemoveNotification(in id: String): Nothing throws Nothing {
+  removeNotification(in id);
   return Nothing({});
 }
 

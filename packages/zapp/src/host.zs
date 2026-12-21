@@ -6,6 +6,7 @@ import { thread } from "std/thread";
 import { Frame, Measure, Position, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
 import { Menu, MenuItem, Shortcut } from "./menu.zs";
+import { NotificationClick } from "./platform.zs";
 
 @thread(main)
 export trait Host {
@@ -27,12 +28,12 @@ export trait Host {
   // link with one of its schemes, at launch or while it runs), `reopened`
   // when the user asks for the running app again (its Dock icon, or
   // launching it a second time), with whether any of its windows show, and
-  // `clicked` with the id of a notification of the app's the user clicked,
-  // also when that click started the app, and `quitting` when the system
+  // `clicked` with what the user did with a notification of the app's, also
+  // when that click started the app, and `quitting` when the system
   // asks the app to quit (the Dock's Quit, logging out). The app calls
   // `answer` once, at once or later, with whether to quit; the system waits
   // for it. The app's own Quit goes through App.quit, not `quitting`.
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void;
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void;
   // The app's icon in the menu bar, shown until its remove(). `clicked` runs
   // on a click on it, with whether it was a secondary click (the right
   // button, or Control and a click), except while its menu opens on any

@@ -42,7 +42,7 @@ State that several windows or deep views share goes in a module-level
 | `zapp/grants` | Commands a bridge can grant its page: clipboard, links, dialogs, notifications, window actions, menus |
 | `zapp/menu` | `Menu`, `MenuItem`, `Shortcut`, and `defaultMenu()`, for the menu bar and context menus |
 | `zapp/clipboard`, `zapp/dialog`, `zapp/shell` | The same calls for Z code |
-| `zapp/notification` | `notify`, `permission`, and `requestPermission`, for the notification center; clicks go to `app.onNotificationClick` |
+| `zapp/notification` | `notify` (with `Notification` and its `NotificationAction` buttons, which can take typed text), `removeNotification`, `permission`, and `requestPermission`, for the notification center; clicks and buttons go to `app.onNotificationClick` as a `NotificationClick` |
 
 Core code is in `src/`; everything that calls AppKit or WebKit is in
 `src/macos/`, behind the traits in `src/host.zs` and `src/platform.zs`. The

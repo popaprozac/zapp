@@ -4,7 +4,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Bridge, BridgeCommand, BridgeSession } from "../src/bridge.zs";
-import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowMinimize, windowDoubleClickTitleBar, windowOpen, windowStartDragging, windowZoom } from "../src/grants.zs";
+import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationRemove, shellOpenURL, windowClose, windowMinimize, windowDoubleClickTitleBar, windowOpen, windowStartDragging, windowZoom } from "../src/grants.zs";
 import { Text } from "../src/view.zs";
 import { App } from "../src/zapp.zs";
 import { NamedWindow, Window } from "../src/window.zs";
@@ -29,7 +29,8 @@ function granting(): BridgeSession {
       windowStartDragging(),
       windowDoubleClickTitleBar(),
       windowOpen(),
-      menuPopup()
+      menuPopup(),
+      notificationRemove()
     ),
   }));
 }
@@ -38,7 +39,7 @@ function granting(): BridgeSession {
 test "a bridge lists the platform commands it grants" {
   const session = granting();
   const script = session.snapshot();
-  expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"app","signals":{},"commands":["zapp.clipboard.readText","zapp.clipboard.writeText","zapp.shell.openURL","zapp.dialog.openFile","zapp.dialog.openFiles","zapp.dialog.openDirectory","zapp.dialog.saveFile","zapp.dialog.message","zapp.window.minimize","zapp.window.zoom","zapp.window.close","zapp.window.startDragging","zapp.window.doubleClickTitleBar","zapp.window.open","zapp.menu.popup"],"channels":{}},b(batch){}};`);
+  expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"app","signals":{},"commands":["zapp.clipboard.readText","zapp.clipboard.writeText","zapp.shell.openURL","zapp.dialog.openFile","zapp.dialog.openFiles","zapp.dialog.openDirectory","zapp.dialog.saveFile","zapp.dialog.message","zapp.window.minimize","zapp.window.zoom","zapp.window.close","zapp.window.startDragging","zapp.window.doubleClickTitleBar","zapp.window.open","zapp.menu.popup","zapp.notification.remove"],"channels":{}},b(batch){}};`);
 }
 
 @thread(main)
@@ -59,6 +60,16 @@ test "malformed input is refused before any platform call" {
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.dialog.message\",\"id\":2}\n{\"value\":{}}");
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.dialog.openFile\",\"id\":3}\n{\"value\":{\"title\":3}}");
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"bridge":{"code":"bad-input","message":"expected JSON string"}}},{"id":2,"result":{"bridge":{"code":"bad-input","message":"missing required JSON field message"}}},{"id":3,"result":{"bridge":{"code":"bad-input","message":"expected JSON string"}}}],"messages":[],"errors":[]})`);
+}
+
+// `z test` runs outside a bundle, where removing touches nothing.
+@thread(main)
+test "a page removes a notification by id" {
+  let session = granting();
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"zapp.notification.remove\",\"id\":1}\n{\"value\":\"build-42\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"zapp.notification.remove\",\"id\":2}\n{\"value\":42}");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":{}}}},{"id":2,"result":{"bridge":{"code":"bad-input","message":"expected JSON string"}}}],"messages":[],"errors":[]})`);
 }
 
 // A session that isn't in a window: the calls answer and touch nothing, and

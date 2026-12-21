@@ -19,6 +19,7 @@ import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 import { NamedWindow, OpenWindow, Window, WindowRef, WindowShortcut, Windowing, publishWindowing } from "./window.zs";
 import { Screening, publishScreening, sameScreens } from "./screen.zs";
+import { NotificationClick } from "./platform.zs";
 
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
 export { View } from "./mount.zs";
@@ -364,8 +365,8 @@ export class App {
   private urlHandler: Option<@thread(main) (url: String) => void>;
   private waitingURLs: Array<String>;   // asked for before there was a handler
   private reopenHandler: Option<@thread(main) (visibleWindows: boolean) => void>;
-  private clickHandler: Option<@thread(main) (id: String) => void>;
-  private waitingClicks: Array<String>;   // clicked before there was a handler
+  private clickHandler: Option<@thread(main) (click: NotificationClick) => void>;
+  private waitingClicks: Array<NotificationClick>;   // clicked before there was a handler
   private trayState: Option<TrayState>;
   private dockOwner: Option<Owner>;        // the Dock's effects
   private askingToQuit: boolean;           // a quit is waiting on the windows' answers
@@ -396,7 +397,7 @@ export class App {
     this.waitingURLs = Array<String>();
     this.reopenHandler = Option.none;
     this.clickHandler = Option.none;
-    this.waitingClicks = Array<String>();
+    this.waitingClicks = Array<NotificationClick>();
     this.trayState = Option.none;
     this.dockOwner = Option.none;
     this.askingToQuit = false;
@@ -431,7 +432,7 @@ export class App {
     app.host.listenApp(
       move (in url: String): void => openedApp(in opens, url),
       move (visibleWindows: boolean): void => reopenedApp(in reopens, visibleWindows),
-      move (in id: String): void => clickedApp(in clicks, id),
+      move (in click: NotificationClick): void => clickedApp(in clicks, click),
       move (answer: @thread(main) (agreed: boolean) => void): void => systemQuitting(in quits, answer)
     );
     const changes = weak app;
@@ -691,16 +692,17 @@ export class App {
     this.reopenHandler = Option.some(handle);
   }
 
-  // Calls `handle` with the id of each of the app's notifications the user
-  // clicks (zapp/notification's notify). A click on one while the app isn't
-  // running starts it, and that click waits for a handler like any that
-  // comes before one, so set it before run(). The last call wins; the app
-  // settles after each click.
-  function onNotificationClick(inout this, handle: @thread(main) (id: String) => void): void {
+  // Calls `handle` with what the user did with each of the app's
+  // notifications (zapp/notification's notify): its id, the button pressed
+  // ("" for the notification itself) and any text typed. A click on one while
+  // the app isn't running starts it, and that click waits for a handler like
+  // any that comes before one, so set it before run(). The last call wins;
+  // the app settles after each click.
+  function onNotificationClick(inout this, handle: @thread(main) (click: NotificationClick) => void): void {
     const waiting = copy this.waitingClicks;
-    this.waitingClicks = Array<String>();
-    for (const id of waiting) {
-      handle(copy id);
+    this.waitingClicks = Array<NotificationClick>();
+    for (const click of waiting) {
+      handle(copy click);
       this.settle();   // so the next one sees what this one wrote
     }
     this.clickHandler = Option.some(handle);
@@ -787,15 +789,15 @@ export class App {
     }
   }
 
-  internal function clicked(inout this, in id: String): void {
+  internal function clicked(inout this, in click: NotificationClick): void {
     const handler = this.clickHandler;
     match (handler) {
       some(handle) => {
-        handle(copy id);
+        handle(copy click);
         this.settle();
       }
       none => {
-        this.waitingClicks.push(copy id);
+        this.waitingClicks.push(copy click);
       }
     }
   }
@@ -1078,12 +1080,12 @@ function openedApp(in link: Weak<App>, in url: String): void {
 }
 
 @thread(main)
-function clickedApp(in link: Weak<App>, in id: String): void {
+function clickedApp(in link: Weak<App>, in click: NotificationClick): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(app) => {
       let live = app;
-      live.clicked(in id);
+      live.clicked(in click);
     }
     failure(error) => {}
   }

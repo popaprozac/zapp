@@ -120,8 +120,9 @@ doesn't compile, so a new platform's work list is the traits, its
   => ...)` hears the user ask for the running app again: its Dock icon, or a
   second launch, which macOS sends to the running copy rather than starting
   another (so an app is one instance on macOS without more code).
-  `app.onNotificationClick((id) => ...)` gets the id of each of the app's
-  notifications the user clicks (`zapp/notification`, below); a click on one
+  `app.onNotificationClick((click) => ...)` gets a `NotificationClick
+  { id, action, text }` for each of the app's notifications the user clicks
+  or answers with a button (`zapp/notification`, below); a click on one
   while the app isn't running starts it, and that click waits for a handler
   like an early link. The host gets all three through `Host.listenApp`,
   which the macOS backend answers with an `NSApplicationDelegate` and a
@@ -1629,13 +1630,27 @@ only through grants (below).
   ends its sheets with Cancel first, so a dialog waiting on one answers none.
   AppKit queues a second sheet on a window until the first ends.
 - `zapp/notification`: async `notify(Notification { id, title, subtitle,
-  body })` shows one in the notification center with the default sound,
-  asking the user first if they haven't been asked, and throws
+  body, actions })` shows one in the notification center with the default
+  sound, asking the user first if they haven't been asked, and throws
   `NotificationError { message }` when the system won't show it: the user
   said no, or the app doesn't run from its bundle. Posting an `id` again
-  replaces the one shown, and a click gives `app.onNotificationClick` that
-  `id`. `permission()` reads `NotificationPermission.notAsked`, `granted`, or
+  replaces the one shown. `actions` are its buttons, each a
+  `NotificationAction { id, title, destructive, textField, placeholder }`;
+  one with `textField` opens a text field whose send button takes its title.
+  What the user does reaches `app.onNotificationClick` as a
+  `NotificationClick { id, action, text }`: `action` is the button's id, or
+  "" for a click on the notification itself, and `text` is what was typed.
+  `removeNotification(id)` takes one out of the system's list, and out of
+  those not shown yet; an id it doesn't have is left alone.
+  `permission()` reads `NotificationPermission.notAsked`, `granted`, or
   `denied` without asking; `requestPermission()` asks the first time.
+  macOS shows buttons only for a category the center has registered, so the
+  macOS backend names one for each distinct set of buttons (each field
+  prefixed with its byte length, so no two sets share a name), adds it to
+  the center's categories when it isn't there, and posts once the center
+  lists it, since a category set just before a post can be missing from it.
+  `destructive` draws the button in red; a dismissal isn't reported, since
+  no category asks for it.
   macOS's notification center works only for a process that runs from a
   bundle LaunchServices has registered: unregistered, it refuses without
   asking the user, and in a bare executable (`z run`, `z test`) even reaching
@@ -1650,9 +1665,11 @@ only through grants (below).
   per call so a bridge grants exactly what its page needs:
   `clipboardReadText()`, `clipboardWriteText()`, `shellOpenURL()`,
   `dialogOpenFile()`, `dialogOpenFiles()`, `dialogOpenDirectory()`,
-  `dialogSaveFile()`, `dialogMessage()`, `notificationNotify()`. Each is
-  named `zapp.<module>.<call>` on the wire. A click on a page's notification
-  goes to the app's `onNotificationClick`, not to the page. `shellOpenURL` opens only http, https, and mailto links;
+  `dialogSaveFile()`, `dialogMessage()`, `notificationNotify()`,
+  `notificationRemove()`. Each is named `zapp.<module>.<call>` on the wire.
+  A click on a page's notification, or on its buttons, goes to the app's
+  `onNotificationClick`, not to the page; `notificationRemove` takes away any
+  of the app's notifications by id, not only those the page showed. `shellOpenURL` opens only http, https, and mailto links;
   `openPath`, `reveal`, and `trash` have no grant, since a page could name any
   file. Dialogs need no limit: the user picks every path. A page's dialog is a
   sheet on its own window, and the page waits on it as a task, so the app
@@ -1686,8 +1703,9 @@ only through grants (below).
 - The page calls them through `@zapp/client/clipboard` (`readText`,
   `writeText`), `@zapp/client/shell` (`openURL`), `@zapp/client/dialog`
   (`openFile`, `openFiles`, `openDirectory`, `saveFile`, `message`),
-  `@zapp/client/notification` (`notify({ id, title, subtitle?, body? })`,
-  which rejects with a `CommandError` holding `{ message }`), and
+  `@zapp/client/notification` (`notify({ id, title, subtitle?, body?,
+  actions? })`, which rejects with a `CommandError` holding `{ message }`,
+  and `removeNotification(id)`), and
   `@zapp/client/window` (`currentWindow()`, a handle with `minimize`,
   `zoom`, `close`, `startDragging`, and `doubleClickTitleBar`; its calls
   carry no window id), and
@@ -1756,9 +1774,11 @@ only through grants (below).
   keys to a bundle, work in development; its `Resources` is a link to the
   app's folder, so files load from there as without a bundle. Each start
   copies the executable in as a new file (one overwritten in place would be
-  killed for its changed signature) and registers the bundle with
-  LaunchServices, which routes links and allows notifications only for a
-  registered bundle, registers one only once its executable is in place,
+  killed for its changed signature), signs the bundle ad hoc as `zapp build`
+  does (the notification center refuses a process whose signature doesn't
+  name the bundle's id, and the linker's names the executable), and
+  registers the bundle with LaunchServices, which routes links and allows
+  notifications only for a registered bundle, registers one only once its executable is in place,
   and never binds a scheme to one under a temporary folder; `zapp dev`
   unregisters it when it stops. The relay passes requests and answers through as they are, and
   opens each WebSocket to the dev server with the dev server's own origin:

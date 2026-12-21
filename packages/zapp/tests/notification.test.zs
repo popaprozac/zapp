@@ -4,7 +4,8 @@
 import { TaskScope } from "std/async";
 import { expect } from "std/test";
 import { thread } from "std/thread";
-import { Notification, NotificationError, NotificationPermission, notify, permission, requestPermission } from "../src/notification.zs";
+import { Notification, NotificationAction, NotificationError, NotificationPermission, notify, permission, removeNotification, requestPermission } from "../src/notification.zs";
+import { categoryKey } from "../src/macos/notification.zs";
 
 @thread(main)
 class Seen {
@@ -43,7 +44,9 @@ test "outside a bundle, permission is denied without asking, and notify says why
     const asked = await requestPermission();
     const askedName = named(asked);
     seen.add(in askedName);
-    const note = Notification({ id: "build-42", title: "Build done", body: "3 warnings" });
+    let actions = Array<NotificationAction>();
+    actions.push(NotificationAction({ id: "rerun", title: "Run Again" }));
+    const note = Notification({ id: "build-42", title: "Build done", body: "3 warnings", actions: actions });
     const shown = attempt await notify(in note);
     match (shown) {
       success => seen.add("shown");
@@ -51,4 +54,21 @@ test "outside a bundle, permission is denied without asking, and notify says why
     }
   });
   expect(seen.all()).toEqual("denied | denied | notifications need the app to run from its bundle, as zapp dev and zapp build run it");
+  removeNotification("build-42");   // outside a bundle, nothing to take away
+}
+
+@thread(main)
+test "each distinct set of buttons names its own category, and none names none" {
+  let none = Array<NotificationAction>();
+  expect(categoryKey(in none)).toEqual("");
+  let reply = Array<NotificationAction>();
+  reply.push(NotificationAction({ id: "reply", title: "Reply", textField: true, placeholder: "Message" }));
+  reply.push(NotificationAction({ id: "block", title: "Block", destructive: true }));
+  expect(categoryKey(in reply)).toEqual("zapp.5:reply5:Reply7:Messaget;5:block5:Block0:d;");
+  // Text that would read the same without the lengths still differs.
+  let joined = Array<NotificationAction>();
+  joined.push(NotificationAction({ id: "a:b", title: "c" }));
+  let split = Array<NotificationAction>();
+  split.push(NotificationAction({ id: "a", title: "b:c" }));
+  expect(categoryKey(in joined) == categoryKey(in split)).toEqual(false);
 }
