@@ -8,8 +8,9 @@ import { thread } from "std/thread";
 import UN from "UserNotifications/UserNotifications.h";
 import WebKit from "WebKit/WebKit.h";
 import { Host, NativeTray, NativeWindow, WindowSpec } from "../host.zs";
-import { Menu } from "../menu.zs";
+import { Menu, Shortcut } from "../menu.zs";
 import { addFontFile } from "./font.zs";
+import { HotKeys } from "./hotkey.zs";
 import { NativeMenu, buildMenu, installMenuBar } from "./menu.zs";
 import { NotificationEvents, listen as listenToNotifications } from "./notification.zs";
 import { MacTray } from "./tray.zs";
@@ -23,6 +24,7 @@ export class MacHost implements Host {
   private notificationEvents: Option<NotificationEvents>;
   private notificationDelegate: Option<objc.Adapter<UN.UNUserNotificationCenterDelegate>>;   // the center holds it weakly
   private dockMenu: Option<NativeMenu>;   // its connections run the items
+  private hotKeys: HotKeys;   // registers nothing until set
 
   constructor() {
     this.bar = Option.none;
@@ -31,6 +33,7 @@ export class MacHost implements Host {
     this.notificationEvents = Option.none;
     this.notificationDelegate = Option.none;
     this.dockMenu = Option.none;
+    this.hotKeys = new HotKeys();
     // A bare executable, as z build makes, has no Dock icon until this.
     const application = WebKit.NSApplication.sharedApplication;
     if (!agentApp()) application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
@@ -122,6 +125,11 @@ export class MacHost implements Host {
       }
       none => {}
     }
+  }
+
+  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize> {
+    let keys = this.hotKeys;
+    return keys.set(in shortcuts, pressed);
   }
 }
 

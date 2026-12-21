@@ -1,0 +1,7 @@
+declare module "Carbon/Carbon.h" {
+  export function GetApplicationEventTarget(): _ {
+    borrowed;
+  }
+  export function RegisterEventHotKey(inHotKeyCode: _, inHotKeyModifiers: _, inHotKeyID: _, in inTarget: _, inOptions: _, out outRef: _ | null { deinit UnregisterEventHotKey; }): _;
+  export function UnregisterEventHotKey(move inHotKey: _): _;
+}

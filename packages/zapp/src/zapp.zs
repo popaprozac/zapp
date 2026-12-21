@@ -13,7 +13,7 @@ import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import { Size } from "layout";
 import { Animation, Host, NativeWindow, WindowButton, WindowPane, WindowSpec } from "./host.zs";
-import { Menu, Shortcut, defaultMenu } from "./menu.zs";
+import { Menu, Shortcut, defaultMenu, shortcutText } from "./menu.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
@@ -276,6 +276,17 @@ export struct AppOptions {
   quitsWithLastWindow: boolean = true;
 }
 
+// A key that runs onPress whichever app is in front, given to
+// App.globalShortcuts; then Zapp settles.
+export struct GlobalShortcut {
+  shortcut: Shortcut;
+  onPress: @thread(main) () => void;
+}
+
+export struct GlobalShortcutError {
+  message: String;
+}
+
 @thread(main)
 export class App {
   private rt: Runtime;
@@ -300,6 +311,7 @@ export class App {
   private trayState: Option<TrayState>;
   private dockOwner: Option<Owner>;        // the Dock's effects
   private askingToQuit: boolean;           // a quit is waiting on the windows' answers
+  private globals: Array<GlobalShortcut>;  // the last globalShortcuts, by the host's index
 
   private constructor(rt: Runtime, host: Host, later: SettleLater, options: AppOptions) {
     this.rt = rt;
@@ -324,6 +336,7 @@ export class App {
     this.trayState = Option.none;
     this.dockOwner = Option.none;
     this.askingToQuit = false;
+    this.globals = Array<GlobalShortcut>();
   }
 
   // The platform's application and a runtime. Zapp flushes it after each
@@ -538,6 +551,31 @@ export class App {
         rt.effect(effect);
       }
     }));
+    this.settle();
+  }
+
+  // Registers keys that work whichever app is in front, such as one that
+  // brings the app forward from anywhere. The last call wins; an empty array
+  // removes them. Only native code can register them: no page grant reaches
+  // this. macOS refuses a key this app already registered, as when the array
+  // names one twice: the rest still work, and this throws naming it.
+  function globalShortcuts(inout this, shortcuts: Array<GlobalShortcut>): void throws GlobalShortcutError {
+    let keys = Array<Shortcut>();
+    for (const each of shortcuts) {
+      keys.push(copy each.shortcut);
+    }
+    this.globals = shortcuts;
+    const presses = weak this;
+    const refused = this.host.setGlobalShortcuts(in keys, move (index: usize): void => globalPressedApp(in presses, index));
+    if (refused.length > 0) {
+      throw GlobalShortcutError({ message: `macOS refused the global shortcut ${shortcutText(in keys[refused[0]])}. It refuses a key this app already registered, as when the array names it twice. The rest work.` });
+    }
+  }
+
+  internal function globalPressed(index: usize): void {
+    if (index >= this.globals.length) return;
+    const run = this.globals[index].onPress;
+    run();
     this.settle();
   }
 
@@ -955,6 +993,15 @@ function trayClickedApp(in link: Weak<App>, secondary: boolean): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(app) => app.trayClicked(secondary);
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function globalPressedApp(in link: Weak<App>, index: usize): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.globalPressed(index);
     failure(error) => {}
   }
 }

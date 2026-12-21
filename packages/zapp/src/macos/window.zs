@@ -54,12 +54,14 @@ export function destroy(window: isize): void {
   });
 }
 
-// Brings the window to the front of the app's windows. Doesn't bring the
-// app in front of other apps.
+// Brings the window and the app to the front. macOS may keep another app
+// in front when the user wasn't acting in this one.
 @thread(main)
 export function focus(window: isize): void {
   const native = found(window);
-  if (native != null) native.makeKeyAndOrderFront(null);
+  if (native == null) return;
+  AppKit.NSApplication.sharedApplication.activate();
+  native.makeKeyAndOrderFront(null);
 }
 
 // Like Window > Center: the middle of the screen's area outside the menu

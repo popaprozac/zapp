@@ -45,6 +45,11 @@ export trait Host {
   // Items above the system's own when the user right-clicks the Dock icon;
   // none for only the system's. Items settle after they run.
   function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
+  // Registers each of `shortcuts` system-wide, in place of any before, and
+  // calls `pressed` with a shortcut's index when the user presses it, in
+  // whatever app is in front. Answers the index of each one the system
+  // refused; the others work.
+  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize>;
 }
 
 // The app's icon in the menu bar, from Host.addTray.

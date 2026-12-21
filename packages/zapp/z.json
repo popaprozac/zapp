@@ -21,7 +21,7 @@
     },
     "native": {
       "platforms": {
-        "macos": { "link": { "frameworks": ["AppKit", "CoreText", "QuartzCore", "UniformTypeIdentifiers", "UserNotifications", "WebKit"] } }
+        "macos": { "link": { "frameworks": ["AppKit", "Carbon", "CoreText", "QuartzCore", "UniformTypeIdentifiers", "UserNotifications", "WebKit"] } }
       }
     }
   }
