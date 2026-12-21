@@ -1018,6 +1018,33 @@ doesn't compile, so a new platform's work list is the traits, its
     underPageColor: Color.rgb(Rgb({ red: 0.12, green: 0.12, blue: 0.13 })),
   })
   ```
+- Actions on a page go through a `WebViewRef`, as a window's go through a
+  `WindowRef`: make one, pass it as the WebView's `ref`, and call `reload()`,
+  `goBack()` and `goForward()` (nothing, with nowhere to go). The ref binds
+  when its WebView is built and lets go when the views around it go, so
+  before that, after it, or after the window closes, its calls do nothing. A
+  ref given to two WebViews acts on the last one built.
+- `ref.evaluate(script)` is async: it runs `script` in the page, with the
+  page's own globals, as the body of an async function, so `return` gives
+  the value and `await` waits for a promise. It answers with the JSON text of
+  the value (`"null"` for none), ready for `json.decode`, and throws
+  `ScriptError` with what the script threw, or when no page is showing. The
+  backend runs `scriptBody` from `src/host.zs`, which wraps the script and
+  marks the answer `=` for a value or `!` for what it threw, so every
+  platform hands back one string; `scriptAnswer` reads it. On macOS it is
+  `callAsyncJavaScript` in the page world.
+
+  ```z
+  const page = new WebViewRef();
+  <WebView entry="web/index.html" ref={page} />
+  spawn(async move (): void => {
+    const read = attempt await page.evaluate("return document.title");
+    title.set(match (read) {
+      success(json) => json;
+      failure(error) => error.message;
+    });
+  });
+  ```
 - Dev mode is any build without `--release`, `z test` included. Every
   WebView is inspectable, its page menu keeps Reload, and it adds WebKit's
   Inspect Element (the private `developerExtrasEnabled` preference). A

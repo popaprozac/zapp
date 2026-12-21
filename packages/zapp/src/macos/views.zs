@@ -12,7 +12,7 @@ import timing from "QuartzCore/CAMediaTimingFunction.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PaneLimits, PopoverEdge, RowChange, Shadow, TextAlign, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, Shadow, TextAlign, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -1008,6 +1008,39 @@ export class MacWindow implements NativeWindow {
   function setPageZoom(view: ViewId, zoom: f64): void {
     const native = this.views[view.index];
     if (native instanceof WebKit.WKWebView) native.pageZoom = zoom;
+  }
+
+  function pageAction(view: ViewId, action: PageAction): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.WKWebView) {
+      match (action) {
+        reload => native.reload();
+        back => native.goBack();
+        forward => native.goForward();
+      }
+    }
+  }
+
+  // In the page's own world, so the script sees the page's globals.
+  function evaluateScript(view: ViewId, in script: String, done: @thread(main) (answer: ScriptAnswer) => void): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.WKWebView) {
+      native.callAsyncJavaScript(scriptBody(in script), arguments: null, inFrame: null, inContentWorld: WebKit.WKContentWorld.pageWorld, completionHandler: move (result, error): void => {
+        if (result instanceof WebKit.NSString) {
+          const text: String = result;
+          done(scriptAnswer(in text));
+          return;
+        }
+        if (error != null) {
+          const message: String = error.localizedDescription;   // the page went or navigated away
+          done(ScriptAnswer.failed(message));
+          return;
+        }
+        done(ScriptAnswer.failed("The page gave no answer."));
+      });
+      return;
+    }
+    done(ScriptAnswer.failed("No page is showing."));
   }
 
   function setValue(view: ViewId, value: f64): void {
