@@ -138,7 +138,7 @@ function trayPanel(open: Signal<boolean>): View {
 
 function run(): i32 {
   // Like many macOS apps, it keeps running with no windows: its Dock icon
-  // then opens Controls (onReopen below), and Quit ends it.
+  // then opens the main window again (onReopen below), and Quit ends it.
   let app = App.create(AppOptions({ quitsWithLastWindow: false }));
   app.fonts(Array<String>("fonts/skeleton.ttf"));
   const keep = state.initialize(new AppState({ count: signal(i32(0)) }));   // as long as the App
@@ -174,7 +174,7 @@ function run(): i32 {
   const notifications = signal(i32(0));
   app.onNotificationClick(move (id: String): void => clicked.set(id));
   app.onReopen(move (visibleWindows: boolean): void => {
-    if (!visibleWindows) openWindow("controls");
+    if (!visibleWindows) openWindow("main");
   });
   app.menu(Menu({ items: Array<MenuItem>(
     MenuItem.app,
@@ -261,22 +261,12 @@ function run(): i32 {
   // a store of its own kind.
   const privateBridge = copy bridge;
   const workBridge = copy bridge;
-  app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "controls", window: (key: String): Window => controlsWindow(), single: true }),
-    NamedWindow({ name: "chat", window: (key: String): Window => chatWindow(key) }),   // the key is the chat's room
-    NamedWindow({ name: "list", window: (key: String): Window => listWindow() }),
-    NamedWindow({ name: "images", window: (key: String): Window => imagesWindow() }),
-    NamedWindow({ name: "dates", window: (key: String): Window => datesWindow() }),
-    NamedWindow({ name: "sticky", window: (key: String): Window => stickyWindow(), single: true }),
-    NamedWindow({ name: "library", window: (key: String): Window => libraryWindow() }),
-    NamedWindow({ name: "settings", window: (key: String): Window => settingsWindow() }),
-    NamedWindow({ name: "private-page", window: move (key: String): Window => pageWindow("Private page", WebStorage.ephemeral, copy privateBridge) }),
-    NamedWindow({ name: "work-page", window: move (key: String): Window => pageWindow("Work page", WebStorage.named("work"), copy workBridge) })
-  ));
   // The title bar is hidden; each pane keeps its views below the traffic lights.
   // The sidebar runs the window's full height, and the user can't hide it, as
-  // the window has no toggle to show it again.
-  app.open(
+  // the window has no toggle to show it again. It opens by name, so the Dock
+  // icon can build it again after it closes: its signals keep their values,
+  // and its page loads again.
+  const buildMain: @thread(main) (key: String) => Window = move (key: String): Window => (
     <Window
       title="Zapp progress"
       ref={mainWindow}
@@ -388,7 +378,7 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={notifyFromNative(notified, notifications)}>Notify</Button>
           <Text lines={1} style={{ width: Length.grow(1) }}>{notified.get()}; last clicked: {clicked.get() == "" ? "none" : clicked.get()}</Text>
         </Row>
-        <WebView entry="web/index.html" inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
+        <WebView entry="web/index.html" inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} />
         <Text lines={1} style={{ width: Length.grow(1) }}>Last page event (sent over a channel): {last.get()}</Text>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>Window size (drag an edge, or):</Text>
@@ -402,6 +392,20 @@ function run(): i32 {
       </Column>
     </Window>
   );
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "main", window: buildMain, single: true }),
+    NamedWindow({ name: "controls", window: (key: String): Window => controlsWindow(), single: true }),
+    NamedWindow({ name: "chat", window: (key: String): Window => chatWindow(key) }),   // the key is the chat's room
+    NamedWindow({ name: "list", window: (key: String): Window => listWindow() }),
+    NamedWindow({ name: "images", window: (key: String): Window => imagesWindow() }),
+    NamedWindow({ name: "dates", window: (key: String): Window => datesWindow() }),
+    NamedWindow({ name: "sticky", window: (key: String): Window => stickyWindow(), single: true }),
+    NamedWindow({ name: "library", window: (key: String): Window => libraryWindow() }),
+    NamedWindow({ name: "settings", window: (key: String): Window => settingsWindow() }),
+    NamedWindow({ name: "private-page", window: move (key: String): Window => pageWindow("Private page", WebStorage.ephemeral, copy privateBridge) }),
+    NamedWindow({ name: "work-page", window: move (key: String): Window => pageWindow("Work page", WebStorage.named("work"), copy workBridge) })
+  ));
+  openWindow("main");
   return app.run();
 }
 
