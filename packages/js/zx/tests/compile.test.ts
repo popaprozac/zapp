@@ -110,6 +110,9 @@ test("element children fill the one children, builder, or view field", () => {
   expect(zx("<Column>\n  <Spacer />\n  {/* gap */}\n  {rest}\n</Column>")).toBe("Column({ children: Array<View>(\n  Spacer({}),\n  \n  rest,\n) })");
   expect(zx("<Row><>{a}<Spacer/></></Row>")).toBe("Row({ children: Array<View>(a,Spacer({}),) })");
   expect(zx("<Show when={on}>\n  <Spacer />\n</Show>")).toBe("Show({ when: move () => on, child:\n  move () => Spacer({}),\n})");
+  expect(zx("<Loading fallback={<Spacer />}>\n  <Spacer />\n</Loading>")).toBe(
+    "Loading({ fallback: move () => Spacer({}), child:\n  move () => Spacer({}),\n})",
+  );
   expect(zx("<Scroll><Spacer /></Scroll>")).toBe("Scroll({ content: Spacer({}) })");
   expect(zx("<Window title={t}>\n  <Spacer />\n</Window>")).toBe("Window({ title: move () => t, content:\n  Spacer({}),\n})");
 });

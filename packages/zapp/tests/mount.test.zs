@@ -8,7 +8,7 @@ import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, scriptAnswer } from "../src/host.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Image, List, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView, WebViewRef } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Errored, Image, List, Loading, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView, WebViewRef } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 import { focusOnIn } from "../src/zapp.zs";
 
@@ -570,6 +570,141 @@ test "an async view shows loading, then ready, keeps ready while it reloads, and
   status.set(Status.failed("timed out"));
   rt.flush();
   expect(log.takeStarting(Array<String>("text", "remove"))).toEqual("remove 4\ntext 5 in 1\ntext 5 = failed: timed out");
+}
+
+// Keeps the retry an Errored's fallback was given.
+@thread(main)
+class Retry {
+  run: Option<@thread(main) () => void>;
+
+  function call(): void {
+    match (in this.run) {
+      some(retry) => retry();
+      none => {}
+    }
+  }
+}
+
+@thread(main)
+test "a Loading builds its child hidden, shows its fallback until all the child reads has loaded, then shows the child and sets pending while it loads again" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const first = rt.asyncValue<String>();
+  const second = rt.asyncValue<String>();
+  const which = rt.signal(0);
+  const page = rt.asyncMemo(move (): String => {
+    if (which.get() == 0) return try first.get();
+    return try second.get();
+  });
+  const name = rt.asyncValue<String>();
+  const pending = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      Loading({
+        child: move (): View => Column({
+          children: Array<View>(
+            Text({ value: move () => try page.get() }),
+            Show({ when: () => true, child: move (): View => Text({ value: move () => try name.get() }) }),
+          ),
+        }),
+        fallback: (): View => Text({ value: () => "loading" }),
+        pending: pending,
+      })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const kinds = Array<String>("text", "remove", "layer", "container");
+  expect(log.takeStarting(in kinds)).toEqual("container 1 in 0\nlayer 2 in 1\nlayer 2 hidden = true\ncontainer 3 in 2\ntext 4 in 3\ntext 5 in 3\ntext 6 in 1\ntext 6 = loading");
+  first.resolve("one");   // the name, in a Show, still waits
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("text 4 = one");
+  name.resolve("Ada");
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("text 5 = Ada\nremove 6\nlayer 2 hidden = false");
+  expect(pending.peek()).toEqual(false);
+  which.set(1);   // loads again: the child stays, pending says so
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("");
+  expect(pending.peek()).toEqual(true);
+  second.resolve("two");
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("text 4 = two");
+  expect(pending.peek()).toEqual(false);
+}
+
+@thread(main)
+test "a Loading whose child reads nothing that waits shows the child in the same flush, with no fallback" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const content: View = Loading({
+    child: (): View => Text({ value: () => "here" }),
+    fallback: (): View => Text({ value: () => "loading" }),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.takeStarting(Array<String>("text", "remove", "layer"))).toEqual("layer 1 in 0\nlayer 1 hidden = true\ntext 2 in 1\ntext 2 = here\nlayer 1 hidden = false");
+}
+
+@thread(main)
+test "an Errored shows its fallback with the reason when a read in it fails, and retry builds its child again" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const value = rt.asyncValue<String>();
+  const saved = new Retry({ run: Option.none });
+  const content: View = Column({
+    children: Array<View>(
+      Errored({
+        child: move (): View => Text({ value: move () => try value.get() }),
+        fallback: move (reason: String, retry: @thread(main) () => void): View => {
+          let keep = saved;
+          keep.run = Option.some(retry);
+          return Text({ value: move () => `failed: ${reason}` });
+        },
+      })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const kinds = Array<String>("text", "remove");
+  expect(log.takeStarting(in kinds)).toEqual("text 2 in 1");
+  value.fail("offline");
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("remove 2\ntext 3 in 1\ntext 3 = failed: offline");
+  saved.call();   // still failed: the child is built, fails again, and the fallback comes back
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("remove 3\ntext 4 in 1\nremove 4\ntext 5 in 1\ntext 5 = failed: offline");
+  value.resolve("back");   // the fallback stays until a retry
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("");
+  saved.call();
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("remove 5\ntext 6 in 1\ntext 6 = back");
+}
+
+@thread(main)
+test "a read that fails in a Loading passes it for the Errored around it, which removes the Loading's views" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const value = rt.asyncValue<String>();
+  const content: View = Column({
+    children: Array<View>(
+      Errored({
+        child: move (): View => Loading({
+          child: move (): View => Text({ value: move () => try value.get() }),
+          fallback: (): View => Text({ value: () => "loading" }),
+        }),
+        fallback: (reason: String, retry: @thread(main) () => void): View => Text({ value: move () => `failed: ${reason}` }),
+      })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const kinds = Array<String>("text", "remove", "layer");
+  expect(log.takeStarting(in kinds)).toEqual("layer 2 in 1\nlayer 2 hidden = true\ntext 3 in 2\ntext 4 in 1\ntext 4 = loading");
+  value.fail("offline");
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("remove 4\nremove 3\nremove 2\ntext 5 in 1\ntext 5 = failed: offline");
 }
 
 @thread(main)

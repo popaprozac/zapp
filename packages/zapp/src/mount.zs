@@ -8,7 +8,7 @@ import { TaskScope } from "std/async";
 import { Set } from "std/collections";
 import { thread } from "std/thread";
 import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
-import { NotReady, Owner, Runtime, Signal } from "signals";
+import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
@@ -1215,13 +1215,23 @@ export class WindowTree {
   // under an owner of its own: what it creates stops when it's unmounted, not
   // when the effect that mounts it re-runs. Its effects run at this flush.
   function mountLater(inout this, build: @thread(main) () => View, parent: ViewId, fragment: Node, index: usize): Mounted {
+    return this.mountIn(Option<Boundary>.none, build, parent, fragment, index);
+  }
+
+  // Like mountLater, and an effect it makes whose read throws NotReady of
+  // `boundary`'s kind reports to it (Runtime.boundaryRoot).
+  function mountUnder(inout this, boundary: Boundary, build: @thread(main) () => View, parent: ViewId, fragment: Node, index: usize): Mounted {
+    return this.mountIn(Option.some(boundary), build, parent, fragment, index);
+  }
+
+  private function mountIn(inout this, boundary: Option<Boundary>, build: @thread(main) () => View, parent: ViewId, fragment: Node, index: usize): Mounted {
     const outer = this.effects;
     const effects = new Effects({ items: Array<@thread(main) () => void throws NotReady>() });
     this.effects = effects;
     const built = new Built({ node: Node.fragment() });
     const self = this;
     const rt = this.rt;
-    const owner = rt.root(move (): void => {
+    const body: @thread(main) () => void = move (): void => {
       let tree = self;
       const view = build();
       let into = built;
@@ -1231,7 +1241,11 @@ export class WindowTree {
         rt.effect(effects.items[next]);
         next = next + 1;
       }
-    });
+    };
+    const owner = match (boundary) {
+      some(under) => rt.boundaryRoot(under, body);
+      none => rt.root(body);
+    };
     this.effects = outer;
     const node = built.node;
     // A fragment that fills (a window's, a pane's or a scroll's content) is
