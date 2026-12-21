@@ -15,8 +15,8 @@ import { addFontFile, appFile, nsFont } from "../src/macos/font.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowPane } from "../src/host.zs";
-import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/window.zs";
+import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
+import { TitleBarAction, allowing, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
@@ -102,6 +102,59 @@ test "a hidden title bar puts the content under it and hides the title" {
   expect(has(in native, WebKit.NSWindowStyleMaskFullSizeContentView)).toEqual(true);
   expect(native.titlebarAppearsTransparent).toEqual(true);
   expect(native.titleVisibility == WebKit.NSWindowTitleHidden).toEqual(true);
+}
+
+@thread(main)
+test "no title bar hides the buttons and lets the content's background move the window" {
+  const options = Window({ title: () => "", titleBar: TitleBar.none, content: Spacer() });
+  const spec = specOf(in options);
+  const native: WebKit.NSWindow = makeWindow(in spec);
+  expect(has(in native, WebKit.NSWindowStyleMaskTitled)).toEqual(true);   // keeps corners, shadow and key focus
+  expect(has(in native, WebKit.NSWindowStyleMaskFullSizeContentView)).toEqual(true);
+  expect(native.titleVisibility == WebKit.NSWindowTitleHidden).toEqual(true);
+  const close = native.standardWindowButton(WebKit.NSWindowCloseButton);
+  const zoom = native.standardWindowButton(WebKit.NSWindowZoomButton);
+  expect(close != null && close.hidden).toEqual(true);
+  expect(zoom != null && zoom.hidden).toEqual(true);
+  expect(native.movableByWindowBackground).toEqual(true);
+}
+
+@thread(main)
+test "the user's close, minimize and zoom turn off and on; zoom stays off through a new style mask and takes full screen with it" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  const zoom = native.standardWindowButton(WebKit.NSWindowZoomButton);
+  expect(zoom != null && zoom.enabled).toEqual(true);
+  window.setButtonEnabled(WindowButton.zoom, false);
+  expect(zoom != null && zoom.enabled).toEqual(false);
+  const none = WebKit.NSWindowCollectionBehaviorFullScreenNone;
+  expect((native.collectionBehavior & none) == none).toEqual(true);
+  window.setButtonEnabled(WindowButton.close, false);
+  window.setButtonEnabled(WindowButton.minimize, false);
+  expect(has(in native, WebKit.NSWindowStyleMaskClosable)).toEqual(false);
+  expect(has(in native, WebKit.NSWindowStyleMaskMiniaturizable)).toEqual(false);
+  expect(zoom != null && zoom.enabled).toEqual(false);   // AppKit turns it back on with each style mask
+  window.setButtonEnabled(WindowButton.close, true);
+  window.setButtonEnabled(WindowButton.zoom, true);
+  expect(has(in native, WebKit.NSWindowStyleMaskClosable)).toEqual(true);
+  expect(zoom != null && zoom.enabled).toEqual(true);
+  expect((native.collectionBehavior & none) == none).toEqual(false);
+}
+
+@thread(main)
+test "always on top floats the window, and back" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  window.setAlwaysOnTop(true);
+  expect(native.level == WebKit.NSFloatingWindowLevel).toEqual(true);
+  window.setAlwaysOnTop(false);
+  expect(native.level == WebKit.NSNormalWindowLevel).toEqual(true);
 }
 
 // Bound refs act on a shown window, so they're checked on screen.
@@ -203,6 +256,33 @@ test "closing a window ends its sheets, so each dialog answers none" {
 class CloseCount {
   asked: usize;
   closed: usize;
+}
+
+@thread(main)
+test "with the user's close off, Close doesn't ask the window; the app's close still does" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  let count = new CloseCount({ asked: 0, closed: 0 });
+  const asks = count;
+  window.listen(
+    move (): void => {},
+    move (): void => {},
+    move (): void => {},
+    move (): boolean => {
+      let seen = asks;
+      seen.asked = seen.asked + 1;
+      return false;
+    }
+  );
+  window.setButtonEnabled(WindowButton.close, false);
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  native.performClose(null);   // the menu's Close and Cmd-W
+  expect(count.asked).toEqual(usize(0));
+  allowing(native, AppKit.NSWindowStyleMaskClosable, move (each: AppKit.NSWindow): void => each.performClose(null));
+  expect(count.asked).toEqual(usize(1));
+  expect(has(in native, WebKit.NSWindowStyleMaskClosable)).toEqual(false);   // still off for the user
 }
 
 @thread(main)

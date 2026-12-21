@@ -12,7 +12,7 @@ import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import { Size } from "layout";
-import { Animation, Host, NativeWindow, WindowPane, WindowSpec } from "./host.zs";
+import { Animation, Host, NativeWindow, WindowButton, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, Shortcut, defaultMenu } from "./menu.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
@@ -1030,6 +1030,22 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     none => {}
   }
   mountShortcuts(inout tree, in window.shortcuts);
+  match (in window.closable) {
+    some(enabled) => tree.bindButton(WindowButton.close, enabled);
+    none => {}
+  }
+  match (in window.minimizable) {
+    some(enabled) => tree.bindButton(WindowButton.minimize, enabled);
+    none => {}
+  }
+  match (in window.zoomable) {
+    some(enabled) => tree.bindButton(WindowButton.zoom, enabled);
+    none => {}
+  }
+  match (in window.alwaysOnTop) {
+    some(on) => tree.bindAlwaysOnTop(on);
+    none => {}
+  }
   tree.bindTitle(window.title);
   const limits = Size({ width: window.maxWidth, height: window.maxHeight });
   const least = Size({ width: window.minWidth, height: window.minHeight });
@@ -1085,6 +1101,12 @@ internal function specOf(in window: Window): WindowSpec {
   const hidden = match (window.titleBar) {
     standard => false;
     hidden => true;
+    none => true;
+  };
+  const none = match (window.titleBar) {
+    none => true;
+    standard => false;
+    hidden => false;
   };
   const asked = match (in window.size) {
     some(signal) => signal.peek();
@@ -1101,6 +1123,7 @@ internal function specOf(in window: Window): WindowSpec {
     maxHeight: window.maxHeight,
     resizable: window.resizable,
     hiddenTitleBar: hidden,
+    noTitleBar: none,
     sidebar: match (in window.sidebar) {
       some(pane) => true;
       none => false;

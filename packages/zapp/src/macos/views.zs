@@ -12,7 +12,7 @@ import timing from "QuartzCore/CAMediaTimingFunction.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PaneLimits, PopoverEdge, RowChange, Shadow, TextAlign, ToolbarSlot, ViewId, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageSpec, PaneLimits, PopoverEdge, RowChange, Shadow, TextAlign, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -29,7 +29,7 @@ import { DropListener, makeDropTarget } from "./drop.zs";
 import { PressListener, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
 import { NativeToolbar, makeToolbar } from "./toolbar.zs";
-import { destroy as destroyWindow } from "./window.zs";
+import { destroy as destroyWindow, minimize as minimizeWindow } from "./window.zs";
 
 @thread(main)
 export class MacWindow implements NativeWindow {
@@ -271,6 +271,25 @@ export class MacWindow implements NativeWindow {
     item.maximumThickness = limits.maxWidth > 0 ? f64(limits.maxWidth) : -1;
   }
 
+  // Close and minimize are style mask bits, which AppKit's buttons, menu
+  // commands and keys check. Zoom is the button, which AppWindow keeps off
+  // across new style masks, and full screen.
+  function setButtonEnabled(button: WindowButton, enabled: boolean): void {
+    match (button) {
+      close => setStyleBit(this.window, WebKit.NSWindowStyleMaskClosable, enabled);
+      minimize => setStyleBit(this.window, WebKit.NSWindowStyleMaskMiniaturizable, enabled);
+      zoom => {
+        let window = this.window;
+        window.setZoomable(enabled);
+      }
+    }
+  }
+
+  function setAlwaysOnTop(on: boolean): void {
+    let window = this.window;
+    window.level = on ? WebKit.NSFloatingWindowLevel : WebKit.NSNormalWindowLevel;
+  }
+
   function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {
     const menu = shortcutMenu(in shortcuts, pressed);
     let window = this.window;
@@ -371,12 +390,19 @@ export class MacWindow implements NativeWindow {
 
   function setFullscreen(value: boolean): void {
     const window = this.window;
-    if (value != isFullscreen(in window)) window.toggleFullScreen(null);
+    if (value == isFullscreen(in window)) return;
+    if (value && !window.zoomable()) {
+      // It doesn't go full screen: report its state, so the signal reads false again.
+      let report = this.focus;
+      report.queue();
+      return;
+    }
+    window.toggleFullScreen(null);
   }
 
   function setMinimized(value: boolean): void {
     const window = this.window;
-    if (value && !window.miniaturized) window.miniaturize(null);
+    if (value && !window.miniaturized) minimizeWindow(window.windowNumber);
     if (!value && window.miniaturized) window.deminiaturize(null);
   }
 
@@ -1357,7 +1383,32 @@ internal function makeWindow(in spec: WindowSpec): AppWindow {
     native.titlebarAppearsTransparent = true;
     native.titleVisibility = WebKit.NSWindowTitleHidden;
   }
+  if (spec.noTitleBar) {
+    // Hidden buttons on a titled window, not a borderless one, which would
+    // lose the rounded corners, the shadow, edge resizing and key focus.
+    hideButton(native, WebKit.NSWindowCloseButton);
+    hideButton(native, WebKit.NSWindowMiniaturizeButton);
+    hideButton(native, WebKit.NSWindowZoomButton);
+    native.movableByWindowBackground = true;
+  }
   return native;
+}
+
+@thread(main)
+internal function hasStyle(window: WebKit.NSWindow, bit: WebKit.NSWindowStyleMask): boolean {
+  return (window.styleMask & bit) == bit;
+}
+
+// Not a method of AppWindow: a new style mask calls its setStyleMask:.
+@thread(main)
+function setStyleBit(window: WebKit.NSWindow, bit: WebKit.NSWindowStyleMask, on: boolean): void {
+  if (on != hasStyle(window, bit)) window.styleMask = window.styleMask ^ bit;
+}
+
+@thread(main)
+function hideButton(window: WebKit.NSWindow, kind: WebKit.NSWindowButton): void {
+  const button = window.standardWindowButton(kind);
+  if (button != null) button.hidden = true;
 }
 
 @thread(main)
@@ -1948,6 +1999,7 @@ class SplitView extends WebKit.NSSplitView {
 class AppWindow extends WebKit.NSWindow {
   private focus: Option<Weak<FocusReport>>;
   private shortcuts: Option<Weak<ShortcutMenu>>;   // the MacWindow keeps it
+  private noZoom: boolean;   // the user can't zoom it or take it full screen
   private displayLink: QuartzCore.CADisplayLink | null;   // only while a transition runs
   private viewTarget: WebKit.NSResponder;   // a ViewTickTarget: a native field holds it as its AppKit class
   private startFrame: WebKit.CGRect;
@@ -1992,6 +2044,7 @@ class AppWindow extends WebKit.NSWindow {
     this.needsDisplay = true;
     this.focus = Option.none;
     this.shortcuts = Option.none;
+    this.noZoom = false;
     this.autorecalculatesKeyViewLoop = true;   // Tab follows where views sit, as views come and go
   }
 
@@ -2009,6 +2062,28 @@ class AppWindow extends WebKit.NSWindow {
 
   function setShortcuts(inout this, menu: ShortcutMenu): void {
     this.shortcuts = Option.some(weak menu);
+  }
+
+  function zoomable(): boolean {
+    return !this.noZoom;
+  }
+
+  // The zoom button and full screen, through the collection behavior.
+  function setZoomable(inout this, enabled: boolean): void {
+    this.noZoom = !enabled;
+    const none = WebKit.NSWindowCollectionBehaviorFullScreenNone;
+    const behavior = this.collectionBehavior;
+    if (enabled == ((behavior & none) == none)) this.collectionBehavior = behavior ^ none;
+    const zoomButton = this.standardWindowButton(WebKit.NSWindowZoomButton);
+    if (zoomButton != null) zoomButton.enabled = enabled && hasStyle(this, WebKit.NSWindowStyleMaskResizable);
+  }
+
+  // AppKit enables the zoom button again with each new style mask.
+  override function setStyleMask(mask: WebKit.NSWindowStyleMask): void as "setStyleMask:" {
+    super.setStyleMask(mask);
+    if (!this.noZoom) return;
+    const zoomButton = this.standardWindowButton(WebKit.NSWindowZoomButton);
+    if (zoomButton != null) zoomButton.enabled = false;
   }
 
   // The window's shortcuts come first: AppKit asks the key window before the
