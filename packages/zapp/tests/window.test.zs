@@ -1,6 +1,7 @@
 // Windows are built but never ordered front, and WebViews load nothing, so
 // nothing shows on screen.
 import objc from "std/objc";
+import { Channel, OneshotSender } from "std/channel";
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
@@ -19,7 +20,8 @@ import { TitleBarAction, centeredFrame, titleBarAction } from "../src/macos/wind
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
-import { Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, TextAlign, TextStyle, TitleBar, WebStorage, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
+import { Adaptive, App, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, Text, TextAlign, TextStyle, TitleBar, View, WebStorage, WebView, Window, WindowRef, specOf } from "../src/zapp.zs";
+import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
 function has(in window: WebKit.NSWindow, mask: WebKit.NSWindowStyleMask): boolean {
@@ -192,6 +194,45 @@ test "closing a window ends its sheets, so each dialog answers none" {
   expect(ended.answers.length).toEqual(usize(2));
   expect(ended.answers[0]).toEqual("none");
   expect(ended.answers[1]).toEqual("none");
+}
+
+// What a window's close callbacks saw.
+@thread(main)
+class CloseCount {
+  asked: usize;
+  closed: usize;
+}
+
+@thread(main)
+test "the close button asks the window first; close() itself, as destroy uses, doesn't" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  let count = new CloseCount({ asked: 0, closed: 0 });
+  const asks = count;
+  const closes = count;
+  window.listen(
+    move (): void => {},
+    move (): void => {
+      let seen = closes;
+      seen.closed = seen.closed + 1;
+    },
+    move (): void => {},
+    move (): boolean => {
+      let seen = asks;
+      seen.asked = seen.asked + 1;
+      return false;
+    }
+  );
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native != null) {
+    native.performClose(null);
+    expect(count.asked).toEqual(usize(1));
+    expect(count.closed).toEqual(usize(0));
+    native.close();
+    expect(count.asked).toEqual(usize(1));
+    expect(count.closed).toEqual(usize(1));
+  }
 }
 
 @thread(main)
@@ -1439,4 +1480,89 @@ test "a pane's limits set how far AppKit lets the user drag it and whether they 
   small.setPaneLimits(WindowPane.sidebar, PaneLimits({ minWidth: 0, maxWidth: 0, resizable: true, collapsible: true }));
   const item = paneItem(in small, 0);
   if (item != null) expect(item.minimumThickness).toEqual(120.0);
+}
+
+// An App over a RecordingHost, here for AppKit's run loop, where an ask
+// resumes.
+@thread(main)
+test "onCloseRequest keeps a window open until it answers, for a close, a quit and the Dock's Quit" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const closes = rt.signal(0);
+  let asked = new Asked({ senders: Array<OneshotSender<boolean>>() });
+  const asks = asked;
+  const draft: View = Text({ value: () => "Draft" });
+  const other: View = Text({ value: () => "Other" });
+  app.open(Window({
+    title: () => "Draft",
+    onCloseRequest: async move (): boolean => await waitFor(asks),
+    onClosed: move (): void => closes.set(closes.peek() + 1),
+    content: draft,
+  }));
+  app.open(Window({ title: () => "Other", content: other }));
+  log.clear();
+  // The close button: the window stays open while it asks, and a second
+  // click doesn't ask again.
+  expect(host.windows[0].requestClose()).toEqual(false);
+  expect(host.windows[0].requestClose()).toEqual(false);
+  expect(asked.senders.length).toEqual(1);
+  asked.answer(false);
+  expect(log.take()).toEqual("");
+  // Quit and the Dock's Quit wait for its answer: a no keeps the app running.
+  app.quit(3);
+  app.quit(3);   // while it asks: nothing more
+  expect(asked.senders.length).toEqual(2);
+  asked.answer(false);
+  expect(log.take()).toEqual("");
+  host.systemQuit();
+  expect(log.take()).toEqual("");
+  asked.answer(false);
+  expect(log.take()).toEqual("terminate false");
+  // A yes lets the quit go ahead, past a window with no onCloseRequest.
+  host.systemQuit();
+  asked.answer(true);
+  expect(log.take()).toEqual("terminate true");
+  app.quit(0);
+  asked.answer(true);
+  expect(log.take()).toEqual("stop");
+  // A yes to the close button closes it, without asking again, and onClosed
+  // runs once.
+  expect(host.windows[0].requestClose()).toEqual(false);
+  asked.answer(true);
+  expect(log.take()).toEqual("destroy\nrelease");
+  expect(asked.senders.length).toEqual(6);
+  host.runLater();
+  expect(closes.peek()).toEqual(1);
+}
+
+// The answers a test gives a window's onCloseRequest, to its latest ask.
+@thread(main)
+class Asked {
+  senders: Array<OneshotSender<boolean>>;
+
+  function answer(agreed: boolean): void {
+    const sent = attempt this.senders[this.senders.length - 1].send(agreed);
+    match (sent) {
+      success => {}
+      failure(_) => {}
+    }
+    // shortcut: a short run of the run loop resumes the ask, as main's work
+    // runs there; use thread.drainMain() once it works under z test.
+    AppKit.NSRunLoop.currentRunLoop.runUntilDate(AppKit.NSDate.dateWithTimeIntervalSinceNow(0.02));
+  }
+}
+
+// One ask: waits for the test's answer.
+@thread(main)
+async function waitFor(asked: Asked): boolean {
+  const { sender, receiver } = Channel<boolean>.oneshot();
+  let live = asked;
+  live.senders.push(sender);
+  const got = await receiver.receive();
+  return match (got) {
+    some(agreed) => agreed;
+    none => false;
+  };
 }

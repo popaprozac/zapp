@@ -28,8 +28,11 @@ export trait Host {
   // when the user asks for the running app again (its Dock icon, or
   // launching it a second time), with whether any of its windows show, and
   // `clicked` with the id of a notification of the app's the user clicked,
-  // also when that click started the app.
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void): void;
+  // also when that click started the app, and `quitting` when the system
+  // asks the app to quit (the Dock's Quit, logging out). The app calls
+  // `answer` once, at once or later, with whether to quit; the system waits
+  // for it. The app's own Quit goes through App.quit, not `quitting`.
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void;
   // The app's icon in the menu bar, shown until its remove(). `clicked` runs
   // on a click on it, with whether it was a secondary click (the right
   // button, or Control and a click), except while its menu opens on any
@@ -346,8 +349,13 @@ export trait NativeWindow {
   // `resized` after the content view's size changes, `closed` when the
   // window closes, `changed` when its WindowState may have changed and,
   // after the current event, when keyboard focus moved in it or a sheet on
-  // it.
-  function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void): void;
+  // it, and `closing` before the close button, Close in the menu or
+  // Platform.closeWindow closes it: false keeps it open. destroy() doesn't
+  // ask.
+  function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void, closing: @thread(main) () => boolean): void;
+  // Closes it after the current event without asking `closing`, and ends
+  // its sheets: a dialog waiting on one gets no answer.
+  function destroy(): void;
   // The platform's number for the window, which Platform's window calls take.
   function number(): isize;
   function scale(): f32;    // backing pixels per point

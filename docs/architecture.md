@@ -342,12 +342,28 @@ doesn't compile, so a new platform's work list is the traits, its
   zoom. Moving or resizing the window by hand stops a transition where it is.
   Reduce Motion, a hidden window, and fullscreen (which AppKit animates)
   change the frame at once.
+- `Window({ onCloseRequest })` is an async closure asked before the close
+  button, Close in the menu, `WindowRef.close()`, a page's `windowClose`, or
+  a quit closes the window. The window stays open until it answers, so it
+  can await a sheet first, and false keeps it open, as for unsaved changes.
+  While it runs, another close of that window, or a quit, gets false at
+  once, so the window shows one sheet at a time. `app.quit`, Quit in the
+  menu, and the system's quit (the Dock's Quit, logging out) ask each window
+  in the order they opened, waiting for each answer, as macOS document apps
+  do; the first no keeps the app running with every window open. A quit
+  while the windows are still answering does nothing. For the system's quit
+  AppKit waits, running main's work and sheets meanwhile; a no stops a
+  logout, and macOS says this app stopped it. `onClosed` runs once the
+  window has closed, however it closed, but not when the app quits. Writes
+  in either settle after the current event.
 - Actions on a window go through a `WindowRef`: make one, pass it as
-  `Window({ ref })`, and call `close`, `minimize`, `zoom`, `center`, or
-  `focus` from any callback, including the window's own views (a value
-  `app.open` returned couldn't be named inside the window it builds). Before
-  the window opens and after it closes, the calls do nothing. `close` works
-  like the close button, after the current event; `focus` orders the window
+  `Window({ ref })`, and call `close`, `destroy`, `minimize`, `zoom`,
+  `center`, or `focus` from any callback, including the window's own views (a
+  value `app.open` returned couldn't be named inside the window it builds).
+  Before the window opens and after it closes, the calls do nothing. `close`
+  works like the close button, after the current event; `destroy` closes it
+  then without asking `onCloseRequest` and ends its sheets, each waiting
+  dialog getting none; `focus` orders the window
   front among the app's windows without activating the app;
   `center()` moves it to the middle of its screen's area outside the menu bar
   and Dock, like Window > Center (a new window opens a little above the
@@ -1013,7 +1029,10 @@ doesn't compile, so a new platform's work list is the traits, its
     `title={name.get()}` is `move () => name.get()` and `onPress={save()}` is
     `move () => save()`. A closure stays as written, made `move`, and
     `reason => ...` gets z's parentheses, `move (reason) => ...`. z infers
-    the parameter and return types from the field.
+    the parameter and return types from the field. For an async field
+    (`async () => boolean`) the closure is `async`, so the body may await:
+    `onCloseRequest={await closeNotes()}` is
+    `async move () => await closeNotes()`.
   - For a struct-typed field, `style={{ gap: 8 }}` is `Style({ gap: 8 })`.
     The file imports `Style`, as written Z would.
   - Any other field gets the value as written: `value={draft}` for a

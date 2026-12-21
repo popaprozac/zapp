@@ -4,6 +4,7 @@
 // the runtime, whose effects set the native views, and each tree lays out
 // what changed.
 
+import { TaskScope } from "std/async";
 import { Set } from "std/collections";
 import { thread } from "std/thread";
 import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
@@ -173,6 +174,10 @@ export class WindowTree {
   entering: Array<Entering>;       // views Show or Each added this settle, which grow in
   rt: Runtime;                     // the app's: views that keep state make their signals in it
   name: String;                    // the name the app opened it by, or ""
+  closeRequest: Option<@thread(main) async () => boolean>;   // Window.onCloseRequest
+  asking: boolean;                                      // closeRequest is running
+  requests: TaskScope;                                  // runs it for the close button
+  onClosed: Option<@thread(main) () => void>;          // Window.onClosed
 
   static function create(native: NativeWindow, rt: Runtime, settle: @thread(main) () => void, quit: @thread(main) () => void): WindowTree {
     return new WindowTree({
@@ -197,6 +202,10 @@ export class WindowTree {
       entering: Array<Entering>(),
       rt: rt,
       name: "",
+      closeRequest: Option.none,
+      asking: false,
+      requests: new TaskScope(),
+      onClosed: Option.none,
     });
   }
 
@@ -441,17 +450,24 @@ export class WindowTree {
   }
 
   // Lays the tree out when the platform resizes it, updates the state
-  // signals when the window changes, and calls `closed` when it closes.
-  function listen(inout this, closed: @thread(main) (tree: WindowTree) => void): void {
+  // signals when the window changes, asks `request` before the user's close,
+  // and when it closes runs `onClosed` and then calls `closed`.
+  function listen(inout this, closed: @thread(main) (tree: WindowTree) => void, request: Option<@thread(main) async () => boolean>, onClosed: Option<@thread(main) () => void>): void {
+    this.closeRequest = request;
+    this.onClosed = onClosed;
     const arranges = weak this;
     const closes = weak this;
     const changes = weak this;
+    const asks = weak this;
     this.native.listen(
       move (): void => arrangeTree(in arranges),
       move (): void => {
         const upgraded = attempt closes.upgrade();
         match (upgraded) {
-          success(tree) => closed(tree);
+          success(tree) => {
+            tree.ranClosed();
+            closed(tree);
+          }
           failure(error) => {}
         }
       },
@@ -461,8 +477,46 @@ export class WindowTree {
           success(tree) => tree.stateChanged();
           failure(error) => {}
         }
+      },
+      move (): boolean => {
+        const upgraded = attempt asks.upgrade();
+        match (upgraded) {
+          success(tree) => {
+            let live = tree;
+            return live.closeAsked();
+          }
+          failure(error) => return true;
+        }
       }
     );
+  }
+
+  // The close button and the rest: with no onCloseRequest the window closes
+  // now. Otherwise it stays open while that runs, and closes on a yes.
+  function closeAsked(inout this): boolean {
+    match (in this.closeRequest) {
+      some(request) => {}
+      none => return true;
+    }
+    const asks = weak this;
+    const work: @thread(main) async () => void = async move (): void => {
+      const upgraded = attempt asks.upgrade();
+      match (upgraded) {
+        success(tree) => {
+          if (await agreesToClose(tree)) tree.native.destroy();
+        }
+        failure(error) => {}
+      }
+    };
+    this.requests.schedule(thread.main, async move (): void => await work());
+    return false;
+  }
+
+  private function ranClosed(): void {
+    match (in this.onClosed) {
+      some(run) => run();
+      none => {}
+    }
   }
 
   // Creates the collected effects under one root owner.
@@ -1531,4 +1585,23 @@ function bezier(x1: f64, y1: f64, x2: f64, y2: f64, progress: f32): f32 {
 
 function sameFrame(left: Frame, right: Frame): boolean {
   return left.x == right.x && left.y == right.y && left.width == right.width && left.height == right.height;
+}
+
+// What `tree`'s onCloseRequest answers, once it has: false keeps it open.
+// While it runs, another ask answers false at once, so the window shows one
+// sheet at a time. What it writes settles after the current event.
+@thread(main)
+export async function agreesToClose(tree: WindowTree): boolean {
+  let live = tree;
+  if (live.asking) return false;
+  const request = copy live.closeRequest;
+  match (request) {
+    some(asks) => {
+      live.asking = true;
+      const agreed = await asks();
+      live.asking = false;
+      return agreed;
+    }
+    none => return true;
+  }
 }

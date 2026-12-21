@@ -25,7 +25,7 @@ function adds(in content: View): String {
 function mount(window: RecordingWindow, rt: Runtime, in content: View, settle: @thread(main) () => void): WindowTree {
   let tree = WindowTree.create(window, rt, settle, (): void => {});
   tree.mountContent(in content);
-  tree.listen((closing: WindowTree): void => {});
+  tree.listen((closing: WindowTree): void => {}, Option.none, Option.none);
   tree.start();
   rt.flush();
   tree.arrange();

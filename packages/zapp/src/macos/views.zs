@@ -29,6 +29,7 @@ import { DropListener, makeDropTarget } from "./drop.zs";
 import { PressListener, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
 import { NativeToolbar, makeToolbar } from "./toolbar.zs";
+import { destroy as destroyWindow } from "./window.zs";
 
 @thread(main)
 export class MacWindow implements NativeWindow {
@@ -140,7 +141,7 @@ export class MacWindow implements NativeWindow {
     window.listenFocus(this.focus);
   }
 
-  function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void): void {
+  function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void, closing: @thread(main) () => boolean): void {
     let content = this.root;
     if (this.sidebarItem != null || this.inspectorItem != null) {
       // A pane shown or hidden resizes the content.
@@ -155,7 +156,7 @@ export class MacWindow implements NativeWindow {
     let window = this.window;
     let focus = this.focus;
     focus.run = changed;
-    const events = new WindowEvents({ window: this.window, changed: changed, closed: closed });
+    const events = new WindowEvents({ window: this.window, changed: changed, closed: closed, closing: closing });
     const delegate = objc.adapt<WebKit.NSWindowDelegate>(events);
     window.delegate = delegate;
     this.events = Option.some(delegate);
@@ -163,6 +164,10 @@ export class MacWindow implements NativeWindow {
 
   function number(): isize {
     return this.window.windowNumber;
+  }
+
+  function destroy(): void {
+    destroyWindow(this.window.windowNumber);
   }
 
   function scale(): f32 {
@@ -1390,6 +1395,13 @@ class WindowEvents implements WebKit.NSWindowDelegate {
   window: AppWindow;
   changed: @thread(main) () => void;
   closed: @thread(main) () => void;
+  closing: @thread(main) () => boolean;
+
+  // performClose asks: the close button, Close in the menu, closeWindow.
+  // close() itself doesn't, so destroy() skips it.
+  function shouldClose(in sender: WebKit.NSWindow): boolean as "windowShouldClose:" {
+    return this.closing();
+  }
 
   // AppKit sends it from the window's super.close(), which lets go of the
   // window, so the views the close removes can call back into it.

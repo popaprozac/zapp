@@ -30,6 +30,17 @@ export function close(window: isize): void {
   }
 }
 
+// After the current event, as close() is, and only if it's still open.
+// NSWindow's close doesn't ask the delegate; AppWindow's ends the sheets
+// first.
+@thread(main)
+export function destroy(window: isize): void {
+  AppKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => {
+    const native = found(window);
+    if (native != null) native.close();
+  });
+}
+
 // Brings the window to the front of the app's windows. Doesn't bring the
 // app in front of other apps.
 @thread(main)

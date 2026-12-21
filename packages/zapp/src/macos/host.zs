@@ -73,8 +73,8 @@ export class MacHost implements Host {
 
   // The application's delegate. Set before run(), so a link that launches
   // the app, which AppKit hands over while it finishes launching, reaches it.
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void): void {
-    const events = new AppEvents({ opened: opened, reopened: reopened, dockMenu: null });
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
+    const events = new AppEvents({ opened: opened, reopened: reopened, quitting: quitting, dockMenu: null });
     const delegate = objc.adapt<WebKit.NSApplicationDelegate>(events);
     WebKit.NSApplication.sharedApplication.delegate = delegate;
     this.events = Option.some(events);
@@ -137,6 +137,7 @@ function agentApp(): boolean {
 class AppEvents implements WebKit.NSApplicationDelegate {
   opened: @thread(main) (in url: String) => void;
   reopened: @thread(main) (visibleWindows: boolean) => void;
+  quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void;
   dockMenu: WebKit.NSMenu | null;   // setDockMenu's
 
   // Links with one of the app's schemes (Info.plist's CFBundleURLTypes), at
@@ -166,4 +167,37 @@ class AppEvents implements WebKit.NSApplicationDelegate {
   function applicationDockMenu(in sender: WebKit.NSApplication): WebKit.NSMenu | null as "applicationDockMenu:" {
     return this.dockMenu;
   }
+
+  // terminate: asks: the Dock's Quit, logging out, shutting down. The app's
+  // own Quit stops the run loop instead. An answer that comes later makes
+  // AppKit wait, running the main thread's work and sheets meanwhile; that
+  // waiting only works because terminate: comes as an event, not from a
+  // main-queue block. Cancel during a logout stops the logout, and macOS
+  // says this app stopped it.
+  function shouldTerminate(in sender: WebKit.NSApplication): WebKit.NSApplicationTerminateReply as "applicationShouldTerminate:" {
+    let reply = new TerminateReply({ returned: false, answered: false, agreed: false });
+    const replies = reply;
+    this.quitting(move (agreed: boolean): void => {
+      let state = replies;
+      if (state.returned) {
+        WebKit.NSApplication.sharedApplication.replyToApplicationShouldTerminate(agreed);
+        return;
+      }
+      state.answered = true;
+      state.agreed = agreed;
+    });
+    reply.returned = true;
+    if (!reply.answered) return WebKit.NSTerminateLater;
+    if (reply.agreed) return WebKit.NSTerminateNow;
+    return WebKit.NSTerminateCancel;
+  }
+}
+
+// One terminate: ask: whether its answer came before shouldTerminate
+// returned, and what it was.
+@thread(main)
+class TerminateReply {
+  returned: boolean;
+  answered: boolean;
+  agreed: boolean;
 }
