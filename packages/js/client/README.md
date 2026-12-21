@@ -22,6 +22,7 @@ await writeText("Hello");            // the bridge must grant clipboardWriteText
 | `@zapp/client/clipboard`, `/dialog`, `/shell` | Granted clipboard, dialog, and link calls |
 | `@zapp/client/window` | Granted window actions and `data-zapp-drag` title-bar regions |
 | `@zapp/client/menu` | Native pop-up menus from the page |
+| `@zapp/client/notification` | `notify`: a granted notification in the system's notification center |
 | `@zapp/client/react`, `/solid`, `/vue` | `useSignal`: a signal as React state, a Solid signal, or a Vue ref |
 
 A call the bridge doesn't grant rejects with `BridgeError` code `absent`. The

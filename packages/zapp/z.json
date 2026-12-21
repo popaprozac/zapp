@@ -15,11 +15,12 @@
       "./dialog": "src/dialog.zs",
       "./grants": "src/grants.zs",
       "./menu": "src/menu.zs",
+      "./notification": "src/notification.zs",
       "./shell": "src/shell.zs"
     },
     "native": {
       "platforms": {
-        "macos": { "link": { "frameworks": ["AppKit", "CoreText", "QuartzCore", "UniformTypeIdentifiers", "WebKit"] } }
+        "macos": { "link": { "frameworks": ["AppKit", "CoreText", "QuartzCore", "UniformTypeIdentifiers", "UserNotifications", "WebKit"] } }
       }
     }
   }

@@ -70,6 +70,26 @@ test "each URL the app is asked to open goes to onOpenURL, and ones that come fi
 }
 
 @thread(main)
+test "a notification click goes to onNotificationClick, and one that started the app waits for it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const clicks = rt.signal("");
+  const content: View = Text({ value: move () => clicks.get() });
+  app.open(Window({ title: () => "Main", content: content }));
+  // As a click on a notification while the app wasn't running: macOS starts
+  // the app and hands the click over before the app's code sets a handler.
+  host.clickNotification("build-41");
+  host.clickNotification("build-42");
+  log.clear();
+  app.onNotificationClick(move (id: String): void => clicks.set(`${clicks.get()} ${id}`));
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 =  build-41\ntext 1 =  build-41 build-42");
+  host.clickNotification("build-43");   // while it runs; settled at once
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 =  build-41 build-42 build-43");
+}
+
+@thread(main)
 test "onReopen hears whether any window shows, and settles after" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);

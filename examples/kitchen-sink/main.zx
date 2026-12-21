@@ -15,10 +15,11 @@ import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { Adaptive, App, AppOptions, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Font, NamedWindow, PressState, Pressable, Rgb, Row, Show, Sidebar, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, TitleBar, View, WebView, Window, WindowRef, animate, openNamed, signal, spawn } from "zapp";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
+import { Notification, notify } from "zapp/notification";
 import { Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
-import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
+import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationNotify, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
 import { dropZone } from "./components/drop-zone.zs";
 import { PaintedCard } from "./components/painted-card.zs";
 import { AppState, state } from "./state.zs";
@@ -75,6 +76,21 @@ function openOnItsOwn(answer: Signal<String>): void {
     const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
     const path = await openFile(in options);
     answer.set(chosen(in path));
+  });
+}
+
+// A notification from Z. The first asks the user; a click on one goes to
+// onNotificationClick in run(), also a click after the app has quit.
+function notifyFromNative(answer: Signal<String>, sent: Signal<i32>): void {
+  sent.set(sent.get() + 1);
+  const id = `native-${sent.get()}`;
+  spawn(async move (): void => {
+    const note = Notification({ id: copy id, title: "Kitchen Sink", body: `${id} from Z. Click it, or quit the app first and click it in Notification Center.` });
+    const shown = attempt await notify(in note);
+    answer.set(match (shown) {
+      success => `posted ${id}`;
+      failure(error) => copy error.message;
+    });
   });
 }
 
@@ -140,6 +156,12 @@ function run(): i32 {
   // while it runs (zapp.json's app.urlSchemes). The page logs each one.
   const link = signal("");
   app.onOpenURL(move (url: String): void => link.set(url));
+  // The id of the last notification clicked, also one clicked while the app
+  // wasn't running, which started it. The page logs each one.
+  const clicked = signal("");
+  const notified = signal("nothing yet");
+  const notifications = signal(i32(0));
+  app.onNotificationClick(move (id: String): void => clicked.set(id));
   app.onReopen(move (visibleWindows: boolean): void => {
     if (!visibleWindows) openNamed("controls");
   });
@@ -171,7 +193,8 @@ function run(): i32 {
       BridgeSignal.write("minimized", minimized),
       BridgeSignal.write("zoomed", zoomed),
       BridgeSignal.read("focused", focused),
-      BridgeSignal.read("link", link)
+      BridgeSignal.read("link", link),
+      BridgeSignal.read("notificationClick", clicked)
     ),
     commands: Array<BridgeCommand>(
       BridgeCommand.sync("greet", greet),
@@ -190,7 +213,8 @@ function run(): i32 {
       windowStartDragging(),
       windowDoubleClickTitleBar(),
       windowOpen(),
-      menuPopup()
+      menuPopup(),
+      notificationNotify()
     ),
     channels: Array<BridgeChannel>(BridgeChannel.post("events", events)),
   });
@@ -289,6 +313,11 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={askOnWindow(mainWindow, answered)}>Ask… (sheet)</Button>
           <Button size={ControlSize.small} onPress={openOnItsOwn(answered)}>Open… (app panel)</Button>
           <Text lines={1} style={{ width: Length.grow(1) }}>{answered.get()}</Text>
+        </Row>
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>Notifications from native:</Text>
+          <Button size={ControlSize.small} onPress={notifyFromNative(notified, notifications)}>Notify</Button>
+          <Text lines={1} style={{ width: Length.grow(1) }}>{notified.get()}; last clicked: {clicked.get() == "" ? "none" : clicked.get()}</Text>
         </Row>
         <WebView entry="web/index.html" inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
         <Text lines={1} style={{ width: Length.grow(1) }}>Last page event (sent over a channel): {last.get()}</Text>

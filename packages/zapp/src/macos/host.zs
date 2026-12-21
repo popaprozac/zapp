@@ -3,11 +3,13 @@
 
 import objc from "std/objc";
 import { thread } from "std/thread";
+import UN from "UserNotifications/UserNotifications.h";
 import WebKit from "WebKit/WebKit.h";
 import { Host, NativeWindow, WindowSpec } from "../host.zs";
 import { Menu } from "../menu.zs";
 import { addFontFile } from "./font.zs";
 import { NativeMenu, installMenuBar } from "./menu.zs";
+import { NotificationEvents, listen as listenToNotifications } from "./notification.zs";
 import { MacWindow } from "./views.zs";
 
 @thread(main)
@@ -15,11 +17,15 @@ export class MacHost implements Host {
   private bar: Option<NativeMenu>;
   private events: Option<AppEvents>;
   private delegate: Option<objc.Adapter<WebKit.NSApplicationDelegate>>;   // NSApplication holds it weakly
+  private notificationEvents: Option<NotificationEvents>;
+  private notificationDelegate: Option<objc.Adapter<UN.UNUserNotificationCenterDelegate>>;   // the center holds it weakly
 
   constructor() {
     this.bar = Option.none;
     this.events = Option.none;
     this.delegate = Option.none;
+    this.notificationEvents = Option.none;
+    this.notificationDelegate = Option.none;
     const application = WebKit.NSApplication.sharedApplication;
     application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
   }
@@ -61,12 +67,17 @@ export class MacHost implements Host {
 
   // The application's delegate. Set before run(), so a link that launches
   // the app, which AppKit hands over while it finishes launching, reaches it.
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void): void {
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void): void {
     const events = new AppEvents({ opened: opened, reopened: reopened });
     const delegate = objc.adapt<WebKit.NSApplicationDelegate>(events);
     WebKit.NSApplication.sharedApplication.delegate = delegate;
     this.events = Option.some(events);
     this.delegate = Option.some(delegate);
+    // Now, before run(): macOS hands a click that started the app to the
+    // delegate the center has when the app finishes launching.
+    const notifications = new NotificationEvents({ clicked: clicked });
+    this.notificationDelegate = listenToNotifications(in notifications);
+    this.notificationEvents = Option.some(notifications);
   }
 }
 

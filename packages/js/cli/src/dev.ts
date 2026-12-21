@@ -29,6 +29,7 @@ export class DevError extends Error {}
 export type DevOptions = {
   log?: (line: string) => void; // each output line, labeled [dev], [zx], [types], or [app]
   timeout?: number; // milliseconds to find the dev server's URL and get an answer
+  lsregister?: string; // the LaunchServices tool that registers the dev bundle; tests pass a stand-in
 };
 
 export async function dev(folder: string, options: DevOptions = {}): Promise<number> {
@@ -51,9 +52,10 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   const bundle = devBundle(folder, settings, target);
   const built = join(folder, "build", target.name);
   const executable = join(bundle, "Contents", "MacOS", target.name);
-  // LaunchServices sends links to a registered app, and only once its
-  // executable is in place: register at each start, and let go at the end.
-  const schemes = (settings.app?.urlSchemes?.length ?? 0) > 0;
+  // macOS sends links and shows notifications only for an app LaunchServices
+  // has registered, and registers one only once its executable is in place:
+  // register at each start, and let go at the end.
+  const register = options.lsregister ?? lsregister;
   const server = start("sh", ["-c", settings.dev.command], folder, process.env);
   let app: ChildProcess | undefined;
   let relayed: Relay | undefined;
@@ -103,8 +105,8 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
           types = types.then(() => logTypes(folder, log));
           // A fresh file, not one copied over: macOS kills a process whose
           // executable changed in place under its signature.
-          const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && { [ -z "$4" ] || "$4" -f "$5" || true; } && exec "$3"`;
-          const started = start("sh", ["-c", run, "sh", folder, built, executable, schemes ? lsregister : "", bundle], folder, env);
+          const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && { "$4" -f "$5" || true; } && exec "$3"`;
+          const started = start("sh", ["-c", run, "sh", folder, built, executable, register, bundle], folder, env);
           app = started;
           each(started, (line) => log(`[app] ${sourceLocations(line, markup, folder)}`));
           outcome = await first<Outcome>(
@@ -136,7 +138,7 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     process.off("SIGTERM", interrupted);
     process.off("SIGHUP", interrupted);
     stopAll();
-    if (schemes) Bun.spawnSync([lsregister, "-u", bundle]);
+    Bun.spawnSync([register, "-u", bundle]);
   }
 }
 

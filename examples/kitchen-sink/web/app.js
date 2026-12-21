@@ -2,11 +2,12 @@ import { BridgeError, CommandError, connect } from "@zapp/client";
 import { readText, writeText } from "@zapp/client/clipboard";
 import { message, openDirectory, openFile, openFiles, saveFile } from "@zapp/client/dialog";
 import { showContextMenu } from "@zapp/client/menu";
+import { notify } from "@zapp/client/notification";
 import { openURL } from "@zapp/client/shell";
 import { currentWindow, openWindow } from "@zapp/client/window";
 
 const zapp = connect("demo");
-const { count, note, fullscreen, minimized, zoomed, focused, link } = zapp.signals;
+const { count, note, fullscreen, minimized, zoomed, focused, link, notificationClick } = zapp.signals;
 const $ = (id) => document.getElementById(id);
 
 const log = (text) => {
@@ -60,6 +61,13 @@ $("copy").onclick = call("clipboard.writeText", () => writeText($("clip").value)
 $("paste").onclick = call("clipboard.readText", () => readText());
 $("web").onclick = call("shell.openURL", () => openURL("https://github.com/popaprozac/zapp"));
 $("file").onclick = call("shell.openURL file://", () => openURL("file:///etc/hosts"));
+
+let notices = 0;
+$("notify").onclick = call("notification.notify", () => {
+  notices += 1;
+  return notify({ id: `page-${notices}`, title: "Kitchen Sink", body: `page-${notices} from the page` });
+});
+notificationClick.subscribe((id) => id && log(`clicked notification ${id} (the app's onNotificationClick)`));
 $("open1").onclick = call("dialog.openFile", () => openFile({ title: "Pick a file" }));
 $("openN").onclick = call("dialog.openFiles", () => openFiles({ title: "Pick some files" }));
 $("dir").onclick = call("dialog.openDirectory", () => openDirectory({ title: "Pick a folder" }));

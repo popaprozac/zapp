@@ -1,0 +1,22 @@
+declare module "UserNotifications/UserNotifications.h" {
+  export function UNUserNotificationCenter.getNotificationSettingsWithCompletionHandler(move completionHandler: _): _ {
+    callback completionHandler {
+      thread any;
+      invoked once;
+    }
+  }
+
+  export function UNUserNotificationCenter.requestAuthorizationWithOptions(options: _, move completionHandler: _): _ {
+    callback completionHandler {
+      thread any;
+      invoked once;
+    }
+  }
+
+  export function UNUserNotificationCenter.addNotificationRequest(request: _, move completionHandler: _): _ {
+    callback completionHandler {
+      thread any;
+      invoked once;
+    }
+  }
+}

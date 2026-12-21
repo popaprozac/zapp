@@ -78,7 +78,7 @@ export class RecordingHost implements Host {
     this.log = log;
     this.windows = Array<RecordingWindow>();
     this.queued = new Later({ runs: Array<@thread(main) () => void>() });
-    this.app = new AppHooks({ opened: Option.none, reopened: Option.none });
+    this.app = new AppHooks({ opened: Option.none, reopened: Option.none, clicked: Option.none });
   }
 
   // As the system asking the app to open `url`.
@@ -92,6 +92,16 @@ export class RecordingHost implements Host {
   }
 
   // As the user clicking the app's Dock icon.
+  // As the user clicking the app's notification `id`.
+  function clickNotification(in id: String): void {
+    const hooks = this.app;
+    const clicked = hooks.clicked;
+    match (clicked) {
+      some(click) => click(in id);
+      none => {}
+    }
+  }
+
   function reopen(visibleWindows: boolean): void {
     const hooks = this.app;
     const reopened = hooks.reopened;
@@ -148,10 +158,11 @@ export class RecordingHost implements Host {
     queued.add(run);
   }
 
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void): void {
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void): void {
     let hooks = this.app;
     hooks.opened = Option.some(opened);
     hooks.reopened = Option.some(reopened);
+    hooks.clicked = Option.some(clicked);
   }
 }
 
@@ -159,6 +170,7 @@ export class RecordingHost implements Host {
 class AppHooks {
   opened: Option<@thread(main) (in url: String) => void>;
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
+  clicked: Option<@thread(main) (in id: String) => void>;
 }
 
 // A callback core code gave the window: what fires it, and for which view

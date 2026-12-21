@@ -24,10 +24,12 @@ export trait Host {
   // Runs `run` once on the main thread, after the current event.
   function later(run: @thread(main) () => void): void;
   // Before run(): calls `opened` with each URL the app is asked to open (a
-  // link with one of its schemes, at launch or while it runs), and
-  // `reopened` when the user asks for the running app again (its Dock icon,
-  // or launching it a second time), with whether any of its windows show.
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void): void;
+  // link with one of its schemes, at launch or while it runs), `reopened`
+  // when the user asks for the running app again (its Dock icon, or
+  // launching it a second time), with whether any of its windows show, and
+  // `clicked` with the id of a notification of the app's the user clicked,
+  // also when that click started the app.
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in id: String) => void): void;
 }
 
 // A view in a NativeWindow: the backend's number for it while the window is
