@@ -66,6 +66,11 @@ export struct Size {
   height: f32;
 }
 
+export struct Position {
+  x: f32;
+  y: f32;
+}
+
 // Relative to the parent's top-left corner, in points.
 export struct Frame {
   x: f32;

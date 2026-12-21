@@ -5,7 +5,7 @@
 import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { Signal } from "signals";
-import { Size } from "layout";
+import { Position, Size } from "layout";
 import { View, WindowTree } from "./mount.zs";
 import { Inspector, Sidebar } from "./panes.zs";
 import { Toolbar } from "./toolbar.zs";
@@ -56,6 +56,11 @@ export struct Window {
   // and resizes to what's set, keeping its top-left corner. Under animate()
   // it moves there over the animation.
   size?: Signal<Size>;
+  // Where the window's top-left corner is, title bar included, in points from
+  // the primary screen's top-left (see zapp/screen). The window opens there
+  // instead of centered, writes it as the user drags it, and moves to what's
+  // set. Under animate() it moves there over the animation.
+  position?: Signal<Position>;
   ref?: WindowRef;                 // for actions on this window, from any callback
   // Asked before the close button, Close in the menu, WindowRef.close(),
   // closeWindow() or a quit closes the window, which stays open until it answers: false keeps
@@ -214,6 +219,7 @@ export struct OpenWindow {
   name: String;       // the NamedWindow it opened as, or "" for app.open
   key: String;        // the key it opened with, or ""
   focused: boolean;   // it's the key window, which the keyboard goes to
+  screen: u32;        // the id of the Screen it's on (zapp/screen); 0 if none
   ref: WindowRef;     // for acting on it
 }
 
@@ -238,8 +244,8 @@ export function closeWindow(name: String, key: String = ""): void {
 }
 
 // The app's open windows, in the order they opened, app.open's included.
-// Read in a view or an effect, it updates it as windows open, close and take
-// focus.
+// Read in a view or an effect, it updates it as windows open, close, take
+// focus and change screen.
 @thread(main)
 export function allWindows(): Array<OpenWindow> {
   const link = windowing.get();

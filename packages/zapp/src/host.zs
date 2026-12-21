@@ -3,7 +3,7 @@
 // Host; target.zs makes it. platform.zs has the calls that need no state.
 
 import { thread } from "std/thread";
-import { Frame, Measure, Size } from "layout";
+import { Frame, Measure, Position, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
 import { Menu, MenuItem, Shortcut } from "./menu.zs";
 
@@ -50,6 +50,31 @@ export trait Host {
   // whatever app is in front. Answers the index of each one the system
   // refused; the others work.
   function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize>;
+  // Before run(), after listenApp: calls `changed` when the app comes to the
+  // front or leaves it, the system's appearance changes, or a display is
+  // added, removed, rearranged or rescaled; `sleeping` before the computer
+  // sleeps and `woke` after it wakes.
+  function listenSystem(inout this, changed: @thread(main) () => void, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void;
+  function isActive(): boolean;          // the app is in front
+  function appearance(): Appearance;
+  function screens(): Array<Screen>;     // the primary one first
+}
+
+// The system's light or dark look, which Adaptive colors follow.
+export enum Appearance {
+  light,
+  dark,
+}
+
+// A display. Frames are in points from the primary display's top-left
+// corner, x to the right and y down, as windows' positions are.
+export struct Screen {
+  id: u32;              // the same while the display stays connected
+  name: String;
+  frame: Frame;         // the whole display
+  visibleFrame: Frame;  // without the menu bar and the Dock
+  scale: f32;           // backing pixels per point
+  primary: boolean;     // the one with the menu bar, whose top-left is (0, 0)
 }
 
 // The app's icon in the menu bar, from Host.addTray.
@@ -97,6 +122,7 @@ export struct WindowSpec {
   inspector: boolean = false;   // an inspector pane after the content
   sidebarWidth: f32 = 220;      // where each pane starts
   inspectorWidth: f32 = 270;
+  position: Option<Position> = Option.none;   // where its top-left corner opens; none: centered
 }
 
 // A title-bar button, with the menu command and key that do the same.
@@ -401,7 +427,7 @@ export trait NativeWindow {
   function number(): isize;
   function scale(): f32;    // backing pixels per point
   function setTitle(in title: String): void;
-  function show(): void;    // centered and in front
+  function show(): void;    // in front; centered unless the spec gave a position
   function state(): WindowState;
   function setFullscreen(value: boolean): void;
   function setMinimized(value: boolean): void;
@@ -411,6 +437,12 @@ export trait NativeWindow {
   // reports it as a change, and `resized` runs.
   function contentSize(): Size;
   function setContentSize(size: Size): void;
+  // Where the window's top-left corner is, title bar included, in the
+  // coordinates Screen's frames use. Setting it moves the window there; the
+  // window reports a move as a change.
+  function position(): Position;
+  function setPosition(position: Position): void;
+  function screen(): u32;   // the id of the Screen the window is on; 0 if none
   // Whether the view, or a view inside it, has keyboard focus in the window
   // it's in (the window, or a sheet on it), key or not.
   function isFocused(view: ViewId): boolean;

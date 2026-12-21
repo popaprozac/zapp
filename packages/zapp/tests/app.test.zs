@@ -7,12 +7,13 @@ import { Signal } from "signals";
 import { View } from "../src/mount.zs";
 import { Button, Column, Each, Show, Spacer, Text } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
-import { Animation, Box, Curve, ImageSource, WindowState } from "../src/host.zs";
+import { Animation, Appearance, Box, Curve, ImageSource, Screen, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
-import { App, AppOptions, Size, animate, effect, memo, memoWith, signal, signalWith, spawn } from "../src/zapp.zs";
+import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, memoWith, signal, signalWith, spawn } from "../src/zapp.zs";
 import { NamedWindow, OpenWindow, TitleBar, Window, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
-import { Log, RecordingHost } from "./recording.zs";
+import { allScreens, primaryScreen } from "../src/screen.zs";
+import { Log, RecordingHost, testScreen } from "./recording.zs";
 
 @thread(main)
 test "a window shows once its title, props, and layout are set" {
@@ -435,7 +436,7 @@ test "spawned work runs until it waits; when the App goes, the rest doesn't run"
 
 // The one test that publishes: a process publishes once.
 @thread(main)
-test "signal, memo, effect, spawn, and zapp/window's calls use the app that published" {
+test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app's state calls use the app that published" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.publishing(host);
@@ -476,6 +477,27 @@ test "signal, memo, effect, spawn, and zapp/window's calls use the app that publ
     some(open) => expect(open.key).toEqual("1");
     none => expect("no focused window").toEqual("later");
   }
+  // The app's state and the displays are tracked: a view reading them
+  // updates as the system changes.
+  const system: View = Text({ value: () => `${appActive()} ${appearance() == Appearance.dark ? "dark" : "light"} ${allScreens().length}` });
+  app.open(Window({ title: () => "System", width: 300, height: 200, content: system }));
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("text 1 = true light 1");
+  host.activate(false);
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("text 1 = false light 1");
+  host.changeAppearance(Appearance.dark);
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("text 1 = false dark 1");
+  host.changeScreens(Array<Screen>(testScreen(1, "Built-in", 0, 0, 1440, 900, true), testScreen(2, "Studio Display", 1440, -300, 2560, 1440, false)));
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("text 1 = false dark 2");
+  host.activate(false);   // no change: nothing redraws
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("");
+  match (primaryScreen()) {
+    some(screen) => expect(screen.name).toEqual("Built-in");
+    none => expect("no primary screen").toEqual("Built-in");
+  }
+  // A window moved to another display shows it in allWindows().
+  host.windows[3].moveToScreen(2);
+  const windows = allWindows();
+  expect(windows[3].screen).toEqual(u32(2));
 }
 
 // A handler's work: what it writes before it waits shows when the press settles.
@@ -585,6 +607,77 @@ test "under animate, a window steps to its new size each tick, turning back from
 
 function sized(size: Size): String {
   return `${i32(size.width)}x${i32(size.height)}`;
+}
+
+@thread(main)
+test "a window's position is two-way: it opens there, the user's drag writes it, and a set moves it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const position = rt.signal(Position({ x: 100, y: 80 }));
+  const content: View = Text({ value: () => "Main" });
+  app.open(Window({ title: () => "Main", position: position, content: content }));
+  expect(log.takeStarting(Array<String>("at", "window position"))).toEqual("at 100,80");
+  // The user drags it.
+  host.windows[0].drag(300, 200);
+  expect(placed(position.get())).toEqual("300,200");
+  host.runLater();
+  expect(log.takeStarting(Array<String>("window position"))).toEqual("");
+  position.set(Position({ x: 50, y: 40 }));
+  host.runLater();
+  expect(log.takeStarting(Array<String>("window position"))).toEqual("window position 50,40");
+  // Full screen keeps its place.
+  host.windows[0].change(WindowState({ fullscreen: true, minimized: false, zoomed: false, focused: false }));
+  position.set(Position({ x: 0, y: 0 }));
+  host.runLater();
+  expect(log.takeStarting(Array<String>("window position"))).toEqual("");
+  expect(placed(position.get())).toEqual("50,40");
+}
+
+@thread(main)
+test "under animate, a window steps to its new position each tick" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const position = rt.signal(Position({ x: 0, y: 0 }));
+  const content: View = Text({ value: () => "Main" });
+  app.open(Window({ title: () => "Main", position: position, content: content }));
+  host.runLater();
+  log.clear();
+  app.animate((): void => position.set(Position({ x: 200, y: 100 })), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.2);
+  window.tick(10.4);
+  // The signal holds where it's going, not each step.
+  expect(placed(position.get())).toEqual("200,100");
+  expect(log.takeStarting(Array<String>("ticks", "window position"))).toEqual("ticks\nwindow position 0,0\nwindow position 100,50\nwindow position 200,100\nticks end");
+}
+
+function placed(point: Position): String {
+  return `${i32(point.x)},${i32(point.y)}`;
+}
+
+@thread(main)
+test "onSleep and onWake run as the computer sleeps and wakes, and settle after" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const heard = rt.signal("");
+  const content: View = Text({ value: move () => heard.get() });
+  app.open(Window({ title: () => "Main", content: content }));
+  host.sleep();   // no handler yet: nothing happens
+  app.onSleep(move (): void => heard.set("sleeping"));
+  app.onWake(move (): void => heard.set("awake"));
+  log.clear();
+  host.sleep();
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = sleeping");
+  host.wake();
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = awake");
 }
 
 @thread(main)

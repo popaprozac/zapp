@@ -11,13 +11,14 @@ import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
-import { Size } from "layout";
-import { Animation, Host, NativeWindow, WindowButton, WindowPane, WindowSpec } from "./host.zs";
+import { Position, Size } from "layout";
+import { Animation, Appearance, Host, NativeWindow, Screen, WindowButton, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, Shortcut, defaultMenu, shortcutText } from "./menu.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 import { NamedWindow, OpenWindow, Window, WindowRef, WindowShortcut, Windowing, publishWindowing } from "./window.zs";
+import { Screening, publishScreening, sameScreens } from "./screen.zs";
 
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
 export { View } from "./mount.zs";
@@ -66,6 +67,7 @@ export {
 export {
   Adaptive,
   Animation,
+  Appearance,
   Border,
   Box,
   ButtonKind,
@@ -86,7 +88,7 @@ export {
   WebStorage,
 } from "./host.zs";
 export { Dock, Tray } from "./tray.zs";
-export { Size } from "layout";
+export { Position, Size } from "layout";
 
 // The runtime App.create() made, for as long as that App lives, so app code
 // makes its state with signal() and the rest without passing a runtime.
@@ -253,6 +255,60 @@ function allWindowsLive(): Array<OpenWindow> {
   }
 }
 
+// Tracked: whether the app is in front, the one the keyboard goes to. False
+// before App.create().
+@thread(main)
+export function appActive(): boolean {
+  match (liveApp()) {
+    some(app) => return app.isActive();
+    none => return false;
+  }
+}
+
+// Tracked: the system's light or dark look. Light before App.create().
+@thread(main)
+export function appearance(): Appearance {
+  match (liveApp()) {
+    some(app) => return app.currentAppearance();
+    none => return Appearance.light;
+  }
+}
+
+@thread(main)
+function allScreensLive(): Array<Screen> {
+  match (liveApp()) {
+    some(app) => return app.currentScreens();
+    none => return Array<Screen>();
+  }
+}
+
+@thread(main)
+function systemChanged(in link: Weak<App>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.systemChanged();
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function systemSleeping(in link: Weak<App>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.sleeping();
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function systemWoke(in link: Weak<App>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.woke();
+    failure(error) => {}
+  }
+}
+
 // The App App.create() made, or none while it is being dropped: a window
 // closing then may still call back, and opens nothing.
 @thread(main)
@@ -314,6 +370,12 @@ export class App {
   private dockOwner: Option<Owner>;        // the Dock's effects
   private askingToQuit: boolean;           // a quit is waiting on the windows' answers
   private globals: Array<GlobalShortcut>;  // the last globalShortcuts, by the host's index
+  private active: Signal<boolean>;         // the app is in front, for appActive()
+  private look: Signal<Appearance>;        // for appearance()
+  private displays: Signal<Array<Screen>>; // for zapp/screen's allScreens()
+  private screenLifetime: Option<OnceLifetime<Screening>>;   // set when this app published its screens
+  private sleepHandler: Option<@thread(main) () => void>;
+  private wakeHandler: Option<@thread(main) () => void>;
 
   private constructor(rt: Runtime, host: Host, later: SettleLater, options: AppOptions) {
     this.rt = rt;
@@ -339,6 +401,12 @@ export class App {
     this.dockOwner = Option.none;
     this.askingToQuit = false;
     this.globals = Array<GlobalShortcut>();
+    this.active = rt.signal(this.host.isActive());
+    this.look = rt.signal(this.host.appearance());
+    this.displays = rt.signal(this.host.screens());
+    this.screenLifetime = Option.none;
+    this.sleepHandler = Option.none;
+    this.wakeHandler = Option.none;
   }
 
   // The platform's application and a runtime. Zapp flushes it after each
@@ -366,6 +434,14 @@ export class App {
       move (in id: String): void => clickedApp(in clicks, id),
       move (answer: @thread(main) (agreed: boolean) => void): void => systemQuitting(in quits, answer)
     );
+    const changes = weak app;
+    const sleeps = weak app;
+    const wakes = weak app;
+    app.host.listenSystem(
+      move (): void => systemChanged(in changes),
+      move (): void => systemSleeping(in sleeps),
+      move (): void => systemWoke(in wakes)
+    );
     return app;
   }
 
@@ -385,6 +461,8 @@ export class App {
       all: move (): Array<OpenWindow> => allWindowsLive(),
     });
     app.windowLifetime = Option.some(publishWindowing(windows));
+    const screens = new Screening({ all: move (): Array<Screen> => allScreensLive() });
+    app.screenLifetime = Option.some(publishScreening(screens));
     return app;
   }
 
@@ -476,7 +554,7 @@ export class App {
     for (const tree of this.trees) {
       let ref = new WindowRef();
       ref.bind(tree);
-      all.push(OpenWindow({ name: copy tree.name, key: copy tree.key, focused: tree.native.state().focused, ref: ref }));
+      all.push(OpenWindow({ name: copy tree.name, key: copy tree.key, focused: tree.native.state().focused, screen: tree.native.screen(), ref: ref }));
     }
     return all;
   }
@@ -626,6 +704,74 @@ export class App {
       this.settle();   // so the next one sees what this one wrote
     }
     this.clickHandler = Option.some(handle);
+  }
+
+  // Calls `handle` before the computer sleeps, as to pause a sync or close a
+  // connection. The last call wins; the app settles after.
+  function onSleep(inout this, handle: @thread(main) () => void): void {
+    this.sleepHandler = Option.some(handle);
+  }
+
+  // Calls `handle` after the computer wakes from sleep. The last call wins;
+  // the app settles after.
+  function onWake(inout this, handle: @thread(main) () => void): void {
+    this.wakeHandler = Option.some(handle);
+  }
+
+  // Reads the system's state again, and sets what changed.
+  internal function systemChanged(): void {
+    let changed = false;
+    const active = this.host.isActive();
+    if (active != this.active.peek()) {
+      this.active.set(active);
+      changed = true;
+    }
+    const look = this.host.appearance();
+    if (look != this.look.peek()) {
+      this.look.set(look);
+      changed = true;
+    }
+    const screens = this.host.screens();
+    const shown = this.displays.peek();
+    if (!sameScreens(in screens, in shown)) {
+      this.displays.set(screens);
+      changed = true;
+    }
+    if (changed) this.settle();
+  }
+
+  internal function sleeping(): void {
+    const handler = this.sleepHandler;
+    match (handler) {
+      some(handle) => {
+        handle();
+        this.settle();
+      }
+      none => {}
+    }
+  }
+
+  internal function woke(): void {
+    const handler = this.wakeHandler;
+    match (handler) {
+      some(handle) => {
+        handle();
+        this.settle();
+      }
+      none => {}
+    }
+  }
+
+  internal function isActive(): boolean {
+    return this.active.get();
+  }
+
+  internal function currentAppearance(): Appearance {
+    return this.look.get();
+  }
+
+  internal function currentScreens(): Array<Screen> {
+    return this.displays.get();
   }
 
   internal function opened(inout this, in url: String): void {
@@ -1100,7 +1246,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   tree.bindTitle(window.title);
   const limits = Size({ width: window.maxWidth, height: window.maxHeight });
   const least = Size({ width: window.minWidth, height: window.minHeight });
-  const { fullscreen, minimized, zoomed, focused, size, ref, onCloseRequest, onClosed } = move window;
+  const { fullscreen, minimized, zoomed, focused, size, position, ref, onCloseRequest, onClosed } = move window;
   match (ref) {
     some(handle) => {
       let bound = handle;
@@ -1111,6 +1257,10 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   tree.bindState(fullscreen, minimized, zoomed, focused);
   match (size) {
     some(signal) => tree.bindSize(signal, least, limits);
+    none => {}
+  }
+  match (position) {
+    some(signal) => tree.bindPosition(signal);
     none => {}
   }
   tree.bindPanes(sidebarOpen, inspectorOpen);
@@ -1190,6 +1340,10 @@ internal function specOf(in window: Window): WindowSpec {
     inspectorWidth: match (in window.inspector) {
       some(pane) => pane.width;
       none => 270;
+    },
+    position: match (in window.position) {
+      some(signal) => Option.some(signal.peek());
+      none => Option<Position>.none;
     },
   });
 }

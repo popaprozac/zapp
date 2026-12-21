@@ -7,7 +7,7 @@
 import { TaskScope } from "std/async";
 import { Set } from "std/collections";
 import { thread } from "std/thread";
-import { Align, Frame, Length, Measure, Node, Proposal, Size, Stack as Direction, Style, layout } from "layout";
+import { Align, Frame, Length, Measure, Node, Position, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "./host.zs";
@@ -64,10 +64,19 @@ struct WindowMotion {
   start: f64;         // the first tick's time; -1 before it
 }
 
+// The window moving to a position under an animation.
+struct PlaceMotion {
+  origin: Position;
+  destination: Position;
+  animation: Animation;
+  start: f64;         // the first tick's time; -1 before it
+}
+
 @thread(main)
 class Motions {
   items: Array<Motion>;
   window: Option<WindowMotion>;
+  place: Option<PlaceMotion>;
   ticking: boolean;
 }
 
@@ -165,6 +174,7 @@ export class WindowTree {
   zoomed: Option<Signal<boolean>>;
   focused: Option<Signal<boolean>>;
   size: Option<Signal<Size>>;
+  position: Option<Signal<Position>>;
   sidebarShown: Option<Signal<boolean>>;
   inspectorShown: Option<Signal<boolean>>;
   focusBindings: Array<FocusBinding>;
@@ -176,7 +186,8 @@ export class WindowTree {
   name: String;                    // the name the app opened it by, or ""
   key: String;                     // and the key, or ""
   wasFocused: boolean;             // it was the key window at the last state change
-  focusMoved: Option<@thread(main) () => void>;   // called as it becomes or stops being the key window
+  wasOn: u32;                      // the screen it was on at the last state change
+  focusMoved: Option<@thread(main) () => void>;   // called as it becomes or stops being the key window, or changes screen
   closeRequest: Option<@thread(main) async () => boolean>;   // Window.onCloseRequest
   asking: boolean;                                      // closeRequest is running
   requests: TaskScope;                                  // runs it for the close button
@@ -196,17 +207,19 @@ export class WindowTree {
       zoomed: Option.none,
       focused: Option.none,
       size: Option.none,
+      position: Option.none,
       sidebarShown: Option.none,
       inspectorShown: Option.none,
       focusBindings: Array<FocusBinding>(),
       arranging: false,
       animation: Option.none,
-      motions: new Motions({ items: Array<Motion>(), window: Option.none, ticking: false }),
+      motions: new Motions({ items: Array<Motion>(), window: Option.none, place: Option.none, ticking: false }),
       entering: Array<Entering>(),
       rt: rt,
       name: "",
       key: "",
       wasFocused: false,
+      wasOn: 0,
       focusMoved: Option.none,
       closeRequest: Option.none,
       asking: false,
@@ -463,6 +476,54 @@ export class WindowTree {
     }
   }
 
+  // Two-way, as bindSize: the window writes the signal when the user moves
+  // it, and setting it moves the window's top-left corner there. Full screen
+  // keeps its place. Under an animation the window steps there each tick.
+  function bindPosition(inout this, position: Signal<Position>): void {
+    const link = weak this;
+    const wanted = position;
+    this.effects.items.push(move (): void => {
+      const want = wanted.get();
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(tree) => {
+          let live = tree;
+          if (live.native.state().fullscreen) {
+            const shown = live.native.position();
+            if (!samePosition(want, shown)) wanted.set(shown);
+          } else live.moveTo(want);
+        }
+        failure(error) => {}
+      }
+    });
+    this.position = Option.some(position);
+  }
+
+  function moveTo(inout this, position: Position): void {
+    let motions = this.motions;
+    match (in motions.place) {
+      some(going) => {
+        if (samePosition(going.destination, position)) return;
+      }
+      none => {}
+    }
+    const shown = this.native.position();
+    const animation = copy this.animation;
+    match (animation) {
+      some(how) => {
+        if (samePosition(shown, position)) motions.place = Option.none;
+        else {
+          motions.place = Option.some(PlaceMotion({ origin: shown, destination: position, animation: how, start: -1 }));
+          this.startTicking();
+        }
+      }
+      none => {
+        motions.place = Option.none;
+        if (!samePosition(shown, position)) this.native.setPosition(position);
+      }
+    }
+  }
+
   // Lays the tree out when the platform resizes it, updates the state
   // signals when the window changes, asks `request` before the user's close,
   // and when it closes runs `onClosed` and then calls `closed`.
@@ -557,8 +618,10 @@ export class WindowTree {
   // The window wins: after a change, every signal holds what it shows.
   function stateChanged(inout this): void {
     const now = this.native.state();
-    if (now.focused != this.wasFocused) {
+    const on = this.native.screen();
+    if (now.focused != this.wasFocused || on != this.wasOn) {
       this.wasFocused = now.focused;
+      this.wasOn = on;
       match (in this.focusMoved) {
         some(moved) => moved();
         none => {}
@@ -593,6 +656,13 @@ export class WindowTree {
       some(signal) => {
         // Moving to a size, the signal already holds it.
         if (!this.resizing()) changed = reportSize(in signal, this.native.contentSize()) || changed;
+      }
+      none => {}
+    }
+    match (in this.position) {
+      some(signal) => {
+        // Moving to a position, the signal already holds it.
+        if (!this.moving()) changed = reportPosition(in signal, this.native.position()) || changed;
       }
       none => {}
     }
@@ -793,9 +863,16 @@ export class WindowTree {
     }
   }
 
+  function moving(): boolean {
+    match (in this.motions.place) {
+      some(going) => return true;
+      none => return false;
+    }
+  }
+
   function startTicking(inout this): void {
     let motions = this.motions;
-    if (motions.ticking || (motions.items.length == 0 && !this.resizing())) return;
+    if (motions.ticking || (motions.items.length == 0 && !this.resizing() && !this.moving())) return;
     const link = weak this;
     const started = this.native.startTicks(move (time: f64): boolean => {
       let going = false;
@@ -835,6 +912,23 @@ export class WindowTree {
       }
       none => {}
     }
+    const place = copy motions.place;
+    match (place) {
+      some(going) => {
+        let step = going;
+        if (step.start < 0) step.start = time;
+        const duration = step.animation.duration;
+        const progress = duration <= 0 ? f32(1) : math.toF32((time - step.start) / duration);
+        const done = progress >= 1;
+        const origin = Frame({ x: step.origin.x, y: step.origin.y, width: 0, height: 0 });
+        const destination = Frame({ x: step.destination.x, y: step.destination.y, width: 0, height: 0 });
+        const frame = done ? destination : between(origin, destination, eased(step.animation.curve, progress), scale);
+        // Arrived, the window reports its position again: where it settled.
+        motions.place = done ? Option.none : Option.some(step);
+        this.native.setPosition(Position({ x: frame.x, y: frame.y }));
+      }
+      none => {}
+    }
     let still = Array<Motion>();
     let gone = Array<ViewId>();
     let index: usize = 0;
@@ -856,7 +950,7 @@ export class WindowTree {
     for (const view of gone) {
       this.removeViews(view);
     }
-    if (motions.items.length > 0 || this.resizing()) return true;
+    if (motions.items.length > 0 || this.resizing() || this.moving()) return true;
     motions.ticking = false;
     return false;
   }
@@ -875,6 +969,15 @@ export class WindowTree {
         let arriving = going;
         arriving.start = 0;
         motions.window = Option.some(arriving);
+      }
+      none => {}
+    }
+    const place = copy motions.place;
+    match (place) {
+      some(going) => {
+        let arriving = going;
+        arriving.start = 0;
+        motions.place = Option.some(arriving);
       }
       none => {}
     }
@@ -1526,6 +1629,17 @@ function reportSize(in signal: Signal<Size>, actual: Size): boolean {
 
 function sameSize(left: Size, right: Size): boolean {
   return left.width == right.width && left.height == right.height;
+}
+
+@thread(main)
+function reportPosition(in signal: Signal<Position>, actual: Position): boolean {
+  if (samePosition(signal.peek(), actual)) return false;
+  signal.set(actual);
+  return true;
+}
+
+function samePosition(left: Position, right: Position): boolean {
+  return left.x == right.x && left.y == right.y;
 }
 
 // `size` no smaller than `min` and, where `max` is above 0, no larger.

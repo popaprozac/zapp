@@ -10,7 +10,7 @@ import QuartzCore from "QuartzCore/CADisplayLink.h";
 import clock from "QuartzCore/CABase.h";
 import timing from "QuartzCore/CAMediaTimingFunction.h";
 import WebKit from "WebKit/WebKit.h";
-import { Frame, Measure, Proposal, Size } from "layout";
+import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, Shadow, TextAlign, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
@@ -25,6 +25,7 @@ import { NativePopover, makePopover } from "./popover.zs";
 import { NativeSheet, makeSheet } from "./sheet.zs";
 import { NativeTabs, makeTabs } from "./tabs.zs";
 import { FocusReport, focusMoved } from "./focus.zs";
+import { appKitPoint, screenId, topLeft } from "./screen.zs";
 import { DropListener, makeDropTarget } from "./drop.zs";
 import { PressListener, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
@@ -71,6 +72,7 @@ export class MacWindow implements NativeWindow {
   private inspectorFloor: f64;
   private toolbar: Option<NativeToolbar>;
   private shortcuts: Option<ShortcutMenu>;   // the window's shortcuts, which it holds weakly
+  private placed: boolean;   // the spec gave a position, so show() doesn't center it
 
   constructor(spec: WindowSpec) {
     this.window = makeWindow(in spec);
@@ -87,6 +89,7 @@ export class MacWindow implements NativeWindow {
     this.inspectorFloor = -1;
     this.toolbar = Option.none;
     this.shortcuts = Option.none;
+    this.placed = false;
     if (spec.sidebar || spec.inspector) {
       // AppKit's sidebar, content and inspector, as in Mail or Xcode. A pane
       // that collapses gives its room to the content.
@@ -143,6 +146,13 @@ export class MacWindow implements NativeWindow {
     this.focus = new FocusReport({ run: (): void => {}, queued: false });
     let window = this.window;
     window.listenFocus(this.focus);
+    match (in spec.position) {
+      some(at) => {
+        window.setFrameTopLeftPoint(appKitPoint(at));
+        this.placed = true;
+      }
+      none => {}
+    }
   }
 
   function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void, closing: @thread(main) () => boolean): void {
@@ -185,7 +195,7 @@ export class MacWindow implements NativeWindow {
 
   function show(): void {
     const window = this.window;
-    window.center();
+    if (!this.placed) window.center();
     // In front even when the app isn't: one opened from the tray, or by an
     // app with no Dock icon, which macOS doesn't bring forward.
     WebKit.NSApplication.sharedApplication.activate();
@@ -427,6 +437,21 @@ export class MacWindow implements NativeWindow {
     const resized = window.frameRectForContentRect(WebKit.NSMakeRect(content.origin.x, content.origin.y, f64(size.width), f64(size.height)));
     const top = old.origin.y + old.size.height;
     window.setFrame(WebKit.NSMakeRect(old.origin.x, top - resized.size.height, resized.size.width, resized.size.height), display: true);
+  }
+
+  function position(): Position {
+    return topLeft(this.window.frame);
+  }
+
+  function setPosition(position: Position): void {
+    let window = this.window;
+    window.setFrameTopLeftPoint(appKitPoint(position));
+  }
+
+  function screen(): u32 {
+    const on = this.window.screen;
+    if (on == null) return 0;
+    return screenId(on);
   }
 
   // shortcut: a popover's own window isn't Zapp's, so focus moving inside a
@@ -1621,6 +1646,14 @@ class WindowEvents implements WebKit.NSWindowDelegate {
 
   // Zooming resizes the window.
   function didResize(in notification: WebKit.NSNotification): void as "windowDidResize:" {
+    this.report();
+  }
+
+  function didMove(in notification: WebKit.NSNotification): void as "windowDidMove:" {
+    this.report();
+  }
+
+  function didChangeScreen(in notification: WebKit.NSNotification): void as "windowDidChangeScreen:" {
     this.report();
   }
 
