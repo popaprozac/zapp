@@ -6,10 +6,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { ZxError, compile } from "./compile.ts";
+import { type ClosingTag, ZxError, compile } from "./compile.ts";
 import { type Contract, type Metadata, contract } from "./contract.ts";
 
-export { ZxError, compile } from "./compile.ts";
+export { type ClosingTag, ZxError, compile } from "./compile.ts";
 export { type Contract, contract } from "./contract.ts";
 
 export type Generated = {
@@ -50,8 +50,8 @@ export async function loadContract(folder: string, z = "z"): Promise<Contract> {
 
 // A .zx file's .zs: its Z, then the marker. The marker goes last, so the lines
 // above stay the .zx file's lines.
-export function emit(source: string, zx: string, name: string, rules: Contract): string {
-  return `${compile(source, name, rules).replace(/\n?$/, "\n")}${marker(zx)}\n`;
+export function emit(source: string, zx: string, name: string, rules: Contract, closings?: ClosingTag[]): string {
+  return `${compile(source, name, rules, closings).replace(/\n?$/, "\n")}${marker(zx)}\n`;
 }
 
 // Writes `out` to the .zs beside `zx` unless it's already there; false when it
