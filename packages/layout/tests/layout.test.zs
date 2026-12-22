@@ -398,6 +398,28 @@ test "insert, remove, append, and setStyle change the next layout" {
   expect(empty.height).toEqual(0);
 }
 
+test "what fill gives a node's fit axes stays when its style changes" {
+  const root = Node.container(Style({ stack: Stack.overlay, width: Length.fixed(100), height: Length.fixed(50) }));
+  const child = Node.container(Style({ stack: Stack.column, gap: 4 }));
+  child.fill(Length.grow(1), Length.grow(1));
+  root.append(child);
+  layout(root, Proposal(), 1);
+  const filled = framed(child);
+  expect(filled).toEqual("0,0,100,50");
+  child.setStyle(Style({ stack: Stack.column, gap: 8, height: Length.fixed(20) }));
+  layout(root, Proposal(), 1);
+  const fixedHeight = framed(child);
+  expect(fixedHeight).toEqual("0,0,100,20");
+  child.setStyle(Style({ stack: Stack.column, width: Length.fixed(30) }));
+  layout(root, Proposal(), 1);
+  const fixedWidth = framed(child);
+  expect(fixedWidth).toEqual("0,0,30,50");
+  child.fill(Length.grow(1), Length.grow(1), true);
+  layout(root, Proposal(), 1);
+  const whole = framed(child);
+  expect(whole).toEqual("0,0,100,50");
+}
+
 test "a subtree moved by whole pixels keeps its placement" {
   const column = Node.container(Style({ stack: Stack.column, width: Length.fixed(100) }));
   const header = fixed(100, 10);

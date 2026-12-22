@@ -15,7 +15,7 @@ export function main(): i32 {
   let app = App.create();             // signal() makes state in this app's runtime
   const count: Signal<i32> = signal(0);
   const content: View = Column({
-    style: Style({ width: Length.grow(1), gap: 8 }),
+    style: () => Style({ width: Length.grow(1), gap: 8 }),
     children: Array<View>(
       Text({ value: move () => `Pressed ${count.get()} times` }),
       Button({ title: () => "Press", onPress: move () => count.set(count.get() + 1) })

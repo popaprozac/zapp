@@ -15,7 +15,7 @@ import { Mounted, Presentation, View, WindowTree } from "./mount.zs";
 // Children left to right.
 @thread(main)
 export struct Row implements View {
-  style: Style = Style();          // Zapp sets style.stack
+  style?: @thread(main) () => Style throws NotReady;   // Zapp sets style.stack
   children: Array<View> = Array<View>();
   box?: @thread(main) () => Box throws NotReady;   // paint; layout stays in style
   contextMenu?: @thread(main) () => Array<MenuItem>;   // built each time it opens
@@ -28,7 +28,7 @@ export struct Row implements View {
 // Children top to bottom.
 @thread(main)
 export struct Column implements View {
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
   children: Array<View> = Array<View>();
   box?: @thread(main) () => Box throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
@@ -41,7 +41,7 @@ export struct Column implements View {
 // Children on top of one another.
 @thread(main)
 export struct Overlay implements View {
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
   children: Array<View> = Array<View>();
   box?: @thread(main) () => Box throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
@@ -70,7 +70,7 @@ export struct Spacer implements View {
 export struct Scroll implements View {
   content: View;
   anchor: ScrollAnchor = ScrollAnchor.top;
-  style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
+  style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const bottom = match (this.anchor) {
@@ -774,7 +774,7 @@ export struct List<T> implements View {
   // The user dragged the row at `index` to a new place: set items so that
   // item is at `to`. Unset, rows don't drag.
   onMove?: @thread(main) (index: usize, to: usize) => void;
-  style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
+  style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     let moved: Option<@thread(main) (index: usize, to: usize) => void> = Option.none;
@@ -842,8 +842,7 @@ export struct List<T> implements View {
         none => {}
       }
     }, moved);
-    const node = Node.leaf(this.style, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })));
-    tree.place(node, list);
+    const node = tree.leaf(list, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     const items = this.items;
     const keys = this.key;
     const updates = weak tree;
@@ -1095,14 +1094,13 @@ export struct Text implements View {
   align?: @thread(main) () => TextAlign throws NotReady;         // the platform's natural alignment when unset
   lines?: @thread(main) () => u32 throws NotReady;               // most lines; 0 or unset: no limit
   selectable?: @thread(main) () => boolean throws NotReady;      // the user can select and copy it; unset: not
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const label = tree.native.addText(parent);
     tree.attachMenu(label, this.contextMenu);
-    const node = Node.leaf(this.style, tree.native.measure(label));
-    tree.place(node, label);
+    const node = tree.leaf(label, tree.native.measure(label), this.style);
     tree.bindText(label, node, this.value);
     match (this.font) {
       some(font) => tree.bindFont(label, node, font);
@@ -1138,14 +1136,13 @@ export struct Image implements View {
   font?: @thread(main) () => Font throws NotReady;      // a symbol's size and weight; body text when unset
   color?: @thread(main) () => Color throws NotReady;    // a symbol's color; Color.label when unset
   label?: @thread(main) () => String throws NotReady;   // what a screen reader says; unset, it skips the image
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const image = tree.native.addImage(parent, this.scaling);
     tree.attachMenu(image, this.contextMenu);
-    const node = Node.leaf(this.style, tree.native.measure(image));
-    tree.place(node, image);
+    const node = tree.leaf(image, tree.native.measure(image), this.style);
     tree.bindImage(image, node, this.source);
     match (this.font) {
       some(font) => tree.bindFont(image, node, font);
@@ -1172,7 +1169,7 @@ export struct Button implements View {
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   tint?: @thread(main) () => Color throws NotReady;           // the platform's when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1183,8 +1180,7 @@ export struct Button implements View {
       settle();
     });
     tree.attachMenu(control, this.contextMenu);
-    const node = Node.leaf(this.style, tree.native.measure(control));
-    tree.place(node, control);
+    const node = tree.leaf(control, tree.native.measure(control), this.style);
     tree.bindText(control, node, this.title);
     tree.bindEnabled(control, this.enabled);
     match (this.kind) {
@@ -1216,7 +1212,7 @@ export struct Pressable implements View {
   label?: @thread(main) () => String throws NotReady;          // what a screen reader says; unset: its content
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1245,8 +1241,8 @@ export struct Pressable implements View {
       none => {}
     }
     tree.bindEnabled(pressable, this.enabled);
-    const style = this.style;
-    let node = Node.container(Style({ ...style, stack: Direction.overlay }));
+    let node = Node.container(Style({ stack: Direction.overlay }));
+    tree.bindStyle(node, this.style);
     tree.place(node, pressable);
     const build = this.content;
     const content = build(state);
@@ -1309,7 +1305,7 @@ export struct DropTarget implements View {
   onDrop: @thread(main) (paths: Array<String>) => void;   // the dropped files' paths
   content: @thread(main) (state: DropState) => View;   // one view, inside the padding
   box?: @thread(main) (state: DropState) => Box throws NotReady;
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const state = new DropState(tree.runtime());
@@ -1331,8 +1327,8 @@ export struct DropTarget implements View {
       }
       none => {}
     }
-    const style = this.style;
-    let node = Node.container(Style({ ...style, stack: Direction.overlay }));
+    let node = Node.container(Style({ stack: Direction.overlay }));
+    tree.bindStyle(node, this.style);
     tree.place(node, target);
     const build = this.content;
     const content = build(state);
@@ -1369,7 +1365,7 @@ export struct TextField implements View {
   placeholder?: @thread(main) () => String throws NotReady;   // shown while it's empty
   onSubmit?: @thread(main) () => void;   // Return in the field; unset, Return presses the window's primary button
   focused?: Signal<boolean>;   // two-way: true while it has keyboard focus; set true to take focus, false to give it back
-  style: Style = Style({ width: Length.grow(1) });
+  style?: @thread(main) () => Style throws NotReady;   // unset: as wide as it can be
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const edits = this.value;
@@ -1389,8 +1385,7 @@ export struct TextField implements View {
       edits.set(copy text);
       settle();
     }, submitted);
-    const node = Node.leaf(this.style, tree.native.measure(control));
-    tree.place(node, control);
+    const node = tree.leaf(control, tree.native.measure(control), this.style, Style({ width: Length.grow(1) }));
     match (this.placeholder) {
       some(read) => tree.bindPlaceholder(control, node, read);
       none => {}
@@ -1410,7 +1405,7 @@ export struct Checkbox implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const value = this.value;
@@ -1419,8 +1414,7 @@ export struct Checkbox implements View {
       value.set(checked);
       settle();
     });
-    const node = Node.leaf(this.style, tree.native.measure(control));
-    tree.place(node, control);
+    const node = tree.leaf(control, tree.native.measure(control), this.style);
     tree.bindText(control, node, this.title);
     tree.bindOn(control, this.value);
     tree.bindControl(control, node, this.enabled, this.size);
@@ -1438,7 +1432,7 @@ export struct Switch implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const value = this.value;
@@ -1447,8 +1441,7 @@ export struct Switch implements View {
       value.set(checked);
       settle();
     });
-    const node = Node.leaf(this.style, tree.native.measure(control));
-    tree.place(node, control);
+    const node = tree.leaf(control, tree.native.measure(control), this.style);
     tree.bindLabel(control, this.label);
     tree.bindOn(control, this.value);
     tree.bindControl(control, node, this.enabled, this.size);
@@ -1467,7 +1460,7 @@ export struct Slider implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style({ width: Length.grow(1) });
+  style?: @thread(main) () => Style throws NotReady;   // unset: as wide as it can be
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const value = this.value;
@@ -1476,8 +1469,7 @@ export struct Slider implements View {
       value.set(dragged);
       settle();
     });
-    const node = Node.leaf(this.style, tree.native.measure(control));
-    tree.place(node, control);
+    const node = tree.leaf(control, tree.native.measure(control), this.style, Style({ width: Length.grow(1) }));
     tree.bindRange(control, this.min, this.max, this.value);
     const shown = this.value;
     tree.bindValue(control, move (): f64 => shown.get());
@@ -1495,7 +1487,7 @@ export struct TextArea implements View {
   value: Signal<String>;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
+  style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const edits = this.value;
@@ -1504,8 +1496,7 @@ export struct TextArea implements View {
       edits.set(copy text);
       settle();
     });
-    const node = Node.leaf(this.style, tree.native.measure(control));
-    tree.place(node, control);
+    const node = tree.leaf(control, tree.native.measure(control), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     tree.bindField(control, this.value);
     tree.bindEnabled(control, this.enabled);
     tree.bindFocus(control, this.focused);
@@ -1525,7 +1516,7 @@ export struct Stepper implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const value = this.value;
@@ -1534,8 +1525,7 @@ export struct Stepper implements View {
       value.set(stepped);
       settle();
     });
-    const node = Node.leaf(this.style, tree.native.measure(control));
-    tree.place(node, control);
+    const node = tree.leaf(control, tree.native.measure(control), this.style);
     tree.bindRange(control, this.min, this.max, this.value);
     tree.bindStep(control, this.step);
     const shown = this.value;
@@ -1554,7 +1544,7 @@ export struct DatePicker implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const value = this.value;
@@ -1567,8 +1557,7 @@ export struct DatePicker implements View {
       value.set(copy date);
       settle();
     });
-    const node = Node.leaf(this.style, tree.native.measure(control));
-    tree.place(node, control);
+    const node = tree.leaf(control, tree.native.measure(control), this.style);
     tree.bindDate(control, this.value);
     tree.bindControl(control, node, this.enabled, this.size);
     tree.bindFocus(control, this.focused);
@@ -1590,7 +1579,7 @@ export struct Picker implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     return mountChoice(inout tree, parent, false, this.selection, this.options, this.enabled, this.size, this.focused, this.style);
@@ -1605,7 +1594,7 @@ export struct Segmented implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     return mountChoice(inout tree, parent, true, this.selection, this.options, this.enabled, this.size, this.focused, this.style);
@@ -1613,15 +1602,14 @@ export struct Segmented implements View {
 }
 
 @thread(main)
-function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: @thread(main) () => Array<String> throws NotReady, enabled: @thread(main) () => boolean throws NotReady, size: Option<@thread(main) () => ControlSize throws NotReady>, focused: Option<Signal<boolean>>, style: Style): Node {
+function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: @thread(main) () => Array<String> throws NotReady, enabled: @thread(main) () => boolean throws NotReady, size: Option<@thread(main) () => ControlSize throws NotReady>, focused: Option<Signal<boolean>>, style: Option<@thread(main) () => Style throws NotReady>): Node {
   const chosen = selection;
   const settle = tree.settle;
   const control = tree.native.addChoice(parent, segmented, move (index: usize): void => {
     chosen.set(index);
     settle();
   });
-  const node = Node.leaf(style, tree.native.measure(control));
-  tree.place(node, control);
+  const node = tree.leaf(control, tree.native.measure(control), style);
   tree.bindChoice(control, node, options, selection);
   tree.bindControl(control, node, enabled, size);
   tree.bindFocus(control, focused);
@@ -1634,7 +1622,7 @@ function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean,
 export struct Progress implements View {
   value?: @thread(main) () => f64 throws NotReady;
   kind: ProgressKind = ProgressKind.bar;
-  style?: Style;    // unset: a bar grows across, a spinner takes its own size
+  style?: @thread(main) () => Style throws NotReady;   // unset: a bar grows across, a spinner takes its own size
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const spinner = match (this.kind) {
@@ -1648,16 +1636,7 @@ export struct Progress implements View {
       none => true;
     };
     const control = tree.native.addProgress(parent, spinner, indeterminate);
-    let style = spinner ? Style() : Style({ width: Length.grow(1) });
-    const given = this.style;
-    match (given) {
-      some(chosen) => {
-        style = chosen;
-      }
-      none => {}
-    }
-    const node = Node.leaf(style, tree.native.measure(control));
-    tree.place(node, control);
+    const node = tree.leaf(control, tree.native.measure(control), this.style, spinner ? Style() : Style({ width: Length.grow(1) }));
     match (value) {
       some(read) => tree.bindValue(control, read);
       none => {}
@@ -1676,7 +1655,7 @@ export struct WebView implements View {
   entry: String;                   // "web/index.html", never a URL
   bridge: Bridge = Bridge();       // what the page may reach in native; empty installs nothing
   focused?: Signal<boolean>;   // two-way, as a TextField's
-  style: Style = Style({ width: Length.grow(1), height: Length.grow(1) });
+  style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
   inspectable: boolean = false;    // Safari's Web Inspector may attach (Develop menu); macOS 13.3+
   zoom: @thread(main) () => f64 throws NotReady = () => 1;   // page zoom, like View > Zoom In in Safari
   pinchToZoom: boolean = false;    // a trackpad pinch magnifies the page
@@ -1710,8 +1689,7 @@ export struct WebView implements View {
     const spec = pageSpecOf(in this);
     const settle = tree.settle;
     const page = tree.native.addWebView(parent, in spec, session, settle);
-    const node = Node.leaf(this.style, measureNothing());
-    tree.place(node, page);
+    const node = tree.leaf(page, measureNothing(), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     tree.bindPageZoom(page, this.zoom);
     tree.bindFocus(page, this.focused);
     match (this.onProcessEnded) {

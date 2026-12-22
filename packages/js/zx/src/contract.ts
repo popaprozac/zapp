@@ -7,10 +7,12 @@ export type Prop =
   | { kind: "builder"; params: string[] } // a closure returning a trait
   | { kind: "closure"; params: string[]; returns: string; async: boolean } // any other closure
   | { kind: "view" } // a trait-typed value
-  | { kind: "struct"; type: string } // a struct: `{{ ... }}` constructs it
+  | { kind: "struct"; type: string } // a struct
   | { kind: "plain" };
 
-export type Field = Prop & { name: string; required: boolean; type: string };
+// `braces`: the struct a `{{ ... }}` value makes, for a struct or a closure that
+// takes nothing and returns one.
+export type Field = Prop & { name: string; required: boolean; type: string; braces?: string };
 
 export type Component = {
   fields: Map<string, Field>;
@@ -67,7 +69,7 @@ export function contract(metadata: Metadata[], own?: Metadata): Contract {
   const made = structs.map((struct) => {
     const fields = new Map<string, Field>();
     for (const f of struct.typeSignature!.fields!) {
-      fields.set(f.name, { name: f.name, required: !f.hasDefault && !f.optionalField, type: f.typeName, ...prop(f.typeName, traits, structNames) });
+      fields.set(f.name, { name: f.name, required: !f.hasDefault && !f.optionalField, type: f.typeName, ...prop(f.typeName, traits, structNames), braces: bracesOf(f.typeName, structNames) });
     }
     const at = struct.location ? { path: struct.path, line: struct.location.line } : undefined;
     const component: Component = { fields, ...targets([...fields.values()]), traits: struct.typeSignature!.implementedTraits ?? [], at };
@@ -121,6 +123,13 @@ export function isOwn(source: string, name: string): boolean {
 // A type's name without its arguments, or the module z may put before it.
 function typeBase(type: string): string {
   return type.trim().replace(/^__z_module_\d+_/, "").split("<")[0]!;
+}
+
+function bracesOf(typeName: string, structs: Set<string>): string | undefined {
+  const type = unwrap(typeName, "Option");
+  const fn = closureType(type);
+  const made = fn && fn.params.length === 0 && !fn.async ? fn.returns : type;
+  return structs.has(made) ? made : undefined;
 }
 
 function prop(typeName: string, traits: Set<string>, structs: Set<string>): Prop {

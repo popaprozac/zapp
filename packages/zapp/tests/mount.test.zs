@@ -100,6 +100,36 @@ test "a container's box is painted when the effects run, and again when a signal
 }
 
 @thread(main)
+test "a style follows the signals it reads: only what moved gets a frame, and what a parent fills stays filled" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const wide = rt.signal(false);
+  const gap = rt.signal(f32(4));
+  const content: View = Column({
+    style: move () => Style({ gap: gap.get() }),
+    children: Array<View>(
+      Row({ style: move () => Style({ width: wide.get() ? Length.fixed(200) : Length.fixed(100), height: Length.fixed(20) }) }),
+      Button({ title: () => "Go", onPress: (): void => {}, style: move () => wide.get() ? Style({ width: Length.grow(1) }) : Style() })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const first = log.takeStarting(Array<String>("frame"));
+  expect(first).toEqual("frame 1 = 0,0 400x300\nframe 2 = 0,0 100x20\nframe 3 = 0,24 100x20");
+  wide.set(true);
+  rt.flush();
+  tree.arrange();
+  const widened = log.takeStarting(Array<String>("frame"));
+  expect(widened).toEqual("frame 2 = 0,0 200x20\nframe 3 = 0,24 400x20");
+  // The column still fills the window: its button is as wide as it.
+  gap.set(12);
+  rt.flush();
+  tree.arrange();
+  const apart = log.takeStarting(Array<String>("frame"));
+  expect(apart).toEqual("frame 3 = 0,32 400x20");
+}
+
+@thread(main)
 test "a text's font and color reach it when the effects run, and again when a signal changes" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
@@ -183,7 +213,7 @@ test "a pass sets only the frames that changed" {
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
   const content: View = Column({
-    children: Array<View>(Text({ value: () => "Hello", style: Style({ width: Length.fixed(120), height: Length.fixed(20) }) })),
+    children: Array<View>(Text({ value: () => "Hello", style: () => Style({ width: Length.fixed(120), height: Length.fixed(20) }) })),
   });
   let tree = mount(window, rt, in content, (): void => {});
   expect(log.take()).toEqual("container 1 in 0\ntext 2 in 1\ntext 2 = Hello\nframe 1 = 0,0 400x300\nframe 2 = 0,0 120x20");
@@ -1264,7 +1294,7 @@ test "an image shows its source and fills its frame by its scaling; a symbol tak
   const starred = rt.signal(false);
   const content: View = Column({
     children: Array<View>(
-      Image({ source: move () => cover.get(), scaling: ImageScaling.fill, style: Style({ width: Length.fixed(120), height: Length.fixed(80) }) }),
+      Image({ source: move () => cover.get(), scaling: ImageScaling.fill, style: () => Style({ width: Length.fixed(120), height: Length.fixed(80) }) }),
       Image({
         source: () => ImageSource.symbol("star"),
         font: () => Font.text(TextStyle.title),

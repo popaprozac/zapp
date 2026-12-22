@@ -370,9 +370,10 @@ doesn't compile, so a new platform's work list is the traits, its
   last children; in Z, `Window({ sidebar: Sidebar({ ... }), inspector:
   Inspector({ ... }), content: ... })`. Neither is a `View`, so no other view
   can hold one. A pane's `children` stack in a column that fills it, with
-  its `style` and `contextMenu`. On macOS such a window is AppKit's split
-  window, as in Mail or Xcode: an NSSplitViewController's sidebar, content
-  and inspector items, the sidebar the window's full height under the title
+  its `style`, reactive as a view's is, and `contextMenu`. On macOS such a
+  window is AppKit's split window, as in Mail or Xcode: an
+  NSSplitViewController's sidebar, content and inspector items, the sidebar
+  the window's full height under the title
   bar, drawn with AppKit's sidebar background. Each pane's view keeps its
   layout root within the area the title bar and toolbar leave clear (its
   safe area). A pane that collapses gives its room to the content.
@@ -567,11 +568,11 @@ doesn't compile, so a new platform's work list is the traits, its
 
   ```z
   Column({
-    style: Style({ padding: Insets.all(8), gap: 8 }),
+    style: () => Style({ padding: Insets.all(8), gap: 8 }),
     children: Array<View>(
       Button({ title: () => "Save", onPress: move () => save() }),
       Split({ firstWidth: 220, panes: Array<View>(
-        Column({ style: Style({ padding: Insets.all(8) }) }),
+        Column({ style: () => Style({ padding: Insets.all(8) }) }),
         WebView({ entry: "web/index.html" })
       ) }),
       Text({ value: move () => status.get() })
@@ -610,7 +611,17 @@ doesn't compile, so a new platform's work list is the traits, its
   Zapp leaves the signal as it is. A `Switch` has no title of its own: its
   `label` is for screen readers, and a Text beside it shows one. `Progress`
   only displays: `value: () => f64` from 0 to 1, or, without one, an
-  indeterminate bar or spinner (`kind`) that animates. Style is static.
+  indeterminate bar or spinner (`kind`) that animates.
+- `style: () => Style` is how a view is laid out: its size, and a container's
+  padding, gap and alignment. It is reactive like the other props: when a
+  signal it reads changes, the views that move get new frames, a step at a
+  time under `animate`. A style that moves nothing sets no frames. Without
+  a style, a view has its type's default and gets no effect; a style given
+  replaces that default whole, so `Style({ height: Length.fixed(80) })` on a
+  `Slider` no longer grows in width. Where a parent fills its child, as a
+  window its content, `Node.fill` in `layout` keeps that across style
+  changes. A style read from an async value waits as other props do: until
+  it's ready, the view has its default.
 - Keyboard focus is two-way too. `TextField`, `TextArea`, `WebView`,
   `Pressable`, `Button`, and the form controls take an optional `focused:
   Signal<boolean>`. Setting it true gives the view focus; setting it false
@@ -647,7 +658,7 @@ doesn't compile, so a new platform's work list is the traits, its
 
   ```z
   const card = Box({ background: Color.surface, border: Border({ width: 1 }), radius: 10, shadow: Shadow.small, clip: true });
-  Column({ style: Style({ padding: Insets.all(16) }), box: () => card, children: ... })
+  Column({ style: () => Style({ padding: Insets.all(16) }), box: () => card, children: ... })
   Row({ box: move () => Box({ background: selected.get() ? Color.selection : Color.clear }) })
   ```
 
@@ -776,7 +787,7 @@ doesn't compile, so a new platform's work list is the traits, its
   Pressable({
     onPress: move () => open.set(true),
     label: () => "Inbox",
-    style: Style({ padding: Insets.all(10) }),
+    style: () => Style({ padding: Insets.all(10) }),
     box: (state: PressState) => Box({
       background: state.pressed() ? Color.accent : state.hovered() ? Color.selection : Color.surface,
       radius: 8,
@@ -1007,7 +1018,7 @@ doesn't compile, so a new platform's work list is the traits, its
   ```z
   Scroll({
     anchor: ScrollAnchor.bottom,
-    content: Column({ style: Style({ padding: Insets.all(8), gap: 6 }), children: messages }),
+    content: Column({ style: () => Style({ padding: Insets.all(8), gap: 6 }), children: messages }),
   })
   ```
 
@@ -1206,8 +1217,11 @@ doesn't compile, so a new platform's work list is the traits, its
     function, z picks `read`'s member when it checks the function, so a
     value whose type is a bare type parameter `T` comes back as is, even
     when it's a Signal.
-  - For a struct-typed field, `style={{ gap: 8 }}` is `Style({ gap: 8 })`.
-    The file imports `Style`, as written Z would.
+  - For a closure that takes nothing and returns a struct, `style={{ gap: 8 }}`
+    is `style: move () => Style({ gap: 8 })`, and `box={{ radius: 6 }}` the
+    same with `Box`. A signal is read inside it, `{{ gap: gap.get() }}`. For a
+    struct-typed field, `{{ ... }}` is the struct itself. The file imports
+    `Style`, as written Z would.
   - Any other field gets the value as written: `value={draft}` for a
     `Signal<String>`, `entry="web/index.html"` for a `String`.
 - Children:
@@ -1288,7 +1302,7 @@ doesn't compile, so a new platform's work list is the traits, its
   disk. Hover and completion on markup are its own (`src/editor.ts`), from the props contract: a tag
   shows its struct's fields and doc comment, a prop its field's type and
   comment, and completion offers the tags after `<` and a tag's props not yet
-  given. A key in a struct prop's `{{ }}` value, such as `gap` in
+  given. A key in a prop's `{{ }}` value, such as `gap` in
   `style={{ gap: 8 }}`, hovers and completes as that struct's field; a
   struct nested inside the value gets none. A tag is a struct that
   implements a trait some struct's children are made of, or a function that

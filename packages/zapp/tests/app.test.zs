@@ -3,9 +3,10 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { delay } from "std/time";
+import { Length, Style } from "layout";
 import { NotReady, Signal } from "signals";
 import { View } from "../src/mount.zs";
-import { Button, Column, Each, Show, Spacer, Text } from "../src/view.zs";
+import { Button, Column, Each, Row, Show, Spacer, Text } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Appearance, Box, Curve, ImageSource, Screen, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
@@ -267,6 +268,28 @@ test "under animate, views move a step each tick, Show's view grows in and shrin
   faded.set(false);
   host.runLater();
   expect(log.takeStarting(Array<String>("box"))).toEqual("box 1 = clear, border 0 separator, radius 0, shadow none");
+}
+
+@thread(main)
+test "under animate, a style that changes moves its view a step each tick" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const wide = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(Row({ style: move () => Style({ width: wide.get() ? Length.fixed(200) : Length.fixed(100), height: Length.fixed(20) }) })),
+  });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  host.runLater();
+  log.clear();
+  app.animate((): void => wide.set(true), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.2);
+  window.tick(10.4);
+  expect(log.takeStarting(Array<String>("frame", "ticks"))).toEqual("ticks\nframe 2 = 0,0 100x20\nframe 2 = 0,0 150x20\nframe 2 = 0,0 200x20\nticks end");
 }
 
 @thread(main)

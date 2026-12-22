@@ -116,7 +116,11 @@ struct Placement {
 }
 
 export class Node {
-  internal styled: Style;
+  internal styled: Style;       // what layout reads: `given`, filled
+  internal given: Style;
+  internal fillWidth: Length;   // fill's
+  internal fillHeight: Length;
+  internal wholeWidth: boolean;
   internal measure: Option<Measure>;
   internal children: Array<Node>;
   // What layout places: the children, with each fragment's children in its
@@ -142,6 +146,10 @@ export class Node {
 
   private constructor(style: Style, measure: Option<Measure>) {
     this.styled = style;
+    this.given = style;
+    this.fillWidth = Length.fit;
+    this.fillHeight = Length.fit;
+    this.wholeWidth = false;
     this.measure = measure;
     this.children = Array<Node>();
     this.laid = Array<Node>();
@@ -177,13 +185,33 @@ export class Node {
     return new Node(style, Option.some(measure));
   }
 
+  // As layout reads it: setStyle's, with what `fill` gave its fit axes.
   function style(): Style {
     return this.styled;
   }
 
-  // Applies at the next layout.
+  // Applies at the next layout. What `fill` gave stays.
   function setStyle(inout this, style: Style): void {
-    this.styled = style;
+    this.given = style;
+    this.restyle();
+  }
+
+  // What the node's fit axes take instead, now and after each setStyle, for a
+  // parent that its child fills. `wholeWidth` gives `width` over any width.
+  function fill(inout this, width: Length, height: Length, wholeWidth: boolean = false): void {
+    this.fillWidth = width;
+    this.fillHeight = height;
+    this.wholeWidth = wholeWidth;
+    this.restyle();
+  }
+
+  private function restyle(inout this): void {
+    const given = this.given;
+    this.styled = Style({
+      ...given,
+      width: this.wholeWidth || isFit(given.width) ? this.fillWidth : given.width,
+      height: isFit(given.height) ? this.fillHeight : given.height,
+    });
     this.markDirty();
   }
 
