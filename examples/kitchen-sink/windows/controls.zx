@@ -69,12 +69,12 @@ export function controlsWindow(): Window {
     <Window title="Controls" width={480} height={540} minWidth={400} minHeight={500}>
       <Column style={{ gap: 14, padding: Insets.all(16) }}>
         <FormRow label="Count">
-          <Text>{shared.count.get()}, shared with the main window</Text>
+          <Text>{shared.count}, shared with the main window</Text>
           <Spacer />
           <Button onPress={shared.count.set(shared.count.get() + 1)}>Add One</Button>
         </FormRow>
         <Checkbox value={enabled} title="Controls enabled" />
-        <FormRow label="Live">
+        <FormRow label={live.get() ? "Live" : "Paused"}>
           <Switch value={live} label="Live" enabled={enabled.get()} />
           <Text
             value={(): String => {

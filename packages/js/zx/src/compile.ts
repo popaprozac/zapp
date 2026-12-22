@@ -5,7 +5,7 @@
 // was, so line N of the output is line N of the source and z's errors point at
 // the right line; the import zxRead needs goes after the last line.
 
-import { type Component, type Contract, type Field, closes, splitTop } from "./contract.ts";
+import { type Component, type Contract, type Field, closes, inFile, splitTop } from "./contract.ts";
 
 // A markup mistake has its line and column (1-based); other zx errors don't.
 export class ZxError extends Error {
@@ -20,10 +20,19 @@ export class ZxError extends Error {
 // `closings`, when given, gets each tag's name and its closing tag's name, as
 // offsets in `source`, for an editor to color both alike.
 export function compile(source: string, file: string, contract: Contract, closings: ClosingTag[] = []): string {
-  const compiler = new Compiler(source, file, contract, closings);
+  const compiler = new Compiler(source, file, inFile(contract, source), closings);
   const out = compiler.code(0, false).out;
   if (lines(out) !== lines(source)) throw new Error(`zx: ${file} compiled to ${lines(out)} line breaks, not ${lines(source)}`);
   return compiler.reads ? `${out.replace(/\n?$/, "\n")}${readImport}\n` : out;
+}
+
+// What a file declares, for z to read props from before zx can compile it: its Z
+// without comments, with each top-level function's body emptied and markup as
+// 0, since `z metadata --declarations` checks no bodies. Lines stay. `tags`
+// are the names of the tags it uses.
+export function declarations(source: string, file: string): { z: string; tags: Set<string> } {
+  const compiler = new Declarations(source, file, new Map(), []);
+  return { z: compiler.code(0, false).out, tags: compiler.tags };
 }
 
 // zapp's read() under a name of zx's own, so it can't clash with the file's.
@@ -51,6 +60,7 @@ export const leadsExpression = new Set(["return", "throw", "await", "try", "atte
 
 class Compiler {
   reads = false;   // some value went through zxRead
+  readonly bodies: boolean = true;   // false for declarations() alone
 
   constructor(
     readonly src: string,
@@ -73,6 +83,8 @@ class Compiler {
     const s = this.src;
     let out = "";
     let depth = 0;
+    let parens = 0;
+    let header = false;   // in a top-level function's, before its body
     let expression = true;
     let i = at;
     while (i < s.length) {
@@ -82,7 +94,7 @@ class Compiler {
         i++;
       } else if (s.startsWith("//", i) || s.startsWith("/*", i)) {
         const end = this.commentEnd(i);
-        out += s.slice(i, end);
+        out += this.bodies ? s.slice(i, end) : ` ${breaks(s.slice(i, end))}`;
         i = end;
       } else if (c === '"' || c === "'") {
         const end = this.stringEnd(i);
@@ -99,13 +111,23 @@ class Compiler {
         out += word;
         i += word.length;
         expression = leadsExpression.has(word);
+        if (word === "function" && !inBraces && depth === 0) header = !this.bodies;
       } else if (c === "<" && expression && /[A-Z>]/.test(s[i + 1] ?? "")) {
         const built = this.element(i);
         if (built.kind === "fragment") this.fail(i, "a fragment <>...</> can only be a child of a tag");
         out += built.out;
         i = built.end;
         expression = false;
+      } else if (c === "{" && header && parens === 0) {
+        const { end } = this.code(i + 1, true);
+        out += `{${breaks(s.slice(i, end))}}`;
+        i = end + 1;
+        header = false;
+        expression = false;
       } else {
+        if (c === "(") parens++;
+        if (c === ")") parens--;
+        if (c === ";" && parens === 0) header = false;
         if (c === "{") depth++;
         if (c === "}" && depth-- === 0 && inBraces) return { out, end: i };
         out += c;
@@ -275,7 +297,7 @@ class Compiler {
   prop(component: Component | undefined, tag: string, a: Attr): string {
     if (!component) return a.out;
     const field = component.fields.get(a.name);
-    if (!field) this.fail(a.at, `<${tag}> has no field ${a.name}`);
+    if (!field) this.fail(a.at, `<${tag}> has no field ${a.name}${component.own ? this.outOfDate() : ""}`);
     if (field.kind === "struct") return a.kind === "expr" && a.source.trimStart().startsWith("{") ? `${field.type}(${a.out})` : a.out;
     return this.closure(field, a.out, a.at);
   }
@@ -291,11 +313,11 @@ class Compiler {
   ): { text: string; closing: string } | undefined {
     const content = children.filter((c) => c.kind === "expr" || c.kind === "element" || (c.kind === "text" && c.text.trim() !== ""));
     if (content.length === 0) return undefined;
-    // A tag that isn't in the metadata, like the app's own component, takes
-    // its children as `children: Array<View>`, by convention.
+    // A tag z gave no props for, like a component the file doesn't export,
+    // takes its children as `children: Array<View>`, by convention.
     if (!component) {
       const text = content.find((c) => c.kind === "text");
-      if (text) this.fail(text.at, `<${tag}> isn't in z.json's path dependencies, so its children fill children: Array<View> and can't be text`);
+      if (text) this.fail(text.at, `zx doesn't know <${tag}>'s props, so its children fill children: Array<View> and can't be text; an exported function that takes one exported props struct has known props${this.outOfDate()}`);
       const given = attrs.find((a) => a.name === "children");
       if (given) this.fail(given.at, `<${tag}>'s children fill children, so it can't also be a prop`);
       return { text: `children: ${childArray("View", children)}`, closing: " " };
@@ -333,9 +355,21 @@ class Compiler {
   // struct, as <Sidebar> fills <Window>'s sidebar.
   slotOf(component: Component, child: Child): Field | undefined {
     if (child.kind !== "element") return undefined;
-    const name = lastPart(child.tag);
-    const fields = [...component.fields.values()].filter((f) => f.kind === "struct" && f.type === name);
+    const type = this.struct(child.tag);
+    const fields = [...component.fields.values()].filter((f) => f.kind === "struct" && f.type === type);
     return fields.length === 1 ? fields[0] : undefined;
+  }
+
+  // The struct a tag makes: its own, or what a component that is a function
+  // returns, as an app's `function Places(props: PlacesProps): Sidebar`.
+  struct(tag: string): string {
+    const name = lastPart(tag);
+    return this.contract.get(name)?.returns ?? name;
+  }
+
+  // Why the app's own components may have other props than zx knows.
+  outOfDate(): string {
+    return this.contract.problem ? `. zx couldn't read the app's own components again: ${this.contract.problem}` : "";
   }
 
   // Children some of which fill fields by their tag. The others fill the
@@ -385,7 +419,8 @@ class Compiler {
     const name = lastPart(child.tag);
     const component = this.contract.get(name);
     if (!component || this.contract.has(element) || component.traits.includes(element)) return;
-    const owner = [...this.contract].find(([, c]) => [...c.fields.values()].some((f) => f.kind === "struct" && f.type === name));
+    const type = this.struct(child.tag);
+    const owner = [...this.contract].find(([, c]) => [...c.fields.values()].some((f) => f.kind === "struct" && f.type === type));
     this.fail(child.at, `<${name}> isn't a ${element}, so it can't be a child of <${lastPart(tag)}>${owner ? `; it goes directly in <${owner[0]}>` : ""}`);
   }
 
@@ -422,6 +457,22 @@ class Compiler {
     if (literal.test(value.trim())) return v;
     this.reads = true;
     return `${lead}zxRead(${value})`;
+  }
+}
+
+class Declarations extends Compiler {
+  readonly tags = new Set<string>();
+  override readonly bodies = false;
+
+  override element(at: number): Built {
+    const built = super.element(at);
+    if (built.kind === "fragment") return built;
+    this.tags.add(lastPart(built.tag));
+    return { ...built, out: `0${breaks(this.src.slice(at, built.end))}` };
+  }
+
+  override emit(): string {
+    return "";
   }
 }
 

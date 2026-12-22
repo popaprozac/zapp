@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { columnMaps } from "./columns.ts";
 import { completions, hover } from "./editor.ts";
-import { type ClosingTag, type Contract, ZxError, cachedContract, emit, loadContract, projectFolder, write } from "./zx.ts";
+import { type ClosingTag, type Component, type Contract, ZxError, cachedContract, emit, loadContract, projectFolder, write } from "./zx.ts";
 
 type Message = { id?: number | string; method?: string; params?: any; result?: unknown; error?: { code: number; message: string } };
 type Position = { line: number; character: number };
@@ -279,8 +279,11 @@ function contractFor(folder: string, fresh = false): Contract | Promise<Contract
   return (!fresh && served.get(folder)) || contracts.get(folder)!;
 }
 
+// What compiling depends on: not where things are declared, which moves as
+// the app's own files are edited.
 function fingerprint(contract: Contract): string {
-  return JSON.stringify([...contract].map(([name, c]) => [name, [...c.fields.values()], c.children, c.text, c.traits, c.at]));
+  const rules = (c: Component): unknown => [[...c.fields.values()], c.children, c.text, c.traits, c.returns, c.hides && rules(c.hides)];
+  return JSON.stringify([contract.problem, ...[...contract].map(([name, c]) => [name, rules(c)])]);
 }
 
 function offsetAt(text: string, position: Position): number {

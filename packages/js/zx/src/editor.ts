@@ -7,12 +7,13 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { leadsExpression, lastPart } from "./compile.ts";
-import { type Component, type Contract, type Field, closes } from "./contract.ts";
+import { type Component, type Contract, type Field, closes, inFile } from "./contract.ts";
 
 export type Hover = { markdown: string; start: number; end: number };
 export type Completion = { label: string; kind: "tag" | "prop" | "key"; detail: string; snippet: string; required: boolean };
 
-export function hover(text: string, offset: number, contract: Contract): Hover | undefined {
+export function hover(text: string, offset: number, all: Contract): Hover | undefined {
+  const contract = inFile(all, text);
   const word = wordAt(text, offset);
   if (!word) return undefined;
   const name = text.slice(word.start, word.end);
@@ -37,7 +38,8 @@ export function hover(text: string, offset: number, contract: Contract): Hover |
   return { markdown: fieldMarkdown(component, field, `A prop of \`<${lastPart(tag.name)}>\`.`, note), start: word.start, end: word.end };
 }
 
-export function completions(text: string, offset: number, contract: Contract): Completion[] {
+export function completions(text: string, offset: number, all: Contract): Completion[] {
+  const contract = inFile(all, text);
   const before = text.slice(0, offset);
   const typed = /<([A-Za-z_][\w.]*)?$/.exec(before);
   if (typed && startsMarkup(text, typed.index)) {
@@ -47,7 +49,7 @@ export function completions(text: string, offset: number, contract: Contract): C
     const children = new Set(fields.flatMap((f) => (f.kind === "children" ? [f.element] : [])));
     const slots = new Set(fields.flatMap((f) => (f.kind === "struct" ? [f.type] : [])));
     return [...contract]
-      .filter(([name, component]) => component.traits.some((trait) => children.has(trait)) || (slots.has(name) && component.children !== undefined))
+      .filter(([name, component]) => component.traits.some((trait) => children.has(trait)) || (slots.has(component.returns ?? name) && component.children !== undefined))
       .map(([name, component]) => ({ label: name, kind: "tag", detail: doc(component)?.split("\n")[0] ?? "", snippet: name, required: false }));
   }
   const prefix = /[A-Za-z_]\w*$/.exec(before)?.[0] ?? "";
@@ -219,9 +221,9 @@ function signature(field: Field): string {
   return `${field.name}${field.required ? "" : "?"}: ${field.type}`;
 }
 
-// The // lines above the struct, over its attributes.
+// The // lines above the struct or function, over its attributes.
 function doc(component: Component): string | undefined {
-  const lines = source(component);
+  const lines = source(component.at);
   if (!lines) return undefined;
   let i = component.at!.line - 2;
   while (i >= 0 && /^\s*@/.test(lines[i]!)) i--;
@@ -234,10 +236,11 @@ function doc(component: Component): string | undefined {
 // shortcut: finds the field by its line's text, since z metadata gives no
 // field locations; a // inside a default string value reads as a comment.
 function fieldDoc(component: Component, name: string): string | undefined {
-  const lines = source(component);
+  const at = component.fieldsAt ?? component.at;
+  const lines = source(at);
   if (!lines) return undefined;
   const pattern = new RegExp(`^\\s*${name}\\??\\s*:`);
-  for (let i = component.at!.line; i < lines.length && !/^}/.test(lines[i]!); i++) {
+  for (let i = at!.line; i < lines.length && !/^}/.test(lines[i]!); i++) {
     if (!pattern.test(lines[i]!)) continue;
     const trailing = /\/\/\s?(.*)$/.exec(lines[i]!)?.[1];
     if (trailing) return trailing;
@@ -248,12 +251,12 @@ function fieldDoc(component: Component, name: string): string | undefined {
   return undefined;
 }
 
-// The struct's module's lines, read again when the file changes.
+// The module's lines, read again when the file changes.
 const sources = new Map<string, { modified: number; lines: string[] }>();
 
-function source(component: Component): string[] | undefined {
-  if (!component.at) return undefined;
-  const { path } = component.at;
+function source(at: Component["at"]): string[] | undefined {
+  if (!at) return undefined;
+  const { path } = at;
   try {
     const modified = statSync(path).mtimeMs;
     const cached = sources.get(path);
