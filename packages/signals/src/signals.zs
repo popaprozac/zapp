@@ -249,15 +249,12 @@ class Load<S, T> {
   }
 }
 
-// The await is in the `if`, not after an early return: z fails to compile it as
-// a generic function's last await when T is a String.
 @thread(main)
 async function runLoad<S, T>(job: Load<S, T>): void {
-  if (job.isCurrent()) {
-    const load = job.load;
-    const outcome = attempt await load(copy job.value);
-    job.finish(outcome);
-  }
+  if (!job.isCurrent()) return;
+  const load = job.load;
+  const outcome = attempt await load(copy job.value);
+  job.finish(outcome);
 }
 
 struct PendingWrite {
@@ -415,8 +412,7 @@ export class Runtime {
       const outcome = attempt source();
       match (outcome) {
         success(value) => {
-          // <S, T> written out: z mixes the two up when it infers them here.
-          runtime.startLoad<S, T>(self, cell, value, load);
+          runtime.startLoad(self, cell, value, load);
           return cell.become(NotReady.loading);
         }
         failure(reason) => return cell.become(reason);
