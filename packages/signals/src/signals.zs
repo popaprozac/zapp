@@ -6,6 +6,7 @@
 // the computations created while it ran. Typed values live in Cell<T> and
 // MemoCell<T>, reached through closures stored on the Node.
 
+import { TaskControl, TaskScope } from "std/async";
 import { thread } from "std/thread";
 
 // The host's flush trigger. `requestFlush` runs once after the first write
@@ -199,30 +200,63 @@ class MemoCell<T> {
   }
 }
 
+// What an AsyncMemo shows. `ready` and `become` report whether readers see a
+// change: every value is one, a NotReady only when it moves the status
+// (loading again is no change).
 @thread(main)
 class AsyncMemoCell<T> {
   status: Status;
   value: Option<T>;   // the last value computed; shown only while ready
-  compute: @thread(main) () => T throws NotReady;
 
-  // Recomputes and reports whether readers see a change: every value does,
-  // a NotReady only when it moves the status (loading again is no change).
-  function recompute(inout this): boolean {
-    const outcome = attempt this.compute();
+  function ready(inout this, value: T): boolean {
+    this.value = Option.some(value);
+    this.status = Status.ready;
+    return true;
+  }
+
+  function become(inout this, reason: NotReady): boolean {
+    const next = statusOf(reason);
+    const previous = copy this.status;
+    const changed = !sameStatus(in previous, in next);
+    this.status = next;
+    return changed;
+  }
+}
+
+// One run of a Runtime.load memo: what it loads, and the run it's for.
+@thread(main)
+class Load<S, T> {
+  runtime: Runtime;
+  node: Node;
+  runs: usize;   // the node's when it started; a later run ends this one
+  cell: AsyncMemoCell<T>;
+  value: S;
+  load: @thread(main) async (value: S) => T throws NotReady;
+
+  function isCurrent(): boolean {
+    return !this.node.disposed && this.node.runs == this.runs;
+  }
+
+  // Queued like a write, and dropped if the memo has moved on by the flush.
+  function finish(outcome: Result<T, NotReady>): void {
+    const runtime = this.runtime;
+    const cell = this.cell;
+    const job = this;
     match (outcome) {
-      success(next) => {
-        this.value = Option.some(next);
-        this.status = Status.ready;
-        return true;
-      }
-      failure(reason) => {
-        const next = statusOf(reason);
-        const previous = copy this.status;
-        const changed = !sameStatus(in previous, in next);
-        this.status = next;
-        return changed;
-      }
+      success(value) => runtime.queueWrite(this.node, move (): boolean => job.isCurrent() && cell.ready(copy value));
+      failure(reason) => runtime.queueWrite(this.node, move (): boolean => job.isCurrent() && cell.become(copy reason));
     }
+  }
+}
+
+// The await is in the `if`, not after an early return: z fails to compile it as
+// a generic function's last await when T is a String.
+@thread(main)
+async function runLoad<S, T>(job: Load<S, T>): void {
+  if (job.isCurrent()) {
+    const load = job.load;
+    const outcome = attempt await load(copy job.value);
+    job.finish(outcome);
   }
 }
 
@@ -279,8 +313,10 @@ class RuntimeState {
 @thread(main)
 export class Runtime {
   private state: RuntimeState;
+  private tasks: TaskScope;   // what `load` memos are loading
 
   constructor(options: RuntimeOptions) {
+    this.tasks = new TaskScope();
     const { scheduler } = move options;
     const top = Node.create(NodeState.clean, false);
     this.state = new RuntimeState({
@@ -350,10 +386,59 @@ export class Runtime {
     const node = Node.create(NodeState.clean, false);
     const owner = this.state.owner;
     owner.addOwned(node);
-    const cell = new AsyncMemoCell<T>({ status: Status.loading, value: Option<T>.none, compute: compute });
-    node.run = move (): boolean => cell.recompute();
+    const cell = new AsyncMemoCell<T>({ status: Status.loading, value: Option<T>.none });
+    node.run = move (): boolean => {
+      const outcome = attempt compute();
+      match (outcome) {
+        success(value) => return cell.ready(value);
+        failure(reason) => return cell.become(reason);
+      }
+    };
     this.runTracked(node, node.run);
     return new AsyncMemo<T>(this, node, cell);
+  }
+
+  // A memo whose value an async function loads. `source` is what it watches,
+  // and its value is what `load` gets; `load` itself is never tracked. Loading
+  // until `load` returns, and NotReady.failed's reason if it throws one. When
+  // `source` changes, or the memo's owner goes, the load still running is
+  // cancelled where it waits. A `source` that throws NotReady loads nothing
+  // and the memo takes on its status, so one load can wait on another.
+  function load<S, T>(source: @thread(main) () => S throws NotReady, load: @thread(main) async (value: S) => T throws NotReady): AsyncMemo<T> {
+    const node = Node.create(NodeState.clean, false);
+    const owner = this.state.owner;
+    owner.addOwned(node);
+    const cell = new AsyncMemoCell<T>({ status: Status.loading, value: Option<T>.none });
+    const self = weak node;
+    const runtime = this;
+    node.run = move (): boolean => {
+      const outcome = attempt source();
+      match (outcome) {
+        success(value) => {
+          // <S, T> written out: z mixes the two up when it infers them here.
+          runtime.startLoad<S, T>(self, cell, value, load);
+          return cell.become(NotReady.loading);
+        }
+        failure(reason) => return cell.become(reason);
+      }
+    };
+    this.runTracked(node, node.run);
+    return new AsyncMemo<T>(this, node, cell);
+  }
+
+  // Untracked: `schedule` runs the load up to its first wait in the call when
+  // no async work is running, and later when some is.
+  private function startLoad<S, T>(link: Weak<Node>, cell: AsyncMemoCell<T>, value: S, load: @thread(main) async (value: S) => T throws NotReady): void {
+    const upgraded = attempt link.upgrade();
+    match (upgraded) {
+      success(node) => {
+        const job = new Load<S, T>({ runtime: this, node: node, runs: node.runs, cell: cell, value: value, load: load });
+        const tasks = this.tasks;
+        const control = this.untrack(move (): TaskControl => tasks.schedule(thread.main, async move (): void => await runLoad<S, T>(job)));
+        this.onCleanup(move (): void => { control.requestCancel(); });
+      }
+      failure(_) => {}
+    }
   }
 
   // Runs at the next flush, then again after each flush that changed what it
@@ -937,7 +1022,8 @@ export class Owner {
   }
 }
 
-// A memo over async values (Runtime.asyncMemo). Read it like an AsyncValue.
+// A memo that may not be ready: one over async values (Runtime.asyncMemo), or
+// one that loads its own (Runtime.load). Read it like an AsyncValue.
 @thread(main)
 export class AsyncMemo<T> {
   internal runtime: Runtime;

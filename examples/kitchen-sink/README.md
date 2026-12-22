@@ -49,9 +49,10 @@ forward from any app, or opens it again.
   or sleep the Mac. The Sticky note line shows the note's `position` and
   animates it to the top-left or top-right of the primary display.
 - **Controls**: every form control, bound to signals that the text beside
-  each one reads back, an async value loaded with `spawn`, and a profile
-  from two loads under an `Errored` and a `Loading`: one spinner until both
-  are in, and every other try fails, for Try Again.
+  each one reads back, an async value loaded with `spawn`, and the picked
+  person's profile from two `memo`s that load, under an `Errored` and a
+  `Loading`: one spinner until both are in, and every other try fails, for
+  Try Again. Picking another person loads theirs and cancels what's running.
 - **Chat**: a bottom-anchored `Scroll` of bubbles, one per message by `Each`,
   that keeps its place when older messages load.
 - **List**: 10,000 tracks in a native `List`, which makes only the rows on

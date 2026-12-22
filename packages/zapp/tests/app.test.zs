@@ -3,7 +3,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { delay } from "std/time";
-import { Signal } from "signals";
+import { NotReady, Signal } from "signals";
 import { View } from "../src/mount.zs";
 import { Button, Column, Each, Show, Spacer, Text } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
@@ -456,6 +456,15 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
   animate((): void => count.set(3));
   app.settle();
   expect(seen.take()).toEqual("2 a!\n4 a!\n6 a!");
+  const tripled = memo(move () => count.get(), async move (n: i32): String throws NotReady => {
+    if (n > 100) throw NotReady.failed("too big");
+    return `tripled ${n * 3}`;
+  });
+  effect(move (): void => seen.add(try tripled.get()));
+  app.settle();
+  count.set(4);
+  app.settle();
+  expect(seen.take()).toEqual("tripled 9\n8 a!\ntripled 12");
   const resets = signal(move (): i32 => count.get() * 10);
   const keeps = signal(move (in previous: Option<i32>): i32 => {
     count.get();
@@ -464,9 +473,9 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
   resets.set(1);
   keeps.set(1);
   app.settle();
-  count.set(4);
+  count.set(5);
   app.settle();
-  expect(resets.get()).toEqual(40);
+  expect(resets.get()).toEqual(50);
   expect(keeps.get()).toEqual(1);
   const status = signal("idle");
   const content: View = Button({ title: move () => status.get(), onPress: move (): void => startRefresh(status) });
