@@ -139,6 +139,14 @@ export overload function memo<T>(compute: @thread(main) () => T): Memo<T> {
   return rt.memo(compute);
 }
 
+// A memo an async function loads (Runtime.load): `source` is what it watches,
+// and `load` gets its value and does the work.
+@thread(main)
+export overload function memo<S, T>(source: @thread(main) () => S throws NotReady, load: @thread(main) async (value: S) => T throws NotReady): AsyncMemo<T> {
+  const rt = published.get();
+  return rt.load<S, T>(source, load);
+}
+
 @thread(main)
 export overload function memo<T>(compute: @thread(main) () => T, equals: @thread(main) (in previous: T, in next: T) => boolean): Memo<T> {
   const rt = published.get();

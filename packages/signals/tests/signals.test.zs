@@ -1,6 +1,7 @@
 import { expect } from "std/test";
+import { Channel, OneshotSender, Receiver } from "std/channel";
 import { thread } from "std/thread";
-import { BoundaryKind, Memo, Owner, Runtime, RuntimeOptions, Scheduler, Signal, read } from "../src/signals.zs";
+import { AsyncMemo, BoundaryKind, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal, read } from "../src/signals.zs";
 
 // Closures stored in the runtime own their captures, so tests record through
 // a shared class instead of a local.
@@ -661,6 +662,257 @@ test "isLoading and failure read an async value and memo without throwing" {
   rt.flush();
   expect(greeting.isLoading()).toEqual(false);
   expect(reasonOf(user.failure())).toEqual("");
+}
+
+// Answers loads when the test says, oldest first; "" fails one.
+@thread(main)
+class Server {
+  asked: i32;
+  answered: usize;
+  waiting: Array<OneshotSender<String>>;
+
+  static function create(): Server {
+    return new Server({ asked: 0, answered: 0, waiting: Array<OneshotSender<String>>() });
+  }
+
+  function hold(inout this, sender: OneshotSender<String>): void {
+    this.asked = this.asked + 1;
+    this.waiting.push(sender);
+  }
+
+  // Whether the load was still there to hear it. z test doesn't run main's
+  // loop, and starting any load on the runtime runs the ones that can go on.
+  function answer(inout this, rt: Runtime, text: String): boolean {
+    const next = this.answered;
+    this.answered = next + 1;
+    const sent = attempt this.waiting[next].send(move text);
+    const turn = rt.load((): i32 => 0, async move (none: i32): i32 throws NotReady => {
+      if (none == 0) throw NotReady.loading;
+      return none;
+    });
+    match (sent) {
+      success => return true;
+      failure(_) => return false;
+    }
+  }
+}
+
+@thread(main)
+async function ask(server: Server, place: String): String throws NotReady {
+  const { sender, receiver } = Channel<String>.oneshot();
+  server.hold(sender);
+  const got = await receiver.receive();
+  const text = match (got) {
+    some(answer) => answer;
+    none => "";
+  };
+  if (text == "") throw NotReady.failed(`no answer for ${place}`);
+  return `${text} in ${place}`;
+}
+
+// What an async memo shows: its value, its failure, or "loading".
+@thread(main)
+function shown(memo: AsyncMemo<String>): String {
+  const outcome = attempt memo.get();
+  match (outcome) {
+    success(text) => return text;
+    failure(reason) => match (reason) {
+      loading => return "loading";
+      failed(text) => return `failed: ${text}`;
+    }
+  }
+}
+
+@thread(main)
+test "a load gets its source's value, and shows what it returns at the next flush" {
+  const rt = manual();
+  const server = Server.create();
+  const place = rt.signal("Ohio");
+  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  expect(shown(cities)).toEqual("loading");
+  expect(server.answer(rt, "Columbus")).toEqual(true);
+  expect(shown(cities)).toEqual("loading");   // queued, like any write
+  rt.flush();
+  expect(shown(cities)).toEqual("Columbus in Ohio");
+}
+
+@thread(main)
+async function greet(name: String): String {
+  return `Hi ${name}`;
+}
+
+@thread(main)
+test "a load that can't fail needs no throws, whether it awaits or not" {
+  const rt = manual();
+  const name = rt.signal("Ada");
+  const greeting = rt.load(move () => name.get(), async move (who) => await greet(who));
+  const shout = rt.load(move () => name.get(), async move (who: String): String => `${who}!`);
+  rt.flush();
+  expect(shown(greeting)).toEqual("Hi Ada");
+  expect(shown(shout)).toEqual("Ada!");
+  name.set("Lin");
+  rt.flush();
+  expect(shown(greeting)).toEqual("loading");
+  expect(shown(shout)).toEqual("loading");
+  rt.flush();
+  expect(shown(greeting)).toEqual("Hi Lin");
+  expect(shown(shout)).toEqual("Lin!");
+}
+
+@thread(main)
+test "a load's source and result can be different types" {
+  const rt = manual();
+  const server = Server.create();
+  const person = rt.signal(usize(2));
+  const name = rt.load(move () => person.get(), async move (index: usize): String throws NotReady => try await ask(server, `room ${index}`));
+  expect(server.answer(rt, "Ada")).toEqual(true);
+  rt.flush();
+  expect(shown(name)).toEqual("Ada in room 2");
+}
+
+@thread(main)
+test "a changed source cancels the load still running and starts another" {
+  const rt = manual();
+  const server = Server.create();
+  const place = rt.signal("Ohio");
+  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  const seen = Log.create();
+  rt.effect(move (): void => {
+    const text = try cities.get();
+    seen.add(i32(text.byteLength));
+  });
+  rt.flush();
+  place.set("Iowa");
+  rt.flush();
+  expect(server.asked).toEqual(2);
+  const late = server.answer(rt, "Columbus");   // Ohio's, for nobody
+  rt.flush();
+  expect(shown(cities)).toEqual("loading");
+  expect(seen.count()).toEqual(0);
+  expect(server.answer(rt, "Ames")).toEqual(true);
+  rt.flush();
+  expect(shown(cities)).toEqual("Ames in Iowa");
+  expect(seen.count()).toEqual(1);
+}
+
+@thread(main)
+test "an answer queued before its source changes isn't shown after" {
+  const rt = manual();
+  const server = Server.create();
+  const place = rt.signal("Ohio");
+  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  expect(server.answer(rt, "Columbus")).toEqual(true);   // queued first
+  place.set("Iowa");
+  rt.flush();
+  expect(shown(cities)).toEqual("loading");
+  rt.flush();
+  expect(shown(cities)).toEqual("loading");
+  expect(server.answer(rt, "Ames")).toEqual(true);
+  rt.flush();
+  expect(shown(cities)).toEqual("Ames in Iowa");
+}
+
+@thread(main)
+test "an answer still queued when its load is replaced is dropped" {
+  const rt = manual();
+  const server = Server.create();
+  const place = rt.signal("Ohio");
+  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  place.set("Iowa");
+  rt.flush();   // nothing reads the memo, so Ohio's load goes on
+  expect(server.asked).toEqual(1);
+  expect(server.answer(rt, "Columbus")).toEqual(true);
+  expect(shown(cities)).toEqual("loading");   // this read starts Iowa's
+  expect(server.asked).toEqual(2);
+  rt.flush();
+  expect(shown(cities)).toEqual("loading");
+}
+
+@thread(main)
+test "a load that throws has failed with its reason, until its source changes" {
+  const rt = manual();
+  const server = Server.create();
+  const place = rt.signal("Mars");
+  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  expect(server.answer(rt, "")).toEqual(true);
+  rt.flush();
+  expect(shown(cities)).toEqual("failed: no answer for Mars");
+  place.set("Ohio");
+  rt.flush();
+  expect(shown(cities)).toEqual("loading");
+  expect(server.answer(rt, "Columbus")).toEqual(true);
+  rt.flush();
+  expect(shown(cities)).toEqual("Columbus in Ohio");
+}
+
+@thread(main)
+test "a load whose source waits on another starts once that one is ready" {
+  const rt = manual();
+  const server = Server.create();
+  const place = rt.signal("Ohio");
+  const city = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  const weather = rt.load(move () => try city.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  rt.effect(move (): void => {
+    const text = try weather.get();
+  });
+  rt.flush();
+  expect(server.asked).toEqual(1);
+  expect(shown(weather)).toEqual("loading");
+  expect(server.answer(rt, "Columbus")).toEqual(true);
+  rt.flush();
+  expect(server.asked).toEqual(2);
+  expect(server.answer(rt, "Rain")).toEqual(true);
+  rt.flush();
+  expect(shown(weather)).toEqual("Rain in Columbus in Ohio");
+  place.set("Mars");
+  rt.flush();
+  expect(server.answer(rt, "")).toEqual(true);
+  rt.flush();
+  expect(shown(weather)).toEqual("failed: no answer for Mars");
+  expect(server.asked).toEqual(3);   // nothing to ask the weather of
+}
+
+@thread(main)
+test "what a load reads isn't tracked" {
+  const rt = manual();
+  const server = Server.create();
+  const place = rt.signal("Ohio");
+  const metric = rt.signal(true);
+  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => {
+    const unit = metric.get() ? "C" : "F";
+    const text = try await ask(server, name);
+    return `${text}, ${unit}`;
+  });
+  rt.effect(move (): void => {
+    const text = try cities.get();
+  });
+  expect(server.answer(rt, "21")).toEqual(true);
+  rt.flush();
+  expect(shown(cities)).toEqual("21 in Ohio, C");
+  metric.set(false);
+  rt.flush();
+  expect(shown(cities)).toEqual("21 in Ohio, C");
+  expect(server.asked).toEqual(1);
+}
+
+@thread(main)
+test "disposing a load's owner cancels it" {
+  const rt = manual();
+  const server = Server.create();
+  const place = rt.signal("Ohio");
+  const finished = Log.create();
+  const view = rt.root(move (): void => {
+    const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => {
+      const text = try await ask(server, name);
+      finished.add(1);
+      return text;
+    });
+  });
+  expect(server.asked).toEqual(1);
+  view.dispose();
+  const late = server.answer(rt, "Columbus");
+  rt.flush();
+  expect(finished.count()).toEqual(0);
 }
 
 // Reads a memo made after the one reading it, to close a cycle.

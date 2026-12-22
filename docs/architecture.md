@@ -100,8 +100,9 @@ doesn't compile, so a new platform's work list is the traits, its
   and publishes that runtime for as long as the App lives: `zapp`'s free
   `signal`, `asyncValue`, `memo`, `asyncMemo`, and `effect` make state in it,
   so window-building functions need no runtime parameter. `signal` and `memo`
-  take an `equals` too, in place of `rt.signalWith` and `rt.memoWith`, and
-  `signal` takes a compute, in place of `rt.signalFrom`.
+  take an `equals` too, in place of `rt.signalWith` and `rt.memoWith`;
+  `signal` takes a compute, in place of `rt.signalFrom`, and `memo` a source
+  and a load, in place of `rt.load`.
   `app.runtime()` gives the runtime itself, for `root`, `onCleanup`, and
   `untrack`. The runtime is held in a `Once` from `std/sync`, which can't be
   reset: call `App.create()` once per process (a second call stops the
@@ -1437,28 +1438,40 @@ rt.effect(move (): void => title.set(try greeting.get()));
 
 ### Async loads
 
-A memo that starts the work itself. Not implemented yet: testing it needs
-async test bodies in `z test`. The approved shape (the name `load` is not
-final; `asyncMemo` is the memo above):
+`rt.load(source, load)` makes an `AsyncMemo` that does its own loading, so
+nothing has to call `resolve`. Zapp's `memo` takes the same two functions.
 
 ```z
-const user = rt.load(move (scope: AsyncScope<User, FetchError>) => {
-  const id = userId.get();                                      // tracked
-  return scope.task(async move () => attempt await fetch(id));  // not tracked
-});
+const cities = rt.load(
+  move () => place.get(),                          // watched
+  async move (name) => try await fetchCities(name) // does the work
+);
 ```
 
-- Dependencies are the signals read before the function returns. Reads inside
-  the task are not tracked.
-- A re-run cancels the previous run's task before starting the new one.
-  Disposing the memo cancels its live task.
-- Tasks join one `TaskScope` the host supplies in `RuntimeOptions`. A memo
-  cannot own a scope of its own, because disposal is synchronous and a scope
-  only joins by awaiting `close()`.
-- It is read as an `AsyncValue<T>` (above), so effects wait on it the same
-  way. How a task's error `E` becomes the `String` failure reason, and
-  whether a re-run shows the last value while it loads, are not decided.
-- Async-closure sugar may come later; it must lower to this form.
+- `source` is tracked like any memo's compute, and `load` gets its value.
+  Reads inside `load` are never tracked, before or after an `await`: Z starts
+  async work in the call or later, depending on what else is running, so
+  tracking them would hold only sometimes. Read signals in `source`, in a
+  struct when `load` needs several.
+- It is loading from the start until `load` returns, and again from each
+  re-run until the new load returns. The result is queued like a write.
+- `load` throws `NotReady.failed(reason)` to fail with that reason. One that
+  can't fail needs no `throws`: `async move (name) => await greet(name)`.
+- `source` may read async values with `try`. While it throws `NotReady`,
+  nothing loads and the memo takes on that status, so a load can wait on
+  another's value.
+- A re-run cancels the previous load where it waits before starting the next
+  one, and disposing the memo's owner cancels it too. A result that arrives
+  anyway, or is still queued then, is dropped.
+- Like every memo, it re-runs when it's read after `source` changed. With no
+  effect or view reading it, a change loads nothing.
+- The `Runtime` holds its loads in one `TaskScope`. A program that ends
+  doesn't wait for them. Z frees a scope's finished tasks only when the scope
+  goes, so each load keeps about 220 bytes for the runtime's life, as each
+  `spawn` does for the App's.
+- `load` isn't an overload of `rt.memo` because Z overloads module functions
+  only, and `asyncMemo` keeps its name because Z can't choose between a
+  compute that throws and one that doesn't.
 
 ## Layout (`packages/layout`)
 

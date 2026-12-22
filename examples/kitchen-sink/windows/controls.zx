@@ -5,8 +5,8 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
-import { Signal } from "signals";
-import { Async, Button, Checkbox, Color, Column, ControlSize, Errored, Loading, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, asyncMemo, asyncValue, effect, signal, spawn } from "zapp";
+import { NotReady, Signal } from "signals";
+import { Async, Button, Checkbox, Color, Column, ControlSize, Errored, Loading, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, asyncMemo, asyncValue, effect, memo, signal, spawn } from "zapp";
 import { Window } from "zapp/window";
 import { FormRow } from "../components/form-row.zs";
 import { state } from "../state.zs";
@@ -17,23 +17,30 @@ async function fetchGreeting(): String {
   return "Hello from a worker thread";
 }
 
-// A profile from two loads at once. Each build loads them again, so the
-// Errored's retry reloads it; every other build's second load fails.
+// Pretend servers, one slower than the other. Every other build of the profile
+// below gets an error from the plan server.
 @thread(main)
-function profile(builds: Signal<i32>): View {
+async function fetchName(person: usize): String throws NotReady {
+  await delay(800);
+  if (person > 1) throw NotReady.failed("nobody by that number");
+  return person == 0 ? "Ada Lovelace" : "Grace Hopper";
+}
+
+@thread(main)
+async function fetchPlan(person: usize, build: i32): String throws NotReady {
+  await delay(1600);
+  if (build % 2 == 1) throw NotReady.failed("the plan server didn't answer");
+  return person == 0 ? "Pro" : "Team";
+}
+
+// The picked person's profile, from two loads at once. Picking another cancels
+// what is still loading and loads theirs; the Errored's retry builds it again.
+@thread(main)
+function profile(person: Signal<usize>, builds: Signal<i32>): View {
   const build = builds.peek() + 1;
   builds.set(build);
-  const name = asyncValue<String>();
-  const plan = asyncValue<String>();
-  spawn(async move (): void => {
-    await delay(800);
-    name.resolve("Ada Lovelace");
-  });
-  spawn(async move (): void => {
-    await delay(1600);
-    if (build % 2 == 1) plan.fail("the plan server didn't answer");
-    else plan.resolve("Pro");
-  });
+  const name = memo(move () => person.get(), async move (who) => try await fetchName(who));
+  const plan = memo(move () => person.get(), async move (who) => try await fetchPlan(who, build));
   return (
     <Column>
       <Text>{try name.get()}</Text>
@@ -68,6 +75,7 @@ export function controlsWindow(): Window {
     return kept < count ? kept : 1;
   });
   const agreed = signal(false);
+  const person = signal(usize(0));
   const builds = signal(0);
   const shared = state.get();
   return (
@@ -138,6 +146,7 @@ export function controlsWindow(): Window {
         </FormRow>
         <FormRow label="Boundaries">
           {/* One spinner until both loads are in, and one place for a failure. */}
+          <Segmented selection={person} options={Array<String>("Ada", "Grace")} />
           <Errored
             fallback={(reason, retry) => (
               <Row style={{ gap: 10, alignY: Align.center }}>
@@ -147,7 +156,7 @@ export function controlsWindow(): Window {
             )}
           >
             <Loading fallback={<Progress kind={ProgressKind.spinner} />}>
-              {profile(builds)}
+              {profile(person, builds)}
             </Loading>
           </Errored>
         </FormRow>
