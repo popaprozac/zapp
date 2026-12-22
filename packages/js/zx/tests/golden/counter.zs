@@ -9,16 +9,16 @@ function counter(): View {
   const draft = signal("");
   return (
     Column({ style: Style({ gap: 8 }), children: Array<View>(
-      Text({ color: move () => Color.secondaryLabel, value: move () => `Pressed ${count.get()} times` }),
+      Text({ color: move () => zxRead(Color.secondaryLabel), value: move () => `Pressed ${zxRead(count)} times` }),
       Row({ children: Array<View>(
         Button({ title: move () => "Add one", onPress: move () => count.set(count.get() + 1) }),
         Button({
-          title: move () => editing.get() ? "Done" : "Rename",
+          title: move () => zxRead(editing.get() ? "Done" : "Rename"),
           onPress: move () => editing.set(!editing.get()),
         }),
       ) }),
       
-      Show({ when: move () => editing.get(), child:
+      Show({ when: move () => zxRead(editing), child:
         move () => TextField({ value: draft, placeholder: move () => "New name" }),
       }),
     ) })
@@ -31,3 +31,4 @@ export function main(): i32 {
   app.open(Window({ title: move () => "zx", width: 360, height: 200, content: counter() }));
   return app.run();
 }
+import { read as zxRead } from "zapp";

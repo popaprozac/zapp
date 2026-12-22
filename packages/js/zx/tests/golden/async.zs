@@ -7,10 +7,10 @@ function profile(user: AsyncValue<String>): View {
   return (
     Scroll({ content:
       Async({
-        status: move () => user.state(),
+        status: move () => zxRead(user.state()),
         loading: move () => Text({ value: move () => "Loading…" }),
-        failed: move (reason) => Text({ value: move () => `failed: ${reason}` }),
-        ready: move () => Text({ selectable: move () => true, value: move () => try user.get() }),
+        failed: move (reason) => Text({ value: move () => `failed: ${zxRead(reason)}` }),
+        ready: move () => Text({ selectable: move () => true, value: move () => zxRead(try user.get()) }),
       }),
     })
   );
@@ -19,7 +19,7 @@ function profile(user: AsyncValue<String>): View {
 @thread(main)
 function card(): View {
   const plain = Pressable({ onPress: move () => console.log("plain"), content: move (state) => Text({ value: move () => "Hi" }) });
-  return Pressable({ onPress: move () => console.log("pressed"), content: move (state) => Text({ value: move () => state.pressed() ? "down" : "up" }) });
+  return Pressable({ onPress: move () => console.log("pressed"), content: move (state) => Text({ value: move () => zxRead(state.pressed() ? "down" : "up") }) });
 }
 
 @thread(main)
@@ -28,3 +28,4 @@ function spacer(): View {
   const label = "<Text>";
   return small && label != "" ? Spacer({}) : Spacer({});
 }
+import { read as zxRead } from "zapp";

@@ -666,6 +666,25 @@ export class Memo<T> {
   }
 }
 
+// A value given as a signal, a memo or itself: a signal or memo is read, as
+// get() does, so an effect calling read() follows it, and any other value
+// comes back as is. zx wraps a prop's value in it, so a prop takes either.
+// An AsyncValue or AsyncMemo isn't one of them: its get() throws, and Z wants
+// `try` exactly where a call can throw.
+@thread(main)
+export overload function read<T>(signal: Signal<T>): T {
+  return signal.get();
+}
+
+@thread(main)
+export overload function read<T>(memo: Memo<T>): T {
+  return memo.get();
+}
+
+export overload function read<T>(value: T): T {
+  return value;
+}
+
 // Thrown by AsyncValue.get() and AsyncMemo.get() while the value is loading or
 // after its load failed. An effect that throws it waits for the value (see
 // Runtime.effect); an asyncMemo that throws it takes on its status.

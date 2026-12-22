@@ -8,7 +8,9 @@ import { type Metadata, contract } from "../src/contract.ts";
 
 const rules = contract([JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "metadata.json"), "utf8")) as Metadata]);
 const golden = join(import.meta.dir, "golden");
-const zx = (source: string) => compile(source, "app.zx", rules);
+// The import zx adds after the last line when a value goes through zxRead;
+// the test for it keeps it.
+const zx = (source: string) => compile(source, "app.zx", rules).replace(/\n?import \{ read as zxRead \} from "zapp";\n$/, "");
 const fails = (source: string) => {
   try {
     zx(source);
@@ -71,16 +73,29 @@ test("an async closure prop's value is the body of an async closure", () => {
 });
 
 test("a closure prop gets its value as the body, or the closure made move", () => {
-  expect(zx("<Button title={name} onPress={save()} />")).toBe("Button({ title: move () => name, onPress: move () => save() })");
+  expect(zx("<Button title={name} onPress={save()} />")).toBe("Button({ title: move () => zxRead(name), onPress: move () => save() })");
   expect(zx("<Button title={() => name} onPress={move () => save()} />")).toBe(
     "Button({ title: move () => name, onPress: move () => save() })",
   );
   expect(zx("<Async status={s} loading={<Spacer/>} failed={why => <Spacer/>} ready={<Spacer/>} />")).toBe(
-    "Async({ status: move () => s, loading: move () => Spacer({}), failed: move (why) => Spacer({}), ready: move () => Spacer({}) })",
+    "Async({ status: move () => zxRead(s), loading: move () => Spacer({}), failed: move (why) => Spacer({}), ready: move () => Spacer({}) })",
   );
   expect(zx("<Pressable onPress={f()}><Spacer /></Pressable>")).toBe("Pressable({ onPress: move () => f(), content: move (state) => Spacer({}) })");
   expect(fails("<Async status={s} loading={<Spacer/>} failed={(a, b) => <Spacer/>} ready={<Spacer/>} />")).toBe(
     "app.zx:1:39: failed takes 1 parameters: (reason: String)",
+  );
+});
+
+test("a value prop reads a Signal or Memo given as is, through an import after the last line", () => {
+  expect(compile("const a = <Button title={name} />;\n", "app.zx", rules)).toBe(
+    'const a = Button({ title: move () => zxRead(name) });\nimport { read as zxRead } from "zapp";\n',
+  );
+  expect(zx("<Text>{count} of {total.get()}</Text>")).toBe("Text({ value: move () => `${zxRead(count)} of ${zxRead(total.get())}` })");
+  // A literal is never a signal, and 2 through read's generic would be an i32.
+  expect(zx("<Slider min={0} max={-1.5e3} value={v} />")).toBe("Slider({ min: move () => 0, max: move () => -1.5e3, value: v })");
+  expect(zx('<Text value={"a"} color={Option.none} />')).toBe('Text({ value: move () => "a", color: move () => Option.none })');
+  expect(compile('const a = <Button title="Save" onPress={save()} />;', "app.zx", rules)).toBe(
+    'const a = Button({ title: move () => "Save", onPress: move () => save() });',
   );
 });
 
@@ -97,9 +112,9 @@ test("text children follow JSX's whitespace rule and fill the first required Str
   expect(zx("<Text>  Hello   world </Text>")).toBe('Text({ value: move () => "  Hello   world " })');
   // Four lines in, four lines out: the text's line break goes after the value.
   expect(zx("<Text>\n  Hello\n  world\n</Text>")).toBe('Text({ value:\n  move () => "Hello world",\n\n})');
-  expect(zx("<Text>{a} {b}</Text>")).toBe("Text({ value: move () => `${a} ${b}` })");
+  expect(zx("<Text>{a} {b}</Text>")).toBe("Text({ value: move () => `${zxRead(a)} ${zxRead(b)}` })");
   expect(zx('<Text>say "hi" \\ now</Text>')).toBe('Text({ value: move () => "say \\"hi\\" \\\\ now" })');
-  expect(zx("<Text>`$ \\ {y}</Text>")).toBe("Text({ value: move () => `\\`$ \\\\ ${y}` })");
+  expect(zx("<Text>`$ \\ {y}</Text>")).toBe("Text({ value: move () => `\\`$ \\\\ ${zxRead(y)}` })");
   expect(zx("<Checkbox value={on}>Bold</Checkbox>")).toBe('Checkbox({ value: on, title: move () => "Bold" })');
 });
 
@@ -109,17 +124,17 @@ test("element children fill the one children, builder, or view field", () => {
   );
   expect(zx("<Column>\n  <Spacer />\n  {/* gap */}\n  {rest}\n</Column>")).toBe("Column({ children: Array<View>(\n  Spacer({}),\n  \n  rest,\n) })");
   expect(zx("<Row><>{a}<Spacer/></></Row>")).toBe("Row({ children: Array<View>(a,Spacer({}),) })");
-  expect(zx("<Show when={on}>\n  <Spacer />\n</Show>")).toBe("Show({ when: move () => on, child:\n  move () => Spacer({}),\n})");
+  expect(zx("<Show when={on}>\n  <Spacer />\n</Show>")).toBe("Show({ when: move () => zxRead(on), child:\n  move () => Spacer({}),\n})");
   expect(zx("<Loading fallback={<Spacer />}>\n  <Spacer />\n</Loading>")).toBe(
     "Loading({ fallback: move () => Spacer({}), child:\n  move () => Spacer({}),\n})",
   );
   expect(zx("<Scroll><Spacer /></Scroll>")).toBe("Scroll({ content: Spacer({}) })");
-  expect(zx("<Window title={t}>\n  <Spacer />\n</Window>")).toBe("Window({ title: move () => t, content:\n  Spacer({}),\n})");
+  expect(zx("<Window title={t}>\n  <Spacer />\n</Window>")).toBe("Window({ title: move () => zxRead(t), content:\n  Spacer({}),\n})");
 });
 
 test("a tag's type arguments go on the struct, as in TSX", () => {
   expect(zx("<Each<i32> items={all} key={(in n) => `${n}`}>{n => <Text>{n()}</Text>}</Each>")).toBe(
-    "Each<i32>({ items: move () => all, key: move (in n) => `${n}`, view: move (n) => Text({ value: move () => n() }) })",
+    "Each<i32>({ items: move () => zxRead(all), key: move (in n) => `${n}`, view: move (n) => Text({ value: move () => zxRead(n()) }) })",
   );
   expect(fails("x(<Each<Array<i32>")).toBe("app.zx:1:8: <Each>'s type arguments are never closed");
 });

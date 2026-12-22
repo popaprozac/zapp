@@ -100,10 +100,10 @@ test("a tag's hover lists its struct's fields, its doc, and what children fill",
 
 test("a prop's hover gives its type, its comment, whether it's required, and how a closure prop reads", () => {
   expect(hoverAt('return <Label col|or={Color.red} text="Hi" />;')?.markdown).toBe(
-    "```z\ncolor?: @thread(main) () => Color\n```\n\nthe label's color\n\nA prop of `<Label>`.\n\nzx makes the value a closure the view calls, so a signal read in it, as in `{flag.get()}`, keeps it current.",
+    "```z\ncolor?: @thread(main) () => Color\n```\n\nthe label's color\n\nA prop of `<Label>`.\n\nzx makes the value a closure the view calls, so a Signal or Memo given as is, as in `{flag}`, or read in it, as in `{!flag.get()}`, keeps it current.",
   );
   expect(hoverAt('return <Label color={Color.red} te|xt="Hi" />;')?.markdown).toBe(
-    "```z\ntext: @thread(main) () => String\n```\n\nWhat it says.\n\nA prop of `<Label>`. Required.\n\nzx makes the value a closure the view calls, so a signal read in it, as in `{flag.get()}`, keeps it current.",
+    "```z\ntext: @thread(main) () => String\n```\n\nWhat it says.\n\nA prop of `<Label>`. Required.\n\nzx makes the value a closure the view calls, so a Signal or Memo given as is, as in `{flag}`, or read in it, as in `{!flag.get()}`, keeps it current.",
   );
 });
 

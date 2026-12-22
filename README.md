@@ -53,7 +53,7 @@ One feature each, in `.zx`, run with `zapp dev` from the example's folder
 
 ## Checking the packages
 
-The packages build with the `z` compiler from z-lang d48405a3 or later. From
+The packages build with the `z` compiler from z-lang eb942cab or later. From
 the repository root:
 
 ```sh
