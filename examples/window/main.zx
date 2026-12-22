@@ -72,7 +72,7 @@ function run(): i32 {
     NamedWindow({ name: "palette", window: (key: String): Window => paletteWindow(), single: true })
   ));
   app.open(
-    <Window title="Window" ref={window} size={size} minWidth={480} minHeight={280} alwaysOnTop={onTop.get()}>
+    <Window title="Window" ref={window} size={size} minWidth={480} minHeight={280} alwaysOnTop={onTop}>
       <Column style={{ padding: Insets.all(20), gap: 12 }}>
         <Text>{`Open: ${openList()}`}</Text>
         <Row style={{ gap: 8 }}>

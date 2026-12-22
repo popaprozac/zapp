@@ -412,12 +412,12 @@ function sizeOf(node: Node, proposal: Proposal): Size {
     height: clampSet(own(style.height, proposal.height), style.minHeight, style.maxHeight),
   });
   let content = contentOf(node, assigned);
-  const measuredAt = valueOr(assigned.width, content.width);
+  const measuredAt = assigned.width ?? content.width;
   const width = clamp(atLeast(style.width, measuredAt, content.width), style.minWidth, style.maxWidth);
   if (width != measuredAt) {
     content = contentOf(node, Proposal({ width: width, height: assigned.height }));
   }
-  const height = clamp(atLeast(style.height, valueOr(assigned.height, content.height), content.height), style.minHeight, style.maxHeight);
+  const height = clamp(atLeast(style.height, assigned.height ?? content.height, content.height), style.minHeight, style.maxHeight);
   const size = Size({ width: width, height: height });
   node.remember(proposal, size);
   return size;
@@ -806,7 +806,7 @@ function atLeast(length: Length, proposed: f32, content: f32): f32 {
 
 // The space a fit axis is offered when its size overflows it, else none.
 function overflowed(length: Length, size: f32, space: Option<f32>): Option<f32> {
-  if (isFit(length) && size > valueOr(space, size)) return space;
+  if (isFit(length) && size > (space ?? size)) return space;
   return Option.none;
 }
 
@@ -841,17 +841,10 @@ function isSet(value: Option<f32>): boolean {
   };
 }
 
-function valueOr(value: Option<f32>, fallback: f32): f32 {
-  return match (value) {
-    some(number) => number;
-    none => fallback;
-  };
-}
-
 function sameAxis(first: Option<f32>, second: Option<f32>): boolean {
   const set = isSet(first);
   if (set != isSet(second)) return false;
-  return !set || valueOr(first, 0) == valueOr(second, 0);
+  return !set || (first ?? 0) == (second ?? 0);
 }
 
 function sameProposal(first: Proposal, second: Proposal): boolean {

@@ -60,8 +60,8 @@ async function greetSlowly(in name: String): String throws Nothing {
 function openOnWindow(window: WindowRef, answer: Signal<String>): void {
   spawn(async move (): void => {
     const options = OpenDialogOptions({ title: "Pick a file (a sheet on this window)" });
-    const path = await window.openFile(in options);
-    answer.set(chosen(in path));
+    const path = await window.openFile(in options) ?? "cancelled";
+    answer.set(path);
   });
 }
 
@@ -79,8 +79,8 @@ function askOnWindow(window: WindowRef, answer: Signal<String>): void {
 function openOnItsOwn(answer: Signal<String>): void {
   spawn(async move (): void => {
     const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
-    const path = await openFile(in options);
-    answer.set(chosen(in path));
+    const path = await openFile(in options) ?? "cancelled";
+    answer.set(path);
   });
 }
 
@@ -125,13 +125,6 @@ function clickLine(in click: NotificationClick): String {
   return `${click.id}${pressed}${typed}`;
 }
 
-function chosen(in path: Option<String>): String {
-  return match (path) {
-    some(text) => copy text;
-    none => "cancelled";
-  };
-}
-
 // The sidebar's right-click menu, built each time it opens: Reset shows only
 // when there's something to reset.
 function sidebarItems(): Array<MenuItem> {
@@ -153,7 +146,7 @@ function trayPanel(open: Signal<boolean>): View {
   return (
     <Column style={{ padding: Insets.all(12), gap: 8 }}>
       <Text font={Font.text(TextStyle.headline)}>Kitchen Sink</Text>
-      <Text>count = {count.get()}</Text>
+      <Text>count = {count}</Text>
       <Row style={{ gap: 6 }}>
         <Button size={ControlSize.small} onPress={count.set(count.get() + 1)}>Add One</Button>
         <Button size={ControlSize.small} onPress={count.set(0)}>Reset</Button>
@@ -342,19 +335,19 @@ function run(): i32 {
           })}
         >
           {(state: PressState) => (
-            <Text color={state.pressed() ? Color.onAccent : Color.label}>Pressable card: {cardPresses.get()} presses</Text>
+            <Text color={state.pressed() ? Color.onAccent : Color.label}>Pressable card: {cardPresses} presses</Text>
           )}
         </Pressable>
         <PaintedCard title="A painted card" />
         {/* The details grow open and shrink shut; the views below them slide. */}
         <Button size={ControlSize.small} onPress={animate(() => details.set(!details.get()))}>{details.get() ? "Hide details" : "Show details"}</Button>
-        <Show when={details.get()}>
+        <Show when={details}>
           <Column
             style={{ width: Length.grow(1), padding: Insets.all(8), gap: 6 }}
             box={Box({ background: Color.surface, border: Border({ width: 1 }), radius: 6 })}
           >
             <Text>Shown by Show</Text>
-            <Button size={ControlSize.small} onPress={detailPresses.set(detailPresses.get() + 1)}>Pressed {detailPresses.get()}</Button>
+            <Button size={ControlSize.small} onPress={detailPresses.set(detailPresses.get() + 1)}>Pressed {detailPresses}</Button>
           </Column>
         </Show>
         {dropZone()}
@@ -367,8 +360,8 @@ function run(): i32 {
         >
           <Text>Peach in light, navy in dark</Text>
         </Row>
-        <Text font={Font.monospaced(SystemFont({ size: 12 }))}>count = {count.get()}</Text>
-        <Text>text field = "{note.get()}"</Text>
+        <Text font={Font.monospaced(SystemFont({ size: 12 }))}>count = {count}</Text>
+        <Text>text field = "{note}"</Text>
         <Button kind={ButtonKind.destructive} size={ControlSize.small} tint={Color.danger} onPress={count.set(0)}>Reset count</Button>
         <Row style={{ gap: 6, alignY: Align.center }}>
           <Button size={ControlSize.small} onPress={pageZoom.set(pageZoom.get() - 0.1)}>Page −</Button>
@@ -382,9 +375,9 @@ function run(): i32 {
           <Button kind={ButtonKind.plain} onPress={mainWindow.center()}>mainWindow.center()</Button>
           <Button size={ControlSize.large} onPress={mainWindow.zoom()}>mainWindow.zoom()</Button>
           <Button kind={ButtonKind.destructive} onPress={mainWindow.close()}>mainWindow.close()</Button>
-          <Text>count = {count.get()}</Text>
+          <Text>count = {count}</Text>
           <Spacer />
-          <Text>Submitted {submits.get()} →</Text>
+          <Text>Submitted {submits} →</Text>
           <TextField value={note} onSubmit={submits.set(submits.get() + 1)} style={{ width: Length.grow(1), maxWidth: 280 }} />
         </Row>
         {/* The names app.windows() gave; the page's Windows section opens the same ones. */}
@@ -410,7 +403,7 @@ function run(): i32 {
         {/* Tracked reads: each updates as you switch apps, change the appearance, plug in a display, or sleep the Mac. */}
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>System:</Text>
-          <Text lines={1} style={{ width: Length.grow(1) }}>{appActive() ? "in front" : "behind"}, {appearance() == Appearance.dark ? "dark" : "light"}, {screensLabel()}, woke {wakes.get()} times</Text>
+          <Text lines={1} style={{ width: Length.grow(1) }}>{appActive() ? "in front" : "behind"}, {appearance() == Appearance.dark ? "dark" : "light"}, {screensLabel()}, woke {wakes} times</Text>
         </Row>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>Sticky note at {i32(stickyAt.get().x)},{i32(stickyAt.get().y)} (drag it, or):</Text>
@@ -427,24 +420,24 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={openOnWindow(mainWindow, answered)}>Open… (sheet)</Button>
           <Button size={ControlSize.small} onPress={askOnWindow(mainWindow, answered)}>Ask… (sheet)</Button>
           <Button size={ControlSize.small} onPress={openOnItsOwn(answered)}>Open… (app panel)</Button>
-          <Text lines={1} style={{ width: Length.grow(1) }}>{answered.get()}</Text>
+          <Text lines={1} style={{ width: Length.grow(1) }}>{answered}</Text>
         </Row>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>Notifications from native:</Text>
           <Button size={ControlSize.small} onPress={notifyFromNative(notified, notifications)}>Notify</Button>
           <Button size={ControlSize.small} onPress={removeNotification(`native-${notifications.get()}`)}>Remove Last</Button>
-          <Text lines={1} style={{ width: Length.grow(1) }}>{notified.get()}; last clicked: {clicked.get() == "" ? "none" : clicked.get()}</Text>
+          <Text lines={1} style={{ width: Length.grow(1) }}>{notified}; last clicked: {clicked.get() == "" ? "none" : clicked.get()}</Text>
         </Row>
-        <WebView entry="web/index.html" ref={page} inspectable zoom={pageZoom.get()} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} />
+        <WebView entry="web/index.html" ref={page} inspectable zoom={pageZoom} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} />
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>The page, from Z:</Text>
           <Button size={ControlSize.small} onPress={page.reload()}>Reload</Button>
           <Button size={ControlSize.small} onPress={page.goBack()}>Back</Button>
           <Button size={ControlSize.small} onPress={page.goForward()}>Forward</Button>
           <Button size={ControlSize.small} onPress={readPage(page, pageRead)}>Read</Button>
-          <Text lines={1} style={{ width: Length.grow(1) }}>{pageRead.get()}</Text>
+          <Text lines={1} style={{ width: Length.grow(1) }}>{pageRead}</Text>
         </Row>
-        <Text lines={1} style={{ width: Length.grow(1) }}>Last page event (sent over a channel): {last.get()}</Text>
+        <Text lines={1} style={{ width: Length.grow(1) }}>Last page event (sent over a channel): {last}</Text>
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>Window size (drag an edge, or):</Text>
           <Button size={ControlSize.small} onPress={animate(() => size.set(Size({ width: 1000, height: 700 })))}>Default</Button>
@@ -452,7 +445,7 @@ function run(): i32 {
           <Text lines={1} style={{ width: Length.grow(1) }}>{`${i32(math.trunc(size.get().width + 0.5))}x${i32(math.trunc(size.get().height + 0.5))}`}</Text>
         </Row>
         <Text align={TextAlign.trailing} selectable style={{ width: Length.grow(1) }}>
-          Native view of window signals: fullscreen={fullscreen.get()} zoomed={zoomed.get()} focused={focused.get()}
+          Native view of window signals: fullscreen={fullscreen} zoomed={zoomed} focused={focused}
         </Text>
       </Column>
     </Window>

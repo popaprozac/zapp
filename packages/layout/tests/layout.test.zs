@@ -39,22 +39,15 @@ function box(style: Style, probe: Probe): Node {
 function stretchy(style: Style, probe: Probe): Node {
   return Node.leaf(style, Measure.create(move (proposal: Proposal): Size => {
     probe.count();
-    return Size({ width: widthOr(proposal, probe.width), height: probe.height });
+    return Size({ width: proposal.width ?? probe.width, height: probe.height });
   }));
-}
-
-function widthOr(proposal: Proposal, fallback: f32): f32 {
-  return match (proposal.width) {
-    some(width) => width;
-    none => fallback;
-  };
 }
 
 // A leaf like text: one line `ideal` wide, wrapped into as many lines as a
 // narrower proposal needs. Zero, like none, asks for one line.
 function wrapping(ideal: f32, line: f32): Node {
   return Node.leaf(Style(), Measure.create(move (proposal: Proposal): Size => {
-    const width = widthOr(proposal, ideal);
+    const width = proposal.width ?? ideal;
     if (width <= 0 || width >= ideal) return Size({ width: ideal, height: line });
     let lines: f32 = 1;
     while (lines * width < ideal) {
@@ -106,14 +99,14 @@ function pane(): Pane {
   const spacer = Node.container(Style({ width: Length.grow(1) }));
   const search = Node.leaf(Style({ width: Length.grow(1), maxWidth: 200 }), Measure.create(move (proposal: Proposal): Size => {
     probe.count();
-    return Size({ width: widthOr(proposal, 0), height: 22 });
+    return Size({ width: proposal.width ?? 0, height: 22 });
   }));
   const content = Node.container(Style({ stack: Stack.row, width: Length.grow(1), height: Length.grow(1) }));
   const sidebar = Node.container(Style({ width: Length.fixed(120), height: Length.grow(1) }));
   const webview = Node.container(Style({ width: Length.grow(1), height: Length.grow(1) }));
   const label = Node.leaf(Style({ width: Length.grow(1) }), Measure.create(move (proposal: Proposal): Size => {
     probe.count();
-    return Size({ width: widthOr(proposal, 0), height: status.height });
+    return Size({ width: proposal.width ?? 0, height: status.height });
   }));
   toolbar.append(button);
   toolbar.append(spacer);
@@ -353,7 +346,7 @@ test "a fit child wider than its column wraps to the column's width" {
 
 test "a leaf its max width clamps is measured again at that width" {
   const text = Node.leaf(Style({ maxWidth: 150 }), Measure.create(move (proposal: Proposal): Size => {
-    const width = widthOr(proposal, 300);
+    const width = proposal.width ?? 300;
     if (width >= 300) return Size({ width: width, height: 20 });
     return Size({ width: width, height: 40 });
   }));

@@ -75,7 +75,7 @@ export function controlsWindow(): Window {
         </FormRow>
         <Checkbox value={enabled} title="Controls enabled" />
         <FormRow label={live.get() ? "Live" : "Paused"}>
-          <Switch value={live} label="Live" enabled={enabled.get()} />
+          <Switch value={live} label="Live" enabled={enabled} />
           <Text
             value={(): String => {
               if (live.get()) return "on: the spinner below turns";
@@ -86,7 +86,7 @@ export function controlsWindow(): Window {
         </FormRow>
         <FormRow label="Volume">
           {/* Huge raises the range to 200; removing it clamps a volume over 100 to 100. */}
-          <Slider value={volume} max={huge.get() ? 200.0 : 100.0} enabled={enabled.get()} />
+          <Slider value={volume} max={huge.get() ? 200.0 : 100.0} enabled={enabled} />
           <Text style={{ width: Length.fixed(30) }} align={TextAlign.trailing}>{`${i32(math.trunc(volume.get() + 0.5))}`}</Text>
         </FormRow>
         <FormRow label="Size">
@@ -96,11 +96,11 @@ export function controlsWindow(): Window {
               if (huge.get()) return Array<String>("Small", "Medium", "Large", "Huge");
               return Array<String>("Small", "Medium", "Large");
             }}
-            enabled={enabled.get()}
+            enabled={enabled}
           />
-          <Segmented selection={size} options={Array<String>("S", "M", "L")} size={ControlSize.small} enabled={enabled.get()} />
+          <Segmented selection={size} options={Array<String>("S", "M", "L")} size={ControlSize.small} enabled={enabled} />
           <Spacer />
-          <Text color={Color.secondaryLabel}>index {size.get()}</Text>
+          <Text color={Color.secondaryLabel}>index {size}</Text>
         </FormRow>
         <FormRow label="">
           <Button
@@ -115,7 +115,7 @@ export function controlsWindow(): Window {
           <Progress value={volume.get() / 100.0} />
         </FormRow>
         <FormRow label="Spinner">
-          <Show when={live.get()}><Progress kind={ProgressKind.spinner} /></Show>
+          <Show when={live}><Progress kind={ProgressKind.spinner} /></Show>
         </FormRow>
         <FormRow label="Async">
           {/* One view per status, like a match on it. */}

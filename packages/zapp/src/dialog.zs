@@ -92,8 +92,5 @@ function answer<T>(sender: OneshotSender<Option<T>>): @thread(main) (answer: Opt
 @thread(main)
 async function answered<T>(receiver: Receiver<Option<T>>): Option<T> {
   const got = await receiver.receive();
-  return match (got) {
-    some(answer) => answer;
-    none => Option<T>.none;
-  };
+  return move got ?? Option<T>.none;
 }

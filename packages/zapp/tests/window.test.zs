@@ -1689,8 +1689,5 @@ async function waitFor(asked: Asked): boolean {
   let live = asked;
   live.senders.push(sender);
   const got = await receiver.receive();
-  return match (got) {
-    some(agreed) => agreed;
-    none => false;
-  };
+  return got ?? false;
 }

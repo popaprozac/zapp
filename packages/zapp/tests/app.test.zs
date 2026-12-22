@@ -9,7 +9,7 @@ import { Button, Column, Each, Show, Spacer, Text } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Appearance, Box, Curve, ImageSource, Screen, WindowState } from "../src/host.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
-import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, memoWith, signal, signalWith, spawn } from "../src/zapp.zs";
+import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, signal, spawn } from "../src/zapp.zs";
 import { NamedWindow, OpenWindow, TitleBar, Window, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
@@ -444,8 +444,8 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
   let app = App.publishing(host);
   const count = signal(i32(1));
   const doubled = memo(move (): i32 => count.get() * 2);
-  const name = signalWith("a", (in previous: String, in next: String): boolean => previous == next);
-  const shout = memoWith(move (): String => `${name.get()}!`, (in previous: String, in next: String): boolean => previous == next);
+  const name = signal("a", (in previous: String, in next: String): boolean => previous == next);
+  const shout = memo(move (): String => `${name.get()}!`, (in previous: String, in next: String): boolean => previous == next);
   let seen = new Log({ lines: Array<String>() });
   effect(move (): void => seen.add(`${doubled.get()} ${shout.get()}`));
   app.settle();     // the app's flush runs the effect, so they share a runtime

@@ -103,14 +103,6 @@ function index(in answer: Option<usize>): String {
 }
 
 @thread(main)
-function path(in answer: Option<String>): String {
-  return match (answer) {
-    some(text) => copy text;
-    none => "none";
-  };
-}
-
-@thread(main)
 test "an alert sheet answers with the button that ended it" {
   const window = hidden();
   let answers = new Answers({ lines: Array<String>() });
@@ -132,7 +124,7 @@ test "an alert sheet answers with the button that ended it" {
 test "a cancelled panel sheet answers none" {
   const window = hidden();
   let answers = new Answers({ lines: Array<String>() });
-  saveFile(SaveDialogOptions({ defaultName: "notes.txt" }), window.windowNumber, move (answer: Option<String>): void => answers.add(path(in answer)));
+  saveFile(SaveDialogOptions({ defaultName: "notes.txt" }), window.windowNumber, move (answer: Option<String>): void => answers.add(move answer ?? "none"));
   const sheet = window.attachedSheet;
   expect(sheet != null).toEqual(true);
   if (sheet != null) window.endSheet(sheet, returnCode: AppKit.NSModalResponseCancel);
@@ -146,14 +138,14 @@ test "a dialog for a window that's gone, or a ref with no window, answers none a
   tasks.schedule(thread.main, async move (): void => {
     const open = OpenDialogOptions();
     const picked = await openFileOn(in open, 987654321);
-    answers.add(path(in picked));
+    answers.add(move picked ?? "none");
     const ask = MessageOptions({ message: "Gone" });
     const pressed = await messageOn(in ask, 987654321);
     answers.add(index(in pressed));
     const ref = new WindowRef();
     const save = SaveDialogOptions();
     const saved = await ref.saveFile(in save);
-    answers.add(path(in saved));
+    answers.add(move saved ?? "none");
   });
   expect(answers.take()).toEqual("none, none, none");
 }
