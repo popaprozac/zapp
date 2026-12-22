@@ -152,6 +152,23 @@ test "a page's post reaches Z and other pages, not itself" {
 }
 
 @thread(main)
+test "Z's post outside a page's message asks to settle after the current event" {
+  const presence = new Channel<Cursor>();
+  const replies = new Channel<Cursor>();
+  const heard = new Heard({ lines: Array<String>() });
+  let session = BridgeSession.create(Bridge({ channels: Array<BridgeChannel>(BridgeChannel.post("presence", presence), BridgeChannel.listen("replies", replies)) }));
+  session.bind(Caller({ window: 1 }), move (): void => heard.add("settle"), move (): void => heard.add("soon"));
+  const echo = presence.listen(move (in cursor: Cursor): void => replies.post(Cursor({ line: cursor.line + 1, column: 0 })));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"post\",\"name\":\"presence\"}\n{\"line\":1,\"column\":0}");
+  expect(heard.lines.length).toEqual(0);        // its own message settles after
+  replies.post(Cursor({ line: 9, column: 0 }));
+  expect(heard.lines.length).toEqual(1);
+  expect(heard.lines[0]).toEqual("soon");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[],"messages":[{"name":"replies","message":{"line":2,"column":0}},{"name":"replies","message":{"line":9,"column":0}}],"errors":[]})`);
+}
+
+@thread(main)
 test "untyped signals hold JSON text and refuse anything else" {
   const rt = new Runtime(RuntimeOptions());
   const layout = rt.signal("null");
@@ -202,7 +219,7 @@ test "a withCaller command gets the window its session is bound to" {
   }));
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"window\",\"id\":1}\n{\"value\":{}}");
-  session.bind(Caller({ window: 42 }), move (): void => {});
+  session.bind(Caller({ window: 42 }), move (): void => {}, move (): void => {});
   session.receive("{\"kind\":\"call\",\"name\":\"window\",\"id\":2}\n{\"value\":{}}");
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":0}}},{"id":2,"result":{"ok":{"value":42}}}],"messages":[],"errors":[]})`);
 }
@@ -243,7 +260,7 @@ async function callerWindow(in caller: Caller, in input: Nothing): i32 throws No
 @thread(main)
 test "a caller task gets the calling page's window" {
   let session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.taskWithCaller("where", callerWindow)) }));
-  session.bind(Caller({ window: 7 }), (): void => {});
+  session.bind(Caller({ window: 7 }), (): void => {}, (): void => {});
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"where\",\"id\":1}\n{\"value\":{}}");
   expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}}],"messages":[],"errors":[]})`);
@@ -270,7 +287,7 @@ test "a reply sent later settles to go out, and goes nowhere once the page close
       return Option.none;
     },
   })) }));
-  session.bind(Caller({ window: 1 }), move (): void => heard.add("settle"));
+  session.bind(Caller({ window: 1 }), move (): void => heard.add("settle"), (): void => {});
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"later\",\"id\":1}\n{\"value\":null}");
   expect(session.batch()).toEqual("");          // nothing until it replies

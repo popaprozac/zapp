@@ -1,0 +1,51 @@
+@thread(main);
+
+// Keys: shortcuts for one window, which run while it's the key window, and a
+// global shortcut, which runs whichever app is in front. Another app's global
+// shortcut on the same key wins over a window's.
+import console from "std/console";
+import { Insets, Style } from "layout";
+import { App, Column, GlobalShortcut, Text, TextArea, View, signal } from "zapp";
+import { Window, WindowRef, WindowShortcut } from "zapp/window";
+import { Key, Shortcut } from "zapp/menu";
+
+function run(): i32 {
+  let app = App.create();
+  const text = signal("Edit this, then press ⌘S.");
+  const saved = signal("Edit this, then press ⌘S.");
+  const presses = signal(i32(0));
+  const window = new WindowRef();
+  // ⌃⌥⌘J from any app brings the window forward. macOS refuses a key
+  // another app holds; the error says so.
+  const registered = attempt app.globalShortcuts(Array<GlobalShortcut>(
+    GlobalShortcut({ shortcut: Shortcut({ key: Key.j, control: true, option: true }), onPress: move () => {
+      presses.set(presses.get() + 1);
+      window.focus();
+    } })
+  ));
+  match (registered) {
+    success => {}
+    failure(error) => console.log(error.message);
+  }
+  app.open(
+    <Window title="Shortcuts" width={460} height={260} ref={window}
+      shortcuts={Array<WindowShortcut>(
+        // While there's nothing to save, ⌘S goes on to the text area and the
+        // menu bar as if there were no shortcut.
+        WindowShortcut({ shortcut: Shortcut({ key: Key.s }), enabled: move () => text.get() != saved.get(), onPress: move () => saved.set(text.get()) }),
+        WindowShortcut({ shortcut: Shortcut({ key: Key.k, option: true }), onPress: move () => text.set("") })
+      )}>
+      <Column style={{ padding: Insets.all(20), gap: 10 }}>
+        <TextArea value={text} />
+        <Text>{text.get() == saved.get() ? "Saved" : "Edited: ⌘S saves"}</Text>
+        <Text>⌥⌘K clears the text.</Text>
+        <Text>{`⌃⌥⌘J from any app brings this window forward (pressed ${presses.get()} times).`}</Text>
+      </Column>
+    </Window>
+  );
+  return app.run();
+}
+
+export function main(): i32 {
+  return run();
+}

@@ -148,8 +148,20 @@ export class MacHost implements Host {
   function setDockShown(shown: boolean): void {
     const application = WebKit.NSApplication.sharedApplication;
     application.setActivationPolicy(shown ? WebKit.NSApplicationActivationPolicyRegular : WebKit.NSApplicationActivationPolicyAccessory);
+    if (!shown) return;
+    // The icon comes back after this call, without the badge App sets right
+    // after it: set the tile's badge again once it has.
+    WebKit.NSOperationQueue.mainQueue.addOperationWithBlock(move (): void => {
+      const tile = WebKit.NSApplication.sharedApplication.dockTile;
+      const label = tile.badgeLabel;
+      if (label == null) return;
+      tile.badgeLabel = null;   // the same label again could be skipped
+      tile.badgeLabel = label;
+      tile.display();
+    });
   }
 
+  // Showing the icon again clears its badge, so App sets it after each show.
   function setDockBadge(in label: String): void {
     const tile = WebKit.NSApplication.sharedApplication.dockTile;
     if (label == "") {
@@ -157,6 +169,7 @@ export class MacHost implements Host {
     } else {
       tile.badgeLabel = copy label;
     }
+    tile.display();   // an app that started with no Dock icon shows the label only then
   }
 
   // AppKit asks the delegate for it each time the Dock opens the menu.

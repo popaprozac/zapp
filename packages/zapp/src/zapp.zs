@@ -616,15 +616,10 @@ export class App {
     const quits = weak this;
     this.host.setDockMenu(in dock.menu, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
     if (!hasBadge(in dock)) this.host.setDockBadge("");   // a badge an earlier Dock set
+    // One effect, so the badge is set again after each show: macOS clears
+    // it when the icon comes back.
     let effects = Array<@thread(main) () => void throws NotReady>();
-    match (dock.shown) {
-      some(read) => effects.push(dockShownEffect(weak this, read));
-      none => {}
-    }
-    match (dock.badge) {
-      some(read) => effects.push(dockBadgeEffect(weak this, read));
-      none => {}
-    }
+    effects.push(dockEffect(weak this, dock.shown, dock.badge));
     const running = new DockEffects({ items: effects });
     const rt = this.rt;
     this.dockOwner = Option.some(this.rt.root(move (): void => {
@@ -1105,18 +1100,22 @@ function hasBadge(in dock: Dock): boolean {
 }
 
 @thread(main)
-function dockShownEffect(link: Weak<App>, read: @thread(main) () => boolean throws NotReady): @thread(main) () => void throws NotReady {
+function dockEffect(link: Weak<App>, shown: Option<@thread(main) () => boolean throws NotReady>, badge: Option<@thread(main) () => String throws NotReady>): @thread(main) () => void throws NotReady {
   return move (): void => {
-    const value = try read();
-    dockShownApp(in link, value);
-  };
-}
-
-@thread(main)
-function dockBadgeEffect(link: Weak<App>, read: @thread(main) () => String throws NotReady): @thread(main) () => void throws NotReady {
-  return move (): void => {
-    const label = try read();
-    dockBadgeApp(in link, label);
+    match (in shown) {
+      some(read) => {
+        const value = try read();
+        dockShownApp(in link, value);
+      }
+      none => {}
+    }
+    match (in badge) {
+      some(read) => {
+        const label = try read();
+        dockBadgeApp(in link, label);
+      }
+      none => {}
+    }
   };
 }
 

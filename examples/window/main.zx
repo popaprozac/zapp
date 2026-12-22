@@ -1,0 +1,99 @@
+@thread(main);
+
+// Windows: named windows opened by key, a single one, the open windows as
+// a list, and a window's size, position and options from code.
+import math from "std/math";
+import { Align, Insets, Size, Style } from "layout";
+import { App, Button, Checkbox, Column, Row, Text, TextArea, View, animate, signal } from "zapp";
+import { NamedWindow, Window, WindowRef, allWindows, closeWindow, openWindow } from "zapp/window";
+import { Signal } from "signals";
+
+// The open windows by name and key, the focused one marked. A view that
+// reads allWindows() updates as windows open, close and take focus.
+function openList(): String {
+  let list = "";
+  const windows = allWindows();
+  for (const open of windows) {
+    const name = open.name == "" ? "main" : open.key == "" ? copy open.name : `${open.name} ${open.key}`;
+    const shown = open.focused ? `${name} (focused)` : name;
+    list = list == "" ? shown : `${list}, ${shown}`;
+  }
+  return list;
+}
+
+// A new note each time, by the next number. A set shows in get() only after
+// the next flush, so the new number is worked out once.
+function newNote(count: Signal<i32>): void {
+  const next = count.get() + 1;
+  count.set(next);
+  openWindow("note", `${next}`);
+}
+
+// One window per key: opening "note" with a key that's open brings that
+// window to the front instead.
+function noteWindow(key: String): Window {
+  const text = signal(`Note ${key}`);
+  return (
+    <Window title={`Note ${key}`} width={300} height={200}>
+      <Column style={{ padding: Insets.all(12) }}>
+        <TextArea value={text} />
+      </Column>
+    </Window>
+  );
+}
+
+// Single: there's only ever one, which an opening brings to the front. It
+// floats over other apps' windows and can't be resized, minimized or zoomed.
+function paletteWindow(): Window {
+  return (
+    <Window title="Palette" width={240} height={120} resizable={false} alwaysOnTop={true} minimizable={false} zoomable={false}>
+      <Column style={{ padding: Insets.all(12), gap: 8 }}>
+        <Text>One palette, on top of every app.</Text>
+        <Button onPress={closeWindow("palette")}>Close</Button>
+      </Column>
+    </Window>
+  );
+}
+
+function sizeLine(size: Size): String {
+  return `${i32(math.trunc(size.width + 0.5))} × ${i32(math.trunc(size.height + 0.5))}`;
+}
+
+function run(): i32 {
+  let app = App.create();
+  const notes = signal(i32(0));
+  // Two-way: dragging the window's edge writes it, and setting it resizes the
+  // window, smoothly under animate().
+  const size = signal(Size({ width: 560, height: 320 }));
+  const onTop = signal(false);
+  const window = new WindowRef();
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "note", window: (key: String): Window => noteWindow(key) }),
+    NamedWindow({ name: "palette", window: (key: String): Window => paletteWindow(), single: true })
+  ));
+  app.open(
+    <Window title="Window" ref={window} size={size} minWidth={480} minHeight={280} alwaysOnTop={onTop.get()}>
+      <Column style={{ padding: Insets.all(20), gap: 12 }}>
+        <Text>{`Open: ${openList()}`}</Text>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={newNote(notes)}>New Note</Button>
+          <Button onPress={openWindow("note", "1")}>Note 1</Button>
+          <Button onPress={closeWindow("note")}>Close Notes</Button>
+          <Button onPress={openWindow("palette")}>Palette</Button>
+        </Row>
+        <Text>{`Size: ${sizeLine(size.get())}`}</Text>
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          <Button onPress={animate(() => size.set(Size({ width: 560, height: 320 })))}>Small</Button>
+          <Button onPress={animate(() => size.set(Size({ width: 820, height: 520 })))}>Large</Button>
+          <Button onPress={window.center({ animate: true })}>Center</Button>
+          <Checkbox value={onTop} title="Keep on top" />
+        </Row>
+      </Column>
+    </Window>
+  );
+  return app.run();   // until the last window closes
+}
+
+export function main(): i32 {
+  return run();
+}

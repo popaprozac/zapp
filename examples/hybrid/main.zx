@@ -1,0 +1,95 @@
+@thread(main);
+
+// An app whose UI is a web page, as in Tauri or Wails: a window filled by a
+// WebView, with Z behind it. The page calls Z's commands and awaits what
+// they return, Z and the page send each other messages, Z sends the page how
+// long it has been running every second, and the page uses native dialogs,
+// the clipboard and notifications through grants.
+import console from "std/console";
+import { build } from "std/build";
+import { delay } from "std/time";
+import { App, WebView, spawn } from "zapp";
+import { TitleBar, Window } from "zapp/window";
+import { Bridge, BridgeChannel, BridgeCommand, Channel, Nothing } from "zapp/bridge";
+import { clipboardWriteText, dialogOpenFile, notificationNotify, windowDoubleClickTitleBar, windowStartDragging } from "zapp/grants";
+import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
+
+// What Z and the page send each other on the "messages" channel.
+export struct Message {
+  text: String;
+}
+
+// What Z sends the page every second on the "ticks" channel.
+export struct Tick {
+  seconds: i32;   // since the app started
+}
+
+// `await zapp.commands.greet(name)` on the page.
+function greet(in name: String): String throws Nothing {
+  return name == "" ? "Hello from Z!" : `Hello, ${name}, from Z!`;
+}
+
+// A task: the window keeps running while it waits, and the page can cancel
+// the call with an AbortSignal.
+async function count(in seconds: i32): String throws Nothing {
+  await delay(u64(seconds) * 1000);
+  return `Z counted to ${seconds}`;
+}
+
+function run(): i32 {
+  let app = App.create();
+  let messages = new Channel<Message>();
+  // Every post, the page's and Z's own from the menu: zapp dev prints what Z
+  // logs.
+  const heard = messages.listen((in message: Message): void => {
+    console.log(`Z heard: ${message.text}`);
+  });
+  // An event from Z every second, as Wails' template sends the time.
+  let ticks = new Channel<Tick>();
+  spawn(async move (): void => {
+    let seconds: i32 = 0;
+    while (true) {
+      await delay(1000);
+      seconds = seconds + 1;
+      ticks.post(Tick({ seconds: seconds }));
+    }
+  });
+  app.menu(Menu({ items: Array<MenuItem>(
+    MenuItem.app,
+    MenuItem.edit,
+    MenuItem.submenu({ title: "Page", items: Array<MenuItem>(
+      MenuItem.item({
+        title: () => "Send a Message",
+        shortcut: Shortcut({ key: Key.j }),
+        onSelect: move () => messages.post(Message({ text: "Hello from the menu bar" })),
+      })
+    )}),
+    MenuItem.window
+  )}));
+  // What the page may reach: connect("hybrid") in web/app.js.
+  const bridge = Bridge({
+    name: "hybrid",
+    commands: Array<BridgeCommand>(
+      BridgeCommand.sync("greet", greet),
+      BridgeCommand.task("count", count),
+      dialogOpenFile(),
+      clipboardWriteText(),
+      notificationNotify(),
+      windowStartDragging(),
+      windowDoubleClickTitleBar()
+    ),
+    channels: Array<BridgeChannel>(BridgeChannel.both("messages", messages), BridgeChannel.listen("ticks", ticks)),
+  });
+  // No title text: the page draws the top of the window and its
+  // data-zapp-drag header moves it.
+  app.open(
+    <Window title="Hybrid" width={720} height={560} minWidth={480} minHeight={420} titleBar={TitleBar.hidden}>
+      <WebView entry="web/index.html" bridge={bridge} inspectable={!build.release} />
+    </Window>
+  );
+  return app.run();
+}
+
+export function main(): i32 {
+  return run();
+}

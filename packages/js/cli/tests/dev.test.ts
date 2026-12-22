@@ -87,6 +87,22 @@ test("the app runs from build/dev/<name>.app, whose Info.plist is zapp.json's an
   expect(readFileSync(join(folder, "registered"), "utf8")).toBe(`-f ${bundle}\n-u ${bundle}\n`);
 });
 
+test("an app with no dev in zapp.json runs from its bundle with no dev server or relay", async () => {
+  app("bun server.ts", `echo "ran $0 with [$ZAPP_DEV_URL]"; exit 0`);
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.native", name: "Native" } }));
+  process.env.ZAPP_DEV_URL = "http://127.0.0.1:1";
+  const lines: string[] = [];
+  try {
+    expect(await dev(folder, { lsregister: lsregister(), codesign: codesign(), log: (line) => lines.push(line) })).toBe(0);
+  } finally {
+    delete process.env.ZAPP_DEV_URL;
+  }
+  const bundle = join(folder, "build", "dev", "Native.app");
+  expect(lines).toContain(`[app] ran ${join(bundle, "Contents", "MacOS", "app")} with []`);
+  expect(lines.some((line) => line.startsWith("[dev]"))).toBe(false);
+  expect(readFileSync(join(folder, "signed"), "utf8")).toBe(`--force --sign - ${bundle}\n`);
+});
+
 test("the app stops when the dev server does", async () => {
   app("bun server.ts 800", "sleep 10");
   const lines: string[] = [];

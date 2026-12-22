@@ -1,0 +1,69 @@
+@thread(main);
+
+// Notifications: one with buttons and a reply field, what the user did with
+// it, and taking the last one back. macOS shows them only for an app running
+// from its bundle, so run this with zapp dev, not z run.
+import { Insets, Style } from "layout";
+import { App, Button, Column, Row, Text, View, signal, spawn } from "zapp";
+import { Window } from "zapp/window";
+import { Notification, NotificationAction, NotificationClick, notify, removeNotification } from "zapp/notification";
+import { Signal } from "signals";
+
+// The first asks the user. A set shows in get() only after the next flush,
+// so the new number is worked out once.
+function post(sent: Signal<i32>, status: Signal<String>): void {
+  const count = sent.get() + 1;
+  sent.set(count);
+  const id = `note-${count}`;
+  spawn(async move (): void => {
+    let actions = Array<NotificationAction>();
+    actions.push(NotificationAction({ id: "done", title: "Mark Done" }));
+    actions.push(NotificationAction({ id: "reply", title: "Reply", textField: true, placeholder: "Say something" }));
+    actions.push(NotificationAction({ id: "delete", title: "Delete", destructive: true }));
+    const note = Notification({ id: copy id, title: "Notification", body: `This is ${id}. Press a button or reply.`, actions: actions });
+    const shown = attempt await notify(in note);
+    status.set(match (shown) {
+      success => `posted ${id}`;
+      failure(error) => copy error.message;
+    });
+  });
+}
+
+function removeLast(sent: Signal<i32>, status: Signal<String>): void {
+  const id = `note-${sent.get()}`;
+  removeNotification(in id);
+  status.set(`removed ${id}`);
+}
+
+// The notification's id, then the button pressed and what was typed.
+function clickLine(in click: NotificationClick): String {
+  const pressed = click.action == "" ? "" : `, pressed ${click.action}`;
+  const typed = click.text == "" ? "" : `, typed "${click.text}"`;
+  return `${click.id}${pressed}${typed}`;
+}
+
+function run(): i32 {
+  let app = App.create();
+  const sent = signal(i32(0));
+  const status = signal("nothing posted");
+  const clicked = signal("nothing yet");
+  // Also a click that started the app, after it had quit.
+  app.onNotificationClick(move (click: NotificationClick): void => clicked.set(clickLine(in click)));
+  app.open(
+    <Window title="Notification" width={460} height={170}>
+      <Column style={{ padding: Insets.all(20), gap: 12 }}>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={post(sent, status)}>Notify</Button>
+          <Button onPress={removeLast(sent, status)}>Remove Last</Button>
+        </Row>
+        <Text>{`Status: ${status.get()}`}</Text>
+        <Text>{`Clicked: ${clicked.get()}`}</Text>
+      </Column>
+    </Window>
+  );
+  return app.run();
+}
+
+export function main(): i32 {
+  return run();
+}

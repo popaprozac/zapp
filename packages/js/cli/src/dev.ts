@@ -21,7 +21,7 @@ import { ZxError, generate, projectFolders, sourceLocations } from "../../zx/src
 import { infoPlist, readTarget } from "./build.ts";
 import { findLocalURL } from "./detect.ts";
 import { type Relay, relay } from "./relay.ts";
-import { type Settings, SettingsError, readSettings } from "./settings.ts";
+import { type Settings, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
 
 export class DevError extends Error {}
@@ -37,15 +37,12 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   const log = options.log ?? ((line: string) => console.log(line));
   const deadline = Date.now() + (options.timeout ?? 30_000);
   const settings = await readSettings(folder);
-  if (settings.dev === undefined) {
-    throw new SettingsError(`zapp.json: "dev.command" must be the command that starts the dev server`);
-  }
   const target = await readTarget(folder);
   // Every build runs z, so no edit can fix its absence: stop instead of waiting.
   if (!Bun.which("z", { PATH: process.env.PATH ?? "" })) throw new DevError("zapp dev runs z, and z isn't on PATH");
   // Any answer means the server is up, so an old one there would pass for ours
   // (Vite would move to the next port and say so).
-  const fixed = settings.dev.url;
+  const fixed = settings.dev?.url;
   if (fixed !== undefined && (await answersNow(fixed))) {
     throw new DevError(`something already serves ${fixed}; stop it, or change "dev.url" in zapp.json`);
   }
@@ -61,11 +58,13 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   // does, once the executable is in.
   const register = options.lsregister ?? lsregister;
   const sign = options.codesign ?? "codesign";
-  const server = start("sh", ["-c", settings.dev.command], folder, process.env);
+  // An app with no "dev" in zapp.json, such as one with no page, runs with no
+  // dev server and no relay.
+  const server = settings.dev && start("sh", ["-c", settings.dev.command], folder, process.env);
   let app: ChildProcess | undefined;
   let relayed: Relay | undefined;
   const stopAll = () => {
-    stop(server);
+    if (server) stop(server);
     if (app) stop(app);
     relayed?.stop();
   };
@@ -79,28 +78,32 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   process.on("SIGTERM", interrupted);
   process.on("SIGHUP", interrupted);
   try {
-    let announce = (_url: string) => {};
-    const announced = new Promise<string>((resolve) => (announce = resolve));
-    each(server, (line) => {
-      log(`[dev] ${line}`);
-      const url = findLocalURL(line);
-      if (url) announce(url);
-    });
-    const serverExit = exited(server, "the dev server");
+    const { ZAPP_DEV_URL: _inherited, ...env } = process.env;
+    let serverStopped = new Promise<Outcome>(() => {});
+    if (server) {
+      let announce = (_url: string) => {};
+      const announced = new Promise<string>((resolve) => (announce = resolve));
+      each(server, (line) => {
+        log(`[dev] ${line}`);
+        const url = findLocalURL(line);
+        if (url) announce(url);
+      });
+      const serverExit = exited(server, "the dev server");
 
-    const url =
-      settings.dev.url ??
-      (await first(
-        announced,
-        serverExit.then((code) => fail(`the dev server exited (${code}) before printing a local http address`)),
-        after(deadline).then(() => fail(`the dev server printed no local http address; set "dev.url" in zapp.json`)),
-      ));
-    await answers(url, deadline, server);
-    relayed = relay(url);
+      const url =
+        fixed ??
+        (await first(
+          announced,
+          serverExit.then((code) => fail(`the dev server exited (${code}) before printing a local http address`)),
+          after(deadline).then(() => fail(`the dev server printed no local http address; set "dev.url" in zapp.json`)),
+        ));
+      await answers(url, deadline, server);
+      relayed = relay(url);
+      env.ZAPP_DEV_URL = relayed.url;
+      serverStopped = serverExit.then((code): Outcome => ({ kind: "server", code }));
+    }
 
-    const env = { ...process.env, ZAPP_DEV_URL: relayed.url };
     const changes = watchSources([...projectFolders(resolve(folder))]);
-    const serverStopped = serverExit.then((code): Outcome => ({ kind: "server", code }));
     let types = Promise.resolve();
     try {
       for (;;) {

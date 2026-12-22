@@ -37,7 +37,9 @@ export struct Dock {
   // Hiding it also hides the app's menu bar and takes the app out of the
   // app switcher.
   shown?: @thread(main) () => boolean throws NotReady;
-  badge?: @thread(main) () => String throws NotReady;   // "" for none
+  // "" for none. macOS draws it only for an app the user lets show
+  // notifications with badges: zapp/notification's requestPermission asks.
+  badge?: @thread(main) () => String throws NotReady;
   menu?: Menu;   // items above the system's own on a right-click on the icon
 }
 

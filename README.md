@@ -23,6 +23,28 @@ The previous Tauri-style implementation is archived at the tag
 - [`examples/kitchen-sink`](examples/kitchen-sink): one app that uses all of
   Zapp, written in `.zx`, to click through by hand after a change.
 
+One feature each, in `.zx`, run with `zapp dev` from the example's folder
+(see its README):
+
+- [`examples/window`](examples/window): windows opened by name and key, a
+  single one, the open windows, and a window's size, position and options
+- [`examples/menu`](examples/menu): the menu bar and a context menu
+- [`examples/dialog`](examples/dialog): open and save panels and alerts, as
+  sheets and as the app's own
+- [`examples/notification`](examples/notification): notifications with
+  buttons and a reply field, and taking one back
+- [`examples/tray`](examples/tray): a menu bar app with a panel, a menu and
+  a Dock badge
+- [`examples/shortcuts`](examples/shortcuts): a window's shortcuts and a
+  global one
+- [`examples/split`](examples/split): side-by-side panes with draggable
+  dividers, as a view inside the content
+- [`examples/sidebar-inspector`](examples/sidebar-inspector): a window's own
+  full-height sidebar and inspector, with toolbar toggles
+- [`examples/hybrid`](examples/hybrid): a web page as the whole UI, as in
+  Tauri or Wails: commands, an event from Z every second, messages both
+  ways, and native calls from the page
+
 ## Templates
 
 - [`templates/hybrid`](templates/hybrid): a window filled by a WebView whose
@@ -43,5 +65,6 @@ for t in bridge grants shell clipboard dialog notification downloads pageui navi
 (cd templates/hybrid && bun ../../packages/js/zx/src/cli.ts) && z check templates/hybrid/app.zs
 z check examples/minimal/main.zs
 (cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs
+for e in window menu dialog notification tray shortcuts split sidebar-inspector hybrid; do (cd examples/$e && bun ../../packages/js/zx/src/cli.ts) && z check examples/$e/main.zs; done
 bun scripts/check-platform.ts     # platform code only in src/macos/ and target.zs
 ```
