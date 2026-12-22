@@ -298,8 +298,9 @@ class Compiler {
     if (!component) return a.out;
     const field = component.fields.get(a.name);
     if (!field) this.fail(a.at, `<${tag}> has no field ${a.name}${component.own ? this.outOfDate() : ""}`);
-    if (field.kind === "struct") return a.kind === "expr" && a.source.trimStart().startsWith("{") ? `${field.type}(${a.out})` : a.out;
-    return this.closure(field, a.out, a.at);
+    const made = field.braces && a.kind === "expr" && a.source.trimStart().startsWith("{") ? `${field.braces}(${a.out})` : undefined;
+    if (field.kind === "struct") return made ?? a.out;
+    return made ? `move () => ${made}` : this.closure(field, a.out, a.at);
   }
 
   // The field the children fill and its value; undefined for no children.

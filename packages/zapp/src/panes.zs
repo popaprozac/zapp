@@ -23,7 +23,7 @@ export struct Sidebar {
   resizable: @thread(main) () => boolean throws NotReady = () => true;
   // False: the user can't hide it; `open` still can.
   collapsible: @thread(main) () => boolean throws NotReady = () => true;
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
   children: Array<View> = Array<View>();
   contextMenu?: @thread(main) () => Array<MenuItem>;
 }
@@ -38,7 +38,7 @@ export struct Inspector {
   maxWidth: @thread(main) () => f32 throws NotReady = () => 0;
   resizable: @thread(main) () => boolean throws NotReady = () => true;
   collapsible: @thread(main) () => boolean throws NotReady = () => true;
-  style: Style = Style();
+  style?: @thread(main) () => Style throws NotReady;
   children: Array<View> = Array<View>();
   contextMenu?: @thread(main) () => Array<MenuItem>;
 }

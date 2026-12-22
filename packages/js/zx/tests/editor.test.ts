@@ -16,7 +16,7 @@ writeFileSync(
     "// Children top to bottom.",
     "@thread(main)",
     "export struct Column implements View {",
-    "  style: Style = Style();",
+    "  style?: @thread(main) () => Style throws NotReady;",
     "  children: Array<View> = Array<View>();",
     "}",
     "",
@@ -56,7 +56,7 @@ const metadata: Metadata = {
           kind: "struct",
           exported: true,
           location: { line: 3 },
-          typeSignature: { fields: fields([["style", "Style"], ["children", "Array<View>"]]), implementedTraits: ["View"] },
+          typeSignature: { fields: fields([["style", "Option<@thread(main) () => Style throws NotReady>"], ["children", "Array<View>"]]), implementedTraits: ["View"] },
         },
         {
           name: "Label",
@@ -108,7 +108,7 @@ const complete = (marked: string) => {
 
 test("a tag's hover lists its struct's fields, its doc, and what children fill", () => {
   const shown = hoverAt("return <Col|umn style={{ gap: 8 }}></Column>;")!;
-  expect(shown.markdown).toBe("```z\nColumn {\n  style?: Style\n  children?: Array<View>\n}\n```\n\nChildren top to bottom.\n\nChildren fill `children`.");
+  expect(shown.markdown).toBe("```z\nColumn {\n  style?: Option<@thread(main) () => Style throws NotReady>\n  children?: Array<View>\n}\n```\n\nChildren top to bottom.\n\nChildren fill `children`.");
   expect(hoverAt("return <Column></Col|umn>;")?.markdown).toBe(shown.markdown);
   expect(hoverAt("return <Label>Hi</Label|>;")?.markdown).toStartWith("```z\nLabel {\n  text: @thread(main) () => String\n");
 });
@@ -129,7 +129,7 @@ test("an app's own component hovers and completes from its function and its prop
 });
 
 test("a prop that isn't read through a closure gets no note on reading", () => {
-  expect(hoverAt("return <Column sty|le={{ gap: 8 }} />;")?.markdown).toBe("```z\nstyle?: Style\n```\n\nA prop of `<Column>`.");
+  expect(hoverAt("return <Frame pa|ne={side} />;")?.markdown).toBe("```z\npane?: Pane\n```\n\nA prop of `<Frame>`.");
 });
 
 test("Z code gets no markup hover", () => {

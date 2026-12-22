@@ -170,6 +170,28 @@
      }
     },
     {
+     "name": "Position",
+     "kind": "struct",
+     "exported": true,
+     "typeSignature": {
+      "fields": [
+       {
+        "name": "x",
+        "typeName": "f32",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
+        "name": "y",
+        "typeName": "f32",
+        "hasDefault": false,
+        "optionalField": false
+       }
+      ],
+      "implementedTraits": []
+     }
+    },
+    {
      "name": "Frame",
      "kind": "struct",
      "exported": true,
@@ -216,9 +238,9 @@
       "fields": [
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        },
        {
         "name": "children",
@@ -252,9 +274,9 @@
       "fields": [
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        },
        {
         "name": "children",
@@ -288,9 +310,9 @@
       "fields": [
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        },
        {
         "name": "children",
@@ -347,9 +369,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -629,9 +651,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -683,9 +705,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        },
        {
         "name": "contextMenu",
@@ -737,9 +759,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        },
        {
         "name": "contextMenu",
@@ -803,9 +825,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        },
        {
         "name": "contextMenu",
@@ -863,9 +885,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        },
        {
         "name": "contextMenu",
@@ -905,9 +927,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -947,9 +969,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -995,9 +1017,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -1043,9 +1065,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -1097,9 +1119,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -1133,9 +1155,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -1193,9 +1215,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -1241,9 +1263,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -1289,9 +1311,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -1337,9 +1359,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        }
       ],
       "implementedTraits": [
@@ -1367,7 +1389,7 @@
        },
        {
         "name": "style",
-        "typeName": "Option<Style>",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
         "optionalField": true
        }
@@ -1403,9 +1425,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        },
        {
         "name": "inspectable",
@@ -1452,6 +1474,12 @@
        {
         "name": "ref",
         "typeName": "Option<WebViewRef>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
+        "name": "onProcessEnded",
+        "typeName": "Option<@thread(main) () => void>",
         "hasDefault": true,
         "optionalField": true
        }
@@ -1695,6 +1723,12 @@
         "optionalField": true
        },
        {
+        "name": "position",
+        "typeName": "Option<Signal<Position>>",
+        "hasDefault": true,
+        "optionalField": true
+       },
+       {
         "name": "ref",
         "typeName": "Option<WindowRef>",
         "hasDefault": true,
@@ -1815,6 +1849,12 @@
         "optionalField": false
        },
        {
+        "name": "screen",
+        "typeName": "u32",
+        "hasDefault": false,
+        "optionalField": false
+       },
+       {
         "name": "ref",
         "typeName": "WindowRef",
         "hasDefault": false,
@@ -1873,9 +1913,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        },
        {
         "name": "children",
@@ -1937,9 +1977,9 @@
        },
        {
         "name": "style",
-        "typeName": "Style",
+        "typeName": "Option<@thread(main) () => Style throws NotReady>",
         "hasDefault": true,
-        "optionalField": false
+        "optionalField": true
        },
        {
         "name": "children",

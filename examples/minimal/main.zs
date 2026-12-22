@@ -13,7 +13,7 @@ function run(): i32 {
     width: 320,
     height: 160,
     content: Column({
-      style: Style({ padding: Insets.all(20), gap: 12, alignX: Align.center }),
+      style: () => Style({ padding: Insets.all(20), gap: 12, alignX: Align.center }),
       children: Array<View>(
         Text({ value: move () => `Pressed ${count.get()} times` }),
         Button({ title: () => "Add one", kind: () => ButtonKind.primary, onPress: move () => count.set(count.get() + 1) }),

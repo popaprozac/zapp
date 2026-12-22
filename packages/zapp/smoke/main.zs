@@ -212,17 +212,17 @@ function run(): i32 {
     width: 400,
     height: 300,
     content: Column({
-      style: Style({ padding: Insets.all(8), gap: 8 }),
+      style: () => Style({ padding: Insets.all(8), gap: 8 }),
       children: Array<View>(
         Row({
-          style: Style({ width: Length.grow(1), gap: 8, alignY: Align.center }),
+          style: () => Style({ width: Length.grow(1), gap: 8, alignY: Align.center }),
           children: Array<View>(
             Button({
               title: () => "Grow status",
               onPress: move () => status.set(pressed()),
             }),
             Spacer(),
-            TextField({ value: query, style: Style({ width: Length.grow(1), maxWidth: 200 }) })
+            TextField({ value: query, style: () => Style({ width: Length.grow(1), maxWidth: 200 }) })
           ),
         }),
         Split({
@@ -232,7 +232,7 @@ function run(): i32 {
             WebView({ entry: "web/index.html" })
           ),
         }),
-        Text({ value: move () => `${status.get()} · ${query.get()}`, style: Style({ width: Length.grow(1) }) })
+        Text({ value: move () => `${status.get()} · ${query.get()}`, style: () => Style({ width: Length.grow(1) }) })
       ),
     }),
   }));

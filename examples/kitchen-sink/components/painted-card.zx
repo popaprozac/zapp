@@ -1,5 +1,5 @@
 // A card that keeps its own state, the way a frontend component does: each
-// <PaintedCard /> has its own Select, Clip and Fade. Fade animates.
+// <PaintedCard /> has its own Select, Clip, Fade and Spread. The last two animate.
 @thread(main);
 
 import { Insets, Length, Style } from "layout";
@@ -14,6 +14,7 @@ export function PaintedCard(props: PaintedCardProps): View {
   const selected = signal(false);
   const clipped = signal(true);
   const faded = signal(false);
+  const spread = signal(false);
   return (
     <Column
       style={{ width: Length.grow(1) }}
@@ -26,10 +27,10 @@ export function PaintedCard(props: PaintedCardProps): View {
         opacity: faded.get() ? 0.5 : 1,
       })}
     >
-      <Row style={{ width: Length.grow(1), padding: Insets.axes(10, 6) }} box={Box({ background: Color.accent })}>
+      <Row style={{ width: Length.grow(1), padding: Insets.axes(10, 6) }} box={{ background: Color.accent }}>
         <Text font={Font.text(TextStyle.headline)} color={Color.onAccent}>{title}</Text>
       </Row>
-      <Column style={{ width: Length.grow(1), padding: Insets.all(10), gap: 6 }}>
+      <Column style={{ width: Length.grow(1), padding: Insets.all(10), gap: spread.get() ? 18 : 6 }}>
         <Text font={Font.text(TextStyle.caption)} color={selected.get() ? Color.accent : Color.secondaryLabel}>
           {selected.get() ? "Selected: accent caption" : "Secondary caption"}
         </Text>
@@ -39,7 +40,10 @@ export function PaintedCard(props: PaintedCardProps): View {
           </Button>
           <Button onPress={clipped.set(!clipped.get())}>{clipped.get() ? "Unclip" : "Clip"}</Button>
         </Row>
-        <Button onPress={animate(() => faded.set(!faded.get()))}>{faded.get() ? "Unfade" : "Fade"}</Button>
+        <Row style={{ gap: 6 }}>
+          <Button onPress={animate(() => faded.set(!faded.get()))}>{faded.get() ? "Unfade" : "Fade"}</Button>
+          <Button onPress={animate(() => spread.set(!spread.get()))}>{spread.get() ? "Gather" : "Spread"}</Button>
+        </Row>
       </Column>
     </Column>
   );

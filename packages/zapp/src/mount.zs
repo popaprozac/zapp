@@ -234,19 +234,19 @@ export class WindowTree {
     const root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
     this.roots.push(LayoutRoot({ node: root, view: content, scroll: Option.none }));
     let top = view.mount(inout this, content);
-    top.setStyle(filling(top.style()));
+    top.fill(Length.grow(1), Length.grow(1));
     root.append(top);
   }
 
   // The window's sidebar or inspector: its own layout root, which a column of
   // `children` fills.
-  function mountWindowPane(inout this, pane: WindowPane, in children: Array<View>, style: Style, contextMenu: Option<@thread(main) () => Array<MenuItem>>): void {
+  function mountWindowPane(inout this, pane: WindowPane, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>): void {
     const arranges = weak this;
     const id = this.native.windowPane(pane, move (): void => arrangeTree(in arranges));
     let root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
     this.roots.push(LayoutRoot({ node: root, view: id, scroll: Option.none }));
     let top = this.mountStack(in children, style, Option.none, contextMenu, Direction.column, id);
-    top.setStyle(filling(top.style()));
+    top.fill(Length.grow(1), Length.grow(1));
     root.append(top);
   }
 
@@ -1080,14 +1080,15 @@ export class WindowTree {
     this.native.sendPages();
   }
 
-  function mountStack(inout this, in children: Array<View>, style: Style, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId): Node {
+  function mountStack(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId): Node {
     const container = this.native.addContainer(parent);
     this.attachMenu(container, contextMenu);
     match (box) {
       some(paint) => this.bindBox(container, paint);
       none => {}
     }
-    let node = Node.container(Style({ ...style, stack: direction }));
+    let node = Node.container(Style({ stack: direction }));
+    this.bindStyle(node, style);
     this.place(node, container);
     let index: usize = 0;
     while (index < children.length) {
@@ -1096,6 +1097,27 @@ export class WindowTree {
       index = index + 1;
     }
     return node;
+  }
+
+  // A leaf for `view`, laid out by `style`, or by `unset` without one.
+  function leaf(inout this, view: ViewId, measure: Measure, style: Option<@thread(main) () => Style throws NotReady>, unset: Style = Style()): Node {
+    const node = Node.leaf(unset, measure);
+    this.bindStyle(node, style);
+    this.place(node, view);
+    return node;
+  }
+
+  // Lays the node out by each style. Until the first, when that waits on an
+  // async value, by the one it was made with. A container's stack is its own.
+  function bindStyle(inout this, node: Node, style: Option<@thread(main) () => Style throws NotReady>): void {
+    match (style) {
+      some(read) => this.bindProp(read, move (tree: WindowTree, given: Style): void => {
+        let changed = node;
+        const own = changed.style();
+        changed.setStyle(Style({ ...given, stack: own.stack }));
+      });
+      none => {}
+    }
   }
 
   // Sets the view's text to each value: a text's value or a button's title.
@@ -1354,9 +1376,8 @@ export class WindowTree {
     // A fragment that fills (a window's, a pane's or a scroll's content) is
     // never laid out itself, so what it shows takes its fill.
     const passed = fragment.style();
-    const own = node.style();
-    let styled = node;
-    styled.setStyle(Style({ ...own, width: isFit(own.width) ? passed.width : own.width, height: isFit(own.height) ? passed.height : own.height }));
+    let filled = node;
+    filled.fill(passed.width, passed.height);
     let holder = fragment;
     holder.insert(node, index);
     return new Mounted({ node: node, fragment: fragment, view: this.viewOf(node), owner: owner });
@@ -1503,25 +1524,22 @@ export class WindowTree {
     let root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
     this.roots.push(LayoutRoot({ node: root, view: pane, scroll: Option.none }));
     let top = view.mount(inout this, pane);
-    const filled = filling(top.style());
-    top.setStyle(Style({ ...filled, width: Length.grow(1) }));
+    top.fill(Length.grow(1), Length.grow(1), true);
     root.append(top);
   }
 
   // A scroll in `parent`, sized by `style`, and `content` in it. The content
   // is its own layout root, as wide as the scroll's visible area; a fit width
   // fills it.
-  function mountScroll(inout this, in content: View, bottom: boolean, style: Style, parent: ViewId): Node {
+  function mountScroll(inout this, in content: View, bottom: boolean, style: Option<@thread(main) () => Style throws NotReady>, parent: ViewId): Node {
     const scroll = this.native.addScroll(parent);
-    const node = Node.leaf(style, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })));
-    this.place(node, scroll);
+    const node = this.leaf(scroll, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })), style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     const document = this.native.addScrollContent(scroll);
     let root = Node.container(Style({ stack: Direction.column, width: Length.grow(1) }));
     const scrolling = new Scrolling({ scroll: scroll, content: document, bottom: bottom, width: -1, height: 0, visible: -1 });
     this.roots.push(LayoutRoot({ node: root, view: document, scroll: Option.some(scrolling) }));
     let top = content.mount(inout this, document);
-    const own = top.style();
-    top.setStyle(Style({ ...own, width: isFit(own.width) ? Length.grow(1) : own.width }));
+    top.fill(Length.grow(1), Length.fit);
     root.append(top);
     return node;
   }
@@ -1650,28 +1668,6 @@ internal function within(size: Size, min: Size, max: Size): Size {
 function limited(value: f32, min: f32, max: f32): f32 {
   const capped = max > 0 && value > max ? max : value;
   return capped < min ? min : capped;
-}
-
-function filling(style: Style): Style {
-  return Style({
-    ...style,
-    width: isFit(style.width) ? Length.grow(1) : style.width,
-    height: isFit(style.height) ? Length.grow(1) : style.height,
-  });
-}
-
-function isFit(length: Length): boolean {
-  match (length) {
-    fit => {
-      return true;
-    }
-    fixed(points) => {
-      return false;
-    }
-    grow(weight) => {
-      return false;
-    }
-  }
 }
 
 // `progress` of the way from `origin` to `destination`, on whole pixels.

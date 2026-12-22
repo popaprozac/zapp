@@ -144,17 +144,17 @@ function openProps(text: string, at: number, offset: number): Omit<TagAt, "name"
   return { props };
 }
 
-// When the tag's value is `{{ }}` for a struct prop and `offset` is where one
+// When the tag's value is a prop's `{{ }}` and `offset` is where one
 // of its keys goes, that struct and the keys already given.
 // shortcut: only the value's own keys; a struct nested inside it gets none.
 function keyAt(text: string, tag: TagAt, offset: number, contract: Contract): { struct: string; component: Component; keys: Set<string> } | undefined {
   const field = contract.get(lastPart(tag.name))?.fields.get(tag.value!.prop);
   const opens = /\{\s*\{/y;
   opens.lastIndex = tag.value!.at;
-  const component = field?.kind === "struct" && opens.exec(text) ? contract.get(field.type) : undefined;
+  const component = field?.braces && opens.exec(text) ? contract.get(field.braces) : undefined;
   if (!component) return undefined;
   const literal = keysOf(text, opens.lastIndex - 1, offset);
-  return literal.atKey ? { struct: field!.type, component, keys: literal.keys } : undefined;
+  return literal.atKey ? { struct: field!.braces!, component, keys: literal.keys } : undefined;
 }
 
 // The `key:` names of the struct literal whose `{` is at `open`, and whether

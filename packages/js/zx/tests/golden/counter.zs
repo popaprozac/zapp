@@ -8,7 +8,7 @@ function counter(): View {
   const editing = signal(false);
   const draft = signal("");
   return (
-    Column({ style: Style({ gap: 8 }), children: Array<View>(
+    Column({ style: move () => Style({ gap: 8 }), children: Array<View>(
       Text({ color: move () => zxRead(Color.secondaryLabel), value: move () => `Pressed ${zxRead(count)} times` }),
       Row({ children: Array<View>(
         Button({ title: move () => "Add one", onPress: move () => count.set(count.get() + 1) }),
