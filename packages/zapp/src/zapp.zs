@@ -96,18 +96,18 @@ export { read } from "signals";   // what zx wraps a prop's value in
 // makes its state with signal() and the rest without passing a runtime.
 const published = Once<Runtime>();
 
-// signal, signalWith, asyncValue, memo, memoWith, asyncMemo, and effect make
-// state in the runtime App.create() published, like the Runtime methods they
-// are named for. Calling one before App.create() or after the App is gone
-// stops the program.
+// signal, asyncValue, memo, asyncMemo, and effect make state in the runtime
+// App.create() published, like the Runtime methods they are named for; given
+// `equals`, signal and memo are its signalWith and memoWith. Calling one
+// before App.create() or after the App is gone stops the program.
 @thread(main)
-export function signal<T>(value: T): Signal<T> {
+export overload function signal<T>(value: T): Signal<T> {
   const rt = published.get();
   return rt.signal(value);
 }
 
 @thread(main)
-export function signalWith<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
+export overload function signal<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
   const rt = published.get();
   return rt.signalWith(value, equals);
 }
@@ -119,13 +119,13 @@ export function asyncValue<T>(): AsyncValue<T> {
 }
 
 @thread(main)
-export function memo<T>(compute: @thread(main) () => T): Memo<T> {
+export overload function memo<T>(compute: @thread(main) () => T): Memo<T> {
   const rt = published.get();
   return rt.memo(compute);
 }
 
 @thread(main)
-export function memoWith<T>(compute: @thread(main) () => T, equals: @thread(main) (in previous: T, in next: T) => boolean): Memo<T> {
+export overload function memo<T>(compute: @thread(main) () => T, equals: @thread(main) (in previous: T, in next: T) => boolean): Memo<T> {
   const rt = published.get();
   return rt.memoWith(compute, equals);
 }

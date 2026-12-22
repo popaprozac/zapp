@@ -41,7 +41,7 @@ function run(): i32 {
         <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Archive")}>Archive</Button>
       </Sidebar>
       <Column style={{ padding: Insets.all(16), gap: 10 }}>
-        <Text font={Font.text(TextStyle.title)}>{folder.get()}</Text>
+        <Text font={Font.text(TextStyle.title)}>{folder}</Text>
         <Text>{`${notes.get()} notes. New Note in the toolbar adds one.`}</Text>
         <Row style={{ gap: 8, alignY: Align.center }}>
           <Text>Sidebar</Text>

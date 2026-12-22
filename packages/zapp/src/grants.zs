@@ -158,30 +158,24 @@ function pageOpenURL(in address: String): Nothing throws ShellError {
   return Nothing({});
 }
 
-// Each awaits into a local: Z generates C that doesn't compile for a stored
-// async handler that does `return await`.
 @thread(main)
 async function pageOpenFile(in caller: Caller, in options: OpenDialogOptions): Option<String> throws Nothing {
-  const answer = await openFileOn(in options, caller.window);
-  return answer;
+  return await openFileOn(in options, caller.window);
 }
 
 @thread(main)
 async function pageOpenFiles(in caller: Caller, in options: OpenDialogOptions): Option<Array<String>> throws Nothing {
-  const answer = await openFilesOn(in options, caller.window);
-  return answer;
+  return await openFilesOn(in options, caller.window);
 }
 
 @thread(main)
 async function pageOpenDirectory(in caller: Caller, in options: OpenDialogOptions): Option<String> throws Nothing {
-  const answer = await openDirectoryOn(in options, caller.window);
-  return answer;
+  return await openDirectoryOn(in options, caller.window);
 }
 
 @thread(main)
 async function pageSaveFile(in caller: Caller, in options: SaveDialogOptions): Option<String> throws Nothing {
-  const answer = await saveFileOn(in options, caller.window);
-  return answer;
+  return await saveFileOn(in options, caller.window);
 }
 
 @thread(main)

@@ -65,7 +65,7 @@ export function chatWindow(room: String): Window {
         <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
           <Button onPress={older.set(true)}>Load older</Button>
           <Spacer />
-          <Text color={Color.secondaryLabel}>{sent.get()} sent</Text>
+          <Text color={Color.secondaryLabel}>{sent} sent</Text>
           <Button onPress={sent.set(sent.get() + 10)}>Send 10</Button>
           <Button kind={ButtonKind.primary} onPress={sent.set(sent.get() + 1)}>Send</Button>
         </Row>

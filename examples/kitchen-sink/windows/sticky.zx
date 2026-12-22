@@ -20,7 +20,7 @@ export function stickyWindow(): Window {
   const window = new WindowRef();
   return (
     <Window title="Sticky note" width={300} height={220} minWidth={260} minHeight={180} ref={window} position={at}
-      titleBar={TitleBar.none} alwaysOnTop={onTop.get()} closable={!locked.get()} minimizable={false} zoomable={false}>
+      titleBar={TitleBar.none} alwaysOnTop={onTop} closable={!locked.get()} minimizable={false} zoomable={false}>
       <Column style={{ gap: 8, padding: Insets.all(12) }}>
         <TextArea value={note} />
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>

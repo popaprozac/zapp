@@ -98,9 +98,9 @@ doesn't compile, so a new platform's work list is the traits, its
   entry point is `export function main(): i32` in `app.zs`.
 - `App.create()` sets up the AppKit application and a signals `Runtime`,
   and publishes that runtime for as long as the App lives: `zapp`'s free
-  `signal`, `signalWith`, `asyncValue`, `memo`, `memoWith`, `asyncMemo`, and
-  `effect` make state in it, so window-building functions need no runtime
-  parameter.
+  `signal`, `asyncValue`, `memo`, `asyncMemo`, and `effect` make state in it,
+  so window-building functions need no runtime parameter. `signal` and `memo`
+  take an `equals` too, in place of `rt.signalWith` and `rt.memoWith`.
   `app.runtime()` gives the runtime itself, for `root`, `onCleanup`, and
   `untrack`. The runtime is held in a `Once` from `std/sync`, which can't be
   reset: call `App.create()` once per process (a second call stops the

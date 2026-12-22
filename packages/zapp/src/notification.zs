@@ -35,10 +35,7 @@ export async function notify(in notification: Notification): void throws Notific
   const asked = await requestPermission();   // a refusal comes back as the post's answer
   platform().postNotification(in notification, sender);
   const got = await receiver.receive();
-  const problem: String = match (got) {
-    some(text) => text;
-    none => "the system gave no answer";
-  };
+  const problem = move got ?? "the system gave no answer";
   if (problem != "") throw NotificationError({ message: problem });
 }
 

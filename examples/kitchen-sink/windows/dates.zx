@@ -49,7 +49,7 @@ export function datesWindow(): Window {
           <Button onPress={notes.set("")}>Clear</Button>
           <Button onPress={saved.set(notes.get())}>Save</Button>
         </Row>
-        <TextArea value={notes} enabled={editable.get()} focused={notesFocused} />
+        <TextArea value={notes} enabled={editable} focused={notesFocused} />
       </Column>
     </Window>
   );

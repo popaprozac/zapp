@@ -8,13 +8,6 @@ import { Align, Insets, Length, Style } from "layout";
 import { Button, Color, Column, Font, List, Row, Spacer, Split, Text, TextArea, TextStyle, View, App, signal } from "zapp";
 import { Window } from "zapp/window";
 
-function picked(selection: Option<String>): String {
-  return match (selection) {
-    some(name) => copy name;
-    none => "Nothing selected";
-  };
-}
-
 function run(): i32 {
   let app = App.create();
   const sections = Array<String>("Introduction", "Usage", "Examples", "Notes");
@@ -35,12 +28,12 @@ function run(): i32 {
             {name => <Text style={{ padding: Insets.axes(10, 0) }}>{name()}</Text>}
           </List>
           <Column style={{ padding: Insets.all(12), gap: 8 }}>
-            <Text font={Font.text(TextStyle.headline)}>{picked(selection.get())}</Text>
+            <Text font={Font.text(TextStyle.headline)}>{selection.get() ?? "Nothing selected"}</Text>
             <TextArea value={draft} />
           </Column>
           <Column style={{ padding: Insets.all(12), gap: 8 }}>
             <Text font={Font.text(TextStyle.headline)}>Preview</Text>
-            <Text font={Font.text(TextStyle.title)}>{draft.get()}</Text>
+            <Text font={Font.text(TextStyle.title)}>{draft}</Text>
           </Column>
         </Split>
       </Column>
