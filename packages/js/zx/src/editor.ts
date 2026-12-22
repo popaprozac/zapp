@@ -30,9 +30,10 @@ export function hover(text: string, offset: number, contract: Contract): Hover |
   const field = tag && /^\s*(?:=|\/?>|\s[A-Za-z_]|$)/.test(text.slice(word.end)) ? contract.get(lastPart(tag.name))?.fields.get(name) : undefined;
   if (!tag || !field) return undefined;
   const component = contract.get(lastPart(tag.name))!;
-  // zx makes a value for a `() => T` prop that closure: the view calls it for the value.
+  // zx makes a value for a `() => T` prop that closure, reading a Signal or
+  // Memo given as is: the view calls it for the value.
   const reads = field.kind === "closure" && field.params.length === 0 && field.returns !== "void";
-  const note = reads ? "zx makes the value a closure the view calls, so a signal read in it, as in `{flag.get()}`, keeps it current." : undefined;
+  const note = reads ? "zx makes the value a closure the view calls, so a Signal or Memo given as is, as in `{flag}`, or read in it, as in `{!flag.get()}`, keeps it current." : undefined;
   return { markdown: fieldMarkdown(component, field, `A prop of \`<${lastPart(tag.name)}>\`.`, note), start: word.start, end: word.end };
 }
 

@@ -366,8 +366,8 @@ function fromZDiagnostics(uri: string, diagnostics: Diagnostic[]): void {
   publish(document);
 }
 
-// Z's error for a Signal given where its value goes, as `enabled={flag}` for
-// a prop zx makes `() => boolean`, with how to read it instead; and for the
+// Z's error for a Signal given where its value goes, as `enabled={!flag}`
+// (zx reads only a Signal given as is), with how to read it instead; and for the
 // reverse, a value read out where the prop takes the Signal itself to write
 // it back, as `value={name.get()}`.
 function withHint(document: Document, message: string, at: Position): string {

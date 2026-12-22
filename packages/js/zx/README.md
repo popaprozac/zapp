@@ -6,7 +6,7 @@ beside it:
 ```z
 return (
   <Column style={{ gap: 8 }}>
-    <Text color={Color.secondaryLabel}>Pressed {count.get()} times</Text>
+    <Text color={Color.secondaryLabel}>Pressed {count} times</Text>
     <Button title="Add one" onPress={count.set(count.get() + 1)} />
   </Column>
 );
@@ -15,11 +15,16 @@ return (
 ```z
 return (
   Column({ style: Style({ gap: 8 }), children: Array<View>(
-    Text({ color: move () => Color.secondaryLabel, value: move () => `Pressed ${count.get()} times` }),
+    Text({ color: move () => zxRead(Color.secondaryLabel), value: move () => `Pressed ${zxRead(count)} times` }),
     Button({ title: move () => "Add one", onPress: move () => count.set(count.get() + 1) }),
   ) })
 );
+// ...the file's last line, then:
+import { read as zxRead } from "zapp";
 ```
+
+A value prop reads its value with signals' `read`, so a Signal is given as
+is, `{count}`, or read, `{count.get()}`; literals stay as written.
 
 zx names no component. A tag is an exported struct, and zx reads each struct's
 typed fields from `z metadata` on the path dependencies in the app's `z.json`.
@@ -64,13 +69,14 @@ checkout's code. It gives:
 - highlighting: Z's grammar, with tags, props, and `{expressions}` over it;
 - markup mistakes as you type;
 - hover on a tag (its struct's fields and doc comment), on a prop (its
-  type and comment, and for a `() => T` prop, that a signal read in its
-  value keeps it current), and on a key of a `{{ }}` value (its struct
+  type and comment, and for a `() => T` prop, that a Signal given as is or
+  read in its value keeps it current), and on a key of a `{{ }}` value (its struct
   field's);
 - completion of tags after `<`, of a tag's props not yet given, and of a
   `{{ }}` value's keys not yet given;
 - z's errors as you type, on the `.zx` line and column, with a hint to
-  write `{flag.get()}` where a Signal is given in place of its value;
+  write `{flag.get()}` where a Signal goes into an expression in place of
+  its value, as in `{!flag}`;
 - Z's hover elsewhere, go to definition (a definition in a `.zs` zx wrote
   opens its `.zx`), and Z's colors on the Z zx copied, with a closing tag
   in its tag's colors.

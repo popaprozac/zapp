@@ -1,8 +1,9 @@
 // Compiles a .zx file, Z with markup, to Z. Each element becomes a struct
-// literal, `<Text color={c}>Hi</Text>` -> `Text({ color: move () => c, value:
-// move () => "Hi" })`, filled by the rules of the tag's fields (contract.ts).
-// The output keeps every line break of the source where it was, so line N of
-// the output is line N of the source and z's errors point at the right line.
+// literal, `<Text color={c}>Hi</Text>` -> `Text({ color: move () => zxRead(c),
+// value: move () => "Hi" })`, filled by the rules of the tag's fields
+// (contract.ts). The output keeps every line break of the source where it
+// was, so line N of the output is line N of the source and z's errors point at
+// the right line; the import zxRead needs goes after the last line.
 
 import { type Component, type Contract, type Field, closes, splitTop } from "./contract.ts";
 
@@ -19,10 +20,19 @@ export class ZxError extends Error {
 // `closings`, when given, gets each tag's name and its closing tag's name, as
 // offsets in `source`, for an editor to color both alike.
 export function compile(source: string, file: string, contract: Contract, closings: ClosingTag[] = []): string {
-  const out = new Compiler(source, file, contract, closings).code(0, false).out;
+  const compiler = new Compiler(source, file, contract, closings);
+  const out = compiler.code(0, false).out;
   if (lines(out) !== lines(source)) throw new Error(`zx: ${file} compiled to ${lines(out)} line breaks, not ${lines(source)}`);
-  return out;
+  return compiler.reads ? `${out.replace(/\n?$/, "\n")}${readImport}\n` : out;
 }
+
+// zapp's read() under a name of zx's own, so it can't clash with the file's.
+const readImport = `import { read as zxRead } from "zapp";`;
+
+// A literal is never a signal, and a number literal through read's generic
+// would take its own type, not the prop's (200 would be an i32), so a literal
+// stays as written.
+const literal = /^(?:-?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?|-?0[xob][\da-fA-F_]+|true|false|null|Option\.none|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|\{[^]*\}|\[[^]*\])$/;
 
 export type ClosingTag = { open: number; close: number; length: number };
 
@@ -40,6 +50,8 @@ type Built = { kind: "element"; out: string; end: number; tag: string } | { kind
 export const leadsExpression = new Set(["return", "throw", "await", "try", "attempt", "else", "in", "yield", "case"]);
 
 class Compiler {
+  reads = false;   // some value went through zxRead
+
   constructor(
     readonly src: string,
     readonly file: string,
@@ -300,7 +312,7 @@ class Compiler {
     const texts = content.some((c) => c.kind === "text");
     if (component.text && content.every((c) => c.kind !== "element") && (texts || !component.children)) {
       const field = component.fields.get(component.text)!;
-      return one(field.name, this.closure(field, textValue(children), at));
+      return one(field.name, this.closure(field, textValue(children, (out) => this.read(out)), at));
     }
     if (!component.children) this.fail(at, component.text ? `<${tag}> takes only text and {expressions} as children` : `<${tag}> takes no children`);
     const field = component.fields.get(component.children)!;
@@ -397,7 +409,19 @@ class Compiler {
     if (field.kind === "closure" && field.params.length > 0) {
       this.fail(at, `${field.name} takes (${field.params.join(", ")}); write it as a closure, like {(${names}) => ...}`);
     }
-    return `${async ? "async " : ""}move (${names}) =>${/^\s/.test(v) ? v : ` ${v}`}`;
+    const body = field.kind === "closure" && !async && field.returns !== "void" ? this.read(v) : v;
+    return `${async ? "async " : ""}move (${names}) =>${/^\s/.test(body) ? body : ` ${body}`}`;
+  }
+
+  // A value prop's value, read with zxRead (signals' read), so a Signal or
+  // Memo given as is, as in enabled={flag}, gives its value and the view
+  // follows it, and any other value is itself.
+  read(v: string): string {
+    const lead = v.slice(0, v.length - v.trimStart().length);
+    const value = v.slice(lead.length);
+    if (literal.test(value.trim())) return v;
+    this.reads = true;
+    return `${lead}zxRead(${value})`;
   }
 }
 
@@ -463,12 +487,13 @@ function childArray(element: string, children: Child[]): string {
 }
 
 // A `() => String` field's value from text and {expression} children: the
-// expression alone, a string, or a template string.
-function textValue(children: Child[]): string {
+// expression alone, a string, or a template string whose {expressions} go
+// through `read`.
+function textValue(children: Child[], read: (out: string) => string): string {
   const parts = children.filter((c) => c.kind === "text" || c.kind === "expr") as ({ kind: "text"; text: string } | { kind: "expr"; out: string })[];
   if (parts.length === 1 && parts[0]!.kind === "expr") return parts[0].out;
   if (parts.every((p) => p.kind === "text")) return `"${parts.map((p) => (p as { text: string }).text).join("").replace(/["\\]/g, "\\$&")}"`;
-  const body = parts.map((p) => (p.kind === "expr" ? "${" + p.out + "}" : p.text.replace(/[`\\]/g, "\\$&")));
+  const body = parts.map((p) => (p.kind === "expr" ? "${" + read(p.out) + "}" : p.text.replace(/[`\\]/g, "\\$&")));
   return "`" + body.join("") + "`";
 }
 

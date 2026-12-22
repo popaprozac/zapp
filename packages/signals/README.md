@@ -27,7 +27,9 @@ on another thread writes back by awaiting a `@thread(main)` function.
 it before it's ready waits and runs again when it resolves, and
 `rt.asyncMemo` derives from it the same way. Under `rt.boundaryRoot`, such
 an effect also reports what it waits for, or why its read failed, to the
-`Boundary` it's given, as a view's loading or error state. The full contract is in
+`Boundary` it's given, as a view's loading or error state. `read(x)` reads a
+signal or memo as `get()` does and gives any other value as is, so one call
+takes either. The full contract is in
 [docs/architecture.md](../../docs/architecture.md#reactivity-packagessignals).
 
 ## Tests

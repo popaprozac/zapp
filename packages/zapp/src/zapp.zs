@@ -90,6 +90,7 @@ export {
 } from "./host.zs";
 export { Dock, Tray } from "./tray.zs";
 export { Position, Size } from "layout";
+export { read } from "signals";   // what zx wraps a prop's value in
 
 // The runtime App.create() made, for as long as that App lives, so app code
 // makes its state with signal() and the rest without passing a runtime.

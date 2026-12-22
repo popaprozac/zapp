@@ -9,7 +9,7 @@ function counter(): View {
   const draft = signal("");
   return (
     <Column style={{ gap: 8 }}>
-      <Text color={Color.secondaryLabel}>Pressed {count.get()} times</Text>
+      <Text color={Color.secondaryLabel}>Pressed {count} times</Text>
       <Row>
         <Button title="Add one" onPress={count.set(count.get() + 1)} />
         <Button
@@ -18,7 +18,7 @@ function counter(): View {
         />
       </Row>
       {/* Shown while renaming. */}
-      <Show when={editing.get()}>
+      <Show when={editing}>
         <TextField value={draft} placeholder="New name" />
       </Show>
     </Column>

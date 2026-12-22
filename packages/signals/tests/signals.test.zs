@@ -1,6 +1,6 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
-import { BoundaryKind, Memo, Owner, Runtime, RuntimeOptions, Scheduler } from "../src/signals.zs";
+import { BoundaryKind, Memo, Owner, Runtime, RuntimeOptions, Scheduler, read } from "../src/signals.zs";
 
 // Closures stored in the runtime own their captures, so tests record through
 // a shared class instead of a local.
@@ -95,6 +95,23 @@ test "a memo follows its signals after flush" {
   expect(doubled.get()).toEqual(4);
   rt.flush();
   expect(doubled.get()).toEqual(10);
+}
+
+@thread(main)
+test "read gives a signal's or memo's value, followed by an effect, and a plain value as is" {
+  const rt = manual();
+  const log = Log.create();
+  const count = rt.signal(1);
+  const doubled = rt.memo(move (): i32 => count.get() * 2);
+  const view = rt.root(move (): void => {
+    rt.effect(move (): void => log.add(read(count) + read(doubled) + read(100)));
+  });
+  rt.flush();
+  expect(log.last()).toEqual(103);
+  count.set(2);
+  rt.flush();
+  expect(log.count()).toEqual(2);
+  expect(log.last()).toEqual(106);
 }
 
 @thread(main)
