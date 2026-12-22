@@ -20,12 +20,25 @@ function entry(name: string, label: string | undefined, typeArguments: string[])
   };
 }
 
-function bridge(name: string | undefined, calls: ReturnType<typeof entry>[]) {
-  const offset = Math.min(...calls.map((c) => c.offset)) - 5;
-  const end = Math.max(...calls.map((c) => c.end)) + 5;
-  const fields = name === undefined ? [] : [{ name: "name", kind: "string", type: "String", value: name }];
+const groups: Record<string, string> = { BridgeSignal: "signals", BridgeCommand: "commands", BridgeChannel: "channels" };
+
+// A `Bridge({ ... })` around its calls that writes the groups they're in, and
+// `empty` ones, after `spread`.
+function bridge(name: string | undefined, calls: ReturnType<typeof entry>[], spread?: object, empty: string[] = []) {
+  if (calls.length === 0) at += 20;
+  const offset = calls.length ? Math.min(...calls.map((c) => c.offset)) - 5 : at;
+  const end = calls.length ? Math.max(...calls.map((c) => c.end)) + 5 : at + 10;
+  const written = new Set([...calls.map((c) => groups[c.target.symbol]!), ...empty]);
+  const fields: NonNullable<AppMetadata["modules"][0]["structLiterals"]>[0]["fields"] = [
+    ...(spread ? [{ kind: "spread", type: "Bridge", ...spread }] : []),
+    ...(name === undefined ? [] : [{ name: "name", kind: "string", type: "String", value: name }]),
+    ...[...written].map((group) => ({ name: group, kind: "other", type: "Array" })),
+  ];
   return { offset, end, line: 1, column: 1, target: { module: bridgeModule, symbol: "Bridge", kind: "struct" }, fields };
 }
+
+// `copy ...base`, where base is a const set to that literal.
+const spreadOf = (base: { offset: number }, mode = "copy") => ({ mode, source: { name: "base" }, literal: { offset: base.offset } });
 
 function struct(name: string, fields: [string, string][], typeParameters: string[] = []) {
   return {
@@ -118,6 +131,52 @@ test("gives each named Bridge its own entry, and one entry to a name used twice 
     };
     "my-page": {`);
   expect(text!.match(/main: \{/g)).toHaveLength(1);
+});
+
+test("gives a Bridge that spreads another what it doesn't write itself", () => {
+  const shared = [entry("BridgeSignal.write", "count", ["i32"]), entry("BridgeCommand.sync", "save", ["String", "Nothing", "Nothing"])];
+  const base = bridge(undefined, shared);
+  const own = [entry("BridgeChannel.post", "events", ["String"])];
+  const viewer = bridge("viewer", own, spreadOf(base), ["commands"]);
+  const last = bridge("last", [], spreadOf(viewer));
+  const { text, warnings } = bridgeTypes(metadata([base, viewer, last], [...shared, ...own]), "/app");
+  expect(warnings).toEqual([]);
+  const members = `{
+      signals: {
+        count: ZWritableSignal<number>;
+      };
+      commands: {};
+      channels: {
+        events: ZPoster<string>;
+      };
+    };`;
+  expect(text).toContain(`  interface Bridges {\n    viewer: ${members}\n    last: ${members}\n  }`);
+});
+
+test("takes the name of a moved base, which is no longer a Bridge of its own", () => {
+  const first = [entry("BridgeSignal.read", "title", ["String"])];
+  const base = bridge("page", first);
+  const more = [entry("BridgeCommand.sync", "save", ["String", "Nothing", "Nothing"])];
+  const calls = [...first, ...more];
+  const { text } = bridgeTypes(metadata([base, bridge(undefined, more, spreadOf(base, "move"))], calls), "/app");
+  expect(text!.match(/page: \{/g)).toHaveLength(1);
+  expect(text).toContain("title: ZSignal<string>;");
+  expect(text).toContain("save: ZCommand<string, Nothing>;");
+  expect(() => bridgeTypes(metadata([base, bridge(undefined, more, spreadOf(base))], calls), "/app")).toThrow(`two Bridges are named "page"`);
+});
+
+test("warns about a spread it can't follow, once for what two Bridges share", () => {
+  const nameless = [entry("BridgeSignal.read", undefined, ["String"])];
+  const base = bridge("base", nameless, { mode: "move", source: { name: "shared" } }, ["channels"]);
+  const { text, warnings } = bridgeTypes(metadata([base, bridge("copy", [], spreadOf(base))], nameless), "/app");
+  const spreads = (name: string) =>
+    `main.zs:1:1: bridge "${name}" spreads shared, which isn't a const set to a Bridge({ ... }) here, so the page's types leave out any commands it has`;
+  expect(warnings).toEqual([
+    spreads("base"),
+    `main.zs:${nameless[0]!.line}:1: BridgeSignal.read's name isn't a string literal, so the page's types leave it out`,
+    spreads("copy"),
+  ]);
+  expect(text).toContain("copy: {");
 });
 
 test("leaves out, with a warning, what a page can't be typed by", () => {

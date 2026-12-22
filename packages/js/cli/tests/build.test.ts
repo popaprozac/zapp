@@ -129,7 +129,10 @@ test("writes the page's types while z builds, and keeps building when they fail"
           line: 2,
           column: 1,
           target: { module: bridge, symbol: "Bridge", kind: "struct" },
-          fields: [{ name: "name", kind: "string", type: "String", value: "notes" }],
+          fields: [
+            { name: "name", kind: "string", type: "String", value: "notes" },
+            { name: "signals", kind: "other", type: "Array<BridgeSignal>" },
+          ],
         },
       ],
     },

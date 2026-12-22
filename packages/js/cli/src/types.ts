@@ -4,7 +4,9 @@
 //
 // An entry counts when it's written inside a `Bridge({ ... })` literal: z
 // reports the literal's span and each `BridgeSignal.write("name", ...)` call's,
-// and the literal that holds the call owns it.
+// and the literal that holds the call owns it. A literal that spreads another,
+// `Bridge({ copy ...base, name: "viewer" })`, has the fields it doesn't write
+// from that one.
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -16,7 +18,10 @@ type Value = { kind: string; type: string; value?: string };
 type Span = { offset: number; end: number; line: number; column: number };
 type Target = { module: string; symbol: string; kind: string; name?: string };
 type Call = Span & { target: Target; typeArguments: string[]; arguments: Value[] };
-type StructLiteral = Span & { target: Target; fields: (Value & { name: string })[] };
+// A leading spread has no name. Its `source` is the local it reads, and its
+// `literal` where the literal that local was set to is, when it's such a const.
+type LiteralField = Value & { name?: string; mode?: string; source?: { name: string }; literal?: { offset: number } };
+type StructLiteral = Span & { target: Target; fields: LiteralField[] };
 type Field = { name: string; typeName: string; visibility: string };
 type Symbol = { name: string; kind: string; typeSignature: { typeParameters: string[]; fields: Field[] } | null };
 type Module = { path: string; symbols: Symbol[]; calls?: Call[]; structLiterals?: StructLiteral[] };
@@ -111,14 +116,35 @@ export function bridgeTypes(metadata: AppMetadata, folder: string): Generated {
       else warnings.push(`${where(call)}: ${name} isn't written inside a Bridge({ ... }), so the page's types leave it out`);
     }
 
-    for (const [literal, calls] of owned) {
-      const named = literal.fields.find((f) => f.name === "name");
+    const spreadOf = (l: StructLiteral) => l.fields.find((f) => f.kind === "spread");
+    const baseOf = (l: StructLiteral) => literals.find((each) => each.offset === spreadOf(l)?.literal?.offset);
+    // The literal a field comes from: this one, or the nearest it spreads that writes it.
+    const writer = (l: StructLiteral | undefined, field: string): StructLiteral | undefined =>
+      !l || l.fields.some((f) => f.name === field) ? l : writer(baseOf(l), field);
+
+    for (const literal of literals) {
+      const spreaders = literals.filter((l) => baseOf(l) === literal);
+      const named = writer(literal, "name")?.fields.find((f) => f.name === "name");
+      if (!named && spreaders.length > 0) continue; // only a base for others
       if (named?.kind !== "string" || !named.value) {
         warnings.push(`${where(literal)}: this Bridge has no name written as a string literal, so the page's types leave it out`);
         continue;
       }
+      // `move ...base` without a new name is the only Bridge left with that name.
+      if (spreaders.some((l) => spreadOf(l)!.mode === "move" && writer(l, "name") !== l)) continue;
       const bridge = named.value;
       const groups = { signals: [] as string[], commands: [] as string[], channels: [] as string[] };
+      const names = Object.keys(groups) as (keyof typeof groups)[];
+
+      let last = literal;
+      for (let base = baseOf(last); base; base = baseOf(last)) last = base;
+      const unknown = names.filter((group) => !writer(literal, group));
+      if (spreadOf(last) && unknown.length > 0) {
+        const source = spreadOf(last)!.source?.name ?? "a Bridge";
+        warnings.push(`${where(last)}: bridge "${bridge}" spreads ${source}, which isn't a const set to a Bridge({ ... }) here, so the page's types leave out any ${unknown.join(", ")} it has`);
+      }
+
+      const calls = names.flatMap((group) => (owned.get(writer(literal, group)!) ?? []).filter((call) => entries[call.target.name!]!.group === group));
       for (const call of calls) {
         const kind = entries[call.target.name!]!;
         const label = call.arguments[0];
@@ -148,7 +174,9 @@ export function bridgeTypes(metadata: AppMetadata, folder: string): Generated {
     }
   }
 
-  if (bridges.size === 0) return { warnings };
+  // An entry two Bridges share warns once.
+  const once = [...new Set(warnings)];
+  if (bridges.size === 0) return { warnings: once };
   const text = [
     header,
     `import type { ${[...used].sort().join(", ")} } from "@zapp/client";`,
@@ -161,7 +189,7 @@ export function bridgeTypes(metadata: AppMetadata, folder: string): Generated {
     "}",
     "",
   ].join("\n");
-  return { text, warnings };
+  return { text, warnings: once };
 }
 
 // A Z type as the page sees it on the wire (the table in

@@ -1596,6 +1596,10 @@ WebView({
   - An entry counts when it is written inside the `Bridge({ ... })` literal,
     with its name as a string literal; any other is left out with a warning.
     A Bridge needs its `name` as a string literal too.
+  - `Bridge({ copy ...base, name: "viewer" })` has `base`'s entries for each
+    of `signals`, `commands` and `channels` it doesn't write itself, when
+    `base` is a local `const` set to a `Bridge({ ... })`. What a `let`, a
+    parameter or a function's result brings is left out with a warning.
   - A type the wire can't carry (table below), an enum, a generic struct, two
     types with one name, or two Bridges with one name and different entries
     is an error. Errors never stop the app: zapp logs them as `[types]`, and
