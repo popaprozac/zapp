@@ -456,7 +456,9 @@ export class Runtime {
     node.disposed = true;
   }
 
-  private function requestFlush(): void {
+  // Asks the scheduler for a flush, as a write does, for a host whose own
+  // queued work goes out with the next flush.
+  function requestFlush(): void {
     const state = this.state;
     if (state.flushRequested || state.flushing) return;
     state.flushRequested = true;

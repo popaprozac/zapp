@@ -148,7 +148,11 @@ doesn't compile, so a new platform's work list is the traits, its
   bundle says `LSUIElement`, so the app launches with no Dock icon, as a
   menu bar app does, until `shown` says otherwise. The macOS backend sets
   the activation policy (regular or accessory), the Dock tile's badge, and
-  answers `applicationDockMenu:`. Windows bring the app forward when they
+  answers `applicationDockMenu:`. macOS clears the badge when the icon
+  comes back, a moment after the policy changes, so the app sets the badge
+  after each show and the backend sets it again on the next turn. The Dock
+  draws a badge only for an app the user lets show notifications with
+  badges: `requestPermission` from `zapp/notification` asks. Windows bring the app forward when they
   show, since macOS doesn't for an app with no Dock icon; `run()` doesn't,
   so an app that starts with only a tray stays behind the app in front.
 - `app.globalShortcuts(Array<GlobalShortcut>(GlobalShortcut({ shortcut,
@@ -1313,7 +1317,9 @@ view.dispose();  // disposes the effect and runs its cleanups
   the last flush. `ManualScheduler()`, the default, never asks: tests call
   `rt.flush()`. Zapp flushes after each callback it dispatches, and its
   scheduler asks the host to flush after the current event for writes made
-  anywhere else (see Application model).
+  anywhere else (see Application model). `rt.requestFlush()` asks the
+  scheduler the same way, for a host whose own queued work goes out with the
+  next flush, as the bridge's channel posts do.
 - Every type in the package is bound to the main thread (`@thread(main)`),
   and so is every closure it takes, so effects may set views and other
   main-only state. Work may run on another thread, with `thread.spawn` or
@@ -1509,7 +1515,9 @@ WebView({
   `listen(handler)` returns a `Subscription`. A page's post reaches every
   listener except that page. A post reaches the listeners there were when it
   was posted; one added while it is delivered hears the next post. Bridges
-  choose `listen`, `post`, or `both`.
+  choose `listen`, `post`, or `both`. A page gets a post with the next
+  settle: one Z makes outside Zapp's callbacks, as from a spawned loop, asks
+  for a settle after the current event, as a write does.
   Listeners run on main and may use AppKit; effects are still plain closures.
 - WebViews share state and messages through native: give two bridges the same
   signal or channel. Same-origin browser APIs (BroadcastChannel, storage) also
@@ -1769,7 +1777,9 @@ only through grants (below).
 - `zapp dev` (`packages/js/cli`) starts the dev server named in the app's
   `zapp.json`, waits until it answers, then builds `z.json`'s target with
   `z build` and runs it from `build/dev/<name>.app`, with `ZAPP_DEV_URL` set
-  to a relay on `127.0.0.1` in front of the dev server. The bundle has the
+  to a relay on `127.0.0.1` in front of the dev server. An app whose
+  `zapp.json` has no `dev` runs with no dev server, no relay and no
+  `ZAPP_DEV_URL`. The bundle has the
   `Info.plist` `zapp build` writes, so links and notifications, which macOS
   keys to a bundle, work in development; its `Resources` is a link to the
   app's folder, so files load from there as without a bundle. Each start

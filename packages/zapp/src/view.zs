@@ -1697,7 +1697,8 @@ export struct WebView implements View {
     let session: Option<BridgeSession> = Option.none;
     if (!isEmpty(in this.bridge)) {
       let created = BridgeSession.create(in this.bridge);
-      created.bind(Caller({ window: tree.native.number() }), tree.settle);   // a page stays in the window it mounted in
+      const rt = tree.rt;
+      created.bind(Caller({ window: tree.native.number() }), tree.settle, move (): void => rt.requestFlush());   // a page stays in the window it mounted in
       const effects = created.effects();
       let index: usize = 0;
       while (index < effects.length) {

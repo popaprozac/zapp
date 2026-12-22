@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hybrid</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header data-zapp-drag>
+      <h1>Hybrid</h1>
+      <span class="hint">Drag here to move the window</span>
+      <span id="running" class="hint running">Running 0:00</span>
+    </header>
+    <main>
+      <section>
+        <h2>Commands</h2>
+        <form id="greeting" class="row">
+          <input id="name" placeholder="Your name" autocomplete="off" />
+          <button>Greet</button>
+        </form>
+        <div class="row">
+          <button id="count">Count to 3</button>
+          <button id="cancel">Cancel</button>
+        </div>
+        <p id="answer" class="hint">Z answers here.</p>
+      </section>
+
+      <section>
+        <h2>Messages</h2>
+        <div class="row">
+          <button id="send">Send to Z</button>
+          <span class="hint">Page › Send a Message (⌘J) sends one here.</span>
+        </div>
+        <p id="message" class="hint">Nothing from Z yet.</p>
+      </section>
+
+      <section>
+        <h2>Native</h2>
+        <div class="row">
+          <button id="open">Open a File…</button>
+          <button id="copy">Copy the Path</button>
+          <button id="notify">Notify</button>
+        </div>
+        <p id="native" class="hint">No file yet.</p>
+      </section>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

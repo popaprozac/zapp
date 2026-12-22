@@ -1,0 +1,54 @@
+@thread(main);
+
+// A Split: side-by-side panes with dividers the user drags, as a view inside
+// the window's content, here under a header row. It takes any number of
+// panes and any views in them. A window's own full-height panes are its
+// Sidebar and Inspector instead; see examples/sidebar-inspector.
+import { Align, Insets, Length, Style } from "layout";
+import { Button, Color, Column, Font, List, Row, Spacer, Split, Text, TextArea, TextStyle, View, App, signal } from "zapp";
+import { Window } from "zapp/window";
+
+function picked(selection: Option<String>): String {
+  return match (selection) {
+    some(name) => copy name;
+    none => "Nothing selected";
+  };
+}
+
+function run(): i32 {
+  let app = App.create();
+  const sections = Array<String>("Introduction", "Usage", "Examples", "Notes");
+  const selection = signal<Option<String>>(Option.some("Introduction"));
+  const start = "Type here; the preview follows.";
+  const draft = signal(copy start);
+  app.open(
+    <Window title="Split" width={860} height={480} minWidth={560} minHeight={300}>
+      <Column>
+        <Row style={{ width: Length.grow(1), padding: Insets.all(10), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>Three panes in one Split. Drag a divider; the first pane keeps its width as the window resizes.</Text>
+          <Spacer />
+          <Button onPress={draft.set(start)}>Reset Text</Button>
+        </Row>
+        {/* The first pane starts 180 points wide; the others share the rest. */}
+        <Split firstWidth={180}>
+          <List<String> items={sections} key={(in name) => copy name} selection={selection}>
+            {name => <Text style={{ padding: Insets.axes(10, 0) }}>{name()}</Text>}
+          </List>
+          <Column style={{ padding: Insets.all(12), gap: 8 }}>
+            <Text font={Font.text(TextStyle.headline)}>{picked(selection.get())}</Text>
+            <TextArea value={draft} />
+          </Column>
+          <Column style={{ padding: Insets.all(12), gap: 8 }}>
+            <Text font={Font.text(TextStyle.headline)}>Preview</Text>
+            <Text font={Font.text(TextStyle.title)}>{draft.get()}</Text>
+          </Column>
+        </Split>
+      </Column>
+    </Window>
+  );
+  return app.run();
+}
+
+export function main(): i32 {
+  return run();
+}

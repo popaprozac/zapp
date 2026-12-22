@@ -462,6 +462,7 @@ export class BridgeSession {
   private tasks: TaskScope;               // task commands; dropping it cancels them
   private receiving: boolean;             // in receive(): its caller settles after
   private settle: Option<@thread(main) () => void>;   // sends a task's late result
+  private soon: Option<@thread(main) () => void>;     // asks to settle after the current event, for Z's posts
   private closed: boolean;                // disposed: late results go nowhere
   private running: Array<Running>;        // task calls not yet answered
   private calling: i32;                   // the call being started; 0 between calls
@@ -479,6 +480,7 @@ export class BridgeSession {
     this.tasks = new TaskScope();
     this.receiving = false;
     this.settle = Option.none;
+    this.soon = Option.none;
     this.closed = false;
     this.running = Array<Running>();
     this.calling = 0;
@@ -645,10 +647,13 @@ export class BridgeSession {
   }
 
   // The page's window, once it has one; commands get it as their caller.
-  // `settle` sends what a task command answers after the page's message.
-  function bind(inout this, caller: Caller, settle: @thread(main) () => void): void {
+  // `settle` sends what a task command answers after the page's message, and
+  // `soon` asks to settle after the current event, for what Z posts outside
+  // the page's messages, as a write does.
+  function bind(inout this, caller: Caller, settle: @thread(main) () => void, soon: @thread(main) () => void): void {
     this.caller = caller;
     this.settle = Option.some(settle);
+    this.soon = Option.some(soon);
   }
 
   // The page is closing: stops forwarding channel posts and cancels task commands.
@@ -678,6 +683,11 @@ export class BridgeSession {
     }
     const item = `{"name":${quote(copy name)},"message":${text}}`;
     this.messages = this.messages == "" ? item : `${this.messages},${item}`;
+    if (this.receiving) return;   // the page's message settles after
+    match (this.soon) {
+      some(ask) => ask();
+      none => {}
+    }
   }
 
   private function listen(inout this): void {

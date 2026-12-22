@@ -103,7 +103,7 @@ test "a second tray takes the first one's place" {
 }
 
 @thread(main)
-test "the Dock's badge and icon follow their signals, and a new Dock clears an old badge" {
+test "the Dock's badge and icon follow their signals, the badge is set again after a show, and a new Dock clears an old badge" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -117,10 +117,13 @@ test "the Dock's badge and icon follow their signals, and a new Dock clears an o
     menu: oneItem(),
   }));
   expect(log.take()).toEqual("dock menu, 1 items\ndock shown false\ndock badge \"2\"");
-  unread.set(0);
+  // macOS clears the badge when the icon comes back: it's set again after.
   settingsOpen.set(true);
   host.runLater();
-  expect(log.take()).toEqual("dock badge \"\"\ndock shown true");
+  expect(log.take()).toEqual("dock shown true\ndock badge \"2\"");
+  unread.set(0);
+  host.runLater();
+  expect(log.take()).toEqual("dock shown true\ndock badge \"\"");
   app.dock(Dock({}));
   unread.set(5);
   host.runLater();

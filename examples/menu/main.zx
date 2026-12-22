@@ -1,0 +1,59 @@
+@thread(main);
+
+// The menu bar and a context menu: commands with keys, a checkmark, an item
+// that's off until it can run, one that shows only sometimes, and the
+// standard App, Edit and Window menus.
+import { Insets, Length, Style } from "layout";
+import { App, Column, Text, TextField, View, signal } from "zapp";
+import { Window } from "zapp/window";
+import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
+import { Signal } from "signals";
+
+// Built each time it opens, so it can follow the count.
+function countMenu(count: Signal<i32>): Array<MenuItem> {
+  let items = Array<MenuItem>(MenuItem.item({ title: () => "Add One", onSelect: move () => count.set(count.get() + 1) }));
+  if (count.get() > 0) items.push(MenuItem.item({ title: () => "Reset", onSelect: move () => count.set(0) }));
+  return items;
+}
+
+function run(): i32 {
+  let app = App.create();
+  const count = signal(i32(0));
+  const bold = signal(false);
+  const last = signal("nothing yet");
+  // Each item's title, enabled, checked and visible are read as the menu
+  // opens and before its key runs, so they follow the signals.
+  app.menu(Menu({ items: Array<MenuItem>(
+    MenuItem.app,
+    MenuItem.edit,   // Cut, Copy, Paste and Select All act on the text field
+    MenuItem.submenu({ title: "Count", items: Array<MenuItem>(
+      MenuItem.item({ title: () => "Add One", shortcut: Shortcut({ key: Key.n }), onSelect: move () => count.set(count.get() + 1) }),
+      MenuItem.item({
+        title: move () => `Reset (${count.get()})`,
+        enabled: move () => count.get() > 0,
+        shortcut: Shortcut({ key: Key.r, shift: true }),
+        onSelect: move () => count.set(0),
+      }),
+      MenuItem.separator,
+      MenuItem.item({ title: () => "Bold", checked: move () => bold.get(), shortcut: Shortcut({ key: Key.b }), onSelect: move () => bold.set(!bold.get()) }),
+      MenuItem.item({ title: () => "Shown at 3 or More", visible: move () => count.get() >= 3, onSelect: move () => last.set("the item shown at 3 ran") })
+    )}),
+    MenuItem.window
+  )}));
+  const text = signal("");
+  app.open(
+    <Window title="Menu" width={440} height={220}>
+      <Column style={{ padding: Insets.all(20), gap: 12 }} contextMenu={countMenu(count)}>
+        <Text>{`Count: ${count.get()}${bold.get() ? " (bold is on)" : ""}`}</Text>
+        <Text>{`Last: ${last.get()}`}</Text>
+        <TextField value={text} placeholder="Type, then try Edit › Select All" style={{ width: Length.grow(1) }} />
+        <Text>Right-click this window for its own menu.</Text>
+      </Column>
+    </Window>
+  );
+  return app.run();
+}
+
+export function main(): i32 {
+  return run();
+}

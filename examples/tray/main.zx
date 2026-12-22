@@ -1,0 +1,63 @@
+@thread(main);
+
+// A menu bar app: an icon in the menu bar with a panel and a menu, and no
+// window. zapp.json's app.dock is false, so it starts with no Dock icon or
+// menu bar; Show in Dock brings the Dock icon, with the count as its badge.
+// Run it with zapp dev: macOS asks about notifications only for an app
+// running from its bundle.
+import { Insets, Style } from "layout";
+import { App, AppOptions, Button, Column, ControlSize, Dock, Font, ImageSource, Row, Text, TextStyle, Tray, View, signal, spawn } from "zapp";
+import { requestPermission } from "zapp/notification";
+import { Menu, MenuItem, MenuRole } from "zapp/menu";
+import { Signal } from "signals";
+
+// Built anew each time the panel opens; a click outside it or Esc closes it.
+function panel(count: Signal<i32>): View {
+  return (
+    <Column style={{ padding: Insets.all(12), gap: 8 }}>
+      <Text font={Font.text(TextStyle.headline)}>Tray</Text>
+      <Text>{`Count: ${count.get()}`}</Text>
+      <Row style={{ gap: 6 }}>
+        <Button size={ControlSize.small} onPress={count.set(count.get() + 1)}>Add One</Button>
+        <Button size={ControlSize.small} onPress={count.set(0)}>Reset</Button>
+      </Row>
+    </Column>
+  );
+}
+
+function run(): i32 {
+  // With no window it keeps running until Quit.
+  let app = App.create(AppOptions({ quitsWithLastWindow: false }));
+  const count = signal(i32(0));
+  const inDock = signal(false);
+  // macOS draws a Dock badge only for an app the user lets show
+  // notifications with badges, so ask once, at launch.
+  spawn(async (): void => {
+    const asked = await requestPermission();
+  });
+  // A click opens the panel; a right-click opens the menu.
+  app.tray(Tray({
+    icon: () => ImageSource.symbol("star.fill"),
+    title: move () => count.get() > 0 ? `${count.get()}` : "",
+    tooltip: () => "Tray example",
+    panel: move () => panel(count),
+    menu: Menu({ items: Array<MenuItem>(
+      MenuItem.item({ title: () => "Add One", onSelect: move () => count.set(count.get() + 1) }),
+      MenuItem.item({ title: () => "Show in Dock", checked: move () => inDock.get(), onSelect: move () => inDock.set(!inDock.get()) }),
+      MenuItem.separator,
+      MenuItem.role(MenuRole.quit)
+    )}),
+  }));
+  app.dock(Dock({
+    shown: move () => inDock.get(),
+    badge: move () => count.get() > 0 ? `${count.get()}` : "",
+    menu: Menu({ items: Array<MenuItem>(
+      MenuItem.item({ title: () => "Add One", onSelect: move () => count.set(count.get() + 1) })
+    )}),
+  }));
+  return app.run();
+}
+
+export function main(): i32 {
+  return run();
+}

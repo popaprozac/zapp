@@ -1,0 +1,65 @@
+@thread(main);
+
+// A window's own panes: a Sidebar before the content and an Inspector after
+// it, each the window's full height with the platform's sidebar background,
+// under a toolbar whose buttons show and hide them. A window has at most one
+// of each. For panes inside the content, any number of them, see
+// examples/split.
+import { Align, Insets, Length, Style } from "layout";
+import { App, Button, ButtonKind, Color, Column, Font, ImageSource, Row, Switch, Text, TextStyle, View, signal } from "zapp";
+import { Inspector, Sidebar, Toolbar, ToolbarButton, ToolbarItem, Window } from "zapp/window";
+
+function run(): i32 {
+  let app = App.create();
+  const folder = signal("Inbox");
+  const notes = signal(i32(3));
+  // Two-way: the toolbar's toggles and the switches set them, and
+  // setting them shows or hides the pane.
+  const sidebarOpen = signal(true);
+  const inspectorOpen = signal(true);
+  const folderButton = Style({ width: Length.grow(1) });
+  app.open(
+    <Window
+      title="Sidebar and Inspector"
+      width={900}
+      height={480}
+      minWidth={640}
+      minHeight={320}
+      toolbar={Toolbar({
+        sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
+        content: Array<ToolbarItem>(
+          ToolbarItem.flexibleSpace,
+          ToolbarItem.button(ToolbarButton({ label: () => "New Note", icon: () => ImageSource.symbol("square.and.pencil"), onPress: move (): void => notes.set(notes.get() + 1) }))
+        ),
+        inspector: Array<ToolbarItem>(ToolbarItem.toggleInspector),
+      })}
+    >
+      <Sidebar open={sidebarOpen} minWidth={160} maxWidth={300} style={{ padding: Insets.all(10), gap: 4 }}>
+        <Text font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>Folders</Text>
+        <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Inbox")}>Inbox</Button>
+        <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Drafts")}>Drafts</Button>
+        <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Archive")}>Archive</Button>
+      </Sidebar>
+      <Column style={{ padding: Insets.all(16), gap: 10 }}>
+        <Text font={Font.text(TextStyle.title)}>{folder.get()}</Text>
+        <Text>{`${notes.get()} notes. New Note in the toolbar adds one.`}</Text>
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          <Text>Sidebar</Text>
+          <Switch value={sidebarOpen} label="Sidebar" />
+          <Text>Inspector</Text>
+          <Switch value={inspectorOpen} label="Inspector" />
+        </Row>
+      </Column>
+      <Inspector open={inspectorOpen} minWidth={240} maxWidth={420} style={{ padding: Insets.all(12), gap: 6 }}>
+        <Text font={Font.text(TextStyle.headline)}>Inspector</Text>
+        <Text color={Color.secondaryLabel}>{`${folder.get()}: ${notes.get()} notes`}</Text>
+        <Text color={Color.secondaryLabel}>Drag its edge between 240 and 420 points.</Text>
+      </Inspector>
+    </Window>
+  );
+  return app.run();
+}
+
+export function main(): i32 {
+  return run();
+}

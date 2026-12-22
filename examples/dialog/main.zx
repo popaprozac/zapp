@@ -1,0 +1,100 @@
+@thread(main);
+
+// Open and save panels and alerts, as a sheet on the window or as the app's
+// own panel. Each waits in a spawned task, so the press returns at once and
+// the app keeps running while the user picks.
+import { Insets, Style } from "layout";
+import { App, Button, Column, Row, Text, View, signal, spawn } from "zapp";
+import { Window, WindowRef } from "zapp/window";
+import { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions, openFile } from "zapp/dialog";
+import { Signal } from "signals";
+
+function chosen(in path: Option<String>): String {
+  return match (in path) {
+    some(value) => copy value;
+    none => "cancelled";
+  };
+}
+
+function pickImage(window: WindowRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const images = FileFilter({ name: "Images", extensions: Array<String>("png", "jpg", "heic") });
+    const options = OpenDialogOptions({ title: "Pick an image", filters: Array<FileFilter>(images) });
+    const path = await window.openFile(in options);
+    answer.set(chosen(in path));
+  });
+}
+
+function pickFiles(window: WindowRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = OpenDialogOptions({ title: "Pick some files" });
+    const paths = await window.openFiles(in options);
+    answer.set(match (paths) {
+      some(list) => `${list.length} files`;
+      none => "cancelled";
+    });
+  });
+}
+
+function pickFolder(window: WindowRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = OpenDialogOptions({ title: "Pick a folder" });
+    const path = await window.openDirectory(in options);
+    answer.set(chosen(in path));
+  });
+}
+
+// Where to save; nothing is written.
+function saveAs(window: WindowRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = SaveDialogOptions({ title: "Save the note", defaultName: "Note.txt" });
+    const path = await window.saveFile(in options);
+    answer.set(chosen(in path));
+  });
+}
+
+function ask(window: WindowRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = MessageOptions({ message: "Delete this note?", detail: "Nothing is deleted; this only asks.", buttons: Array<String>("Keep", "Delete"), critical: true });
+    const pressed = await window.message(in options);
+    answer.set(match (pressed) {
+      some(index) => index == 0 ? "Keep" : "Delete";
+      none => "no answer";
+    });
+  });
+}
+
+// The app's own panel, not a sheet: it doesn't belong to a window.
+function pickOnItsOwn(answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
+    const path = await openFile(in options);
+    answer.set(chosen(in path));
+  });
+}
+
+function run(): i32 {
+  let app = App.create();
+  const answer = signal("nothing yet");
+  const window = new WindowRef();
+  app.open(
+    <Window title="Dialog" width={560} height={180} ref={window}>
+      <Column style={{ padding: Insets.all(20), gap: 12 }}>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={pickImage(window, answer)}>Image…</Button>
+          <Button onPress={pickFiles(window, answer)}>Files…</Button>
+          <Button onPress={pickFolder(window, answer)}>Folder…</Button>
+          <Button onPress={saveAs(window, answer)}>Save As…</Button>
+          <Button onPress={ask(window, answer)}>Delete…</Button>
+        </Row>
+        <Button onPress={pickOnItsOwn(answer)}>Open (app panel)…</Button>
+        <Text>{`Answer: ${answer.get()}`}</Text>
+      </Column>
+    </Window>
+  );
+  return app.run();
+}
+
+export function main(): i32 {
+  return run();
+}

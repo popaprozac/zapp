@@ -22,11 +22,13 @@ Unknown fields are errors. The full contract is in
 ## zapp dev
 
 Runs the app with its WebView pages coming from a dev server such as Vite, so
-a page edit shows without rebuilding the app.
+a page edit shows without rebuilding the app. An app with no `dev` in
+`zapp.json`, such as one with no page, runs the same way with no dev server
+and no relay, and restarts when a `.zs` or `.zx` file changes.
 
 | Field | What it does |
 |---|---|
-| `dev.command` | Starts the dev server; runs in the app's folder through `sh -c`. Required. |
+| `dev.command` | Starts the dev server; runs in the app's folder through `sh -c`. Required when `dev` is given. |
 | `dev.url` | The dev server's address. Without it, `zapp dev` uses the first local http address the command prints, such as Vite's `Local:` line. If something already answers there when `zapp dev` starts, it stops with an error instead of starting the dev server. |
 
 `zapp dev` stops with an error, before starting the dev server, when `z`
