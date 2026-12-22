@@ -1170,7 +1170,8 @@ doesn't compile, so a new platform's work list is the traits, its
   it. Line N of the `.zs` is line N of the `.zx`, so z's errors name
   the right line; `zapp dev` and `zapp build` print z's `app.zs:9:4` as
   `app.zx:9 (app.zs:9:4)`. Their columns don't map; the editor's do.
-- A tag is an exported struct: `<Text color={c}>Hi</Text>` is
+- A tag is an exported struct, or an exported function that takes one props
+  struct (see an app's own components, below): `<Text color={c}>Hi</Text>` is
   `Text({ color: move () => zxRead(c), value: move () => "Hi" })`. zx reads each
   struct's typed fields from `z metadata` on the path dependencies in the
   app's `z.json` (cached in `.z-cache/zx` until a file it came from changes),
@@ -1232,14 +1233,13 @@ doesn't compile, so a new platform's work list is the traits, its
     drop.
 - A `<` starts markup where an expression can start, before a capital
   letter or `>`, so `a < B` and `Array<View>` stay Z.
-- A tag not in the dependencies' metadata, such as the app's own component,
-  gets its props as written and its children as `children: Array<View>(...)`,
-  so they can't be text. An app's component is a function that takes one
-  props struct and returns a view:
+- An app's own component is an exported function that takes one exported
+  props struct and returns a view, and its tag follows the rules above by
+  that struct's fields:
 
   ```z
   export struct FormRowProps {
-    label: String;
+    label: @thread(main) () => String;
     children: Array<View>;
   }
 
@@ -1247,11 +1247,30 @@ doesn't compile, so a new platform's work list is the traits, its
   export function FormRow(props: FormRowProps): View { ... }
   ```
 
-  `<FormRow label="Name"><TextField value={name} /></FormRow>` is
-  `FormRow({ label: "Name", children: Array<View>(TextField({ value: name }),) })`.
-  zx doesn't know the props' types, so it makes none of them a closure: a
-  value that changes comes in as a signal, or as a closure written out. The
-  file imports `View`, which the children's array names.
+  `<FormRow label={name}><TextField value={name} /></FormRow>` is
+  `FormRow({ label: move () => zxRead(name), children: Array<View>(TextField({ value: name }),) })`.
+  - A prop that follows a signal is a `@thread(main)` closure, as Zapp's own
+    are: signals are read on the main thread. A `String` prop gets its value
+    once.
+  - The file imports the types zx writes: `View` for the children's array,
+    `Style` for a `{{ }}` style.
+  - One that returns a struct goes where that struct does: a function that
+    returns a `Sidebar` fills `<Window>`'s `sidebar`.
+  - One named like a dependency's tag, such as an app's own `Row`, is that tag
+    in the files that declare it or import it from a relative path.
+  - zx reads the declarations before it can compile the files they are in, so
+    z reads a copy of the project in `.z-cache/zx` with the function bodies,
+    comments and markup left out (`z metadata --declarations`, which checks no
+    bodies). It does so when some tag isn't a dependency's, and again when a
+    declaration or `z.json` changes, not when a body does.
+  - While z can't read them, as with a syntax error in some file, the last
+    ones read stay, so z's own check shows that error. A markup mistake on
+    one of the app's components then names it too.
+- A tag zx has no props for gets its props as written, none made a closure, and
+  its children as `children: Array<View>(...)`, so they can't be text: a
+  component that isn't exported, one that two of the app's files export under
+  the same name, one renamed on import, or one in a file `z.json`'s entry
+  doesn't reach.
 - Spread props aren't supported.
 - Editors: `packages/js/zx/vscode` is a VS Code and Cursor extension that
   builds on Z's. Its grammar puts markup over Z's grammar. Its language server
@@ -1270,14 +1289,16 @@ doesn't compile, so a new platform's work list is the traits, its
   given. A key in a struct prop's `{{ }}` value, such as `gap` in
   `style={{ gap: 8 }}`, hovers and completes as that struct's field; a
   struct nested inside the value gets none. A tag is a struct that
-  implements a trait some struct's children are made of. It reads the text
-  around the cursor, so it works while the markup is half typed. Tags the
-  contract doesn't have, such as the app's own components, get none. While `z metadata` runs again (after z is rebuilt,
+  implements a trait some struct's children are made of, or a function that
+  returns one. It reads the text
+  around the cursor, so it works while the markup is half typed. Tags zx
+  has no props for get none; the app's own components have them once a saved
+  file uses one. While `z metadata` runs again (after z is rebuilt,
   or a dependency changes), typing, hover, and completion use the last
   contract, or the one cached on disk however old, and the documents compile
   again when the new one differs; a `.zs` written on open or save waits for
   the new one. Z's error for a Signal given where its value goes, as
-  `enabled={flag}`, says to write `{flag.get()}`.
+  `enabled={!flag}`, says to write `{flag.get()}`.
 
 ## Reactivity (`packages/signals`)
 

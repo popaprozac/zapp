@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { type ClosingTag, ZxError, compile } from "../src/compile.ts";
+import { type ClosingTag, ZxError, compile, declarations } from "../src/compile.ts";
 import { type Metadata, contract } from "../src/contract.ts";
 
 const rules = contract([JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "metadata.json"), "utf8")) as Metadata]);
@@ -153,8 +153,94 @@ test("a child whose tag is the struct type of one of its parent's fields fills t
 test("a tag the metadata doesn't have gets its props as written, and its children as children: Array<View>", () => {
   expect(zx('<Card title="Hi" size={2} wide />')).toBe('Card({ title: "Hi", size: 2, wide: true })');
   expect(zx("<Card title={t}>\n  <Spacer />\n  {list}\n</Card>")).toBe("Card({ title: t, children: Array<View>(\n  Spacer({}),\n  list,\n) })");
-  expect(fails("<Card>Hi</Card>")).toBe("app.zx:1:7: <Card> isn't in z.json's path dependencies, so its children fill children: Array<View> and can't be text");
+  expect(fails("<Card>Hi</Card>")).toBe(
+    "app.zx:1:7: zx doesn't know <Card>'s props, so its children fill children: Array<View> and can't be text; an exported function that takes one exported props struct has known props",
+  );
   expect(fails("<Card children={a}><Spacer /></Card>")).toBe("app.zx:1:7: <Card>'s children fill children, so it can't also be a prop");
+});
+
+// The app's own modules: a function that takes one props struct is a tag.
+const owned = (modules: Record<string, { functions?: Record<string, [string, string]>; structs?: Record<string, [string, string, boolean?][]> }>): Metadata => ({
+  schemaVersion: 1,
+  modules: Object.entries(modules).map(([path, { functions = {}, structs = {} }]) => ({
+    path,
+    symbols: [
+      ...Object.entries(structs).map(([name, fields]) => ({
+        name,
+        kind: "struct",
+        exported: true,
+        typeSignature: { fields: fields.map(([name, typeName, optionalField = false]) => ({ name, typeName, hasDefault: false, optionalField })), implementedTraits: [] },
+      })),
+      ...Object.entries(functions).map(([name, [parameter, returnType]]) => ({
+        name,
+        kind: "function",
+        exported: true,
+        functionSignature: { parameterTypes: [parameter], returnType },
+        typeSignature: null,
+      })),
+    ],
+  })),
+});
+const fixture = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "metadata.json"), "utf8")) as Metadata;
+const withOwn = (source: string, own: Metadata) => compile(source, "app.zx", contract([fixture], own)).split("\nimport { read as zxRead }")[0];
+
+test("an app's component takes props and children by its props struct's types", () => {
+  const own = owned({
+    "card.zs": {
+      functions: { Card: ["CardProps", "View"], Places: ["PlacesProps", "Sidebar"], format: ["CardProps", "String"] },
+      structs: {
+        CardProps: [["title", "@thread(main) () => String"], ["style", "Style", true], ["onOpen", "@thread(main) (id: i32) => void", true], ["body", "Array<View>", true]],
+        PlacesProps: [["name", "@thread(main) () => String"]],
+      },
+    },
+  });
+  expect(withOwn("<Card title={name} style={{ gap: 4 }} onOpen={id => open(id)}><Spacer /></Card>", own)).toBe(
+    "Card({ title: move () => zxRead(name), style: Style({ gap: 4 }), onOpen: move (id) => open(id), body: Array<View>(Spacer({}),) })",
+  );
+  expect(withOwn("<Places>{count} places</Places>", own)).toBe("Places({ name: move () => `${zxRead(count)} places` })");
+  expect(() => withOwn("<Card titel={name} />", own)).toThrow("app.zx:1:7: <Card> has no field titel");
+  // One that returns a Sidebar goes where a Sidebar does.
+  expect(withOwn('<Window title="A"><Places name="B" /><Spacer /></Window>', own)).toStartWith('Window({ title: move () => "A", sidebar: Places({');
+  expect(() => withOwn('<Column><Places name="B" /></Column>', own)).toThrow("<Places> isn't a View, so it can't be a child of <Column>; it goes directly in <Window>");
+});
+
+test("an app's component named like a dependency's is the tag where the file declares or imports it", () => {
+  const own = owned({ "row.zs": { functions: { Row: ["RowProps", "View"] }, structs: { RowProps: [["label", "String"]] } } });
+  const mine = 'import { Row } from "./row.zs";\n';
+  expect(withOwn(`${mine}<Row label="Hi" />`, own)).toBe(`${mine}Row({ label: "Hi" })`);
+  expect(withOwn('import { Row } from "zapp";\n<Row><Spacer /></Row>', own)).toEndWith("Row({ children: Array<View>(Spacer({}),) })");
+});
+
+test("two of an app's components with one name get their props as written", () => {
+  const card = (type: string) => ({ functions: { Card: ["CardProps", "View"] as [string, string] }, structs: { CardProps: [["title", type]] as [string, string][] } });
+  expect(withOwn("<Card title={name} />", owned({ "a.zs": card("String"), "b.zs": card("() => String") }))).toBe("Card({ title: name })");
+});
+
+test("a file's declarations keep their lines, with no bodies, comments or markup", () => {
+  const source = [
+    "// A { in a comment, and a function in one.",
+    "export struct P { gap: f64 = max({ a: 1 }); }",
+    "export function A(p: P, q: Q = Q({ b: 1 })): View throws E {",
+    "  if (a) { return <Row>{b ? <Text>{'}'}</Text> : c}</Row>; }",
+    "}",
+    "const icon = <Icon",
+    "  name={x} />;",
+    "class C { draw(): View { return <Image />; } }",
+    "function B(): void { }",
+  ].join("\n");
+  const { z, tags } = declarations(source, "app.zx");
+  expect(z.split("\n")).toEqual([
+    " ",
+    "export struct P { gap: f64 = max({ a: 1 }); }",
+    "export function A(p: P, q: Q = Q({ b: 1 })): View throws E {",
+    "",
+    "}",
+    "const icon = 0",
+    ";",
+    "class C { draw(): View { return 0; } }",
+    "function B(): void {}",
+  ]);
+  expect([...tags].sort()).toEqual(["Icon", "Image", "Row", "Text"]);
 });
 
 test("mistakes point at their line and column", () => {

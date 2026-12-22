@@ -16,7 +16,7 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-const runs = () => (existsSync(join(folder, "runs")) ? readFileSync(join(folder, "runs"), "utf8").split("\n").length - 1 : 0);
+const runs = (name = "runs") => (existsSync(join(folder, name)) ? readFileSync(join(folder, name), "utf8").split("\n").length - 1 : 0);
 
 test("writes each .zx file's Z beside it, marked as generated", async () => {
   app({ "app.zx": "const a = <Label>Hi</Label>;\n", "views/b.zx": "const b = <Label text={name} />;" });
@@ -74,6 +74,61 @@ test("a path dependency's own .zx files compile too, with its own z.json", async
   } finally {
     rmSync(lib, { recursive: true, force: true });
   }
+});
+
+// An app whose card.zx has the component Card, as z describes it.
+const card = 'export struct CardProps { title: @thread(main) () => String; }\nexport function Card(props: CardProps): View {\n  return <Label>{props.title()}</Label>;\n}\n';
+const appWithCard = (files: Record<string, string>) => {
+  app({ "card.zx": card, ...files });
+  const fields = [{ name: "title", typeName: "@thread(main) () => String", hasDefault: false, optionalField: false }];
+  const symbols = [
+    { name: "CardProps", kind: "struct", exported: true, location: { line: 1 }, functionSignature: null, typeSignature: { fields, implementedTraits: [] } },
+    { name: "Card", kind: "function", exported: true, location: { line: 2 }, functionSignature: { parameterTypes: ["CardProps"], returnType: "View", asynchronous: false }, typeSignature: null },
+  ];
+  writeFileSync(join(folder, "own.json"), JSON.stringify({ schemaVersion: 1, modules: [{ path: "COPY/card.zs", symbols }] }));
+};
+const written = (name: string) => readFileSync(join(folder, name), "utf8").split("\n")[0];
+
+test("the app's own component gets its props by their types, from a copy of its declarations", async () => {
+  appWithCard({ "app.zx": "const a = <Card title={name} />;\n", "note.txt": "hi" });
+  await generate(folder);
+  expect(written("app.zs")).toBe("const a = Card({ title: move () => zxRead(name) });");
+  // z saw declarations with empty bodies, and z.json's paths from the copy's folder.
+  expect(readFileSync(join(folder, ".seen", "card.zs"), "utf8")).toBe(`${card.split("\n").slice(0, 2).join("\n")}\n\n}\n`);
+  expect(readFileSync(join(folder, ".seen", "app.zs"), "utf8")).toBe("const a = 0;\n");
+  expect(JSON.parse(readFileSync(join(folder, ".seen", "z.json"), "utf8")).dependencies.ui.path).toBe(join(folder, "ui"));
+  expect(readFileSync(join(folder, ".seen", "note.txt"), "utf8")).toBe("hi");
+  expect(readdirSync(join(folder, ".z-cache", "zx")).filter((name) => !name.endsWith(".json"))).toEqual([]);
+});
+
+test("the app's declarations are read again when one changes, not when a body or a comment does", async () => {
+  appWithCard({ "app.zx": "const a = <Card title={name} />;\n" });
+  await generate(folder);
+  writeFileSync(join(folder, "card.zx"), `// A card.\n${card.replace("  return", "  // Its title.\n  const x = 1;\n  return")}`);
+  await generate(folder);
+  expect(runs("own-runs")).toBe(1);
+  writeFileSync(join(folder, "card.zx"), card.replace("title:", "size: i32; title:"));
+  await generate(folder);
+  expect(runs("own-runs")).toBe(2);
+});
+
+test("an app that uses only its dependencies' tags doesn't read its own declarations", async () => {
+  appWithCard({ "app.zx": "const a = <Label>Hi</Label>;\n" });
+  await generate(folder);
+  expect(runs("own-runs")).toBe(0);
+});
+
+test("declarations z can't read leave the last ones, and a mistake on one of them says why", async () => {
+  appWithCard({ "app.zx": "const a = <Card title={name} />;\n" });
+  await generate(folder);
+  rmSync(join(folder, "own.json"));
+  writeFileSync(join(folder, "app.zx"), "const = 1;\nconst a = <Card title={other} />;\n");
+  await generate(folder);
+  expect(readFileSync(join(folder, "app.zs"), "utf8")).toContain("Card({ title: move () => zxRead(other) })");
+  writeFileSync(join(folder, "app.zx"), "const = 1;\nconst a = <Card hint={other} />;\n");
+  await expect(generate(folder)).rejects.toThrow(
+    new ZxError("app.zx:2:17: <Card> has no field hint. zx couldn't read the app's own components again: app.zx:2:7: error: expected a name"),
+  );
 });
 
 test("a folder without .zx files needs no z", async () => {

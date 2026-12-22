@@ -78,7 +78,22 @@ const metadata: Metadata = {
     },
   ],
 };
-const rules = contract([metadata]);
+// The app's own component, a function, with its props struct above it.
+const cardFile = join(folder, "card.zx");
+writeFileSync(cardFile, ["// What a Card takes.", "export struct CardProps {", "  // What it's called.", "  title: String;", "}", "", "// A titled box.", "export function Card(props: CardProps): View {", "  title: 1", "}"].join("\n"));
+const own: Metadata = {
+  schemaVersion: 1,
+  modules: [
+    {
+      path: cardFile,
+      symbols: [
+        { name: "CardProps", kind: "struct", exported: true, location: { line: 2 }, typeSignature: { fields: fields([["title", "String", true]]), implementedTraits: [] } },
+        { name: "Card", kind: "function", exported: true, location: { line: 8 }, functionSignature: { parameterTypes: ["CardProps"], returnType: "View" }, typeSignature: null },
+      ],
+    },
+  ],
+};
+const rules = contract([metadata], own);
 
 // The text with `|` marking the cursor, and the cursor's offset.
 const at = (marked: string) => ({ text: marked.replace("|", ""), offset: marked.indexOf("|") });
@@ -107,6 +122,12 @@ test("a prop's hover gives its type, its comment, whether it's required, and how
   );
 });
 
+test("an app's own component hovers and completes from its function and its props struct", () => {
+  expect(hoverAt("return <Ca|rd />;")?.markdown).toBe("```z\nCard {\n  title: String\n}\n```\n\nA titled box.");
+  expect(hoverAt('return <Card ti|tle="Hi" />;')?.markdown).toBe("```z\ntitle: String\n```\n\nWhat it's called.\n\nA prop of `<Card>`. Required.");
+  expect(complete("return <Card |")).toEqual(["title"]);
+});
+
 test("a prop that isn't read through a closure gets no note on reading", () => {
   expect(hoverAt("return <Column sty|le={{ gap: 8 }} />;")?.markdown).toBe("```z\nstyle?: Style\n```\n\nA prop of `<Column>`.");
 });
@@ -119,8 +140,8 @@ test("Z code gets no markup hover", () => {
 
 test("after < completion offers the views, not other structs", () => {
   // Pane fills Frame's pane by its tag; Style fills a field too, but takes no children.
-  expect(complete("return <|")).toEqual(["Column", "Label", "Pane"]);
-  expect(complete("return <La|")).toEqual(["Column", "Label", "Pane"]);
+  expect(complete("return <|")).toEqual(["Column", "Label", "Pane", "Card"]);
+  expect(complete("return <La|")).toEqual(["Column", "Label", "Pane", "Card"]);
   expect(complete("const a = b <|")).toEqual([]);
 });
 

@@ -1,22 +1,23 @@
-// A label in a fixed-width column, then the row's children. An app's
-// component is a function that takes one props struct and returns a view.
-// zx passes a tag's children as `children`, and its props as written, so a
-// value that changes comes in as a signal.
+// An app's component is an exported function that takes one exported props
+// struct and returns a view. zx reads the struct's fields, so <FormRow> takes
+// its props and children as Zapp's own tags do.
 @thread(main);
 
 import { Align, Length, Style } from "layout";
 import { Row, Text, View } from "zapp";
 
 export struct FormRowProps {
-  label: String;
+  // A closure, so a label can follow a signal.
+  label: @thread(main) () => String;
   children: Array<View>;
 }
 
+// A label in a fixed-width column, then the row's children.
 export function FormRow(props: FormRowProps): View {
   const { label, children } = move props;
   return (
     <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
-      <Text style={{ width: Length.fixed(70) }}>{label}</Text>
+      <Text style={{ width: Length.fixed(70) }}>{label()}</Text>
       <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }} children={children} />
     </Row>
   );

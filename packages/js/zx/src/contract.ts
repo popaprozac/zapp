@@ -1,6 +1,6 @@
 // What a tag's props are, read from `z metadata`: each exported struct's typed
-// fields. A field's type decides how markup fills it; no component is named
-// here.
+// fields, or those of the props struct an exported function takes. A field's
+// type decides how markup fills it; no component is named here.
 
 export type Prop =
   | { kind: "children"; element: string } // Array<T> of a trait or a struct: <Tag> children
@@ -17,10 +17,15 @@ export type Component = {
   children?: string; // the field element children fill
   text?: string; // the field text children fill
   traits: string[]; // the traits it implements
+  returns?: string; // a function's: the struct it returns, if it's one
   at?: { path: string; line: number }; // where it's declared, for the editor
+  fieldsAt?: { path: string; line: number }; // a function's: where its props struct is
+  own?: true; // the app's, not a dependency's
+  hides?: Component; // an app's: the dependency's component with the same name
 };
 
-export type Contract = Map<string, Component>;
+// `problem` says why the app's own components are out of date or missing.
+export type Contract = Map<string, Component> & { problem?: string };
 
 // The parts of `z metadata`'s output (schemaVersion 1) read here.
 export type Metadata = {
@@ -32,6 +37,7 @@ export type Metadata = {
       kind: string;
       exported: boolean;
       location?: { line: number };
+      functionSignature?: { parameterTypes: string[]; returnType: string; asynchronous?: boolean } | null;
       typeSignature: {
         fields?: { name: string; typeName: string; hasDefault: boolean; optionalField: boolean }[];
         implementedTraits?: string[];
@@ -40,8 +46,10 @@ export type Metadata = {
   }[];
 };
 
-export function contract(metadata: Metadata[]): Contract {
-  const modules = new Map(metadata.flatMap((m) => m.modules).map((m) => [m.path, m]));
+// `own` is the app's own metadata, `metadata` its dependencies'.
+export function contract(metadata: Metadata[], own?: Metadata): Contract {
+  const mine = new Set(own?.modules.map((m) => m.path));
+  const modules = new Map([...metadata, ...(own ? [own] : [])].flatMap((m) => m.modules).map((m) => [m.path, m]));
   const symbols = [...modules.values()].flatMap((m) => m.symbols);
   const traits = new Set(symbols.filter((s) => s.kind === "trait").map((s) => s.name));
   const structs = [...modules.values()].flatMap((m) =>
@@ -49,15 +57,70 @@ export function contract(metadata: Metadata[]): Contract {
   );
   const structNames = new Set(structs.map((s) => s.name));
   const components: Contract = new Map();
-  for (const struct of structs) {
+  const twice = new Set<string>(); // names two of the app's own modules export
+  const add = (path: string, name: string, component: Component) => {
+    const before = components.get(name);
+    if (!mine.has(path)) components.set(name, component);
+    else if (before?.own) twice.add(name);
+    else components.set(name, { ...component, own: true, ...(before ? { hides: before } : {}) });
+  };
+  const made = structs.map((struct) => {
     const fields = new Map<string, Field>();
     for (const f of struct.typeSignature!.fields!) {
       fields.set(f.name, { name: f.name, required: !f.hasDefault && !f.optionalField, type: f.typeName, ...prop(f.typeName, traits, structNames) });
     }
     const at = struct.location ? { path: struct.path, line: struct.location.line } : undefined;
-    components.set(struct.name, { fields, ...targets([...fields.values()]), traits: struct.typeSignature!.implementedTraits ?? [], at });
+    const component: Component = { fields, ...targets([...fields.values()]), traits: struct.typeSignature!.implementedTraits ?? [], at };
+    add(struct.path, struct.name, component);
+    return { path: struct.path, name: struct.name, component };
+  });
+  // `function Card(props: CardProps): View` is a component with CardProps'
+  // fields, a View as a struct that implements View is.
+  for (const module of modules.values()) {
+    for (const s of module.symbols) {
+      const signature = s.functionSignature;
+      if (s.kind !== "function" || !s.exported || !/^[A-Z]/.test(s.name) || signature?.parameterTypes.length !== 1 || signature.asynchronous) continue;
+      const named = made.filter((m) => m.name === typeBase(signature.parameterTypes[0]!));
+      const props = named.find((m) => m.path === module.path) ?? (named.length === 1 ? named[0] : undefined);
+      if (!props) continue;
+      const returns = typeBase(signature.returnType);
+      const struct = made.find((m) => m.name === returns)?.component;
+      add(module.path, s.name, {
+        ...props.component,
+        traits: struct ? struct.traits : [returns],
+        ...(struct ? { returns } : {}),
+        at: s.location && { path: module.path, line: s.location.line },
+        fieldsAt: props.component.at,
+      });
+    }
+  }
+  // Which one a file means takes its imports, so neither is known.
+  for (const name of twice) {
+    const { hides } = components.get(name)!;
+    if (hides) components.set(name, hides);
+    else components.delete(name);
   }
   return components;
+}
+
+// The contract for one file: an app's component named like a dependency's is
+// the tag only where the file declares it or imports it from a relative path.
+export function inFile(contract: Contract, source: string): Contract {
+  const hidden = [...contract].filter(([name, c]) => c.hides && !isOwn(source, name));
+  if (hidden.length === 0) return contract;
+  const rules: Contract = new Map([...contract, ...hidden.map(([name, c]) => [name, c.hides!] as const)]);
+  rules.problem = contract.problem;
+  return rules;
+}
+
+// Whether a file declares `name` or imports it from a relative path.
+export function isOwn(source: string, name: string): boolean {
+  return new RegExp(`\\b(?:struct|function)\\s+${name}\\b|\\{[^{}]*\\b${name}\\b[^{}]*\\}\\s*from\\s*["']\\.`).test(source);
+}
+
+// A type's name without its arguments, or the module z may put before it.
+function typeBase(type: string): string {
+  return type.trim().replace(/^__z_module_\d+_/, "").split("<")[0]!;
 }
 
 function prop(typeName: string, traits: Set<string>, structs: Set<string>): Prop {
