@@ -112,6 +112,21 @@ export overload function signal<T>(value: T, equals: @thread(main) (in previous:
   return rt.signalWith(value, equals);
 }
 
+// A signal that resets to `compute`'s value when what it read changes
+// (Runtime.signalFrom).
+@thread(main)
+export overload function signal<T>(compute: @thread(main) () => T): Signal<T> {
+  const rt = published.get();
+  return rt.signalFrom<T>(move (in previous: Option<T>): T => compute());
+}
+
+// The same, where `compute` may keep `previous`, the value until now.
+@thread(main)
+export overload function signal<T>(compute: @thread(main) (in previous: Option<T>) => T): Signal<T> {
+  const rt = published.get();
+  return rt.signalFrom<T>(compute);
+}
+
 @thread(main)
 export function asyncValue<T>(): AsyncValue<T> {
   const rt = published.get();

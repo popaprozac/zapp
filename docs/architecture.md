@@ -100,7 +100,8 @@ doesn't compile, so a new platform's work list is the traits, its
   and publishes that runtime for as long as the App lives: `zapp`'s free
   `signal`, `asyncValue`, `memo`, `asyncMemo`, and `effect` make state in it,
   so window-building functions need no runtime parameter. `signal` and `memo`
-  take an `equals` too, in place of `rt.signalWith` and `rt.memoWith`.
+  take an `equals` too, in place of `rt.signalWith` and `rt.memoWith`, and
+  `signal` takes a compute, in place of `rt.signalFrom`.
   `app.runtime()` gives the runtime itself, for `root`, `onCleanup`, and
   `untrack`. The runtime is held in a `Once` from `std/sync`, which can't be
   reset: call `App.create()` once per process (a second call stops the
@@ -1337,6 +1338,28 @@ view.dispose();  // disposes the effect and runs its cleanups
 - Every write notifies. `rt.signalWith` and `rt.memoWith` take an `equals`
   function; a write or recompute equal to the previous value notifies
   nothing. Z structs have no implicit `==`, so equality is opt-in.
+- `rt.signalFrom(compute)` makes a signal that starts at `compute`'s value and
+  takes it again when what `compute` read changes, such as a pick that resets
+  with its list. It follows Solid 2.0's `createSignal(fn)`. A write lands as in
+  any signal and never runs `compute`. When a write and such a change come
+  before the same flush, in either order, `compute` runs last and gets the
+  written value as `previous` (an `Option`, none the first time), so it can
+  keep it. It's a `Signal<T>`, so a two-way prop takes it; a computation owns
+  it as it does a memo, and once its owner goes it stops resetting but still
+  takes writes. An effect that resets a plain signal instead runs a round
+  late, so views show the old pick with the new list first. Zapp's `signal`
+  takes the compute with or without `previous`:
+
+  ```z
+  const city = signal(move (): usize => { state.get(); return 0; });
+  const size = signal(move (in previous: Option<usize>): usize => {
+    const kept = previous ?? 0;
+    return kept < sizes.get().length ? kept : 0;
+  });
+  ```
+
+  Write a signal that starts empty as `signal(Option<String>.none)`: Z takes
+  a bare `Option.none` for a compute.
 - Ownership: a computation created inside `rt.root` or while another
   computation runs is owned by it. When the owner re-runs or is disposed, what
   it owns is disposed first, then cleanups registered with `rt.onCleanup` run,

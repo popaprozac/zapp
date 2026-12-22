@@ -1,6 +1,6 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
-import { BoundaryKind, Memo, Owner, Runtime, RuntimeOptions, Scheduler, read } from "../src/signals.zs";
+import { BoundaryKind, Memo, Owner, Runtime, RuntimeOptions, Scheduler, Signal, read } from "../src/signals.zs";
 
 // Closures stored in the runtime own their captures, so tests record through
 // a shared class instead of a local.
@@ -32,6 +32,11 @@ class Log {
 // what it mounts.
 class Kept {
   owners: Array<Owner>;
+}
+
+// Keeps a signal alive past the root that made it.
+class Reach {
+  signals: Array<Signal<i32>>;
 }
 
 // Counts flush requests.
@@ -191,6 +196,174 @@ test "memoWith stops propagation at an equal value" {
   expect(log.count()).toEqual(2);
   expect(log.last()).toEqual(0);
   view.dispose();
+}
+
+@thread(main)
+test "signalFrom keeps a write, which doesn't run its compute, until what the compute read changes" {
+  const rt = manual();
+  const runs = Log.create();
+  const list = rt.signal(1);
+  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => {
+    runs.add(1);
+    list.get();
+    return 0;
+  });
+  pick.set(3);
+  expect(pick.get()).toEqual(0);   // queued, as in any signal
+  rt.flush();
+  expect(pick.get()).toEqual(3);
+  rt.flush();
+  expect(pick.get()).toEqual(3);
+  expect(runs.count()).toEqual(1);
+  list.set(2);
+  rt.flush();
+  expect(pick.get()).toEqual(0);   // reset, to the value it gave before too
+}
+
+@thread(main)
+test "signalFrom's compute wins over a write in the same flush, whichever came first, and an effect sees only that" {
+  const rt = manual();
+  const log = Log.create();
+  const list = rt.signal(1);
+  const tens = rt.memo(move (): i32 => list.get() * 10);
+  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => tens.get());
+  const view = rt.root(move (): void => {
+    rt.effect(move (): void => log.add(pick.get()));
+  });
+  rt.flush();
+  list.set(2);
+  pick.set(99);
+  rt.flush();
+  pick.set(99);
+  list.set(3);
+  rt.flush();
+  expect(log.count()).toEqual(3);
+  expect(log.at(1)).toEqual(20);
+  expect(log.at(2)).toEqual(30);
+  view.dispose();
+}
+
+@thread(main)
+test "signalFrom's compute can keep the previous value, a write from the same flush included" {
+  const rt = manual();
+  const last = rt.signal(3);
+  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => {
+    const kept = previous ?? 1;
+    return kept <= last.get() ? kept : 0;
+  });
+  expect(pick.get()).toEqual(1);   // none the first time
+  pick.set(2);
+  rt.flush();
+  last.set(2);
+  rt.flush();
+  expect(pick.get()).toEqual(2);
+  last.set(1);
+  rt.flush();
+  expect(pick.get()).toEqual(0);
+  pick.set(5);
+  last.set(6);
+  rt.flush();
+  expect(pick.get()).toEqual(5);
+}
+
+@thread(main)
+test "a write or update after a signalFrom reset that nothing has read yet applies to the reset value" {
+  const rt = manual();
+  const list = rt.signal(1);
+  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => list.get());
+  list.set(2);
+  rt.flush();
+  pick.set(7);
+  rt.flush();
+  expect(pick.get()).toEqual(7);
+  list.set(3);
+  rt.flush();
+  pick.update((in current: i32): i32 => current + 100);
+  rt.flush();
+  expect(pick.get()).toEqual(103);
+}
+
+@thread(main)
+test "an effect that writes a signalFrom when what it reads changes has the last word" {
+  const rt = manual();
+  const list = rt.signal(1);
+  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => list.get());
+  const view = rt.root(move (): void => {
+    rt.effect(move (): void => {
+      if (list.get() == 2) pick.set(50);
+    });
+  });
+  rt.flush();
+  list.set(2);
+  rt.flush();
+  expect(pick.get()).toEqual(50);
+  view.dispose();
+}
+
+@thread(main)
+test "one signalFrom over another resets in the same flush, and an effect never sees a mix" {
+  const rt = manual();
+  const log = Log.create();
+  const country = rt.signal(1);
+  const state = rt.signalFrom(move (in previous: Option<i32>): i32 => country.get() * 10);
+  const city = rt.signalFrom(move (in previous: Option<i32>): i32 => state.get() * 10);
+  const view = rt.root(move (): void => {
+    rt.effect(move (): void => log.add(state.get() * 1000 + city.get()));
+  });
+  rt.flush();
+  city.set(7);
+  rt.flush();
+  state.set(15);
+  rt.flush();
+  city.set(8);
+  country.set(2);
+  rt.flush();
+  expect(log.count()).toEqual(4);
+  expect(log.at(1)).toEqual(10007);
+  expect(log.at(2)).toEqual(15150);
+  expect(log.at(3)).toEqual(20200);
+  view.dispose();
+}
+
+@thread(main)
+test "signalFrom over an async value resets when it resolves, and its compute keeps the pick when it fails" {
+  const rt = manual();
+  const list = rt.asyncValue<i32>();
+  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => {
+    const loaded = attempt list.get();
+    match (loaded) {
+      success(first) => return first;
+      failure(_) => return previous ?? -1;
+    }
+  });
+  expect(pick.get()).toEqual(-1);
+  list.resolve(20);
+  rt.flush();
+  expect(pick.get()).toEqual(20);
+  pick.set(21);
+  rt.flush();
+  list.fail("offline");
+  rt.flush();
+  expect(pick.get()).toEqual(21);
+}
+
+@thread(main)
+test "a signalFrom stops resetting when its owner goes, and still takes writes" {
+  const rt = manual();
+  const list = rt.signal(1);
+  const reach = new Reach({ signals: Array<Signal<i32>>() });
+  const view = rt.root(move (): void => {
+    let kept = reach;
+    kept.signals.push(rt.signalFrom(move (in previous: Option<i32>): i32 => list.get()));
+  });
+  const pick = reach.signals[0];
+  view.dispose();
+  list.set(2);
+  rt.flush();
+  expect(pick.get()).toEqual(1);
+  pick.set(9);
+  rt.flush();
+  expect(pick.get()).toEqual(9);
 }
 
 @thread(main)

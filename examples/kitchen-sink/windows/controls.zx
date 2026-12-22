@@ -60,8 +60,13 @@ export function controlsWindow(): Window {
   const enabled = signal(true);
   const live = signal(true);
   const volume = signal(f64(40));
-  const size = signal(usize(1));
   const huge = signal(false);
+  // Goes back to Medium when Remove Huge takes away the option it's on.
+  const size = signal(move (in previous: Option<usize>): usize => {
+    const count: usize = huge.get() ? 4 : 3;
+    const kept = previous ?? 1;
+    return kept < count ? kept : 1;
+  });
   const agreed = signal(false);
   const builds = signal(0);
   const shared = state.get();
