@@ -100,7 +100,7 @@ function trackRow(track: @thread(main) () => Track): View {
 // row drags to a new place; its row stays while it moves or changes.
 export function listWindow(): Window {
   const all = signal(tracks(10000));
-  const picked = signal<Option<String>>(Option.none);
+  const picked = signal(Option<String>.none);
   return (
     <Window title="List: 10,000 native rows" width={420} height={520} minWidth={360} minHeight={300}>
       <Column>

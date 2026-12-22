@@ -1172,6 +1172,34 @@ test "a date picker shows its day; picking one sets it and settles; a calendar i
 }
 
 @thread(main)
+test "a picker's selection resets when the option it's on goes, and the picker shows that" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const more = rt.signal(true);
+  const chosen = rt.signalFrom(move (in previous: Option<usize>): usize => {
+    const count: usize = more.get() ? 3 : 2;
+    const kept = previous ?? 1;
+    return kept < count ? kept : 1;
+  });
+  const content: View = Picker({
+    selection: chosen,
+    options: move (): Array<String> => {
+      if (more.get()) return Array<String>("Small", "Medium", "Huge");
+      return Array<String>("Small", "Medium");
+    },
+  });
+  let tree = started(window, log, rt, in content);
+  window.choose(1, 2);
+  rt.flush();
+  expect(chosen.get()).toEqual(usize(2));
+  log.clear();
+  more.set(false);
+  rt.flush();
+  expect(log.take()).toEqual("options 1 = Small, Medium\nselection 1 = 1");
+}
+
+@thread(main)
 test "a picker and a segmented control show their options and the selection; picking sets it and settles; new options show" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);

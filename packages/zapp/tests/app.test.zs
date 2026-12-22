@@ -456,6 +456,18 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
   animate((): void => count.set(3));
   app.settle();
   expect(seen.take()).toEqual("2 a!\n4 a!\n6 a!");
+  const resets = signal(move (): i32 => count.get() * 10);
+  const keeps = signal(move (in previous: Option<i32>): i32 => {
+    count.get();
+    return previous ?? 5;
+  });
+  resets.set(1);
+  keeps.set(1);
+  app.settle();
+  count.set(4);
+  app.settle();
+  expect(resets.get()).toEqual(40);
+  expect(keeps.get()).toEqual(1);
   const status = signal("idle");
   const content: View = Button({ title: move () => status.get(), onPress: move (): void => startRefresh(status) });
   app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));

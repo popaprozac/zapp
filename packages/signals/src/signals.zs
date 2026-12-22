@@ -172,13 +172,16 @@ class Cell<T> {
     const next = copy this.pending;
     this.pending = Option<T>.none;
     match (next) {
-      some(value) => {
-        const same = this.equals(this.value, value);
-        this.value = value;
-        return !same;
-      }
+      some(value) => return this.take(value);
       none => return false;
     }
+  }
+
+  // Replaces the value. Returns true when it changed.
+  function take(inout this, value: T): boolean {
+    const same = this.equals(this.value, value);
+    this.value = value;
+    return !same;
   }
 }
 
@@ -300,6 +303,24 @@ export class Runtime {
   function signalWith<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
     const cell = new Cell<T>({ value: value, pending: Option<T>.none, equals: equals });
     return new Signal<T>(this, Node.create(NodeState.clean, false), cell);
+  }
+
+  // A signal that starts at `compute`'s value and takes it again whenever what
+  // `compute` read changes, such as a pick that resets with the list it's from.
+  // A set or update lands as in any signal and never runs `compute`; one made
+  // before the same flush as such a change becomes `compute`'s `previous`,
+  // which is none the first time. Once its owner goes it only takes writes.
+  function signalFrom<T>(compute: @thread(main) (in previous: Option<T>) => T): Signal<T> {
+    const node = Node.create(NodeState.clean, false);
+    const owner = this.state.owner;
+    owner.addOwned(node);
+    const first = this.runTracked(node, move (): T => compute(Option<T>.none));
+    const cell = new Cell<T>({ value: first, pending: Option<T>.none, equals: (in previous: T, in next: T): boolean => false });
+    node.run = move (): boolean => {
+      const previous = Option.some(copy cell.value);
+      return cell.take(compute(in previous));
+    };
+    return new Signal<T>(this, node, cell);
   }
 
   // Starts loading; resolve or fail it when the work finishes.
@@ -615,26 +636,33 @@ export class Signal<T> {
   // Tracked read: the value as of the last flush.
   function get(): T {
     const runtime = this.runtime;
+    runtime.refresh(this.node);
     runtime.track(this.node);
     return copy this.cell.value;
   }
 
   // Untracked read.
   function peek(): T {
+    const runtime = this.runtime;
+    runtime.refresh(this.node);
     return copy this.cell.value;
   }
 
   // Queued until the next flush; the last write wins.
   function set(value: T): void {
     const cell = this.cell;
+    const runtime = this.runtime;
+    // A signalFrom recompute nothing has read yet comes before this write.
+    runtime.refresh(this.node);
     if (cell.stage(value)) {
-      const runtime = this.runtime;
       runtime.queueWrite(this.node, move (): boolean => cell.commit());
     }
   }
 
   // Queued like set. Updates apply in order, each to the previous one's result.
   function update(change: @thread(main) (in current: T) => T): void {
+    const runtime = this.runtime;
+    runtime.refresh(this.node);
     const next = this.cell.latest(change);
     this.set(next);
   }
