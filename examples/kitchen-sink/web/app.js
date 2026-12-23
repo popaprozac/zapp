@@ -54,7 +54,7 @@ fullName.subscribe(async (promise) => {
 
 $("plus").onclick = () => count.set(count.get() + 1);
 $("greet").onclick = call("greet", () => zapp.commands.greet($("name").value));
-for (const name of ["controls", "chat", "list", "images", "dates", "library", "settings", "none"]) {
+for (const name of ["controls", "chat", "list", "images", "dates", "library", "settings", "sticky"]) {
   $(`win-${name}`).onclick = call(`openWindow ${name}`, () => openWindow(name));
 }
 let slow;   // the running slow greeting's AbortController

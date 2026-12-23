@@ -533,8 +533,8 @@ export class App {
     this.openAs(window, "", "");
   }
 
-  // The windows zapp/window's openWindow and the windowOpen grant can open;
-  // the last call wins.
+  // The windows zapp/window's openWindow can open, and the windowOpen grant
+  // those of them it lists; the last call wins.
   function windows(inout this, named: Array<NamedWindow>): void {
     this.named = named;
   }

@@ -41,7 +41,8 @@ forward from any app, or opens it again.
   bar has a Demo menu. The app names each window below with `app.windows()`;
   a row of native buttons opens them with `openWindow` from `zapp/window`,
   and the page's Windows section with `openWindow` from
-  `@zapp/client/window`. Each press opens another, except Controls, which
+  `@zapp/client/window`. Its Sticky note button is refused: the page's bridge
+  doesn't list that window. Each press opens another, except Controls, which
   opens once and comes to the front. Team chat and Design chat open the chat
   with a key, once per room, Close chats closes every chat with
   `closeWindow`, and a line beside them counts `allWindows()` and names
