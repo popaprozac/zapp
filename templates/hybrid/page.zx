@@ -19,7 +19,7 @@ function greet(in name: String): String throws Nothing {
 }
 
 export function Page(props: PageProps): View {
-  // What the page may reach: connect("app") in web/app.js. shellOpenURL
+  // What the page may reach: connect("app") in web/. shellOpenURL
   // grants openURL from @zapp/client/shell, for web and mail links only.
   const bridge = Bridge({
     name: "app",

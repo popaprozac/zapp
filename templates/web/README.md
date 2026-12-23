@@ -11,7 +11,7 @@ The page is in a `WebView`, which is a native view like any other: put a
 |---|---|
 | `app.zx` | The app in Z, with its window written as markup. `zapp` compiles it to `app.zs`, which git ignores. |
 | `page.zx` | The page as a view, `<Page count={count} />`, and the bridge that says what it can reach. |
-| `web/` | The page: `index.html`, `app.js`, `style.css`, and the `zapp.svg` logo. Bun's dev server serves it in development, and `bun build` bundles it, image included, for a release. |
+| `web/` | The page: `index.html`, its script, `style.css`, and the `zapp.svg` logo. A dev server serves it in development, and a release gets it bundled, image included. |
 | `zapp.json` | The app's ID, name and version, and the commands that serve and build `web/`. |
 | `z.json` | The Z target, and where `zapp` is on this Mac. |
 
@@ -25,7 +25,10 @@ on `PATH`, from this folder:
 zapp dev
 ```
 
-It starts Bun's dev server for `web/`, compiles `app.zx`, and opens the
+In a fresh clone, run `bun install` first if there's a `package.json` here: a
+page written with a framework has one, and a plain page needs no packages.
+
+`zapp dev` starts the dev server for `web/`, compiles `app.zx`, and opens the
 window. A change under `web/` shows without a restart; a change to `app.zx`
 restarts the app. Safari's Develop menu can attach the Web Inspector to the
 page; release builds turn that off.
@@ -37,7 +40,7 @@ a `.dmg` to give to others.
 ## The bridge
 
 The state is in Z: `app.zx` makes the `count` signal and passes it to `Page`.
-`page.zx` names a `Bridge` "app" with that signal in it, and `web/app.js`
+`page.zx` names a `Bridge` "app" with that signal in it, and the page's script
 connects with `connect("app")` from `@zapp/client`. They share one signal and
 one command, and the page gets one platform call:
 
@@ -49,7 +52,7 @@ one command, and the page gets one platform call:
   the footer link opens in the default browser rather than in the window.
 
 `zapp dev` and `zapp build` write the bridge's types to `zapp.gen.d.ts`, which
-`web/jsconfig.json` includes, so an editor knows `count` is a number and
+the config file in `web/` includes, so an editor knows `count` is a number and
 `greet` takes a string. The file is generated and stays out of git.
 
 A bridge also carries channels, and it grants the page platform calls such as

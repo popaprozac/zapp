@@ -51,13 +51,31 @@ to a new folder, or an empty one:
 Every window is a tree of native views, and a page is one of them, a
 `WebView`. To give a native app one later, run `zapp add web`.
 
+The page is plain HTML, CSS and JavaScript, with no packages to install. For a
+`hybrid` or `web` app, `--framework` writes the same page in a framework
+instead, in TypeScript:
+
+| `--framework` | Dev server and bundler |
+|---|---|
+| `react` | Bun, which refreshes a changed component and keeps the page's state |
+
+```sh
+zapp create notes --template web --framework react
+```
+
+Such an app has a `package.json`, whose `dev` and `build` scripts `zapp dev`
+and `zapp build` run, and `bun run check` checks the page's types.
+`zapp create` installs its packages with `bun install`; when that fails, it
+keeps the app and says to run it. `@zapp/client` comes from the checkout, and
+[its README](../client/README.md#install) says how to refresh it.
+
 The folder's name names the app: `my-notes` makes "My Notes", with the id
 `com.example.my-notes`. Change `app.id` in `zapp.json` to your own before you
 give the app to anyone, since macOS keeps an app's permissions and saved
 data under it.
 
-The app's `z.json`, and a page's `web/jsconfig.json`, get the path to Zapp's
-packages in the checkout `zapp` runs from. Moving the app or the checkout
+The app's `z.json`, and a page's `web/jsconfig.json` or `package.json`, get the
+path to Zapp's packages in the checkout `zapp` runs from. Moving the app or the checkout
 means changing those paths.
 
 ## zapp add web

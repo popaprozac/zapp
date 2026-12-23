@@ -34,6 +34,7 @@ templates/
   native/              a window of native views, in .zx (app.zx, zapp.json)
   hybrid/              a native sidebar beside a WebView, in .zx, with a bridge (app.zx, page.zx, web/, zapp.json)
   web/                 a window filled by a WebView, in .zx, with a bridge (app.zx, page.zx, web/, zapp.json)
+  pages/react/         the same page in React, put on top of hybrid or web (package.json, web/)
 examples/
   minimal/             the smallest app, in plain Z
   kitchen-sink/        one app, in .zx, that uses every view, control, grant, and bridge feature
@@ -1652,6 +1653,8 @@ WebView({
   (`listen` gives `ZListener<T>`, `post` gives `ZPoster<T>`, `both` gives
   `ZChannel<T>`), and each struct they carry becomes an exported interface.
   Once it lists a bridge, `connect` with any other name is a type error.
+  Before that, `connect` takes any name and what the bridge carries is `any`,
+  so a new app's page has no type errors before its first `zapp dev`.
   - An entry counts when it is written inside the `Bridge({ ... })` literal,
     with its name as a string literal; any other is left out with a warning.
     A Bridge needs its `name` as a string literal too.
@@ -1896,6 +1899,11 @@ only through grants (below).
   template's, and rewrites its quoted `../../packages/…` paths for the new
   folder. Z finds packages only by path and Zapp isn't published, so a new app
   points at the checkout the command ran from.
+- `zapp create --framework react` puts `templates/pages/react` on top of a
+  `hybrid` or `web` app, whose page is the same one: its files take the place
+  of `web/index.html`, `app.js` and `jsconfig.json`, and the styles, the logo
+  and the app's Z stay. The app gets a `package.json`, `zapp.json` runs its
+  `dev` and `build` scripts, and `zapp create` runs `bun install`.
 - `zapp add web` gives an app with no page the `web` template's: `web/`,
   `page.zx` (a `Page` component that takes the signals it shares and holds the
   page's `Bridge` and `WebView`), `dev` and `build` in `zapp.json`, and their

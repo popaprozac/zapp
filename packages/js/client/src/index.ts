@@ -51,6 +51,14 @@ export interface Bridges {}
 // Any name until zapp.gen.d.ts lists the app's bridges; then only those.
 type UnlistedName = [keyof Bridges] extends [never] ? string : never;
 
+// A bridge before zapp.gen.d.ts says what it carries: anything goes, so a new
+// app's page has no type errors until its first zapp dev checks it for real.
+interface UnlistedBridge {
+  signals: Record<string, ZWritableSignal<any>>;
+  commands: Record<string, ZCommand<any, any>>;
+  channels: Record<string, ZChannel<any>>;
+}
+
 export type BridgeErrorCode = "absent" | "bad-input" | "unknown" | "encode" | "cancelled";
 
 // The bridge refused or could not carry a call.
@@ -121,7 +129,7 @@ const scope = globalThis as unknown as {
 let connection: { name: string; bridge: BridgeShape } | undefined;
 
 export function connect<N extends keyof Bridges & string>(name: N): Bridges[N];
-export function connect(name: UnlistedName): BridgeShape;
+export function connect(name: UnlistedName): UnlistedBridge;
 export function connect(name: string): BridgeShape {
   if (connection) {
     if (connection.name !== name) throw new BridgeError("absent", `this page's bridge is "${connection.name}", not "${name}"`);
