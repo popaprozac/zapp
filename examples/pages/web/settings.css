@@ -1,0 +1,27 @@
+:root {
+  color-scheme: light dark;
+  font: 13px/1.5 -apple-system, system-ui, sans-serif;
+}
+
+body {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 20px 16px;
+  align-items: center;
+  margin: 0;
+  padding: 32px 28px;
+}
+
+body > div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+#size {
+  flex: 1;
+}
+
+output {
+  font-variant-numeric: tabular-nums;
+}

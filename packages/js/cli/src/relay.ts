@@ -17,7 +17,7 @@ export function relay(upstream: string): Relay {
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0, // a dev server's first compile can take longer than Bun's 10 s
-    fetch(request, server) {
+    async fetch(request, server) {
       // Another host name here is a page that rebound its own name to us.
       if (request.headers.get("host") !== `127.0.0.1:${server.port}`) return new Response("not this host", { status: 403 });
       const address = new URL(request.url);
@@ -36,7 +36,13 @@ export function relay(upstream: string): Relay {
       const headers = new Headers(request.headers);
       headers.delete("host");
       // The dev server's bytes and status as they are: no decoding, no following redirects.
-      return fetch(target, { method: request.method, headers, body: request.body, redirect: "manual", decompress: false });
+      const init = { method: request.method, headers, body: request.body, redirect: "manual", decompress: false } as const;
+      const answer = await fetch(target, init);
+      if (answer.status !== 404 || request.method !== "GET" || !target.pathname.endsWith(".html")) return answer;
+      // Bun's dev server, given several pages, knows web/settings.html only as
+      // /settings, and web/index.html as /.
+      target.pathname = target.pathname.replace(/(\/index)?\.html$/, "");
+      return fetch(target, init);
     },
     websocket: {
       open(socket) {

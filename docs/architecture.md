@@ -1896,6 +1896,14 @@ only through grants (below).
   the dev server answers like any other request. Bun's dev server does both
   from the page's address. A socket to `ws://app` goes there too, since Vite's
   page code takes only the host from the page's address.
+- An app with several pages keeps them in one folder, an HTML file each, and
+  gives each `WebView` its own: `entry="web/index.html"` and
+  `entry="web/settings.html"`. One dev server and one build serve them all, and
+  each page loads only the scripts and styles its HTML names, so a small
+  settings page can sit beside a big main one. Pages share state through Z: a
+  signal made above the windows, named in each page's `Bridge`. They also share
+  `localStorage`, unless a `WebView`'s `storage` keeps one apart.
+  [`examples/pages`](../examples/pages) is one such app.
 - `zapp create <folder>` (`packages/js/cli`) copies a folder in `templates/`,
   `native` unless `--template` names another. A template is an app that runs
   where it is, with no placeholders: `zapp create` leaves out what running it
@@ -1935,7 +1943,10 @@ only through grants (below).
   a dev server can refuse a live-reload socket from `zapp://app` (Bun's
   answers 403). It answers only requests for `127.0.0.1` at its own port,
   forwards only to the dev server, and opens only sockets from `zapp://app`,
-  so other sites can't use it to get past the dev server's checks.
+  so other sites can't use it to get past the dev server's checks. When the
+  dev server has no `/settings.html`, the relay asks for `/settings`, and for
+  `/` in place of `/index.html`: Bun's names its pages that way once it serves
+  more than one.
 
   ```json
   { "dev": { "command": "bunx vite web", "url": "http://localhost:5173" } }

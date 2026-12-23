@@ -1,7 +1,11 @@
 // The relay zapp dev puts in front of the dev server, with a small Bun server
 // as the dev server.
 import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+import { findLocalURL } from "../src/detect.ts";
 import { type Relay, relay } from "../src/relay.ts";
 
 let upstream: ReturnType<typeof Bun.serve> | undefined;
@@ -35,6 +39,31 @@ test("a request passes through with its method and body, and the answer comes ba
   const moved = await fetch(`${relayed.url}/moved`, { redirect: "manual" });
   expect(moved.status).toBe(302);
   expect(moved.headers.get("location")).toBe("/elsewhere");
+});
+
+test("each page of a folder is found by its file name on Bun's dev server", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "zapp-relay-"));
+  for (const page of ["index", "settings"]) writeFileSync(join(folder, `${page}.html`), `<h1>${page}</h1>`);
+  const bun = Bun.spawn([process.execPath, "index.html", "settings.html", "--port", "0"], { cwd: folder, stdout: "pipe", stderr: "ignore" });
+  try {
+    let printed = "";
+    let url: string | undefined;
+    const reader = bun.stdout.getReader();
+    while (!url) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error(`Bun's dev server printed no address: ${printed}`);
+      printed += new TextDecoder().decode(value);
+      url = findLocalURL(printed);
+    }
+    relayed = relay(url);
+    for (const page of ["index", "settings"]) {
+      expect(await (await fetch(`${relayed.url}/${page}.html`)).text()).toContain(`<h1>${page}</h1>`);
+    }
+    expect((await fetch(`${relayed.url}/missing.html`)).status).toBe(404);
+  } finally {
+    bun.kill();
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test("a socket from zapp://app reaches a dev server that refuses other origins, with its subprotocol", async () => {

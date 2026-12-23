@@ -1,0 +1,5 @@
+{
+  "app": { "id": "dev.zapp.examples.pages", "name": "Pages" },
+  "build": { "command": "bun run build", "resources": { "web": "web/dist" } },
+  "dev": { "command": "bun run dev" }
+}
