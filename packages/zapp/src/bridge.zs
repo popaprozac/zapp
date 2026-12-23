@@ -209,19 +209,18 @@ export class BridgeCommand {
   // Aborting the call on the page, or closing the page, cancels it where it
   // waits; its result then goes nowhere.
   static function task<I, O, E>(name: String, handler: @thread(main) async (in input: I) => O throws E): BridgeCommand {
-    return scheduled<I, O, E>(name, async move (in caller: Caller, in input: I): Result<O, E> => attempt await handler(in input));
+    return scheduled<I, O, E>(name, async move (in caller: Caller, in input: I): O throws E => try await handler(in input));
   }
 
   // Like `task`, for handlers that act on the calling page's window.
   static function taskWithCaller<I, O, E>(name: String, handler: @thread(main) async (in caller: Caller, in input: I) => O throws E): BridgeCommand {
-    return scheduled<I, O, E>(name, async move (in caller: Caller, in input: I): Result<O, E> => attempt await handler(in caller, in input));
+    return scheduled<I, O, E>(name, handler);
   }
 }
 
-// A task command whose calls run `run`. It gives a Result: a stored async
-// closure can't yet throw across a wait.
+// A task command whose calls run `run`.
 @thread(main)
-function scheduled<I, O, E>(name: String, run: @thread(main) async (in caller: Caller, in input: I) => Result<O, E>): BridgeCommand {
+function scheduled<I, O, E>(name: String, run: @thread(main) async (in caller: Caller, in input: I) => O throws E): BridgeCommand {
   return new BridgeCommand({
     name: name,
     call: move (in caller: Caller, in text: String, tasks: TaskScope, reply: Reply): Option<TaskControl> => {
@@ -235,7 +234,7 @@ function scheduled<I, O, E>(name: String, run: @thread(main) async (in caller: C
 // {"value":input}, and where the result goes.
 @thread(main)
 class TaskCall<I, O, E> {
-  run: @thread(main) async (in caller: Caller, in input: I) => Result<O, E>;
+  run: @thread(main) async (in caller: Caller, in input: I) => O throws E;
   caller: Caller;
   body: String;
   reply: Reply;
@@ -250,7 +249,7 @@ async function answerLater<I, O, E>(job: TaskCall<I, O, E>): void {
     success(input) => {
       const run = job.run;
       const caller = copy job.caller;
-      const ran = await run(in caller, in input.value);
+      const ran = attempt await run(in caller, in input.value);
       job.reply.send(respond<O, E>(ran));
     }
     failure(error) => job.reply.send(bridgeFailure("bad-input", copy error.message));

@@ -14,16 +14,9 @@ function scratchFolder(): String {
   return folder;
 }
 
-// NSError** methods aren't imported, so this one is Objective-C.
 @thread(main)
 function touch(in path: String): void {
   const created = WebKit.NSFileManager.defaultManager.createFileAtPath(copy path, contents: null, attributes: null);
-}
-
-@thread(main)
-@raw(objc)
-function removeAll(in folder: WebKit.NSString): void {
-  [[NSFileManager defaultManager] removeItemAtPath:folder error:nil];
 }
 
 @thread(main)
@@ -40,8 +33,7 @@ test "a free name is used as is; a taken one gets the next number" {
   touch(`${folder}/README`);
   const plain = uniqueDestination(in folder, "README");
   expect(plain).toEqual(`${folder}/README 2`);
-  const made: WebKit.NSString = copy folder;
-  removeAll(in made);
+  const gone = attempt fs.deleteTree(folder);
 }
 
 @thread(main)
@@ -53,6 +45,5 @@ test "a page can't pick the folder or an empty name" {
   expect(empty).toEqual(`${folder}/download`);
   const dots = uniqueDestination(in folder, "..");
   expect(dots).toEqual(`${folder}/download`);
-  const made: WebKit.NSString = copy folder;
-  removeAll(in made);
+  const gone = attempt fs.deleteTree(folder);
 }
