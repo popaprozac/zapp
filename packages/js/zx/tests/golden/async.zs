@@ -9,7 +9,7 @@ function profile(user: AsyncValue<String>): View {
       Async({
         status: move () => zxRead(user.state()),
         loading: move () => Text({ value: move () => "Loading…" }),
-        failed: move (reason) => Text({ value: move () => `failed: ${zxRead(reason)}` }),
+        failed: move (reason) => Text({ value: move () => `failed: ${zxRead(copy reason)}` }),
         ready: move () => Text({ selectable: move () => true, value: move () => zxRead(try user.get()) }),
       }),
     })

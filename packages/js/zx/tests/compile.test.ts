@@ -73,12 +73,12 @@ test("an async closure prop's value is the body of an async closure", () => {
 });
 
 test("a closure prop gets its value as the body, or the closure made move", () => {
-  expect(zx("<Button title={name} onPress={save()} />")).toBe("Button({ title: move () => zxRead(name), onPress: move () => save() })");
+  expect(zx("<Button title={name} onPress={save()} />")).toBe("Button({ title: move () => zxRead(copy name), onPress: move () => save() })");
   expect(zx("<Button title={() => name} onPress={move () => save()} />")).toBe(
     "Button({ title: move () => name, onPress: move () => save() })",
   );
   expect(zx("<Async status={s} loading={<Spacer/>} failed={why => <Spacer/>} ready={<Spacer/>} />")).toBe(
-    "Async({ status: move () => zxRead(s), loading: move () => Spacer({}), failed: move (why) => Spacer({}), ready: move () => Spacer({}) })",
+    "Async({ status: move () => zxRead(copy s), loading: move () => Spacer({}), failed: move (why) => Spacer({}), ready: move () => Spacer({}) })",
   );
   expect(zx("<Pressable onPress={f()}><Spacer /></Pressable>")).toBe("Pressable({ onPress: move () => f(), content: move (state) => Spacer({}) })");
   expect(fails("<Async status={s} loading={<Spacer/>} failed={(a, b) => <Spacer/>} ready={<Spacer/>} />")).toBe(
@@ -88,9 +88,15 @@ test("a closure prop gets its value as the body, or the closure made move", () =
 
 test("a value prop reads a Signal or Memo given as is, through an import after the last line", () => {
   expect(compile("const a = <Button title={name} />;\n", "app.zx", rules)).toBe(
-    'const a = Button({ title: move () => zxRead(name) });\nimport { read as zxRead } from "zapp";\n',
+    'const a = Button({ title: move () => zxRead(copy name) });\nimport { read as zxRead } from "zapp";\n',
   );
-  expect(zx("<Text>{count} of {total.get()}</Text>")).toBe("Text({ value: move () => `${zxRead(count)} of ${zxRead(total.get())}` })");
+  expect(zx("<Text>{count} of {total.get()}</Text>")).toBe("Text({ value: move () => `${zxRead(copy count)} of ${zxRead(total.get())}` })");
+  // The closure runs again, so it copies a stored value; z asks for the rest.
+  expect(zx("<Button title={ props.title } />")).toBe("Button({ title: move () => zxRead(copy props.title ) })");
+  expect(zx("<Button title={copy name} />")).toBe("Button({ title: move () => zxRead(copy name) })");
+  expect(zx("<Text color={Color.accent}>{on ? copy a : b()}</Text>")).toBe(
+    'Text({ color: move () => zxRead(Color.accent), value: move () => zxRead(on ? copy a : b()) })',
+  );
   // A literal is never a signal, and 2 through read's generic would be an i32.
   expect(zx("<Slider min={0} max={-1.5e3} value={v} />")).toBe("Slider({ min: move () => 0, max: move () => -1.5e3, value: v })");
   expect(zx('<Text value={"a"} color={Option.none} />')).toBe('Text({ value: move () => "a", color: move () => Option.none })');
@@ -108,7 +114,7 @@ test("plain, struct, and string props", () => {
 
 test("{{ }} is the struct a closure returns, made each time it's read", () => {
   expect(zx("<Row style={{ gap: wide.get() ? 8 : 4 }} />")).toBe("Row({ style: move () => Style({ gap: wide.get() ? 8 : 4 }) })");
-  expect(zx("<Row style={narrow} />")).toBe("Row({ style: move () => zxRead(narrow) })");
+  expect(zx("<Row style={narrow} />")).toBe("Row({ style: move () => zxRead(copy narrow) })");
   expect(zx("<Row style={() => pick(a)} />")).toBe("Row({ style: move () => pick(a) })");
   // One that takes something is written as a closure.
   const own = owned({ "tile.zs": { functions: { Tile: ["TileProps", "View"] }, structs: { TileProps: [["look", "@thread(main) (id: i32) => Style"]] } } });
@@ -119,9 +125,9 @@ test("text children follow JSX's whitespace rule and fill the first required Str
   expect(zx("<Text>  Hello   world </Text>")).toBe('Text({ value: move () => "  Hello   world " })');
   // Four lines in, four lines out: the text's line break goes after the value.
   expect(zx("<Text>\n  Hello\n  world\n</Text>")).toBe('Text({ value:\n  move () => "Hello world",\n\n})');
-  expect(zx("<Text>{a} {b}</Text>")).toBe("Text({ value: move () => `${zxRead(a)} ${zxRead(b)}` })");
+  expect(zx("<Text>{a} {b}</Text>")).toBe("Text({ value: move () => `${zxRead(copy a)} ${zxRead(copy b)}` })");
   expect(zx('<Text>say "hi" \\ now</Text>')).toBe('Text({ value: move () => "say \\"hi\\" \\\\ now" })');
-  expect(zx("<Text>`$ \\ {y}</Text>")).toBe("Text({ value: move () => `\\`$ \\\\ ${zxRead(y)}` })");
+  expect(zx("<Text>`$ \\ {y}</Text>")).toBe("Text({ value: move () => `\\`$ \\\\ ${zxRead(copy y)}` })");
   expect(zx("<Checkbox value={on}>Bold</Checkbox>")).toBe('Checkbox({ value: on, title: move () => "Bold" })');
 });
 
@@ -131,17 +137,17 @@ test("element children fill the one children, builder, or view field", () => {
   );
   expect(zx("<Column>\n  <Spacer />\n  {/* gap */}\n  {rest}\n</Column>")).toBe("Column({ children: Array<View>(\n  Spacer({}),\n  \n  rest,\n) })");
   expect(zx("<Row><>{a}<Spacer/></></Row>")).toBe("Row({ children: Array<View>(a,Spacer({}),) })");
-  expect(zx("<Show when={on}>\n  <Spacer />\n</Show>")).toBe("Show({ when: move () => zxRead(on), child:\n  move () => Spacer({}),\n})");
+  expect(zx("<Show when={on}>\n  <Spacer />\n</Show>")).toBe("Show({ when: move () => zxRead(copy on), child:\n  move () => Spacer({}),\n})");
   expect(zx("<Loading fallback={<Spacer />}>\n  <Spacer />\n</Loading>")).toBe(
     "Loading({ fallback: move () => Spacer({}), child:\n  move () => Spacer({}),\n})",
   );
   expect(zx("<Scroll><Spacer /></Scroll>")).toBe("Scroll({ content: Spacer({}) })");
-  expect(zx("<Window title={t}>\n  <Spacer />\n</Window>")).toBe("Window({ title: move () => zxRead(t), content:\n  Spacer({}),\n})");
+  expect(zx("<Window title={t}>\n  <Spacer />\n</Window>")).toBe("Window({ title: move () => zxRead(copy t), content:\n  Spacer({}),\n})");
 });
 
 test("a tag's type arguments go on the struct, as in TSX", () => {
   expect(zx("<Each<i32> items={all} key={(in n) => `${n}`}>{n => <Text>{n()}</Text>}</Each>")).toBe(
-    "Each<i32>({ items: move () => zxRead(all), key: move (in n) => `${n}`, view: move (n) => Text({ value: move () => zxRead(n()) }) })",
+    "Each<i32>({ items: move () => zxRead(copy all), key: move (in n) => `${n}`, view: move (n) => Text({ value: move () => zxRead(n()) }) })",
   );
   expect(fails("x(<Each<Array<i32>")).toBe("app.zx:1:8: <Each>'s type arguments are never closed");
 });
@@ -202,9 +208,9 @@ test("an app's component takes props and children by its props struct's types", 
     },
   });
   expect(withOwn("<Card title={name} style={{ gap: 4 }} onOpen={id => open(id)}><Spacer /></Card>", own)).toBe(
-    "Card({ title: move () => zxRead(name), style: Style({ gap: 4 }), onOpen: move (id) => open(id), body: Array<View>(Spacer({}),) })",
+    "Card({ title: move () => zxRead(copy name), style: Style({ gap: 4 }), onOpen: move (id) => open(id), body: Array<View>(Spacer({}),) })",
   );
-  expect(withOwn("<Places>{count} places</Places>", own)).toBe("Places({ name: move () => `${zxRead(count)} places` })");
+  expect(withOwn("<Places>{count} places</Places>", own)).toBe("Places({ name: move () => `${zxRead(copy count)} places` })");
   expect(() => withOwn("<Card titel={name} />", own)).toThrow("app.zx:1:7: <Card> has no field titel");
   // One that returns a Sidebar goes where a Sidebar does.
   expect(withOwn('<Window title="A"><Places name="B" /><Spacer /></Window>', own)).toStartWith('Window({ title: move () => "A", sidebar: Places({');

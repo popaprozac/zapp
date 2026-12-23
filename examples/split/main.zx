@@ -20,7 +20,7 @@ function run(): i32 {
         <Row style={{ width: Length.grow(1), padding: Insets.all(10), gap: 8, alignY: Align.center }}>
           <Text color={Color.secondaryLabel}>Three panes in one Split. Drag a divider; the first pane keeps its width as the window resizes.</Text>
           <Spacer />
-          <Button onPress={draft.set(start)}>Reset Text</Button>
+          <Button onPress={draft.set(copy start)}>Reset Text</Button>
         </Row>
         {/* The first pane starts 180 points wide; the others share the rest. */}
         <Split firstWidth={180}>
