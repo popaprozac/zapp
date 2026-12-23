@@ -101,10 +101,11 @@ forward from any app, or opens it again.
 
 ## Run it
 
-With `z` on `PATH`, from this folder:
+With `z` and [`zapp`](../../packages/js/cli/README.md#install) on `PATH`, from
+this folder:
 
 ```sh
-bun ../../packages/js/cli/src/zapp.ts dev
+zapp dev
 ```
 
 `zapp dev` starts Bun's dev server for `web/`, compiles the `.zx` files,
@@ -113,7 +114,7 @@ edit shows without one. To make a
 signed `build/Kitchen Sink.app` instead:
 
 ```sh
-bun ../../packages/js/cli/src/zapp.ts build
+zapp build
 ```
 
 `fonts/skeleton.ttf` is under the MIT License; see `fonts/skeleton.LICENSE`.

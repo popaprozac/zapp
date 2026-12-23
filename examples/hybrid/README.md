@@ -30,10 +30,11 @@ start from, with a signal shared between Z and the page.
 
 ## Run it
 
-With `z` on `PATH`, from this folder:
+With `z` and [`zapp`](../../packages/js/cli/README.md#install) on `PATH`, from
+this folder:
 
 ```sh
-bun ../../packages/js/cli/src/zapp.ts dev
+zapp dev
 ```
 
 `zapp dev` starts Bun's dev server for `web/`, compiles `main.zx` to

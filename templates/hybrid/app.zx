@@ -34,10 +34,10 @@ function run(): i32 {
     MenuItem.window
   )}));
 
-  // What the page may reach: connect("hybrid") in web/app.js. shellOpenURL
+  // What the page may reach: connect("app") in web/app.js. shellOpenURL
   // grants openURL from @zapp/client/shell, for web and mail links only.
   const bridge = Bridge({
-    name: "hybrid",
+    name: "app",
     signals: Array<BridgeSignal>(BridgeSignal.write("count", count)),
     commands: Array<BridgeCommand>(BridgeCommand.sync("greet", greet), shellOpenURL()),
   });

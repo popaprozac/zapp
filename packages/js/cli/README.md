@@ -1,13 +1,30 @@
 # @zapp/cli
 
-The `zapp` command. Run it from an app's folder, with a `zapp.json` beside
-the app's `z.json` and `z` on `PATH`:
+The `zapp` command. `zapp create` starts an app; the rest run from an app's
+folder, with a `zapp.json` beside the app's `z.json`:
 
 ```sh
-bun /path/to/zapp/packages/js/cli/src/zapp.ts dev
-bun /path/to/zapp/packages/js/cli/src/zapp.ts build
-bun /path/to/zapp/packages/js/cli/src/zapp.ts package
+zapp create notes
+cd notes
+zapp dev
+zapp build
+zapp package
 ```
+
+## Install
+
+It takes [Bun](https://bun.sh), and `z` on `PATH`. Zapp isn't published yet,
+so the command runs from a checkout of this repository. Once, from this
+folder:
+
+```sh
+bun link
+```
+
+That puts `zapp` in `~/.bun/bin`, as a link to this checkout, so it's always
+the checkout's version.
+
+## zapp.json
 
 ```json
 {
@@ -19,6 +36,25 @@ bun /path/to/zapp/packages/js/cli/src/zapp.ts package
 
 Unknown fields are errors. The full contract is in
 [docs/architecture.md](../../../docs/architecture.md#web-tooling).
+
+## zapp create
+
+`zapp create <folder>` copies a template from [`templates/`](../../../templates)
+to a new folder, or an empty one:
+
+| `--template` | What it makes |
+|---|---|
+| `hybrid` (default) | A web page as the UI: one window filled by a WebView, with a bridge to Z |
+| `native` | A window of the platform's own views, in `.zx` |
+
+The folder's name names the app: `my-notes` makes "My Notes", with the id
+`com.example.my-notes`. Change `app.id` in `zapp.json` to your own before you
+give the app to anyone, since macOS keeps an app's permissions and saved
+data under it.
+
+The app's `z.json`, and a page's `web/jsconfig.json`, get the path to Zapp's
+packages in the checkout `zapp` runs from. Moving the app or the checkout
+means changing those paths.
 
 ## zapp dev
 

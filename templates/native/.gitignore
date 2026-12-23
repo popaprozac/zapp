@@ -1,0 +1,5 @@
+.DS_Store
+.z-cache/
+build/
+# Made from the .zx file; add a line for each .zx file you add.
+app.zs

@@ -11,10 +11,11 @@ one on ⌥⌘K, that app answers instead.
 
 ## Run it
 
-With `z` on `PATH`, from this folder:
+With `z` and [`zapp`](../../packages/js/cli/README.md#install) on `PATH`, from
+this folder:
 
 ```sh
-bun ../../packages/js/cli/src/zapp.ts dev
+zapp dev
 ```
 
 `zapp dev` compiles `main.zx` to `main.zs`, which git ignores, builds the

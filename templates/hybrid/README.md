@@ -1,4 +1,4 @@
-# Hybrid template
+# Hybrid
 
 A Zapp app whose UI is a web page: one window filled by a WebView. Z owns the
 state and the native parts, the window and the menu bar. The page reaches
@@ -6,35 +6,35 @@ them through a bridge.
 
 | File | What it is |
 |---|---|
-| `app.zx` | The app in Z, with its window written as markup. `zapp dev` and `zapp build` compile it to `app.zs`, which git ignores. |
+| `app.zx` | The app in Z, with its window written as markup. `zapp` compiles it to `app.zs`, which git ignores. |
 | `web/` | The page: `index.html`, `app.js`, `style.css`, and the `zapp.svg` logo. Bun's dev server serves it in development, and `bun build` bundles it, image included, for a release. |
-| `zapp.json` | The app's ID and name, and the commands that serve and build `web/`. |
-| `z.json` | The Z target and its dependency on `zapp`. |
+| `zapp.json` | The app's ID, name and version, and the commands that serve and build `web/`. |
+| `z.json` | The Z target, and where `zapp` is on this Mac. |
 
 ## Run it
 
-With `z` on `PATH`, from this folder:
+With `z` and
+[`zapp`](https://github.com/popaprozac/zapp/tree/main/packages/js/cli#install)
+on `PATH`, from this folder:
 
 ```sh
-bun ../../packages/js/cli/src/zapp.ts dev
+zapp dev
 ```
 
-`zapp dev` starts Bun's dev server for `web/`, compiles `app.zx`, and opens the
+It starts Bun's dev server for `web/`, compiles `app.zx`, and opens the
 window. A change under `web/` shows without a restart; a change to `app.zx`
 restarts the app. Safari's Develop menu can attach the Web Inspector to the
 page; release builds turn that off.
 
-To make `build/Hybrid.app`:
-
-```sh
-bun ../../packages/js/cli/src/zapp.ts build
-```
+`zapp build` makes `build/Hybrid.app`, and
+[`zapp package`](https://github.com/popaprozac/zapp/tree/main/packages/js/cli#zapp-package)
+a `.dmg` to give to others.
 
 ## The bridge
 
-`app.zx` names a `Bridge` "hybrid", and `web/app.js` connects to it with
-`connect("hybrid")` from `@zapp/client`. The template shares one signal and
-one command, and grants one platform call:
+`app.zx` names a `Bridge` "app", and `web/app.js` connects to it with
+`connect("app")` from `@zapp/client`. They share one signal and one command,
+and the page gets one platform call:
 
 - `count` is a signal both sides read and write. The page's button and the
   menu bar's Count › Reset change it, and each side sees the other's change.
@@ -49,6 +49,8 @@ one command, and grants one platform call:
 
 A bridge also carries channels, and it grants the page platform calls such as
 the clipboard, dialogs, and window controls. A call the bridge doesn't grant
-rejects with `BridgeError` code `absent`. `examples/kitchen-sink` uses all of
-them, and [docs/architecture.md](../../docs/architecture.md#bridge-webview-and-z)
+rejects with `BridgeError` code `absent`. Zapp's
+[kitchen sink](https://github.com/popaprozac/zapp/tree/main/examples/kitchen-sink)
+uses all of them, and
+[docs/architecture.md](https://github.com/popaprozac/zapp/blob/main/docs/architecture.md#bridge-webview-and-z)
 has the full contract.
