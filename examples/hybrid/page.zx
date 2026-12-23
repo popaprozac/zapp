@@ -1,0 +1,48 @@
+@thread(main);
+
+// The open chat: its messages are the page in web/, and the box under them is
+// native, so it stays on the window's bottom edge while the window resizes. A
+// page redraws a moment after the window does, and would trail behind it.
+import { build } from "std/build";
+import { Align, Insets, Length, Style } from "layout";
+import { Signal } from "signals";
+import { Button, Column, Row, Show, TextField, View, WebView, signal } from "zapp";
+import { Bridge, BridgeSignal } from "zapp/bridge";
+import { Chats } from "./chats.zs";
+
+export struct ChatPageProps {
+  chats: Chats;
+}
+
+// Return in the field and the Send button both do this.
+function submit(chats: Chats, message: Signal<String>): void {
+  chats.send(message.get());
+  message.set("");
+}
+
+export function ChatPage(props: ChatPageProps): View {
+  const chats = props.chats;
+  const message = signal("");   // what's typed and not sent yet
+  // All the page can reach: the open chat, to read. It never gets the other
+  // friends' messages.
+  const bridge = Bridge({
+    name: "chat",
+    signals: Array<BridgeSignal>(BridgeSignal.memo("chat", chats.open)),
+  });
+  return (
+    <Column>
+      <WebView entry="web/index.html" bridge={bridge} inspectable={!build.release} />
+      <Show when={(): boolean => {
+        const { name } = chats.open.get();
+        return name != "";   // no box when no chat is open
+      }}>
+        {() =>
+          <Row style={{ width: Length.grow(1), padding: Insets.axes(16, 12), gap: 8, alignY: Align.center }}>
+            <TextField value={message} placeholder="Message" onSubmit={submit(chats, message)} />
+            <Button onPress={submit(chats, message)}>Send</Button>
+          </Row>
+        }
+      </Show>
+    </Column>
+  );
+}
