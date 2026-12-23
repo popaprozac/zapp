@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "@zapp/client",
+      "name": "zapp-js",
       "devDependencies": {
         "@happy-dom/global-registrator": "^21.0.4",
         "@types/react": "^19.3.4",
@@ -12,16 +12,6 @@
         "solid-js": "^2.0.5",
         "vue": "^3.5.48",
       },
-      "peerDependencies": {
-        "react": "^19.0.0",
-        "solid-js": "^2.0.0",
-        "vue": "^3.5.0",
-      },
-      "optionalPeers": [
-        "react",
-        "solid-js",
-        "vue",
-      ],
     },
   },
   "packages": {

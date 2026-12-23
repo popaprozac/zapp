@@ -55,17 +55,25 @@ export type BridgeErrorCode = "absent" | "bad-input" | "unknown" | "encode" | "c
 
 // The bridge refused or could not carry a call.
 export class BridgeError extends Error {
-  constructor(readonly code: BridgeErrorCode, message: string) {
+  readonly code: BridgeErrorCode;
+
+  constructor(code: BridgeErrorCode, message: string) {
     super(message);
     this.name = "BridgeError";
+    this.code = code;
   }
 }
 
 // The command ran and threw its typed error.
 export class CommandError<E = unknown> extends Error {
-  constructor(readonly command: string, readonly error: E) {
+  readonly command: string;
+  readonly error: E;
+
+  constructor(command: string, error: E) {
     super(`command ${command} failed`);
     this.name = "CommandError";
+    this.command = command;
+    this.error = error;
   }
 }
 
@@ -242,9 +250,12 @@ function build(shape: Shape, send: (header: object, body?: unknown) => void) {
 
 // A value and who hears it change.
 class Source {
+  value: unknown;
   private listeners = new Set<(value: unknown) => void>();
 
-  constructor(public value: unknown) {}
+  constructor(value: unknown) {
+    this.value = value;
+  }
 
   subscribe(listener: (value: unknown) => void) {
     this.listeners.add(listener);
