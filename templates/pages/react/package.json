@@ -1,0 +1,20 @@
+{
+  "name": "web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun web/index.html --port 0",
+    "build": "bun build web/index.html --outdir web/dist --production",
+    "check": "tsc -p web"
+  },
+  "dependencies": {
+    "@zapp/client": "file:../../../packages/js/client",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^5.9.3"
+  }
+}

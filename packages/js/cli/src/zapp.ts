@@ -15,7 +15,7 @@ import { packageApp } from "./package.ts";
 import { SettingsError } from "./settings.ts";
 
 const usage = `usage:
-  zapp create <folder> [--template native|hybrid|web]
+  zapp create <folder> [--template native|hybrid|web] [--framework react]
   zapp add web | zapp dev | zapp build | zapp package [--unsigned]   (from the folder with zapp.json and z.json)`;
 const command = process.argv[2];
 
@@ -56,20 +56,24 @@ try {
 function startApp(args: string[]): void {
   let folder: string;
   let template: string | undefined;
+  let framework: string | undefined;
   try {
-    const parsed = parseArgs({ args, options: { template: { type: "string" } }, allowPositionals: true });
+    const parsed = parseArgs({ args, options: { template: { type: "string" }, framework: { type: "string" } }, allowPositionals: true });
     if (parsed.positionals.length !== 1) throw new Error("name one folder for the app");
     folder = parsed.positionals[0];
-    template = parsed.values.template;
+    ({ template, framework } = parsed.values);
   } catch (error) {
     console.error(`zapp create: ${(error as Error).message}\n${usage}`);
     process.exit(1);
   }
   try {
-    const app = create(folder, template);
-    console.log(`made ${app.name} in ${app.folder}
+    const app = create(folder, template, framework);
+    // The app is whole without its packages, so a failed install, such as one
+    // offline, keeps it and leaves the install as a step to do.
+    const install = framework !== undefined && Bun.spawnSync(["bun", "install"], { cwd: app.folder, stdout: "inherit", stderr: "inherit" }).exitCode !== 0;
+    console.log(`made ${app.name} in ${app.folder}${install ? ", but its packages didn't install" : ""}
 
-  cd ${folder.includes(" ") ? `"${folder}"` : folder}
+  cd ${folder.includes(" ") ? `"${folder}"` : folder}${install ? "\n  bun install" : ""}
   zapp dev
 
 Its id is ${app.id}: change "app.id" in zapp.json to your own before you give the app to anyone.`);
