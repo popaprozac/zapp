@@ -29,6 +29,26 @@ A call the bridge doesn't grant rejects with `BridgeError` code `absent`. The
 full contract is in
 [docs/architecture.md](../../../docs/architecture.md#bridge-webview-and-z).
 
+## Install
+
+A plain page needs no install: its `web/jsconfig.json` points at this folder,
+and Bun's dev server and `bun build` read the path from there. A page with a
+`package.json`, as any framework's page has, installs the client from a Zapp
+checkout, since it isn't on npm yet:
+
+```json
+"dependencies": { "@zapp/client": "file:../zapp/packages/js/client" }
+```
+
+| | Bun | npm |
+|---|---|---|
+| Before the first install | nothing | `install-links=true` in the app's `.npmrc`. npm otherwise links the folder, and the build looks for React, Solid or Vue in the checkout instead of the app. |
+| After updating Zapp | `bun install` | delete `node_modules/@zapp`, then `npm install` |
+
+The package is TypeScript source, so the page's bundler compiles it: Vite and
+Bun both do. A `tsconfig.json` needs `allowImportingTsExtensions`, which
+Vite's templates turn on.
+
 ## With a framework
 
 `subscribe` calls its listener at once with the current value, then on each
@@ -68,8 +88,12 @@ any other error; the others recover when the next load is ready.
 ## Tests
 
 ```sh
+(cd packages/js && bun install)    # once: the frameworks and the DOM the tests use
 cd packages/js/client && bun test --conditions=browser
 ```
+
+Those packages are in [`packages/js/package.json`](../package.json), not in
+the client's own, because Bun would install them in every app that uses it.
 
 The browser condition loads the builds a page gets; Solid's server build runs
 no effects.
