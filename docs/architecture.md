@@ -26,7 +26,7 @@ packages/
     src/macos/         the macOS backend
   js/
     client/            @zapp/client: bridge client and the ZSignal contract
-    cli/               @zapp/cli: the zapp command (zapp dev, zapp build)
+    cli/               @zapp/cli: the zapp command (zapp dev, zapp build, zapp package)
     zx/                @zapp/zx: compiles .zx files (Z with markup) to Z
 scripts/
   check-platform.ts    fails on platform code outside a backend
@@ -1950,6 +1950,12 @@ only through grants (below).
   `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
   Anyone can still read the files by opening the bundle.
+- `zapp package --unsigned` runs `zapp build`, then `hdiutil` makes
+  `build/<name> <version>.dmg` with the app and a link to `/Applications`. It
+  takes `app.version`. The app keeps its ad hoc signature and the image has
+  none, so Gatekeeper refuses the app on a Mac that downloads it, until its
+  user allows it. `zapp package` alone is an error until Developer ID signing
+  is built.
 - `app` holds what every platform can use, and `app.macos` what only macOS
   can; there is no `app.windows` or `app.linux` until those backends have a
   setting to read, and naming one is an error like any unknown field.
