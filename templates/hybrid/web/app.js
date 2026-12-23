@@ -6,21 +6,20 @@ const { count } = zapp.signals;
 /** @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);
 
-const show = (value) => ($("count").textContent = value);
-count.subscribe(show);
+count.subscribe((value) => ($("count").textContent = value));
 $("add").onclick = () => count.set(count.get() + 1);
 
-$("greeting").onsubmit = async (event) => {
+$("greeting").onsubmit = async (/** @type {SubmitEvent} */ event) => {
   event.preventDefault();
   try {
     $("reply").textContent = await zapp.commands.greet($("name").value);
   } catch (error) {
-    $("reply").textContent = `Z couldn't answer: ${error.message}`;
+    $("reply").textContent = `Z couldn't answer: ${error instanceof Error ? error.message : String(error)}`;
   }
 };
 
 // The bridge grants zapp.shell.openURL, so the link opens in the default browser.
-$("repo").onclick = (event) => {
+$("repo").onclick = (/** @type {MouseEvent} */ event) => {
   event.preventDefault();
-  openURL(event.currentTarget.href);
+  openURL($("repo").href);
 };
