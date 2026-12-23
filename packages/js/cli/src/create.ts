@@ -10,7 +10,7 @@ export class CreateError extends Error {}
 
 export type Created = { folder: string; name: string; id: string };
 
-const templates = join(import.meta.dir, "../../../../templates");
+export const templates = join(import.meta.dir, "../../../../templates");
 
 // What running a template leaves in it.
 const generated = new Set([".DS_Store", ".z-cache", "build", "dist", "zapp.gen.d.ts"]);
@@ -35,20 +35,28 @@ export function create(folder: string, template = "native"): Created {
   mkdirSync(folder, { recursive: true });
   // A path up and out of a folder reached through a link starts where the link leads.
   const target = realpathSync(folder);
+  copyTemplate(source, target, [
+    [`"dev.zapp.${template}"`, `"${id}"`],
+    [`"name": "${template}"`, `"name": "${slug}"`],
+    [templateName, name],
+  ]);
+  return { folder: target, name, id };
+}
+
+// Copies a template's folder without what running it made, changes `renames`
+// in its text, and points its paths to Zapp's packages from the new folder.
+export function copyTemplate(source: string, target: string, renames: [string, string][]): void {
   cpSync(source, target, { recursive: true, filter: (file) => !isGenerated(file) });
   for (const file of readdirSync(target, { recursive: true, encoding: "utf8" })) {
     const path = join(target, file);
     if (!statSync(path).isFile()) continue;
     const original = readFileSync(path, "utf8");
     if (original.includes("\0")) continue; // an image or a font, not text
-    const text = original
-      .replaceAll(`"dev.zapp.${template}"`, `"${id}"`)
-      .replaceAll(`"name": "${template}"`, `"name": "${slug}"`)
-      .replaceAll(templateName, name)
+    const text = renames
+      .reduce((text, [from, to]) => text.replaceAll(from, () => to), original)
       .replace(/"((?:\.\.\/)+packages\/[^"]*)"/g, (_, path) => `"${relative(dirname(join(target, file)), resolve(dirname(join(source, file)), path))}"`);
     writeFileSync(path, text);
   }
-  return { folder: target, name, id };
 }
 
 // "my-notes" -> "My Notes"

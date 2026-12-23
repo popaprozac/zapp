@@ -5,3 +5,4 @@ web/dist/
 zapp.gen.d.ts
 # Made from the .zx file; add a line for each .zx file you add.
 app.zs
+page.zs

@@ -49,8 +49,7 @@ to a new folder, or an empty one:
 | `web` | A web page fills the window, as in Tauri or Electron, with a bridge to Z |
 
 Every window is a tree of native views, and a page is one of them, a
-`WebView`. To add one to a native app later, give it a `web/` folder, `dev` and
-`build` in `zapp.json`, and a `WebView` in `app.zx`, as `templates/hybrid` has.
+`WebView`. To give a native app one later, run `zapp add web`.
 
 The folder's name names the app: `my-notes` makes "My Notes", with the id
 `com.example.my-notes`. Change `app.id` in `zapp.json` to your own before you
@@ -60,6 +59,30 @@ data under it.
 The app's `z.json`, and a page's `web/jsconfig.json`, get the path to Zapp's
 packages in the checkout `zapp` runs from. Moving the app or the checkout
 means changing those paths.
+
+## zapp add web
+
+Gives an app that has no page the one the `web` template has. From the app's
+folder:
+
+```sh
+zapp add web
+```
+
+It adds `web/`, `page.zx`, and `dev` and `build` in `zapp.json`, and what
+running them makes to `.gitignore`. It doesn't change the app's own Z: put the
+page where you want it, and pass it the state it shares.
+
+```tsx
+import { Page } from "./page.zs";
+
+const count = signal(i32(0));
+<Page count={count} />
+```
+
+`page.zx` holds the page's bridge, which names every signal and command the
+page can reach. When the app already has `web/`, `page.zx`, or a dev server or
+page build in `zapp.json`, it stops and changes nothing.
 
 ## zapp dev
 

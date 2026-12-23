@@ -26,14 +26,14 @@ packages/
     src/macos/         the macOS backend
   js/
     client/            @zapp/client: bridge client and the ZSignal contract
-    cli/               @zapp/cli: the zapp command (zapp create, zapp dev, zapp build, zapp package)
+    cli/               @zapp/cli: the zapp command (zapp create, zapp add, zapp dev, zapp build, zapp package)
     zx/                @zapp/zx: compiles .zx files (Z with markup) to Z
 scripts/
   check-platform.ts    fails on platform code outside a backend
 templates/
   native/              a window of native views, in .zx (app.zx, zapp.json)
-  hybrid/              a native sidebar beside a WebView, in .zx, with a bridge (app.zx, web/, zapp.json)
-  web/                 a window filled by a WebView, in .zx, with a bridge (app.zx, web/, zapp.json)
+  hybrid/              a native sidebar beside a WebView, in .zx, with a bridge (app.zx, page.zx, web/, zapp.json)
+  web/                 a window filled by a WebView, in .zx, with a bridge (app.zx, page.zx, web/, zapp.json)
 examples/
   minimal/             the smallest app, in plain Z
   kitchen-sink/        one app, in .zx, that uses every view, control, grant, and bridge feature
@@ -1896,6 +1896,12 @@ only through grants (below).
   template's, and rewrites its quoted `../../packages/…` paths for the new
   folder. Z finds packages only by path and Zapp isn't published, so a new app
   points at the checkout the command ran from.
+- `zapp add web` gives an app with no page the `web` template's: `web/`,
+  `page.zx` (a `Page` component that takes the signals it shares and holds the
+  page's `Bridge` and `WebView`), `dev` and `build` in `zapp.json`, and their
+  output in `.gitignore`. It never edits the app's own Z, since where the page
+  goes is the app's choice, and it writes nothing when any of these is already
+  there.
 - `zapp dev` starts the dev server named in the app's
   `zapp.json`, waits until it answers, then builds `z.json`'s target with
   `z build` and runs it from `build/dev/<name>.app`, with `ZAPP_DEV_URL` set
