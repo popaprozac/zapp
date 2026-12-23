@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { createEffect, createRoot, flush } from "solid-js";
+import { createEffect, createRoot, flush, isPending } from "solid-js";
 import { effectScope, watchSyncEffect, type Ref } from "vue";
-import { BridgeError, CommandError, connect, disconnectForTesting, type ZSignal, type ZWritableSignal } from "../src/index.ts";
+import { BridgeError, CommandError, connect, disconnectForTesting, type ZAsyncSignal, type ZSignal, type ZWritableSignal } from "../src/index.ts";
 import { useSignal as useReactSignal } from "../src/react.ts";
 import type { Setter } from "../src/setter.ts";
 import { useSignal as useSolidSignal } from "../src/solid.ts";
-import { useSignal } from "../src/vue.ts";
+import { useAsync, useSignal } from "../src/vue.ts";
 
 const scope = globalThis as Record<string, unknown>;
 
@@ -99,6 +99,124 @@ describe("signals", () => {
     deliver({ patches: [{ name: "count", wire: { value: 4 } }] });
     expect(seen).toEqual([2, 3]);
     expect(count.get()).toBe(4);
+  });
+});
+
+// A bridge with one value Z may still be loading, in the state it starts in.
+function loadingPage(wire: object) {
+  page({ name: "editor", signals: { notes: { writable: false, loads: true, wire } }, commands: [], channels: {} });
+  return connect("editor").signals.notes as ZAsyncSignal<string>;
+}
+const load = (wire: object) => deliver({ patches: [{ name: "notes", wire }] });
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("a value Z may still be loading", () => {
+  test("is a promise for each load, resolved or rejected with Z's reason", async () => {
+    const notes = loadingPage({ loading: true });
+    const seen: Promise<string>[] = [];
+    notes.subscribe((promise) => seen.push(promise));
+    const first = notes.get();
+    load({ loading: true });   // the hello's resend, or a load that started over
+    expect(notes.get()).toBe(first);
+    load({ value: "A" });
+    expect(await first).toBe("A");
+    expect(notes.get()).toBe(first);
+    load({ loading: true });
+    const second = notes.get();
+    expect(second).not.toBe(first);
+    load({ failed: "offline" });
+    const error = await second.catch((error) => error);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe("offline");
+    load({ value: "B" });      // ready again with no loading in between
+    expect(await notes.get()).toBe("B");
+    expect(seen).toEqual([first, second, notes.get()]);
+  });
+
+  test("the hello's resend keeps the snapshot's promise; the same value later is a new load", async () => {
+    const notes = loadingPage({ value: "A" });
+    const first = notes.get();
+    load({ value: "A" });
+    expect(notes.get()).toBe(first);
+    expect(await first).toBe("A");
+    load({ value: "A" });
+    expect(notes.get()).not.toBe(first);
+  });
+
+  test("a failure nobody awaits isn't an unhandled rejection", async () => {
+    const unhandled: unknown[] = [];
+    const listener = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", listener);
+    loadingPage({ failed: "offline" });
+    await tick();
+    process.off("unhandledRejection", listener);
+    expect(unhandled).toEqual([]);
+  });
+
+  test("Vue's useAsync keeps the last value while it loads again, and ignores a load that was replaced", async () => {
+    const notes = loadingPage({ loading: true });
+    const vueScope = effectScope();
+    const { data, error, loading } = vueScope.run(() => useAsync(notes))!;
+    const shown = () => [data.value, error.value?.message, loading.value];
+    expect(shown()).toEqual([undefined, undefined, true]);
+    load({ value: "A" });
+    await tick();
+    expect(shown()).toEqual(["A", undefined, false]);
+    load({ loading: true });
+    expect(shown()).toEqual(["A", undefined, true]);
+    load({ failed: "offline" });
+    await tick();
+    expect(shown()).toEqual(["A", "offline", false]);
+    load({ value: "B" });
+    load({ loading: true });   // before B's promise is heard
+    await tick();
+    expect(shown()).toEqual(["A", "offline", true]);
+    load({ value: "C" });
+    await tick();
+    expect(shown()).toEqual(["C", undefined, false]);
+    vueScope.stop();
+    load({ value: "D" });
+    await tick();
+    expect(data.value).toBe("C");
+  });
+
+  test("a Solid accessor reads the value, pending while it loads again, and throws the failure", async () => {
+    const notes = loadingPage({ loading: true });
+    const { state, signal } = watched(notes);
+    const seen: unknown[] = [];
+    let pending: () => boolean = () => false;
+    const dispose = createRoot((dispose) => {
+      const [value] = useSolidSignal(signal as ZAsyncSignal<string>);
+      pending = () => isPending(value);
+      createEffect(value, {
+        effect: (current) => void seen.push(current),
+        error: (error) => void seen.push(`failed: ${(error as Error).message}`),
+      });
+      return dispose;
+    });
+    const settle = async () => {
+      await tick();
+      flush();
+      await tick();
+    };
+    await settle();
+    expect(seen).toEqual([]);
+    load({ value: "A" });
+    await settle();
+    expect(seen).toEqual(["A"]);
+    expect(pending()).toBe(false);
+    load({ loading: true });
+    await settle();
+    expect(seen).toEqual(["A"]);
+    expect(pending()).toBe(true);
+    load({ failed: "offline" });
+    await settle();
+    expect(seen).toEqual(["A", "failed: offline"]);
+    load({ value: "B" });
+    await settle();
+    expect(seen).toEqual(["A", "failed: offline", "B"]);
+    dispose();
+    expect(state.listening).toBe(0);
   });
 });
 
@@ -281,6 +399,35 @@ describe("React", () => {
     await react.act(() => root.unmount());
     expect(state.listening).toBe(0);
   });
+
+  test("use reads a value Z loads: the fallback while it's pending, never for one that's ready", async () => {
+    const { createElement, Suspense, use } = react;
+    const show = async (wire: object) => {
+      const notes = loadingPage(wire);
+      const shown: string[] = [];
+      const Fallback = () => (shown.push("loading"), "loading");
+      const Notes = () => {
+        const text = use(useReactSignal(notes)[0]);
+        shown.push(text);
+        return text;
+      };
+      const root = dom.createRoot(document.createElement("div"));
+      await react.act(async () => root.render(createElement(Suspense, { fallback: createElement(Fallback) }, createElement(Notes))));
+      return { root, shown };
+    };
+    const ready = await show({ value: "A" });
+    expect(ready.shown).toEqual(["A"]);
+    await react.act(async () => load({ value: "B" }));
+    expect(ready.shown).not.toContain("loading");
+    expect(ready.shown.at(-1)).toBe("B");
+    await react.act(async () => ready.root.unmount());
+    disconnectForTesting();
+    const waiting = await show({ loading: true });
+    expect(waiting.shown).toEqual(["loading"]);
+    await react.act(async () => load({ value: "A" }));
+    expect(waiting.shown.at(-1)).toBe("A");
+    await react.act(async () => waiting.root.unmount());
+  });
 });
 
 // Needs bun test --conditions=browser: Solid's server build runs no effects.
@@ -288,7 +435,6 @@ test("a Solid accessor follows its signal a tick later, sets a writable one, and
   page(editor);
   const { title, count } = connect("editor").signals;
   const { state, signal } = watched(title);
-  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   const seen: unknown[] = [];
   let setTitle: Setter<unknown> = () => {};
   let setCount: Setter<unknown> = () => {};

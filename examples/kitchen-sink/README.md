@@ -23,7 +23,8 @@ forward from any app, or opens it again.
   while the views below them slide, the card fades, and Spread changes its
   `gap`, so what's in it moves apart. The window's `size` signal
   shows its size as you drag an edge; Default and Larger animate it there. The
-  page shares signals with Z, calls Z commands (one as a cancellable task),
+  page shares signals with Z, waits for a full name Z loads for the picked
+  person (Nobody fails), calls Z commands (one as a cancellable task),
   posts on a channel, and tries every platform grant: clipboard, shell,
   dialogs (sheets on the page's window), downloads, notifications, window
   controls and state, and context menus. A row of native buttons shows

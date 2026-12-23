@@ -7,7 +7,7 @@ import { openURL } from "@zapp/client/shell";
 import { currentWindow, openWindow } from "@zapp/client/window";
 
 const zapp = connect("demo");
-const { count, note, fullscreen, minimized, zoomed, focused, link, notificationClick } = zapp.signals;
+const { count, note, person, fullName, fullscreen, minimized, zoomed, focused, link, notificationClick } = zapp.signals;
 const $ = (id) => document.getElementById(id);
 
 const log = (text) => {
@@ -43,6 +43,14 @@ const showCount = (value) => ($("count").textContent = value);
 const showNote = (value) => ($("note").textContent = value ? `"${value}"` : "(nothing yet)");
 count.subscribe(showCount);
 note.subscribe(showNote);
+person.subscribe((name) => ($("person").value = name));
+$("person").onchange = (event) => person.set(event.target.value);
+// A new promise for each load; one that was replaced shows nothing.
+fullName.subscribe(async (promise) => {
+  $("full-name").textContent = "loading…";
+  const text = await promise.catch((error) => `failed: ${error.message}`);
+  if (fullName.get() === promise) $("full-name").textContent = text;
+});
 
 $("plus").onclick = () => count.set(count.get() + 1);
 $("greet").onclick = call("greet", () => zapp.commands.greet($("name").value));

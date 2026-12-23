@@ -18,12 +18,12 @@ await writeText("Hello");            // the bridge must grant clipboardWriteText
 
 | Import | What it has |
 |---|---|
-| `@zapp/client` | `connect`, the `ZSignal` and `ZChannel` types, `BridgeError`, `CommandError` |
+| `@zapp/client` | `connect`, the `ZSignal`, `ZAsyncSignal` and `ZChannel` types, `BridgeError`, `CommandError` |
 | `@zapp/client/clipboard`, `/dialog`, `/shell` | Granted clipboard, dialog, and link calls |
 | `@zapp/client/window` | Granted window actions and `data-zapp-drag` title-bar regions |
 | `@zapp/client/menu` | Native pop-up menus from the page |
 | `@zapp/client/notification` | `notify`: a granted notification in the system's notification center |
-| `@zapp/client/react`, `/solid`, `/vue` | `useSignal`: a signal as React state, a Solid signal, or a Vue ref |
+| `@zapp/client/react`, `/solid`, `/vue` | `useSignal`: a signal as React state, a Solid signal, or a Vue ref; `/vue` has `useAsync` too |
 
 A call the bridge doesn't grant rejects with `BridgeError` code `absent`. The
 full contract is in
@@ -46,6 +46,24 @@ framework's own state:
 Each stops listening when its component goes away: React's on unmount,
 Solid's when its owner is disposed, Vue's when the effect scope it was called
 in ends. Writing through a read-only signal's setter or ref throws.
+
+### A value Z is still loading
+
+`BridgeSignal.asyncMemo` and `asyncValue` give the page a `ZAsyncSignal<T>`: a
+signal whose value is a promise. It resolves when Z has the value, or rejects
+with an `Error` whose message is Z's reason, and each later load is a new
+promise. Every framework already waits for promises:
+
+| Framework | Read | While it loads again |
+|---|---|---|
+| Svelte 5 | `{#await $notes}…{:then rows}…{:catch error}…{/await}` | the pending block |
+| React 19 | `use(useSignal(notes)[0])` under `<Suspense>` and an error boundary | the fallback; `use(useDeferredValue(promise))` keeps the last value |
+| Solid 2 | `const [rows] = useSignal(notes)`, read as `rows()` under `<Loading>` and `<Errored>` | the last value; `isPending(rows)` is true |
+| Vue 3.5 | `const { data, error, loading } = useAsync(notes)` | the last value; `loading` is true |
+| None | `await notes.get()`, or `subscribe` for each load's promise | a new pending promise |
+
+After a failure, React's error boundary stays until the app resets it, as with
+any other error; the others recover when the next load is ready.
 
 ## Tests
 

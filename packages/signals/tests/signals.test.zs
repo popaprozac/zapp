@@ -1120,3 +1120,22 @@ test "an effect with no boundary root above it reports nowhere" {
   rt.flush();
   expect(log.last()).toEqual(0);
 }
+
+@thread(main)
+test "peek on a value that loads doesn't track it" {
+  const rt = manual();
+  const log = Log.create();
+  const total = rt.asyncValue<i32>();
+  const doubled = rt.asyncMemo(move (): i32 => try total.get() * 2);
+  rt.effect(move (): void => {
+    const one = attempt total.peek();
+    const two = attempt doubled.peek();
+    log.add(1);
+  });
+  rt.flush();
+  total.resolve(4);
+  rt.flush();
+  expect(log.count()).toEqual(1);
+  const later = attempt doubled.peek();
+  expect(match (later) { success(value) => value; failure(reason) => 0; }).toEqual(8);
+}
