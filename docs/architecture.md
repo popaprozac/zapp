@@ -1472,7 +1472,7 @@ const cities = rt.load(
 - It is loading from the start until `load` returns, and again from each
   re-run until the new load returns. The result is queued like a write.
 - `load` throws `NotReady.failed(reason)` to fail with that reason. One that
-  can't fail needs no `throws`: `async move (name) => await greet(name)`.
+  can't fail needs no `throws`, and a function can go in by name: `greet`.
 - `source` may read async values with `try`. While it throws `NotReady`,
   nothing loads and the memo takes on that status, so a load can wait on
   another's value.
@@ -1482,9 +1482,7 @@ const cities = rt.load(
 - Like every memo, it re-runs when it's read after `source` changed. With no
   effect or view reading it, a change loads nothing.
 - The `Runtime` holds its loads in one `TaskScope`. A program that ends
-  doesn't wait for them. Z frees a scope's finished tasks only when the scope
-  goes, so each load keeps about 220 bytes for the runtime's life, as each
-  `spawn` does for the App's.
+  doesn't wait for them.
 - `load` isn't an overload of `rt.memo` because Z overloads module functions
   only, and `asyncMemo` keeps its name because Z can't choose between a
   compute that throws and one that doesn't.
