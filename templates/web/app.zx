@@ -1,0 +1,55 @@
+// A web app: one window filled by a WebView, so a page is the whole UI.
+// Z owns the state and the native parts (the window and the menu bar); the
+// page reaches them through the bridge. See README.md.
+import { build } from "std/build";
+import { App, WebView, signal } from "zapp";
+import { Window } from "zapp/window";
+import { Bridge, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
+import { shellOpenURL } from "zapp/grants";
+import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
+
+// A command the page calls with `zapp.commands.greet(name)`.
+@thread(main)
+function greet(in name: String): String throws Nothing {
+  if (name == "") return "Hello from Z!";
+  return `Hello, ${name}, from Z!`;
+}
+
+@thread(main)
+function run(): i32 {
+  let app = App.create();
+  const count = signal(i32(0));   // the page reads and writes it; so does the menu below
+
+  app.menu(Menu({ items: Array<MenuItem>(
+    MenuItem.app,
+    MenuItem.edit,
+    MenuItem.submenu({ title: "Count", items: Array<MenuItem>(
+      MenuItem.item({
+        title: () => "Reset",
+        enabled: move () => count.get() != 0,
+        shortcut: Shortcut({ key: Key.r }),
+        onSelect: move () => count.set(0),
+      })
+    )}),
+    MenuItem.window
+  )}));
+
+  // What the page may reach: connect("app") in web/app.js. shellOpenURL
+  // grants openURL from @zapp/client/shell, for web and mail links only.
+  const bridge = Bridge({
+    name: "app",
+    signals: Array<BridgeSignal>(BridgeSignal.write("count", count)),
+    commands: Array<BridgeCommand>(BridgeCommand.sync("greet", greet), shellOpenURL()),
+  });
+
+  app.open(
+    <Window title="Web App" width={900} height={600} minWidth={480} minHeight={360}>
+      <WebView entry="web/index.html" bridge={bridge} inspectable={!build.release} />
+    </Window>
+  );
+  return app.run();   // until the window closes
+}
+
+export function main(): i32 {
+  return run();
+}

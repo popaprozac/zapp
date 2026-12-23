@@ -44,8 +44,13 @@ to a new folder, or an empty one:
 
 | `--template` | What it makes |
 |---|---|
-| `hybrid` (default) | A web page as the UI: one window filled by a WebView, with a bridge to Z |
-| `native` | A window of the platform's own views, in `.zx` |
+| `native` (default) | Native views only, in `.zx`; no web folder |
+| `hybrid` | Native views with a web page among them: a sidebar beside a WebView, sharing a count |
+| `web` | A web page fills the window, as in Tauri or Electron, with a bridge to Z |
+
+Every window is a tree of native views, and a page is one of them, a
+`WebView`. To add one to a native app later, give it a `web/` folder, `dev` and
+`build` in `zapp.json`, and a `WebView` in `app.zx`, as `templates/hybrid` has.
 
 The folder's name names the app: `my-notes` makes "My Notes", with the id
 `com.example.my-notes`. Change `app.id` in `zapp.json` to your own before you

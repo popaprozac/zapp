@@ -13,7 +13,7 @@ import { packageApp } from "./package.ts";
 import { SettingsError } from "./settings.ts";
 
 const usage = `usage:
-  zapp create <folder> [--template hybrid|native]
+  zapp create <folder> [--template native|hybrid|web]
   zapp dev | zapp build | zapp package [--unsigned]   (from the folder with zapp.json and z.json)`;
 const command = process.argv[2];
 

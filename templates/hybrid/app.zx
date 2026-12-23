@@ -1,9 +1,10 @@
-// A hybrid app: one window filled by a WebView whose page is the whole UI.
-// Z owns the state and the native parts (the window and the menu bar); the
-// page reaches them through the bridge. See README.md.
+// A hybrid app: native views and a web page in one window. The page is in a
+// WebView, a view like the ones beside it, and it shares the count with them
+// through the bridge. See README.md.
 import { build } from "std/build";
-import { App, WebView, signal } from "zapp";
-import { Window } from "zapp/window";
+import { Insets, Style } from "layout";
+import { App, Button, Color, Font, Text, TextStyle, View, WebView, signal } from "zapp";
+import { Sidebar, Window } from "zapp/window";
 import { Bridge, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
 import { shellOpenURL } from "zapp/grants";
 import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
@@ -18,7 +19,7 @@ function greet(in name: String): String throws Nothing {
 @thread(main)
 function run(): i32 {
   let app = App.create();
-  const count = signal(i32(0));   // the page reads and writes it; so does the menu below
+  const count = signal(i32(0));   // the sidebar, the page and the menu below all use it
 
   app.menu(Menu({ items: Array<MenuItem>(
     MenuItem.app,
@@ -43,7 +44,13 @@ function run(): i32 {
   });
 
   app.open(
-    <Window title="Hybrid" width={900} height={600} minWidth={480} minHeight={360}>
+    <Window title="Hybrid" width={900} height={600} minWidth={640} minHeight={360}>
+      <Sidebar minWidth={200} maxWidth={320} style={{ padding: Insets.all(16), gap: 12 }}>
+        <Text font={Font.text(TextStyle.headline)}>Native views</Text>
+        <Text>{`Count: ${count.get()}`}</Text>
+        <Button onPress={count.set(count.get() + 1)}>Add One</Button>
+        <Text color={Color.secondaryLabel}>The page beside this has the same count.</Text>
+      </Sidebar>
       <WebView entry="web/index.html" bridge={bridge} inspectable={!build.release} />
     </Window>
   );

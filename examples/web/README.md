@@ -1,4 +1,4 @@
-# Hybrid
+# Web
 
 An app whose UI is a web page, as in Tauri or Wails: one window filled by a
 WebView, with Z behind it. The title bar is hidden, so the page draws the
@@ -18,7 +18,7 @@ takes importing `@zapp/client/window`, which `app.js` does.
   clipboard and shows a notification, each through a grant the bridge
   gives it.
 
-[`templates/hybrid`](../../templates/hybrid) is the same kind of app to
+[`templates/web`](../../templates/web) is the same kind of app to
 start from, with a signal shared between Z and the page.
 
 | File | What it is |

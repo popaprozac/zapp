@@ -1,15 +1,16 @@
 # Hybrid
 
-A Zapp app whose UI is a web page: one window filled by a WebView. Z owns the
-state and the native parts, the window and the menu bar. The page reaches
-them through a bridge.
+A Zapp app with native views and a web page in one window: a sidebar made of
+the platform's own views, and a `WebView` beside it. A `WebView` is a view
+like the others, so it can go anywhere in the window, and there can be more
+than one.
 
 | File | What it is |
 |---|---|
 | `app.zx` | The app in Z, with its window written as markup. `zapp` compiles it to `app.zs`, which git ignores. |
 | `web/` | The page: `index.html`, `app.js`, `style.css`, and the `zapp.svg` logo. Bun's dev server serves it in development, and `bun build` bundles it, image included, for a release. |
 | `zapp.json` | The app's ID, name and version, and the commands that serve and build `web/`. |
-| `z.json` | The Z target, and where `zapp` is on this Mac. |
+| `z.json` | The Z target, and where `zapp` and `layout` are on this Mac. |
 
 ## Run it
 
@@ -36,8 +37,9 @@ a `.dmg` to give to others.
 `connect("app")` from `@zapp/client`. They share one signal and one command,
 and the page gets one platform call:
 
-- `count` is a signal both sides read and write. The page's button and the
-  menu bar's Count › Reset change it, and each side sees the other's change.
+- `count` is a signal both sides read and write. The sidebar's button, the
+  page's button and the menu bar's Count › Reset change it, and both panes
+  show the new value.
 - `greet` is a command: the page awaits `zapp.commands.greet(name)`, and Z
   answers with a string.
 - `shellOpenURL()` lets the page call `openURL` from `@zapp/client/shell`, so

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Web App</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="./zapp.svg" class="logo" alt="Zapp logo" width="72" height="72" />
+        <h1>Welcome to Zapp</h1>
+        <p>This page is a WebView, one view in the window. Edit <code>web/</code> and it reloads.</p>
+      </header>
+
+      <section class="card">
+        <h2>A signal shared with Z</h2>
+        <div class="row">
+          <output id="count">0</output>
+          <button id="add">Add one</button>
+        </div>
+        <p class="hint">Count › Reset in the menu bar (⌘R) sets it from Z.</p>
+      </section>
+
+      <section class="card">
+        <h2>A command that runs in Z</h2>
+        <form id="greeting" class="row">
+          <input id="name" placeholder="Your name" autocomplete="off" />
+          <button>Greet</button>
+        </form>
+        <p id="reply" class="hint">Z answers here.</p>
+      </section>
+
+      <footer>
+        <a href="https://github.com/popaprozac/zapp" id="repo">Zapp on GitHub</a>
+        <span class="hint">opens in your browser through a bridge grant</span>
+      </footer>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
