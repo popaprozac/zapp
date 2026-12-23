@@ -963,13 +963,21 @@ export class AsyncValue<T> {
 
   // Tracked: the value once ready. Throws NotReady while loading or failed.
   function get(): T throws NotReady {
-    const current = this.status.get();
+    const runtime = this.status.runtime;
+    runtime.track(this.status.node);
+    runtime.track(this.latest.node);
+    return try this.peek();
+  }
+
+  // Untracked get().
+  function peek(): T throws NotReady {
+    const current = this.status.peek();
     match (current) {
       failed(reason) => throw NotReady.failed(reason);
       loading => throw NotReady.loading;
       ready => {}
     }
-    const found = this.latest.get();
+    const found = this.latest.peek();
     match (found) {
       some(value) => return value;
       none => throw NotReady.loading;
@@ -1046,6 +1054,13 @@ export class AsyncMemo<T> {
     const runtime = this.runtime;
     runtime.refresh(this.node);
     runtime.track(this.node);
+    return try this.peek();
+  }
+
+  // Untracked get().
+  function peek(): T throws NotReady {
+    const runtime = this.runtime;
+    runtime.refresh(this.node);
     const current = copy this.cell.status;
     match (current) {
       failed(reason) => throw NotReady.failed(reason);

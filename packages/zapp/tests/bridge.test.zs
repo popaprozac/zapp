@@ -2,7 +2,7 @@ import { TaskControl, TaskScope } from "std/async";
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { delay } from "std/time";
-import { Owner, Runtime, RuntimeOptions, Signal } from "signals";
+import { NotReady, Owner, Runtime, RuntimeOptions, Signal } from "signals";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Caller, Channel, Nothing, Reply, Subscription } from "../src/bridge.zs";
 
 export struct Note {
@@ -372,4 +372,35 @@ test "a listener added during a post doesn't get it or make another listener mis
   expect(heard.lines[0]).toEqual("third 1");
   expect(heard.lines[1]).toEqual("third 2");
   expect(heard.lines[2]).toEqual("new");
+}
+
+@thread(main)
+async function lookUp(who: String): Array<Note> throws NotReady {
+  if (who == "nobody") throw NotReady.failed("no \"such\" person");
+  return Array<Note>(Note({ title: who }));
+}
+
+@thread(main)
+test "a value that loads reaches the page as loading, then ready or why it failed" {
+  const rt = new Runtime(RuntimeOptions());
+  const who = rt.signal("Ada");
+  const notes = rt.load(move () => who.get(), async move (name: String) => try await lookUp(name));
+  const greeting = rt.asyncValue<String>();
+  let session = BridgeSession.create(Bridge({
+    name: "editor",
+    signals: Array<BridgeSignal>(BridgeSignal.write("who", who), BridgeSignal.asyncMemo("notes", notes), BridgeSignal.asyncValue("greeting", greeting)),
+  }));
+  const owner = watch(rt, session);
+  expect(session.snapshot()).toEqual(`globalThis.__zapp={bridge:{"name":"editor","signals":{"who":{"writable":true,"wire":{"value":"Ada"}},"notes":{"writable":false,"loads":true,"wire":{"loading":true}},"greeting":{"writable":false,"loads":true,"wire":{"loading":true}}},"commands":[],"channels":{}},b(batch){}};`);
+  session.receive("{\"kind\":\"hello\"}");
+  const first = session.batch();
+  greeting.resolve("Hi");
+  rt.flush();
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"who","wire":{"value":"Ada"}},{"name":"notes","wire":{"value":[{"title":"Ada","pinned":false}]}},{"name":"greeting","wire":{"value":"Hi"}}],"results":[],"messages":[],"errors":[]})`);
+  // The write's ack and what became of the load it started come together.
+  session.receive("{\"kind\":\"set\",\"name\":\"who\",\"seq\":1}\n{\"value\":\"nobody\"}");
+  greeting.fail("offline");
+  rt.flush();
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"who","ack":1,"wire":{"value":"nobody"}},{"name":"notes","wire":{"failed":"no \\"such\\" person"}},{"name":"greeting","wire":{"failed":"offline"}}],"results":[],"messages":[],"errors":[]})`);
+  owner.dispose();
 }

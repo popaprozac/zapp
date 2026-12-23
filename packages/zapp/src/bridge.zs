@@ -10,7 +10,7 @@
 import { TaskControl, TaskScope } from "std/async";
 import json from "std/json";
 import { thread } from "std/thread";
-import { Memo, Signal } from "signals";
+import { AsyncMemo, AsyncValue, Memo, NotReady, Signal } from "signals";
 
 // Larger page messages are dropped; big data goes through commands that read
 // files natively. At ~3.6 ns per byte, 8 MiB decodes in about 30 ms on main.
@@ -30,7 +30,8 @@ export struct Nothing {}
 export class BridgeSignal {
   name: String;
   writable: boolean;
-  encode: @thread(main) () => String throws json.JsonEncodeError;          // {"value":...}, untracked
+  loads: boolean;                                                          // the page gets a promise of the value
+  encode: @thread(main) () => String throws json.JsonEncodeError;          // {"value":...} or a load's state, untracked
   assign: @thread(main) (in text: String) => void throws json.JsonError;   // queues a set from {"value":...}
   track: @thread(main) () => void;                                         // subscribes the running effect
 
@@ -49,6 +50,7 @@ export class BridgeSignal {
     return new BridgeSignal({
       name: name,
       writable: false,
+      loads: false,
       encode: move (): String throws json.JsonEncodeError => {
         const wire = Wire<T>({ value: memo.peek() });
         return try json.encode(in wire);
@@ -60,12 +62,38 @@ export class BridgeSignal {
     });
   }
 
+  // The page may get and subscribe to a promise of the value: a new one each
+  // time it loads again. Two names, as Z can't overload a static method.
+  static function asyncMemo<T>(name: String, memo: AsyncMemo<T>): BridgeSignal {
+    return BridgeSignal.loading<T>(name, move (): T throws NotReady => try memo.peek(), move (): void => {
+      const seen = attempt memo.get();
+    });
+  }
+
+  static function asyncValue<T>(name: String, value: AsyncValue<T>): BridgeSignal {
+    return BridgeSignal.loading<T>(name, move (): T throws NotReady => try value.peek(), move (): void => {
+      const seen = attempt value.get();
+    });
+  }
+
+  private static function loading<T>(name: String, peek: @thread(main) () => T throws NotReady, track: @thread(main) () => void): BridgeSignal {
+    return new BridgeSignal({
+      name: name,
+      writable: false,
+      loads: true,
+      encode: move (): String throws json.JsonEncodeError => try loadState<T>(peek),
+      assign: move (in text: String): void throws json.JsonError => {},  // read-only: never called
+      track: track,
+    });
+  }
+
   // Writable JSON text that pages own and share, with no Z struct for it. A
   // write must be JSON; the page sees `unknown`. Z reads the text.
   static function untyped(name: String, signal: Signal<String>): BridgeSignal {
     return new BridgeSignal({
       name: name,
       writable: true,
+      loads: false,
       encode: move (): String throws json.JsonEncodeError => {
         const text = signal.peek();
         return `{"value":${text}}`;
@@ -84,6 +112,7 @@ export class BridgeSignal {
     return new BridgeSignal({
       name: name,
       writable: writable,
+      loads: false,
       encode: move (): String throws json.JsonEncodeError => {
         const wire = Wire<T>({ value: signal.peek() });
         return try json.encode(in wire);
@@ -96,6 +125,22 @@ export class BridgeSignal {
         const seen = signal.get();
       },
     });
+  }
+}
+
+// {"value":...} once ready, else {"loading":true} or {"failed":"why"}.
+@thread(main)
+function loadState<T>(peek: @thread(main) () => T throws NotReady): String throws json.JsonEncodeError {
+  const found = attempt peek();
+  match (found) {
+    success(value) => {
+      const wire = Wire<T>({ value: value });
+      return try json.encode(in wire);
+    }
+    failure(reason) => match (reason) {
+      loading => return `{"loading":true}`;
+      failed(text) => return `{"failed":${quote(text)}}`;
+    }
   }
 }
 
@@ -561,7 +606,8 @@ export class BridgeSession {
         success(text) => text;
         failure(error) => "null";
       };
-      signals = join(signals, `${quote(copy handle.name)}:{"writable":${handle.writable},"wire":${wire}}`);
+      const loads = handle.loads ? `,"loads":true` : "";
+      signals = join(signals, `${quote(copy handle.name)}:{"writable":${handle.writable}${loads},"wire":${wire}}`);
       index = index + 1;
     }
     let commands = "";

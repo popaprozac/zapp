@@ -1424,6 +1424,7 @@ rt.effect(move (): void => title.set(try greeting.get()));
   error.
 - `isLoading()` and `failure()` (the reason, or none) read the status. Both
   track the read and never throw.
+- `peek()` is `get()` without tracking.
 - `rt.boundary(kind)` makes a `Boundary` that hears reads of one kind:
   `BoundaryKind.loading` (`NotReady.loading`) or `BoundaryKind.failed`
   (`NotReady.failed`). Under `rt.boundaryRoot(boundary, body)`, an effect
@@ -1439,7 +1440,7 @@ rt.effect(move (): void => title.set(try greeting.get()));
 - `rt.asyncMemo` derives from async values. Its compute is `() => T throws
   NotReady`, so it reads them with `try` as if they were ready. While what it
   read is loading or failed, so is it, with the same reason. It is read like
-  an `AsyncValue` (`get()`, `state()`, and the helpers) and computes when
+  an `AsyncValue` (`get()`, `peek()`, `state()`, and the helpers) and computes when
   created, like `rt.memo`. A value always notifies its readers; a
   `NotReady` notifies only when it changes the status, so a memo still
   loading doesn't re-run them.
@@ -1570,6 +1571,7 @@ WebView({
       BridgeSignal.write("document", document),    // page: get, subscribe, set
       BridgeSignal.read("count", count),           // page: get, subscribe
       BridgeSignal.memo("words", words),
+      BridgeSignal.asyncMemo("notes", notes),      // page: get a promise
       BridgeSignal.untyped("layout", layout)       // Signal<String> of JSON text
     ),
     commands: Array<BridgeCommand>(BridgeCommand.sync("save", save)),
@@ -1578,6 +1580,10 @@ WebView({
 })
 ```
 
+- `BridgeSignal.asyncMemo` and `BridgeSignal.asyncValue` share a value that
+  may still be loading (an `AsyncMemo` or an `AsyncValue`), read-only. The
+  page's signal holds a promise (`ZAsyncSignal`, below), so the page waits
+  for it as it waits for any other.
 - Signals mirror into the page. `untyped` holds JSON text that pages own and
   share; a write must be JSON, and the page sees `unknown`.
 - Bridges are built on the main thread, and their entries run there.
@@ -1619,7 +1625,9 @@ WebView({
   crosses to native once. Native answers once per tick, after the
   flush and layout, with one `evaluateJavaScript` batch of patches, command
   results, channel messages, and errors. Signal values and command inputs and
-  results travel as `{"value": ...}`; channel messages travel bare.
+  results travel as `{"value": ...}`; channel messages travel bare. A value
+  that loads travels as `{"value": ...}` once ready, `{"loading":true}`, or
+  `{"failed":"why"}`, and the snapshot marks its signal `"loads":true`.
 - Snapshot: a document-start script in the main frame defines
   `globalThis.__zapp`, the bridge's shape and every signal's value, so a page
   reads them synchronously at load. It is refreshed before each main-frame load
@@ -1638,8 +1646,9 @@ WebView({
   the app's root, from `z metadata` on the app. It adds an entry to
   `@zapp/client`'s `Bridges` for each `Bridge({ name: "...", ... })`, so
   `connect("editor")` knows that bridge's signals (`read` and `memo` give
-  `ZSignal<T>`, `write` gives `ZWritableSignal<T>`, `untyped` gives
-  `ZWritableSignal<unknown>`), commands (`ZCommand<I, O>`), and channels
+  `ZSignal<T>`, `asyncMemo` and `asyncValue` give `ZAsyncSignal<T>`, `write`
+  gives `ZWritableSignal<T>`, `untyped` gives `ZWritableSignal<unknown>`),
+  commands (`ZCommand<I, O>`), and channels
   (`listen` gives `ZListener<T>`, `post` gives `ZPoster<T>`, `both` gives
   `ZChannel<T>`), and each struct they carry becomes an exported interface.
   Once it lists a bridge, `connect` with any other name is a type error.
@@ -1691,8 +1700,14 @@ JS contract (`@zapp/client`):
   waits; a sync command has already run.
 - A channel has `listen(listener)`, which returns an unsubscribe function, and
   `post(message)`, each present only with that access.
-- `ZAsyncSignal<T, E>` adds `status` and `error` (with async memos; not
-  bridged yet).
+- `ZAsyncSignal<T>` is a `ZSignal<Promise<T>>`. Its promise is pending while
+  Z loads, then resolves with the value or rejects with an `Error` whose
+  message is Z's reason. The next load is a new promise, which listeners get
+  when it starts; one that starts over before it finishes keeps the pending
+  promise, and a new value with no load before it is a promise already
+  resolved. A failure nobody awaits isn't an unhandled rejection. When a page
+  write starts a load, its ack and the new state arrive in one batch, so the
+  page shows the old result until then.
 - Frameworks read signals in their own shape: a `ZSignal` meets the Svelte
   store contract, so `$name` and `bind:value={$name}` work as is. React,
   Solid and Vue each have `useSignal(signal)` (`@zapp/client/react`,
@@ -1702,6 +1717,13 @@ JS contract (`@zapp/client`):
   gives a `customRef`. React's and Solid's setters take a value or a function
   of the current one, as the frameworks' own do. Each stops listening when
   its component, owner or effect scope ends.
+- Each framework waits for a `ZAsyncSignal` its own way, and shows a reload
+  its own way: Svelte's `{#await $notes}` and React's
+  `use(useSignal(notes)[0])` go back to their loading state, while Solid's
+  `useSignal(notes)`, a memo of the promise, and Vue's `useAsync(notes)`,
+  refs `{ data, error, loading }`, keep the last value. The client sets
+  `status` and `value` (or `reason`) on a settled promise, which React's
+  `use` reads to draw it with no fallback first.
 
 ## Platform modules (`zapp/clipboard`, `zapp/shell`, `zapp/dialog`, `zapp/notification`, window and menu grants)
 

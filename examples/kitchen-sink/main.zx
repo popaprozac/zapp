@@ -14,12 +14,12 @@ import console from "std/console";
 import math from "std/math";
 import { delay } from "std/time";
 import { Align, Insets, Length, Position, Size, Style } from "layout";
-import { Adaptive, App, AppOptions, Appearance, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, GlobalShortcut, ImageSource, PressState, Pressable, Rgb, Row, Show, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, Tray, View, WebStorage, WebView, WebViewRef, animate, appActive, appearance, signal, spawn } from "zapp";
+import { Adaptive, App, AppOptions, Appearance, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, GlobalShortcut, ImageSource, PressState, Pressable, Rgb, Row, Show, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, Tray, View, WebStorage, WebView, WebViewRef, animate, appActive, appearance, memo, signal, spawn } from "zapp";
 import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
 import { allScreens, primaryScreen } from "zapp/screen";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { Notification, NotificationAction, NotificationClick, notify, removeNotification } from "zapp/notification";
-import { Signal } from "signals";
+import { NotReady, Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationNotify, notificationRemove, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
@@ -53,6 +53,14 @@ async function greetSlowly(in name: String): String throws Nothing {
   await delay(3000);
   console.log(`slow greeting finished for ${who}`);   // never printed for a cancelled call
   return `Hello slowly, ${who}! Z waited 3 s and the window kept running.`;
+}
+
+// A pretend server, for a value the page waits for.
+@thread(main)
+async function fetchFullName(name: String): String throws NotReady {
+  await delay(1200);
+  if (name == "Nobody") throw NotReady.failed("nobody by that name");
+  return name == "Ada" ? "Ada Lovelace" : "Grace Hopper";
 }
 
 // Dialogs from Z: a sheet on a window, or the app's own panel. Each waits in
@@ -167,6 +175,9 @@ function run(): i32 {
   const shared = state.get();
   const count = shared.count;
   const note = signal("");
+  // The page sets the first name; Z loads the full one, and the page waits.
+  const person = signal("Ada");
+  const fullName = memo(move () => person.get(), async move (name) => try await fetchFullName(name));
   const submits = signal(0);
   const cardPresses = signal(0);
   const details = signal(false);
@@ -264,6 +275,8 @@ function run(): i32 {
     signals: Array<BridgeSignal>(
       BridgeSignal.write("count", count),
       BridgeSignal.read("note", note),
+      BridgeSignal.write("person", person),
+      BridgeSignal.asyncMemo("fullName", fullName),
       BridgeSignal.write("fullscreen", fullscreen),
       BridgeSignal.write("minimized", minimized),
       BridgeSignal.write("zoomed", zoomed),

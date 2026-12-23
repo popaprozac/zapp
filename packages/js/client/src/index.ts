@@ -17,6 +17,11 @@ export interface ZWritableSignal<T> extends ZSignal<T> {
   set(value: T): void;
 }
 
+// A value Z may still be loading: a promise that resolves once it's ready, or
+// rejects with an Error whose message is Z's reason. Each load after that is
+// a new promise, which subscribe's listeners get when it starts.
+export type ZAsyncSignal<T> = ZSignal<Promise<T>>;
+
 export interface ZListener<T> {
   listen(listener: (message: T) => void): () => void;
 }
@@ -64,9 +69,12 @@ export class CommandError<E = unknown> extends Error {
   }
 }
 
+// The last two only for a value that loads.
+type Wire = { value: unknown } | { loading: true } | { failed: string };
+
 interface Shape {
   name: string;
-  signals: Record<string, { writable: boolean; wire: { value: unknown } | null }>;
+  signals: Record<string, { writable: boolean; loads?: true; wire: Wire | null }>;
   commands: string[];
   channels: Record<string, { listen: boolean; post: boolean }>;
 }
@@ -74,7 +82,7 @@ interface Shape {
 interface Patch {
   name: string;
   ack?: number;
-  wire?: { value: unknown };
+  wire?: Wire;
 }
 
 type Result = { ok: { value: unknown } } | { error: { value: unknown } } | { bridge: { code: BridgeErrorCode; message: string } };
@@ -147,17 +155,17 @@ export function connect(name: string): BridgeShape {
 }
 
 function build(shape: Shape, send: (header: object, body?: unknown) => void) {
-  const signals: Record<string, Mirror> = {};
+  const signals: Record<string, Mirror | AsyncMirror> = {};
   const exposed: BridgeShape = { signals: {}, commands: {}, channels: {} };
   let seq = 0;
   for (const [name, entry] of Object.entries(shape.signals)) {
-    const mirror = new Mirror(entry.wire?.value);
+    const mirror = entry.loads ? new AsyncMirror(entry.wire) : new Mirror(entry.wire && "value" in entry.wire ? entry.wire.value : undefined);
     signals[name] = mirror;
     const signal: ZSignal<unknown> & Partial<ZWritableSignal<unknown>> = {
       get: () => mirror.value,
       subscribe: (listener) => mirror.subscribe(listener),
     };
-    if (entry.writable) {
+    if (entry.writable && mirror instanceof Mirror) {
       signal.set = (value) => {
         seq += 1;
         mirror.write(value, seq);
@@ -232,11 +240,9 @@ function build(shape: Shape, send: (header: object, body?: unknown) => void) {
   return { shape: exposed, apply };
 }
 
-// One signal's page copy. While the page has writes native hasn't acked, it
-// keeps its own value; the patch acking the latest write brings native's.
-class Mirror {
+// A value and who hears it change.
+class Source {
   private listeners = new Set<(value: unknown) => void>();
-  private unacked = 0;
 
   constructor(public value: unknown) {}
 
@@ -248,6 +254,17 @@ class Mirror {
     };
   }
 
+  protected adopt(value: unknown) {
+    this.value = value;
+    for (const listener of [...this.listeners]) listener(value);
+  }
+}
+
+// One signal's page copy. While the page has writes native hasn't acked, it
+// keeps its own value; the patch acking the latest write brings native's.
+class Mirror extends Source {
+  private unacked = 0;
+
   write(value: unknown, seq: number) {
     this.unacked = seq;
     this.adopt(value);
@@ -258,12 +275,58 @@ class Mirror {
       if (patch.ack === undefined || patch.ack < this.unacked) return;
       this.unacked = 0;
     }
-    if (patch.wire) this.adopt(patch.wire.value);
+    if (patch.wire && "value" in patch.wire) this.adopt(patch.wire.value);
+  }
+}
+
+// One loading value's page copy: its value is a promise for the current load.
+class AsyncMirror extends Source {
+  private settle: ((load: Wire) => void) | undefined;   // while the promise is pending
+  private snapshot: string | undefined;
+
+  constructor(load: Wire | null) {
+    super(undefined);
+    this.start();
+    if (load) this.apply(load);
+    this.snapshot = JSON.stringify(load);
   }
 
-  private adopt(value: unknown) {
-    this.value = value;
-    for (const listener of [...this.listeners]) listener(value);
+  patch(patch: Patch) {
+    if (!patch.wire) return;
+    // The hello's resend of what the page loaded with keeps its promise, so
+    // the page doesn't draw it twice.
+    const resent = this.snapshot !== undefined && this.snapshot === JSON.stringify(patch.wire);
+    this.snapshot = undefined;
+    if (!resent) this.apply(patch.wire);
+  }
+
+  private apply(load: Wire) {
+    const settled = !this.settle;
+    if (settled) this.start();
+    if (!("loading" in load)) {
+      this.settle!(load);
+      this.settle = undefined;
+    }
+    if (settled) this.adopt(this.value);
+  }
+
+  private start() {
+    const promise = new Promise<unknown>((resolve, reject) => {
+      this.settle = (load) => {
+        // React's `use` reads these fields to draw a settled promise at once,
+        // with no fallback first.
+        if ("value" in load) {
+          resolve(load.value);
+          Object.assign(promise, { status: "fulfilled", value: load.value });
+        } else if ("failed" in load) {
+          const reason = new Error(load.failed);
+          reject(reason);
+          Object.assign(promise, { status: "rejected", reason });
+        }
+      };
+    });
+    promise.catch(() => {});   // a failure nobody awaits isn't an unhandled rejection
+    this.value = promise;
   }
 }
 
