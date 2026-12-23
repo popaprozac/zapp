@@ -2,11 +2,13 @@
 // most of a line and adds the rest (`<Text>` -> `Text({ value: move () =>`), so
 // the longest common subsequence of the two lines pairs up the copied
 // characters. A column in added or dropped text takes the column of the next
-// paired character.
+// paired character. `zxRead(copy ` is always added, unless the source has that
+// `copy`, so it pairs with nothing: its letters aren't the ones in `{count}`.
 
 // toSource[c] is the .zx column for .zs column c. It has one more entry than
 // the .zs line has characters, for the line's end.
 export function columnMaps(source: string, generated: string): { toSource: number[] } {
+  generated = generated.replace(/zxRead\((?:copy (?=([\w$.]+)\)))?/g, (added, name) => (source.includes(`copy ${name}`) ? added : "\0".repeat(added.length)));
   const n = source.length;
   const m = generated.length;
   if (source === generated || n * m > 400_000) {

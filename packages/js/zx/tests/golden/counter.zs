@@ -9,7 +9,7 @@ function counter(): View {
   const draft = signal("");
   return (
     Column({ style: move () => Style({ gap: 8 }), children: Array<View>(
-      Text({ color: move () => zxRead(Color.secondaryLabel), value: move () => `Pressed ${zxRead(count)} times` }),
+      Text({ color: move () => zxRead(Color.secondaryLabel), value: move () => `Pressed ${zxRead(copy count)} times` }),
       Row({ children: Array<View>(
         Button({ title: move () => "Add one", onPress: move () => count.set(count.get() + 1) }),
         Button({
@@ -18,7 +18,7 @@ function counter(): View {
         }),
       ) }),
       
-      Show({ when: move () => zxRead(editing), child:
+      Show({ when: move () => zxRead(copy editing), child:
         move () => TextField({ value: draft, placeholder: move () => "New name" }),
       }),
     ) })

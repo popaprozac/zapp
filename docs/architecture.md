@@ -1188,7 +1188,7 @@ doesn't compile, so a new platform's work list is the traits, its
   `app.zx:9 (app.zs:9:4)`. Their columns don't map; the editor's do.
 - A tag is an exported struct, or an exported function that takes one props
   struct (see an app's own components, below): `<Text color={c}>Hi</Text>` is
-  `Text({ color: move () => zxRead(c), value: move () => "Hi" })`. zx reads each
+  `Text({ color: move () => zxRead(copy c), value: move () => "Hi" })`. zx reads each
   struct's typed fields from `z metadata` on the path dependencies in the
   app's `z.json` (cached in `.z-cache/zx` until a file it came from changes),
   and the field's type decides what markup fills it, so zx names no
@@ -1200,7 +1200,7 @@ doesn't compile, so a new platform's work list is the traits, its
   (`true`):
   - For a closure-typed field (`() => String`, `() => void`,
     `(reason: String) => View`), the value is the closure's body:
-    `title={label}` is `move () => zxRead(label)` and `onPress={save()}` is
+    `title={label}` is `move () => zxRead(copy label)` and `onPress={save()}` is
     `move () => save()`. A closure stays as written, made `move`, and
     `reason => ...` gets z's parentheses, `move (reason) => ...`. z infers
     the parameter and return types from the field. For an async field
@@ -1210,7 +1210,10 @@ doesn't compile, so a new platform's work list is the traits, its
   - A closure that returns a value (`() => boolean`, not `() => void` or an
     async one) reads its body with signals' `read`, imported as `zxRead` on
     a line after the file's last: a Signal or Memo given as is gives its
-    value, so the view follows it, and any other value is itself.
+    value, so the view follows it, and any other value is itself. A value
+    given by name, `title` or `props.title`, is copied, since the closure runs
+    again and must keep its own; the copy of a Signal is the same signal.
+    Inside a longer expression z asks for the copy: `on ? copy title : ""`.
     `enabled={flag}` and `enabled={flag.get()}` both work, and so does text,
     `<Text>{count} items</Text>`. A literal (`200`, `"Save"`, `true`,
     `Option.none`, `{ ... }`, `[ ... ]`) stays as written: none is a signal,
@@ -1267,7 +1270,7 @@ doesn't compile, so a new platform's work list is the traits, its
   ```
 
   `<FormRow label={name}><TextField value={name} /></FormRow>` is
-  `FormRow({ label: move () => zxRead(name), children: Array<View>(TextField({ value: name }),) })`.
+  `FormRow({ label: move () => zxRead(copy name), children: Array<View>(TextField({ value: name }),) })`.
   - A prop that follows a signal is a `@thread(main)` closure, as Zapp's own
     are: signals are read on the main thread. A `String` prop gets its value
     once.

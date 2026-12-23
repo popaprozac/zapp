@@ -139,7 +139,7 @@ test "openWindows lists the open windows and updates as they open, close and tak
   const host = new RecordingHost(log);
   let app = App.withHost(host);
   app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "doc", window: (key: String) => Window({ title: move () => key, content: Text({ value: () => "Doc" }) }) })
+    NamedWindow({ name: "doc", window: (key: String) => Window({ title: move () => copy key, content: Text({ value: () => "Doc" }) }) })
   ));
   let seen = new Log({ lines: Array<String>() });
   const lists = app;

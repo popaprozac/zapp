@@ -39,8 +39,7 @@ export function Card(props: CardProps): View {
 }
 export struct RowProps { label: String; }
 export function Row(props: RowProps): View {
-  const { label } = move props;
-  return <Line><Text>{label}</Text></Line>;
+  return <Line><Text>{props.label}</Text></Line>;
 }
 export struct PlacesProps { name: @thread(main) () => String; }
 export function Places(props: PlacesProps): Sidebar {
@@ -73,7 +72,7 @@ function main(): i32 {
 `,
     );
     await generate(app);
-    expect(readFileSync(join(app, "main.zs"), "utf8")).toContain("Card({ title: move () => zxRead(name), onOpen: move (id) => opened.set(id), children: Array<View>(Text(");
+    expect(readFileSync(join(app, "main.zs"), "utf8")).toContain("Card({ title: move () => zxRead(copy name), onOpen: move (id) => opened.set(id), children: Array<View>(Text(");
     expect(await check(app, "main")).toEqual({ name: "main", code: 0, output: "" });
   },
   180_000,

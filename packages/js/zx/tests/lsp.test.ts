@@ -280,6 +280,11 @@ test("columns map through the text zx adds", () => {
   expect(toSource[generated.indexOf("count")]).toBe(source.indexOf("count"));
   expect(toSource[generated.indexOf(";")]).toBe(source.indexOf(";"));
   expect(toSource[generated.length]).toBe(source.length);
+  // The `copy` zx adds doesn't take the letters of a name like it.
+  const read = "const a = Label({ text: move () => zxRead(copy count) });";
+  expect(columnMaps(source, read).toSource[read.indexOf("count")]).toBe(source.indexOf("count"));
+  const written = "const a = <Label>{copy count}</Label>;";
+  expect(columnMaps(written, read).toSource[read.indexOf("copy")]).toBe(written.indexOf("copy"));
 });
 
 const z = Bun.which("z", { PATH: path ?? "" });

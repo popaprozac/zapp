@@ -1,5 +1,5 @@
 // Compiles a .zx file, Z with markup, to Z. Each element becomes a struct
-// literal, `<Text color={c}>Hi</Text>` -> `Text({ color: move () => zxRead(c),
+// literal, `<Text color={c}>Hi</Text>` -> `Text({ color: move () => zxRead(copy c),
 // value: move () => "Hi" })`, filled by the rules of the tag's fields
 // (contract.ts). The output keeps every line break of the source where it
 // was, so line N of the output is line N of the source and z's errors point at
@@ -42,6 +42,10 @@ const readImport = `import { read as zxRead } from "zapp";`;
 // would take its own type, not the prop's (200 would be an i32), so a literal
 // stays as written.
 const literal = /^(?:-?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?|-?0[xob][\da-fA-F_]+|true|false|null|Option\.none|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|\{[^]*\}|\[[^]*\])$/;
+
+// A stored value by name, like `title` or `props.title`. A name with a capital
+// is a type's, like `Color.accent`, which nothing captures.
+const stored = /^[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)*$/;
 
 export type ClosingTag = { open: number; close: number; length: number };
 
@@ -451,13 +455,14 @@ class Compiler {
 
   // A value prop's value, read with zxRead (signals' read), so a Signal or
   // Memo given as is, as in enabled={flag}, gives its value and the view
-  // follows it, and any other value is itself.
+  // follows it, and any other value is itself. A stored one is copied: the
+  // closure keeps its own, since it runs again (a copied Signal is the same one).
   read(v: string): string {
     const lead = v.slice(0, v.length - v.trimStart().length);
     const value = v.slice(lead.length);
     if (literal.test(value.trim())) return v;
     this.reads = true;
-    return `${lead}zxRead(${value})`;
+    return `${lead}zxRead(${stored.test(value.trim()) ? "copy " : ""}${value})`;
   }
 }
 
