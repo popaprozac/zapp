@@ -75,8 +75,8 @@ What `zapp create` copies. Each also runs where it is.
   shares a signal and a command with Z through a bridge and opens a link
   through a grant.
 - [`templates/pages`](templates/pages): that page in a framework, which
-  `--framework react` puts in a hybrid or web app. These don't run where they
-  are.
+  `--framework` (`react`, `solid`, `svelte` or `vue`) puts in a hybrid or web
+  app. These don't run where they are.
 
 ## Checking the packages
 
