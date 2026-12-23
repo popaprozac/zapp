@@ -2,11 +2,12 @@
 // "builds" a copy of /usr/bin/true, so the real codesign can sign the bundle,
 // and its `z metadata` prints the app folder's metadata.json.
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BuildError, build } from "../src/build.ts";
 import { SettingsError } from "../src/settings.ts";
+import { png } from "./png.ts";
 
 const path = process.env.PATH;
 let folder = "";
@@ -68,6 +69,52 @@ test("app.dock false makes an agent app, with no Dock icon from launch", async (
   rmSync(folder, { recursive: true, force: true });
   app({ app: { id: "dev.zapp.notes" } });
   expect(plist(await build(folder, { log: () => {} })).LSUIElement).toBeUndefined();
+});
+
+test("app.version and a .png app.icon go in the bundle", async () => {
+  app({ app: { id: "dev.zapp.notes", version: "1.2.0", icon: "icon.png" } });
+  writeFileSync(join(folder, "icon.png"), png(1024, 1024));
+  const bundle = await build(folder, { log: () => {} });
+  expect(plist(bundle)).toMatchObject({ CFBundleShortVersionString: "1.2.0", CFBundleVersion: "1.2.0", CFBundleIconFile: "AppIcon" });
+  expect(plist(bundle).CFBundleIconName).toBeUndefined();
+  // Every size macOS asks for, from the one image.
+  const set = join(folder, "made.iconset");
+  Bun.spawnSync(["iconutil", "--convert", "iconset", "--output", set, join(bundle, "Contents", "Resources", "AppIcon.icns")]);
+  expect(readdirSync(set).length).toBe(10);
+  expect(Bun.spawnSync(["codesign", "--verify", "--strict", bundle]).exitCode).toBe(0);
+});
+
+const xcode = Bun.spawnSync(["xcrun", "--find", "actool"]).exitCode === 0;
+
+test.skipIf(!xcode)("app.macos.icon replaces app.icon, and a .icon makes a layered icon and one for older macOS", async () => {
+  app({ app: { id: "dev.zapp.notes", icon: "missing.png", macos: { icon: "art/My Notes.icon" } } });
+  mkdirSync(join(folder, "art", "My Notes.icon"), { recursive: true });
+  writeFileSync(join(folder, "art", "My Notes.icon", "icon.json"), JSON.stringify({ fill: { solid: "srgb:0.2,0.4,0.9,1" }, groups: [], "supported-platforms": { squares: "shared" } }));
+  const bundle = await build(folder, { log: () => {} });
+  expect(plist(bundle)).toMatchObject({ CFBundleIconFile: "My Notes", CFBundleIconName: "My Notes" });
+  expect(readdirSync(join(bundle, "Contents", "Resources")).sort()).toEqual(["Assets.car", "My Notes.icns"]);
+  expect(Bun.spawnSync(["codesign", "--verify", "--strict", bundle]).exitCode).toBe(0);
+});
+
+test("an icon that's missing, not a big enough square PNG, or a .icon without Xcode stops the build", async () => {
+  app({ app: { id: "dev.zapp.notes", icon: "icon.png" } });
+  await expect(build(folder, { log: () => {} })).rejects.toThrow(new BuildError("the icon icon.png doesn't exist"));
+  writeFileSync(join(folder, "icon.png"), png(1024, 512));
+  await expect(build(folder, { log: () => {} })).rejects.toThrow("must be a square PNG, at least 1024 by 1024 pixels, not 1024 by 512");
+  writeFileSync(join(folder, "icon.png"), png(512, 512));
+  await expect(build(folder, { log: () => {} })).rejects.toThrow("not 512 by 512");
+  writeFileSync(join(folder, "icon.png"), "<svg/>");
+  await expect(build(folder, { log: () => {} })).rejects.toThrow(new BuildError("the icon icon.png must be a square PNG, at least 1024 by 1024 pixels"));
+
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", macos: { icon: "Notes.icon" } } }));
+  mkdirSync(join(folder, "Notes.icon"));
+  writeFileSync(join(folder, "bin", "xcrun"), "#!/bin/sh\necho 'xcrun: error: unable to find utility \"actool\"' >&2\nexit 72\n");
+  chmodSync(join(folder, "bin", "xcrun"), 0o755);
+  const lines: string[] = [];
+  await expect(build(folder, { log: (line) => lines.push(line) })).rejects.toThrow("couldn't make the icon from Notes.icon, which takes Xcode 26 or later: actool failed (72)");
+  expect(lines).toContain(`[icon] xcrun: error: unable to find utility "actool"`);
+  writeFileSync(join(folder, "bin", "xcrun"), "#!/bin/sh\n");
+  await expect(build(folder, { log: () => {} })).rejects.toThrow("Xcode's actool made no icon from Notes.icon");
 });
 
 test("without a name or a build command, the bundle is named for z.json's target", async () => {

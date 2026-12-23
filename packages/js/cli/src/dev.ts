@@ -18,7 +18,7 @@ import { constants } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, projectFolders, sourceLocations } from "../../zx/src/zx.ts";
-import { infoPlist, readTarget } from "./build.ts";
+import { BuildError, type Icon, type Target, infoPlist, makeIcon, readTarget } from "./build.ts";
 import { findLocalURL } from "./detect.ts";
 import { type Relay, relay } from "./relay.ts";
 import { type Settings, readSettings } from "./settings.ts";
@@ -27,7 +27,7 @@ import { logTypes } from "./types.ts";
 export class DevError extends Error {}
 
 export type DevOptions = {
-  log?: (line: string) => void; // each output line, labeled [dev], [zx], [types], or [app]
+  log?: (line: string) => void; // each output line, labeled [dev], [zx], [types], [icon], or [app]
   timeout?: number; // milliseconds to find the dev server's URL and get an answer
   lsregister?: string; // the LaunchServices tool that registers the dev bundle; tests pass a stand-in
   codesign?: string; // the tool that signs the dev bundle; tests pass a stand-in
@@ -47,7 +47,7 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     throw new DevError(`something already serves ${fixed}; stop it, or change "dev.url" in zapp.json`);
   }
 
-  const bundle = devBundle(folder, settings, target);
+  const bundle = await devBundle(folder, settings, target, log);
   const built = join(folder, "build", target.name);
   const executable = join(bundle, "Contents", "MacOS", target.name);
   // macOS sends links and shows notifications only for an app LaunchServices
@@ -153,17 +153,25 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
 const lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 
 // build/dev/<name>.app without its executable, which each start copies in.
-function devBundle(folder: string, settings: Settings, target: { name: string; minimumVersion?: string }): string {
+async function devBundle(folder: string, settings: Settings, target: Target, log: (line: string) => void): Promise<string> {
   const name = settings.app?.name ?? target.name;
   const bundle = join(folder, "build", "dev", `${name}.app`);
   const contents = join(bundle, "Contents");
   rmSync(bundle, { recursive: true, force: true });
   mkdirSync(join(contents, "MacOS"), { recursive: true });
   const id = settings.app?.id ?? `dev.zapp.${target.name.replace(/[^A-Za-z0-9-]/g, "-")}`;
-  writeFileSync(
-    join(contents, "Info.plist"),
-    infoPlist({ executable: target.name, id, name, minimumVersion: target.minimumVersion, urlSchemes: settings.app?.urlSchemes, dock: settings.app?.dock }),
-  );
+  // Resources is a link to the app's folder, so the icon stays in build/dev,
+  // where a path from Resources reaches the .icns. macOS looks for Assets.car
+  // only in Resources itself, so a .icon shows here as it does on older macOS.
+  let icon: Icon | undefined;
+  try {
+    const made = settings.app && (await makeIcon(folder, settings.app, target, join(folder, "build", "dev"), log));
+    if (made) icon = { file: `build/dev/${made.file}` };
+  } catch (error) {
+    if (!(error instanceof BuildError)) throw error;
+    log(`[icon] ${error.message}; the app runs without its icon`);
+  }
+  writeFileSync(join(contents, "Info.plist"), infoPlist({ ...settings.app, executable: target.name, id, name, minimumVersion: target.minimumVersion, icon }));
   symlinkSync(resolve(folder), join(contents, "Resources"));
   return bundle;
 }

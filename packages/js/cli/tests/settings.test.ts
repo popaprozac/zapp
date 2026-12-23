@@ -35,6 +35,18 @@ test("app and build, for zapp build", () => {
     app: { id: "com.example.notes", urlSchemes: ["notes", "x-notes+v2"] },
   });
   expect(parseSettings(`{ "app": { "id": "com.example.notes", "dock": false } }`)).toEqual({ app: { id: "com.example.notes", dock: false } });
+  const app = { id: "com.example.notes", version: "1.2.0", icon: "art/icon.png", macos: { icon: "art/Notes.icon" } };
+  expect(parseSettings(JSON.stringify({ app }))).toEqual({ app });
+});
+
+test("a bad version or icon is an error, and so is a platform Zapp has no settings for", () => {
+  const app = (fields: object) => () => parseSettings(JSON.stringify({ app: { id: "com.example.notes", ...fields } }));
+  for (const version of ["1.2", "1.2.0-beta", "v1.2.0", 1]) expect(app({ version })).toThrow(`"app.version"`);
+  for (const icon of ["icon.svg", "../icon.png", "/icon.png", 1]) expect(app({ icon })).toThrow(`"app.icon"`);
+  expect(app({ icon: "Notes.icon" })).toThrow(`a .icon goes in "app.macos.icon"`);
+  for (const icon of ["icon.icns", "../Notes.icon", 1]) expect(app({ macos: { icon } })).toThrow(`"app.macos.icon"`);
+  expect(app({ macos: { dock: false } })).toThrow(`unknown field "app.macos.dock"`);
+  expect(app({ windows: {} })).toThrow(`unknown field "app.windows"`);
 });
 
 test("a bad bundle identifier, name, or resource path is an error", () => {

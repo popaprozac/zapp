@@ -2,22 +2,23 @@
 // and builds the app with `z build --release` while it writes the page's types
 // (zapp.gen.d.ts), then puts the app and the pages in a macOS app
 // bundle, build/<name>.app:
-// the executable in Contents/MacOS, each build.resources folder in
+// the executable in Contents/MacOS, each build.resources folder and the icon in
 // Contents/Resources, and an Info.plist. Signed ad hoc, so the signature seals
 // Resources. An app run from the bundle serves its pages from Resources.
 
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
-import { SettingsError, readManifest, readSettings } from "./settings.ts";
+import { type AppSettings, SettingsError, readManifest, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
 
 export class BuildError extends Error {}
 
 export type BuildOptions = {
-  log?: (line: string) => void; // each output line, labeled [build], [zx], [z], [types], or [sign]
+  log?: (line: string) => void; // each output line, labeled [build], [zx], [z], [types], [icon], or [sign]
 };
 
 // Returns the app bundle's path.
@@ -52,10 +53,8 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
     if (!existsSync(source)) throw new BuildError(`build.resources: ${from} doesn't exist; did the build command make it?`);
     cpSync(source, join(contents, "Resources", to), { recursive: true });
   }
-  writeFileSync(
-    join(contents, "Info.plist"),
-    infoPlist({ executable: target.name, id: settings.app.id, name, minimumVersion: target.minimumVersion, urlSchemes: settings.app.urlSchemes, dock: settings.app.dock }),
-  );
+  const icon = await makeIcon(folder, settings.app, target, join(contents, "Resources"), log);
+  writeFileSync(join(contents, "Info.plist"), infoPlist({ ...settings.app, executable: target.name, name, minimumVersion: target.minimumVersion, icon }));
   await run("codesign", "codesign", ["--force", "--sign", "-", app], folder, (line) => log(`[sign] ${line}`));
   return app;
 }
@@ -72,7 +71,7 @@ async function zx(folder: string, log: (line: string) => void): Promise<Map<stri
   }
 }
 
-type Target = { name: string; minimumVersion?: string };
+export type Target = { name: string; minimumVersion?: string };
 
 export async function readTarget(folder: string): Promise<Target> {
   const manifest = (await readManifest(folder)) as { target?: Record<string, unknown> };
@@ -81,7 +80,78 @@ export async function readTarget(folder: string): Promise<Target> {
   return typeof minimumVersion === "string" ? { name, minimumVersion } : { name };
 }
 
-export function infoPlist(app: { executable: string; id: string; name: string; minimumVersion?: string; urlSchemes?: string[]; dock?: boolean }): string {
+// The icon's names in Info.plist: `file` is an .icns, and `layered` the one in
+// Assets.car that macOS 26 and later draw instead.
+export type Icon = { file: string; layered?: string };
+
+// Makes the app's icon in the folder `to`, if zapp.json has one: AppIcon.icns
+// from a .png, or Assets.car and an .icns for older macOS from a .icon, which
+// only Xcode's actool reads.
+export async function makeIcon(folder: string, app: AppSettings, target: Target, to: string, log: (line: string) => void): Promise<Icon | undefined> {
+  const icon = app.macos?.icon ?? app.icon;
+  if (icon === undefined) return undefined;
+  const source = resolve(folder, icon);
+  if (!existsSync(source)) throw new BuildError(`the icon ${icon} doesn't exist`);
+  const line = (text: string) => log(`[icon] ${text}`);
+
+  if (icon.endsWith(".icon")) {
+    const name = basename(icon, ".icon");
+    const args = ["--compile", to, "--platform", "macosx", "--minimum-deployment-target", target.minimumVersion ?? "14.0", "--app-icon", name];
+    const errors: string[] = [];
+    try {
+      await run("actool", "xcrun", ["actool", source, ...args, "--output-partial-info-plist", "/dev/null", "--output-format", "human-readable-text"], folder, (text) => errors.push(text));
+    } catch (error) {
+      errors.forEach(line);
+      throw new BuildError(`couldn't make the icon from ${icon}, which takes Xcode 26 or later: ${(error as Error).message}`);
+    }
+    // An older actool may not know .icon files, and say nothing.
+    if (!existsSync(join(to, "Assets.car")) || !existsSync(join(to, `${name}.icns`))) {
+      throw new BuildError(`Xcode's actool made no icon from ${icon}, which takes Xcode 26 or later`);
+    }
+    return { file: name, layered: name };
+  }
+
+  const size = pngSize(readFileSync(source));
+  if (!size || size.width !== size.height || size.width < 1024) {
+    throw new BuildError(`the icon ${icon} must be a square PNG, at least 1024 by 1024 pixels${size ? `, not ${size.width} by ${size.height}` : ""}`);
+  }
+  const work = mkdtempSync(join(tmpdir(), "zapp-icon-"));
+  try {
+    const set = join(work, "AppIcon.iconset");
+    mkdirSync(set);
+    const scaled = (pixels: number, name: string) =>
+      run("sips", "sips", ["-z", `${pixels}`, `${pixels}`, source, "--out", join(set, name)], folder, () => {});
+    await Promise.all(
+      [16, 32, 128, 256, 512].flatMap((points) => [
+        scaled(points, `icon_${points}x${points}.png`),
+        scaled(points * 2, `icon_${points}x${points}@2x.png`),
+      ]),
+    );
+    await run("iconutil", "iconutil", ["--convert", "icns", "--output", join(to, "AppIcon.icns"), set], folder, line);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  return { file: "AppIcon" };
+}
+
+// Undefined when the bytes aren't a PNG's.
+function pngSize(bytes: Buffer): { width: number; height: number } | undefined {
+  if (bytes.length < 24 || bytes.toString("latin1", 1, 4) !== "PNG") return undefined;
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+export type PlistApp = {
+  executable: string;
+  id: string;
+  name: string;
+  version?: string;
+  icon?: Icon;
+  minimumVersion?: string;
+  urlSchemes?: string[];
+  dock?: boolean;
+};
+
+export function infoPlist(app: PlistApp): string {
   const strings: [string, string][] = [
     ["CFBundleExecutable", app.executable],
     ["CFBundleIdentifier", app.id],
@@ -89,6 +159,9 @@ export function infoPlist(app: { executable: string; id: string; name: string; m
     ["CFBundleName", app.name],
     ["CFBundlePackageType", "APPL"],
   ];
+  if (app.version) strings.push(["CFBundleShortVersionString", app.version], ["CFBundleVersion", app.version]);
+  if (app.icon) strings.push(["CFBundleIconFile", app.icon.file]);
+  if (app.icon?.layered) strings.push(["CFBundleIconName", app.icon.layered]);
   if (app.minimumVersion) strings.push(["LSMinimumSystemVersion", app.minimumVersion]);
   const entries = strings.map(([key, value]) => `  <key>${key}</key>\n  <string>${xml(value)}</string>\n`).join("");
   // The schemes LaunchServices sends to this app, which hands them to app.onOpenURL.

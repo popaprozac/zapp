@@ -1945,9 +1945,23 @@ only through grants (below).
   entry's folder, so `"web/index.html"` loads the built
   `web/dist/index.html`. `Info.plist` gets `app.id`, `app.name` (z.json's
   target name when left out; the menu bar and the app menu use it),
+  `app.version` as both version keys, the icon's names,
   `app.urlSchemes` as `CFBundleURLTypes`, `app.dock: false` as
   `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
   Anyone can still read the files by opening the bundle.
-- Not built yet: an app icon, Info.plist usage strings, Developer ID signing
+- `app` holds what every platform can use, and `app.macos` what only macOS
+  can; there is no `app.windows` or `app.linux` until those backends have a
+  setting to read, and naming one is an error like any unknown field.
+  `app.icon` is a square PNG of at least 1024 pixels. `app.macos.icon`
+  replaces it on macOS, and is a PNG or a `.icon` (Icon Composer's layered
+  format). A PNG becomes `AppIcon.icns` with `sips` and `iconutil`, which
+  every Mac has. A `.icon` goes through Xcode's `actool`, which makes the
+  layered icon in `Assets.car` (`CFBundleIconName`) for macOS 26 and later
+  and an `.icns` (`CFBundleIconFile`) for older ones; without Xcode 26, `zapp
+  build` stops. In `zapp dev`, `Resources` is a link to the app's folder, so
+  the icon is made in `build/dev` and `CFBundleIconFile` is the path there;
+  `Assets.car` works only in `Resources` itself, so a `.icon` shows its
+  `.icns`.
+- Not built yet: Info.plist usage strings, Developer ID signing
   and notarization, and history fallback for single-page apps.
