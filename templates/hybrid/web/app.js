@@ -1,7 +1,7 @@
 import { connect } from "@zapp/client";
 import { openURL } from "@zapp/client/shell";
 
-const zapp = connect("hybrid");   // the Bridge named "hybrid" in app.zx
+const zapp = connect("app");   // the Bridge named "app" in app.zx
 const { count } = zapp.signals;
 /** @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);

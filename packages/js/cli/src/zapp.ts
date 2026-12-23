@@ -1,19 +1,28 @@
 #!/usr/bin/env bun
-// The zapp command, run from the folder with zapp.json and z.json.
-// `zapp dev` runs the app against its dev server; `zapp build` makes the app
-// bundle; `zapp package` signs it and puts it in a .dmg that Apple has checked.
+// The zapp command. `zapp create` starts an app in a new folder. The others run
+// from the folder with zapp.json and z.json: `zapp dev` runs the app against
+// its dev server; `zapp build` makes the app bundle; `zapp package` signs it and
+// puts it in a .dmg that Apple has checked.
 
+import { parseArgs } from "node:util";
 import { ZxError } from "../../zx/src/zx.ts";
 import { BuildError, build } from "./build.ts";
+import { CreateError, create } from "./create.ts";
 import { DevError, dev } from "./dev.ts";
 import { packageApp } from "./package.ts";
 import { SettingsError } from "./settings.ts";
 
-const usage = "usage: zapp dev | zapp build | zapp package [--unsigned]   (from the folder with zapp.json and z.json)";
+const usage = `usage:
+  zapp create <folder> [--template hybrid|native]
+  zapp dev | zapp build | zapp package [--unsigned]   (from the folder with zapp.json and z.json)`;
 const command = process.argv[2];
 
 if (command === "help" || command === "--help" || command === "-h") {
   console.log(usage);
+  process.exit(0);
+}
+if (command === "create") {
+  startApp(process.argv.slice(3));
   process.exit(0);
 }
 if (command !== "dev" && command !== "build" && command !== "package") {
@@ -36,4 +45,31 @@ try {
     process.exit(1);
   }
   throw error;
+}
+
+function startApp(args: string[]): void {
+  let folder: string;
+  let template: string | undefined;
+  try {
+    const parsed = parseArgs({ args, options: { template: { type: "string" } }, allowPositionals: true });
+    if (parsed.positionals.length !== 1) throw new Error("name one folder for the app");
+    folder = parsed.positionals[0];
+    template = parsed.values.template;
+  } catch (error) {
+    console.error(`zapp create: ${(error as Error).message}\n${usage}`);
+    process.exit(1);
+  }
+  try {
+    const app = create(folder, template);
+    console.log(`made ${app.name} in ${app.folder}
+
+  cd ${folder.includes(" ") ? `"${folder}"` : folder}
+  zapp dev
+
+Its id is ${app.id}: change "app.id" in zapp.json to your own before you give the app to anyone.`);
+  } catch (error) {
+    if (!(error instanceof CreateError)) throw error;
+    console.error(`zapp create: ${error.message}`);
+    process.exit(1);
+  }
 }

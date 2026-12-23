@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "layout": { "path": "../../packages/layout" },
+    "zapp": { "path": "../../packages/zapp" }
+  },
+  "target": { "name": "native", "entry": "app.zs", "platform": "macos", "minimumVersion": "14.0" }
+}

@@ -7,13 +7,26 @@ first.
 The previous Tauri-style implementation is archived at the tag
 `archive/tauri-model`.
 
+## Start an app
+
+With `z` on `PATH` and [Bun](https://bun.sh), put `zapp` on `PATH` once, then
+create an app anywhere:
+
+```sh
+(cd packages/js/cli && bun link)
+zapp create ~/code/notes                      # a web page as the UI
+zapp create ~/code/notes --template native    # the platform's own views
+```
+
+Then run `zapp dev` in its folder. See [the CLI's README](packages/js/cli/README.md).
+
 ## Packages
 
 - [`packages/signals`](packages/signals): reactive state (signals, memos, effects)
 - [`packages/layout`](packages/layout): the stack layout engine
 - [`packages/zapp`](packages/zapp): apps, windows, views, menus, and the WebView bridge
 - [`packages/js/client`](packages/js/client): `@zapp/client`, what a page imports to reach native code
-- [`packages/js/cli`](packages/js/cli): the `zapp` command: `zapp dev` runs an app against a dev server, `zapp build` makes the `.app`, `zapp package` a `.dmg`
+- [`packages/js/cli`](packages/js/cli): the `zapp` command: `zapp create` starts an app, `zapp dev` runs it against a dev server, `zapp build` makes the `.app`, `zapp package` a `.dmg`
 - [`packages/js/zx`](packages/js/zx): `@zapp/zx`, compiles `.zx` files (Z with markup) to Z for `zapp dev` and `zapp build`
 
 ## Examples
@@ -47,9 +60,13 @@ One feature each, in `.zx`, run with `zapp dev` from the example's folder
 
 ## Templates
 
+What `zapp create` copies. Each also runs where it is.
+
 - [`templates/hybrid`](templates/hybrid): a window filled by a WebView whose
   page is the UI, sharing a signal and a command with Z through a bridge and
   opening a link through a grant.
+- [`templates/native`](templates/native): a window of native views in `.zx`,
+  with a count and a text field.
 
 ## Checking the packages
 
@@ -62,7 +79,7 @@ z test packages/signals/tests/signals.test.zs
 z check packages/layout/src/layout.zs
 z test packages/layout/tests/layout.test.zs
 for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate menu devserver tray; do z test packages/zapp/tests/$t.test.zs; done
-(cd templates/hybrid && bun ../../packages/js/zx/src/cli.ts) && z check templates/hybrid/app.zs
+for t in hybrid native; do (cd templates/$t && bun ../../packages/js/zx/src/cli.ts) && z check templates/$t/app.zs; done
 z check examples/minimal/main.zs
 (cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs
 for e in window menu dialog notification tray shortcuts split sidebar-inspector hybrid; do (cd examples/$e && bun ../../packages/js/zx/src/cli.ts) && z check examples/$e/main.zs; done

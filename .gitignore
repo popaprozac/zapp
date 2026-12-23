@@ -8,6 +8,5 @@ examples/*/main.zs
 !examples/minimal/main.zs
 examples/kitchen-sink/components/*.zs
 examples/kitchen-sink/windows/*.zs
-templates/hybrid/app.zs
 
 zapp.gen.d.ts
