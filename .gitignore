@@ -9,5 +9,6 @@ examples/*/main.zs
 examples/kitchen-sink/components/*.zs
 examples/kitchen-sink/windows/*.zs
 examples/hybrid/page.zs
+examples/pages/pages.zs
 
 zapp.gen.d.ts

@@ -1,0 +1,46 @@
+@thread(main);
+
+// Two windows, each with its own page: the main one's is a React app, and the
+// settings one's is a few lines with no framework. Z holds what they share, so
+// a change in either shows in both.
+import { App, signal } from "zapp";
+import { NamedWindow, Window, openWindow } from "zapp/window";
+import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
+import { ReaderPage, SettingsPage } from "./pages.zs";
+
+function run(): i32 {
+  let app = App.create();
+  // The state, made once, above both windows.
+  const size = signal(i32(17));   // the text's, in points
+  const color = signal("#d9480f");
+
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "settings", single: true, window: move (key: String): Window =>
+      <Window title="Settings" width={380} height={190} resizable={false}>
+        <SettingsPage size={size} color={color} />
+      </Window>
+    })
+  ));
+  app.menu(Menu({ items: Array<MenuItem>(
+    MenuItem.submenu({ title: "Pages", items: Array<MenuItem>(
+      MenuItem.role(MenuRole.about),
+      MenuItem.separator,
+      MenuItem.item({ title: () => "Settings…", shortcut: Shortcut({ key: Key.comma }), onSelect: () => openWindow("settings") }),
+      MenuItem.separator,
+      MenuItem.role(MenuRole.quit)
+    )}),
+    MenuItem.edit,
+    MenuItem.window
+  )}));
+
+  app.open(
+    <Window title="Pages" width={720} height={560} minWidth={480} minHeight={320}>
+      <ReaderPage size={size} color={color} />
+    </Window>
+  );
+  return app.run();   // until the last window closes
+}
+
+export function main(): i32 {
+  return run();
+}

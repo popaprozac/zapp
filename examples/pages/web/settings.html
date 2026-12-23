@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Settings</title>
+    <link rel="stylesheet" href="./settings.css" />
+  </head>
+  <body>
+    <label for="size">Text size</label>
+    <div>
+      <input id="size" type="range" min="12" max="28" />
+      <output for="size"></output>
+    </div>
+    <span id="color">Color</span>
+    <div role="radiogroup" aria-labelledby="color">
+      <label><input type="radio" name="color" value="#d9480f" /> Orange</label>
+      <label><input type="radio" name="color" value="#1c7ed6" /> Blue</label>
+      <label><input type="radio" name="color" value="#2f9e44" /> Green</label>
+    </div>
+    <script type="module" src="./settings.ts"></script>
+  </body>
+</html>

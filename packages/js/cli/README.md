@@ -143,6 +143,8 @@ to `127.0.0.1` at its own port, forwards them only to the dev server, and
 opens only sockets from `zapp://app`, so other sites can't use it to get
 past the dev server's own checks. The dev server
 must serve the entry's folder at its root (`web/` for `web/index.html`).
+When it has no `/settings.html`, the relay asks for `/settings`, which is what
+Bun's calls that page once it serves more than one.
 Ctrl-C, closing the terminal, or the app quitting stops both; the dev server
 stopping stops the app.
 A `.icon` shows as it does before macOS 26, since macOS reads the layered icon
@@ -153,6 +155,23 @@ or `.zx` file or `z.json`, in the app's folder or a path dependency, rebuilds
 and restarts the app while the dev server keeps running. An app that fails to
 build or exits with an error, or a `.zx` mistake, starts again at the next
 change.
+
+### Several pages
+
+One dev server and one build serve every page in `web/`. Name each HTML file
+in both commands:
+
+```json
+{
+  "build": { "command": "bun build web/index.html web/settings.html --outdir web/dist", "resources": { "web": "web/dist" } },
+  "dev": { "command": "bun web/index.html web/settings.html --port 0" }
+}
+```
+
+A `WebView` shows one with `entry="web/settings.html"`. Vite's dev server finds
+each page by itself; its build needs them listed in
+`build.rolldownOptions.input`. [`examples/pages`](../../../examples/pages) is an
+app with two.
 
 ## zapp build
 

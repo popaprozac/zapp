@@ -1,0 +1,36 @@
+@thread(main);
+
+// The two pages in web/, each as a view. Its Bridge is all a page can reach,
+// so the reader can't change the color and only it can open a window.
+import { build } from "std/build";
+import { Signal } from "signals";
+import { View, WebView } from "zapp";
+import { Bridge, BridgeCommand, BridgeSignal } from "zapp/bridge";
+import { windowOpen } from "zapp/grants";
+
+export struct ReaderPageProps {
+  size: Signal<i32>;
+  color: Signal<String>;
+}
+
+export function ReaderPage(props: ReaderPageProps): View {
+  const bridge = Bridge({
+    name: "reader",   // connect("reader") in web/App.tsx
+    signals: Array<BridgeSignal>(BridgeSignal.write("size", props.size), BridgeSignal.read("color", props.color)),
+    commands: Array<BridgeCommand>(windowOpen(Array<String>("settings"))),
+  });
+  return <WebView entry="web/index.html" bridge={bridge} inspectable={!build.release} />;
+}
+
+export struct SettingsPageProps {
+  size: Signal<i32>;
+  color: Signal<String>;
+}
+
+export function SettingsPage(props: SettingsPageProps): View {
+  const bridge = Bridge({
+    name: "settings",   // connect("settings") in web/settings.ts
+    signals: Array<BridgeSignal>(BridgeSignal.write("size", props.size), BridgeSignal.write("color", props.color)),
+  });
+  return <WebView entry="web/settings.html" bridge={bridge} inspectable={!build.release} />;
+}
