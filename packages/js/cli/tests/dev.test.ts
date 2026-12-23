@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DevError, dev } from "../src/dev.ts";
+import { png } from "./png.ts";
 
 const path = process.env.PATH;
 let folder = "";
@@ -85,6 +86,26 @@ test("the app runs from build/dev/<name>.app, whose Info.plist is zapp.json's an
   // and let go when zapp dev ends.
   expect(readFileSync(join(folder, "signed"), "utf8")).toBe(`--force --sign - ${bundle}\n`);
   expect(readFileSync(join(folder, "registered"), "utf8")).toBe(`-f ${bundle}\n-u ${bundle}\n`);
+});
+
+test("the app has its icon and version in development, and runs without an icon that can't be made", async () => {
+  app("bun server.ts", `echo ran; exit 0`);
+  const run = async () => {
+    const lines: string[] = [];
+    expect(await dev(folder, { lsregister: lsregister(), codesign: codesign(), log: (line) => lines.push(line) })).toBe(0);
+    const contents = join(folder, "build", "dev", "Notes.app", "Contents");
+    const plist = Bun.spawnSync(["plutil", "-convert", "json", "-o", "-", join(contents, "Info.plist")]);
+    return { lines, contents, plist: JSON.parse(plist.stdout.toString()) };
+  };
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", name: "Notes", version: "1.2.0", icon: "icon.png" } }));
+  const without = await run();
+  expect(without.lines).toContain("[icon] the icon icon.png doesn't exist; the app runs without its icon");
+  expect(without.lines).toContain("[app] ran");
+  expect(without.plist.CFBundleIconFile).toBeUndefined();
+  writeFileSync(join(folder, "icon.png"), png(1024, 1024));
+  const { contents, plist } = await run();
+  expect(plist).toMatchObject({ CFBundleShortVersionString: "1.2.0", CFBundleIconFile: "build/dev/AppIcon" });
+  expect(existsSync(join(contents, "Resources", `${plist.CFBundleIconFile}.icns`))).toBe(true);
 });
 
 test("an app with no dev in zapp.json runs from its bundle with no dev server or relay", async () => {

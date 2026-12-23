@@ -9,8 +9,16 @@ export type DevSettings = {
 export type AppSettings = {
   id: string; // the bundle identifier, like "com.example.notes"
   name?: string; // shown in the menu bar and Finder; z.json's target name when left out
+  version?: string; // like "1.2.0"
+  icon?: string; // a square .png here, at least 1024 pixels wide, that any platform can use
+  macos?: MacOSSettings;
   urlSchemes?: string[]; // links like notes://open/1 open the app and reach app.onOpenURL
   dock?: boolean; // false: the app starts with no Dock icon or menu bar, as a menu bar app does
+};
+
+// What macOS takes in place of the fields above, or beside them.
+export type MacOSSettings = {
+  icon?: string; // a .png, or a .icon made with Apple's Icon Composer
 };
 
 export type BuildSettings = {
@@ -59,7 +67,7 @@ export const bundleID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 export const urlScheme = /^[a-z][a-z0-9+.-]*$/;
 
 function parseApp(app: Record<string, unknown>): AppSettings {
-  only(app, ["id", "name", "urlSchemes", "dock"], "app.");
+  only(app, ["id", "name", "version", "icon", "macos", "urlSchemes", "dock"], "app.");
   if (typeof app.id !== "string" || !bundleID.test(app.id)) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
@@ -70,6 +78,19 @@ function parseApp(app: Record<string, unknown>): AppSettings {
     }
     parsed.name = app.name;
   }
+  if (app.version !== undefined) {
+    if (typeof app.version !== "string" || !/^\d+\.\d+\.\d+$/.test(app.version)) {
+      throw new SettingsError(`zapp.json: "app.version" must be three numbers, like "1.2.0"`);
+    }
+    parsed.version = app.version;
+  }
+  if (app.icon !== undefined) {
+    if (typeof app.icon !== "string" || !inside(app.icon) || !app.icon.endsWith(".png")) {
+      throw new SettingsError(`zapp.json: "app.icon" must be a .png in the app's folder, like "icon.png"; a .icon goes in "app.macos.icon"`);
+    }
+    parsed.icon = app.icon;
+  }
+  if (app.macos !== undefined) parsed.macos = parseMacOS(record(app.macos, "app.macos"));
   if (app.urlSchemes !== undefined) {
     const schemes = app.urlSchemes;
     if (!Array.isArray(schemes) || !schemes.every((scheme) => typeof scheme === "string" && urlScheme.test(scheme))) {
@@ -82,6 +103,15 @@ function parseApp(app: Record<string, unknown>): AppSettings {
     parsed.dock = app.dock;
   }
   return parsed;
+}
+
+function parseMacOS(macos: Record<string, unknown>): MacOSSettings {
+  only(macos, ["icon"], "app.macos.");
+  if (macos.icon === undefined) return {};
+  if (typeof macos.icon !== "string" || !inside(macos.icon) || !/\.(png|icon)$/.test(macos.icon)) {
+    throw new SettingsError(`zapp.json: "app.macos.icon" must be a .png or .icon in the app's folder, like "Notes.icon"`);
+  }
+  return { icon: macos.icon };
 }
 
 function parseBuild(build: Record<string, unknown>): BuildSettings {

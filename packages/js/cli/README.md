@@ -10,7 +10,7 @@ bun /path/to/zapp/packages/js/cli/src/zapp.ts build
 
 ```json
 {
-  "app": { "id": "com.example.notes", "name": "Notes" },
+  "app": { "id": "com.example.notes", "name": "Notes", "version": "1.2.0", "icon": "icon.png" },
   "build": { "command": "bunx vite build web", "resources": { "web": "web/dist" } },
   "dev": { "command": "bunx vite web" }
 }
@@ -36,8 +36,8 @@ isn't on `PATH`. It waits up to 30 seconds for the dev server to answer, then
 builds `z.json`'s target with `z build` and runs it from
 `build/dev/<name>.app`, with `ZAPP_DEV_URL` set to a relay on `127.0.0.1` in
 front of the dev server. The bundle has the `Info.plist` `zapp build` writes,
-so the app has its id, name and URL schemes in development too (macOS keys
-links and notifications to a bundle); its `Resources` is a link to the app's
+so the app has its id, name, version, icon and URL schemes in development too
+(macOS keys links and notifications to a bundle); its `Resources` is a link to the app's
 folder, so the app reads its files there, as `z run` would. Each start
 signs the bundle ad hoc, as `zapp build` does, so the app runs as its id,
 and registers it with LaunchServices: macOS needs both before it shows the
@@ -54,6 +54,9 @@ past the dev server's own checks. The dev server
 must serve the entry's folder at its root (`web/` for `web/index.html`).
 Ctrl-C, closing the terminal, or the app quitting stops both; the dev server
 stopping stops the app.
+A `.icon` shows as it does before macOS 26, since macOS reads the layered icon
+only from `Resources` itself, and an icon that can't be made is logged and the
+app runs without it. An icon change shows the next time `zapp dev` starts.
 It compiles `.zx` files with [zx](../zx) before each run. A change to a `.zs`
 or `.zx` file or `z.json`, in the app's folder or a path dependency, rebuilds
 and restarts the app while the dev server keeps running. An app that fails to
@@ -68,14 +71,17 @@ Makes a signed macOS app bundle, `build/<name>.app`.
 |---|---|
 | `app.id` | The bundle identifier. Required. |
 | `app.name` | The bundle's name, shown in the menu bar and Finder. `z.json`'s target name when left out. |
+| `app.version` | The app's version, three numbers like `"1.2.0"`, shown in Finder and the About panel. Optional. |
+| `app.icon` | The app's icon: a square `.png`, at least 1024 by 1024 pixels, for any platform. On macOS it becomes an `.icns` with every size. macOS 26 and later round its corners; for older ones, draw the rounded shape in the image. Optional. |
+| `app.macos.icon` | The icon on macOS, in place of `app.icon`: a `.png`, or a `.icon` from Apple's Icon Composer, whose layers macOS 26 and later draw as glass and in the user's light, dark or tinted style. A `.icon` takes Xcode 26 or later to build; older macOS gets a flat `.icns` made from it. Optional. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
 | `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. Optional; the Dock icon shows by default. |
 | `build.command` | Builds the pages; runs in the app's folder through `sh -c`. Optional. |
 | `build.resources` | Folders to copy into `Contents/Resources`: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
 
 It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
-`z build --release`, assembles the bundle, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
-runs from anywhere. No icon, Developer ID signing, or notarization yet.
+`z build --release`, assembles the bundle with its icon, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
+runs from anywhere. No Developer ID signing or notarization yet.
 
 ## Tests
 
