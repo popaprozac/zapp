@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 // The zapp command. `zapp create` starts an app in a new folder. The others run
-// from the folder with zapp.json and z.json: `zapp dev` runs the app against
+// from the folder with zapp.json and z.json: `zapp add web` gives the app a web
+// page; `zapp dev` runs the app against
 // its dev server; `zapp build` makes the app bundle; `zapp package` signs it and
 // puts it in a .dmg that Apple has checked.
 
 import { parseArgs } from "node:util";
 import { ZxError } from "../../zx/src/zx.ts";
+import { AddError, addWeb } from "./add.ts";
 import { BuildError, build } from "./build.ts";
 import { CreateError, create } from "./create.ts";
 import { DevError, dev } from "./dev.ts";
@@ -14,7 +16,7 @@ import { SettingsError } from "./settings.ts";
 
 const usage = `usage:
   zapp create <folder> [--template native|hybrid|web]
-  zapp dev | zapp build | zapp package [--unsigned]   (from the folder with zapp.json and z.json)`;
+  zapp add web | zapp dev | zapp build | zapp package [--unsigned]   (from the folder with zapp.json and z.json)`;
 const command = process.argv[2];
 
 if (command === "help" || command === "--help" || command === "-h") {
@@ -23,6 +25,10 @@ if (command === "help" || command === "--help" || command === "-h") {
 }
 if (command === "create") {
   startApp(process.argv.slice(3));
+  process.exit(0);
+}
+if (command === "add") {
+  await addPage(process.argv.slice(3));
   process.exit(0);
 }
 if (command !== "dev" && command !== "build" && command !== "package") {
@@ -72,4 +78,28 @@ Its id is ${app.id}: change "app.id" in zapp.json to your own before you give th
     console.error(`zapp create: ${error.message}`);
     process.exit(1);
   }
+}
+
+async function addPage(args: string[]): Promise<void> {
+  if (args.length !== 1 || args[0] !== "web") {
+    console.error(usage);
+    process.exit(1);
+  }
+  try {
+    await addWeb(process.cwd());
+  } catch (error) {
+    if (!(error instanceof AddError || error instanceof SettingsError)) throw error;
+    console.error(`zapp add web: ${error.message}`);
+    process.exit(1);
+  }
+  console.log(`added a web page: web/, page.zx, and its dev server and build in zapp.json
+
+Put it in your window, beside other views or on its own:
+
+  import { Page } from "./page.zs";
+
+  const count = signal(i32(0));   // state in Z, shared with the page
+  <Page count={count} />
+
+Then run zapp dev.`);
 }

@@ -8,6 +8,7 @@ than one.
 | File | What it is |
 |---|---|
 | `app.zx` | The app in Z, with its window written as markup. `zapp` compiles it to `app.zs`, which git ignores. |
+| `page.zx` | The page as a view, `<Page count={count} />`, and the bridge that says what it can reach. |
 | `web/` | The page: `index.html`, `app.js`, `style.css`, and the `zapp.svg` logo. Bun's dev server serves it in development, and `bun build` bundles it, image included, for a release. |
 | `zapp.json` | The app's ID, name and version, and the commands that serve and build `web/`. |
 | `z.json` | The Z target, and where `zapp` and `layout` are on this Mac. |
@@ -33,9 +34,10 @@ a `.dmg` to give to others.
 
 ## The bridge
 
-`app.zx` names a `Bridge` "app", and `web/app.js` connects to it with
-`connect("app")` from `@zapp/client`. They share one signal and one command,
-and the page gets one platform call:
+The state is in Z: `app.zx` makes the `count` signal and passes it to `Page`.
+`page.zx` names a `Bridge` "app" with that signal in it, and `web/app.js`
+connects with `connect("app")` from `@zapp/client`. They share one signal and
+one command, and the page gets one platform call:
 
 - `count` is a signal both sides read and write. The sidebar's button, the
   page's button and the menu bar's Count › Reset change it, and both panes

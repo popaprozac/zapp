@@ -48,7 +48,9 @@ test("the page's @zapp/client is found from the new folder", () => {
 });
 
 test("hybrid and web start with the same page", () => {
-  const [hybrid, web] = ["hybrid", "web"].map((template) => join(create(join(folder, template, "notes"), template).folder, "web"));
+  const apps = ["hybrid", "web"].map((template) => create(join(folder, template, "notes"), template).folder);
+  const [hybrid, web] = apps.map((app) => join(app, "web"));
+  expect(readFileSync(join(apps[0], "page.zx"), "utf8")).toBe(readFileSync(join(apps[1], "page.zx"), "utf8"));
   expect(files(hybrid)).toEqual(files(web));
   for (const file of files(web)) expect(readFileSync(join(hybrid, file), "utf8")).toBe(readFileSync(join(web, file), "utf8"));
 });

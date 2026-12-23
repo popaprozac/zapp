@@ -1,20 +1,11 @@
-// A hybrid app: native views and a web page in one window. The page is in a
-// WebView, a view like the ones beside it, and it shares the count with them
-// through the bridge. See README.md.
-import { build } from "std/build";
+// A hybrid app: native views and a web page in one window. The page is a
+// view like the ones beside it, and it shares the count with them through its
+// bridge, in page.zx. See README.md.
 import { Insets, Style } from "layout";
-import { App, Button, Color, Font, Text, TextStyle, View, WebView, signal } from "zapp";
+import { App, Button, Color, Font, Text, TextStyle, View, signal } from "zapp";
 import { Sidebar, Window } from "zapp/window";
-import { Bridge, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
-import { shellOpenURL } from "zapp/grants";
 import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
-
-// A command the page calls with `zapp.commands.greet(name)`.
-@thread(main)
-function greet(in name: String): String throws Nothing {
-  if (name == "") return "Hello from Z!";
-  return `Hello, ${name}, from Z!`;
-}
+import { Page } from "./page.zs";
 
 @thread(main)
 function run(): i32 {
@@ -35,14 +26,6 @@ function run(): i32 {
     MenuItem.window
   )}));
 
-  // What the page may reach: connect("app") in web/app.js. shellOpenURL
-  // grants openURL from @zapp/client/shell, for web and mail links only.
-  const bridge = Bridge({
-    name: "app",
-    signals: Array<BridgeSignal>(BridgeSignal.write("count", count)),
-    commands: Array<BridgeCommand>(BridgeCommand.sync("greet", greet), shellOpenURL()),
-  });
-
   app.open(
     <Window title="Hybrid" width={900} height={600} minWidth={640} minHeight={360}>
       <Sidebar minWidth={200} maxWidth={320} style={{ padding: Insets.all(16), gap: 12 }}>
@@ -51,7 +34,7 @@ function run(): i32 {
         <Button onPress={count.set(count.get() + 1)}>Add One</Button>
         <Text color={Color.secondaryLabel}>The page beside this has the same count.</Text>
       </Sidebar>
-      <WebView entry="web/index.html" bridge={bridge} inspectable={!build.release} />
+      <Page count={count} />
     </Window>
   );
   return app.run();   // until the window closes

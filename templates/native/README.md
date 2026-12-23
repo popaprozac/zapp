@@ -33,4 +33,4 @@ sets it.
 
 Zapp's [examples](https://github.com/popaprozac/zapp/tree/main/examples) show
 one feature each: menus, dialogs, notifications, a sidebar and more. A web
-page is a view too: add a `WebView` where you want one.
+page is a view too: `zapp add web` gives the app one to put where you want it.
