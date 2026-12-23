@@ -1950,12 +1950,19 @@ only through grants (below).
   `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
   Anyone can still read the files by opening the bundle.
-- `zapp package --unsigned` runs `zapp build`, then `hdiutil` makes
-  `build/<name> <version>.dmg` with the app and a link to `/Applications`. It
-  takes `app.version`. The app keeps its ad hoc signature and the image has
-  none, so Gatekeeper refuses the app on a Mac that downloads it, until its
-  user allows it. `zapp package` alone is an error until Developer ID signing
-  is built.
+- `zapp package` makes `build/<name> <version>.dmg`, with the app and a link
+  to `/Applications`, for other Macs to download. It takes `app.version`, the
+  keychain's Developer ID Application certificate (`ZAPP_SIGN_IDENTITY` picks
+  one of several), and a notary login in the keychain profile `zapp`, and
+  looks for all three before it builds. After `zapp build` it signs the app
+  again with the hardened runtime and a secure timestamp, makes the image
+  with `hdiutil`, signs it, submits it with `notarytool`, staples the ticket,
+  and asks `spctl` what Gatekeeper would. Only the image is submitted and
+  stapled: Apple's check covers the app inside. The image is made in a
+  temporary folder in `build` and moved to its name at the end, so a failed
+  run leaves none. `zapp package --unsigned` stops after `hdiutil` and needs
+  neither the certificate nor the login; Gatekeeper refuses its app on a Mac
+  that downloads it, until its user allows it.
 - `app` holds what every platform can use, and `app.macos` what only macOS
   can; there is no `app.windows` or `app.linux` until those backends have a
   setting to read, and naming one is an error like any unknown field.
@@ -1969,5 +1976,5 @@ only through grants (below).
   the icon is made in `build/dev` and `CFBundleIconFile` is the path there;
   `Assets.car` works only in `Resources` itself, so a `.icon` shows its
   `.icns`.
-- Not built yet: Info.plist usage strings, Developer ID signing
-  and notarization, and history fallback for single-page apps.
+- Not built yet: Info.plist usage strings and entitlements, and history
+  fallback for single-page apps.
