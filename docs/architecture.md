@@ -1373,8 +1373,8 @@ view.dispose();  // disposes the effect and runs its cleanups
   });
   ```
 
-  Write a signal that starts empty as `signal(Option<String>.none)`: Z takes
-  a bare `Option.none` for a compute.
+  Write a signal that starts empty as `signal(Option<String>.none)`: a bare
+  `Option.none` says nothing about what the signal holds, so Z refuses it.
 - Ownership: a computation created inside `rt.root` or while another
   computation runs is owned by it. When the owner re-runs or is disposed, what
   it owns is disposed first, then cleanups registered with `rt.onCleanup` run,
