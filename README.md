@@ -13,7 +13,7 @@ The previous Tauri-style implementation is archived at the tag
 - [`packages/layout`](packages/layout): the stack layout engine
 - [`packages/zapp`](packages/zapp): apps, windows, views, menus, and the WebView bridge
 - [`packages/js/client`](packages/js/client): `@zapp/client`, what a page imports to reach native code
-- [`packages/js/cli`](packages/js/cli): the `zapp` command: `zapp dev` runs an app against a dev server, `zapp build` makes the `.app`
+- [`packages/js/cli`](packages/js/cli): the `zapp` command: `zapp dev` runs an app against a dev server, `zapp build` makes the `.app`, `zapp package` a `.dmg`
 - [`packages/js/zx`](packages/js/zx): `@zapp/zx`, compiles `.zx` files (Z with markup) to Z for `zapp dev` and `zapp build`
 
 ## Examples

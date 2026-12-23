@@ -1,11 +1,12 @@
-// zapp build end to end, with a shell script standing in for `z` on PATH. It
+// zapp build and zapp package end to end, with a shell script standing in for `z` on PATH. It
 // "builds" a copy of /usr/bin/true, so the real codesign can sign the bundle,
 // and its `z metadata` prints the app folder's metadata.json.
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BuildError, build } from "../src/build.ts";
+import { packageApp } from "../src/package.ts";
 import { SettingsError } from "../src/settings.ts";
 import { png } from "./png.ts";
 
@@ -203,4 +204,39 @@ test("writes the page's types while z builds, and keeps building when they fail"
   metadata([]);
   await build(folder, { log });
   expect(existsSync(types)).toBe(false);
+});
+
+test("zapp package puts the signed app and an Applications link in a .dmg named for its version", async () => {
+  app({ app: { id: "dev.zapp.notes", name: "Notes & Co", version: "1.2.0" } });
+  const image = join(folder, "build", "Notes & Co 1.2.0.dmg");
+  mkdirSync(join(folder, "build"));
+  writeFileSync(image, "an older one");
+  const lines: string[] = [];
+  expect(await packageApp(folder, { log: (line) => lines.push(line) })).toBe(image);
+  expect(lines.filter((line) => line.includes("deprecated"))).toEqual([]);
+
+  const volume = join(folder, "volume");
+  mkdirSync(volume);
+  expect(Bun.spawnSync(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", volume, image]).exitCode).toBe(0);
+  try {
+    expect(readdirSync(volume).filter((name) => !name.startsWith(".")).sort()).toEqual(["Applications", "Notes & Co.app"]);
+    expect(statSync(volume).mode & 0o777).toBe(0o755);
+    expect(readlinkSync(join(volume, "Applications"))).toBe("/Applications");
+    expect(Bun.spawnSync(["codesign", "--verify", "--strict", join(volume, "Notes & Co.app")]).exitCode).toBe(0);
+  } finally {
+    Bun.spawnSync(["hdiutil", "detach", "-force", volume]);
+  }
+}, 60_000);
+
+test("zapp package needs app.version, before it builds, and stops when hdiutil fails", async () => {
+  app({ app: { id: "dev.zapp.notes" } });
+  await expect(packageApp(folder, { log: () => {} })).rejects.toThrow('"app.version" is missing, and the .dmg is named for it');
+  expect(existsSync(join(folder, "build"))).toBe(false);
+
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", version: "1.2.0" } }));
+  writeFileSync(join(folder, "bin", "hdiutil"), "#!/bin/sh\necho 'hdiutil: create failed - No space left on device' >&2\nexit 1\n");
+  chmodSync(join(folder, "bin", "hdiutil"), 0o755);
+  const lines: string[] = [];
+  await expect(packageApp(folder, { log: (line) => lines.push(line) })).rejects.toThrow(new BuildError("hdiutil failed (1)"));
+  expect(lines).toContain("[dmg] hdiutil: create failed - No space left on device");
 });

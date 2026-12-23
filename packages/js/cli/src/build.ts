@@ -196,7 +196,7 @@ function xml(text: string): string {
 }
 
 // In this process group, so Ctrl-C stops it too.
-function run(name: string, command: string, args: string[], folder: string, line: (text: string) => void): Promise<void> {
+export function run(name: string, command: string, args: string[], folder: string, line: (text: string) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd: folder, stdio: ["ignore", "pipe", "pipe"] });
     if (child.stdout) createInterface({ input: child.stdout }).on("line", line);

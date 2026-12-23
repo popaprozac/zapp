@@ -6,6 +6,7 @@ the app's `z.json` and `z` on `PATH`:
 ```sh
 bun /path/to/zapp/packages/js/cli/src/zapp.ts dev
 bun /path/to/zapp/packages/js/cli/src/zapp.ts build
+bun /path/to/zapp/packages/js/cli/src/zapp.ts package --unsigned
 ```
 
 ```json
@@ -82,6 +83,16 @@ Makes a signed macOS app bundle, `build/<name>.app`.
 It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
 `z build --release`, assembles the bundle with its icon, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
 runs from anywhere. No Developer ID signing or notarization yet.
+
+## zapp package --unsigned
+
+Runs `zapp build` and puts the app in a disk image, `build/<name>
+<version>.dmg`, beside a link to the Applications folder to drag it to. It
+takes `app.version`, and stops before building without it. The image is for
+trying the app: nothing in it is signed with a Developer ID, so on a Mac that
+downloads it, macOS won't open the app until its user allows it in System
+Settings, under Privacy & Security. Without `--unsigned` it stops with an
+error, since it can't sign yet.
 
 ## Tests
 
