@@ -106,7 +106,8 @@ before building without them:
    them.
 2. A login for Apple's notary service, saved in the keychain as `zapp`. This
    asks for an Apple ID with an app-specific password, or an App Store Connect
-   API key; `zapp` never sees either:
+   API key; `zapp` never sees either. The first question is for the API key:
+   press Return there to use an Apple ID.
 
    ```sh
    xcrun notarytool store-credentials zapp
