@@ -6,7 +6,7 @@ the app's `z.json` and `z` on `PATH`:
 ```sh
 bun /path/to/zapp/packages/js/cli/src/zapp.ts dev
 bun /path/to/zapp/packages/js/cli/src/zapp.ts build
-bun /path/to/zapp/packages/js/cli/src/zapp.ts package --unsigned
+bun /path/to/zapp/packages/js/cli/src/zapp.ts package
 ```
 
 ```json
@@ -43,7 +43,9 @@ folder, so the app reads its files there, as `z run` would. Each start
 signs the bundle ad hoc, as `zapp build` does, so the app runs as its id,
 and registers it with LaunchServices: macOS needs both before it shows the
 app's notifications, and the registration before it sends it a link such as
-`open notes://open/1`. `zapp dev` unregisters it when it stops. LaunchServices ignores apps in
+`open notes://open/1`. `zapp dev` unregisters it when it stops. macOS picks the app
+for a link or a notification click by `app.id`, so with a copy of the app in
+Applications too, it may open that one instead of the one running. LaunchServices ignores apps in
 temporary folders, so links don't reach an app folder under `/tmp`. A dev build forwards `zapp://app`
 requests there; a `--release` build ignores it. The relay passes requests
 through as they are, and opens each WebSocket to the dev server with the dev
@@ -82,17 +84,42 @@ Makes a signed macOS app bundle, `build/<name>.app`.
 
 It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
 `z build --release`, assembles the bundle with its icon, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
-runs from anywhere. No Developer ID signing or notarization yet.
+runs from anywhere on this Mac. To give it to others, use `zapp package`.
 
-## zapp package --unsigned
+## zapp package
 
-Runs `zapp build` and puts the app in a disk image, `build/<name>
-<version>.dmg`, beside a link to the Applications folder to drag it to. It
-takes `app.version`, and stops before building without it. The image is for
-trying the app: nothing in it is signed with a Developer ID, so on a Mac that
-downloads it, macOS won't open the app until its user allows it in System
-Settings, under Privacy & Security. Without `--unsigned` it stops with an
-error, since it can't sign yet.
+Makes a disk image to give to others, `build/<name> <version>.dmg`, with the
+app beside a link to the Applications folder to drag it to. It takes
+`app.version`. It runs `zapp build`, signs the app and the image with your
+Developer ID, sends the image to Apple to be notarized, which usually takes a
+few minutes, attaches Apple's ticket to it, and checks that Gatekeeper accepts
+it. The image is in `build/` only when all of that worked. When Apple refuses
+it, Apple's log, printed with `[notarize]`, says why.
+
+It takes two things, set up once on each Mac that packages the app, and stops
+before building without them:
+
+1. A **Developer ID Application** certificate in the keychain. The Account
+   Holder of a paid Apple developer account makes it in Xcode, in Settings >
+   Accounts > Manage Certificates. With more than one, set
+   `ZAPP_SIGN_IDENTITY` to the name or hash of the one to use; the error lists
+   them.
+2. A login for Apple's notary service, saved in the keychain as `zapp`. This
+   asks for an Apple ID with an app-specific password, or an App Store Connect
+   API key; `zapp` never sees either:
+
+   ```sh
+   xcrun notarytool store-credentials zapp
+   ```
+
+The app runs with the hardened runtime, which notarization requires, and has
+no entitlements, so macOS refuses it the camera and microphone. An
+executable in a `build.resources` folder isn't signed for you, and Apple
+refuses an app with one that isn't signed the same way.
+
+`zapp package --unsigned` makes the same image without a certificate or Apple,
+for trying it. macOS won't open its app on a Mac that downloads it, until the
+user allows it in System Settings, under Privacy & Security.
 
 ## Tests
 

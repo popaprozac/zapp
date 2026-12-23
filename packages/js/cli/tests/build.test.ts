@@ -15,6 +15,7 @@ let folder = "";
 
 afterEach(() => {
   process.env.PATH = path;
+  delete process.env.ZAPP_SIGN_IDENTITY;
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -206,13 +207,13 @@ test("writes the page's types while z builds, and keeps building when they fail"
   expect(existsSync(types)).toBe(false);
 });
 
-test("zapp package puts the signed app and an Applications link in a .dmg named for its version", async () => {
+test("zapp package --unsigned puts the app and an Applications link in a .dmg named for its version", async () => {
   app({ app: { id: "dev.zapp.notes", name: "Notes & Co", version: "1.2.0" } });
   const image = join(folder, "build", "Notes & Co 1.2.0.dmg");
   mkdirSync(join(folder, "build"));
   writeFileSync(image, "an older one");
   const lines: string[] = [];
-  expect(await packageApp(folder, { log: (line) => lines.push(line) })).toBe(image);
+  expect(await packageApp(folder, { unsigned: true, log: (line) => lines.push(line) })).toBe(image);
   expect(lines.filter((line) => line.includes("deprecated"))).toEqual([]);
 
   const volume = join(folder, "volume");
@@ -228,15 +229,105 @@ test("zapp package puts the signed app and an Applications link in a .dmg named 
   }
 }, 60_000);
 
-test("zapp package needs app.version, before it builds, and stops when hdiutil fails", async () => {
+test("zapp package --unsigned needs app.version, before it builds, and stops when hdiutil fails", async () => {
   app({ app: { id: "dev.zapp.notes" } });
-  await expect(packageApp(folder, { log: () => {} })).rejects.toThrow('"app.version" is missing, and the .dmg is named for it');
+  await expect(packageApp(folder, { unsigned: true, log: () => {} })).rejects.toThrow('"app.version" is missing, and the .dmg is named for it');
   expect(existsSync(join(folder, "build"))).toBe(false);
 
   writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", version: "1.2.0" } }));
   writeFileSync(join(folder, "bin", "hdiutil"), "#!/bin/sh\necho 'hdiutil: create failed - No space left on device' >&2\nexit 1\n");
   chmodSync(join(folder, "bin", "hdiutil"), 0o755);
   const lines: string[] = [];
-  await expect(packageApp(folder, { log: (line) => lines.push(line) })).rejects.toThrow(new BuildError("hdiutil failed (1)"));
+  await expect(packageApp(folder, { unsigned: true, log: (line) => lines.push(line) })).rejects.toThrow(new BuildError("hdiutil failed (1)"));
   expect(lines).toContain("[dmg] hdiutil: create failed - No space left on device");
+});
+
+const first = "A".repeat(40);
+const second = "B".repeat(40);
+
+// Stand-ins for the tools that need a certificate or ask Apple. Each logs its
+// arguments to the folder's calls file; codesign still signs ad hoc for real.
+function appleTools(identities: string[], tools: { history?: string; submit?: string; spctl?: string } = {}) {
+  const tool = (name: string, body: string) => {
+    writeFileSync(join(folder, "bin", name), `#!/bin/sh\necho "${name} $*" >> "${join(folder, "calls")}"\n${body}\n`);
+    chmodSync(join(folder, "bin", name), 0o755);
+  };
+  tool("security", identities.map((identity, i) => `echo '  ${i + 1}) ${identity}'`).join("\n"));
+  tool("codesign", 'case "$*" in *"--sign - "*) exec /usr/bin/codesign "$@";; esac');
+  tool("hdiutil", 'for image; do :; done; echo image > "$image"');
+  tool("xcrun", `case "$1 $2" in
+"notarytool history") ${tools.history ?? ":"};;
+"notarytool submit") ${tools.submit ?? `echo '{"id":"1234","message":"Processing complete","status":"Accepted"}'`};;
+"notarytool log") echo '"message": "The signature does not include a secure timestamp."';;
+esac`);
+  tool("spctl", tools.spctl ?? ":");
+}
+
+const calls = () => readFileSync(join(folder, "calls"), "utf8").trimEnd().split("\n");
+const release = { app: { id: "dev.zapp.notes", name: "Notes", version: "1.2.0" } };
+
+test("zapp package signs the app and the .dmg, has Apple notarize it, and staples the ticket", async () => {
+  app(release);
+  appleTools([`${second} "Apple Development: Ada (TEAM)"`, `${first} "Developer ID Application: Ada (TEAM)"`, `${first} "Developer ID Application: Ada (TEAM)"`]);
+  const image = await packageApp(folder, { log: () => {} });
+  expect(image).toBe(join(folder, "build", "Notes 1.2.0.dmg"));
+  expect(readFileSync(image, "utf8")).toBe("image\n");
+  const bundle = join(folder, "build", "Notes.app");
+  expect(calls().map((call) => call.replace(/\S*\.package-\w+/g, "WORK"))).toEqual([
+    "security find-identity -v -p codesigning",
+    "xcrun notarytool history --keychain-profile zapp",
+    `codesign --force --sign - ${bundle}`,
+    `codesign --force --timestamp --options runtime --sign ${first} ${bundle}`,
+    "hdiutil create -volname Notes -srcfolder WORK/contents -format ULFO WORK/Notes 1.2.0.dmg",
+    `codesign --force --timestamp --sign ${first} WORK/Notes 1.2.0.dmg`,
+    "xcrun notarytool submit WORK/Notes 1.2.0.dmg --keychain-profile zapp --wait --output-format json",
+    "xcrun stapler staple WORK/Notes 1.2.0.dmg",
+    "spctl --assess --type open --context context:primary-signature --verbose WORK/Notes 1.2.0.dmg",
+  ]);
+  expect(readdirSync(join(folder, "build")).sort()).toEqual(["Notes 1.2.0.dmg", "Notes.app", "notes"]);
+});
+
+test("an app Apple or Gatekeeper refuses leaves no .dmg, and says why", async () => {
+  app(release);
+  const identity = [`${first} "Developer ID Application: Ada (TEAM)"`];
+  const image = join(folder, "build", "Notes 1.2.0.dmg");
+  mkdirSync(join(folder, "build"));
+  writeFileSync(image, "an older one");
+  // Whether notarytool's own exit code says so or not.
+  for (const exit of [0, 1]) {
+    appleTools(identity, { submit: `echo '{"id":"1234","status":"Invalid"}'; exit ${exit}` });
+    const lines: string[] = [];
+    await expect(packageApp(folder, { log: (line) => lines.push(line) })).rejects.toThrow(new BuildError("Apple didn't notarize the app: Invalid"));
+    expect(calls().at(-1)).toBe("xcrun notarytool log 1234 --keychain-profile zapp");
+    expect(lines.at(-1)).toBe('[notarize] "message": "The signature does not include a secure timestamp."');
+    expect(existsSync(image)).toBe(false);
+  }
+  appleTools(identity, { submit: "echo 'Error: The Internet connection appears to be offline.' >&2; exit 1" });
+  const lines: string[] = [];
+  await expect(packageApp(folder, { log: (line) => lines.push(line) })).rejects.toThrow(new BuildError("couldn't notarize the app: notarytool failed (1)"));
+  expect(lines.at(-1)).toBe("[notarize] Error: The Internet connection appears to be offline.");
+  appleTools(identity, { spctl: "exit 3" });
+  await expect(packageApp(folder, { log: () => {} })).rejects.toThrow("spctl failed (3)");
+  expect(readdirSync(join(folder, "build")).sort()).toEqual(["Notes.app", "notes"]);
+});
+
+test("zapp package finds its certificate and Apple login before it builds", async () => {
+  app(release);
+  const fails = async (message: string) => {
+    await expect(packageApp(folder, { log: () => {} })).rejects.toThrow(message);
+    expect(existsSync(join(folder, "build"))).toBe(false);
+  };
+  appleTools([`${first} "Apple Development: Ada (TEAM)"`]);
+  await fails("the keychain has no Developer ID Application certificate; the Account Holder");
+  const two = [`${first} "Developer ID Application: Ada (TEAM)"`, `${second} "Developer ID Application: Ada (TEAM)"`];
+  appleTools(two, { history: "echo 'Error: No Keychain password item found for profile: zapp'; exit 69" });
+  await fails(`set ZAPP_SIGN_IDENTITY to the one to use:\n  ${first}  Developer ID Application: Ada (TEAM)\n  ${second}  `);
+  process.env.ZAPP_SIGN_IDENTITY = "C".repeat(40);
+  await fails("no Developer ID Application certificate that matches ZAPP_SIGN_IDENTITY");
+  process.env.ZAPP_SIGN_IDENTITY = second;
+  await fails("run: xcrun notarytool store-credentials zapp");
+
+  appleTools(two);
+  await packageApp(folder, { log: () => {} });
+  expect(calls().filter((call) => call.includes(`--sign ${second} `)).length).toBe(2);
 });
