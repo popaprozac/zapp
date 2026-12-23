@@ -82,7 +82,7 @@ for (const framework of readdirSync(join(templates, "pages"))) {
 
 test("a framework needs a page to write, and to be one there is", () => {
   expect(() => create(join(folder, "notes"), undefined, "react")).toThrow("a native app has no page to write in react; add --template hybrid or --template web");
-  expect(() => create(join(folder, "notes"), "web", "angular")).toThrow('no "angular" page; there are react');
+  expect(() => create(join(folder, "notes"), "web", "angular")).toThrow('no "angular" page; there are react, solid, svelte, vue');
   expect(readdirSync(folder)).toEqual([]);
 });
 

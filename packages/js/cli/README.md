@@ -55,9 +55,15 @@ The page is plain HTML, CSS and JavaScript, with no packages to install. For a
 `hybrid` or `web` app, `--framework` writes the same page in a framework
 instead, in TypeScript:
 
-| `--framework` | Dev server and bundler |
-|---|---|
-| `react` | Bun, which refreshes a changed component and keeps the page's state |
+| `--framework` | Dev server and bundler | When you edit a component |
+|---|---|---|
+| `react` | Bun | It keeps its state, such as half-typed text |
+| `solid` | Vite | It starts over |
+| `svelte` | Vite | It starts over |
+| `vue` | Vite | It keeps its state when only its template changed |
+
+The page never reloads for such an edit, and state in Z, such as the starter
+page's count, stays in all four.
 
 ```sh
 zapp create notes --template web --framework react

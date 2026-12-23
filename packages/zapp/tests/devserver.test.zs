@@ -51,9 +51,9 @@ test "a zapp://app request maps to the same path and query on the dev server" {
   expect(forwarded("zapp://app")).toEqual("http://localhost:5173");
 }
 
-test "a dev page's sockets to zapp://app go to the dev server, and its beacons go as fetches" {
+test "a dev page's sockets to zapp://app or ws://app go to the dev server, and its beacons go as fetches" {
   const server = "http://localhost:5173";
-  expect(devPageScript(in server)).toEqual(`(()=>{const o="zapp://app",at=(u)=>{const c=u.charAt(o.length);return u.startsWith(o)&&(c===""||"/?#".includes(c))};const W=globalThis.WebSocket;globalThis.WebSocket=class extends W{constructor(u,p){u=String(u);super(at(u)?"ws://localhost:5173"+u.slice(o.length):u,p)}};const B=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=(u,d)=>{const a=new URL(u,location.href).href;if(!at(a))return B(u,d);fetch(a,{method:"POST",body:d,keepalive:true}).catch(()=>{});return true};})();`);
+  expect(devPageScript(in server)).toEqual(`(()=>{const o="zapp://app",at=(u)=>{const c=u.charAt(o.length);return u.startsWith(o)&&(c===""||"/?#".includes(c))};const W=globalThis.WebSocket;globalThis.WebSocket=class extends W{constructor(u,p){u=String(u).replace(/^ws:\\/\\/app:?(?=[/?#]|$)/,o);super(at(u)?"ws://localhost:5173"+u.slice(o.length):u,p)}};const B=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=(u,d)=>{const a=new URL(u,location.href).href;if(!at(a))return B(u,d);fetch(a,{method:"POST",body:d,keepalive:true}).catch(()=>{});return true};})();`);
 }
 
 test "requests for any other origin aren't forwarded" {

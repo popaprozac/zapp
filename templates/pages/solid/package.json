@@ -1,0 +1,20 @@
+{
+  "name": "web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite web",
+    "build": "vite build web",
+    "check": "tsc -p web"
+  },
+  "dependencies": {
+    "@solidjs/web": "^2.0.6",
+    "@zapp/client": "file:../../../packages/js/client",
+    "solid-js": "^2.0.6"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5"
+  }
+}
