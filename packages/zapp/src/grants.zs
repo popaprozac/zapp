@@ -13,7 +13,8 @@ import { ShellError, openURL } from "./shell.zs";
 import { platform } from "./target.zs";
 import { openPublished } from "./window.zs";
 
-// What windowOpen refuses: a name the app didn't give a window.
+// What windowOpen refuses: a name not on its list, or one the app gave no
+// window.
 export struct WindowError {
   message: String;
 }
@@ -115,11 +116,17 @@ export function windowDoubleClickTitleBar(): BridgeCommand {
 }
 
 // Opens a window the app named with app.windows(), as zapp/window's
-// openWindow does, with the page's name and key. Only names the app gave; any
-// other is refused.
+// openWindow does, with the page's name and key. Only the windows in `names`;
+// any other is refused, whether or not the app has it. The key is the page's
+// own text: a window that acts on it checks it.
 @thread(main)
-export function windowOpen(): BridgeCommand {
-  return BridgeCommand.sync("zapp.window.open", pageOpenWindow);
+export function windowOpen(names: Array<String>): BridgeCommand {
+  return BridgeCommand.sync("zapp.window.open", move (in opening: WindowOpening): Nothing throws WindowError => {
+    for (const name of names) {
+      if (name == opening.name) return try pageOpenWindow(in opening);
+    }
+    throw WindowError({ message: `this page may not open a window named ${opening.name}` });
+  });
 }
 
 // A native menu the page describes, in the calling page's window, at the

@@ -28,7 +28,7 @@ function granting(): BridgeSession {
       windowClose(),
       windowStartDragging(),
       windowDoubleClickTitleBar(),
-      windowOpen(),
+      windowOpen(Array<String>("chat", "gone")),
       menuPopup(),
       notificationRemove()
     ),
@@ -89,17 +89,20 @@ test "window calls from a page with no window do nothing" {
 
 // The one test that publishes: a process publishes once.
 @thread(main)
-test "a page opens only the windows the app named" {
+test "a page opens only the windows its bridge lists and the app named" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.publishing(host);
   app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "chat", window: (key: String) => Window({ title: () => "Chat", width: 200, height: 100, content: Text({ value: () => "Hi" }) }) })
+    NamedWindow({ name: "chat", window: (key: String) => Window({ title: () => "Chat", width: 200, height: 100, content: Text({ value: () => "Hi" }) }) }),
+    NamedWindow({ name: "settings", window: (key: String) => Window({ title: () => "Settings", width: 200, height: 100, content: Text({ value: () => "Hi" }) }) })
   ));
   let session = granting();
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":1}\n{\"value\":{\"name\":\"chat\"}}");
-  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":2}\n{\"value\":{\"name\":\"../anything\",\"key\":\"x\"}}");
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":{}}}},{"id":2,"result":{"error":{"value":{"message":"no window named ../anything"}}}}],"messages":[],"errors":[]})`);
+  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":2}\n{\"value\":{\"name\":\"settings\",\"key\":\"x\"}}");
+  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":3}\n{\"value\":{\"name\":\"../anything\"}}");
+  session.receive("{\"kind\":\"call\",\"name\":\"zapp.window.open\",\"id\":4}\n{\"value\":{\"name\":\"gone\"}}");
+  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":{}}}},{"id":2,"result":{"error":{"value":{"message":"this page may not open a window named settings"}}}},{"id":3,"result":{"error":{"value":{"message":"this page may not open a window named ../anything"}}}},{"id":4,"result":{"error":{"value":{"message":"no window named gone"}}}}],"messages":[],"errors":[]})`);
   expect(log.takeStarting(Array<String>("open", "title"))).toEqual("open 200x100\ntitle Chat");
 }

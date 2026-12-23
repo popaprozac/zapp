@@ -1,4 +1,4 @@
-// Windows a page may act on: its own, and the ones the app named. The page's
+// Windows a page may act on: its own, and the ones its bridge lists. The page's
 // bridge must grant each call (windowMinimize, windowZoom, windowClose,
 // windowStartDragging, windowDoubleClickTitleBar, windowOpen from
 // zapp/grants).
@@ -7,8 +7,8 @@ import { granted } from "./granted.ts";
 // Opens a window the app named with app.windows(), as zapp/window's
 // openWindow does: with a key, the window open by that name and key comes to
 // the front; without one, each call opens another, unless the app made it
-// single. A name the app didn't give rejects with a CommandError whose error
-// is { message }.
+// single. A name the bridge's windowOpen doesn't list, or the app didn't give,
+// rejects with a CommandError whose error is { message }.
 export async function openWindow(name: string, key = ""): Promise<void> {
   await granted("zapp.window.open")({ name, key });
 }

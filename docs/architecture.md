@@ -193,7 +193,7 @@ doesn't compile, so a new platform's work list is the traits, its
   nothing, and like `spawn` they stop the program before `App.create()` or
   after the App is gone. They reach the App through a link `App.create()`
   sets, since `zapp.zs` imports `window.zs` and Z has no import cycles. The
-  `windowOpen()` grant lets a page open the same names (see the grants
+  `windowOpen(names)` grant lets a page open the ones it lists (see the grants
   below), so a page opens windows without a command of the app's own.
 - `spawn(work)` runs async work on the main thread for the App
   `App.create()` made (`app.spawn(work)` on any App), such as a load a
@@ -1800,10 +1800,12 @@ only through grants (below).
   `windowMinimize()`, `windowZoom()`, `windowClose()`,
   `windowStartDragging()`, and `windowDoubleClickTitleBar()`. One opens
   new windows, and changes none that is open but to bring a single one to
-  the front: `windowOpen()` (`zapp.window.open`, `openWindow(name, key)` on
-  the page) opens a window the app named with `app.windows()`, as
-  `zapp/window`'s `openWindow` does, and refuses any other name with
-  `{ message }`. Close works like
+  the front: `windowOpen(names)` (`zapp.window.open`, `openWindow(name, key)`
+  on the page) opens a window the app named with `app.windows()`, as
+  `zapp/window`'s `openWindow` does, when `names` has it, and refuses any
+  other name with `{ message }`, whether or not the app has that window. The
+  list belongs to the bridge, so two pages can open different windows. The
+  key isn't limited: a window that acts on its key checks it. Close works like
   the close button and runs after the message that asked for it, since
   closing tears down the page's WebView. Dragging hands the press to the
   window server (`performWindowDragWithEvent`), so it moves the window only

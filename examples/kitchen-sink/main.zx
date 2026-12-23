@@ -300,7 +300,7 @@ function run(): i32 {
       windowClose(),
       windowStartDragging(),
       windowDoubleClickTitleBar(),
-      windowOpen(),
+      windowOpen(Array<String>("controls", "chat", "list", "images", "dates", "library", "settings")),
       menuPopup(),
       notificationNotify(),
       notificationRemove()
