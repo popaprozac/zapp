@@ -1,0 +1,62 @@
+@thread(main);
+
+// A chat app with a web page among native views. The friends list, its unread
+// counts and the message box are native, and the messages are a page. All show
+// the state in chats.zs, so picking a friend changes the page, and an answer
+// changes the page or a count in the sidebar.
+import { Align, Insets, Style } from "layout";
+import { App, Color, List, Row, Spacer, Text, View } from "zapp";
+import { Sidebar, Toolbar, ToolbarItem, Window } from "zapp/window";
+import { Chats, Friend } from "./chats.zs";
+import { ChatPage } from "./page.zs";
+
+function friendRow(friend: @thread(main) () => Friend): View {
+  return (
+    <Row style={{ padding: Insets.axes(6, 0), gap: 8, alignY: Align.center }}>
+      <Text
+        value={(): String => {
+          const { name } = friend();
+          return name;
+        }}
+      />
+      <Spacer />
+      <Text
+        color={Color.accent}
+        value={(): String => {
+          const { unread } = friend();
+          return unread == 0 ? "" : `${unread}`;
+        }}
+      />
+    </Row>
+  );
+}
+
+function run(): i32 {
+  let app = App.create();
+  const chats = Chats.create();
+  app.open(
+    <Window
+      title={(): String => {
+        const { name } = chats.open.get();
+        return name == "" ? "Hybrid" : name;
+      }}
+      width={760}
+      height={520}
+      minWidth={520}
+      minHeight={320}
+      toolbar={Toolbar({ sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar) })}
+    >
+      <Sidebar minWidth={160} maxWidth={280}>
+        <List<Friend> items={chats.friends} key={(in friend) => copy friend.name} rowHeight={30} selection={chats.picked}>
+          {friend => friendRow(friend)}
+        </List>
+      </Sidebar>
+      <ChatPage chats={chats} />
+    </Window>
+  );
+  return app.run();   // until the window closes
+}
+
+export function main(): i32 {
+  return run();
+}

@@ -57,6 +57,8 @@ One feature each, in `.zx`, run with `zapp dev` from the example's folder
   dividers, as a view inside the content
 - [`examples/sidebar-inspector`](examples/sidebar-inspector): a window's own
   full-height sidebar and inspector, with toolbar toggles
+- [`examples/hybrid`](examples/hybrid): a chat app, with friends in a native
+  sidebar and messages in a web page beside it, sharing state in Z
 - [`examples/web`](examples/web): a web page as the whole UI, as in
   Tauri or Wails: commands, an event from Z every second, messages both
   ways, and native calls from the page
@@ -87,6 +89,6 @@ for t in bridge grants shell clipboard dialog notification downloads pageui navi
 for t in native hybrid web; do (cd templates/$t && bun ../../packages/js/zx/src/cli.ts) && z check templates/$t/app.zs; done
 z check examples/minimal/main.zs
 (cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs
-for e in window menu dialog notification tray shortcuts split sidebar-inspector web; do (cd examples/$e && bun ../../packages/js/zx/src/cli.ts) && z check examples/$e/main.zs; done
+for e in window menu dialog notification tray shortcuts split sidebar-inspector hybrid web; do (cd examples/$e && bun ../../packages/js/zx/src/cli.ts) && z check examples/$e/main.zs; done
 bun scripts/check-platform.ts     # platform code only in src/macos/ and target.zs
 ```
