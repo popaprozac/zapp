@@ -15,10 +15,10 @@ const templates = join(import.meta.dir, "../../../../templates");
 // What running a template leaves in it.
 const generated = new Set([".DS_Store", ".z-cache", "build", "dist", "zapp.gen.d.ts"]);
 
-export function create(folder: string, template = "hybrid"): Created {
+export function create(folder: string, template = "native"): Created {
   const source = join(templates, template);
   const known = readdirSync(templates, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-  if (!known.includes(template)) throw new CreateError(`there is no "${template}" template; there are ${known.sort().join(" and ")}`);
+  if (!known.includes(template)) throw new CreateError(`there is no "${template}" template; there are ${known.sort().join(", ")}`);
 
   // The folder's name goes into the app's bundle id and its executable's name.
   const slug = basename(resolve(folder));
@@ -30,6 +30,7 @@ export function create(folder: string, template = "hybrid"): Created {
   }
 
   const name = titled(slug);
+  const templateName: string = JSON.parse(readFileSync(join(source, "zapp.json"), "utf8")).app.name;
   const id = `com.example.${slug}`;
   mkdirSync(folder, { recursive: true });
   // A path up and out of a folder reached through a link starts where the link leads.
@@ -43,7 +44,7 @@ export function create(folder: string, template = "hybrid"): Created {
     const text = original
       .replaceAll(`"dev.zapp.${template}"`, `"${id}"`)
       .replaceAll(`"name": "${template}"`, `"name": "${slug}"`)
-      .replaceAll(titled(template), name)
+      .replaceAll(templateName, name)
       .replace(/"((?:\.\.\/)+packages\/[^"]*)"/g, (_, path) => `"${relative(dirname(join(target, file)), resolve(dirname(join(source, file)), path))}"`);
     writeFileSync(path, text);
   }

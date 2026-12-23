@@ -1,7 +1,8 @@
 # Zapp
 
-Native desktop applications in Z. An application is a tree of native views;
-a WebView is one kind of view. Read [docs/architecture.md](docs/architecture.md)
+Native desktop applications in Z. Every window is a tree of native views, and
+a web page is one of them: leave it out, put it beside the others, or let it
+fill the window. Read [docs/architecture.md](docs/architecture.md)
 first.
 
 The previous Tauri-style implementation is archived at the tag
@@ -14,8 +15,9 @@ create an app anywhere:
 
 ```sh
 (cd packages/js/cli && bun link)
-zapp create ~/code/notes                      # a web page as the UI
-zapp create ~/code/notes --template native    # the platform's own views
+zapp create ~/code/notes                      # native views only
+zapp create ~/code/notes --template hybrid    # native views with a web page among them
+zapp create ~/code/notes --template web       # a web page fills the window
 ```
 
 Then run `zapp dev` in its folder. See [the CLI's README](packages/js/cli/README.md).
@@ -54,7 +56,7 @@ One feature each, in `.zx`, run with `zapp dev` from the example's folder
   dividers, as a view inside the content
 - [`examples/sidebar-inspector`](examples/sidebar-inspector): a window's own
   full-height sidebar and inspector, with toolbar toggles
-- [`examples/hybrid`](examples/hybrid): a web page as the whole UI, as in
+- [`examples/web`](examples/web): a web page as the whole UI, as in
   Tauri or Wails: commands, an event from Z every second, messages both
   ways, and native calls from the page
 
@@ -62,11 +64,13 @@ One feature each, in `.zx`, run with `zapp dev` from the example's folder
 
 What `zapp create` copies. Each also runs where it is.
 
-- [`templates/hybrid`](templates/hybrid): a window filled by a WebView whose
-  page is the UI, sharing a signal and a command with Z through a bridge and
-  opening a link through a grant.
 - [`templates/native`](templates/native): a window of native views in `.zx`,
-  with a count and a text field.
+  with a count and a text field. The default.
+- [`templates/hybrid`](templates/hybrid): a native sidebar beside a web page,
+  sharing a count.
+- [`templates/web`](templates/web): a window filled by the same page, which
+  shares a signal and a command with Z through a bridge and opens a link
+  through a grant.
 
 ## Checking the packages
 
@@ -79,9 +83,9 @@ z test packages/signals/tests/signals.test.zs
 z check packages/layout/src/layout.zs
 z test packages/layout/tests/layout.test.zs
 for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate menu devserver tray; do z test packages/zapp/tests/$t.test.zs; done
-for t in hybrid native; do (cd templates/$t && bun ../../packages/js/zx/src/cli.ts) && z check templates/$t/app.zs; done
+for t in native hybrid web; do (cd templates/$t && bun ../../packages/js/zx/src/cli.ts) && z check templates/$t/app.zs; done
 z check examples/minimal/main.zs
 (cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs
-for e in window menu dialog notification tray shortcuts split sidebar-inspector hybrid; do (cd examples/$e && bun ../../packages/js/zx/src/cli.ts) && z check examples/$e/main.zs; done
+for e in window menu dialog notification tray shortcuts split sidebar-inspector web; do (cd examples/$e && bun ../../packages/js/zx/src/cli.ts) && z check examples/$e/main.zs; done
 bun scripts/check-platform.ts     # platform code only in src/macos/ and target.zs
 ```

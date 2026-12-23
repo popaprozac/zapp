@@ -31,8 +31,9 @@ packages/
 scripts/
   check-platform.ts    fails on platform code outside a backend
 templates/
-  hybrid/              a window filled by a WebView, in .zx, with a bridge (app.zx, web/, zapp.json)
   native/              a window of native views, in .zx (app.zx, zapp.json)
+  hybrid/              a native sidebar beside a WebView, in .zx, with a bridge (app.zx, web/, zapp.json)
+  web/                 a window filled by a WebView, in .zx, with a bridge (app.zx, web/, zapp.json)
 examples/
   minimal/             the smallest app, in plain Z
   kitchen-sink/        one app, in .zx, that uses every view, control, grant, and bridge feature
@@ -1889,12 +1890,12 @@ only through grants (below).
   the dev server answers like any other request. Bun's dev server does both
   from the page's address.
 - `zapp create <folder>` (`packages/js/cli`) copies a folder in `templates/`,
-  `hybrid` unless `--template` names another. A template is an app that runs
+  `native` unless `--template` names another. A template is an app that runs
   where it is, with no placeholders: `zapp create` leaves out what running it
-  made, replaces the template's name and id, which come from its folder's
-  name, and rewrites its quoted `../../packages/…` paths for the new folder.
-  Z finds packages only by path and Zapp isn't published, so a new app points
-  at the checkout the command ran from.
+  made, puts a name and id made from the new folder's name in place of the
+  template's, and rewrites its quoted `../../packages/…` paths for the new
+  folder. Z finds packages only by path and Zapp isn't published, so a new app
+  points at the checkout the command ran from.
 - `zapp dev` starts the dev server named in the app's
   `zapp.json`, waits until it answers, then builds `z.json`'s target with
   `z build` and runs it from `build/dev/<name>.app`, with `ZAPP_DEV_URL` set

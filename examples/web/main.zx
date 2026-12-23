@@ -66,9 +66,9 @@ function run(): i32 {
     )}),
     MenuItem.window
   )}));
-  // What the page may reach: connect("hybrid") in web/app.js.
+  // What the page may reach: connect("web") in web/app.js.
   const bridge = Bridge({
-    name: "hybrid",
+    name: "web",
     commands: Array<BridgeCommand>(
       BridgeCommand.sync("greet", greet),
       BridgeCommand.task("count", count),
@@ -83,7 +83,7 @@ function run(): i32 {
   // No title text: the page draws the top of the window and its
   // data-zapp-drag header moves it.
   app.open(
-    <Window title="Hybrid" width={720} height={560} minWidth={480} minHeight={420} titleBar={TitleBar.hidden}>
+    <Window title="Web" width={720} height={560} minWidth={480} minHeight={420} titleBar={TitleBar.hidden}>
       <WebView entry="web/index.html" bridge={bridge} inspectable={!build.release} />
     </Window>
   );

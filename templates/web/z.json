@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "zapp": { "path": "../../packages/zapp" }
+  },
+  "target": { "name": "web", "entry": "app.zs", "platform": "macos", "minimumVersion": "14.0" }
+}

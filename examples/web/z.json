@@ -4,5 +4,5 @@
     "signals": { "path": "../../packages/signals" },
     "zapp": { "path": "../../packages/zapp" }
   },
-  "target": { "name": "hybrid", "entry": "main.zs", "platform": "macos", "minimumVersion": "14.0" }
+  "target": { "name": "web", "entry": "main.zs", "platform": "macos", "minimumVersion": "14.0" }
 }

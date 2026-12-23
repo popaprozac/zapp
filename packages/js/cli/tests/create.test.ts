@@ -30,7 +30,7 @@ for (const template of readdirSync(templates).filter((name) => statSync(join(tem
     for (const { path } of Object.values<{ path: string }>(manifest.dependencies)) {
       expect(existsSync(join(app.folder, path, "z.json"))).toBe(true);
     }
-    const title = template[0].toUpperCase() + template.slice(1);
+    const title = json(join(templates, template, "zapp.json")).app.name;
     for (const file of files(app.folder)) {
       const text = readFileSync(join(app.folder, file), "utf8");
       expect(text).not.toContain(title);
@@ -41,10 +41,20 @@ for (const template of readdirSync(templates).filter((name) => statSync(join(tem
 }
 
 test("the page's @zapp/client is found from the new folder", () => {
-  const app = create(join(folder, "a", "b", "notes"));
+  const app = create(join(folder, "a", "b", "notes"), "web");
   const { paths } = json(join(app.folder, "web", "jsconfig.json")).compilerOptions;
   expect(existsSync(join(app.folder, "web", paths["@zapp/client"][0]))).toBe(true);
   expect(existsSync(join(app.folder, "web", paths["@zapp/client/*"][0].replace("*", "shell")))).toBe(true);
+});
+
+test("hybrid and web start with the same page", () => {
+  const [hybrid, web] = ["hybrid", "web"].map((template) => join(create(join(folder, template, "notes"), template).folder, "web"));
+  expect(files(hybrid)).toEqual(files(web));
+  for (const file of files(web)) expect(readFileSync(join(hybrid, file), "utf8")).toBe(readFileSync(join(web, file), "utf8"));
+});
+
+test("an app is native views unless it asks for a page", () => {
+  expect(existsSync(join(create(join(folder, "notes")).folder, "web"))).toBe(false);
 });
 
 test("a folder reached through a link still finds Zapp", () => {
@@ -67,7 +77,7 @@ test("refuses a name an app can't have, and a template there isn't", () => {
   for (const name of ["My Notes", "my_notes", "-notes", "notes.app"]) {
     expect(() => create(join(folder, name))).toThrow("use letters, digits and single hyphens");
   }
-  expect(() => create(join(folder, "notes"), "react")).toThrow('no "react" template; there are hybrid and native');
+  expect(() => create(join(folder, "notes"), "react")).toThrow('no "react" template; there are hybrid, native, web');
   expect(() => create(join(folder, "notes"), "../examples")).toThrow(CreateError);
   expect(readdirSync(folder)).toEqual([]);
 });

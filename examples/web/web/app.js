@@ -4,7 +4,7 @@ import { openFile } from "@zapp/client/dialog";
 import { notify } from "@zapp/client/notification";
 import "@zapp/client/window";   // makes the data-zapp-drag header move the window
 
-const zapp = connect("hybrid");   // the Bridge named "hybrid" in main.zx
+const zapp = connect("web");   // the Bridge named "web" in main.zx
 /** @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);
 
@@ -50,7 +50,7 @@ $("copy").onclick = async () => {
 };
 $("notify").onclick = async () => {
   try {
-    await notify({ id: "hybrid", title: "Hybrid", body: "A notification from the page." });
+    await notify({ id: "web", title: "Web", body: "A notification from the page." });
   } catch (error) {
     $("native").textContent = `No notification: ${error instanceof Error ? error.message : String(error)}`;
   }
