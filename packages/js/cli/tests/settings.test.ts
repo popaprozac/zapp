@@ -35,6 +35,7 @@ test("app and build, for zapp build", () => {
     app: { id: "com.example.notes", urlSchemes: ["notes", "x-notes+v2"] },
   });
   expect(parseSettings(`{ "app": { "id": "com.example.notes", "dock": false } }`)).toEqual({ app: { id: "com.example.notes", dock: false } });
+  expect(parseSettings(`{ "app": { "id": "com.example.notes", "updates": "https://example.com/notes/" } }`)).toEqual({ app: { id: "com.example.notes", updates: "https://example.com/notes" } });
   const app = { id: "com.example.notes", version: "1.2.0", icon: "art/icon.png", macos: { icon: "art/Notes.icon" } };
   expect(parseSettings(JSON.stringify({ app }))).toEqual({ app });
 });
@@ -59,6 +60,9 @@ test("a bad bundle identifier, name, or resource path is an error", () => {
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["notes://"] } }`)).toThrow(`"app.urlSchemes"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["2notes"] } }`)).toThrow(`"app.urlSchemes"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "dock": "no" } }`)).toThrow(`"app.dock"`);
+  for (const updates of ["http://example.com/notes", "https://", "https://example.com/notes?a=1", 1]) {
+    expect(() => parseSettings(JSON.stringify({ app: { id: "com.example.notes", updates } }))).toThrow(`"app.updates"`);
+  }
   expect(() => parseSettings(`{ "build": { "resources": { "web": "../dist" } } }`)).toThrow(`"build.resources"`);
   expect(() => parseSettings(`{ "build": { "resources": { "/web": "dist" } } }`)).toThrow(`"build.resources"`);
   expect(() => parseSettings(`{ "build": { "resources": { "web": 1 } } }`)).toThrow(`"build.resources"`);

@@ -19,6 +19,7 @@ export class BuildError extends Error {}
 
 export type BuildOptions = {
   log?: (line: string) => void; // each output line, labeled [build], [zx], [z], [types], [icon], or [sign]
+  updates?: boolean; // the app looks for updates at app.updates; a copy that isn't signed by its developer can't install one
 };
 
 // Returns the app bundle's path.
@@ -54,7 +55,7 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
     cpSync(source, join(contents, "Resources", to), { recursive: true });
   }
   const icon = await makeIcon(folder, settings.app, target, join(contents, "Resources"), log);
-  writeFileSync(join(contents, "Info.plist"), infoPlist({ ...settings.app, executable: target.name, name, minimumVersion: target.minimumVersion, icon }));
+  writeFileSync(join(contents, "Info.plist"), infoPlist({ ...settings.app, updates: options.updates ? settings.app.updates : undefined, executable: target.name, name, minimumVersion: target.minimumVersion, icon }));
   await run("codesign", "codesign", ["--force", "--sign", "-", app], folder, (line) => log(`[sign] ${line}`));
   return app;
 }
@@ -151,6 +152,7 @@ export type PlistApp = {
   minimumVersion?: string;
   urlSchemes?: string[];
   dock?: boolean;
+  updates?: string;
 };
 
 export function infoPlist(app: PlistApp): string {
@@ -165,6 +167,7 @@ export function infoPlist(app: PlistApp): string {
   if (app.icon) strings.push(["CFBundleIconFile", app.icon.file]);
   if (app.icon?.layered) strings.push(["CFBundleIconName", app.icon.layered]);
   if (app.minimumVersion) strings.push(["LSMinimumSystemVersion", app.minimumVersion]);
+  if (app.updates) strings.push(["ZappUpdates", app.updates]); // zapp/updates reads it
   const entries = strings.map(([key, value]) => `  <key>${key}</key>\n  <string>${xml(value)}</string>\n`).join("");
   // The schemes LaunchServices sends to this app, which hands them to app.onOpenURL.
   const schemes = app.urlSchemes?.length

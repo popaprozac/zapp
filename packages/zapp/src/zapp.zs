@@ -19,6 +19,7 @@ import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 import { NamedWindow, OpenWindow, Window, WindowRef, WindowShortcut, Windowing, publishWindowing } from "./window.zs";
 import { Screening, publishScreening, sameScreens } from "./screen.zs";
+import { Updating, publishUpdating } from "./updates.zs";
 import { NotificationClick } from "./platform.zs";
 
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
@@ -399,6 +400,7 @@ export class App {
   private look: Signal<Appearance>;        // for appearance()
   private displays: Signal<Array<Screen>>; // for zapp/screen's allScreens()
   private screenLifetime: Option<OnceLifetime<Screening>>;   // set when this app published its screens
+  private updateLifetime: Option<OnceLifetime<Updating>>;    // and its updates
   private sleepHandler: Option<@thread(main) () => void>;
   private wakeHandler: Option<@thread(main) () => void>;
 
@@ -430,6 +432,7 @@ export class App {
     this.look = rt.signal(this.host.appearance());
     this.displays = rt.signal(this.host.screens());
     this.screenLifetime = Option.none;
+    this.updateLifetime = Option.none;
     this.sleepHandler = Option.none;
     this.wakeHandler = Option.none;
   }
@@ -488,6 +491,18 @@ export class App {
     app.windowLifetime = Option.some(publishWindowing(windows));
     const screens = new Screening({ all: move (): Array<Screen> => allScreensLive() });
     app.screenLifetime = Option.some(publishScreening(screens));
+    const asks = weak app;
+    const leaves = weak app;
+    const updates = new Updating({
+      version: "",
+      folder: "",
+      making: "",
+      shown: app.rt.signal(""),
+      busy: false,
+      askToQuit: move (done: @thread(main) (agreed: boolean) => void): void => systemQuitting(in asks, done),
+      leave: move (): void => stopApp(in leaves),
+    });
+    app.updateLifetime = Option.some(publishUpdating(updates));
     return app;
   }
 
@@ -880,6 +895,11 @@ export class App {
     });
   }
 
+  // Ends run() without asking the windows: an update has, and replaced the app.
+  internal function leave(): void {
+    this.host.stop();
+  }
+
   // Asks the open windows, then calls `done` with whether they all agreed.
   internal function askToQuit(inout this, done: @thread(main) (agreed: boolean) => void): void {
     if (this.askingToQuit) {
@@ -1067,6 +1087,18 @@ function quitApp(in link: Weak<App>): void {
     success(app) => {
       let live = app;
       live.quit(0);
+    }
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function stopApp(in link: Weak<App>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.leave();
     }
     failure(error) => {}
   }

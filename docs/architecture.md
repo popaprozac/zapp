@@ -1788,6 +1788,31 @@ only through grants (below).
   take a one-shot sender, which any thread may use, where the dialog calls
   take a main-thread `done`. Notifications show as banners while the app is
   in front too, which macOS doesn't do by itself.
+- `zapp/updates`: async `checkForUpdate()` returns the version it got ready,
+  or none; `updateReady()` is the tracked version that waits; async
+  `installUpdate()` puts it in this app's place. The files and the format come
+  from `zapp package` (below); `src/patch.zs` rebuilds an app from one,
+  checking every length and path, since the bytes are untrusted until the
+  signature says otherwise. On macOS:
+  - A check downloads with an ephemeral `NSURLSession` to an item replacement
+    folder, which is on the app's disk, so the swap is a rename. It throws
+    first when the app or the folder it's in can't be written to.
+  - On a thread of its own, a patch is applied to a clone of the running app
+    (`NSFileManager` clones on APFS), and a whole app to an empty folder. Then
+    `SecStaticCodeCheckValidity` holds the result to the running app's own
+    designated requirement, for a Developer ID app its id and team, and its
+    `Info.plist` must say the version `update-macos.json` offered, which
+    keeps a host from passing off an old release as a new one. Last, the
+    quarantine mark a clone keeps from the first download is removed.
+  - Installing asks every window's `onCloseRequest`, hides the app, swaps the
+    two bundles with `renamex_np(RENAME_SWAP)`, starts the new one, and waits
+    for `NSWorkspace` to say it has launched and for 1.5 seconds more. Then
+    `run()` returns. If it ends or hasn't launched in 10 seconds, the bundles
+    swap back, the app shows again, and the version goes in the user default
+    `ZappFailedUpdate`, so it isn't offered again.
+  - The address is `Info.plist`'s `ZappUpdates`, which only a signed `zapp
+    package` writes: an ad hoc signature names one exact build, so nothing
+    could replace it.
 - `zapp/grants` turns them into commands a bridge lists in `commands`, one
   per call so a bridge grants exactly what its page needs:
   `clipboardReadText()`, `clipboardWriteText()`, `shellOpenURL()`,
@@ -2009,6 +2034,14 @@ only through grants (below).
   run leaves none. `zapp package --unsigned` stops after `hdiutil` and needs
   neither the certificate nor the login; Gatekeeper refuses its app on a Mac
   that downloads it, until its user allows it.
+  With `app.updates`, a signed run also fills `build/updates` for `zapp/updates`
+  (above): the whole app, a patch from the release that address serves, and
+  `update-macos.json`. Both `.update` files are one format, described in
+  `src/update.ts`: a Brotli stream of a JSON header, then bsdiff's differences
+  and additions for the files that changed, joined; a whole app is a patch from
+  nothing. The release is fetched before the build, and one that can't be
+  reached stops it. There is one patch, so a copy more than a release behind
+  downloads the whole app.
 - `app` holds what every platform can use, and `app.macos` what only macOS
   can; there is no `app.windows` or `app.linux` until those backends have a
   setting to read, and naming one is an error like any unknown field.

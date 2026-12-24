@@ -35,7 +35,10 @@ forward from any app, or opens it again.
   Done, Reply (a text field) and Delete (in red), and Remove Last takes the
   newest away; the line beside them, and the page's log, show the last one
   clicked with its button and text, also one used after quitting the app. The
-  page's notification has a Reply field too. Under the page, a row acts on it through a
+  page's notification has a Reply field too. Updates: Check looks for a newer
+  version, and Install and Restart shows once one is ready; that takes a signed
+  `zapp package` with `app.updates` in `zapp.json`, which this example leaves
+  out, so Check finds nothing newer. Under the page, a row acts on it through a
   `WebViewRef`: Reload, Back and Forward (the page's #history link makes an
   entry to go back from), and Read, which runs a script in the page and shows
   the JSON it returns. The menu
