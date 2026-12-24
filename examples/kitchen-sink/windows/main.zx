@@ -2,7 +2,7 @@
 
 import { Align, Insets, Length, Style } from "layout";
 import Foundation from "Foundation/Foundation.h";
-import { Box, Color, Column, Font, Image, ImageSource, List, Row, Show, SystemFont, Text, TextStyle, View, WebView } from "zapp";
+import { Box, Color, Column, Font, Image, ImageSource, List, Row, Show, Split, SystemFont, Text, TextStyle, View, WebView } from "zapp";
 import { Bridge } from "zapp/bridge";
 import { MenuItem } from "zapp/menu";
 import { Sidebar, TitleBar, Window } from "zapp/window";
@@ -24,8 +24,9 @@ export struct TopicRow {
 }
 
 // The main window: topics in a sidebar, and beside it the picked topic twice,
-// as native views and as a web page. The page is one view, and it stays as the
-// topic changes: it reads the topic from its bridge and shows its own half.
+// as native views and as a web page, in a Split whose divider the user drags.
+// The page is one view, and it stays as the topic changes: it reads the topic
+// from its bridge and shows its own half.
 //
 // The title bar is hidden, so both halves run to the window's top edge. The
 // sidebar keeps its rows below the traffic lights, and the user can't hide it,
@@ -57,19 +58,20 @@ export function mainWindow(bridge: Bridge): Window {
         </Row>
       </Sidebar>
       <Column box={Box({ background: paneColor() })}>
-        <Row style={{ width: Length.grow(1), height: Length.grow(1) }}>
-          <Show when={topic.get() == "Overview"}>{overviewTopic()}</Show>
-          <Show when={topic.get() == "Views"}>{viewsTopic()}</Show>
-          <Show when={topic.get() == "Windows"}>{windowsTopic()}</Show>
-          <Show when={topic.get() == "Dialogs and Files"}>{dialogsTopic()}</Show>
-          <Show when={topic.get() == "Notifications"}>{notificationsTopic()}</Show>
-          <Show when={topic.get() == "Commands"}>{commandsTopic()}</Show>
-          <Show when={topic.get() == "System"}>{systemTopic()}</Show>
-          <Show when={topic.get() == "Web View"}>{webViewTopic()}</Show>
-          <Show when={topic.get() == "Updates"}>{updatesTopic()}</Show>
-          <Row style={{ width: Length.fixed(1), height: Length.grow(1) }} box={Box({ background: hairline() })} />
+        <Split minPaneWidth={320}>
+          <Column>
+            <Show when={topic.get() == "Overview"}>{overviewTopic()}</Show>
+            <Show when={topic.get() == "Views"}>{viewsTopic()}</Show>
+            <Show when={topic.get() == "Windows"}>{windowsTopic()}</Show>
+            <Show when={topic.get() == "Dialogs and Files"}>{dialogsTopic()}</Show>
+            <Show when={topic.get() == "Notifications"}>{notificationsTopic()}</Show>
+            <Show when={topic.get() == "Commands"}>{commandsTopic()}</Show>
+            <Show when={topic.get() == "System"}>{systemTopic()}</Show>
+            <Show when={topic.get() == "Web View"}>{webViewTopic()}</Show>
+            <Show when={topic.get() == "Updates"}>{updatesTopic()}</Show>
+          </Column>
           <WebView entry="web/index.html" ref={page} inspectable zoom={pageZoom} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
-        </Row>
+        </Split>
         <Row style={{ width: Length.grow(1), height: Length.fixed(1) }} box={Box({ background: hairline() })} />
         <Row style={{ width: Length.grow(1), height: Length.fixed(32), padding: Insets.axes(16, 0), gap: 8, alignY: Align.center }}>
           <Image source={ImageSource.symbol("waveform.path.ecg")} font={Font.system(SystemFont({ size: 12 }))} color={Color.secondaryLabel} label="Last from the page" />
