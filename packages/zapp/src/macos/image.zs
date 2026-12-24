@@ -88,11 +88,12 @@ export function nsImage(in source: ImageSource): WebKit.NSImage | null {
 }
 
 // An image's own size in points: its file's, or its symbol's at its font.
-// Empty, none.
+// Empty, none. The fitting size, as a symbol's intrinsic size is only its
+// alignment rect: a frame that short shrinks it.
 @thread(main)
 export function measureImage(shown: WebKit.NSImageView): Measure {
   return Measure.create(move (proposal: Proposal): Size => {
-    const size = shown.intrinsicContentSize;
+    const size = shown.fittingSize;
     return Size({ width: math.toF32(size.width > 0 ? size.width : f64(0)), height: math.toF32(size.height > 0 ? size.height : f64(0)) });
   });
 }

@@ -4,27 +4,27 @@ import console from "std/console";
 import { thread } from "std/thread";
 import CoreText from "CoreText/CoreText.h";
 import WebKit from "WebKit/WebKit.h";
-import { CustomFont, Font, TextStyle } from "../host.zs";
+import { CustomFont, Font, FontWeight, SystemFont, TextStyle } from "../host.zs";
 import { bundleResources } from "./page.zs";
 
 @thread(main)
 export function nsFont(in font: Font): WebKit.NSFont {
   match (in font) {
     text(style) => return WebKit.NSFont.preferredFontForTextStyle(nsTextStyle(style), options: WebKit.NSDictionary.dictionary());
-    system(spec) => return WebKit.NSFont.systemFontOfSize(f64(spec.size));
-    monospaced(spec) => return monospacedFont(f64(spec.size));
+    system(spec) => return WebKit.NSFont.systemFontOfSize(f64(spec.size), weight: nsWeight(spec.weight));
+    monospaced(spec) => return monospacedFont(in spec);
     custom(spec) => return familyFont(in spec);
   }
 }
 
-// A symbol's size and weight for text in `font`: a text style's, or regular
-// (weight 0, NSFontWeightRegular) at the font's size.
+// A symbol's size and weight for text in `font`: a text style's, or the
+// font's own; a family's is regular.
 @thread(main)
 export function symbolConfiguration(in font: Font): WebKit.NSImageSymbolConfiguration {
   match (in font) {
     text(style) => return WebKit.NSImageSymbolConfiguration.configurationWithTextStyle(nsTextStyle(style), scale: WebKit.NSImageSymbolScaleMedium);
-    system(spec) => return WebKit.NSImageSymbolConfiguration.configurationWithPointSize(f64(spec.size), weight: 0);
-    monospaced(spec) => return WebKit.NSImageSymbolConfiguration.configurationWithPointSize(f64(spec.size), weight: 0);
+    system(spec) => return WebKit.NSImageSymbolConfiguration.configurationWithPointSize(f64(spec.size), weight: nsWeight(spec.weight));
+    monospaced(spec) => return WebKit.NSImageSymbolConfiguration.configurationWithPointSize(f64(spec.size), weight: nsWeight(spec.weight));
     custom(spec) => return WebKit.NSImageSymbolConfiguration.configurationWithPointSize(f64(spec.size), weight: 0);
   }
 }
@@ -53,11 +53,23 @@ function nsTextStyle(style: TextStyle): WebKit.NSString {
   }
 }
 
+// AppKit's NSFontWeight values. Its names for them are constants Z can't read
+// yet (extern CGFloat).
+function nsWeight(weight: FontWeight): f64 {
+  match (weight) {
+    regular => return 0;
+    medium => return 0.23;
+    semibold => return 0.3;
+    bold => return 0.4;
+  }
+}
+
 // The system font in its monospaced design; the system font where AppKit has
 // no such design.
 @thread(main)
-function monospacedFont(size: f64): WebKit.NSFont {
-  const system = WebKit.NSFont.systemFontOfSize(size);
+function monospacedFont(in spec: SystemFont): WebKit.NSFont {
+  const size = f64(spec.size);
+  const system = WebKit.NSFont.systemFontOfSize(size, weight: nsWeight(spec.weight));
   const described = system.fontDescriptor.fontDescriptorWithDesign(WebKit.NSFontDescriptorSystemDesignMonospaced);
   if (described == null) return system;
   const font = WebKit.NSFont.fontWithDescriptor(described, size: size);

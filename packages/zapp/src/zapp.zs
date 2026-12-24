@@ -79,6 +79,7 @@ export {
   Curve,
   CustomFont,
   Font,
+  FontWeight,
   ImageScaling,
   ImageSource,
   PopoverEdge,

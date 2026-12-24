@@ -97,18 +97,18 @@ export class MacWindow implements NativeWindow {
       if (spec.sidebar) {
         const width = f64(spec.sidebarWidth);
         const root = new HostView(WebKit.NSMakeRect(0, 0, width, f64(spec.height)));
-        const item = WebKit.NSSplitViewItem.sidebarWithViewController(paneController(root, width));
+        const item = WebKit.NSSplitViewItem.sidebarWithViewController(paneController(root, width, false));
         item.collapseBehavior = WebKit.NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
         this.sidebarFloor = item.minimumThickness;
         split.addSplitViewItem(item);
         this.sidebarItem = item;
         this.sidebarRoot = root;
       }
-      split.addSplitViewItem(WebKit.NSSplitViewItem.splitViewItemWithViewController(paneController(this.root, f64(spec.width))));
+      split.addSplitViewItem(WebKit.NSSplitViewItem.splitViewItemWithViewController(paneController(this.root, f64(spec.width), spec.hiddenTitleBar)));
       if (spec.inspector) {
         const width = f64(spec.inspectorWidth);
         const root = new HostView(WebKit.NSMakeRect(0, 0, width, f64(spec.height)));
-        const item = WebKit.NSSplitViewItem.inspectorWithViewController(paneController(root, width));
+        const item = WebKit.NSSplitViewItem.inspectorWithViewController(paneController(root, width, false));
         item.collapseBehavior = WebKit.NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
         this.inspectorFloor = item.minimumThickness;
         split.addSplitViewItem(item);
@@ -757,6 +757,7 @@ export class MacWindow implements NativeWindow {
     const scroll = WebKit.NSScrollView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
     scroll.hasVerticalScroller = true;
     scroll.automaticallyAdjustsContentInsets = false;
+    scroll.drawsBackground = false;   // the table paints its own, and none in a sidebar
     const table = WebKit.NSTableView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
     const column = WebKit.NSTableColumn.alloc().initWithIdentifier("rows");
     table.addTableColumn(column);
@@ -1491,11 +1492,11 @@ function shows(item: WebKit.NSSplitViewItem | null): boolean {
 }
 
 // A split item's view controller: its view keeps `root` within the area the
-// title bar and toolbar leave clear.
+// title bar and toolbar leave clear, or with `fills` runs it under them.
 @thread(main)
-function paneController(root: HostView, width: f64): WebKit.NSViewController {
+function paneController(root: HostView, width: f64, fills: boolean): WebKit.NSViewController {
   const controller = WebKit.NSViewController.alloc().init();
-  controller.view = new PaneView(root, width);
+  controller.view = new PaneView(root, width, fills);
   return controller;
 }
 
@@ -1563,9 +1564,15 @@ function measureFitting(view: WebKit.NSView): Measure {
   });
 }
 
-// A wrapping label's size at the proposed width; none asks for one line. A
-// text with a line limit cuts its last line short rather than grow past the
-// width: AppKit reports a one-line limit's whole line.
+// A label's padding, 2 points a side, and the half point AppKit rounds up.
+const labelPadding: f64 = 4.5;
+
+// A wrapping label's size at the proposed width; none asks for one line.
+// AppKit wraps the text to the width without the label's side padding, so
+// its answer can be wider than what was offered. It is asked again without
+// the padding then, or a row would take the text for one that can't shrink.
+// A text with a line limit cuts its last line short rather than grow past
+// the width: AppKit reports a one-line limit's whole line.
 @thread(main)
 function measureText(label: WebKit.NSTextField): Measure {
   return Measure.create(move (proposal: Proposal): Size => {
@@ -1577,7 +1584,11 @@ function measureText(label: WebKit.NSTextField): Measure {
       none => {}
     }
     label.preferredMaxLayoutWidth = width;
-    const fitting = label.fittingSize;
+    let fitting = label.fittingSize;
+    if (width > labelPadding && fitting.width > width) {
+      label.preferredMaxLayoutWidth = width - labelPadding;
+      fitting = label.fittingSize;
+    }
     let fitted = fitting.width;
     if (label.maximumNumberOfLines > 0 && width > 0 && fitted > width) fitted = width;
     return Size({ width: math.toF32(fitted), height: math.toF32(fitting.height) });
@@ -2055,26 +2066,28 @@ function makeShadow(opacity: f64, blur: f64, drop: f64): WebKit.NSShadow {
 
 // A window pane's view, which AppKit's split sizes: it keeps its one
 // subview, a layout root, within the area the title bar and toolbar leave
-// clear.
+// clear, or with `fills` over the whole pane.
 @thread(main)
 class PaneView extends WebKit.NSView {
   private inner: WebKit.NSView;
+  private fills: boolean;
 
-  constructor(inner: WebKit.NSView, width: f64) {
+  constructor(inner: WebKit.NSView, width: f64, fills: boolean) {
     super.initWithFrame(WebKit.NSMakeRect(0, 0, width, 0));
     this.inner = inner;
+    this.fills = fills;
     this.addSubview(inner);
   }
 
   override function layout(): void as "layout" {
     super.layout();
     let inner = this.inner;
-    inner.frame = this.safeAreaRect;
+    inner.frame = this.fills ? this.bounds : this.safeAreaRect;
   }
 
   override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {
     let inner = this.inner;
-    inner.frame = this.safeAreaRect;
+    inner.frame = this.fills ? this.bounds : this.safeAreaRect;
   }
 }
 
@@ -2151,7 +2164,10 @@ class AppWindow extends WebKit.NSWindow {
   private targetFrame: WebKit.CGRect;
   private restoreFrame: WebKit.CGRect;   // what unzooming returns to
   private hasRestoreFrame: boolean;
-  private preparingZoom: boolean;        // in super.zoom: its frames apply at once
+  private zoomedFrame: WebKit.CGRect;    // what zooming goes to, to turn back to
+  private preparingZoom: boolean;        // in super.zoom: AppKit's frame is noted, not applied
+  private pickedFrame: WebKit.CGRect;    // the one it asked for
+  private picked: boolean;
   private applyingFrame: boolean;        // in our own super.setFrame
   private zoomTransition: boolean;
   private targetIsZoomed: boolean;
@@ -2176,7 +2192,10 @@ class AppWindow extends WebKit.NSWindow {
     this.targetFrame = rect;
     this.restoreFrame = rect;
     this.hasRestoreFrame = false;
+    this.zoomedFrame = rect;
     this.preparingZoom = false;
+    this.pickedFrame = rect;
+    this.picked = false;
     this.applyingFrame = false;
     this.zoomTransition = false;
     this.targetIsZoomed = false;
@@ -2257,17 +2276,17 @@ class AppWindow extends WebKit.NSWindow {
     return super.isZoomed();
   }
 
-  override function animationResizeTime(frame: WebKit.CGRect): f64 as "animationResizeTime:" {
-    if (this.preparingZoom) return 0;
-    return super.animationResizeTime(frame);
-  }
-
   override function setFrameAnimated(inout this, frame: WebKit.CGRect, display: boolean, animate: boolean): void as "setFrame:display:animate:" {
     if (this.systemResize) {
       super.setFrame(frame, display: display, animate: animate);
       return;
     }
-    if (this.preparingZoom || this.applyingFrame) {
+    if (this.preparingZoom) {
+      this.pickedFrame = frame;
+      this.picked = true;
+      return;
+    }
+    if (this.applyingFrame) {
       super.setFrame(frame, display: display, animate: false);
       return;
     }
@@ -2295,7 +2314,7 @@ class AppWindow extends WebKit.NSWindow {
   }
 
   override function setFrame(inout this, frame: WebKit.CGRect, display: boolean): void as "setFrame:display:" {
-    if (this.systemResize || this.preparingZoom || this.applyingFrame) {
+    if (this.systemResize || this.applyingFrame) {
       super.setFrame(frame, display: display);
       return;
     }
@@ -2307,49 +2326,35 @@ class AppWindow extends WebKit.NSWindow {
     if (updateRestore) this.restoreFrame = this.frame;
   }
 
-  // AppKit picks the target, then the display link moves there. A zoom that
-  // interrupts one finishes it first, so AppKit picks from where it was going.
+  // AppKit picks the target, then the display link moves there. The window
+  // never takes that frame early: a WebView would draw itself at that size for
+  // a frame. A zoom that interrupts one turns back to where it came from.
   override function zoom(inout this, in sender: objc.Object | null): void as "zoom:" {
     if (this.systemResize) {
       super.zoom(sender);
       return;
     }
     const start = this.frame;
-    const interrupted = this.animating;
-    const previousTarget = this.targetFrame;
+    const settled = this.animating ? this.targetFrame : start;   // where it is, or is going
+    const turnsBack = this.animating && this.zoomTransition;
+    const targetZoomed = turnsBack ? !this.targetIsZoomed : !super.isZoomed();
+    if (!turnsBack) {
+      this.picked = false;
+      this.preparingZoom = true;
+      super.zoom(sender);
+      this.preparingZoom = false;
+      // A delegate can veto it.
+      if (!this.picked || equalFrames(start, this.pickedFrame)) return;
+      if (targetZoomed) this.zoomedFrame = this.pickedFrame;
+      else this.zoomedFrame = start;
+    }
     this.stopTransition();
-    if (interrupted) {
-      this.applyingFrame = true;
-      super.setFrame(previousTarget, display: false);
-      this.applyingFrame = false;
+    if (!this.hasRestoreFrame) {
+      this.restoreFrame = targetZoomed ? settled : this.pickedFrame;
+      this.hasRestoreFrame = true;
     }
-    // AppKit commits its standard and user frames and runs the delegate;
-    // animationResizeTime keeps it from animating.
-    this.preparingZoom = true;
-    super.zoom(sender);
-    this.preparingZoom = false;
-    let target = this.frame;
-    const targetZoomed = super.isZoomed();
-    // An unchanged target can be a delegate veto: never make a restore of it.
-    if (equalFrames(start, target)) return;
-    if (targetZoomed) {
-      if (!this.hasRestoreFrame) {
-        this.restoreFrame = start;
-        this.hasRestoreFrame = true;
-      }
-    } else if (this.hasRestoreFrame) target = this.restoreFrame;
-    if (!this.canAnimate()) {
-      this.applyingFrame = true;
-      super.setFrame(target, display: true);
-      this.applyingFrame = false;
-      if (!targetZoomed) this.hasRestoreFrame = false;
-      return;
-    }
-    this.applyingFrame = true;
-    super.setFrame(start, display: true);
-    this.applyingFrame = false;
-    // From the visible frame: at the prepared target the duration is zero.
-    const duration = super.animationResizeTime(target);
+    const target = targetZoomed ? this.zoomedFrame : this.restoreFrame;
+    const duration = this.canAnimate() ? super.animationResizeTime(target) : 0.0;
     if (duration <= 0) {
       this.applyingFrame = true;
       super.setFrame(target, display: true);
