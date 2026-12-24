@@ -21,8 +21,8 @@ const contents = (root: string) =>
 const settings = (app: string) => JSON.parse(readFileSync(join(app, "zapp.json"), "utf8"));
 
 test("a native app gets the page the web template has, and keeps its own files", async () => {
-  const web = contents(create(join(folder, "web", "my-notes"), "web").folder);
-  const app = create(join(folder, "native", "my-notes"), "native").folder;
+  const web = contents(create(join(folder, "web", "my-notes"), { template: "web" }).folder);
+  const app = create(join(folder, "native", "my-notes")).folder;
   const before = contents(app);
   await addWeb(app);
 

@@ -6,7 +6,8 @@ and a text field, written as markup in Z.
 | File | What it is |
 |---|---|
 | `app.zx` | The app. `zapp` compiles it to `app.zs`, which git ignores. |
-| `zapp.json` | The app's ID, name and version. |
+| `zapp.json` | The app's ID, name, version and icon. |
+| `icon.png` | The icon: Zapp's until you replace it with your own. |
 | `z.json` | The Z target, and where `zapp` is on this Mac. |
 
 ## Run it

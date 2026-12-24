@@ -79,10 +79,10 @@ test("app.version and a .png app.icon go in the bundle", async () => {
   const bundle = await build(folder, { log: () => {} });
   expect(plist(bundle)).toMatchObject({ CFBundleShortVersionString: "1.2.0", CFBundleVersion: "1.2.0", CFBundleIconFile: "AppIcon" });
   expect(plist(bundle).CFBundleIconName).toBeUndefined();
-  // Every size macOS asks for, from the one image.
+  // The large sizes, from the one image; macOS scales them to the small ones.
   const set = join(folder, "made.iconset");
   Bun.spawnSync(["iconutil", "--convert", "iconset", "--output", set, join(bundle, "Contents", "Resources", "AppIcon.icns")]);
-  expect(readdirSync(set).length).toBe(10);
+  expect(readdirSync(set).sort()).toEqual([128, 256, 512].flatMap((size) => [`icon_${size}x${size}.png`, `icon_${size}x${size}@2x.png`]));
   expect(Bun.spawnSync(["codesign", "--verify", "--strict", bundle]).exitCode).toBe(0);
 });
 

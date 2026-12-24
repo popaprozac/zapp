@@ -1915,7 +1915,17 @@ only through grants (below).
   `hybrid` or `web` app, whose page is the same one: its files take the place
   of `web/index.html`, `app.js` and `jsconfig.json`, and the styles, the logo
   and the app's Z stay. The app gets a `package.json`, `zapp.json` runs its
-  `dev` and `build` scripts, and `zapp create` runs `bun install`.
+  `dev` and `build` scripts, and `zapp create` installs its packages.
+- A plain or React page runs on Bun's dev server, or on Vite with
+  `--server vite`, which puts `templates/vite/<name>` on top. The other
+  frameworks need a compiler Bun doesn't have. `--manager npm` installs and
+  runs the scripts with npm in place of Bun, and writes an `.npmrc` that has
+  npm copy `@zapp/client` in: a linked one would look for the framework in the
+  checkout.
+- In a terminal, `zapp create` asks for each choice its flags leave open, and
+  only where there is one. Anywhere else it takes the defaults. It checks the
+  folder and the flags before it asks, and writes nothing until the last
+  answer.
 - `zapp add web` gives an app with no page the `web` template's: `web/`,
   `page.zx` (a `Page` component that takes the signals it shares and holds the
   page's `Bridge` and `WebView`), `dev` and `build` in `zapp.json`, and their
