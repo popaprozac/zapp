@@ -1060,6 +1060,10 @@ test "no pane goes under a split's minPaneWidth, dragged or resized, while they 
   window.addPane(three, 0, move (): void => {});
   window.setFrame(three, Frame({ x: 0, y: 0, width: 842, height: 200 }));
   expect(paneWidths(window, 1)).toEqual("240 300 300");
+  window.setFrame(three, Frame({ x: 0, y: 0, width: 402, height: 200 }));
+  expect(paneWidths(window, 1)).toEqual("200 100 100");
+  window.setFrame(three, Frame({ x: 0, y: 0, width: 842, height: 200 }));
+  expect(paneWidths(window, 1)).toEqual("200 320 320");
   drag(window, 1, 1, 700);
   drag(window, 1, 0, 10);
   expect(paneWidths(window, 1)).toEqual("100 599 141");
