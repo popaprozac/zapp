@@ -22,8 +22,9 @@ function run(): i32 {
           <Spacer />
           <Button onPress={draft.set(copy start)}>Reset Text</Button>
         </Row>
-        {/* The first pane starts 180 points wide; the others share the rest. */}
-        <Split firstWidth={180}>
+        {/* The first pane starts 180 points wide; the others share the rest.
+            No drag makes a pane narrower than 140. */}
+        <Split firstWidth={180} minPaneWidth={140}>
           <List<String> items={sections} key={(in name) => copy name} selection={selection}>
             {name => <Text style={{ padding: Insets.axes(10, 0) }}>{name()}</Text>}
           </List>

@@ -1932,6 +1932,9 @@ export struct Split implements View {
   // The first pane starts this wide and keeps its width when the split
   // resizes. Unset, every pane shares the width.
   firstWidth?: f32;
+  // No pane gets narrower than this, by a drag or as the split resizes. A
+  // split too narrow for that gives its panes equal widths.
+  minPaneWidth: f32 = 0;
 
   // Panes without a width start at 0 and share what's left.
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1939,7 +1942,7 @@ export struct Split implements View {
       some(width) => this.panes.length > 0;
       none => false;
     };
-    const splitView = tree.native.addSplit(parent, holdsFirst);
+    const splitView = tree.native.addSplit(parent, holdsFirst, this.minPaneWidth);
     const node = Node.leaf(Style({ width: Length.grow(1), height: Length.grow(1) }), measureNothing());
     tree.place(node, splitView);
     let index: usize = 0;

@@ -57,6 +57,7 @@ export class MacWindow implements NativeWindow {
   private popovers: Array<Kept<NativePopover>>;   // by content view
   private sheets: Array<Kept<NativeSheet>>;       // by content view, outer sheets first
   private tabViews: Array<Kept<NativeTabs>>;
+  private splits: Array<Kept<SplitLimitsParts>>;  // split views hold their delegates weakly
   private areas: Array<Kept<TextAreaParts>>;  // text views hold their delegates weakly
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
   private focus: FocusReport;   // the window and its sheets hold it weakly
@@ -141,6 +142,7 @@ export class MacWindow implements NativeWindow {
     this.popovers = Array<Kept<NativePopover>>();
     this.sheets = Array<Kept<NativeSheet>>();
     this.tabViews = Array<Kept<NativeTabs>>();
+    this.splits = Array<Kept<SplitLimitsParts>>();
     this.areas = Array<Kept<TextAreaParts>>();
     this.events = Option.none;
     this.focus = new FocusReport({ run: (): void => {}, queued: false });
@@ -519,6 +521,7 @@ export class MacWindow implements NativeWindow {
     }
     this.sheets = Array<Kept<NativeSheet>>();
     this.tabViews = Array<Kept<NativeTabs>>();
+    this.splits = Array<Kept<SplitLimitsParts>>();
     this.toolbar = Option.none;
     this.areas = Array<Kept<TextAreaParts>>();
   }
@@ -566,6 +569,7 @@ export class MacWindow implements NativeWindow {
     this.popovers = remaining(copy this.popovers, in gone);
     this.sheets = remaining(copy this.sheets, in gone);
     this.tabViews = remaining(copy this.tabViews, in gone);
+    this.splits = remaining(copy this.splits, in gone);
     this.areas = remaining(copy this.areas, in gone);
     let presses = Array<PressListener>();
     index = 0;
@@ -729,8 +733,16 @@ export class MacWindow implements NativeWindow {
     return this.add(parent, makeDropTarget(listener), false);
   }
 
-  function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId {
-    return this.add(parent, new SplitView(holdsFirst), false);
+  function addSplit(inout this, parent: ViewId, holdsFirst: boolean, minPaneWidth: f32): ViewId {
+    const split = new SplitView(holdsFirst, f64(minPaneWidth));
+    const id = this.add(parent, split, false);
+    if (minPaneWidth > 0) {
+      const limits = new SplitLimits({ minPaneWidth: f64(minPaneWidth) });
+      const delegate = objc.adapt<WebKit.NSSplitViewDelegate>(limits);
+      split.delegate = delegate;
+      this.splits.push(new Kept<SplitLimitsParts>({ view: id.index, item: new SplitLimitsParts({ limits: limits, delegate: delegate }) }));
+    }
+    return id;
   }
 
   function addScroll(inout this, parent: ViewId): ViewId {
@@ -2091,17 +2103,52 @@ class PaneView extends WebKit.NSView {
   }
 }
 
+// The width no pane of `split` goes under: `asked`, or an equal share when
+// they don't all fit at that.
+@thread(main)
+function paneFloor(split: WebKit.NSSplitView, asked: f64): f64 {
+  const count = split.subviews.count;
+  if (count == 0) return 0;
+  const equal = (split.bounds.size.width - split.dividerThickness * f64(count - 1)) / f64(count);
+  if (equal < 0) return 0;
+  return asked < equal ? asked : equal;
+}
+
+// How far AppKit lets the user drag each divider: up to the least width of the
+// pane on either side.
+@thread(main)
+class SplitLimits implements WebKit.NSSplitViewDelegate {
+  minPaneWidth: f64;
+
+  function leftmost(in split: WebKit.NSSplitView, proposed: f64, divider: isize): f64 as "splitView:constrainMinCoordinate:ofSubviewAt:" {
+    return proposed + paneFloor(split, this.minPaneWidth);
+  }
+
+  function rightmost(in split: WebKit.NSSplitView, proposed: f64, divider: isize): f64 as "splitView:constrainMaxCoordinate:ofSubviewAt:" {
+    return proposed - paneFloor(split, this.minPaneWidth);
+  }
+}
+
+@thread(main)
+class SplitLimitsParts {
+  limits: SplitLimits;
+  delegate: objc.Adapter<WebKit.NSSplitViewDelegate>;
+}
+
 // Side-by-side panes. When the split resizes, a leading sidebar keeps its
 // width and the other panes share the rest in proportion, or equally while
-// they are all 0 wide. AppKit drags the dividers. Holding priorities would
-// do this, but only under Auto Layout, which Zapp doesn't use.
+// they are all 0 wide; none goes under minPaneWidth while they all fit. AppKit
+// drags the dividers, within SplitLimits. Holding priorities would do this,
+// but only under Auto Layout, which Zapp doesn't use.
 @thread(main)
 class SplitView extends WebKit.NSSplitView {
   private holdsFirst: boolean;
+  private minPaneWidth: f64;
 
-  constructor(holdsFirst: boolean) {
+  constructor(holdsFirst: boolean, minPaneWidth: f64) {
     super.initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
     this.holdsFirst = holdsFirst;
+    this.minPaneWidth = minPaneWidth;
     this.vertical = true;
     this.dividerStyle = WebKit.NSSplitViewDividerStyleThin;
   }
@@ -2126,10 +2173,36 @@ class SplitView extends WebKit.NSSplitView {
       index = index + 1;
     }
     // A held first pane alone fills the split, and shrinks when the split is
-    // narrower. A lone pane that isn't held is flexible, so it gets all of it too.
-    if ((count == 1 && this.holdsFirst) || held > available) held = available;
+    // too narrow for it beside the others' least width. A lone pane that isn't
+    // held is flexible, so it gets all of it too.
+    const floor = paneFloor(this, this.minPaneWidth);
+    if (this.holdsFirst) {
+      const most = available - floor * f64(count - 1);
+      if (held < floor) held = floor;
+      if (count == 1 || held > most) held = most;
+    }
     const rest = available - held;
     const shares = f64(this.holdsFirst ? count - 1 : count);
+    // The flexible panes grow or shrink by one scale. A pane that would go
+    // under the floor stays at it, which leaves the others less, so the scale
+    // drops until no other pane goes under: at most once for each pane.
+    let scale = flexible > 0 ? rest / flexible : 0.0;
+    let pass: usize = 0;
+    while (pass < count) {
+      let left = rest;
+      let widths: f64 = 0;
+      index = this.holdsFirst ? 1 : 0;
+      while (index < count) {
+        const pane = panes.objectAtIndex(index);
+        if (pane instanceof WebKit.NSView) {
+          if (pane.frame.size.width * scale < floor) left = left - floor;
+          else widths = widths + pane.frame.size.width;
+        }
+        index = index + 1;
+      }
+      if (widths > 0) scale = left / widths;
+      pass = pass + 1;
+    }
     let x: f64 = 0;
     index = 0;
     while (index < count) {
@@ -2137,7 +2210,8 @@ class SplitView extends WebKit.NSSplitView {
       if (pane instanceof WebKit.NSView) {
         let width = held;
         if (index > 0 || !this.holdsFirst) {
-          width = flexible > 0 ? pane.frame.size.width * rest / flexible : rest / shares;
+          width = flexible > 0 ? pane.frame.size.width * scale : rest / shares;
+          if (width < floor) width = floor;
         }
         pane.frame = this.backingAlignedRect(WebKit.NSMakeRect(x, 0, width, size.height), options: WebKit.NSAlignAllEdgesNearest);
         x = x + width + divider;

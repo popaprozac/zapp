@@ -1,5 +1,6 @@
 // Windows are built but never ordered front, and WebViews load nothing, so
 // nothing shows on screen.
+import math from "std/math";
 import objc from "std/objc";
 import { Channel, OneshotSender } from "std/channel";
 import { expect } from "std/test";
@@ -995,17 +996,89 @@ test "an animated fade ends at its new opacity, and the backdrop follows the fra
 test "a lone pane fills its split, held or not" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
-  const plain = window.addSplit(window.content(), false);
+  const plain = window.addSplit(window.content(), false, 0);
   window.addPane(plain, 0, move (): void => {});
   window.setFrame(plain, Frame({ x: 0, y: 0, width: 300, height: 200 }));
   const pane = viewAt(window, Array<usize>(0, 0));
   expect(pane != null).toEqual(true);
   if (pane != null) expect(pane.frame.size.width).toEqual(300.0);
-  const holding = window.addSplit(window.content(), true);
+  const holding = window.addSplit(window.content(), true, 0);
   window.addPane(holding, 240, move (): void => {});
   window.setFrame(holding, Frame({ x: 0, y: 0, width: 300, height: 200 }));
   const held = viewAt(window, Array<usize>(1, 0));
   if (held != null) expect(held.frame.size.width).toEqual(300.0);
+}
+
+// The widths of the panes of the content's split at `at`, as "250 541".
+@thread(main)
+function paneWidths(window: MacWindow, at: usize): String {
+  const split = viewAt(window, Array<usize>(at));
+  if (split == null) return "no split";
+  let widths = "";
+  let index: usize = 0;
+  while (index < split.subviews.count) {
+    const pane = split.subviews.objectAtIndex(index);
+    if (pane instanceof WebKit.NSView) widths = `${widths}${index > 0 ? " " : ""}${i32(math.floor(pane.frame.size.width + 0.5))}`;
+    index = index + 1;
+  }
+  return widths;
+}
+
+// Moves a divider as the user's drag does: AppKit applies the same limits.
+@thread(main)
+function drag(window: MacWindow, at: usize, divider: isize, position: f64): void {
+  const split = viewAt(window, Array<usize>(at));
+  if (split instanceof WebKit.NSSplitView) split.setPosition(position, ofDividerAtIndex: divider);
+}
+
+@thread(main)
+test "no pane goes under a split's minPaneWidth, dragged or resized, while they all fit" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const two = window.addSplit(window.content(), false, 200);
+  window.addPane(two, 0, move (): void => {});
+  window.addPane(two, 0, move (): void => {});
+  window.setFrame(two, Frame({ x: 0, y: 0, width: 801, height: 200 }));
+  expect(paneWidths(window, 0)).toEqual("400 400");
+  drag(window, 0, 0, 300);
+  expect(paneWidths(window, 0)).toEqual("300 500");
+  drag(window, 0, 0, 50);
+  expect(paneWidths(window, 0)).toEqual("200 600");
+  drag(window, 0, 0, 790);
+  expect(paneWidths(window, 0)).toEqual("600 200");
+  // Narrower, the second pane stays at the least width and the first gives way.
+  window.setFrame(two, Frame({ x: 0, y: 0, width: 501, height: 200 }));
+  expect(paneWidths(window, 0)).toEqual("300 200");
+  // Too narrow for both, they share.
+  window.setFrame(two, Frame({ x: 0, y: 0, width: 301, height: 200 }));
+  expect(paneWidths(window, 0)).toEqual("150 150");
+
+  // A held first pane gives way too, once the others are at the least width.
+  const three = window.addSplit(window.content(), true, 100);
+  window.addPane(three, 240, move (): void => {});
+  window.addPane(three, 0, move (): void => {});
+  window.addPane(three, 0, move (): void => {});
+  window.setFrame(three, Frame({ x: 0, y: 0, width: 842, height: 200 }));
+  expect(paneWidths(window, 1)).toEqual("240 300 300");
+  window.setFrame(three, Frame({ x: 0, y: 0, width: 402, height: 200 }));
+  expect(paneWidths(window, 1)).toEqual("200 100 100");
+  window.setFrame(three, Frame({ x: 0, y: 0, width: 842, height: 200 }));
+  expect(paneWidths(window, 1)).toEqual("200 320 320");
+  drag(window, 1, 1, 700);
+  drag(window, 1, 0, 10);
+  expect(paneWidths(window, 1)).toEqual("100 599 141");
+  window.setFrame(three, Frame({ x: 0, y: 0, width: 402, height: 200 }));
+  expect(paneWidths(window, 1)).toEqual("100 200 100");
+  window.setFrame(three, Frame({ x: 0, y: 0, width: 302, height: 200 }));
+  expect(paneWidths(window, 1)).toEqual("100 100 100");
+
+  // With no least width, a drag can hide a pane.
+  const free = window.addSplit(window.content(), false, 0);
+  window.addPane(free, 0, move (): void => {});
+  window.addPane(free, 0, move (): void => {});
+  window.setFrame(free, Frame({ x: 0, y: 0, width: 801, height: 200 }));
+  drag(window, 2, 0, 0);
+  expect(paneWidths(window, 2)).toEqual("0 800");
 }
 
 // Return that reaches the window from `focus`, as a key the focus didn't use.

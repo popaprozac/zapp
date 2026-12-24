@@ -1177,13 +1177,11 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
-  function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId {
+  function addSplit(inout this, parent: ViewId, holdsFirst: boolean, minPaneWidth: f32): ViewId {
     const view = this.add(parent);
-    if (holdsFirst) {
-      this.record(`split ${view.index} in ${parent.index}, holds first`);
-    } else {
-      this.record(`split ${view.index} in ${parent.index}`);
-    }
+    const holds = holdsFirst ? ", holds first" : "";
+    const least = minPaneWidth > 0 ? `, panes at least ${i32(minPaneWidth)}` : "";
+    this.record(`split ${view.index} in ${parent.index}${holds}${least}`);
     return view;
   }
 

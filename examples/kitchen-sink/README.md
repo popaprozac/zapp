@@ -26,14 +26,15 @@ made with Apple's Icon Composer, so `zapp build` takes Xcode 26 or later here.
 ## The main window
 
 The sidebar is a native `List` of topics. Beside it, the picked topic shows
-twice: its native half in `topics/`, and its web half in a `WebView`. The page
-stays loaded as the topic changes: it reads the `topic` signal from its bridge
-and shows the sections whose `data-topic` lists it. The page posts a line for
-each thing it does on a channel, and the bar under both halves shows the last
-one. Both halves run to the window's top edge (`TitleBar.hidden`), and
-`look.zs` has their colors for light and dark. To add
-a topic, add a row to `topicRows` and a `Show` in `windows/main.zx`, a file in
-`topics/`, and sections in `web/index.html`.
+twice: its native half in `topics/`, and its web half in a `WebView`. A
+`Split` holds both: drag the divider between them, which stops where either
+half would get too narrow. The page stays loaded as the topic changes: it
+reads the `topic` signal from its bridge and shows the sections whose
+`data-topic` lists it. The page posts a line for each thing it does on a
+channel, and the bar under both halves shows the last one. Both halves run to
+the window's top edge (`TitleBar.hidden`), and `look.zs` has their colors for
+light and dark. To add a topic, add a row to `topicRows` and a `Show` in
+`windows/main.zx`, a file in `topics/`, and sections in `web/index.html`.
 
 - **Overview**: the shared count, a signal both halves read and write, and a
   native text field the page reads as you type. The page also calls Z here, as
