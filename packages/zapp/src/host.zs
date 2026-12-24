@@ -537,8 +537,8 @@ export trait NativeWindow {
   // screen reader skips it until it has a label.
   function addImage(inout this, parent: ViewId, scaling: ImageScaling): ViewId;
   // Side-by-side panes; when it resizes, the first pane keeps its width if
-  // holdsFirst.
-  function addSplit(inout this, parent: ViewId, holdsFirst: boolean): ViewId;
+  // holdsFirst. Every pane stays at least minPaneWidth wide while they all fit.
+  function addSplit(inout this, parent: ViewId, holdsFirst: boolean, minPaneWidth: f32): ViewId;
   // A pane `width` wide in `split`, laid out on its own: `resized` after its
   // size changes.
   function addPane(inout this, split: ViewId, width: f32, resized: @thread(main) () => void): ViewId;

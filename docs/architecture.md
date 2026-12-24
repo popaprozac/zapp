@@ -1076,7 +1076,10 @@ doesn't compile, so a new platform's work list is the traits, its
   inside another is laid out after it, in the same pass. A split with a
   `firstWidth` starts its first pane that wide and keeps it when the split
   resizes; the other panes share the rest in proportion, equally at first.
-  A lone pane fills the split. AppKit drags the dividers.
+  A lone pane fills the split. AppKit drags the dividers. `minPaneWidth` is
+  the least width of every pane, for a drag and for a resize, where a pane at
+  it stays while the others give way. A split too narrow for that gives its
+  panes equal widths. Unset, a divider can drag a pane out of sight.
 - After each callback Zapp dispatches (a button action, a text edit, Return
   in a field, `open`, `run`), it runs `rt.flush()` and lays out every window.
   A resize lays out synchronously. A signal write made anywhere else (a

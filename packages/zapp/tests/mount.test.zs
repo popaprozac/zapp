@@ -491,6 +491,9 @@ test "a split's first pane holds firstWidth; other panes start at 0" {
   const shared: View = Split({ panes: Array<View>(Column(), Column()) });
   const sharedAdds = adds(in shared);
   expect(sharedAdds).toEqual("split 1 in 0\npane 2 in 1, 0 wide\ncontainer 3 in 2\npane 4 in 1, 0 wide\ncontainer 5 in 4");
+  const limited: View = Split({ minPaneWidth: 120, panes: Array<View>(Column()) });
+  const limitedAdds = adds(in limited);
+  expect(limitedAdds).toEqual("split 1 in 0, panes at least 120\npane 2 in 1, 0 wide\ncontainer 3 in 2");
 }
 
 @thread(main)
