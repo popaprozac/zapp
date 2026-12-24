@@ -3,11 +3,15 @@
 // a link to the Applications folder to drag it to. Apple notarizes the image,
 // so a Mac that downloads it opens the app. With `unsigned`, the app keeps zapp
 // build's ad hoc signature, the image has none, and Apple isn't asked.
+//
+// With app.updates, a signed app gets newer versions from that address, and
+// build/updates/ has the files to put there.
 
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { BuildError, type BuildOptions, build, run } from "./build.ts";
+import { BuildError, type BuildOptions, build, readTarget, run } from "./build.ts";
 import { SettingsError, readSettings } from "./settings.ts";
+import { makeUpdate, unpackApp } from "./update.ts";
 
 export type PackageOptions = BuildOptions & { unsigned?: boolean };
 
@@ -24,13 +28,16 @@ export async function packageApp(folder: string, options: PackageOptions = {}): 
   // Both checked before the build, which takes a while.
   const identity = options.unsigned ? undefined : await signingIdentity(folder);
   if (identity) await checkLogin(folder, log);
+  const updates = identity ? settings?.updates : undefined;
+  const last = updates ? await lastRelease(updates) : undefined;
 
-  const app = await build(folder, options);
+  const app = await build(folder, { ...options, updates: updates !== undefined });
   const name = basename(app, ".app");
   const file = `${name} ${settings?.version}.dmg`;
   const image = join(folder, "build", file);
   rmSync(image, { force: true });
-  // The image gets its place in build/ only once it's finished.
+  rmSync(join(folder, "build", "updates"), { recursive: true, force: true });
+  // The image and the updates get their places in build/ only once they're finished.
   const work = mkdtempSync(join(folder, "build", ".package-"));
   try {
     const sign = (path: string, ...flags: string[]) =>
@@ -51,11 +58,69 @@ export async function packageApp(folder: string, options: PackageOptions = {}): 
       await sign(made);
       await notarize(made, folder, log);
     }
+    if (updates) {
+      const files = join(work, "updates");
+      const { minimumVersion } = await readTarget(folder);
+      writeUpdates(files, app, { version: settings!.version!, minimumSystem: minimumVersion }, last, join(work, "last.app"), (line) => log(`[updates] ${line}`));
+      renameSync(files, join(folder, "build", "updates"));
+    }
     renameSync(made, image);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
   return image;
+}
+
+// update-macos.json, as packages/zapp's updates.zs reads it.
+type Release = { version: string; minimumSystem?: string; file: string; patch?: { version: string; file: string } };
+
+// What app.updates serves now: its release, and that release's whole app.
+type LastRelease = { release: Release; whole: Uint8Array };
+
+// Undefined before the first release. Some hosts answer 403 for a missing file.
+async function lastRelease(address: string): Promise<LastRelease | undefined> {
+  const get = async (file: string) => {
+    const url = `${address}/${file}`;
+    const response = await fetch(url).catch((error: Error) => {
+      throw new BuildError(`couldn't reach app.updates, ${url}: ${error.message}`);
+    });
+    if (response.ok) return response;
+    if (response.status === 404 || response.status === 403) return undefined;
+    throw new BuildError(`app.updates, ${url}, answered ${response.status}`);
+  };
+  const listing = await get("update-macos.json");
+  if (!listing) return undefined;
+  const release = (await listing.json().catch(() => undefined)) as Release | undefined;
+  if (typeof release?.version !== "string" || !/^[\d.]+$/.test(release.version) || typeof release.file !== "string") {
+    throw new BuildError(`app.updates, ${address}, serves an update-macos.json that zapp package didn't write`);
+  }
+  const whole = await get(release.file);
+  if (!whole) throw new BuildError(`app.updates, ${address}, has an update-macos.json but not its ${release.file}`);
+  return { release, whole: new Uint8Array(await whole.arrayBuffer()) };
+}
+
+// Fills the folder `to`: the whole app, a patch from the last release, and
+// update-macos.json, which names them. `work` is a folder to unpack that one in.
+// shortcut: one patch, from the last release, so an older copy downloads the
+// whole app; add one for each release before it once whole apps get big.
+function writeUpdates(to: string, app: string, now: { version: string; minimumSystem?: string }, last: LastRelease | undefined, work: string, log: (line: string) => void): void {
+  mkdirSync(to);
+  const name = basename(app, ".app").replace(/[^A-Za-z0-9._-]+/g, "-"); // it goes in a URL
+  const write = (file: string, bytes: Uint8Array) => {
+    writeFileSync(join(to, file), bytes);
+    log(`${file}, ${Math.ceil(bytes.length / 1024)} KB`);
+    return file;
+  };
+  const whole = makeUpdate(app);
+  const release: Release = { ...now, file: write(`${name}-${now.version}.update`, whole) };
+  if (!last) log("app.updates has no release yet, so there's no patch");
+  else if (last.release.version === now.version) log(`app.updates already has ${now.version}: raise app.version, or no copy of the app will update`);
+  else {
+    unpackApp(last.whole, work);
+    const patch = makeUpdate(app, work);
+    if (patch.length < whole.length) release.patch = { version: last.release.version, file: write(`${name}-${last.release.version}-to-${now.version}.update`, patch) };
+  }
+  writeFileSync(join(to, "update-macos.json"), `${JSON.stringify(release, null, 2)}\n`);
 }
 
 // The hash of the keychain's Developer ID Application certificate.

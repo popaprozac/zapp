@@ -18,11 +18,12 @@
       "./notification": "src/notification.zs",
       "./screen": "src/screen.zs",
       "./shell": "src/shell.zs",
+      "./updates": "src/updates.zs",
       "./window": "src/window.zs"
     },
     "native": {
       "platforms": {
-        "macos": { "link": { "frameworks": ["AppKit", "Carbon", "CoreText", "QuartzCore", "UniformTypeIdentifiers", "UserNotifications", "WebKit"] } }
+        "macos": { "link": { "frameworks": ["AppKit", "Carbon", "CoreText", "QuartzCore", "Security", "UniformTypeIdentifiers", "UserNotifications", "WebKit"], "libraries": ["compression"] } }
       }
     }
   }

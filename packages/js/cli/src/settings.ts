@@ -14,6 +14,7 @@ export type AppSettings = {
   macos?: MacOSSettings;
   urlSchemes?: string[]; // links like notes://open/1 open the app and reach app.onOpenURL
   dock?: boolean; // false: the app starts with no Dock icon or menu bar, as a menu bar app does
+  updates?: string; // the web folder that serves what zapp package puts in build/updates
 };
 
 // What macOS takes in place of the fields above, or beside them.
@@ -67,7 +68,7 @@ export const bundleID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 export const urlScheme = /^[a-z][a-z0-9+.-]*$/;
 
 function parseApp(app: Record<string, unknown>): AppSettings {
-  only(app, ["id", "name", "version", "icon", "macos", "urlSchemes", "dock"], "app.");
+  only(app, ["id", "name", "version", "icon", "macos", "urlSchemes", "dock", "updates"], "app.");
   if (typeof app.id !== "string" || !bundleID.test(app.id)) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
@@ -101,6 +102,12 @@ function parseApp(app: Record<string, unknown>): AppSettings {
   if (app.dock !== undefined) {
     if (typeof app.dock !== "boolean") throw new SettingsError(`zapp.json: "app.dock" must be true or false`);
     parsed.dock = app.dock;
+  }
+  if (app.updates !== undefined) {
+    if (typeof app.updates !== "string" || !/^https:\/\/[^\s?#]+$/.test(app.updates)) {
+      throw new SettingsError(`zapp.json: "app.updates" must be the https address of a folder, like "https://example.com/notes"`);
+    }
+    parsed.updates = app.updates.replace(/\/+$/, "");
   }
   return parsed;
 }

@@ -1,8 +1,8 @@
 // zapp build and zapp package end to end, with a shell script standing in for `z` on PATH. It
 // "builds" a copy of /usr/bin/true, so the real codesign can sign the bundle,
 // and its `z metadata` prints the app folder's metadata.json.
-import { afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BuildError, build } from "../src/build.ts";
@@ -331,3 +331,53 @@ test("zapp package finds its certificate and Apple login before it builds", asyn
   await packageApp(folder, { log: () => {} });
   expect(calls().filter((call) => call.includes(`--sign ${second} `)).length).toBe(2);
 });
+
+test("with app.updates, zapp package makes the whole app and a patch from the release that address serves", async () => {
+  const at = "https://example.com/notes";
+  const versioned = (version: string) => ({ app: { ...release.app, name: "My Notes", version, updates: at } });
+  app(versioned("1.2.0"));
+  appleTools([`${first} "Developer ID Application: Ada (TEAM)"`]);
+  let served = "";
+  let status = 404;
+  const fetched = spyOn(globalThis, "fetch").mockImplementation((async (url: string) => {
+    const file = join(served, url.slice(at.length + 1));
+    return served && existsSync(file) ? new Response(readFileSync(file)) : new Response("no", { status });
+  }) as unknown as typeof fetch);
+  try {
+    const updates = join(folder, "build", "updates");
+    const listing = () => JSON.parse(readFileSync(join(updates, "update-macos.json"), "utf8"));
+    await packageApp(folder, { log: () => {} });
+    expect(readdirSync(updates).sort()).toEqual(["My-Notes-1.2.0.update", "update-macos.json"]);
+    expect(listing()).toEqual({ version: "1.2.0", minimumSystem: "14.0", file: "My-Notes-1.2.0.update" });
+    expect(plist(join(folder, "build", "My Notes.app")).ZappUpdates).toBe(at);
+
+    served = join(folder, "served");
+    renameSync(updates, served);
+    writeFileSync(join(folder, "zapp.json"), JSON.stringify(versioned("1.10.0")));
+    await packageApp(folder, { log: () => {} });
+    expect(listing()).toEqual({ version: "1.10.0", minimumSystem: "14.0", file: "My-Notes-1.10.0.update", patch: { version: "1.2.0", file: "My-Notes-1.2.0-to-1.10.0.update" } });
+    expect(statSync(join(updates, "My-Notes-1.2.0-to-1.10.0.update")).size).toBeLessThan(statSync(join(updates, "My-Notes-1.10.0.update")).size);
+    expect(readdirSync(join(folder, "build")).filter((name) => name.startsWith(".package-"))).toEqual([]);
+
+    // The same version again makes no patch, and says why no copy will update.
+    writeFileSync(join(folder, "zapp.json"), JSON.stringify(versioned("1.2.0")));
+    const lines: string[] = [];
+    await packageApp(folder, { log: (line) => lines.push(line) });
+    expect(listing().patch).toBeUndefined();
+    expect(lines.join("\n")).toContain("app.updates already has 1.2.0: raise app.version");
+
+    // An address that fails stops the package before it builds anything.
+    served = "";
+    status = 500;
+    await expect(packageApp(folder, { log: () => {} })).rejects.toThrow(`app.updates, ${at}/update-macos.json, answered 500`);
+
+    // An unsigned copy can't install an update, so it doesn't look for one.
+    fetched.mockClear();
+    await packageApp(folder, { unsigned: true, log: () => {} });
+    expect(fetched).not.toHaveBeenCalled();
+    expect(plist(join(folder, "build", "My Notes.app")).ZappUpdates).toBeUndefined();
+    expect(existsSync(updates)).toBe(false);
+  } finally {
+    fetched.mockRestore();
+  }
+}, 30_000);

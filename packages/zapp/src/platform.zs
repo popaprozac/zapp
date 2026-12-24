@@ -79,6 +79,26 @@ export enum NotificationPermission {
   denied,
 }
 
+export struct UpdateError {
+  message: String;
+}
+
+// This copy of the app, and where its updates come from.
+internal struct UpdateSource {
+  address: String;   // the folder of update-macos.json, without a trailing slash
+  version: String;
+  system: String;    // the system's version
+  failed: String;    // the last update that didn't start; "" for none
+}
+
+// An update file that has come, and the app to make from it.
+internal struct UpdateFile {
+  file: String;
+  app: String;
+  patch: boolean;    // it changes a copy of this app, rather than holding all of the new one
+  version: String;
+}
+
 // What a page sends to show a native menu (@zapp/client/menu). Items nest for
 // submenus; `id` is the page's own, sent back when the item is chosen (0 for
 // none). enabled and checked are the page's values when it asks.
@@ -159,5 +179,19 @@ export trait Platform {
   // Takes the app's notification `id` out of the system's list, and one not
   // shown yet; an id it doesn't have is left alone.
   function removeNotification(in id: String): void;
+  // None when this copy takes no updates: only a signed `zapp package` does.
+  function updateSource(): Option<UpdateSource>;
+  // An empty folder on the app's disk to make an update in. Throws when the
+  // app can't be replaced where it is, as in a disk image.
+  function updateFolder(): String throws UpdateError;
+  function deleteUpdateFolder(path: String): void;
+  // Saves what `address` serves in the file `path`.
+  async function download(move this, address: String, path: String): void throws UpdateError;
+  // Makes the new app, off the main thread, and throws unless it's whole,
+  // signed as this one is, and the version it should be.
+  async function prepareUpdate(move this, update: UpdateFile): void throws UpdateError;
+  // Puts the new app in this one's place and starts it, with this one hidden.
+  // Returns once it runs. When it doesn't start, this app goes back in its
+  // place and shows again, and this throws.
+  async function replaceApp(move this, app: String, version: String): void throws UpdateError;
 }
-

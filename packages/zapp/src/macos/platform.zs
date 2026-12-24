@@ -2,12 +2,13 @@
 
 import { OneshotSender } from "std/channel";
 import { thread } from "std/thread";
-import { ClipboardError, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, ShellError } from "../platform.zs";
+import { ClipboardError, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
 import { popUpPageMenu } from "./menu.zs";
 import { permission as notificationsAllowed, post as postToCenter, remove as removeFromCenter, requestPermission as askToNotify } from "./notification.zs";
 import { clear as clearText, readText, writeText } from "./clipboard.zs";
 import { message as alert, openDirectory as pickDirectory, openFile as pickFile, openFiles as pickFiles, saveFile as pickSave } from "./dialog.zs";
 import { openPath as openFileAt, openURL as openAddress, reveal as revealPath, trash as trashPath, urlScheme as schemeOf } from "./shell.zs";
+import { deleteFolder, download as downloadFile, prepare, replace, source as updatesFrom, workFolder } from "./updates.zs";
 import { center, close, doubleClickTitleBar as doubleClick, focus, minimize, startDragging, zoom } from "./window.zs";
 
 @thread(main)
@@ -110,5 +111,29 @@ export struct MacPlatform implements Platform {
 
   function removeNotification(in id: String): void {
     removeFromCenter(in id);
+  }
+
+  function updateSource(): Option<UpdateSource> {
+    return updatesFrom();
+  }
+
+  function updateFolder(): String throws UpdateError {
+    return try workFolder();
+  }
+
+  function deleteUpdateFolder(path: String): void {
+    deleteFolder(in path);
+  }
+
+  async function download(move this, address: String, path: String): void throws UpdateError {
+    try await downloadFile(address, path);
+  }
+
+  async function prepareUpdate(move this, update: UpdateFile): void throws UpdateError {
+    try await prepare(update);
+  }
+
+  async function replaceApp(move this, app: String, version: String): void throws UpdateError {
+    try await replace(app, version);
   }
 }

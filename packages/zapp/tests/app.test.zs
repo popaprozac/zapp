@@ -15,6 +15,7 @@ import { NamedWindow, OpenWindow, TitleBar, Window, WindowShortcut, allWindows, 
 import { Key, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
 import { NotificationClick } from "../src/notification.zs";
+import { checkForUpdate, installUpdate, updateReady } from "../src/updates.zs";
 import { Log, RecordingHost, testScreen } from "./recording.zs";
 
 @thread(main)
@@ -540,6 +541,25 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
     some(screen) => expect(screen.name).toEqual("Built-in");
     none => expect("no primary screen").toEqual("Built-in");
   }
+  const before = seen.take();
+  // A process no signed `zapp package` made finds no update, and has none to install.
+  spawn(async move (): void => {
+    const found = attempt await checkForUpdate();
+    match (found) {
+      success(version) => match (version) {
+        some(number) => seen.add(copy number);
+        none => seen.add("no update");
+      }
+      failure(error) => seen.add(copy error.message);
+    }
+    const installed = attempt await installUpdate();
+    match (installed) {
+      success => seen.add("installed");
+      failure(error) => seen.add(copy error.message);
+    }
+  });
+  expect(seen.take()).toEqual("no update\nno update is ready: checkForUpdate() gets one");
+  expect(updateReady() ?? "none").toEqual("none");
   // A window moved to another display shows it in allWindows().
   host.windows[3].moveToScreen(2);
   const windows = allWindows();

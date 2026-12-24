@@ -183,7 +183,7 @@ in both commands:
 
 ```json
 {
-  "build": { "command": "bun build web/index.html web/settings.html --outdir web/dist", "resources": { "web": "web/dist" } },
+  "build": { "command": "rm -rf web/dist && bun build web/index.html web/settings.html --outdir web/dist", "resources": { "web": "web/dist" } },
   "dev": { "command": "bun web/index.html web/settings.html --port 0" }
 }
 ```
@@ -206,6 +206,7 @@ Makes a signed macOS app bundle, `build/<name>.app`.
 | `app.macos.icon` | The icon on macOS, in place of `app.icon`: a `.png`, or a `.icon` from Apple's Icon Composer, whose layers macOS 26 and later draw as glass and in the user's light, dark or tinted style. A `.icon` takes Xcode 26 or later to build; older macOS gets a flat `.icns` made from it. Optional. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
 | `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. Optional; the Dock icon shows by default. |
+| `app.updates` | The `https` address of the folder an app gets its updates from; see [Updates](#updates). Optional. |
 | `build.command` | Builds the pages; runs in the app's folder through `sh -c`. Optional. |
 | `build.resources` | Folders to copy into `Contents/Resources`: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
 
@@ -248,6 +249,58 @@ refuses an app with one that isn't signed the same way.
 `zapp package --unsigned` makes the same image without a certificate or Apple,
 for trying it. macOS won't open its app on a Mac that downloads it, until the
 user allows it in System Settings, under Privacy & Security.
+
+### Updates
+
+An app `zapp package` made can replace itself with a newer version. Any web
+host that serves files works, such as GitHub Releases or a storage bucket. Name
+the folder in `zapp.json`:
+
+```json
+{ "app": { "id": "com.example.notes", "name": "Notes", "version": "1.1.0", "updates": "https://example.com/notes" } }
+```
+
+For GitHub Releases, that is
+`https://github.com/<owner>/<repository>/releases/latest/download`.
+
+`zapp package` then also fills `build/updates`:
+
+- `Notes-1.1.0.update`: the whole app, compressed.
+- `Notes-1.0.0-to-1.1.0.update`: a patch, with only what changed since the
+  release that address serves now.
+- `update-macos.json`: names the two, the new version, and the oldest macOS it
+  runs on.
+
+To release, upload the `.update` files first and `update-macos.json` last: an
+app looks for a new version there. Keep the whole app of the last release in
+place until the next `zapp package`, which makes its patch from it. Raise
+`app.version` for each release; an app only takes a higher one.
+
+The app says when to look and when to install, with `zapp/updates`:
+
+```ts
+import { checkForUpdate, installUpdate, updateReady } from "zapp/updates";
+
+app.spawn(async (): void => {
+  const found = attempt await checkForUpdate();   // downloads it and checks it
+});
+// in a view: updateReady() is the version that waits, or none
+<Button onPress={spawn(async (): void => { const installed = attempt await installUpdate(); })}>Restart to update</Button>
+```
+
+A copy gets the patch when it has the version the patch starts from, and the
+whole app when it's older or the patch doesn't work. It installs only an app
+that's whole, has the same `app.id`, is signed by the same developer, and says
+it's the version that was offered, so the host need not be trusted. When the
+new version doesn't start, the old one comes back and doesn't offer that
+version again.
+
+A copy that can't write to its own folder, such as one run from the disk
+image or in `/Applications` for a user who isn't an administrator, throws an
+`UpdateError` from `checkForUpdate`; link to your download there. `zapp dev`,
+`zapp build` and `zapp package --unsigned` make apps that take no updates.
+Save what must not be lost from a window's `onCloseRequest`: `installUpdate`
+asks each window first, as quitting does.
 
 ## Tests
 

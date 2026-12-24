@@ -18,6 +18,7 @@ import { Adaptive, App, AppOptions, Appearance, Border, Box, Button, ButtonKind,
 import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
 import { allScreens, primaryScreen } from "zapp/screen";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
+import { checkForUpdate, installUpdate, updateReady } from "zapp/updates";
 import { Notification, NotificationAction, NotificationClick, notify, removeNotification } from "zapp/notification";
 import { NotReady, Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
@@ -125,6 +126,31 @@ function notifyFromNative(answer: Signal<String>, sent: Signal<i32>): void {
   });
 }
 
+// Only a signed `zapp package` with zapp.json's app.updates takes updates.
+function lookForUpdate(answer: Signal<String>): void {
+  answer.set("looking…");
+  spawn(async move (): void => {
+    const found = attempt await checkForUpdate();
+    match (found) {
+      success(version) => match (version) {
+        some(number) => answer.set(`${number} is ready`);
+        none => answer.set("nothing newer");
+      }
+      failure(error) => answer.set(copy error.message);
+    }
+  });
+}
+
+function install(answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const installed = attempt await installUpdate();
+    match (installed) {
+      success => {}
+      failure(error) => answer.set(copy error.message);
+    }
+  });
+}
+
 // A click as the native row and the page's log show it: the notification's
 // id, then the button pressed and what was typed.
 function clickLine(in click: NotificationClick): String {
@@ -207,6 +233,7 @@ function run(): i32 {
   // each one.
   const clicked = signal("");
   const notified = signal("nothing yet");
+  const updates = signal("not checked");
   const notifications = signal(i32(0));
   app.onNotificationClick(move (click: NotificationClick): void => clicked.set(clickLine(in click)));
   app.onReopen(move (visibleWindows: boolean): void => {
@@ -440,6 +467,14 @@ function run(): i32 {
           <Button size={ControlSize.small} onPress={notifyFromNative(notified, notifications)}>Notify</Button>
           <Button size={ControlSize.small} onPress={removeNotification(`native-${notifications.get()}`)}>Remove Last</Button>
           <Text lines={1} style={{ width: Length.grow(1) }}>{notified}; last clicked: {clicked.get() == "" ? "none" : clicked.get()}</Text>
+        </Row>
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text color={Color.secondaryLabel}>Updates:</Text>
+          <Button size={ControlSize.small} onPress={lookForUpdate(updates)}>Check</Button>
+          <Show when={(updateReady() ?? "") != ""}>
+            <Button size={ControlSize.small} onPress={install(updates)}>Install and Restart</Button>
+          </Show>
+          <Text lines={1} style={{ width: Length.grow(1) }}>{updates}</Text>
         </Row>
         <WebView entry="web/index.html" ref={page} inspectable zoom={pageZoom} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} />
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>

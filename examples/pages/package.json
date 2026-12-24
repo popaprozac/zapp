@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun web/index.html web/settings.html --port 0",
-    "build": "bun build web/index.html web/settings.html --outdir web/dist --production",
+    "build": "rm -rf web/dist && bun build web/index.html web/settings.html --outdir web/dist --production",
     "check": "tsc -p web"
   },
   "dependencies": {

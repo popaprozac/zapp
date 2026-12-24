@@ -43,6 +43,7 @@ State that several windows or deep views share goes in a module-level
 | `zapp/menu` | `Menu`, `MenuItem`, `Shortcut`, and `defaultMenu()`, for the menu bar and context menus |
 | `zapp/clipboard`, `zapp/dialog`, `zapp/shell` | The same calls for Z code |
 | `zapp/notification` | `notify` (with `Notification` and its `NotificationAction` buttons, which can take typed text), `removeNotification`, `permission`, and `requestPermission`, for the notification center; clicks and buttons go to `app.onNotificationClick` as a `NotificationClick` |
+| `zapp/updates` | `checkForUpdate`, `updateReady` and `installUpdate` (with `UpdateError`): the app replaces itself with a newer version `zapp package` made |
 
 Core code is in `src/`; everything that calls AppKit or WebKit is in
 `src/macos/`, behind the traits in `src/host.zs` and `src/platform.zs`. The
@@ -52,7 +53,7 @@ full contract is in [docs/architecture.md](../../docs/architecture.md).
 
 ```sh
 cd packages/zapp
-for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate menu devserver tray; do z test tests/$t.test.zs; done
+for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate menu devserver tray updates; do z test tests/$t.test.zs; done
 (cd smoke && z run main.zs)   # opens a window and drives it; exits 0 when every check passes
 ```
 
