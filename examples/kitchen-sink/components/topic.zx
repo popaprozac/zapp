@@ -1,0 +1,29 @@
+// A topic's native half: its name over its cards, in a scroll of its own, so
+// each topic starts at its top.
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Box, Column, Font, FontWeight, Row, Scroll, SystemFont, Text, View } from "zapp";
+import { nativeBlue } from "../look.zs";
+
+export struct TopicProps {
+  title: String;
+  children: Array<View>;
+}
+
+export function Topic(props: TopicProps): View {
+  const { title, children } = move props;
+  return (
+    <Scroll>
+      <Column style={{ width: Length.grow(1), padding: Insets.axes(20, 22), gap: 14 }}>
+        <Row style={{ gap: 10, alignY: Align.center }}>
+          <Text font={Font.system(SystemFont({ size: 22, weight: FontWeight.bold }))}>{title}</Text>
+          <Row style={{ padding: Insets.axes(8, 2) }} box={Box({ background: nativeBlue(0.14), radius: 9 })}>
+            <Text font={Font.system(SystemFont({ size: 11, weight: FontWeight.semibold }))} color={nativeBlue(1)}>Native views</Text>
+          </Row>
+        </Row>
+        <Column style={{ width: Length.grow(1), gap: 14 }} children={children} />
+      </Column>
+    </Scroll>
+  );
+}

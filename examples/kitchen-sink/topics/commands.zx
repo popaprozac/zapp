@@ -1,0 +1,34 @@
+@thread(main);
+
+import { Align, Style } from "layout";
+import { Async, Button, Color, Progress, ProgressKind, Row, Text, View } from "zapp";
+import { openWindow } from "zapp/window";
+import { Card } from "../components/card.zs";
+import { Topic } from "../components/topic.zs";
+import { state } from "../state.zs";
+
+export function commandsTopic(): View {
+  const { person, fullName } = state.get();
+  return (
+    <Topic title="Commands">
+      <Card title="Full name" detail={`Loaded in Z for ${person.get()}, whom the page picks. The page waits for the same value as a promise.`}>
+        <Async
+          status={fullName.state()}
+          loading={
+            <Row style={{ gap: 8, alignY: Align.center }}>
+              <Progress kind={ProgressKind.spinner} />
+              <Text color={Color.secondaryLabel}>Loading…</Text>
+            </Row>
+          }
+          failed={reason => <Text>Couldn't load: {reason}</Text>}
+          ready={<Text>{try fullName.get()}</Text>}
+        />
+      </Card>
+      <Card title="More loading" detail="Controls loads a value on a worker thread, and a profile with a spinner and a retry.">
+        <Row>
+          <Button onPress={openWindow("controls")}>Open Controls</Button>
+        </Row>
+      </Card>
+    </Topic>
+  );
+}

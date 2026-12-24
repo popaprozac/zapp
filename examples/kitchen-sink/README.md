@@ -3,58 +3,81 @@
 One app that uses all of Zapp, to click through by hand after a change. It
 is written in `.zx`, Z with its views as markup, and
 [zx](../../packages/js/zx) compiles each `.zx` to the `.zs` beside it, which
-git ignores. `main.zx` builds the App and its main window, `windows/` has one
-file per window it opens by name, `components/` has the views those windows
-use as tags (`<FormRow>`, `<PaintedCard>`), and `state.zs` is plain Z for the
-state the whole app shares. It opens one window, and its buttons open the
-others. It keeps running with no windows: its Dock icon then opens the
-main window again, rebuilt from its named window with the values its
-signals kept, and Quit ends it. An icon in the menu bar shows the shared count;
-a click opens a panel under it with the count, Add One, Reset, and Open
-Controls, and a right-click opens its menu, where Show in Dock hides the
-Dock icon and the menu bar. The Dock icon carries the count as a badge, and
-its menu adds Add One. The app's icon is `Zapp.icon`, made with Apple's Icon
-Composer, so `zapp build` takes Xcode 26 or later here. ⌃⌥⌘K, a global shortcut, brings the main window
-forward from any app, or opens it again.
+git ignores.
 
-- **Zapp progress**: a sidebar of native views (buttons, `Show`,
-  `Pressable`, a `DropTarget` that takes files from Finder, text in the
-  bundled `skeleton` font) beside a WebView. Show details and the painted
-  card's Fade and Spread use `animate`: the details grow open and shrink shut
-  while the views below them slide, the card fades, and Spread changes its
-  `gap`, so what's in it moves apart. The window's `size` signal
-  shows its size as you drag an edge; Default and Larger animate it there. The
-  page shares signals with Z, waits for a full name Z loads for the picked
-  person (Nobody fails), calls Z commands (one as a cancellable task),
-  posts on a channel, and tries every platform grant: clipboard, shell,
-  dialogs (sheets on the page's window), downloads, notifications, window
-  controls and state, and context menus. A row of native buttons shows
-  dialogs from Z: two
-  as sheets on the window, through `mainWindow`, and one as the app's own
-  panel, through `zapp/dialog`. Notify posts a notification from Z with Mark
-  Done, Reply (a text field) and Delete (in red), and Remove Last takes the
-  newest away; the line beside them, and the page's log, show the last one
-  clicked with its button and text, also one used after quitting the app. The
-  page's notification has a Reply field too. Updates: Check looks for a newer
-  version, and Install and Restart shows once one is ready; that takes a signed
-  `zapp package` with `app.updates` in `zapp.json`, which this example leaves
-  out, so Check finds nothing newer. Under the page, a row acts on it through a
-  `WebViewRef`: Reload, Back and Forward (the page's #history link makes an
-  entry to go back from), and Read, which runs a script in the page and shows
-  the JSON it returns. The menu
-  bar has a Demo menu. The app names each window below with `app.windows()`;
-  a row of native buttons opens them with `openWindow` from `zapp/window`,
-  and the page's Windows section with `openWindow` from
-  `@zapp/client/window`. Its Sticky note button is refused: the page's bridge
-  doesn't list that window. Each press opens another, except Controls, which
-  opens once and comes to the front. Team chat and Design chat open the chat
-  with a key, once per room, Close chats closes every chat with
-  `closeWindow`, and a line beside them counts `allWindows()` and names
-  `focusedWindow()` and the display it's on. The System line reads
-  `appActive()`, `appearance()` and `allScreens()`, and counts `app.onWake`;
-  it updates as you switch apps, change the appearance, plug in a display,
-  or sleep the Mac. The Sticky note line shows the note's `position` and
-  animates it to the top-left or top-right of the primary display.
+- `main.zx` builds the App: its menus, tray, Dock icon, shortcut, and the
+  page's bridge.
+- `windows/` has one file per window the app opens by name.
+- `topics/` has the main window's native cards, one file per topic.
+- `components/` has the views those use as tags (`<Card>`, `<FormRow>`).
+- `web/` is the page, with a `<section>` for each of its cards.
+- `state.zs` is plain Z for the state the whole app shares.
+
+It keeps running with no windows: its Dock icon then opens the main window
+again, rebuilt from its named window with the values its signals kept, and
+Quit ends it. An icon in the menu bar shows the shared count; a click opens a
+panel under it with the count, Add One, Reset, and Open Controls, and a
+right-click opens its menu, where Show in Dock hides the Dock icon and the
+menu bar. The Dock icon carries the count as a badge, and its menu adds Add
+One. The menu bar has a Demo menu. ⌃⌥⌘K, a global shortcut, brings the main
+window forward from any app, or opens it again. The app's icon is `Zapp.icon`,
+made with Apple's Icon Composer, so `zapp build` takes Xcode 26 or later here.
+
+## The main window
+
+The sidebar is a native `List` of topics. Beside it, the picked topic shows
+twice: its native half in `topics/`, and its web half in a `WebView`. The page
+stays loaded as the topic changes: it reads the `topic` signal from its bridge
+and shows the sections whose `data-topic` lists it. The page posts a line for
+each thing it does on a channel, and the bar under both halves shows the last
+one. Both halves run to the window's top edge (`TitleBar.hidden`), and
+`look.zs` has their colors for light and dark. To add
+a topic, add a row to `topicRows` and a `Show` in `windows/main.zx`, a file in
+`topics/`, and sections in `web/index.html`.
+
+- **Overview**: the shared count, a signal both halves read and write, and a
+  native text field the page reads as you type. The page also calls Z here, as
+  under Commands. Right-click the sidebar for a menu.
+- **Views**: button kinds and sizes, a `Pressable`, `Show` and a painted card
+  whose Fade and Spread use `animate`, text in the bundled Space Grotesk font, and
+  a color for each appearance. The page has its own native context menus, and
+  a drag region that moves the window.
+- **Windows**: opens the windows below by the names `app.windows()` gave them,
+  with `openWindow` from `zapp/window` on one side and from
+  `@zapp/client/window` on the other. The page's Sticky Note button is refused:
+  its bridge doesn't list that window. Team Chat and Design Chat open the chat
+  with a key, once per room, and Close All closes every chat with
+  `closeWindow`. The line under them counts `allWindows()` and names
+  `focusedWindow()` and its display. This window's `size` signal shows its size
+  as you drag an edge, and Default Size and Larger animate it there; the sticky
+  note's `position` does the same. The page has commands for the window it is
+  in, and its state as two-way signals.
+- **Dialogs and Files**: from Z, two sheets on the window through its
+  `WindowRef`, the app's own panel through `zapp/dialog`, and a `DropTarget`
+  that takes files from Finder. From the page, the same dialogs as sheets, the
+  browser's own, and downloads.
+- **Notifications**: Notify posts one with Mark Done, Reply (a text field) and
+  Delete (in red), and Remove Last takes the newest away. The card below, and
+  the bar, show the last one clicked with its button and text, also one
+  used after quitting the app.
+- **Commands**: the page calls Z functions, one as a task it can cancel, and
+  waits for a full name Z loads for the picked person (Nobody fails). The
+  native half shows the same value with `Async`.
+- **System**: `appActive()`, `appearance()`, `allScreens()` and a count of
+  `app.onWake`, which update as you switch apps, change the appearance, plug in
+  a display, or sleep the Mac, and the last `kitchensink://` link opened. The
+  page copies to and pastes from the Mac's clipboard, and has links that open
+  in the browser.
+- **Web View**: Reload, Back, Forward, and Read, which runs a script in the
+  page and shows the JSON it returns, all through a `WebViewRef`; the page's
+  zoom; and the page in windows with stores of their own. The page counts its
+  visits, and its history link makes an entry to go back from.
+- **Updates**: Check looks for a newer version, and Install and Restart shows
+  once one is ready. That takes a signed `zapp package` with `app.updates` in
+  `zapp.json`, which this example leaves out, so Check finds nothing newer.
+
+## The other windows
+
 - **Controls**: every form control, bound to signals that the text beside
   each one reads back, an async value loaded with `spawn`, and the picked
   person's profile from two `memo`s that load, under an `Errored` and a
@@ -96,11 +119,12 @@ forward from any app, or opens it again.
   General field with focus: Name when the window opens, Email after Edit
   email, and whichever the user moves to.
 - **Private page** and **Work page**: the main window's page in a window of
-  its own, with the same bridge. Its Storage section counts the page's visits
-  in `localStorage`. Private page's `WebView` is `WebStorage.ephemeral`, so
-  each one opens at 1; Work page's is `WebStorage.named("work")`, so its count
-  goes on across windows and launches, apart from the main window's, which
-  uses the app's shared store.
+  its own, with the same bridge, so it follows the topic picked in the main
+  window. Its Storage card counts the page's visits in `localStorage`. Private
+  page's `WebView` is `WebStorage.ephemeral`, so each one opens at 1; Work
+  page's is `WebStorage.named("work")`, so its count goes on across windows
+  and launches, apart from the main window's, which uses the app's shared
+  store.
 
 ## Run it
 
@@ -120,4 +144,5 @@ signed `build/Kitchen Sink.app` instead:
 zapp build
 ```
 
-`fonts/skeleton.ttf` is under the MIT License; see `fonts/skeleton.LICENSE`.
+`fonts/SpaceGrotesk-Bold.ttf` is under the SIL Open Font License; see
+`fonts/SpaceGrotesk-Bold.LICENSE`.

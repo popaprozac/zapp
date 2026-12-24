@@ -1,133 +1,186 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Zapp progress</title>
-<style>
-  :root { color-scheme: light dark; font: 13px -apple-system, system-ui; }
-  body { margin: 12px; }
-  h2 { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .04em; opacity: .6; }
-  section { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  button { font: inherit; }
-  input { font: inherit; width: 180px; }
-  .value { font-weight: 600; }
-  .titlebar { display: flex; gap: 8px; align-items: center; padding: 8px 10px; margin: -12px -12px 8px; background: #8882; user-select: none; -webkit-user-select: none; cursor: default; }
-  #ctx-box { padding: 14px; border: 1px dashed #8888; border-radius: 6px; -webkit-user-select: none; user-select: none; }
-  #log { margin-top: 10px; font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 180px; overflow: auto; border-top: 1px solid #8884; padding-top: 6px; }
-</style>
+<title>Kitchen Sink</title>
+<link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <div class="titlebar" data-zapp-drag>
-    <span>Page title bar: drag here to move the window (data-zapp-drag)</span>
-    <button id="tb-button">a button in it still clicks</button>
-    <input id="tb-field" placeholder="a field in it still edits">
-  </div>
-  <h2>Signals (shared with Z)</h2>
-  <section>
-    count = <span id="count" class="value"></span>
-    <button id="plus">Page +1</button>
-    · native text field says <span id="note" class="value"></span>
-  </section>
+  <header>
+    <h1 id="topic"></h1>
+    <span class="badge">Web page</span>
+  </header>
 
-  <h2>A value Z loads (a promise in the page)</h2>
-  <section>
-    <select id="person"><option>Ada</option><option>Grace</option><option>Nobody</option></select>
-    full name = <span id="full-name" class="value"></span>
-    · Z takes 1.2 s to find it, and Nobody fails
-  </section>
+  <main>
+    <section data-topic="Overview">
+      <h2>Shared count</h2>
+      <div class="row spread">
+        <output id="count"></output>
+        <button id="plus" class="primary">Add one</button>
+      </div>
+      <p>The same signal, read and written from JavaScript.</p>
+    </section>
+    <section data-topic="Overview">
+      <h2>Note</h2>
+      <div id="note" class="value"></div>
+      <p>From the native text field beside this page.</p>
+    </section>
 
-  <h2>Storage (this WebView's store)</h2>
-  <section>
-    <span id="visits" class="value"></span>
-    · the main window's page shares the app's store; Private page's is gone when it closes; Work page's is its own and kept
-  </section>
+    <section data-topic="Views">
+      <h2>Native menus</h2>
+      <div id="ctx-box" class="box">Right-click here for the page's own native menu</div>
+      <div class="row"><button id="ctx-at">Menu under this button</button></div>
+      <p>Right-click anywhere else for WebKit's menu, with no Reload.</p>
+    </section>
+    <section data-topic="Views">
+      <h2>Drag region</h2>
+      <div class="box row" data-zapp-drag>
+        <span>Drag here to move the window</span>
+        <button id="tb-button">Still clicks</button>
+        <input id="tb-field" placeholder="Still edits">
+      </div>
+      <p>Marked with <code>data-zapp-drag</code>, for a title bar drawn by the page.</p>
+    </section>
 
-  <h2>Z commands</h2>
-  <section>
-    <input id="name" placeholder="your name"> <button id="greet">Greet via Z</button>
-    <button id="slow">Greet slowly (3 s task)</button> <button id="cancel-slow">Cancel</button>
-  </section>
+    <section data-topic="Windows">
+      <h2>Open a window</h2>
+      <div class="row">
+        <button id="win-controls">Controls</button>
+        <button id="win-chat">Chat</button>
+        <button id="win-list">List</button>
+        <button id="win-images">Images</button>
+        <button id="win-dates">Notes and Dates</button>
+        <button id="win-library">Library</button>
+        <button id="win-settings">Settings</button>
+        <button id="win-sticky" class="danger">Sticky Note</button>
+      </div>
+      <p>This page may open the windows its bridge lists. Sticky Note isn't one, so Z refuses it.</p>
+    </section>
+    <section data-topic="Windows">
+      <h2>This window</h2>
+      <div class="row">
+        <button id="win-min">Minimize</button>
+        <button id="win-zoom">Zoom</button>
+        <button id="win-close" class="danger">Close</button>
+      </div>
+      <p>Commands, for the window this page is in.</p>
+    </section>
+    <section data-topic="Windows">
+      <h2>Window state</h2>
+      <div class="row">
+        <button id="sig-full">Full screen</button>
+        <button id="sig-zoom">Zoomed</button>
+        <button id="sig-min">Minimized</button>
+      </div>
+      <div id="state" class="row"></div>
+      <p>Two-way signals: set here, or by the window itself.</p>
+    </section>
 
-  <h2>Windows (opened by name, windowOpen grant)</h2>
-  <section>
-    <button id="win-controls">Controls (opens once)</button>
-    <button id="win-chat">Chat</button>
-    <button id="win-list">List</button>
-    <button id="win-images">Images</button>
-    <button id="win-dates">Notes and Dates</button>
-    <button id="win-library">Library</button>
-    <button id="win-settings">Settings</button>
-    <button id="win-sticky">Sticky note (not on this page's list: refused)</button>
-  </section>
+    <section data-topic="Dialogs and Files">
+      <h2>Native dialogs</h2>
+      <div class="row">
+        <button id="open1">Open file…</button>
+        <button id="openN">Open files…</button>
+        <button id="dir">Choose folder…</button>
+        <button id="save">Save as…</button>
+        <button id="ask">Ask…</button>
+      </div>
+      <p>Sheets on this window. Save as writes nothing.</p>
+    </section>
+    <section data-topic="Dialogs and Files">
+      <h2>The browser's own</h2>
+      <div class="row">
+        <button id="js-alert">alert()</button>
+        <button id="js-confirm">confirm()</button>
+        <button id="js-prompt">prompt()</button>
+      </div>
+      <input id="picker" type="file" multiple aria-label="Files">
+      <p>They work as in a browser, as sheets.</p>
+    </section>
+    <section data-topic="Dialogs and Files">
+      <h2>Downloads</h2>
+      <div class="row">
+        <button id="csv">CSV from a blob</button>
+        <button id="txt">Note from a data link</button>
+        <button id="own">One of the app's files</button>
+      </div>
+      <p>The first two go to Downloads. The app's own files are refused.</p>
+    </section>
 
-  <h2>Clipboard</h2>
-  <section>
-    <input id="clip" value="copied from a Zapp page"> <button id="copy">Copy</button> <button id="paste">Paste</button>
-  </section>
+    <section data-topic="Notifications">
+      <h2>From the page</h2>
+      <div class="row">
+        <button id="notify" class="primary">Notify</button>
+        <button id="unnotify">Remove last</button>
+      </div>
+      <p>A click or a reply shows in the bar below, even after quitting the app.</p>
+    </section>
 
-  <h2>Shell</h2>
-  <section>
-    <button id="web">Open zapp repo in browser</button>
-    <button id="file">Try opening file:///etc/hosts (refused)</button>
-  </section>
+    <section data-topic="Overview, Commands">
+      <h2>Ask Z</h2>
+      <div class="row">
+        <input id="name" value="Ada" aria-label="Your name">
+        <button id="greet" class="primary">Greet</button>
+        <button id="slow">Slowly</button>
+      </div>
+      <p>Z's answer shows in the bar below. The slow one takes 3 s and can be canceled.</p>
+    </section>
+    <section data-topic="Commands">
+      <h2>Full name</h2>
+      <div class="row">
+        <select id="person" aria-label="Person"><option>Ada</option><option>Grace</option><option>Nobody</option></select>
+        <span id="full-name" class="value"></span>
+      </div>
+      <p>Picking a person has Z load their full name. Nobody fails.</p>
+    </section>
 
-  <h2>Notifications</h2>
-  <section>
-    <button id="notify">Notify from the page</button>
-    <button id="unnotify">Remove the last</button>
-    A click on one or a reply, even after quitting the app, shows in the log.
-  </section>
+    <section data-topic="System">
+      <h2>Clipboard</h2>
+      <div class="row">
+        <input id="clip" value="Copied from a Zapp page" aria-label="Text to copy">
+        <button id="copy">Copy</button>
+        <button id="paste">Paste</button>
+      </div>
+      <div id="clip-result" class="value">Nothing copied or pasted yet.</div>
+      <p>Z writes the field's text to the Mac's clipboard, and reads back what any app put there.</p>
+    </section>
+    <section data-topic="System">
+      <h2>Open a link</h2>
+      <div class="row">
+        <button id="web">Zapp on GitHub</button>
+        <button id="file">A file:// link</button>
+      </div>
+      <p>The first opens in your browser. Z refuses the second.</p>
+    </section>
 
-  <h2>Dialogs (sheets on this window)</h2>
-  <section>
-    <button id="open1">Open file…</button>
-    <button id="openN">Open files…</button>
-    <button id="dir">Choose folder…</button>
-    <button id="save">Save as… (writes nothing)</button>
-    <button id="ask">Ask a question</button>
-  </section>
+    <section data-topic="Web View">
+      <h2>Storage</h2>
+      <div id="visits" class="value"></div>
+      <p>Counted in <code>localStorage</code>. This page in another store has its own count.</p>
+    </section>
+    <section data-topic="Web View">
+      <h2>Links</h2>
+      <div class="row">
+        <button id="popup">window.open()</button>
+        <a href="https://example.com" target="_blank">A new tab</a>
+        <a id="history" href="#history">A step in history</a>
+      </div>
+      <p>The first two open in your browser. After the last, Back returns.</p>
+    </section>
 
-  <h2>New in step 4</h2>
-  <section>
-    <button id="csv">Download CSV (blob → ~/Downloads)</button>
-    <button id="txt">Download note (data: → ~/Downloads)</button>
-    <button id="own">Download a zapp:// file (cancelled)</button>
-    <button id="popup">window.open example.com</button>
-    <a href="https://example.com" target="_blank">target=_blank link</a>
-    <a id="history" href="#history">#history link (a history entry: Back from Z returns)</a>
-  </section>
+    <section data-topic="Web View">
+      <h2>User agent</h2>
+      <div id="agent" class="value"></div>
+      <p>WebKit's, with the ending Z gave this view.</p>
+    </section>
 
-  <h2>Page dialogs (sheets)</h2>
-  <section>
-    <button id="js-alert">alert()</button>
-    <button id="js-confirm">confirm()</button>
-    <button id="js-prompt">prompt()</button>
-    <label>&lt;input type=file multiple&gt; <input id="picker" type="file" multiple></label>
-  </section>
+    <section data-topic="Updates">
+      <h2>The last look</h2>
+      <div id="updates" class="value"></div>
+      <p>Only Z can replace the app. The page follows along through a signal.</p>
+    </section>
+  </main>
 
-  <h2>This window (from the page)</h2>
-  <section>
-    <button id="win-min">win.minimize()</button>
-    <button id="win-zoom">win.zoom()</button>
-    <button id="win-close">win.close() (quits the demo)</button>
-  </section>
-
-  <h2>Window state (two-way signals)</h2>
-  <section>
-    <span id="state">…</span>
-    <button id="sig-full">fullscreen.set(!fullscreen)</button>
-    <button id="sig-zoom">zoomed.set(!zoomed)</button>
-    <button id="sig-min">minimized.set(true)</button>
-  </section>
-
-  <h2>Page context menus</h2>
-  <section>
-    <div id="ctx-box">Right-click here: the page's own native menu</div>
-    <button id="ctx-at">Menu under this button</button>
-    <span>· right-click anywhere else: WebKit's menu, with no Reload</span>
-  </section>
-
-  <div id="log"></div>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

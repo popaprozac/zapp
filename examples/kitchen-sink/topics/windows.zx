@@ -1,0 +1,83 @@
+@thread(main);
+
+import math from "std/math";
+import { Length, Size, Style } from "layout";
+import { Button, ButtonKind, Row, Spacer, View, animate } from "zapp";
+import { allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
+import { allScreens } from "zapp/screen";
+import { Card } from "../components/card.zs";
+import { Topic } from "../components/topic.zs";
+import { state, stickyCorner } from "../state.zs";
+
+// The names are the ones main.zx gave app.windows(); the page's half opens the
+// same ones.
+export function windowsTopic(): View {
+  const { window, size, fullscreen, zoomed, focused, stickyAt } = state.get();
+  return (
+    <Topic title="Windows">
+      <Card title="Open a window" detail="Controls and Sticky Note open once and come to the front. The rest open another each time.">
+        <Row style={{ gap: 8 }}>
+          <Button onPress={openWindow("controls")}>Controls</Button>
+          <Button onPress={openWindow("chat")}>Chat</Button>
+          <Button onPress={openWindow("list")}>List</Button>
+          <Button onPress={openWindow("images")}>Images</Button>
+        </Row>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={openWindow("dates")}>Notes and Dates</Button>
+          <Button onPress={openWindow("library")}>Library</Button>
+          <Button onPress={openWindow("settings")}>Settings</Button>
+        </Row>
+      </Card>
+      {/* A key opens one window per key: the team room comes to the front if it's open. */}
+      <Card title="One window per key" detail={`${allWindows().length} open. Focused: ${focusedLabel()}.`}>
+        <Row style={{ width: Length.grow(1), gap: 8 }}>
+          <Button onPress={openWindow("chat", "team")}>Team Chat</Button>
+          <Button onPress={openWindow("chat", "design")}>Design Chat</Button>
+          <Spacer />
+          <Button onPress={closeWindow("chat")}>Close All</Button>
+        </Row>
+      </Card>
+      <Card
+        title="This window"
+        detail={`${i32(math.trunc(size.get().width + 0.5))} x ${i32(math.trunc(size.get().height + 0.5))}, which follows its edges as you drag. Full screen ${fullscreen.get() ? "on" : "off"}, zoomed ${zoomed.get() ? "on" : "off"}, focused ${focused.get() ? "yes" : "no"}.`}
+      >
+        <Row style={{ gap: 8 }}>
+          <Button onPress={animate(() => size.set(Size({ width: 1080, height: 700 })))}>Default Size</Button>
+          <Button onPress={animate(() => size.set(Size({ width: 1400, height: 860 })))}>Larger</Button>
+        </Row>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={window.center()}>Center</Button>
+          <Button onPress={window.zoom()}>Zoom</Button>
+          <Button kind={ButtonKind.destructive} onPress={window.close()}>Close</Button>
+        </Row>
+      </Card>
+      <Card title="Sticky note" detail={`At ${i32(stickyAt.get().x)}, ${i32(stickyAt.get().y)}. Drag it, or send it to a corner.`}>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={openWindow("sticky")}>Open</Button>
+          <Button onPress={animate(() => stickyAt.set(stickyCorner(true)))}>Top Left</Button>
+          <Button onPress={animate(() => stickyAt.set(stickyCorner(false)))}>Top Right</Button>
+        </Row>
+      </Card>
+    </Topic>
+  );
+}
+
+// The focused window by name and key, and the display it's on.
+function focusedLabel(): String {
+  match (focusedWindow()) {
+    some(open) => {
+      const on = screenName(open.screen);
+      if (open.key == "") return `${open.name}, on ${on}`;
+      return `${open.name} ${open.key}, on ${on}`;
+    }
+    none => return "none";
+  }
+}
+
+function screenName(id: u32): String {
+  const screens = allScreens();
+  for (const screen of screens) {
+    if (screen.id == id) return copy screen.name;
+  }
+  return "no display";
+}

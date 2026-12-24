@@ -1,0 +1,72 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Adaptive, Border, Box, Button, ButtonKind, Color, Column, ControlSize, CustomFont, Font, PressState, Pressable, Rgb, Row, Show, Text, View, animate, signal } from "zapp";
+import { Card } from "../components/card.zs";
+import { PaintedCard } from "../components/painted-card.zs";
+import { Topic } from "../components/topic.zs";
+
+export function viewsTopic(): View {
+  const pressed = signal(i32(0));
+  const cardPresses = signal(i32(0));
+  const details = signal(false);
+  return (
+    <Topic title="Views">
+      <Card title="Buttons" detail={`Four kinds and three sizes. Pressed ${pressed.get()} times.`}>
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          <Button kind={ButtonKind.primary} onPress={pressed.set(pressed.get() + 1)}>Primary</Button>
+          <Button onPress={pressed.set(pressed.get() + 1)}>Standard</Button>
+          <Button kind={ButtonKind.destructive} onPress={pressed.set(pressed.get() + 1)}>Delete</Button>
+          <Button kind={ButtonKind.plain} onPress={pressed.set(pressed.get() + 1)}>Plain</Button>
+        </Row>
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          <Button size={ControlSize.small} onPress={pressed.set(pressed.get() + 1)}>Small</Button>
+          <Button onPress={pressed.set(pressed.get() + 1)}>Regular</Button>
+          <Button size={ControlSize.large} onPress={pressed.set(pressed.get() + 1)}>Large</Button>
+        </Row>
+      </Card>
+      <Card title="Pressable" detail="A button with a look of its own. It follows the pointer and keyboard focus.">
+        <Pressable
+          onPress={cardPresses.set(cardPresses.get() + 1)}
+          label="Pressable card"
+          style={{ width: Length.grow(1), padding: Insets.all(10) }}
+          box={(state: PressState) => Box({
+            background: state.pressed() ? Color.accent : state.hovered() ? Color.selection : Color.background,
+            border: Border({ width: 1, color: state.focused() ? Color.accent : Color.separator }),
+            radius: 8,
+          })}
+        >
+          {(state: PressState) => (
+            <Text color={state.pressed() ? Color.onAccent : Color.label}>Pressed {cardPresses} times</Text>
+          )}
+        </Pressable>
+      </Card>
+      <Card title="Motion" detail="The details grow open and shrink shut, and the views below them slide.">
+        <Button onPress={animate(() => details.set(!details.get()))}>{details.get() ? "Hide Details" : "Show Details"}</Button>
+        <Show when={details}>
+          <Column
+            style={{ width: Length.grow(1), padding: Insets.all(10) }}
+            box={Box({ background: Color.background, border: Border({ width: 1 }), radius: 8 })}
+          >
+            <Text>Made when it's shown, gone when it's hidden.</Text>
+          </Column>
+        </Show>
+        <PaintedCard title="A painted card" />
+      </Card>
+      <Card title="Fonts and colors" detail="A font the app ships, cut short after two lines, and a color for each appearance.">
+        <Text lines={2} font={Font.custom(CustomFont({ family: "Space Grotesk", size: 24 }))}>
+          Space Grotesk comes with the app. It wraps to two lines, then cuts itself short with an ellipsis, however much more there is to read.
+        </Text>
+        <Row
+          style={{ width: Length.grow(1), padding: Insets.axes(10, 6) }}
+          box={Box({
+            background: Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0.85, blue: 0.6 }), dark: Rgb({ red: 0.15, green: 0.25, blue: 0.55 }) })),
+            radius: 6,
+          })}
+        >
+          <Text>Peach in light, navy in dark</Text>
+        </Row>
+      </Card>
+    </Topic>
+  );
+}

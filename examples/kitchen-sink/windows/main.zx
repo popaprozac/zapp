@@ -1,0 +1,127 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import Foundation from "Foundation/Foundation.h";
+import { Box, Color, Column, Font, Image, ImageSource, List, Row, Show, SystemFont, Text, TextStyle, View, WebView } from "zapp";
+import { Bridge } from "zapp/bridge";
+import { MenuItem } from "zapp/menu";
+import { Sidebar, TitleBar, Window } from "zapp/window";
+import { hairline, paneColor } from "../look.zs";
+import { state } from "../state.zs";
+import { commandsTopic } from "../topics/commands.zs";
+import { dialogsTopic } from "../topics/dialogs.zs";
+import { notificationsTopic } from "../topics/notifications.zs";
+import { overviewTopic } from "../topics/overview.zs";
+import { systemTopic } from "../topics/system.zs";
+import { updatesTopic } from "../topics/updates.zs";
+import { viewsTopic } from "../topics/views.zs";
+import { webViewTopic } from "../topics/web-view.zs";
+import { windowsTopic } from "../topics/windows.zs";
+
+export struct TopicRow {
+  name: String;     // the page's sections go by it too
+  symbol: String;
+}
+
+// The main window: topics in a sidebar, and beside it the picked topic twice,
+// as native views and as a web page. The page is one view, and it stays as the
+// topic changes: it reads the topic from its bridge and shows its own half.
+//
+// The title bar is hidden, so both halves run to the window's top edge. The
+// sidebar keeps its rows below the traffic lights, and the user can't hide it,
+// as the window has no toggle to show it again. The window opens by name, so the
+// Dock icon can build it again after it closes: its signals keep their values,
+// and its page loads again.
+export function mainWindow(bridge: Bridge): Window {
+  const { picked, topic, window, page, size, fullscreen, minimized, zoomed, focused, pageZoom, last } = state.get();
+  return (
+    <Window
+      title="Kitchen Sink"
+      ref={window}
+      size={size}
+      minWidth={960}
+      minHeight={480}
+      maxWidth={1600}
+      titleBar={TitleBar.hidden}
+      fullscreen={fullscreen}
+      minimized={minimized}
+      zoomed={zoomed}
+      focused={focused}
+    >
+      <Sidebar width={206} minWidth={180} maxWidth={220} collapsible={false} contextMenu={sidebarItems()}>
+        <List<TopicRow> items={topicRows()} key={(in row) => copy row.name} rowHeight={30} selection={picked}>
+          {row => topicRow(row)}
+        </List>
+        <Row style={{ padding: Insets.axes(20, 12) }}>
+          <Text font={Font.system(SystemFont({ size: 11 }))} color={Color.secondaryLabel}>{`Kitchen Sink ${appVersion()}`}</Text>
+        </Row>
+      </Sidebar>
+      <Column box={Box({ background: paneColor() })}>
+        <Row style={{ width: Length.grow(1), height: Length.grow(1) }}>
+          <Show when={topic.get() == "Overview"}>{overviewTopic()}</Show>
+          <Show when={topic.get() == "Views"}>{viewsTopic()}</Show>
+          <Show when={topic.get() == "Windows"}>{windowsTopic()}</Show>
+          <Show when={topic.get() == "Dialogs and Files"}>{dialogsTopic()}</Show>
+          <Show when={topic.get() == "Notifications"}>{notificationsTopic()}</Show>
+          <Show when={topic.get() == "Commands"}>{commandsTopic()}</Show>
+          <Show when={topic.get() == "System"}>{systemTopic()}</Show>
+          <Show when={topic.get() == "Web View"}>{webViewTopic()}</Show>
+          <Show when={topic.get() == "Updates"}>{updatesTopic()}</Show>
+          <Row style={{ width: Length.fixed(1), height: Length.grow(1) }} box={Box({ background: hairline() })} />
+          <WebView entry="web/index.html" ref={page} inspectable zoom={pageZoom} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
+        </Row>
+        <Row style={{ width: Length.grow(1), height: Length.fixed(1) }} box={Box({ background: hairline() })} />
+        <Row style={{ width: Length.grow(1), height: Length.fixed(32), padding: Insets.axes(16, 0), gap: 8, alignY: Align.center }}>
+          <Image source={ImageSource.symbol("waveform.path.ecg")} font={Font.system(SystemFont({ size: 12 }))} color={Color.secondaryLabel} label="Last from the page" />
+          <Text font={Font.text(TextStyle.callout)} color={Color.secondaryLabel} lines={1} style={{ width: Length.grow(1) }}>{last}</Text>
+        </Row>
+      </Column>
+    </Window>
+  );
+}
+
+function topicRows(): Array<TopicRow> {
+  return Array<TopicRow>(
+    TopicRow({ name: "Overview", symbol: "house" }),
+    TopicRow({ name: "Views", symbol: "square.on.square" }),
+    TopicRow({ name: "Windows", symbol: "macwindow" }),
+    TopicRow({ name: "Dialogs and Files", symbol: "doc" }),
+    TopicRow({ name: "Notifications", symbol: "bell" }),
+    TopicRow({ name: "Commands", symbol: "bolt" }),
+    TopicRow({ name: "System", symbol: "desktopcomputer" }),
+    TopicRow({ name: "Web View", symbol: "globe" }),
+    TopicRow({ name: "Updates", symbol: "arrow.triangle.2.circlepath" }),
+  );
+}
+
+function topicRow(row: @thread(main) () => TopicRow): View {
+  const { name, symbol } = row();   // the rows never change
+  return (
+    <Row style={{ padding: Insets.axes(6, 0), gap: 8, alignY: Align.center }}>
+      <Row style={{ width: Length.fixed(20), alignX: Align.center }}>
+        <Image source={ImageSource.symbol(copy symbol)} font={Font.system(SystemFont({ size: 14 }))} color={Color.accent} />
+      </Row>
+      <Text>{name}</Text>
+    </Row>
+  );
+}
+
+// The app's version from its bundle, set by zapp.json's app.version.
+function appVersion(): String {
+  const version = Foundation.NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString");
+  if (version instanceof Foundation.NSString) return version;
+  return "";
+}
+
+// The sidebar's right-click menu, built each time it opens: Reset shows only
+// when there's something to reset.
+function sidebarItems(): Array<MenuItem> {
+  const { count } = state.get();
+  let items = Array<MenuItem>(MenuItem.item({ title: () => "Add One", onSelect: move () => count.set(count.get() + 1) }));
+  const shown = count.get();
+  if (shown > 0) {
+    items.push(MenuItem.separator);
+    items.push(MenuItem.item({ title: move () => `Reset (count is ${shown})`, onSelect: move () => count.set(0) }));
+  }
+  return items;
+}

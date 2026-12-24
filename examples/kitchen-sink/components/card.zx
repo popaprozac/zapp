@@ -1,0 +1,27 @@
+// A titled card: its controls, then a line that says what they do or what
+// came of them.
+@thread(main);
+
+import { Insets, Length, Style } from "layout";
+import { Box, Color, Column, Font, Text, TextStyle, View } from "zapp";
+import { cardColor, outline } from "../look.zs";
+
+export struct CardProps {
+  title: String;
+  detail: @thread(main) () => String;   // a closure, so it can follow a signal
+  children: Array<View>;
+}
+
+export function Card(props: CardProps): View {
+  const { title, detail, children } = move props;
+  return (
+    <Column
+      style={{ width: Length.grow(1), padding: Insets.axes(16, 14), gap: 10 }}
+      box={Box({ background: cardColor(), border: outline(), radius: 12 })}
+    >
+      <Text font={Font.text(TextStyle.headline)}>{title}</Text>
+      <Column style={{ width: Length.grow(1), gap: 8 }} children={children} />
+      <Text font={Font.text(TextStyle.callout)} color={Color.secondaryLabel}>{detail()}</Text>
+    </Column>
+  );
+}
