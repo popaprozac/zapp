@@ -15,8 +15,9 @@ function run(): i32 {
   const saved = signal("Edit this, then press ⌘S.");
   const presses = signal(i32(0));
   const window = new WindowRef();
-  // ⌃⌥⌘J from any app brings the window forward. macOS refuses a key
-  // another app holds; the error says so.
+  // ⌃⌥⌘J from any app brings the window forward. Another app can hold the
+  // same key: one press can run both. macOS refuses only a key this app already
+  // registered.
   const registered = attempt app.globalShortcuts(Array<GlobalShortcut>(
     GlobalShortcut({ shortcut: Shortcut({ key: Key.j, control: true, option: true }), onPress: move () => {
       presses.set(presses.get() + 1);

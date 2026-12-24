@@ -167,7 +167,8 @@ doesn't compile, so a new platform's work list is the traits, its
   macOS refuses (one this app already registered, as when the array names
   it twice) throws `GlobalShortcutError` naming it, and the rest still work.
   macOS doesn't say when another app or the system uses the same key, so
-  Zapp can't either. The macOS backend registers each with Carbon's
+  Zapp can't either; when two Zapp apps hold one, a press runs both. The
+  macOS backend registers each with Carbon's
   `RegisterEventHotKey`, which needs no Accessibility permission, from
   `src/macos/Carbon.h.zd`. AppKit hands each press to the app as a
   system-defined event (subtype 6) whose `data1` is the hot key's address,
