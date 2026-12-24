@@ -183,7 +183,7 @@ in both commands:
 
 ```json
 {
-  "build": { "command": "bun build web/index.html web/settings.html --outdir web/dist", "resources": { "web": "web/dist" } },
+  "build": { "command": "rm -rf web/dist && bun build web/index.html web/settings.html --outdir web/dist", "resources": { "web": "web/dist" } },
   "dev": { "command": "bun web/index.html web/settings.html --port 0" }
 }
 ```
