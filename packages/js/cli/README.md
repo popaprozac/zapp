@@ -188,10 +188,17 @@ in both commands:
 }
 ```
 
-A `WebView` shows one with `entry="web/settings.html"`. Vite's dev server finds
-each page by itself; its build needs them listed in
-`build.rolldownOptions.input`. [`examples/pages`](../../../examples/pages) is an
-app with two.
+A `WebView` shows one with `entry="web/settings.html"`.
+[`examples/pages`](../../../examples/pages) is an app with two.
+
+With Vite the commands stay as they are, and `web/vite.config.ts` lists the
+pages, relative to `web/`:
+
+```ts
+export default defineConfig({
+  build: { rolldownOptions: { input: ["index.html", "settings.html"] } },
+});
+```
 
 ## zapp build
 
