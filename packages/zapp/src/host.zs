@@ -317,6 +317,14 @@ export enum TextStyle {
 
 export struct SystemFont {
   size: f32;   // points
+  weight: FontWeight = FontWeight.regular;
+}
+
+export enum FontWeight {
+  regular,
+  medium,
+  semibold,
+  bold,
 }
 
 // A family installed on the machine, in its regular face. Not installed:

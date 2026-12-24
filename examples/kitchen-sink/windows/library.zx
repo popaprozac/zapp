@@ -59,12 +59,16 @@ export function libraryWindow(): Window {
         <Text>{`${notes.get()} notes${pinned.get() ? ", pinned" : ""}. New Note adds one; Delete is off at none; the search field counts them.`}</Text>
         <Text color={Color.secondaryLabel}>{`Search "${query.get()}", submitted ${searches.get()} times`}</Text>
         <Row style={{ gap: 8, alignY: Align.center }}>
-          <Text>Sidebar</Text>
           <Switch value={sidebarOpen} label="Sidebar" />
-          <Text>Inspector</Text>
+          <Text>Sidebar</Text>
+        </Row>
+        <Row style={{ gap: 8, alignY: Align.center }}>
           <Switch value={inspectorOpen} label="Inspector" />
-          <Text>Lock inspector</Text>
+          <Text>Inspector</Text>
+        </Row>
+        <Row style={{ gap: 8, alignY: Align.center }}>
           <Switch value={locked} label="Lock inspector" />
+          <Text>Lock inspector</Text>
         </Row>
         <Row style={{ gap: 8, alignY: Align.center }}>
           <Popover open={sorting} anchor={<Button onPress={sorting.set(true)}>Sort…</Button>}>

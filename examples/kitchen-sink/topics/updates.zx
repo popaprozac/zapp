@@ -1,0 +1,50 @@
+@thread(main);
+
+import { Style } from "layout";
+import { Signal } from "signals";
+import { Button, ButtonKind, Row, Show, View, spawn } from "zapp";
+import { checkForUpdate, installUpdate, updateReady } from "zapp/updates";
+import { Card } from "../components/card.zs";
+import { Topic } from "../components/topic.zs";
+import { state } from "../state.zs";
+
+export function updatesTopic(): View {
+  const { updates } = state.get();
+  return (
+    <Topic title="Updates">
+      <Card title="Look for a newer version" detail={updates}>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={lookForUpdate(updates)}>Check</Button>
+          <Show when={(updateReady() ?? "") != ""}>
+            <Button kind={ButtonKind.primary} onPress={install(updates)}>Install and Restart</Button>
+          </Show>
+        </Row>
+      </Card>
+    </Topic>
+  );
+}
+
+// Only a signed `zapp package` with zapp.json's app.updates takes updates.
+function lookForUpdate(answer: Signal<String>): void {
+  answer.set("Looking…");
+  spawn(async move (): void => {
+    const found = attempt await checkForUpdate();
+    match (found) {
+      success(version) => match (version) {
+        some(number) => answer.set(`${number} is ready`);
+        none => answer.set("Nothing newer");
+      }
+      failure(error) => answer.set(copy error.message);
+    }
+  });
+}
+
+function install(answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const installed = attempt await installUpdate();
+    match (installed) {
+      success => {}
+      failure(error) => answer.set(copy error.message);
+    }
+  });
+}

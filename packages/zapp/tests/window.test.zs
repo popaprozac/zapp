@@ -10,8 +10,9 @@ import { Frame, Length, Node, Proposal, Size, Stack, Style, layout } from "layou
 import { makeWebView, pageFolder, storeId } from "../src/macos/page.zs";
 import { pageSpecOf } from "../src/view.zs";
 import { nsColor } from "../src/macos/color.zs";
+import { imageView, measureImage, nsImage } from "../src/macos/image.zs";
 import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
-import { addFontFile, appFile, nsFont } from "../src/macos/font.zs";
+import { addFontFile, appFile, nsFont, symbolConfiguration } from "../src/macos/font.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
@@ -20,7 +21,7 @@ import { TitleBarAction, allowing, centeredFrame, titleBarAction } from "../src/
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
-import { Adaptive, App, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Shadow, Spacer, SystemFont, Text, TextAlign, TextStyle, View, WebStorage, WebView, specOf } from "../src/zapp.zs";
+import { Adaptive, App, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, FontWeight, ImageScaling, Rgb, Shadow, Spacer, SystemFont, Text, TextAlign, TextStyle, View, WebStorage, WebView, specOf } from "../src/zapp.zs";
 import { TitleBar, Window, WindowRef } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { Log, RecordingHost } from "./recording.zs";
@@ -142,6 +143,29 @@ test "the user's close, minimize and zoom turn off and on; zoom stays off throug
   expect(has(in native, WebKit.NSWindowStyleMaskClosable)).toEqual(true);
   expect(zoom != null && zoom.enabled).toEqual(true);
   expect((native.collectionBehavior & none) == none).toEqual(false);
+}
+
+@thread(main)
+test "zooming goes to AppKit's frame within the maximum, and back to where it was" {
+  const options = Window({ title: () => "", width: 500, height: 400, maxWidth: 900, content: Spacer() });
+  const window = new MacWindow(specOf(in options));
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  const start = native.frame;
+  let round = 0;
+  while (round < 2) {
+    window.setZoomed(true);
+    expect(native.zoomed).toEqual(true);
+    expect(native.frame.size.width).toEqual(900.0);
+    expect(native.frame.size.height > 400.0).toEqual(true);
+    window.setZoomed(false);
+    expect(native.zoomed).toEqual(false);
+    expect(native.frame.origin.x == start.origin.x && native.frame.origin.y == start.origin.y).toEqual(true);
+    expect(native.frame.size.width).toEqual(start.size.width);
+    expect(native.frame.size.height).toEqual(start.size.height);
+    round = round + 1;
+  }
 }
 
 @thread(main)
@@ -611,10 +635,35 @@ test "a font is AppKit's for its text style, the system font at its size, or its
   const systemFont = Font.system(SystemFont({ size: 15 }));
   const system = nsFont(in systemFont);
   expect(system.isEqual(WebKit.NSFont.systemFontOfSize(15))).toEqual(true);
+  const boldFont = Font.system(SystemFont({ size: 15, weight: FontWeight.bold }));
+  const bold = nsFont(in boldFont);
+  expect(bold.isEqual(WebKit.NSFont.boldSystemFontOfSize(15))).toEqual(true);
   const monoFont = Font.monospaced(SystemFont({ size: 12 }));
   const mono = nsFont(in monoFont);
   expect(mono.pointSize).toEqual(12.0);
   expect(mono.fixedPitch).toEqual(true);
+}
+
+@thread(main)
+test "a symbol's own size holds all it draws, so its frame doesn't shrink it" {
+  const shown = imageView(ImageScaling.fit);
+  const symbol = ImageSource.symbol("house");
+  const image = nsImage(in symbol);
+  const font = Font.system(SystemFont({ size: 14 }));
+  const how = symbolConfiguration(in font);
+  shown.image = image;
+  shown.symbolConfiguration = how;
+  expect(image != null).toEqual(true);
+  if (image == null) return;
+  const drawn = image.imageWithSymbolConfiguration(how);
+  expect(drawn != null).toEqual(true);
+  if (drawn == null) return;
+  let node = Node.leaf(Style(), measureImage(shown));
+  let row = Node.container(Style({ stack: Stack.row }));
+  row.append(node);
+  layout(row, Proposal({}), 2);
+  expect(f64(node.frame().width) >= drawn.size.width).toEqual(true);
+  expect(f64(node.frame().height) >= drawn.size.height).toEqual(true);
 }
 
 @thread(main)
@@ -663,6 +712,31 @@ test "a text can't be selected unless it opts in" {
         expect(view.selectable).toEqual(true);
       }
     }
+  }
+}
+
+@thread(main)
+test "a text wraps within the width it's offered, so a button beside it stays in the row" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const label = window.addText(window.content());
+  const press = window.addButton(window.content(), () => {});
+  const text = "The quick brown fox jumps over the lazy dog, then runs back.";
+  const title = "Try Again";
+  const shown = window.setText(label, in text);
+  const titled = window.setText(press, in title);
+  expect(shown && titled).toEqual(true);
+  let words = Node.leaf(Style(), window.measure(label));
+  let button = Node.leaf(Style(), window.measure(press));
+  let row = Node.container(Style({ width: Length.grow(1), stack: Stack.row, gap: 10 }));
+  row.append(words);
+  row.append(button);
+  let width: f32 = 200;
+  while (width < 420) {
+    layout(row, Proposal({ width: width }), 2);
+    const end = button.frame().x + button.frame().width;
+    if (end > width) expect(`${f64(width)} wide, the button ends at ${f64(end)}`).toEqual("");
+    width = width + 1;
   }
 }
 
@@ -1564,6 +1638,29 @@ test "a window with a sidebar and an inspector splits into AppKit's panes, and i
   window.setPaneShown(WindowPane.inspector, false);
   expect(window.state().inspectorShown).toEqual(false);
   expect(window.state().sidebarShown).toEqual(true);
+}
+
+// How far each pane's layout root stays below the window's top edge.
+@thread(main)
+function paneGap(in window: MacWindow, index: usize): f64 {
+  const item = paneItem(in window, index);
+  if (item == null) return -1;
+  const pane = item.viewController.view;
+  pane.layoutSubtreeIfNeeded();
+  const inner = pane.subviews.objectAtIndex(0);
+  if (!(inner instanceof WebKit.NSView)) return -1;
+  return pane.bounds.size.height - inner.frame.size.height;
+}
+
+@thread(main)
+test "beside a sidebar the content runs to the top under a hidden title bar, and stays below a standard one" {
+  const hidden = Window({ title: () => "", width: 900, height: 500, titleBar: TitleBar.hidden, sidebar: Sidebar(), content: Spacer() });
+  const under = new MacWindow(specOf(in hidden));
+  expect(paneGap(in under, 0) > 0.0).toEqual(true);
+  expect(paneGap(in under, 1)).toEqual(0.0);
+  const standard = Window({ title: () => "", width: 900, height: 500, sidebar: Sidebar(), content: Spacer() });
+  const below = new MacWindow(specOf(in standard));
+  expect(paneGap(in below, 1) > 0.0).toEqual(true);
 }
 
 // The window's split items, in order: sidebar, content, inspector.

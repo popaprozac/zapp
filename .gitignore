@@ -7,6 +7,7 @@ build/
 examples/*/main.zs
 !examples/minimal/main.zs
 examples/kitchen-sink/components/*.zs
+examples/kitchen-sink/topics/*.zs
 examples/kitchen-sink/windows/*.zs
 examples/hybrid/page.zs
 examples/pages/pages.zs

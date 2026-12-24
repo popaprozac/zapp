@@ -1,0 +1,46 @@
+@thread(main);
+
+import { Length, Style } from "layout";
+import { Appearance, Color, Row, Text, View, appActive, appearance } from "zapp";
+import { allScreens } from "zapp/screen";
+import { Card } from "../components/card.zs";
+import { Topic } from "../components/topic.zs";
+import { state } from "../state.zs";
+
+export function systemTopic(): View {
+  const { wakes, link } = state.get();
+  return (
+    <Topic title="System">
+      {/* Tracked reads: each updates as you switch apps, change the appearance, plug in a display, or sleep the Mac. */}
+      <Card title="This computer" detail="Each line updates by itself.">
+        {fact("App", () => appActive() ? "In front" : "Behind another app")}
+        {fact("Appearance", () => appearance() == Appearance.dark ? "Dark" : "Light")}
+        {fact("Displays", () => screensLabel())}
+        {fact("Woke", move () => `${wakes.get()} times since launch`)}
+      </Card>
+      <Card title="Links" detail="Open kitchensink://hello in a browser. It reaches the app at launch or while it runs.">
+        <Text>{link.get() == "" ? "None opened yet" : link.get()}</Text>
+      </Card>
+    </Topic>
+  );
+}
+
+function fact(name: String, value: @thread(main) () => String): View {
+  return (
+    <Row style={{ width: Length.grow(1), gap: 8 }}>
+      <Text color={Color.secondaryLabel} style={{ width: Length.fixed(84) }}>{name}</Text>
+      <Text selectable style={{ width: Length.grow(1) }}>{value()}</Text>
+    </Row>
+  );
+}
+
+// Each display's name, size in points, and scale.
+function screensLabel(): String {
+  let line = "";
+  const screens = allScreens();
+  for (const screen of screens) {
+    if (line != "") line = `${line}; `;
+    line = `${line}${screen.name} ${i32(screen.frame.width)} x ${i32(screen.frame.height)} @${i32(screen.scale)}x`;
+  }
+  return line;
+}

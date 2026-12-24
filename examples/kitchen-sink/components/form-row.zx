@@ -17,7 +17,7 @@ export function FormRow(props: FormRowProps): View {
   const { label, children } = move props;
   return (
     <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
-      <Text style={{ width: Length.fixed(70) }}>{label()}</Text>
+      <Text style={{ width: Length.fixed(80) }}>{label()}</Text>
       <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }} children={children} />
     </Row>
   );

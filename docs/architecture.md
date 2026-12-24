@@ -379,7 +379,9 @@ doesn't compile, so a new platform's work list is the traits, its
   the window's full height under the title
   bar, drawn with AppKit's sidebar background. Each pane's view keeps its
   layout root within the area the title bar and toolbar leave clear (its
-  safe area). A pane that collapses gives its room to the content.
+  safe area), but `TitleBar.hidden` runs the content pane to the window's
+  top edge, as it does in a window without panes. A pane that collapses
+  gives its room to the content.
   - `open` is two-way like `fullscreen`: the toolbar's toggles and the
     signal both show and hide the pane, and setting it animates the pane.
   - `width` is where the pane starts: 220 points for a sidebar, 270 for an
@@ -423,9 +425,10 @@ doesn't compile, so a new platform's work list is the traits, its
   every step; AppKit's own animation leaves a WebView at its old size until
   the end. Any other animated frame change (`setFrame:display:animate:`) is
   run the same way. While a zoom runs, the window reports the state it is
-  zooming to. A zoom that interrupts one picks its target from where the
-  first was going, and unzooming returns to the frame from before the first
-  zoom. Moving or resizing the window by hand stops a transition where it is.
+  zooming to. The window never takes AppKit's target frame early, so a WebView
+  sees only the sizes on the way. A zoom that interrupts one turns back, and
+  unzooming returns to the frame from before the first zoom. Moving or
+  resizing the window by hand stops a transition where it is.
   Reduce Motion, a hidden window, and fullscreen (which AppKit animates)
   change the frame at once.
 - `Window({ onCloseRequest })` is an async closure asked before the close
@@ -684,9 +687,11 @@ doesn't compile, so a new platform's work list is the traits, its
   unset, it is body text in `Color.label`. A `Font` is a text style
   (`largeTitle`, `title`, `subtitle`, `headline`, `body`, `callout`,
   `caption`), which each platform sizes its own way, or the system font at a
-  size, plain or monospaced: `Font.system(SystemFont({ size: 15 }))`,
-  `Font.monospaced(SystemFont({ size: 12 }))`, or a family, in its regular
-  face: `Font.custom(CustomFont({ family: "Georgia", size: 15 }))`. The
+  size, plain or monospaced, with an optional `weight` (`regular`, `medium`,
+  `semibold`, `bold`): `Font.system(SystemFont({ size: 15, weight:
+  FontWeight.bold }))`, `Font.monospaced(SystemFont({ size: 12 }))`, or a
+  family, in its regular face:
+  `Font.custom(CustomFont({ family: "Georgia", size: 15 }))`. The
   family is one installed on the machine or one the app added; it matches in
   any case; when there is none the text uses the system font at that size,
   and Zapp logs a line saying so. An app adds font files before opening the
@@ -699,8 +704,7 @@ doesn't compile, so a new platform's work list is the traits, its
   `subtitle` Title2, `caption` Caption1), monospaced is the system font's
   monospaced design, a family is `NSFontManager`'s `fontWithFamily` at
   weight 5, and `app.fonts` registers each file for the process with
-  CoreText's `CTFontManagerRegisterFontsForURL`. There are no font weights
-  yet.
+  CoreText's `CTFontManagerRegisterFontsForURL`.
   `align: () => TextAlign` places the lines across the text's frame:
   `leading`, `center`, or `trailing`, which follow the layout direction
   (leading is the left in English, the right in Hebrew); unset, it is the
@@ -734,9 +738,9 @@ doesn't compile, so a new platform's work list is the traits, its
   shows nothing and logs a line. On macOS an image is an `NSImageView`
   loaded with `NSImage`'s `initWithContentsOfFile` or
   `imageWithSystemSymbolName`, and a symbol's font is an
-  `NSImageSymbolConfiguration`: a text style's, or regular weight at a
-  font's size. Symbols are Apple's SF Symbols, so another platform will show
-  nothing for one. There are no URLs, asset catalogs, or animated images
+  `NSImageSymbolConfiguration`: a text style's, or a font's size and weight.
+  Symbols are Apple's SF Symbols, so another platform will show nothing for
+  one. There are no URLs, asset catalogs, or animated images
   yet.
 
   ```z

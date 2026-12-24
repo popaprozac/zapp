@@ -1,0 +1,51 @@
+@thread(main);
+
+import math from "std/math";
+import { Align, Style } from "layout";
+import { Signal } from "signals";
+import { Button, Row, Text, View, WebViewRef, signal, spawn } from "zapp";
+import { openWindow } from "zapp/window";
+import { Card } from "../components/card.zs";
+import { Topic } from "../components/topic.zs";
+import { state } from "../state.zs";
+
+export function webViewTopic(): View {
+  const { page, pageZoom } = state.get();
+  const answered = signal("Read runs a script in the page and shows what it returns.");
+  return (
+    <Topic title="Web View">
+      <Card title="The page, from Z" detail={answered}>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={page.reload()}>Reload</Button>
+          <Button onPress={page.goBack()}>Back</Button>
+          <Button onPress={page.goForward()}>Forward</Button>
+          <Button onPress={readPage(page, answered)}>Read</Button>
+        </Row>
+      </Card>
+      <Card title="Zoom" detail="The page's own size follows a signal. A trackpad pinch works too.">
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          <Button onPress={pageZoom.set(pageZoom.get() - 0.1)}>Smaller</Button>
+          <Button onPress={pageZoom.set(pageZoom.get() + 0.1)}>Larger</Button>
+          <Text>{`${i32(math.trunc(pageZoom.get() * 100 + 0.5))}%`}</Text>
+        </Row>
+      </Card>
+      <Card title="This page in another store" detail="Private forgets its visits when it closes. Work keeps its own, apart from this window's.">
+        <Row style={{ gap: 8 }}>
+          <Button onPress={openWindow("private-page")}>Private Page</Button>
+          <Button onPress={openWindow("work-page")}>Work Page</Button>
+        </Row>
+      </Card>
+    </Topic>
+  );
+}
+
+// A script in the page from Z: its title and where it is, as JSON.
+function readPage(page: WebViewRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const read = attempt await page.evaluate("return { title: document.title, hash: location.hash }");
+    answer.set(match (read) {
+      success(json) => json;
+      failure(error) => `threw ${error.message}`;
+    });
+  });
+}

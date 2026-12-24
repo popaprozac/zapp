@@ -37,7 +37,7 @@ export function chatWindow(room: String): Window {
   const sent = signal(i32(12));
   const older = signal(false);
   return (
-    <Window title={room == "" ? "Chat: a bottom-anchored Scroll" : `Chat: ${room}`} width={420} height={520} minWidth={320} minHeight={300}>
+    <Window title={room == "" ? "Chat" : `Chat: ${room}`} width={420} height={520} minWidth={320} minHeight={300}>
       <Column style={{ gap: 8 }}>
         <Scroll anchor={ScrollAnchor.bottom}>
           <Column style={{ padding: Insets.all(10), gap: 6 }}>

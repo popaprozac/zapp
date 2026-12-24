@@ -1,31 +1,23 @@
-// Zapp's kitchen sink, to click through by hand: native views and form
-// controls, async values and spawn, a bundled font, menus, signals shared
-// with a page, Z commands (one runs as a task), every platform grant,
-// downloads, and window.open.
-// Keeps running with no windows, with an icon in the menu bar too, until
-// Quit. See README.md.
+// Zapp's kitchen sink: one app that uses all of Zapp, to click through by hand.
+// Keeps running with no windows, with an icon in the menu bar too, until Quit.
+// See README.md.
 //
-// This file builds the App and its main window. windows/ has one file per
-// window the app opens by name, components/ has views the windows use as
-// tags, and state.zs has the state the whole app shares.
+// This file builds the App: its menus, tray, Dock icon and shortcut, and the
+// bridge its page reaches Z through. windows/ has one file per window the app
+// opens by name, topics/ has the main window's native halves, components/ has
+// views they use as tags, and state.zs has the state the whole app shares.
 @thread(main);
 
 import console from "std/console";
-import math from "std/math";
 import { delay } from "std/time";
-import { Align, Insets, Length, Position, Size, Style } from "layout";
-import { Adaptive, App, AppOptions, Appearance, Border, Box, Button, ButtonKind, Color, ControlSize, Column, CustomFont, Dock, Font, GlobalShortcut, ImageSource, PressState, Pressable, Rgb, Row, Show, Spacer, SystemFont, Text, TextAlign, TextField, TextStyle, Tray, View, WebStorage, WebView, WebViewRef, animate, appActive, appearance, memo, signal, spawn } from "zapp";
-import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
-import { allScreens, primaryScreen } from "zapp/screen";
-import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
-import { checkForUpdate, installUpdate, updateReady } from "zapp/updates";
-import { Notification, NotificationAction, NotificationClick, notify, removeNotification } from "zapp/notification";
-import { NotReady, Signal } from "signals";
+import { Insets, Style } from "layout";
+import { App, AppOptions, Button, ControlSize, Column, Dock, Font, GlobalShortcut, ImageSource, Row, Text, TextStyle, Tray, View, WebStorage, signal } from "zapp";
+import { NamedWindow, Window, openWindow } from "zapp/window";
+import { NotificationClick } from "zapp/notification";
+import { Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationNotify, notificationRemove, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
-import { dropZone } from "./components/drop-zone.zs";
-import { PaintedCard } from "./components/painted-card.zs";
 import { AppState, state } from "./state.zs";
 import { chatWindow } from "./windows/chat.zs";
 import { controlsWindow } from "./windows/controls.zs";
@@ -34,6 +26,7 @@ import { stickyWindow } from "./windows/sticky.zs";
 import { imagesWindow } from "./windows/images.zs";
 import { libraryWindow } from "./windows/library.zs";
 import { listWindow } from "./windows/list.zs";
+import { mainWindow } from "./windows/main.zs";
 import { pageWindow } from "./windows/page.zs";
 import { settingsWindow } from "./windows/settings.zs";
 
@@ -56,121 +49,12 @@ async function greetSlowly(in name: String): String throws Nothing {
   return `Hello slowly, ${who}! Z waited 3 s and the window kept running.`;
 }
 
-// A pretend server, for a value the page waits for.
-@thread(main)
-async function fetchFullName(name: String): String throws NotReady {
-  await delay(1200);
-  if (name == "Nobody") throw NotReady.failed("nobody by that name");
-  return name == "Ada" ? "Ada Lovelace" : "Grace Hopper";
-}
-
-// Dialogs from Z: a sheet on a window, or the app's own panel. Each waits in
-// a spawned task, so the press returns at once and the app keeps running.
-function openOnWindow(window: WindowRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
-    const options = OpenDialogOptions({ title: "Pick a file (a sheet on this window)" });
-    const path = await window.openFile(in options) ?? "cancelled";
-    answer.set(path);
-  });
-}
-
-function askOnWindow(window: WindowRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
-    const options = MessageOptions({ message: "Keep this note?", detail: "A sheet on this window. Nothing is deleted.", buttons: Array<String>("Keep", "Delete") });
-    const pressed = await window.message(in options);
-    answer.set(match (pressed) {
-      some(index) => `pressed button ${index}`;
-      none => "no button";
-    });
-  });
-}
-
-function openOnItsOwn(answer: Signal<String>): void {
-  spawn(async move (): void => {
-    const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
-    const path = await openFile(in options) ?? "cancelled";
-    answer.set(path);
-  });
-}
-
-// A script in the page from Z: its title and where it is, as JSON.
-function readPage(page: WebViewRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
-    const read = attempt await page.evaluate("return { title: document.title, hash: location.hash }");
-    answer.set(match (read) {
-      success(json) => json;
-      failure(error) => `threw ${error.message}`;
-    });
-  });
-}
-
-// A notification from Z, with buttons and a reply field. The first asks the
-// user; a click on one or a button goes to onNotificationClick in run(), also
-// one after the app has quit.
-function notifyFromNative(answer: Signal<String>, sent: Signal<i32>): void {
-  // A set shows in get() only after the next flush: use the new count itself.
-  const count = sent.get() + 1;
-  sent.set(count);
-  const id = `native-${count}`;
-  spawn(async move (): void => {
-    let actions = Array<NotificationAction>();
-    actions.push(NotificationAction({ id: "done", title: "Mark Done" }));
-    actions.push(NotificationAction({ id: "reply", title: "Reply", textField: true, placeholder: "Say something" }));
-    actions.push(NotificationAction({ id: "delete", title: "Delete", destructive: true }));
-    const note = Notification({ id: copy id, title: "Kitchen Sink", body: `${id} from Z. Press a button or reply, or quit the app first and use it in Notification Center.`, actions: actions });
-    const shown = attempt await notify(in note);
-    answer.set(match (shown) {
-      success => `posted ${id}`;
-      failure(error) => copy error.message;
-    });
-  });
-}
-
-// Only a signed `zapp package` with zapp.json's app.updates takes updates.
-function lookForUpdate(answer: Signal<String>): void {
-  answer.set("looking…");
-  spawn(async move (): void => {
-    const found = attempt await checkForUpdate();
-    match (found) {
-      success(version) => match (version) {
-        some(number) => answer.set(`${number} is ready`);
-        none => answer.set("nothing newer");
-      }
-      failure(error) => answer.set(copy error.message);
-    }
-  });
-}
-
-function install(answer: Signal<String>): void {
-  spawn(async move (): void => {
-    const installed = attempt await installUpdate();
-    match (installed) {
-      success => {}
-      failure(error) => answer.set(copy error.message);
-    }
-  });
-}
-
-// A click as the native row and the page's log show it: the notification's
+// A click as the native row and the bar under the page show it: the notification's
 // id, then the button pressed and what was typed.
 function clickLine(in click: NotificationClick): String {
   const pressed = click.action == "" ? "" : `, pressed ${click.action}`;
   const typed = click.text == "" ? "" : `, typed "${click.text}"`;
   return `${click.id}${pressed}${typed}`;
-}
-
-// The sidebar's right-click menu, built each time it opens: Reset shows only
-// when there's something to reset.
-function sidebarItems(): Array<MenuItem> {
-  const shared = state.get();
-  const count = shared.count;
-  let items = Array<MenuItem>(MenuItem.item({ title: () => "Add One", onSelect: move () => count.set(count.get() + 1) }));
-  const shown = count.get();
-  if (shown > 0) {
-    items.push(MenuItem.separator);
-    items.push(MenuItem.item({ title: move () => `Reset (count is ${shown})`, onSelect: move () => count.set(0) }));
-  }
-  return items;
 }
 
 // The tray's panel, under its icon: the shared count, and a way into the
@@ -194,55 +78,25 @@ function run(): i32 {
   // Like many macOS apps, it keeps running with no windows: its Dock icon
   // then opens the main window again (onReopen below), and Quit ends it.
   let app = App.create(AppOptions({ quitsWithLastWindow: false }));
-  app.fonts(Array<String>("fonts/skeleton.ttf"));
-  // The sticky note starts in the top-right corner of the display with the
-  // menu bar.
-  const keep = state.initialize(new AppState({ count: signal(i32(0)), stickyAt: signal(stickyCorner(false)) }));   // as long as the App
-  const shared = state.get();
-  const count = shared.count;
-  const note = signal("");
-  // The page sets the first name; Z loads the full one, and the page waits.
-  const person = signal("Ada");
-  const fullName = memo(move () => person.get(), async move (name) => try await fetchFullName(name));
-  const submits = signal(0);
-  const cardPresses = signal(0);
-  const details = signal(false);
-  const detailPresses = signal(0);
-  const last = signal("nothing yet");
-  const fullscreen = signal(false);
-  const minimized = signal(false);
-  const zoomed = signal(false);
-  const focused = signal(false);
-  const size = signal(Size({ width: 1000, height: 700 }));
-  const pageZoom = signal(f64(1.1));
+  app.fonts(Array<String>("fonts/SpaceGrotesk-Bold.ttf"));
+  const keep = state.initialize(AppState.create());   // as long as the App
+  const { count, note, topic, person, fullName, window, fullscreen, minimized, zoomed, focused, link, clicked, wakes, updates, last } = state.get();
+  const pinned = signal(false);
   let events = new Channel<Event>();
   const heard = events.listen(move (in event: Event): void => {
     last.set(copy event.line);
   });
-  const mainWindow = new WindowRef();
-  const page = new WebViewRef();
-  const pageRead = signal("nothing yet");
-  const answered = signal("nothing yet");
-  const pinned = signal(false);
   // A link like kitchensink://hello, from a browser or `open`, at launch or
-  // while it runs (zapp.json's app.urlSchemes). The page logs each one.
-  const link = signal("");
+  // while it runs (zapp.json's app.urlSchemes). The page shows each one in the bar too.
   app.onOpenURL(move (url: String): void => link.set(url));
   // The last notification clicked, with its button and text, also one
-  // clicked while the app wasn't running, which started it. The page logs
-  // each one.
-  const clicked = signal("");
-  const notified = signal("nothing yet");
-  const updates = signal("not checked");
-  const notifications = signal(i32(0));
+  // clicked while the app wasn't running, which started it. The page
+  // shows each one in the bar.
   app.onNotificationClick(move (click: NotificationClick): void => clicked.set(clickLine(in click)));
   app.onReopen(move (visibleWindows: boolean): void => {
     if (!visibleWindows) openWindow("main");
   });
-  // How many times the computer woke since launch, for the System line.
-  const wakes = signal(i32(0));
   app.onWake(move (): void => wakes.set(wakes.get() + 1));
-  const stickyAt = shared.stickyAt;
   app.menu(Menu({ items: Array<MenuItem>(
     MenuItem.app,
     MenuItem.edit,
@@ -257,7 +111,7 @@ function run(): i32 {
       MenuItem.item({ title: () => "Pinned", checked: move () => pinned.get(), onSelect: move () => pinned.set(!pinned.get()) }),
       MenuItem.item({ title: () => "Shown at Count 3 or More", visible: move () => count.get() >= 3, onSelect: move () => last.set("the item last at count 3 ran") }),
       MenuItem.separator,
-      MenuItem.item({ title: () => "Center Window", shortcut: Shortcut({ key: Key.c, shift: true }), onSelect: move () => mainWindow.center({ animate: true }) })
+      MenuItem.item({ title: () => "Center Window", shortcut: Shortcut({ key: Key.c, shift: true }), onSelect: move () => window.center({ animate: true }) })
     )}),
     MenuItem.window
   )}));
@@ -300,6 +154,7 @@ function run(): i32 {
   const bridge = Bridge({
     name: "demo",
     signals: Array<BridgeSignal>(
+      BridgeSignal.read("topic", topic),
       BridgeSignal.write("count", count),
       BridgeSignal.read("note", note),
       BridgeSignal.write("person", person),
@@ -309,7 +164,8 @@ function run(): i32 {
       BridgeSignal.write("zoomed", zoomed),
       BridgeSignal.read("focused", focused),
       BridgeSignal.read("link", link),
-      BridgeSignal.read("notificationClick", clicked)
+      BridgeSignal.read("notificationClick", clicked),
+      BridgeSignal.read("updates", updates)
     ),
     commands: Array<BridgeCommand>(
       BridgeCommand.sync("greet", greet),
@@ -334,172 +190,14 @@ function run(): i32 {
     ),
     channels: Array<BridgeChannel>(BridgeChannel.post("events", events)),
   });
-  // What the native buttons and the page's Windows section open by name. Controls
-  // shows the shared count, so one is enough; the rest open another each time.
-  // The two page windows load this window's page with the same bridge, each in
-  // a store of its own kind.
+  // What the native buttons and the page's Windows section open by name.
+  // Controls shows the shared count, so one is enough; the rest open another
+  // each time. The two page windows load the main window's page with the same
+  // bridge, each in a store of its own kind.
   const privateBridge = copy bridge;
   const workBridge = copy bridge;
-  // The title bar is hidden; each pane keeps its views below the traffic lights.
-  // The sidebar runs the window's full height, and the user can't hide it, as
-  // the window has no toggle to show it again. It opens by name, so the Dock
-  // icon can build it again after it closes: its signals keep their values,
-  // and its page loads again.
-  const buildMain: @thread(main) (key: String) => Window = move (key: String): Window => (
-    <Window
-      title="Zapp progress"
-      ref={mainWindow}
-      size={size}
-      minWidth={720}
-      minHeight={480}
-      maxWidth={1600}
-      titleBar={TitleBar.hidden}
-      fullscreen={fullscreen}
-      minimized={minimized}
-      zoomed={zoomed}
-      focused={focused}
-    >
-      <Sidebar width={190} minWidth={160} maxWidth={320} collapsible={false} style={{ padding: Insets.all(10), gap: 8 }} contextMenu={sidebarItems()}>
-        <Text font={Font.text(TextStyle.title)}>Native sidebar</Text>
-        <Text lines={2} font={Font.custom(CustomFont({ family: "skeleton", size: 14 }))}>
-          A long note that wraps to two lines, then cuts itself short with an ellipsis.
-        </Text>
-        <Pressable
-          onPress={cardPresses.set(cardPresses.get() + 1)}
-          label="Pressable card"
-          style={{ width: Length.grow(1), padding: Insets.all(10) }}
-          box={(state: PressState) => Box({
-            background: state.pressed() ? Color.accent : state.hovered() ? Color.selection : Color.surface,
-            border: Border({ width: 1, color: state.focused() ? Color.accent : Color.separator }),
-            radius: 8,
-          })}
-        >
-          {(state: PressState) => (
-            <Text color={state.pressed() ? Color.onAccent : Color.label}>Pressable card: {cardPresses} presses</Text>
-          )}
-        </Pressable>
-        <PaintedCard title="A painted card" />
-        {/* The details grow open and shrink shut; the views below them slide. */}
-        <Button size={ControlSize.small} onPress={animate(() => details.set(!details.get()))}>{details.get() ? "Hide details" : "Show details"}</Button>
-        <Show when={details}>
-          <Column
-            style={{ width: Length.grow(1), padding: Insets.all(8), gap: 6 }}
-            box={Box({ background: Color.surface, border: Border({ width: 1 }), radius: 6 })}
-          >
-            <Text>Shown by Show</Text>
-            <Button size={ControlSize.small} onPress={detailPresses.set(detailPresses.get() + 1)}>Pressed {detailPresses}</Button>
-          </Column>
-        </Show>
-        {dropZone()}
-        <Row
-          style={{ width: Length.grow(1), padding: Insets.axes(8, 4) }}
-          box={Box({
-            background: Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0.85, blue: 0.6 }), dark: Rgb({ red: 0.15, green: 0.25, blue: 0.55 }) })),
-            radius: 6,
-          })}
-        >
-          <Text>Peach in light, navy in dark</Text>
-        </Row>
-        <Text font={Font.monospaced(SystemFont({ size: 12 }))}>count = {count}</Text>
-        <Text>text field = "{note}"</Text>
-        <Button kind={ButtonKind.destructive} size={ControlSize.small} tint={Color.danger} onPress={count.set(0)}>Reset count</Button>
-        <Row style={{ gap: 6, alignY: Align.center }}>
-          <Button size={ControlSize.small} onPress={pageZoom.set(pageZoom.get() - 0.1)}>Page −</Button>
-          <Button size={ControlSize.small} onPress={pageZoom.set(pageZoom.get() + 0.1)}>Page +</Button>
-          <Text color={Color.secondaryLabel}>{`zoom ${i32(math.trunc(pageZoom.get() * 100 + 0.5))}%`}</Text>
-        </Row>
-      </Sidebar>
-      <Column style={{ gap: 8 }}>
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Button kind={ButtonKind.primary} onPress={count.set(count.get() + 1)}>Native +1</Button>
-          <Button kind={ButtonKind.plain} onPress={mainWindow.center()}>mainWindow.center()</Button>
-          <Button size={ControlSize.large} onPress={mainWindow.zoom()}>mainWindow.zoom()</Button>
-          <Button kind={ButtonKind.destructive} onPress={mainWindow.close()}>mainWindow.close()</Button>
-          <Text>count = {count}</Text>
-          <Spacer />
-          <Text>Submitted {submits} →</Text>
-          <TextField value={note} onSubmit={submits.set(submits.get() + 1)} style={{ width: Length.grow(1), maxWidth: 280 }} />
-        </Row>
-        {/* The names app.windows() gave; the page's Windows section opens the same ones. */}
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Text color={Color.secondaryLabel}>Open from native (Controls opens once):</Text>
-          <Button size={ControlSize.small} onPress={openWindow("controls")}>Controls</Button>
-          <Button size={ControlSize.small} onPress={openWindow("chat")}>Chat</Button>
-          <Button size={ControlSize.small} onPress={openWindow("list")}>List</Button>
-          <Button size={ControlSize.small} onPress={openWindow("images")}>Images</Button>
-          <Button size={ControlSize.small} onPress={openWindow("dates")}>Notes and Dates</Button>
-          <Button size={ControlSize.small} onPress={openWindow("sticky")}>Sticky note</Button>
-          <Button size={ControlSize.small} onPress={openWindow("library")}>Library</Button>
-          <Button size={ControlSize.small} onPress={openWindow("settings")}>Settings</Button>
-        </Row>
-        {/* A key opens one window per key: the team room comes to the front if it's open. */}
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Text color={Color.secondaryLabel}>By key:</Text>
-          <Button size={ControlSize.small} onPress={openWindow("chat", "team")}>Team chat</Button>
-          <Button size={ControlSize.small} onPress={openWindow("chat", "design")}>Design chat</Button>
-          <Button size={ControlSize.small} onPress={closeWindow("chat")}>Close chats</Button>
-          <Text color={Color.secondaryLabel}>{allWindows().length} windows open, focused: {focusedLabel()}</Text>
-        </Row>
-        {/* Tracked reads: each updates as you switch apps, change the appearance, plug in a display, or sleep the Mac. */}
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Text color={Color.secondaryLabel}>System:</Text>
-          <Text lines={1} style={{ width: Length.grow(1) }}>{appActive() ? "in front" : "behind"}, {appearance() == Appearance.dark ? "dark" : "light"}, {screensLabel()}, woke {wakes} times</Text>
-        </Row>
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Text color={Color.secondaryLabel}>Sticky note at {i32(stickyAt.get().x)},{i32(stickyAt.get().y)} (drag it, or):</Text>
-          <Button size={ControlSize.small} onPress={animate(() => stickyAt.set(stickyCorner(true)))}>Top left</Button>
-          <Button size={ControlSize.small} onPress={animate(() => stickyAt.set(stickyCorner(false)))}>Top right</Button>
-        </Row>
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Text color={Color.secondaryLabel}>This page in its own store:</Text>
-          <Button size={ControlSize.small} onPress={openWindow("private-page")}>Private page</Button>
-          <Button size={ControlSize.small} onPress={openWindow("work-page")}>Work page</Button>
-        </Row>
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Text color={Color.secondaryLabel}>Dialogs from native:</Text>
-          <Button size={ControlSize.small} onPress={openOnWindow(mainWindow, answered)}>Open… (sheet)</Button>
-          <Button size={ControlSize.small} onPress={askOnWindow(mainWindow, answered)}>Ask… (sheet)</Button>
-          <Button size={ControlSize.small} onPress={openOnItsOwn(answered)}>Open… (app panel)</Button>
-          <Text lines={1} style={{ width: Length.grow(1) }}>{answered}</Text>
-        </Row>
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Text color={Color.secondaryLabel}>Notifications from native:</Text>
-          <Button size={ControlSize.small} onPress={notifyFromNative(notified, notifications)}>Notify</Button>
-          <Button size={ControlSize.small} onPress={removeNotification(`native-${notifications.get()}`)}>Remove Last</Button>
-          <Text lines={1} style={{ width: Length.grow(1) }}>{notified}; last clicked: {clicked.get() == "" ? "none" : clicked.get()}</Text>
-        </Row>
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Text color={Color.secondaryLabel}>Updates:</Text>
-          <Button size={ControlSize.small} onPress={lookForUpdate(updates)}>Check</Button>
-          <Show when={(updateReady() ?? "") != ""}>
-            <Button size={ControlSize.small} onPress={install(updates)}>Install and Restart</Button>
-          </Show>
-          <Text lines={1} style={{ width: Length.grow(1) }}>{updates}</Text>
-        </Row>
-        <WebView entry="web/index.html" ref={page} inspectable zoom={pageZoom} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} />
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Text color={Color.secondaryLabel}>The page, from Z:</Text>
-          <Button size={ControlSize.small} onPress={page.reload()}>Reload</Button>
-          <Button size={ControlSize.small} onPress={page.goBack()}>Back</Button>
-          <Button size={ControlSize.small} onPress={page.goForward()}>Forward</Button>
-          <Button size={ControlSize.small} onPress={readPage(page, pageRead)}>Read</Button>
-          <Text lines={1} style={{ width: Length.grow(1) }}>{pageRead}</Text>
-        </Row>
-        <Text lines={1} style={{ width: Length.grow(1) }}>Last page event (sent over a channel): {last}</Text>
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <Text color={Color.secondaryLabel}>Window size (drag an edge, or):</Text>
-          <Button size={ControlSize.small} onPress={animate(() => size.set(Size({ width: 1000, height: 700 })))}>Default</Button>
-          <Button size={ControlSize.small} onPress={animate(() => size.set(Size({ width: 1400, height: 860 })))}>Larger</Button>
-          <Text lines={1} style={{ width: Length.grow(1) }}>{`${i32(math.trunc(size.get().width + 0.5))}x${i32(math.trunc(size.get().height + 0.5))}`}</Text>
-        </Row>
-        <Text align={TextAlign.trailing} selectable style={{ width: Length.grow(1) }}>
-          Native view of window signals: fullscreen={fullscreen} zoomed={zoomed} focused={focused}
-        </Text>
-      </Column>
-    </Window>
-  );
   app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "main", window: buildMain, single: true }),
+    NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(copy bridge), single: true }),
     NamedWindow({ name: "controls", window: (key: String): Window => controlsWindow(), single: true }),
     NamedWindow({ name: "chat", window: (key: String): Window => chatWindow(key) }),   // the key is the chat's room
     NamedWindow({ name: "list", window: (key: String): Window => listWindow() }),
@@ -517,50 +215,4 @@ function run(): i32 {
 
 export function main(): i32 {
   return run();
-}
-
-// The focused window by name and key, and the display it's on, for the
-// window line.
-function focusedLabel(): String {
-  match (focusedWindow()) {
-    some(open) => {
-      const on = screenName(open.screen);
-      if (open.name == "") return `the main window, on ${on}`;
-      if (open.key == "") return `${open.name}, on ${on}`;
-      return `${open.name} ${open.key}, on ${on}`;
-    }
-    none => return "none";
-  }
-}
-
-function screenName(id: u32): String {
-  const screens = allScreens();
-  for (const screen of screens) {
-    if (screen.id == id) return copy screen.name;
-  }
-  return "no display";
-}
-
-// Each display's name, size in points, and scale.
-function screensLabel(): String {
-  let line = "";
-  const screens = allScreens();
-  for (const screen of screens) {
-    if (line != "") line = `${line}; `;
-    line = `${line}${screen.name} ${i32(screen.frame.width)}x${i32(screen.frame.height)} @${i32(screen.scale)}x`;
-  }
-  return line;
-}
-
-// The sticky note's spot 24 points in from a top corner of the primary
-// display's area outside the menu bar and Dock.
-function stickyCorner(left: boolean): Position {
-  match (primaryScreen()) {
-    some(screen) => {
-      const area = screen.visibleFrame;
-      const x = left ? area.x + 24 : area.x + area.width - 300 - 24;
-      return Position({ x: x, y: area.y + 24 });
-    }
-    none => return Position({ x: 100, y: 100 });
-  }
 }

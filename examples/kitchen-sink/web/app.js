@@ -7,15 +7,11 @@ import { openURL } from "@zapp/client/shell";
 import { currentWindow, openWindow } from "@zapp/client/window";
 
 const zapp = connect("demo");
-const { count, note, person, fullName, fullscreen, minimized, zoomed, focused, link, notificationClick } = zapp.signals;
+const { topic, count, note, person, fullName, fullscreen, minimized, zoomed, focused, link, notificationClick, updates } = zapp.signals;
 const $ = (id) => document.getElementById(id);
 
-const log = (text) => {
-  const line = document.createElement("div");
-  line.textContent = text;
-  $("log").prepend(line);
-  zapp.channels.events.post({ line: text });
-};
+// The bar under the page shows the last line.
+const log = (text) => zapp.channels.events.post({ line: text });
 
 const describe = (error) =>
   error instanceof CommandError ? `refused by Z: ${JSON.stringify(error.error)}`
@@ -24,7 +20,8 @@ const describe = (error) =>
 
 const call = (label, action) => async () => {
   try {
-    log(`${label} → ${JSON.stringify((await action()) ?? null)}`);
+    const result = await action();
+    log(`${label} → ${result === undefined ? "done" : JSON.stringify(result)}`);
   } catch (error) {
     log(`${label} → ${describe(error)}`);
   }
@@ -39,16 +36,23 @@ const save = (href, name) => {
   link.remove();
 };
 
+// Each section names its topics, one picked in the native sidebar.
+topic.subscribe((name) => {
+  $("topic").textContent = name;
+  for (const section of document.querySelectorAll("section")) section.hidden = !section.dataset.topic.split(", ").includes(name);
+});
+updates.subscribe((text) => ($("updates").textContent = text));
+
 const showCount = (value) => ($("count").textContent = value);
-const showNote = (value) => ($("note").textContent = value ? `"${value}"` : "(nothing yet)");
+const showNote = (value) => ($("note").textContent = value ? `“${value}”` : "Nothing yet");
 count.subscribe(showCount);
 note.subscribe(showNote);
 person.subscribe((name) => ($("person").value = name));
 $("person").onchange = (event) => person.set(event.target.value);
 // A new promise for each load; one that was replaced shows nothing.
 fullName.subscribe(async (promise) => {
-  $("full-name").textContent = "loading…";
-  const text = await promise.catch((error) => `failed: ${error.message}`);
+  $("full-name").textContent = "Loading…";
+  const text = await promise.catch((error) => `Couldn't load: ${error.message}`);
   if (fullName.get() === promise) $("full-name").textContent = text;
 });
 
@@ -57,16 +61,25 @@ $("greet").onclick = call("greet", () => zapp.commands.greet($("name").value));
 for (const name of ["controls", "chat", "list", "images", "dates", "library", "settings", "sticky"]) {
   $(`win-${name}`).onclick = call(`openWindow ${name}`, () => openWindow(name));
 }
-let slow;   // the running slow greeting's AbortController
-$("slow").onclick = () => {
-  slow?.abort();
+let slow;   // the running slow greeting's AbortController: the button cancels it
+$("slow").onclick = async () => {
+  if (slow) return slow.abort();
   slow = new AbortController();
-  const { signal } = slow;
-  call("greetSlowly", () => zapp.commands.greetSlowly($("name").value, { signal }))();
+  $("slow").textContent = "Cancel";
+  await call("greetSlowly", () => zapp.commands.greetSlowly($("name").value, { signal: slow.signal }))();
+  slow = undefined;
+  $("slow").textContent = "Slowly";
 };
-$("cancel-slow").onclick = () => slow?.abort();
-$("copy").onclick = call("clipboard.writeText", () => writeText($("clip").value));
-$("paste").onclick = call("clipboard.readText", () => readText());
+$("copy").onclick = call("clipboard.writeText", async () => {
+  await writeText($("clip").value);
+  $("clip-result").textContent = "Copied. ⌘V now pastes it in any app.";
+});
+$("paste").onclick = call("clipboard.readText", async () => {
+  const text = await readText();
+  if (text !== null) $("clip").value = text;
+  $("clip-result").textContent = text === null ? "The clipboard holds no text." : "Pasted into the field.";
+  return text;
+});
 $("web").onclick = call("shell.openURL", () => openURL("https://github.com/popaprozac/zapp"));
 $("file").onclick = call("shell.openURL file://", () => openURL("file:///etc/hosts"));
 
@@ -115,14 +128,19 @@ $("picker").onchange = (event) => {
   log(`file input → ${names.length ? names.join(", ") : "nothing chosen"}`);
 };
 const win = currentWindow();
-$("tb-button").onclick = () => log("title bar button clicked (no drag)");
+$("tb-button").onclick = () => log("button in the drag region clicked (no drag)");
 $("win-min").onclick = call("window.minimize", () => win.minimize());
 $("win-zoom").onclick = call("window.zoom", () => win.zoom());
 $("win-close").onclick = call("window.close", () => win.close());
+const states = { fullscreen, minimized, zoomed, focused };
 const showState = () =>
-  ($("state").textContent = `fullscreen=${fullscreen.get()} minimized=${minimized.get()} zoomed=${zoomed.get()} focused=${focused.get()}`);
-for (const signal of [fullscreen, minimized, zoomed, focused]) signal.subscribe(showState);
-focused.subscribe((value) => log(`focused → ${value} (from the window)`));
+  $("state").replaceChildren(...Object.entries(states).map(([name, signal]) => {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = `${name} ${signal.get()}`;
+    return chip;
+  }));
+for (const signal of Object.values(states)) signal.subscribe(showState);
 link.subscribe((url) => url && log(`opened ${url} (a link with the app's scheme)`));
 $("sig-full").onclick = () => fullscreen.set(!fullscreen.get());
 $("sig-zoom").onclick = () => zoomed.set(!zoomed.get());
@@ -158,6 +176,5 @@ $("ctx-at").onclick = async () => {
 };
 const visits = Number(localStorage.getItem("visits") ?? 0) + 1;
 localStorage.setItem("visits", String(visits));
-$("visits").textContent = `opened ${visits} ${visits === 1 ? "time" : "times"} in this store`;
-log(`user agent: ${navigator.userAgent}`);
-log("page connected to Z");
+$("visits").textContent = `Opened ${visits} ${visits === 1 ? "time" : "times"} in this store`;
+$("agent").textContent = navigator.userAgent;

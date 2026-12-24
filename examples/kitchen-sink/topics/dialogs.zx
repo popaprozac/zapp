@@ -1,0 +1,63 @@
+@thread(main);
+
+import { Style } from "layout";
+import { Signal } from "signals";
+import { Button, Row, View, signal, spawn } from "zapp";
+import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
+import { WindowRef } from "zapp/window";
+import { Card } from "../components/card.zs";
+import { dropZone } from "../components/drop-zone.zs";
+import { Topic } from "../components/topic.zs";
+import { state } from "../state.zs";
+
+export function dialogsTopic(): View {
+  const { window } = state.get();
+  const answered = signal("Nothing asked yet");
+  return (
+    <Topic title="Dialogs and Files">
+      <Card title="Sheets on this window" detail={answered}>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={openOnWindow(window, answered)}>Open File…</Button>
+          <Button onPress={askOnWindow(window, answered)}>Ask…</Button>
+        </Row>
+      </Card>
+      <Card title="The app's own panel" detail="It belongs to no window, so it works with none open. Its answer shows above.">
+        <Row>
+          <Button onPress={openOnItsOwn(answered)}>Open File…</Button>
+        </Row>
+      </Card>
+      <Card title="Drop files" detail="A native view that takes files from Finder and lights up while one is over it.">
+        {dropZone()}
+      </Card>
+    </Topic>
+  );
+}
+
+// Dialogs from Z: a sheet on a window, or the app's own panel. Each waits in
+// a spawned task, so the press returns at once and the app keeps running.
+function openOnWindow(window: WindowRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = OpenDialogOptions({ title: "Pick a file (a sheet on this window)" });
+    const path = await window.openFile(in options) ?? "Canceled";
+    answer.set(path);
+  });
+}
+
+function askOnWindow(window: WindowRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = MessageOptions({ message: "Keep this note?", detail: "A sheet on this window. Nothing is deleted.", buttons: Array<String>("Keep", "Delete") });
+    const pressed = await window.message(in options);
+    answer.set(match (pressed) {
+      some(index) => index == 0 ? "Pressed Keep" : "Pressed Delete";
+      none => "No button pressed";
+    });
+  });
+}
+
+function openOnItsOwn(answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
+    const path = await openFile(in options) ?? "Canceled";
+    answer.set(path);
+  });
+}

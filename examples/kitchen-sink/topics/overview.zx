@@ -1,0 +1,47 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Box, Button, ButtonKind, Font, FontWeight, Row, Spacer, SystemFont, Text, TextField, View } from "zapp";
+import { Card } from "../components/card.zs";
+import { hairline } from "../look.zs";
+import { Topic } from "../components/topic.zs";
+import { state } from "../state.zs";
+
+export function overviewTopic(): View {
+  const { count, note, submits } = state.get();
+  return (
+    <Topic title="Overview">
+      <Card title="Shared count" detail="One signal in Z. The page, the menu bar, the Dock badge and Controls all follow it.">
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text font={Font.system(SystemFont({ size: 40, weight: FontWeight.bold }))}>{`${count.get()}`}</Text>
+          <Spacer />
+          <Button onPress={count.set(0)}>Reset</Button>
+          <Button kind={ButtonKind.primary} onPress={count.set(count.get() + 1)}>Add One</Button>
+        </Row>
+      </Card>
+      <Card title="Note" detail={`The page reads it as you type. Return submits it: ${submits.get()} so far.`}>
+        <TextField value={note} placeholder="Type something" onSubmit={submits.set(submits.get() + 1)} style={{ width: Length.grow(1) }} />
+      </Card>
+      <Card title="Shortcuts" detail="Right-click the sidebar for a menu, and click the icon in the menu bar for a panel.">
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          {keys("⌃⌥⌘K")}
+          <Text>Bring this window forward, from any app</Text>
+        </Row>
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          {keys("⌘N")}
+          <Text>Add one</Text>
+          {keys("⌘R")}
+          <Text>Reset</Text>
+        </Row>
+      </Card>
+    </Topic>
+  );
+}
+
+function keys(pressed: String): View {
+  return (
+    <Row style={{ padding: Insets.axes(8, 3) }} box={Box({ background: hairline(), radius: 6 })}>
+      <Text font={Font.monospaced(SystemFont({ size: 11 }))}>{pressed}</Text>
+    </Row>
+  );
+}

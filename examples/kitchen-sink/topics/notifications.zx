@@ -1,0 +1,49 @@
+@thread(main);
+
+import { Style } from "layout";
+import { Signal } from "signals";
+import { Button, Row, Text, View, signal, spawn } from "zapp";
+import { Notification, NotificationAction, notify, removeNotification } from "zapp/notification";
+import { Card } from "../components/card.zs";
+import { Topic } from "../components/topic.zs";
+import { state } from "../state.zs";
+
+export function notificationsTopic(): View {
+  const { posted, clicked } = state.get();
+  const answered = signal("The first one asks for permission.");
+  return (
+    <Topic title="Notifications">
+      <Card title="From Z" detail={answered}>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={notifyFromNative(answered, posted)}>Notify</Button>
+          <Button onPress={removeNotification(`native-${posted.get()}`)}>Remove Last</Button>
+        </Row>
+      </Card>
+      <Card title="Last clicked" detail="Press one of its buttons or reply. It reaches the app even if you quit first: the click starts it again.">
+        <Text>{clicked.get() == "" ? "None yet" : clicked.get()}</Text>
+      </Card>
+    </Topic>
+  );
+}
+
+// A notification from Z, with buttons and a reply field. The first asks the
+// user; a click on one or a button goes to onNotificationClick in main.zx,
+// also one after the app has quit.
+function notifyFromNative(answer: Signal<String>, posted: Signal<i32>): void {
+  // A set shows in get() only after the next flush: use the new count itself.
+  const count = posted.get() + 1;
+  posted.set(count);
+  const id = `native-${count}`;
+  spawn(async move (): void => {
+    let actions = Array<NotificationAction>();
+    actions.push(NotificationAction({ id: "done", title: "Mark Done" }));
+    actions.push(NotificationAction({ id: "reply", title: "Reply", textField: true, placeholder: "Say something" }));
+    actions.push(NotificationAction({ id: "delete", title: "Delete", destructive: true }));
+    const note = Notification({ id: copy id, title: "Kitchen Sink", body: `${id} from Z. Press a button or reply, or quit the app first and use it in Notification Center.`, actions: actions });
+    const shown = attempt await notify(in note);
+    answer.set(match (shown) {
+      success => `Posted ${id}`;
+      failure(error) => copy error.message;
+    });
+  });
+}
