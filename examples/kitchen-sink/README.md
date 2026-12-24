@@ -73,8 +73,9 @@ a topic, add a row to `topicRows` and a `Show` in `windows/main.zx`, a file in
   zoom; and the page in windows with stores of their own. The page counts its
   visits, and its history link makes an entry to go back from.
 - **Updates**: Check looks for a newer version, and Install and Restart shows
-  once one is ready. That takes a signed `zapp package` with `app.updates` in
-  `zapp.json`, which this example leaves out, so Check finds nothing newer.
+  once one is ready. A copy signed by `zapp package` looks at `app.updates` in
+  `zapp.json`, this repository's `kitchen-sink` release. One from `zapp dev` or
+  `zapp build` takes no updates, so Check finds nothing newer.
 
 ## The other windows
 

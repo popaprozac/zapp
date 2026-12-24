@@ -1,5 +1,12 @@
 {
-  "app": { "id": "dev.zapp.kitchen-sink", "name": "Kitchen Sink", "version": "1.0.0", "macos": { "icon": "Zapp.icon" }, "urlSchemes": ["kitchensink"] },
+  "app": {
+    "id": "dev.zapp.kitchen-sink",
+    "name": "Kitchen Sink",
+    "version": "1.1.0",
+    "updates": "https://github.com/popaprozac/zapp/releases/download/kitchen-sink",
+    "macos": { "icon": "Zapp.icon" },
+    "urlSchemes": ["kitchensink"]
+  },
   "build": { "command": "rm -rf web/dist && bun build web/index.html --outdir web/dist", "resources": { "web": "web/dist", "fonts": "fonts", "images": "images" } },
   "dev": { "command": "bun web/index.html --port 0" }
 }
