@@ -260,8 +260,11 @@ the folder in `zapp.json`:
 { "app": { "id": "com.example.notes", "name": "Notes", "version": "1.1.0", "updates": "https://example.com/notes" } }
 ```
 
-For GitHub Releases, that is
-`https://github.com/<owner>/<repository>/releases/latest/download`.
+On GitHub, give the app one release with a tag of its own, such as `notes`, and
+add each version's files to it. The address is then
+`https://github.com/<owner>/<repository>/releases/download/notes`. Each copy
+keeps the address it was built with, so don't use `releases/latest/download`:
+it moves to whatever the repository releases next.
 
 `zapp package` then also fills `build/updates`:
 
@@ -272,9 +275,11 @@ For GitHub Releases, that is
   runs on.
 
 To release, upload the `.update` files first and `update-macos.json` last: an
-app looks for a new version there. Keep the whole app of the last release in
-place until the next `zapp package`, which makes its patch from it. Raise
-`app.version` for each release; an app only takes a higher one.
+app looks for a new version there. On GitHub,
+`gh release upload notes build/updates/update-macos.json --clobber` replaces
+it, and apps can still get the old one for a few minutes. Keep the whole app of
+the last release in place until the next `zapp package`, which makes its patch
+from it. Raise `app.version` for each release; an app only takes a higher one.
 
 The app says when to look and when to install, with `zapp/updates`:
 
