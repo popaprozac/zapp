@@ -2,7 +2,7 @@
   "app": {
     "id": "dev.zapp.kitchen-sink",
     "name": "Kitchen Sink",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "updates": "https://github.com/popaprozac/zapp/releases/download/kitchen-sink",
     "macos": { "icon": "Zapp.icon" },
     "urlSchemes": ["kitchensink"]
