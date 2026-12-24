@@ -14,7 +14,7 @@ const $ = (id) => document.getElementById(id);
 const log = (text) => zapp.channels.events.post({ line: text });
 
 const describe = (error) =>
-  error instanceof CommandError ? `refused by Z: ${JSON.stringify(error.error)}`
+  error instanceof CommandError ? `refused by Z: ${error.error.message}`
   : error instanceof BridgeError ? `bridge error ${error.code}: ${error.message}`
   : String(error);
 
