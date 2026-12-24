@@ -15,10 +15,13 @@ create an app anywhere:
 
 ```sh
 (cd packages/js/cli && bun link)
-zapp create ~/code/notes                      # native views only
-zapp create ~/code/notes --template hybrid    # native views with a web page among them
-zapp create ~/code/notes --template web       # a web page fills the window
+zapp create ~/code/notes
 ```
+
+It asks what to start with: native views only, native views with a web page
+among them, or a web page that fills the window. A page can be plain, or in
+React, Solid, Vue or Svelte. Enter takes the first answer, and flags such as
+`--template web` answer ahead of time.
 
 Then run `zapp dev` in its folder. `zapp add web`, also from there, gives a
 native app a web page later. See [the CLI's README](packages/js/cli/README.md).
@@ -79,6 +82,8 @@ What `zapp create` copies. Each also runs where it is.
 - [`templates/pages`](templates/pages): that page in a framework, which
   `--framework` (`react`, `solid`, `svelte` or `vue`) puts in a hybrid or web
   app. These don't run where they are.
+- [`templates/vite`](templates/vite): what a plain or React page needs for
+  Vite in place of Bun's dev server, which `--server vite` adds.
 
 ## Checking the packages
 

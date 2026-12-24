@@ -121,8 +121,10 @@ export async function makeIcon(folder: string, app: AppSettings, target: Target,
     mkdirSync(set);
     const scaled = (pixels: number, name: string) =>
       run("sips", "sips", ["-z", `${pixels}`, `${pixels}`, source, "--out", join(set, name)], folder, () => {});
+    // No 16 or 32: macOS 26 and later shrink those onto a gray tile, and scale
+    // the larger ones well.
     await Promise.all(
-      [16, 32, 128, 256, 512].flatMap((points) => [
+      [128, 256, 512].flatMap((points) => [
         scaled(points, `icon_${points}x${points}.png`),
         scaled(points * 2, `icon_${points}x${points}@2x.png`),
       ]),

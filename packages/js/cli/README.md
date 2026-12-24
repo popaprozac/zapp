@@ -39,46 +39,66 @@ Unknown fields are errors. The full contract is in
 
 ## zapp create
 
-`zapp create <folder>` copies a template from [`templates/`](../../../templates)
-to a new folder, or an empty one:
+`zapp create <folder>` makes an app in a new folder, or an empty one. In a
+terminal it asks what to start with, and Enter takes the first answer:
+
+```
+Start with             1 Native  2 Hybrid  3 Web                   [1] 2
+Page built with        1 None  2 React  3 Solid  4 Vue  5 Svelte   [1] 2
+Dev server             1 Bun  2 Vite                               [1]
+Install packages with  1 Bun  2 npm                                [1]
+```
+
+It asks only what applies, so a native app has one question. Ctrl-C or Ctrl-D
+stops it with nothing made. A flag answers a question ahead of time, and
+outside a terminal, as in a script, a choice with no flag takes its default:
+
+| Flag | Answers | Default |
+|---|---|---|
+| `--template` | `native`, `hybrid`, `web` | `native` |
+| `--framework` | `none`, `react`, `solid`, `svelte`, `vue` | `none` |
+| `--server` | `bun`, `vite` | `bun` for `none` and `react`; the rest need `vite` |
+| `--manager` | `bun`, `npm` | `bun` |
+
+```sh
+zapp create notes --template web --framework react
+```
+
+It copies a template from [`templates/`](../../../templates):
 
 | `--template` | What it makes |
 |---|---|
-| `native` (default) | Native views only, in `.zx`; no web folder |
+| `native` | Native views only, in `.zx`; no web folder |
 | `hybrid` | Native views with a web page among them: a sidebar beside a WebView, sharing a count |
 | `web` | A web page fills the window, as in Tauri or Electron, with a bridge to Z |
 
 Every window is a tree of native views, and a page is one of them, a
 `WebView`. To give a native app one later, run `zapp add web`.
 
-The page is plain HTML, CSS and JavaScript, with no packages to install. For a
-`hybrid` or `web` app, `--framework` writes the same page in a framework
-instead, in TypeScript:
+The page is plain HTML, CSS and JavaScript, or the same page in a framework,
+in TypeScript. What an edit to a component does depends on the framework:
 
-| `--framework` | Dev server and bundler | When you edit a component |
-|---|---|---|
-| `react` | Bun | It keeps its state, such as half-typed text |
-| `solid` | Vite | It starts over |
-| `svelte` | Vite | It starts over |
-| `vue` | Vite | It keeps its state when only its template changed |
+| `--framework` | When you edit a component |
+|---|---|
+| `react` | It keeps its state, such as half-typed text, with Bun or Vite |
+| `solid`, `svelte` | It starts over |
+| `vue` | It keeps its state when only its template changed |
 
 The page never reloads for such an edit, and state in Z, such as the starter
-page's count, stays in all four.
+page's count, stays in all four. An edit to a plain page's HTML or script
+reloads it.
 
-```sh
-zapp create notes --template web --framework react
-```
-
-Such an app has a `package.json`, whose `dev` and `build` scripts `zapp dev`
-and `zapp build` run, and `bun run check` checks the page's types.
-`zapp create` installs its packages with `bun install`; when that fails, it
-keeps the app and says to run it. `@zapp/client` comes from the checkout, and
+A plain page on Bun has no packages to install. Any other has a
+`package.json`, whose `dev` and `build` scripts `zapp dev` and `zapp build`
+run, and a framework's has a `check` script for the page's types.
+`zapp create` installs the packages; when that fails, it keeps the app and says
+what to run. `@zapp/client` comes from the checkout, and
 [its README](../client/README.md#install) says how to refresh it.
 
 The folder's name names the app: `my-notes` makes "My Notes", with the id
 `com.example.my-notes`. Change `app.id` in `zapp.json` to your own before you
 give the app to anyone, since macOS keeps an app's permissions and saved
-data under it.
+data under it. `icon.png` is Zapp's, so replace that too.
 
 The app's `z.json`, and a page's `web/jsconfig.json` or `package.json`, get the
 path to Zapp's packages in the checkout `zapp` runs from. Moving the app or the checkout
@@ -182,7 +202,7 @@ Makes a signed macOS app bundle, `build/<name>.app`.
 | `app.id` | The bundle identifier. Required. |
 | `app.name` | The bundle's name, shown in the menu bar and Finder. `z.json`'s target name when left out. |
 | `app.version` | The app's version, three numbers like `"1.2.0"`, shown in Finder and the About panel. Optional. |
-| `app.icon` | The app's icon: a square `.png`, at least 1024 by 1024 pixels, for any platform. On macOS it becomes an `.icns` with every size. macOS 26 and later round its corners; for older ones, draw the rounded shape in the image. Optional. |
+| `app.icon` | The app's icon: a square `.png`, at least 1024 by 1024 pixels, for any platform. On macOS it becomes an `.icns`. macOS 26 and later round its corners; for older ones, draw the rounded shape in the image. Optional. |
 | `app.macos.icon` | The icon on macOS, in place of `app.icon`: a `.png`, or a `.icon` from Apple's Icon Composer, whose layers macOS 26 and later draw as glass and in the user's light, dark or tinted style. A `.icon` takes Xcode 26 or later to build; older macOS gets a flat `.icns` made from it. Optional. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
 | `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. Optional; the Dock icon shows by default. |

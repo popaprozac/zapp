@@ -2,29 +2,45 @@
 // an app that runs where it is, so creating one is copying it, with the new
 // app's name for the template's and its paths to Zapp's packages rewritten
 // for the new folder. A framework's page, in templates/pages/, goes on top of a
-// template that has a page and takes the place of its plain one.
+// template that has a page and takes the place of its plain one. What a page
+// needs for Vite in place of Bun, in templates/vite/, goes on top of that.
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
 export class CreateError extends Error {}
 
-export type Created = { folder: string; name: string; id: string };
+// How an app starts. One left out takes its default: native views, a plain
+// page, Bun's dev server where the page can use it, and Bun to install.
+export type Choices = { template?: string; framework?: string; server?: string; manager?: string };
+
+// `manager` installs the page's packages; there is none when it has no packages.
+export type Created = { folder: string; name: string; id: string; manager?: string };
 
 export const templates = join(import.meta.dir, "../../../../templates");
 
 // What running a template leaves in it.
 const generated = new Set([".DS_Store", ".z-cache", "build", "dist", "node_modules", "zapp.gen.d.ts"]);
 
-export function create(folder: string, template = "native", framework?: string): Created {
-  const source = join(templates, template);
-  const known = foldersWith("zapp.json", templates);
-  if (!known.includes(template)) throw new CreateError(`there is no "${template}" template; there are ${known.join(", ")}`);
-  if (framework !== undefined) {
-    const frameworks = foldersWith("package.json", join(templates, "pages"));
-    if (!frameworks.includes(framework)) throw new CreateError(`there is no "${framework}" page; there are ${frameworks.join(", ")}`);
-    if (!existsSync(join(source, "web"))) throw new CreateError(`a ${template} app has no page to write in ${framework}; add --template hybrid or --template web`);
+// Whether the page runs on Bun's dev server too. The rest always use Vite.
+export function runsOnBun(framework: string): boolean {
+  return existsSync(join(templates, "vite", framework));
+}
+
+// Stops at what can't be made, before any question and before any file.
+export function check(folder: string, { template, framework, server, manager }: Choices): void {
+  const known = (kind: string, value: string | undefined, values: string[]) => {
+    if (value !== undefined && !values.includes(value)) throw new CreateError(`there is no "${value}" ${kind}; choose ${values.join(", ")}`);
+  };
+  known("template", template, foldersWith("zapp.json", templates));
+  known("page", framework, ["none", ...foldersWith("package.json", join(templates, "pages"))]);
+  known("dev server", server, ["bun", "vite"]);
+  known("package manager", manager, ["bun", "npm"]);
+  const wants = framework !== undefined && framework !== "none" ? `write in ${framework}` : server && `serve with ${server}`;
+  if (template !== undefined && wants && !existsSync(join(templates, template, "web"))) {
+    throw new CreateError(`a ${template} app has no page to ${wants}; add --template hybrid or --template web`);
   }
+  if (server === "bun" && framework !== undefined && !runsOnBun(framework)) throw new CreateError(`a ${framework} page needs --server vite`);
 
   // The folder's name goes into the app's bundle id and its executable's name.
   const slug = basename(resolve(folder));
@@ -34,7 +50,17 @@ export function create(folder: string, template = "native", framework?: string):
   if (existsSync(folder) && !(statSync(folder).isDirectory() && readdirSync(folder).length === 0)) {
     throw new CreateError(`${folder} already exists and isn't an empty folder`);
   }
+}
 
+export function create(folder: string, choices: Choices = {}): Created {
+  const { template = "native", framework = "none" } = choices;
+  check(folder, { ...choices, template, framework });
+  const source = join(templates, template);
+  const { server = runsOnBun(framework) ? "bun" : "vite" } = choices;
+  // A plain page on Bun's dev server has no packages, so nothing to install.
+  const manager = framework !== "none" || server === "vite" ? (choices.manager ?? "bun") : undefined;
+
+  const slug = basename(resolve(folder));
   const name = titled(slug);
   const settings = JSON.parse(readFileSync(join(source, "zapp.json"), "utf8"));
   const id = `com.example.${slug}`;
@@ -45,23 +71,28 @@ export function create(folder: string, template = "native", framework?: string):
     [`"dev.zapp.${template}"`, `"${id}"`],
     [`"name": "${template}"`, `"name": "${slug}"`],
     [settings.app.name, name],
-    // A framework's page has a package.json, which says how to serve and build it.
-    ...(framework ? withPackages(settings) : []),
+    // With packages, package.json says how to serve and build the page.
+    ...(manager ? withPackages(settings, manager) : []),
   ]);
-  if (framework) {
+  const page: [string, string][] = [
+    ['"name": "web"', `"name": "${slug}"`],
+    ["Web App", name],
+  ];
+  if (framework !== "none") {
     for (const file of ["app.js", "jsconfig.json"]) rmSync(join(target, "web", file));
-    copyTemplate(join(templates, "pages", framework), target, [
-      ['"name": "web"', `"name": "${slug}"`],
-      ["Web App", name],
-    ]);
+    copyTemplate(join(templates, "pages", framework), target, page);
   }
-  return { folder: target, name, id };
+  if (server === "vite" && runsOnBun(framework)) copyTemplate(join(templates, "vite", framework), target, page);
+  // npm otherwise links the client's folder, and the build looks for the
+  // framework there instead of in the app.
+  if (manager === "npm") writeFileSync(join(target, ".npmrc"), "install-links=true\n");
+  return { folder: target, name, id, manager };
 }
 
-function withPackages(settings: { dev: { command: string }; build: { command: string } }): [string, string][] {
+function withPackages(settings: { dev: { command: string }; build: { command: string } }, manager: string): [string, string][] {
   return [
-    [settings.dev.command, "bun run dev"],
-    [settings.build.command, "bun run build"],
+    [settings.dev.command, `${manager} run dev`],
+    [settings.build.command, `${manager} run build`],
     ["\nweb/dist/\n", "\nweb/dist/\nnode_modules/\n"], // .gitignore
   ];
 }

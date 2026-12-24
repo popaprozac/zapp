@@ -31,10 +31,10 @@ full contract is in
 
 ## Install
 
-A plain page needs no install: its `web/jsconfig.json` points at this folder,
-and Bun's dev server and `bun build` read the path from there. A page with a
-`package.json`, as any framework's page has, installs the client from a Zapp
-checkout, since it isn't on npm yet:
+A plain page on Bun's dev server needs no install: its `web/jsconfig.json`
+points at this folder, and Bun's dev server and `bun build` read the path from
+there. A page with a `package.json`, as any framework's or Vite's has, installs
+the client from a Zapp checkout, since it isn't on npm yet:
 
 ```json
 "dependencies": { "@zapp/client": "file:../zapp/packages/js/client" }

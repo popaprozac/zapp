@@ -10,7 +10,8 @@ than one.
 | `app.zx` | The app in Z, with its window written as markup. `zapp` compiles it to `app.zs`, which git ignores. |
 | `page.zx` | The page as a view, `<Page count={count} />`, and the bridge that says what it can reach. |
 | `web/` | The page: `index.html`, its script, `style.css`, and the `zapp.svg` logo. A dev server serves it in development, and a release gets it bundled, image included. |
-| `zapp.json` | The app's ID, name and version, and the commands that serve and build `web/`. |
+| `zapp.json` | The app's ID, name, version and icon, and the commands that serve and build `web/`. |
+| `icon.png` | The icon: Zapp's until you replace it with your own. |
 | `z.json` | The Z target, and where `zapp` and `layout` are on this Mac. |
 
 ## Run it

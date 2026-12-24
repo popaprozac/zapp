@@ -8,14 +8,16 @@
 import { parseArgs } from "node:util";
 import { ZxError } from "../../zx/src/zx.ts";
 import { AddError, addWeb } from "./add.ts";
+import { ask } from "./ask.ts";
 import { BuildError, build } from "./build.ts";
-import { CreateError, create } from "./create.ts";
+import { type Choices, CreateError, check, create } from "./create.ts";
 import { DevError, dev } from "./dev.ts";
 import { packageApp } from "./package.ts";
 import { SettingsError } from "./settings.ts";
 
 const usage = `usage:
-  zapp create <folder> [--template native|hybrid|web] [--framework react|solid|svelte|vue]
+  zapp create <folder> [--template native|hybrid|web] [--framework none|react|solid|svelte|vue]
+                       [--server bun|vite] [--manager bun|npm]
   zapp add web | zapp dev | zapp build | zapp package [--unsigned]   (from the folder with zapp.json and z.json)`;
 const command = process.argv[2];
 
@@ -55,28 +57,31 @@ try {
 
 function startApp(args: string[]): void {
   let folder: string;
-  let template: string | undefined;
-  let framework: string | undefined;
+  let choices: Choices;
   try {
-    const parsed = parseArgs({ args, options: { template: { type: "string" }, framework: { type: "string" } }, allowPositionals: true });
+    const choice = { type: "string" } as const;
+    const parsed = parseArgs({ args, options: { template: choice, framework: choice, server: choice, manager: choice }, allowPositionals: true });
     if (parsed.positionals.length !== 1) throw new Error("name one folder for the app");
     folder = parsed.positionals[0];
-    ({ template, framework } = parsed.values);
+    choices = { ...parsed.values };
   } catch (error) {
     console.error(`zapp create: ${(error as Error).message}\n${usage}`);
     process.exit(1);
   }
   try {
-    const app = create(folder, template, framework);
+    check(folder, choices);
+    // A script gets the defaults for what it leaves out.
+    if (process.stdin.isTTY && process.stdout.isTTY) choices = ask(choices);
+    const app = create(folder, choices);
     // The app is whole without its packages, so a failed install, such as one
     // offline, keeps it and leaves the install as a step to do.
-    const install = framework !== undefined && Bun.spawnSync(["bun", "install"], { cwd: app.folder, stdout: "inherit", stderr: "inherit" }).exitCode !== 0;
-    console.log(`made ${app.name} in ${app.folder}${install ? ", but its packages didn't install" : ""}
+    const failed = app.manager !== undefined && !(Bun.which(app.manager) && Bun.spawnSync([app.manager, "install"], { cwd: app.folder, stdout: "inherit", stderr: "inherit" }).success);
+    console.log(`made ${app.name} in ${app.folder}${failed ? ", but its packages didn't install" : ""}
 
-  cd ${folder.includes(" ") ? `"${folder}"` : folder}${install ? "\n  bun install" : ""}
+  cd ${folder.includes(" ") ? `"${folder}"` : folder}${failed ? `\n  ${app.manager} install` : ""}
   zapp dev
 
-Its id is ${app.id}: change "app.id" in zapp.json to your own before you give the app to anyone.`);
+Before you give the app to anyone, make these your own: "app.id" in zapp.json, now ${app.id}, and icon.png.`);
   } catch (error) {
     if (!(error instanceof CreateError)) throw error;
     console.error(`zapp create: ${error.message}`);
