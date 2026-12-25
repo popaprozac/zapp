@@ -211,7 +211,6 @@ static void win_bar_open(win_window *w) {
   win_canvas->v->SetTop(win_canvas, root, w->top);
   win_release(root);
   win_island_size(w);
-  win_webs_place(w, true);
 }
 // Whether the bar had the focus, which then goes back to the view that had
 // it before.

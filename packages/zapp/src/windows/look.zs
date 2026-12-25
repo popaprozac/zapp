@@ -3,6 +3,7 @@
 // follows light, dark and contrast themes by itself. Plain text, no Windows
 // calls.
 
+import math from "std/math";
 import { ButtonKind, Color, Font, FontWeight, Rgb, SystemFont, TextStyle } from "../host.zs";
 
 // `dark` picks an adaptive color's side: make the style again when it changes.
@@ -104,9 +105,14 @@ function hex(color: Rgb): String {
   return `#${hexByte(color.alpha)}${hexByte(color.red)}${hexByte(color.green)}${hexByte(color.blue)}`;
 }
 
+// A color's part from 0 to 1, as one from 0 to 255.
+export function byteOf(part: f64): u32 {
+  return part <= 0 ? 0 : part >= 1 ? 255 : u32(math.floor(part * 255 + 0.5));
+}
+
 function hexByte(part: f64): String {
   const digits = "0123456789ABCDEF";
-  const whole = part <= 0 ? 0 : part >= 1 ? 255 : i32(part * 255 + 0.5);
+  const whole = byteOf(part);
   const high = usize(whole / 16);
   const low = usize(whole % 16);
   return `${digits.copyBytes(high, high + 1)}${digits.copyBytes(low, low + 1)}`;

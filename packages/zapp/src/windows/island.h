@@ -230,6 +230,7 @@ static void win_island_size(win_window *w) {
   IFrameworkElement *bar = WIN_AS(IFrameworkElement, w->bar);
   if (bar) bar->v->put_Width(bar, r.right / w->scale);
   win_release(bar);
+  win_webs_place(w, true);   // its outline, which cuts off whatever is outside it
 }
 
 // The window's island, with every container it has so far.
@@ -275,7 +276,6 @@ static void win_island_open(win_window *w) {
   win_island_size(w);
   ((IDesktopSiteBridge *)w->bridge)->v->Show(w->bridge);
   for (int32_t i = 0; i < w->count; i++) if (w->views[i].kind == WIN_CONTAINER) win_element_add(w, i);
-  win_webs_place(w, true);
 }
 // Keyboard focus into the first control, or the last. False: none takes it.
 // WinUI's own window, inside this one.

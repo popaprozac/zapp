@@ -253,16 +253,22 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       }
       win_tell(WIN_CHANGED, w->number, 0, NULL);
       return 0;
-    case WM_MOVE:
     case WM_KEYDOWN: {   // nothing in it has the focus, as when it has just opened
       bool back = GetKeyState(VK_SHIFT) < 0;
       if (wide != VK_TAB) break;
       win_focus_on(w, back ? 0 : w->webs, back);
       return 0;
     }
+    case WM_MOVE:
     case WM_ACTIVATE:
       win_alt = false;   // Alt+Tab
       win_tell(WIN_CHANGED, w->number, 0, NULL);
+      break;
+    case WM_NCACTIVATE:   // all that comes when a click brings forward an app Windows had started behind another
+      if (wide) {
+        win_tell(WIN_CHANGED, w->number, 0, NULL);
+        win_tell(WIN_SYSTEM, 0, 0, NULL);
+      }
       break;
     case WM_APP:   // keyboard focus moved, win_close, or win_again
       if (wide == 1) {

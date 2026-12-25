@@ -7,7 +7,7 @@ import { Key, Shortcut } from "../src/menu.zs";
 import { NavigationTarget } from "../src/navigation.zs";
 import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, schemeOf } from "../src/windows/files.zs";
 import { keyCode, keysText, modifiersOf } from "../src/windows/keys.zs";
-import { buttonXaml, textXaml } from "../src/windows/look.zs";
+import { buttonXaml, byteOf, textXaml } from "../src/windows/look.zs";
 
 function file(address: String): String {
   match (pageFile(in address)) {
@@ -81,6 +81,14 @@ test "an exact color is written out, and an app's font name can't break the styl
 
 test "a standard button is WinUI's own" {
   expect(buttonXaml(ButtonKind.standard)).toEqual(`${opening}"Button" BasedOn="{StaticResource DefaultButtonStyle}"></Style>`);
+}
+
+test "a color's part between two whole ones rounds" {
+  expect(byteOf(0.8)).toEqual(204);
+  expect(byteOf(0.5)).toEqual(128);
+  expect(byteOf(0.001)).toEqual(0);
+  expect(byteOf(-1)).toEqual(0);
+  expect(byteOf(7)).toEqual(255);
 }
 
 test "a shortcut's Command is Ctrl on Windows" {

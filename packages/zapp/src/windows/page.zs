@@ -7,6 +7,7 @@ import { BridgeSession } from "../bridge.zs";
 import { Color, PageSpec, Rgb, WebStorage } from "../host.zs";
 import { NavigationPolicy, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { contentType, navigationTo, pageFile } from "./files.zs";
+import { byteOf } from "./look.zs";
 import { missing } from "./missing.zs";
 import native from "./native.h";
 
@@ -162,8 +163,4 @@ function backgroundOf(in color: Option<Color>): u32 {
 
 function packed(color: Rgb): u32 {
   return byteOf(color.red) << 24 | byteOf(color.green) << 16 | byteOf(color.blue) << 8 | byteOf(color.alpha);
-}
-
-function byteOf(part: f64): u32 {
-  return part <= 0 ? 0 : part >= 1 ? 255 : u32(part * 255 + 0.5);
 }
