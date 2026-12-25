@@ -24,6 +24,7 @@ packages/
     src/mount.zs       the View trait and WindowTree, a window's mounted views
     src/navigation.zs  where a page may go: navigationPolicy
     src/macos/         the macOS backend
+    src/windows/       the Windows backend, not complete yet
   js/
     client/            @zapp/client: bridge client and the ZSignal contract
     cli/               @zapp/cli: the zapp command (zapp create, zapp add, zapp dev, zapp build, zapp package)
@@ -49,11 +50,12 @@ is added beside it.
 
 ## Platform backends
 
-Code outside `packages/zapp/src/macos/` reaches the operating system only
-through the traits in `src/platform.zs` and `src/host.zs`. `src/target.zs` is
-the one other file that names a backend. Each backend's `backend.zs` exports
-`platform()` and `platformHost()`, and `target.zs` re-exports the macOS pair
-marked `@if(target.macos)` over `std/target`. Z drops re-exports marked for other
+Code outside `packages/zapp/src/macos/` and `src/windows/` reaches the
+operating system only through the traits in `src/platform.zs` and
+`src/host.zs`. `src/target.zs` is the one other file that names a backend.
+Each backend's `backend.zs` exports `platform()` and `platformHost()`, and
+`target.zs` re-exports each pair marked with its platform, as in
+`@if(target.macos)`, over `std/target`. Z drops re-exports marked for other
 platforms before resolving them, so a backend's files and headers are opened
 only when building for its platform; a platform with none marked fails to
 compile where `zapp` imports `platform()`. A backend that misses a requirement
@@ -92,8 +94,59 @@ doesn't compile, so a new platform's work list is the traits, its
   the effect that mounted it re-runs. The backend gets a page's options as a
   `PageSpec`, as it gets a window's as a `WindowSpec`.
 - `bun scripts/check-platform.ts` fails when a package source file outside
-  `src/macos/` and `target.zs` imports a native header or `std/objc`, has a
-  `@raw` native body, or imports or re-exports `macos/`.
+  `src/macos/`, `src/windows/` and `target.zs` imports a native header or
+  `std/objc`, has a `@raw` native body, or imports or re-exports a backend's
+  folder.
+
+### The Windows backend
+
+`src/windows/` runs an app's windows with WebView2 pages and WinUI 3 controls.
+It isn't complete, and `zapp build` and `zapp dev` don't make Windows apps
+yet.
+
+| Works | Not yet (a dev build logs each one an app uses, once) |
+|---|---|
+| Windows: size and limits, position, title, state, close requests, displays | Full screen, hidden title bars, always on top, shortcuts, toolbars, sheets, popovers |
+| `Sidebar` and `Inspector` at their starting width | Dragging their edge |
+| `Text`, `Button`, `TextField`, and the layout around them | Every other view, a container's `Box`, control sizes, tints, animations |
+| `WebView` with its bridge, reload, and web and mail links in the browser | Page zoom, scripts, `onProcessEnded`, storage other than `shared` (that page stays empty), the dev server, a page's right-click menu without Back and Reload |
+| The menu bar, context menus, and menus a page shows | The tray |
+| File and message dialogs, the clipboard, `zapp/shell`, light and dark mode | Notifications, global shortcuts, deep links, updates |
+
+- `native.h` holds the Windows calls as plain C functions, `island.h` WinUI's
+  part, `page.h` WebView2's, `menu.h` the menus and `system.h` the dialogs,
+  clipboard and files. A window and a view are numbers there: Z never
+  holds a Windows object. Events come to one listener, `Events` in `host.zs`,
+  and what they mean is decided in Z. On other platforms `native.h` has only
+  its declarations.
+- `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
+  and WebView2 interfaces those files call, from Microsoft's metadata.
+- WinUI loads when a window gets its first text, button or field, or a menu
+  bar, and when a page first shows a menu. An app whose windows hold only pages
+  and that has no menu of its own never loads it. It comes from the Windows App SDK
+  runtime installed on the PC; without one, the app shows a message and quits.
+- Layout stays Zapp's: every control sits in a `Canvas` at the frame the tree
+  gives it. A control has its whole style from the moment it's made, since
+  WinUI measures one without a style as empty until its window shows.
+  `look.zs` writes that style as XAML that names Windows' own fonts and
+  brushes, so it follows light, dark and contrast themes.
+- A page is a window of its own above WinUI's, which has a hole cut where each
+  page is so the page gets its clicks. Tab goes from the last native control
+  into the first page, through the pages, and back.
+- Every window shows the app's menu bar, above its content: the window is that
+  much taller, so the content keeps the size the app asked for. A menu with
+  only the standard `app`, `edit` and `window` entries shows no bar, since the
+  title bar and the fields' own menus have those. Standard items only macOS has
+  are left out. A shortcut's `command` is Ctrl, and runs before the focused
+  field or page gets the key. Alt or F10 goes to the bar and back.
+- Dialogs are Windows' own. Each runs on a thread of its own, because Windows
+  returns from one only once it closes; its answer comes back as an event. A
+  message needs version 6 of the common controls, which the .exe's manifest
+  asks for.
+- Pages load from `zapp://app/`, as on macOS. `files.zs` turns a request into a
+  file beside the .exe, and refuses a path that could leave the page's folder.
+  WebView2 comes from the PC, and keeps the pages' data in
+  `%LOCALAPPDATA%\<exe name>\WebView2`.
 
 ## Application model
 

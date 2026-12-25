@@ -1,6 +1,6 @@
 // File panels and message alerts that belong to the app, not to a window.
 // A file panel opens on its own and leaves every window working; an alert is
-// app-modal, since the platform has no other alert without a window. A
+// app-modal on macOS, which has no other alert without a window. A
 // WindowRef's methods of the same names show them as sheets on its window.
 // Each waits for the user's answer. Main thread only.
 

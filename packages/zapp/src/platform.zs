@@ -1,8 +1,8 @@
 // What a platform backend implements for calls that need no state of Zapp's,
-// and the types they take. host.zs has the rest. Code outside src/macos/
-// reaches the operating system only through these traits, so a backend that
-// misses a call doesn't compile. target.zs picks the backend; nothing else
-// names one.
+// and the types they take. host.zs has the rest. Code outside a backend's
+// folder reaches the operating system only through these traits, so a backend
+// that misses a call doesn't compile. target.zs picks the backend; nothing
+// else names one.
 
 import { OneshotSender } from "std/channel";
 import { thread } from "std/thread";
@@ -148,7 +148,8 @@ export trait Platform {
   function openDirectory(in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void;
   function saveFile(in options: SaveDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void;   // writes nothing
   // The index of the button pressed, or none when the alert ended another
-  // way. With no window it's app-modal: the platform has no other alert.
+  // way. With no window it's app-modal on macOS, which has no other alert;
+  // on Windows the app's windows keep working.
   function message(in options: MessageOptions, window: isize, done: @thread(main) (answer: Option<usize>) => void): void;
 
   function minimizeWindow(window: isize): void;

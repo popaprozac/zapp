@@ -1,0 +1,113 @@
+// The Windows backend's plain-text parts, which run anywhere: which file a
+// page's address names, where a page goes, the styles texts and buttons get,
+// and what menus and file dialogs say.
+import { expect } from "std/test";
+import { ButtonKind, Color, CustomFont, Font, Rgb, TextStyle } from "../src/host.zs";
+import { Key, Shortcut } from "../src/menu.zs";
+import { NavigationTarget } from "../src/navigation.zs";
+import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, schemeOf } from "../src/windows/files.zs";
+import { keyCode, keysText, modifiersOf } from "../src/windows/keys.zs";
+import { buttonXaml, textXaml } from "../src/windows/look.zs";
+
+function file(address: String): String {
+  match (pageFile(in address)) {
+    some(path) => return path;
+    none => return "refused";
+  }
+}
+
+function hostOf(address: String): String {
+  const request = navigationTo(in address, NavigationTarget.mainFrame);
+  return copy request.host;
+}
+
+test "a page's address names a file under its folder" {
+  expect(file("zapp://app/index.html")).toEqual("/index.html");
+  expect(file("zapp://app/js/app.js?v=2#top")).toEqual("/js/app.js");
+  expect(file("zapp://app/caf%C3%A9%20menu.html")).toEqual("/café menu.html");
+  expect(file("zapp://app/a..b/...html")).toEqual("/a..b/...html");
+}
+
+test "an address that could name a file elsewhere is refused" {
+  expect(file("zapp://app/../secret.txt")).toEqual("refused");
+  expect(file("zapp://app/js/%2e%2e/%2E%2E/secret.txt")).toEqual("refused");
+  expect(file("zapp://app/..%2Fsecret.txt")).toEqual("refused");
+  expect(file("zapp://app/..%5Csecret.txt")).toEqual("refused");
+  expect(file("zapp://app/js\\..\\..\\secret.txt")).toEqual("refused");
+  expect(file("zapp://app/C:/Windows/win.ini")).toEqual("refused");
+  expect(file("zapp://app/index.html%00.js")).toEqual("refused");
+  expect(file("zapp://app/index.html::$DATA")).toEqual("refused");
+  expect(file("zapp://app/%zz")).toEqual("refused");
+  expect(file("zapp://app/%2")).toEqual("refused");
+  expect(file("zapp://app/%ff")).toEqual("refused");   // not UTF-8
+  expect(file("zapp://other/index.html")).toEqual("refused");
+  expect(file("zapp://app.evil/index.html")).toEqual("refused");
+  expect(file("https://app/index.html")).toEqual("refused");
+}
+
+test "an address's scheme and host" {
+  expect(schemeOf("HTTPS://example.com")).toEqual("https");
+  expect(schemeOf("mailto:a@b.c")).toEqual("mailto");
+  expect(schemeOf("C:\\Windows")).toEqual("");
+  expect(schemeOf("no scheme: here")).toEqual("");
+  expect(schemeOf("")).toEqual("");
+  const page = navigationTo("zapp://app/index.html", NavigationTarget.mainFrame);
+  expect(page.scheme).toEqual("zapp");
+  expect(page.host).toEqual("app");
+  expect(hostOf("https://Example.com?q")).toEqual("example.com");
+  expect(hostOf("https://app:80@evil.com/") == "app").toEqual(false);
+  expect(hostOf("mailto:a@b.c")).toEqual("");
+}
+
+test "scripts and stylesheets have their exact type" {
+  expect(contentType("/app.mjs")).toEqual("text/javascript; charset=utf-8");
+  expect(contentType("/style.css")).toEqual("text/css; charset=utf-8");
+  expect(contentType("/photo.png")).toEqual("application/octet-stream");
+}
+
+const opening = "<Style xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" TargetType=";
+
+test "a text's style names Windows' own font and color" {
+  const font = Font.text(TextStyle.headline);
+  const color = Color.secondaryLabel;
+  expect(textXaml(in font, in color, false)).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>`);
+}
+
+test "an exact color is written out, and an app's font name can't break the style" {
+  const font = Font.custom(CustomFont({ family: "A\" & <B>", size: 12.5 }));
+  const color = Color.rgb(Rgb({ red: 1, green: 0.5, blue: 0, alpha: 2 }));
+  expect(textXaml(in font, in color, false)).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"><Setter Property="FontFamily" Value="{}A&quot; &amp; &lt;B>"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FFFF8000"/></Style>`);
+}
+
+test "a standard button is WinUI's own" {
+  expect(buttonXaml(ButtonKind.standard)).toEqual(`${opening}"Button" BasedOn="{StaticResource DefaultButtonStyle}"></Style>`);
+}
+
+test "a shortcut's Command is Ctrl on Windows" {
+  const open = Shortcut({ key: Key.o });
+  expect(keysText(in open)).toEqual("Ctrl+O");
+  expect(modifiersOf(in open)).toEqual(1);
+  const both = Shortcut({ key: Key.r, control: true, shift: true });
+  expect(keysText(in both)).toEqual("Ctrl+Shift+R");
+  expect(modifiersOf(in both)).toEqual(3);
+  const alone = Shortcut({ key: Key.f5, command: false });
+  expect(keysText(in alone)).toEqual("F5");
+  expect(modifiersOf(in alone)).toEqual(0);
+  expect(keyCode(alone.key)).toEqual(0x74);
+  const option = Shortcut({ key: Key.delete, option: true });
+  expect(keysText(in option)).toEqual("Ctrl+Alt+Backspace");
+}
+
+test "a file filter's pattern, and the paths a dialog answers" {
+  expect(patternOf(Array<String>("png", "jpg"))).toEqual("*.png;*.jpg");
+  expect(patternOf(Array<String>())).toEqual("");
+  expect(firstOf(linesOf("C:\\one.txt")) ?? "none").toEqual("C:\\one.txt");
+  expect(firstOf(linesOf("")) ?? "none").toEqual("none");
+  match (linesOf("C:\\one.txt\nC:\\two two.txt")) {
+    some(paths) => {
+      expect(paths.length).toEqual(2);
+      expect(paths[1]).toEqual("C:\\two two.txt");
+    }
+    none => expect("no paths").toEqual("two paths");
+  }
+}

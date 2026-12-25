@@ -1,0 +1,48 @@
+// What native.h's C can't say: which texts are borrowed, and how the
+// listener is kept.
+declare module "native.h" {
+  export function win_listen(move listener: _, context: _, drop: _): _ {
+    callback listener {
+      context context;
+      deinit drop;
+      invoked repeatedly;
+      thread caller;
+    }
+  }
+  export function win_event_text(): _ {
+    borrowed;
+  }
+  export function win_folder(): _ {
+    borrowed;
+  }
+  export function win_screen_name(screen: _): _ {
+    borrowed;
+  }
+  export function win_title(window: _, in title: _): _;
+  export function win_text(window: _, view: _, in text: _): _;
+  export function win_placeholder(window: _, view: _, in text: _): _;
+  export function win_style(window: _, view: _, in xaml: _): _;
+  export function win_measure(window: _, view: _, available: _, out width: _, out height: _): _;
+  export function win_page(window: _, view: _, in address: _, in start: _, in agent: _, in suffix: _, background: _, tools: _): _;
+  export function win_page_start(window: _, view: _, in start: _): _;
+  export function win_page_script(window: _, view: _, in script: _): _;
+  export function win_answer(in path: _, in type: _): _;
+  export function win_outside(in address: _): _;
+  export function win_missing(in what: _): _;
+  export function win_menu_add(menu: _, parent: _, kind: _, in title: _, flags: _): _;
+  export function win_menu_keys(menu: _, item: _, in shown: _, key: _, modifiers: _): _;
+  export function win_menu_item(in title: _, flags: _): _;
+  export function win_got(): _ {
+    borrowed;
+  }
+  export function win_app_name(): _ {
+    borrowed;
+  }
+  export function win_clipboard_write(in text: _): _;
+  export function win_exists(in path: _): _;
+  export function win_open_path(in path: _): _;
+  export function win_reveal(in path: _): _;
+  export function win_trash(in path: _): _;
+  export function win_ask(kind: _, window: _, in title: _, in detail: _, in name: _): _;
+  export function win_ask_add(in name: _, in pattern: _): _;
+}

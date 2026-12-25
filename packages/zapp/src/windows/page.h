@@ -1,0 +1,435 @@
+// native.h's pages: a WebView2 each, in a child window above the island,
+// loading from zapp://app/. Z answers what a page asks for.
+#include "webview2.h"
+
+struct win_web {
+  HWND handle;
+  void *controller, *web;           // WebView2's, once it has started
+  wchar_t *address, *agent, *suffix;
+  wchar_t *start, *start_id;        // the document-start script, and WebView2's id for it
+  uint32_t background;
+  bool tools, opening;
+  RECT place;
+};
+
+static void *win_browser;           // WebView2's environment, which every page shares
+static void *win_asked;             // the request being told, until win_answer
+static inline void win_answer(const char *path, const char *type);
+
+// The scheme's registration: zapp:// is a secure origin with a host.
+static const GUID win_id_scheme = { 0xd60ac92c, 0x37a6, 0x4b26, { 0xa3, 0x9e, 0x95, 0xcf, 0xe5, 0x90, 0x47, 0xbb } };
+static const GUID win_id_options = { 0x2fde08a8, 0x1e9a, 0x4766, { 0x8c, 0x05, 0x95, 0xa9, 0xce, 0xb9, 0xd1, 0xc5 } };
+static const GUID win_id_options4 = { 0xac52d13f, 0x0d38, 0x475a, { 0x9d, 0xca, 0x87, 0x65, 0x80, 0xd6, 0x79, 0x3e } };
+static wchar_t *win_task_string(const wchar_t *text) {
+  size_t size = (wcslen(text) + 1) * sizeof *text;
+  wchar_t *made = CoTaskMemAlloc(size);
+  memcpy(made, text, size);
+  return made;
+}
+// Both are static objects WebView2 only reads, so they don't count references.
+static ULONG win_static_count(void *self) { (void)self; return 2; }
+static HRESULT win_scheme_query(void *self, const GUID *id, void **found) {
+  bool known = IsEqualGUID(id, &IID_IUnknown) || IsEqualGUID(id, &win_id_scheme);
+  *found = known ? self : NULL;
+  return known ? S_OK : E_NOINTERFACE;
+}
+static HRESULT win_scheme_name(void *self, wchar_t **name) { (void)self; *name = win_task_string(L"zapp"); return S_OK; }
+static HRESULT win_yes(void *self, BOOL *value) { (void)self; *value = TRUE; return S_OK; }
+static HRESULT win_no(void *self, BOOL *value) { (void)self; *value = FALSE; return S_OK; }
+static HRESULT win_ignore_flag(void *self, BOOL value) { (void)self; (void)value; return S_OK; }
+static HRESULT win_ignore_text(void *self, const wchar_t *value) { (void)self; (void)value; return S_OK; }
+static HRESULT win_ignore_list(void *self, UINT32 count, void *list) { (void)self; (void)count; (void)list; return S_OK; }
+static HRESULT win_no_text(void *self, wchar_t **value) { (void)self; *value = NULL; return S_OK; }
+static HRESULT win_no_origins(void *self, UINT32 *count, wchar_t ***list) { (void)self; *count = 0; *list = NULL; return S_OK; }
+static const void *const win_scheme_table[] = { win_scheme_query, win_static_count, win_static_count, win_scheme_name, win_yes, win_ignore_flag, win_no_origins, win_ignore_list, win_yes, win_ignore_flag };
+static const void *const *win_scheme = win_scheme_table;
+
+// The environment's options, two interfaces of one object.
+static HRESULT win_options_query(void *self, const GUID *id, void **found);
+static HRESULT win_options_version(void *self, wchar_t **version) { (void)self; *version = win_task_string(L"110.0.1587.40"); return S_OK; }   // the first WebView2 with custom schemes
+static HRESULT win_options_schemes(void *self, UINT32 *count, const void ***list) {
+  (void)self;
+  *count = 1;
+  *list = CoTaskMemAlloc(sizeof **list);
+  (*list)[0] = &win_scheme;
+  return S_OK;
+}
+static const void *const win_options_table[] = { win_options_query, win_static_count, win_static_count, win_no_text, win_ignore_text, win_no_text, win_ignore_text, win_options_version, win_ignore_text, win_no, win_ignore_flag };
+static const void *const win_options4_table[] = { win_options_query, win_static_count, win_static_count, win_options_schemes, win_ignore_list };
+static const void *const *win_options = win_options_table, *const *win_options4 = win_options4_table;
+static HRESULT win_options_query(void *self, const GUID *id, void **found) {
+  (void)self;
+  *found = NULL;
+  if (IsEqualGUID(id, &IID_IUnknown) || IsEqualGUID(id, &win_id_options)) *found = &win_options;
+  if (IsEqualGUID(id, &win_id_options4)) *found = &win_options4;
+  return *found ? S_OK : E_NOINTERFACE;
+}
+
+enum { WIN_ON = 1, WIN_BACK = 2 };   // WebView2's reasons to move focus
+static HRESULT win_web_event(void *self, void *sender, void *details);
+static bool win_menu_ran(int32_t key);
+static bool win_bar_key(win_window *w, int32_t key, bool down);
+static HRESULT win_web_result(void *self, HRESULT result, void *value);
+static const win_event_table win_web_events = { win_handler_query, win_handler_keep, win_handler_drop, win_web_event };
+static const win_result_table win_web_results = { win_handler_query, win_handler_keep, win_handler_drop, win_web_result };
+enum { WIN_GOT_BROWSER = 100, WIN_GOT_CONTROLLER, WIN_GOT_SCRIPT };
+
+static win_web *win_web_of(int32_t window, int32_t view) {
+  win_view *v = win_at(win_find(window), view);
+  return v ? v->web : NULL;
+}
+
+// Has WebView2 run win_web->start in each document before the page's own
+// scripts. The one before goes once this is in, so no document is without one.
+static void win_web_start(win_web *p, int32_t window, int32_t view) {
+  ICoreWebView2 *web = p->web;
+  if (!web) return;
+  win_handler *added = win_handler_make(&win_web_results, &ID_AddScriptToExecuteOnDocumentCreatedCompletedHandler, WIN_GOT_SCRIPT, window, view);
+  web->v->AddScriptToExecuteOnDocumentCreated(web, p->start, added);
+  win_handler_drop(added);
+}
+
+static void win_web_open(win_window *w, int32_t view) {
+  win_web *p = w->views[view].web;
+  if (!p || !p->address || p->opening || !win_browser) return;
+  p->opening = true;   // once: WebView2 can be ready before win_browser_start returns
+  ICoreWebView2Environment *browser = win_browser;
+  win_handler *made = win_handler_make(&win_web_results, &ID_CreateCoreWebView2ControllerCompletedHandler, WIN_GOT_CONTROLLER, w->number, view);
+  win_failed("start a page", browser->v->CreateCoreWebView2Controller(browser, p->handle, made));
+  win_handler_drop(made);
+}
+
+static void win_web_ready(win_window *w, int32_t view, void *controller) {
+  win_web *p = w->views[view].web;
+  ICoreWebView2Controller *c = controller;
+  c->v->AddRef(c);
+  p->controller = c;
+  c->v->get_CoreWebView2(c, &p->web);
+  ICoreWebView2Controller2 *c2 = win_as(c, &ID_ICoreWebView2Controller2);
+  if (c2) {
+    COREWEBVIEW2_COLOR color = { (BYTE)(p->background >> 24), (BYTE)(p->background >> 16), (BYTE)(p->background >> 8), (BYTE)p->background };
+    if (color.A < 255) color = (COREWEBVIEW2_COLOR){ 255, GetRValue(win_backdrop()), GetGValue(win_backdrop()), GetBValue(win_backdrop()) };
+    c2->v->put_DefaultBackgroundColor(c2, color);
+    win_release(c2);
+  }
+  ICoreWebView2 *web = p->web;
+  void *found = NULL;
+  web->v->get_Settings(web, &found);
+  ICoreWebView2Settings *settings = found;
+  settings->v->put_AreDevToolsEnabled(settings, p->tools);
+  settings->v->put_IsStatusBarEnabled(settings, FALSE);
+  ICoreWebView2Settings2 *settings2 = win_as(settings, &ID_ICoreWebView2Settings2);
+  if (settings2 && *p->agent) settings2->v->put_UserAgent(settings2, p->agent);
+  else if (settings2 && *p->suffix) {
+    wchar_t *own = NULL, whole[1024];
+    settings2->v->get_UserAgent(settings2, &own);
+    swprintf(whole, 1024, L"%ls %ls", own ? own : L"", p->suffix);
+    settings2->v->put_UserAgent(settings2, whole);
+    CoTaskMemFree(own);
+  }
+  win_release(settings2);
+  win_release(settings);
+  EventRegistrationToken token;
+  win_handler *h = win_handler_make(&win_web_events, &ID_WebMessageReceivedEventHandler, WIN_MESSAGE, w->number, view);
+  web->v->add_WebMessageReceived(web, h, &token);
+  win_handler_drop(h);
+  h = win_handler_make(&win_web_events, &ID_NavigationStartingEventHandler, WIN_NAVIGATE, w->number, view);
+  web->v->add_NavigationStarting(web, h, &token);
+  win_handler_drop(h);
+  h = win_handler_make(&win_web_events, &ID_NewWindowRequestedEventHandler, WIN_POPUP, w->number, view);
+  web->v->add_NewWindowRequested(web, h, &token);
+  win_handler_drop(h);
+  h = win_handler_make(&win_web_events, &ID_WebResourceRequestedEventHandler, WIN_REQUEST, w->number, view);
+  web->v->AddWebResourceRequestedFilter(web, L"zapp://*", 0 /* every kind */);
+  web->v->add_WebResourceRequested(web, h, &token);
+  win_handler_drop(h);
+  h = win_handler_make(&win_web_events, &ID_MoveFocusRequestedEventHandler, WIN_LEFT, w->number, view);
+  c->v->add_MoveFocusRequested(c, h, &token);
+  win_handler_drop(h);
+  h = win_handler_make(&win_web_events, &ID_FocusChangedEventHandler, WIN_CHANGED, w->number, view);
+  c->v->add_GotFocus(c, h, &token);
+  win_handler_drop(h);
+  h = win_handler_make(&win_web_events, &ID_AcceleratorKeyPressedEventHandler, WIN_KEY, w->number, view);
+  c->v->add_AcceleratorKeyPressed(c, h, &token);
+  win_handler_drop(h);
+  win_web_start(p, w->number, view);
+  SetRectEmpty(&p->place);
+  win_webs_place(w, true);
+  web->v->Navigate(web, p->address);
+}
+
+// WebView2 finished something it was asked for.
+static HRESULT win_web_result(void *self, HRESULT result, void *value) {
+  win_handler *h = self;
+  if (h->kind == WIN_GOT_BROWSER) {
+    if (win_failed("start WebView2", result)) return S_OK;
+    win_browser = value;
+    ((ICoreWebView2Environment *)value)->v->AddRef(value);
+    for (int32_t i = 1; i < win_count; i++) {
+      win_window *w = win_all[i];
+      for (int32_t j = 0; w && j < w->webs; j++) win_web_open(w, w->web_views[j]);
+    }
+    return S_OK;
+  }
+  win_web *p = win_web_of(h->window, h->view);
+  if (h->kind == WIN_GOT_CONTROLLER) {
+    if (win_failed("make a page", result)) return S_OK;
+    ICoreWebView2Controller *c = value;
+    if (p) win_web_ready(win_find(h->window), h->view, c);
+    else c->v->Close(c);   // its window closed meanwhile
+  }
+  if (h->kind == WIN_GOT_SCRIPT && p && p->web && SUCCEEDED(result)) {
+    ICoreWebView2 *web = p->web;
+    if (p->start_id) web->v->RemoveScriptToExecuteOnDocumentCreated(web, p->start_id);
+    CoTaskMemFree(p->start_id);
+    p->start_id = win_task_string(value);
+  }
+  return S_OK;
+}
+
+static HRESULT win_web_event(void *self, void *sender, void *details) {
+  (void)sender;
+  win_handler *h = self;
+  wchar_t *text = NULL;
+  if (h->kind == WIN_MESSAGE) {
+    // Only the top document's messages come here; an iframe's don't. They
+    // count only while it's the app's own.
+    ICoreWebView2WebMessageReceivedEventArgs *e = details;
+    e->v->get_Source(e, &text);
+    bool ours = text && !wcsncmp(text, L"zapp://app/", 11);
+    CoTaskMemFree(text);
+    text = NULL;
+    if (ours && SUCCEEDED(e->v->TryGetWebMessageAsString(e, &text)) && text) {
+      win_note *note = malloc(sizeof *note);
+      *note = (win_note){ h->window, h->view, _wcsdup(text) };
+      PostMessageW(win_app, WM_APP, WIN_MESSAGE, (LPARAM)note);
+    }
+  }
+  if (h->kind == WIN_CHANGED) {
+    win_window *w = win_find(h->window);
+    if (w) w->acting = h->view;
+    if (w) PostMessageW(w->handle, WM_APP, 0, 0);
+  }
+  if (h->kind == WIN_KEY) {   // one with Ctrl or Alt, or a function key: the page's process has the rest
+    ICoreWebView2AcceleratorKeyPressedEventArgs *e = details;
+    int32_t press = 0;
+    UINT32 key = 0;
+    e->v->get_KeyEventKind(e, &press);
+    e->v->get_VirtualKey(e, &key);
+    win_window *w = win_find(h->window);
+    bool down = press == 0 || press == 2;   // the second with Alt
+    if (w && (win_bar_key(w, (int32_t)key, down) || (down && win_menu_ran((int32_t)key)))) e->v->put_Handled(e, TRUE);
+  }
+  if (h->kind == WIN_LEFT) {   // Tab went past the page's last link or field, or Shift+Tab the first
+    ICoreWebView2MoveFocusRequestedEventArgs *e = details;
+    win_window *w = win_find(h->window);
+    int32_t reason = 0, page = 0;
+    e->v->get_Reason(e, &reason);
+    while (w && page < w->webs && w->web_views[page] != h->view) page++;
+    if (w && win_focus_on(w, page + 1, reason == WIN_BACK)) e->v->put_Handled(e, TRUE);
+  }
+  if (h->kind == WIN_NAVIGATE) {
+    ICoreWebView2NavigationStartingEventArgs *e = details;
+    e->v->get_Uri(e, &text);
+    if (win_tell(h->kind, h->window, h->view, text)) e->v->put_Cancel(e, TRUE);
+  }
+  if (h->kind == WIN_POPUP) {
+    ICoreWebView2NewWindowRequestedEventArgs *e = details;
+    BOOL user = FALSE;
+    e->v->put_Handled(e, TRUE);   // no window of WebView2's own
+    e->v->get_IsUserInitiated(e, &user);
+    e->v->get_Uri(e, &text);
+    if (user) win_tell(h->kind, h->window, h->view, text);
+  }
+  if (h->kind == WIN_REQUEST) {
+    ICoreWebView2WebResourceRequestedEventArgs *e = details;
+    void *found = NULL;
+    e->v->get_Request(e, &found);
+    ICoreWebView2WebResourceRequest *request = found;
+    request->v->get_Uri(request, &text);
+    win_release(request);
+    void *before = win_asked;
+    win_asked = e;
+    win_tell(h->kind, h->window, h->view, text);
+    if (win_asked) win_answer("", "text/plain");   // nothing answered
+    win_asked = before;
+  }
+  CoTaskMemFree(text);
+  return S_OK;
+}
+
+// While WIN_REQUEST is told: answers with the file at `path`, or that there's
+// none.
+static inline void win_answer(const char *path, const char *type) {
+  ICoreWebView2WebResourceRequestedEventArgs *e = win_asked;
+  if (!e) return;
+  win_asked = NULL;
+  wchar_t *file = win_wide(path), *kind = win_wide(type), head[200];
+  IStream *body = NULL;
+  bool found = *file && SUCCEEDED(SHCreateStreamOnFileEx(file, STGM_READ | STGM_SHARE_DENY_WRITE, 0, FALSE, NULL, &body));
+  swprintf(head, 200, L"Content-Type: %ls", kind);
+  ICoreWebView2Environment *browser = win_browser;
+  void *response = NULL;
+  browser->v->CreateWebResourceResponse(browser, body, found ? 200 : 404, found ? L"OK" : L"Not Found", head, &response);
+  e->v->put_Response(e, response);
+  win_release(response);
+  if (body) body->lpVtbl->Release(body);
+  free(file);
+  free(kind);
+}
+
+// Starts WebView2 from the PC's own copy, which Windows 11 always has.
+// shortcut: this calls the entry point inside it, which Microsoft doesn't
+// document; ship Microsoft's WebView2Loader once apps are packaged.
+static void win_browser_start(void) {
+  static bool started;
+  if (started) return;
+  started = true;
+  static const wchar_t *const keys[] = { L"SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", L"Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" };
+  wchar_t version[64], place[1024], path[2048];
+#if defined(__aarch64__)
+  const wchar_t *machine = L"arm64";
+#else
+  const wchar_t *machine = L"x64";
+#endif
+  HRESULT (*create)(BOOL, int, const wchar_t *, const void *, void *) = NULL;
+  for (int i = 0; i < 2 && !create; i++) {   // installed for everyone, or for this user
+    HKEY root = i ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE;
+    DWORD version_size = sizeof version, place_size = sizeof place;
+    if (RegGetValueW(root, keys[i], L"pv", RRF_RT_REG_SZ, NULL, version, &version_size)) continue;
+    if (RegGetValueW(root, keys[i], L"location", RRF_RT_REG_SZ, NULL, place, &place_size)) continue;
+    swprintf(path, 2048, L"%ls\\%ls\\EBWebView\\%ls\\EmbeddedBrowserWebView.dll", place, version, machine);
+    HMODULE library = LoadLibraryW(path);
+    if (library) create = (void *)GetProcAddress(library, "CreateWebViewEnvironmentWithOptionsInternal");
+  }
+  if (!create) {
+    fprintf(stderr, "This PC has no WebView2, so pages stay empty\n");
+    return;
+  }
+  // Pages keep their data under the .exe's name.
+  // shortcut: two apps with one .exe name share it; use the app's id once
+  // the .exe carries it.
+  wchar_t exe[1024], data[2048];
+  GetModuleFileNameW(NULL, exe, 1024);
+  PathRemoveExtensionW(exe);
+  ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\", data, 1024);
+  wcscat(data, PathFindFileNameW(exe));
+  CreateDirectoryW(data, NULL);
+  wcscat(data, L"\\WebView2");
+  win_handler *ready = win_handler_make(&win_web_results, &ID_CreateCoreWebView2EnvironmentCompletedHandler, WIN_GOT_BROWSER, 0, 0);
+  win_failed("start WebView2", create(TRUE, 0, data, &win_options, ready));
+  win_handler_drop(ready);
+}
+
+static void win_web_add(win_window *w, int32_t view) {
+  win_web *p = calloc(1, sizeof *p);
+  p->handle = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 0, 0, w->handle, NULL, GetModuleHandleW(NULL), NULL);
+  w->views[view].web = p;
+}
+static inline void win_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, uint32_t background, int32_t tools) {
+  win_web *p = win_web_of(window, view);
+  if (!p) return;
+  p->address = win_wide(address);
+  p->start = win_wide(start);
+  p->agent = win_wide(agent);
+  p->suffix = win_wide(suffix);
+  p->background = background;
+  p->tools = tools;
+  win_browser_start();
+  win_web_open(win_find(window), view);
+}
+static inline void win_page_start(int32_t window, int32_t view, const char *start) {
+  win_web *p = win_web_of(window, view);
+  if (!p) return;
+  free(p->start);
+  p->start = win_wide(start);
+  win_web_start(p, window, view);
+}
+static inline void win_page_script(int32_t window, int32_t view, const char *script) {
+  win_web *p = win_web_of(window, view);
+  if (!p || !p->web) return;
+  ICoreWebView2 *web = p->web;
+  wchar_t *wide = win_wide(script);
+  web->v->ExecuteScript(web, wide, NULL);
+  free(wide);
+}
+
+// Puts each page's window over its view, and cuts it out of the island,
+// which would take its clicks. `changed`: what shows may have, not only where.
+static void win_webs_place(win_window *w, bool changed) {
+  if (w->webs == 0 && !changed) return;
+  for (int32_t i = 0; i < w->webs; i++) {
+    win_web *p = w->views[w->web_views[i]].web;
+    float x = 0, y = w->top;
+    for (int32_t at = w->web_views[i]; at >= 0; at = w->views[at].parent) {
+      x += w->views[at].x;
+      y += w->views[at].y;
+    }
+    win_view *v = &w->views[w->web_views[i]];
+    RECT place = { lroundf(x * w->scale), lroundf(y * w->scale), lroundf((x + v->width) * w->scale), lroundf((y + v->height) * w->scale) };
+    if (EqualRect(&place, &p->place) && !changed) continue;
+    p->place = place;
+    changed = true;
+    bool hidden = win_covered(w, w->web_views[i], false);
+    SetWindowPos(p->handle, HWND_TOP, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
+    ICoreWebView2Controller *c = p->controller;
+    if (!c) continue;
+    RECT inside = { 0, 0, place.right - place.left, place.bottom - place.top };
+    c->v->put_Bounds(c, inside);
+    c->v->put_IsVisible(c, !hidden);
+  }
+  if (!changed || !w->bridge) return;
+  RECT all;
+  GetClientRect(w->handle, &all);
+  HRGN region = CreateRectRgnIndirect(&all);
+  for (int32_t i = 0; i < w->webs; i++) {
+    if (win_covered(w, w->web_views[i], false)) continue;
+    HRGN hole = CreateRectRgnIndirect(&w->views[w->web_views[i]].web->place);
+    CombineRgn(region, region, hole, RGN_DIFF);
+    DeleteObject(hole);
+  }
+  SetWindowRgn(win_island_handle(w), region, TRUE);   // which owns it now
+}
+// Moves keyboard focus on from the native controls (`from` 0) or a page (its
+// place in web_views, from 1): round the window's pages and its controls.
+// False: nothing takes it.
+static bool win_focus_on(win_window *w, int32_t from, bool back) {
+  int32_t all = w->webs + 1;
+  for (int32_t step = 1; step <= all; step++) {
+    int32_t at = (from + (back ? all - step : step)) % all;
+    if (at == 0) {
+      if (w->island && win_island_enter(w, back)) return true;
+      continue;
+    }
+    int32_t view = w->web_views[at - 1];
+    ICoreWebView2Controller *c = w->views[view].web->controller;
+    if (!c || win_covered(w, view, false)) continue;
+    c->v->MoveFocus(c, back ? WIN_BACK : WIN_ON);
+    return true;
+  }
+  return false;
+}
+static bool win_web_focused(win_view *v) {
+  HWND focused = GetFocus();
+  return v->web && focused && (focused == v->web->handle || IsChild(v->web->handle, focused));
+}
+static void win_web_focus(win_view *v) {
+  ICoreWebView2Controller *c = v->web->controller;
+  if (c) c->v->MoveFocus(c, 0 /* Programmatic */);
+}
+static void win_web_close(win_view *v) {
+  win_web *p = v->web;
+  if (!p) return;
+  v->web = NULL;
+  ICoreWebView2Controller *c = p->controller;
+  if (c) c->v->Close(c);
+  win_release(p->web);
+  win_release(c);
+  CoTaskMemFree(p->start_id);
+  DestroyWindow(p->handle);
+  free(p->address);
+  free(p->start);
+  free(p->agent);
+  free(p->suffix);
+  free(p);
+}

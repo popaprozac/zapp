@@ -4,7 +4,9 @@
 import { thread } from "std/thread";
 
 export struct Menu {
-  items: Array<MenuItem> = Array<MenuItem>();   // submenus; on macOS the first is the app menu
+  // Submenus; on macOS the first is the app menu. On Windows each window has
+  // the bar, or none when only app, edit and window are here.
+  items: Array<MenuItem> = Array<MenuItem>();
 }
 
 // One type for every entry, so a submenu's items fit in one Array.
@@ -37,7 +39,9 @@ export struct Submenu {
 
 // Standard items. Each but quit sends AppKit's action down the responder
 // chain, so it acts on whatever has focus (a page or a text field) and AppKit
-// disables it when nothing there handles it.
+// disables it when nothing there handles it. The keys are macOS's; Windows
+// shows its own, as Ctrl+Z and Alt+F4, and leaves out services, hide,
+// hideOthers, showAll and bringAllToFront.
 export enum MenuRole {
   about,            // "About <app>"
   services,         // the Services submenu
