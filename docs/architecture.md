@@ -703,7 +703,7 @@ yet.
   focus, as SwiftUI's `@FocusState` does with an enum: setting `editing` to
   `some(Field.email)` focuses that view, `none` gives focus back to the
   window, and the user's moves set it. Values compare with `==` (an enum
-  without payloads, a `String`, a number). Its two effects belong to the
+  without payloads, a `String`, a number). Its effect belongs to the
   current owner, as `effect`'s do.
 - `Row`, `Column`, and `Overlay` take an optional `box: () => Box`, how the
   container is painted: `background`, `border` (width and color), `radius`,
