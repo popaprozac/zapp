@@ -172,9 +172,9 @@ export function effect(run: @thread(main) () => void throws NotReady): void {
 // signal for Field.email's view. Setting `focus` to some(value) focuses that
 // view and none gives focus back to the window; the user's moves set it.
 // Values compare with ==: an enum without payloads, a String, a number. Its
-// two effects belong to the current owner, as effect's do: in a Show, Each,
-// or List builder they stop with it, in a window-building function they last
-// as long as the App.
+// effect belongs to the current owner, as effect's do: in a Show, Each, or
+// List builder it stops with it, in a window-building function it lasts as
+// long as the App.
 @thread(main)
 export function focusOn<T>(focus: Signal<Option<T>>, value: T): Signal<boolean> {
   return focusOnIn(published.get(), focus, value);
@@ -184,25 +184,33 @@ export function focusOn<T>(focus: Signal<Option<T>>, value: T): Signal<boolean> 
 @thread(main)
 internal function focusOnIn<T>(rt: Runtime, focus: Signal<Option<T>>, value: T): Signal<boolean> {
   const focused = rt.signal(holds(focus.peek(), copy value));
+  const agreed = rt.signal(focused.peek());
   const shown = focused;
-  const read = focus;
+  const named = focus;
   const mine = copy value;
+  // One effect for both ways: with one each, a flush that finds the two apart
+  // swaps them, and so does the next. Only one can differ from what they last
+  // agreed on, and the other follows it.
   rt.effect(move (): void => {
-    const now = holds(read.get(), copy mine);
-    if (shown.peek() != now) shown.set(now);
-  });
-  const wanted = focused;
-  const written = focus;
-  const own = copy value;
-  rt.effect(move (): void => {
-    const want = wanted.get();
+    const now = holds(named.get(), copy mine);
+    const want = shown.get();
+    const was = agreed.peek();
+    if (now == want) {
+      if (was != now) agreed.set(now);
+      return;
+    }
+    agreed.set(!was);
+    if (now != was) {
+      shown.set(now);
+      return;
+    }
     if (want) {
-      if (!holds(written.peek(), copy own)) written.set(Option.some(copy own));
+      named.set(Option.some(copy mine));
       return;
     }
     // update, not set: another view's effect may have just set it to that view.
-    const gone = copy own;
-    written.update(move (in current: Option<T>): Option<T> => holds(copy current, copy gone) ? Option.none : copy current);
+    const gone = copy mine;
+    named.update(move (in current: Option<T>): Option<T> => holds(copy current, copy gone) ? Option.none : copy current);
   });
   return focused;
 }

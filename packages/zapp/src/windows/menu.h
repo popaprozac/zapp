@@ -167,7 +167,7 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
 // Gives the window the app's menu bar, in place of any it has. Its content
 // keeps its size: the window grows or shrinks by the bar.
 static void win_bar_open(win_window *w) {
-  float width = win_width(w->number), height = win_height(w->number), top = win_bar ? WIN_BAR_HEIGHT : 0;
+  float width = win_width(w->number), height = win_height(w->number), top = (win_bar ? WIN_BAR_HEIGHT : 0) + w->tools;
   if (win_bar) win_island_open(w);
   if (!w->island) return;
   IPanel *whole = WIN_AS(IPanel, w->whole);
@@ -211,7 +211,6 @@ static void win_bar_open(win_window *w) {
   win_canvas->v->SetTop(win_canvas, root, w->top);
   win_release(root);
   win_island_size(w);
-  win_webs_place(w, true);
 }
 // Whether the bar had the focus, which then goes back to the view that had
 // it before.
@@ -238,6 +237,14 @@ static bool win_bar_leave(win_window *w) {
   if (had && w->acting >= 0) win_focus(w->number, w->acting, 1);
   return had;
 }
+// Makes room for a toolbar this high, above the window's views. Its content
+// keeps its size.
+static inline void win_tools(int32_t window, float height) {
+  win_window *w = win_find(window);
+  if (!w || w->tools == height) return;
+  w->tools = height;
+  win_bar_open(w);
+}
 static inline void win_menu_bar(int32_t menu) {
   win_bar = menu;
   for (int32_t i = 1; i < win_count; i++) if (win_all[i]) {
@@ -246,13 +253,17 @@ static inline void win_menu_bar(int32_t menu) {
   }
 }
 
-// Whether the key ran an item of the menu bar. It comes before what has the
-// focus, as a menu's keys do.
-static bool win_menu_ran(int32_t key) {
+// Whether the key ran one of the window's shortcuts, or an item of the menu
+// bar. It comes before what has the focus, as a menu's keys do; a sheet keeps
+// its keys.
+static bool win_menu_ran(win_window *w, int32_t key) {
   win_menu *m = win_menu_at(win_bar);
-  if (!m || GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0) return false;
+  if (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0 || win_sheet_front(w) >= 0) return false;
   int32_t held = (GetKeyState(VK_CONTROL) < 0 ? WIN_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? WIN_SHIFT : 0) | (GetKeyState(VK_MENU) < 0 ? WIN_ALT : 0);
-  for (int32_t i = 0; i < m->count; i++) {
+  for (int32_t i = 0; i < w->key_count; i++) {
+    if (w->keys[i].key == key && w->keys[i].modifiers == held && win_tell(WIN_SHORTCUT, w->number, i, NULL)) return true;
+  }
+  for (int32_t i = 0; m && i < m->count; i++) {
     if (m->items[i].key == key && m->items[i].modifiers == held) return win_tell(WIN_KEY, win_bar, i, NULL) != 0;
   }
   return false;
@@ -267,13 +278,13 @@ static bool win_bar_key(win_window *w, int32_t key, bool down) {
 }
 static bool win_menu_key(MSG *message) {
   bool down = message->message == WM_KEYDOWN || message->message == WM_SYSKEYDOWN;
-  if (!win_bar || (!down && message->message != WM_KEYUP && message->message != WM_SYSKEYUP)) return false;
+  if (!down && message->message != WM_KEYUP && message->message != WM_SYSKEYUP) return false;
   HWND top = GetAncestor(message->hwnd, GA_ROOT);
   for (int32_t i = 1; i < win_count; i++) {
     if (!win_all[i] || win_all[i]->handle != top) continue;
     int32_t key = (int32_t)message->wParam;
     if (win_bar_key(win_all[i], key, down)) return true;
-    return down && ((key == VK_ESCAPE && win_bar_leave(win_all[i])) || win_menu_ran(key));
+    return down && ((key == VK_ESCAPE && win_bar_leave(win_all[i])) || win_menu_ran(win_all[i], key));
   }
   return false;   // an open menu's own keys
 }
@@ -326,7 +337,7 @@ static inline int32_t win_menu_pop(int32_t menu, int32_t window, int32_t placed,
   Windows_Foundation_Point at = { mouse.x / w->scale, mouse.y / w->scale - w->top };
   for (int32_t i = 0; placed && i < w->webs; i++) {
     win_web *p = w->views[w->web_views[i]].web;
-    if (!p->controller || win_covered(w, w->web_views[i], false) || (w->webs > 1 && !PtInRect(&p->place, mouse))) continue;
+    if (!p->controller || win_covered(w, w->web_views[i], false) || (w->webs > 1 && !PtInRect(&p->shows, mouse))) continue;
     double zoom = 1;
     ((ICoreWebView2Controller *)p->controller)->v->get_ZoomFactor(p->controller, &zoom);
     at = (Windows_Foundation_Point){ p->place.left / w->scale + x * (float)zoom, p->place.top / w->scale - w->top + y * (float)zoom };

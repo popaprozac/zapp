@@ -484,6 +484,17 @@ test "one signal names the field with focus: setting it moves focus, none gives 
 }
 
 @thread(main)
+test "focusOn settles when the window moves focus before its effects have run" {
+  const rt = new Runtime(RuntimeOptions());
+  const editing = rt.signal<Option<Field>>(Option.some(Field.name));
+  const name = focusOnIn(rt, editing, Field.name);
+  name.set(false);
+  rt.flush();
+  expect(name.peek()).toEqual(false);
+  expect(nameOf(in editing)).toEqual("none");
+}
+
+@thread(main)
 test "a split's first pane holds firstWidth; other panes start at 0" {
   const held: View = Split({ firstWidth: 240, panes: Array<View>(Column(), Column()) });
   const heldAdds = adds(in held);

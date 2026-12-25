@@ -19,6 +19,7 @@ import { calendarDate, nsDate } from "./date.zs";
 import { nsFont, symbolConfiguration } from "./font.zs";
 import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
+import { paneFloor, paneWidths } from "../split.zs";
 import { ShortcutMenu, attachContextMenu, shortcutMenu, shortcutRan } from "./menu.zs";
 import { Page, openPage } from "./page.zs";
 import { NativePopover, makePopover } from "./popover.zs";
@@ -2103,15 +2104,10 @@ class PaneView extends WebKit.NSView {
   }
 }
 
-// The width no pane of `split` goes under: `asked`, or an equal share when
-// they don't all fit at that.
+// What a split has for its panes, without its dividers.
 @thread(main)
-function paneFloor(split: WebKit.NSSplitView, asked: f64): f64 {
-  const count = split.subviews.count;
-  if (count == 0) return 0;
-  const equal = (split.bounds.size.width - split.dividerThickness * f64(count - 1)) / f64(count);
-  if (equal < 0) return 0;
-  return asked < equal ? asked : equal;
+function paneRoom(split: WebKit.NSSplitView): f64 {
+  return split.bounds.size.width - split.dividerThickness * (f64(split.subviews.count) - 1);
 }
 
 // How far AppKit lets the user drag each divider: up to the least width of the
@@ -2121,11 +2117,11 @@ class SplitLimits implements WebKit.NSSplitViewDelegate {
   minPaneWidth: f64;
 
   function leftmost(in split: WebKit.NSSplitView, proposed: f64, divider: isize): f64 as "splitView:constrainMinCoordinate:ofSubviewAt:" {
-    return proposed + paneFloor(split, this.minPaneWidth);
+    return proposed + paneFloor(this.minPaneWidth, paneRoom(split), split.subviews.count);
   }
 
   function rightmost(in split: WebKit.NSSplitView, proposed: f64, divider: isize): f64 as "splitView:constrainMaxCoordinate:ofSubviewAt:" {
-    return proposed - paneFloor(split, this.minPaneWidth);
+    return proposed - paneFloor(this.minPaneWidth, paneRoom(split), split.subviews.count);
   }
 }
 
@@ -2135,9 +2131,7 @@ class SplitLimitsParts {
   delegate: objc.Adapter<WebKit.NSSplitViewDelegate>;
 }
 
-// Side-by-side panes. When the split resizes, a leading sidebar keeps its
-// width and the other panes share the rest in proportion, or equally while
-// they are all 0 wide; none goes under minPaneWidth while they all fit. AppKit
+// Side-by-side panes, their widths split.zs's as the split resizes. AppKit
 // drags the dividers, within SplitLimits. Holding priorities would do this,
 // but only under Auto Layout, which Zapp doesn't use.
 @thread(main)
@@ -2155,67 +2149,21 @@ class SplitView extends WebKit.NSSplitView {
 
   override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {
     const panes = this.subviews;
-    const count = panes.count;
-    if (count == 0) return;
-    const size = this.bounds.size;
-    const divider = this.dividerThickness;
-    let available = size.width - divider * f64(count - 1);
-    if (available < 0) available = 0;
-    let held: f64 = 0;
-    let flexible: f64 = 0;
+    let before = Array<f64>();
     let index: usize = 0;
-    while (index < count) {
+    while (index < panes.count) {
       const pane = panes.objectAtIndex(index);
-      if (pane instanceof WebKit.NSView) {
-        if (index == 0 && this.holdsFirst) held = pane.frame.size.width;
-        else flexible = flexible + pane.frame.size.width;
-      }
+      before.push(pane instanceof WebKit.NSView ? pane.frame.size.width : 0.0);
       index = index + 1;
     }
-    // A held first pane alone fills the split, and shrinks when the split is
-    // too narrow for it beside the others' least width. A lone pane that isn't
-    // held is flexible, so it gets all of it too.
-    const floor = paneFloor(this, this.minPaneWidth);
-    if (this.holdsFirst) {
-      const most = available - floor * f64(count - 1);
-      if (held < floor) held = floor;
-      if (count == 1 || held > most) held = most;
-    }
-    const rest = available - held;
-    const shares = f64(this.holdsFirst ? count - 1 : count);
-    // The flexible panes grow or shrink by one scale. A pane that would go
-    // under the floor stays at it, which leaves the others less, so the scale
-    // drops until no other pane goes under: at most once for each pane.
-    let scale = flexible > 0 ? rest / flexible : 0.0;
-    let pass: usize = 0;
-    while (pass < count) {
-      let left = rest;
-      let widths: f64 = 0;
-      index = this.holdsFirst ? 1 : 0;
-      while (index < count) {
-        const pane = panes.objectAtIndex(index);
-        if (pane instanceof WebKit.NSView) {
-          if (pane.frame.size.width * scale < floor) left = left - floor;
-          else widths = widths + pane.frame.size.width;
-        }
-        index = index + 1;
-      }
-      if (widths > 0) scale = left / widths;
-      pass = pass + 1;
-    }
+    const widths = paneWidths(in before, this.holdsFirst, this.minPaneWidth, paneRoom(this));
+    const height = this.bounds.size.height;
     let x: f64 = 0;
     index = 0;
-    while (index < count) {
+    while (index < widths.length) {
       const pane = panes.objectAtIndex(index);
-      if (pane instanceof WebKit.NSView) {
-        let width = held;
-        if (index > 0 || !this.holdsFirst) {
-          width = flexible > 0 ? pane.frame.size.width * scale : rest / shares;
-          if (width < floor) width = floor;
-        }
-        pane.frame = this.backingAlignedRect(WebKit.NSMakeRect(x, 0, width, size.height), options: WebKit.NSAlignAllEdgesNearest);
-        x = x + width + divider;
-      }
+      if (pane instanceof WebKit.NSView) pane.frame = this.backingAlignedRect(WebKit.NSMakeRect(x, 0, widths[index], height), options: WebKit.NSAlignAllEdgesNearest);
+      x = x + widths[index] + this.dividerThickness;
       index = index + 1;
     }
   }

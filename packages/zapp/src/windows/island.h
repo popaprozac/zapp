@@ -95,10 +95,28 @@ static HRESULT win_xaml_query(void *self, const GUID *id, void **found) {
 
 static void win_element_add(win_window *w, int32_t view);
 static void win_element_hide(win_view *v, bool hidden);
+static void win_element_drop(win_view *v);
 static void win_element_place(win_view *v);
 static void win_element_menu(win_window *w, int32_t view);
-static bool win_element_focused(win_view *v);
+static int32_t win_island_focus(win_window *w);
+static void *win_control_make(win_window *w, int32_t view, int32_t kind);
+static float win_widest(win_view *v);
+static void *win_children(void *element);
+static uint32_t win_count_of(void *list);
+static void *win_nth(void *list, uint32_t index);
 static bool win_covered(win_window *w, int32_t view, bool nearest);
+static void *win_view_make(win_window *w, int32_t view, int32_t kind);
+static void win_put_in(win_window *w, int32_t view, bool in);
+static void win_box_size(win_view *v);
+static void win_cut(void *element, bool on, float left, float top, float width, float height);
+static void win_image_size(win_view *v);
+static void win_size(void *element, float left, float top, float width, float height);
+static void win_use_style(void *element, const char *xaml);
+static void win_rows_hear(win_window *w, int32_t view, void *element);
+static void win_items_style(void *element, const char *xaml);
+static void *win_present_make(win_window *w, int32_t view, int32_t kind);
+static void win_present_close(win_window *w, int32_t view);
+static int32_t win_sheet_front(win_window *w);
 static ICanvasStatics *win_canvas;
 static IXamlReaderStatics *win_reader;
 static BOOL (WINAPI *win_translate)(const MSG *);
@@ -161,7 +179,7 @@ static void *win_new_canvas(void) { return win_new_open(L"Microsoft.UI.Xaml.Cont
 
 // Tab leaving the island. The id is of TypedEventHandler with its two types,
 // which Windows works out from their names.
-enum { WIN_LEFT = 200, WIN_FIRST = 3, WIN_LAST = 4 };   // WinUI's reasons: into the first or the last control
+enum { WIN_LEFT = 200, WIN_LOADED, WIN_FIRST = 3, WIN_LAST = 4 };   // WinUI's reasons: into the first or the last control
 static const GUID win_left_id = { 0xa16513ab, 0xcc2e, 0x57a0, { 0x9b, 0x6a, 0x0c, 0xe9, 0xf4, 0x83, 0x72, 0x85 } };
 
 // What happened to a control, or to the island's root (view -1).
@@ -170,8 +188,14 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
   win_window *w = win_find(h->window);
   if (!w) return S_OK;
   if (h->kind == WIN_CHANGED) {   // focus moved: tell once the move is over
-    for (int32_t i = 0; i < w->count; i++) if (win_element_focused(&w->views[i])) w->acting = i;
+    int32_t in = win_island_focus(w);
+    if (in >= 0) w->acting = in;
+    if (in >= 0 && w->wants >= 0 && !win_waits(&w->views[w->wants])) w->wants = -1;   // the user moved on
     PostMessageW(w->handle, WM_APP, 0, 0);
+    return S_OK;
+  }
+  if (h->kind == WIN_LOADED) {
+    if (w->wants == h->view) win_focus(w->number, h->view, 1);
     return S_OK;
   }
   if (h->kind == WIN_LEFT) {   // Tab went past the last control, or Shift+Tab the first
@@ -189,8 +213,11 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
     HSTRING text = NULL;
     field->v->get_Text(field, &text);
     win_release(field);
-    win_tell(h->kind, h->window, h->view, win_ro.read(text, NULL));
+    wchar_t *lines = _wcsdup(win_ro.read(text, NULL));
     win_ro.drop(text);
+    for (wchar_t *at = lines; *at; at++) if (*at == L'\r') *at = L'\n';   // WinUI's line ends
+    win_tell(h->kind, h->window, h->view, lines);
+    free(lines);
     return S_OK;
   }
   if (h->kind == WIN_SUBMITTED || h->kind == WIN_DEFAULT) {
@@ -203,6 +230,8 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
       if (!v || !v->submits) return S_OK;   // the root hears it next
     }
     key->v->put_Handled(key, 1);
+    int32_t front = h->view < 0 ? win_sheet_front(w) : -1;   // nothing in the sheet takes the focus
+    if (front >= 0) return win_tell(h->kind, h->window, front, NULL), S_OK;
   }
   win_tell(h->kind, h->window, h->view, NULL);
   return S_OK;
@@ -230,6 +259,7 @@ static void win_island_size(win_window *w) {
   IFrameworkElement *bar = WIN_AS(IFrameworkElement, w->bar);
   if (bar) bar->v->put_Width(bar, r.right / w->scale);
   win_release(bar);
+  win_webs_place(w, true);   // its outline, which cuts off whatever is outside it
 }
 
 // The window's island, with every container it has so far.
@@ -275,7 +305,6 @@ static void win_island_open(win_window *w) {
   win_island_size(w);
   ((IDesktopSiteBridge *)w->bridge)->v->Show(w->bridge);
   for (int32_t i = 0; i < w->count; i++) if (w->views[i].kind == WIN_CONTAINER) win_element_add(w, i);
-  win_webs_place(w, true);
 }
 // Keyboard focus into the first control, or the last. False: none takes it.
 // WinUI's own window, inside this one.
@@ -300,7 +329,11 @@ static bool win_island_enter(win_window *w, bool last) {
 }
 static void win_island_close(win_window *w) {
   if (!w->island) return;
-  for (int32_t i = 0; i < w->count; i++) win_release(w->views[i].element);
+  for (int32_t i = w->count - 1; i >= 0; i--) if (win_presents(w->views[i].kind)) {
+    w->views[i].before = -1;
+    win_present_close(w, i);
+  }
+  for (int32_t i = 0; i < w->count; i++) win_element_drop(&w->views[i]);
   win_release(w->bar);
   win_release(w->root);
   win_release(w->whole);
@@ -345,13 +378,18 @@ static void win_element_add(win_window *w, int32_t view) {
     win_handler_drop(pressed);
     win_release(button);
   }
-  if (kind == WIN_FIELD) {
-    element = win_new_open(L"Microsoft.UI.Xaml.Controls.TextBox", &ID_ITextBoxFactory);
+  if (kind == WIN_FIELD) element = win_new_open(L"Microsoft.UI.Xaml.Controls.TextBox", &ID_ITextBoxFactory);
+  if (!element) element = win_control_make(w, view, kind);
+  if (!element && win_presents(kind)) element = win_present_make(w, view, kind);
+  if (!element) element = win_view_make(w, view, kind);
+  if (kind == WIN_FIELD || kind == WIN_AREA) {
     ITextBox *field = WIN_AS(ITextBox, element);
     win_handler *edited = win_handler_make(&win_control_table, &ID_TextChangedEventHandler, WIN_EDITED, w->number, view);
     field->v->add_TextChanged(field, edited, &token);
     win_handler_drop(edited);
     win_release(field);
+  }
+  if (kind == WIN_FIELD) {
     IUIElement *item = WIN_AS(IUIElement, element);
     win_handler *key = win_handler_make(&win_control_table, &ID_KeyEventHandler, WIN_SUBMITTED, w->number, view);
     item->v->add_KeyDown(item, key, &token);
@@ -360,37 +398,27 @@ static void win_element_add(win_window *w, int32_t view) {
   }
   if (!element) return;
   w->views[view].element = element;
-  void *into = w->root;
-  for (int32_t at = w->views[view].parent; at >= 0; at = w->views[at].parent) {
-    if (w->views[at].kind == WIN_LAYER) continue;
-    into = w->views[at].element;
-    break;
-  }
-  win_append(into, element);
+  win_put_in(w, view, true);
   win_element_hide(&w->views[view], win_covered(w, view, true));
   win_element_place(&w->views[view]);
   win_element_menu(w, view);
 }
-static void win_element_remove(win_window *w, win_view *v) {
-  if (!v->element) return;
-  void *into = w->root;
-  for (int32_t at = v->parent; at >= 0; at = w->views[at].parent) {
-    if (w->views[at].kind == WIN_LAYER) continue;
-    into = w->views[at].element;
-    break;
-  }
-  IPanel *panel = WIN_AS(IPanel, into);
-  void *children = NULL, *item = win_as(v->element, &ID_IUIElement);
-  panel->v->get_Children(panel, &children);
-  uint32_t index = 0;
-  uint8_t found = 0;
-  win_list(children)->index_of(children, item, &index, &found);
-  if (found) win_list(children)->remove_at(children, index);
-  win_release(item);
-  win_release(children);
-  win_release(panel);
+static void win_element_drop(win_view *v) {
+  win_release(v->wait);
+  win_release(v->inside);
+  win_release(v->cut);
+  win_release(v->paint);
   win_release(v->element);
-  v->element = NULL;
+  win_release(v->slot);
+  win_release(v->item);
+  free(v->rows);
+  v->wait = v->inside = v->cut = v->paint = v->element = v->slot = v->item = NULL;
+  v->rows = NULL;
+}
+static void win_element_remove(win_window *w, int32_t view) {
+  if (!w->views[view].element) return;
+  win_put_in(w, view, false);
+  win_element_drop(&w->views[view]);
 }
 static void win_element_hide(win_view *v, bool hidden) {
   IUIElement *e = WIN_AS(IUIElement, v->element);
@@ -399,21 +427,56 @@ static void win_element_hide(win_view *v, bool hidden) {
 }
 static void win_element_place(win_view *v) {
   if (!v->element) return;
-  IUIElement *e = WIN_AS(IUIElement, v->element);
-  win_canvas->v->SetLeft(win_canvas, e, v->x);
-  win_canvas->v->SetTop(win_canvas, e, v->y);
-  win_release(e);
-  IFrameworkElement *f = WIN_AS(IFrameworkElement, v->element);
-  f->v->put_Width(f, v->width);
-  f->v->put_Height(f, v->height);
-  win_release(f);
+  win_size(v->element, v->x, v->y, v->width, v->height);
+  if (v->kind == WIN_CONTAINER) win_box_size(v);
+  if (v->kind == WIN_IMAGE) win_image_size(v);
 }
 static void win_element_set(win_view *v, int32_t what, int32_t value) {
   if (!v->element) return;
+  if (what == WIN_ENABLED && v->kind == WIN_DIVIDER) {
+    IUIElement *line = WIN_AS(IUIElement, v->element);
+    line->v->put_IsHitTestVisible(line, value != 0);
+    win_release(line);
+    return;
+  }
+  if (v->kind == WIN_LIST && (what == WIN_SELECTABLE || what == WIN_DRAGS)) {
+    IListViewBase *list = WIN_AS(IListViewBase, v->element);
+    IUIElement *e = WIN_AS(IUIElement, v->element);
+    if (what == WIN_SELECTABLE) list->v->put_SelectionMode(list, value ? 1 /* Single */ : 0);
+    if (what == WIN_DRAGS) {
+      list->v->put_CanDragItems(list, value != 0);
+      list->v->put_CanReorderItems(list, value != 0);
+      e->v->put_AllowDrop(e, value != 0);
+    }
+    win_release(e);
+    win_release(list);
+    return;
+  }
   if (what == WIN_ENABLED) {
     IControl *control = WIN_AS(IControl, v->element);
+    void *parts = control ? NULL : win_children(v->element);   // a stepper's arrows, a choice's segments
     if (control) control->v->put_IsEnabled(control, value != 0);
+    for (uint32_t i = 0; i < win_count_of(parts); i++) {
+      void *part = win_nth(parts, i);
+      IControl *one = WIN_AS(IControl, part);
+      if (one) one->v->put_IsEnabled(one, value != 0);
+      win_release(one);
+      win_release(part);
+    }
+    win_release(parts);
     win_release(control);
+    return;
+  }
+  if (what == WIN_CLIPPED) {
+    v->clipped = value;
+    win_cut(v->element, v->clipped, 0, 0, v->width, v->height);
+    return;
+  }
+  if (what == WIN_FILLS) {
+    IImage *image = WIN_AS(IImage, v->element);
+    v->fills = value;
+    if (image) image->v->put_Stretch(image, value == 2 ? 2 : 1);   // win_image_size keeps the shape of the others
+    win_release(image);
     return;
   }
   ITextBlock *text = WIN_AS(ITextBlock, v->element);
@@ -426,19 +489,81 @@ static void win_element_set(win_view *v, int32_t what, int32_t value) {
   }
   win_release(text);
 }
-static bool win_element_focused(win_view *v) {
-  if (!v->element || v->kind == WIN_CONTAINER) return false;
-  int32_t state = 0;
-  IUIElement *e = WIN_AS(IUIElement, v->element);
-  e->v->get_FocusState(e, &state);
-  win_release(e);
-  return state != 0;
+// The native view that has keyboard focus, or the control in it that does; -1
+// for none.
+static int32_t win_island_focus(win_window *w) {
+  static IFocusManagerStatics *focus;
+  static IVisualTreeHelperStatics *tree;
+  if (!w->root) return -1;
+  if (!focus) focus = win_factory(L"Microsoft.UI.Xaml.Input.FocusManager", &ID_IFocusManagerStatics);
+  if (!tree) tree = win_factory(L"Microsoft.UI.Xaml.Media.VisualTreeHelper", &ID_IVisualTreeHelperStatics);
+  void *island = NULL, *at = NULL;
+  IUIElement *root = WIN_AS(IUIElement, w->root);
+  root->v->get_XamlRoot(root, &island);
+  win_release(root);
+  if (island) focus->v->GetFocusedElement2(focus, island, &at);
+  win_release(island);
+  // Which the window gives it back to when it's in front again. In the front
+  // window, no state means nothing in the island has it now.
+  int32_t found = -1, state = 0;
+  IUIElement *had = WIN_AS(IUIElement, at);
+  if (had) had->v->get_FocusState(had, &state);
+  win_release(had);
+  if (GetFocus() == w->handle || (!state && GetActiveWindow() == w->handle)) {
+    win_release(at);
+    at = NULL;
+  }
+  while (at && found < 0) {
+    void *same = win_as(at, &IID_IUnknown), *around = NULL;
+    for (int32_t i = 0; i < w->count && found < 0; i++) {
+      if (!w->views[i].element || w->views[i].kind == WIN_CONTAINER || win_presents(w->views[i].kind)) continue;
+      void *one = win_as(w->views[i].element, &IID_IUnknown);
+      if (one == same) found = i;
+      win_release(one);
+    }
+    win_release(same);
+    IDependencyObject *object = WIN_AS(IDependencyObject, at);
+    if (object) tree->v->GetParent(tree, object, &around);
+    win_release(object);
+    win_release(at);
+    at = around;
+  }
+  win_release(at);
+  return found;
 }
-static void win_element_focus(win_view *v) {
+// Whether the view can't take the focus yet: it isn't on screen, or its page
+// isn't made.
+static bool win_waits(win_view *v) {
+  if (v->web) return !win_web_made(v);
+  uint8_t loaded = 1;
+  IFrameworkElement *e = WIN_AS(IFrameworkElement, v->element);
+  if (e) e->v->get_IsLoaded(e, &loaded);
+  win_release(e);
+  return !loaded;
+}
+static void win_hear_loaded(win_window *w, int32_t view) {
+  Windows_Foundation_EventRegistrationToken token;
+  IFrameworkElement *e = WIN_AS(IFrameworkElement, w->views[view].element);
+  win_handler *h = win_handler_make(&win_control_table, &ID_RoutedEventHandler, WIN_LOADED, w->number, view);
+  e->v->add_Loaded(e, h, &token);
+  win_handler_drop(h);
+  win_release(e);
+}
+static bool win_element_focus(win_view *v) {
   uint8_t took = 0;
   IUIElement *e = WIN_AS(IUIElement, v->element);
   if (e) e->v->Focus(e, 3 /* Programmatic */, &took);
+  void *parts = took ? NULL : win_children(v->element);
+  if (win_count_of(parts) > 0) {
+    void *first = win_nth(parts, 0);
+    win_release(e);
+    e = WIN_AS(IUIElement, first);
+    e->v->Focus(e, 3, &took);
+    win_release(first);
+  }
+  win_release(parts);
   win_release(e);
+  return took;
 }
 
 // A text's or a field's text, or a button's title.
@@ -446,7 +571,7 @@ static inline void win_text(int32_t window, int32_t view, const char *text) {
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
   HSTRING value = win_string_utf8(text);
-  if (v->kind == WIN_FIELD) {
+  if (v->kind == WIN_FIELD || v->kind == WIN_AREA) {
     ITextBox *field = WIN_AS(ITextBox, v->element);
     field->v->put_Text(field, value);
     win_release(field);
@@ -477,6 +602,11 @@ static inline void win_measure(int32_t window, int32_t view, float available, fl
   *height = 0;
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
+  if (v->kind == WIN_IMAGE) {
+    *width = v->own_width;
+    *height = v->own_height;
+    return;
+  }
   IFrameworkElement *f = WIN_AS(IFrameworkElement, v->element);
   f->v->put_Width(f, NAN);   // its own size, not the last frame's
   f->v->put_Height(f, NAN);
@@ -486,21 +616,17 @@ static inline void win_measure(int32_t window, int32_t view, float available, fl
   e->v->Measure(e, size);
   e->v->get_DesiredSize(e, &size);
   win_release(e);
+  if (v->kind == WIN_COMBO) size.Width = win_widest(v);
+  if (v->kind == WIN_RING || v->kind == WIN_BUSY_RING) size = (Windows_Foundation_Size){ 32, 32 };   // WinUI says 0 until it shows
   win_element_place(v);   // it may keep that frame
   *width = ceilf(size.Width);   // whole points, so rounding to pixels can't cut it
   *height = ceilf(size.Height);
 }
-// `xaml` is a <Style>, so what it names follows light, dark and contrast.
+// `xaml` is a <Style>, so what it names follows light, dark and contrast. A
+// list's is its items'.
 static inline void win_style(int32_t window, int32_t view, const char *xaml) {
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
-  HSTRING text = win_string_utf8(xaml);
-  void *style = NULL;
-  if (win_failed("read a style", win_reader->v->Load(win_reader, text, &style))) fprintf(stderr, "%s\n", xaml);
-  win_ro.drop(text);
-  if (!style) return;
-  IFrameworkElement *f = WIN_AS(IFrameworkElement, v->element);
-  win_failed("use a style", f->v->put_Style(f, style));
-  win_release(f);
-  win_release(style);
+  if (v->kind == WIN_LIST) win_items_style(v->element, xaml);
+  else win_use_style(v->element, xaml);
 }

@@ -1,0 +1,485 @@
+// native.h's other views: what a container paints, images, scrolling, and
+// the views the user presses or drops files on.
+#include <wincodec.h>
+
+static const GUID win_ref_double = { 0x2f2d6c29, 0x5473, 0x5f3e, { 0x92, 0xe7, 0x96, 0x57, 0x2b, 0xb9, 0x90, 0xe2 } };
+static const GUID win_scrolled_id = { 0xd792e426, 0x9f8e, 0x544a, { 0x9a, 0x21, 0x98, 0x36, 0xaa, 0xbe, 0x89, 0x6b } };
+static const GUID win_files_ready = { 0x51436e75, 0xace1, 0x5a68, { 0xb2, 0x60, 0xf8, 0x43, 0xb8, 0x46, 0xf0, 0xdb } };
+static const GUID win_id_wic = { 0xcacaf262, 0x9370, 0x4615, { 0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a } };
+static const GUID win_id_wic_factory = { 0xec5ec8a9, 0xc395, 0x4314, { 0x9c, 0x77, 0x54, 0xd7, 0xa9, 0x35, 0xff, 0x70 } };
+
+// Where the views in `v` go: a container that cuts them has a canvas for it.
+static void *win_inside(win_view *v) { return v->inside ? v->inside : v->element; }
+// The view `view`'s element is in, or -1: the window itself.
+static int32_t win_around(win_window *w, int32_t view) {
+  int32_t at = w->views[view].parent;
+  while (at >= 0 && w->views[at].kind == WIN_LAYER) at = w->views[at].parent;
+  return at;
+}
+static void *win_new_slot, *win_new_item;   // a list's, where the row Z is making a view for goes
+// Puts the view's element in the one around it, or takes it out. Some hold one
+// thing, the rest a list.
+static void win_put_in(win_window *w, int32_t view, bool in) {
+  int32_t at = win_around(w, view);
+  win_view *v = &w->views[view];
+  bool row = at >= 0 && w->views[at].kind == WIN_LIST;
+  if (win_presents(v->kind)) {
+    if (!in) win_present_close(w, view);
+    return;   // it's in a window of its own
+  }
+  if (row && in) {
+    v->slot = win_as(win_new_slot, &ID_IUIElement);
+    v->item = win_as(win_new_item, &IID_IUnknown);
+  }
+  void *into = at < 0 ? w->root : row ? v->slot : win_inside(&w->views[at]), *element = v->element;
+  IContentControl *holder = WIN_AS(IContentControl, into);
+  if (holder) {
+    win_failed("fill a view", holder->v->put_Content(holder, in ? element : NULL));
+    win_release(holder);
+  } else if (in) {
+    win_append(into, element);
+  } else {
+    void *children = win_children(into), *item = win_as(element, &ID_IUIElement);
+    uint32_t index = 0;
+    uint8_t found = 0;
+    if (children) win_list(children)->index_of(children, item, &index, &found);
+    if (found) win_list(children)->remove_at(children, index);
+    win_release(item);
+    win_release(children);
+  }
+}
+
+// Cuts what `element` draws to a part of it, or stops.
+static void win_cut(void *element, bool on, float left, float top, float width, float height) {
+  void *made = on ? win_new(L"Microsoft.UI.Xaml.Media.RectangleGeometry") : NULL;
+  IRectangleGeometry *shape = WIN_AS(IRectangleGeometry, made);
+  Windows_Foundation_Rect part = { left, top, width > 0 ? width : 0, height > 0 ? height : 0 };
+  if (shape) shape->v->put_Rect(shape, part);
+  IUIElement *e = WIN_AS(IUIElement, element);
+  e->v->put_Clip(e, shape);
+  win_release(e);
+  win_release(shape);
+  win_release(made);
+}
+static void win_size(void *element, float left, float top, float width, float height) {
+  IUIElement *e = WIN_AS(IUIElement, element);
+  win_canvas->v->SetLeft(win_canvas, e, left);
+  win_canvas->v->SetTop(win_canvas, e, top);
+  win_release(e);
+  IFrameworkElement *f = WIN_AS(IFrameworkElement, element);
+  f->v->put_Width(f, width > 0 ? width : 0);
+  f->v->put_Height(f, height > 0 ? height : 0);
+  win_release(f);
+}
+// A container's paint, and the shape it cuts its views to, follow its size.
+static void win_box_size(win_view *v) {
+  if (v->paint) win_size(v->paint, 0, 0, v->width, v->height);
+  if (v->cut) {
+    float width = v->width - 2 * v->edge, height = v->height - 2 * v->edge;
+    win_size(v->cut, v->edge, v->edge, width, height);
+    win_cut(v->cut, v->cuts, 0, 0, width, height);
+  }
+  if (v->clipped) win_cut(v->element, true, 0, 0, v->width, v->height);
+}
+// An image that can be larger than its frame sits in the middle of it, cut.
+// WinUI's own starts at a corner.
+static void win_image_size(win_view *v) {
+  if ((v->fills != 0 && v->fills != 3) || v->own_width <= 0 || v->own_height <= 0) return;
+  float scale = v->fills == 0 ? 1 : fmaxf(v->width / v->own_width, v->height / v->own_height);
+  float width = v->own_width * scale, height = v->own_height * scale, left = (v->width - width) / 2, top = (v->height - height) / 2;
+  win_size(v->element, v->x + left, v->y + top, width, height);
+  win_cut(v->element, true, -left, -top, v->width, v->height);
+}
+
+static void *win_read_style(const char *xaml) {
+  HSTRING text = win_string_utf8(xaml);
+  void *style = NULL;
+  if (win_failed("read a style", win_reader->v->Load(win_reader, text, &style))) fprintf(stderr, "%s\n", xaml);
+  win_ro.drop(text);
+  return style;
+}
+static void win_items_style(void *element, const char *xaml) {
+  void *style = win_read_style(xaml);
+  IItemsControl *list = WIN_AS(IItemsControl, element);
+  if (style) win_failed("use a style", list->v->put_ItemContainerStyle(list, style));
+  win_release(list);
+  win_release(style);
+}
+static void win_use_style(void *element, const char *xaml) {
+  void *style = win_read_style(xaml);
+  if (!style) return;
+  IFrameworkElement *f = WIN_AS(IFrameworkElement, element);
+  win_failed("use a style", f->v->put_Style(f, style));
+  win_release(f);
+  win_release(style);
+}
+
+// What a container paints under its views: `xaml` is a Border's <Style>, or
+// "" for nothing. `rise` is how high it sits over its shadow. `cuts` keeps
+// its views to its shape, inside a border `edge` wide, with round corners.
+static inline void win_box(int32_t window, int32_t view, const char *xaml, float rise, float radius, float edge, int32_t cuts) {
+  win_window *w = win_find(window);
+  win_view *v = win_at(w, view);
+  if (!v) return;
+  if (!w->island) {
+    if (!*xaml && !cuts) return;   // nothing WinUI has to load for
+    win_island_open(w);
+  }
+  if (*xaml && !v->paint) {
+    v->paint = win_load(L"<Border/>");
+    void *children = win_children(v->element), *item = win_as(v->paint, &ID_IUIElement);
+    win_list(children)->insert_at(children, 0, item);
+    win_release(item);
+    win_release(children);
+  }
+  if (v->paint) {
+    win_use_style(v->paint, *xaml ? xaml : "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Border'/>");
+    IUIElement *e = WIN_AS(IUIElement, v->paint);
+    Windows_Foundation_Numerics_Vector3 up = { 0, 0, rise };
+    e->v->put_Translation(e, up);
+    win_release(e);
+  }
+  if (cuts && !v->cut) {
+    v->cut = win_load(L"<Border/>");
+    v->inside = win_new_canvas();
+    void *before = win_children(v->element), *after = win_children(v->inside);
+    while (win_count_of(before) > (v->paint ? 1 : 0)) {
+      uint32_t first = v->paint ? 1 : 0;
+      void *item = win_nth(before, first);
+      win_list(before)->remove_at(before, first);
+      win_list(after)->append(after, item);
+      win_release(item);
+    }
+    win_release(after);
+    win_release(before);
+    IBorder *shape = WIN_AS(IBorder, v->cut);
+    void *child = win_as(v->inside, &ID_IUIElement);
+    shape->v->put_Child(shape, child);
+    win_release(child);
+    win_release(shape);
+    win_append(v->element, v->cut);
+  }
+  v->edge = edge;
+  v->cuts = cuts;
+  if (v->cut) {
+    float round = cuts && radius > edge ? radius - edge : 0;
+    IBorder *shape = WIN_AS(IBorder, v->cut);
+    shape->v->put_CornerRadius(shape, (Microsoft_UI_Xaml_CornerRadius){ round, round, round, round });
+    win_release(shape);
+    IFrameworkElement *f = WIN_AS(IFrameworkElement, v->inside);
+    f->v->put_Margin(f, (Microsoft_UI_Xaml_Thickness){ -edge, -edge, 0, 0 });
+    win_release(f);
+  }
+  win_box_size(v);
+}
+// How much of the view shows, from 0 to 1, over `seconds`.
+static inline void win_fade(int32_t window, int32_t view, double opacity, double seconds) {
+  win_view *v = win_at(win_find(window), view);
+  IUIElement *e = v ? WIN_AS(IUIElement, v->element) : NULL;
+  if (!e) return;
+  void *change = NULL;
+  if (seconds > 0) {
+    change = win_new_open(L"Microsoft.UI.Xaml.ScalarTransition", &ID_IScalarTransitionFactory);
+    IScalarTransition *over = WIN_AS(IScalarTransition, change);
+    over->v->put_Duration(over, (Windows_Foundation_TimeSpan){ (int64_t)(seconds * 1e7) });
+    win_release(over);
+  }
+  e->v->put_OpacityTransition(e, change);
+  e->v->put_Opacity(e, opacity);
+  win_release(change);
+  win_release(e);
+}
+
+// Shows the image file at `path`, or nothing for "". 0: it can't be read.
+static inline int32_t win_image(int32_t window, int32_t view, const char *path) {
+  win_view *v = win_at(win_find(window), view);
+  IImage *shown = v ? WIN_AS(IImage, v->element) : NULL;
+  if (!shown) return 0;
+  // Its size now, which WinUI only knows once it has loaded the file.
+  wchar_t *wide = win_wide(path), whole[2048];
+  UINT width = 0, height = 0;
+  double across = 0, down = 0;
+  IWICImagingFactory *images = NULL;
+  IWICBitmapDecoder *file = NULL;
+  IWICBitmapFrameDecode *frame = NULL;
+  if (*path) CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)&images);
+  if (images) images->lpVtbl->CreateDecoderFromFilename(images, wide, NULL, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &file);
+  if (file) file->lpVtbl->GetFrame(file, 0, &frame);
+  if (frame) {
+    frame->lpVtbl->GetSize(frame, &width, &height);
+    frame->lpVtbl->GetResolution(frame, &across, &down);
+  }
+  win_release(frame);
+  win_release(file);
+  win_release(images);
+  // 72 pixels an inch is a pixel a point, as on a Mac; so is 96, which
+  // Windows also says of a file that doesn't tell.
+  v->own_width = width * (across > 0 && across != 96 ? 72 / across : 1);
+  v->own_height = height * (down > 0 && down != 96 ? 72 / down : 1);
+  void *source = NULL;
+  if (width && GetFullPathNameW(wide, 2048, whole, NULL)) {
+    IUriRuntimeClassFactory *uris = win_factory(L"Windows.Foundation.Uri", &ID_IUriRuntimeClassFactory);
+    HSTRING address = win_string(whole);
+    void *uri = NULL, *made = win_new(L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage");
+    win_failed("name an image file", uris->v->CreateUri(uris, address, &uri));
+    IBitmapImage *bitmap = WIN_AS(IBitmapImage, made);
+    if (v->own_width != width) {   // it draws at its size in points
+      bitmap->v->put_DecodePixelType(bitmap, 1 /* Logical */);
+      bitmap->v->put_DecodePixelWidth(bitmap, (int32_t)ceilf(v->own_width));
+    }
+    bitmap->v->put_UriSource(bitmap, uri);
+    source = win_as(made, &ID_IImageSource);
+    win_release(bitmap);
+    win_release(made);
+    win_release(uri);
+    win_ro.drop(address);
+    win_release(uris);
+  }
+  shown->v->put_Source(shown, source);
+  win_image_size(v);
+  win_release(source);
+  win_release(shown);
+  free(wide);
+  return width > 0;
+}
+
+// How far down a scroll is.
+static inline float win_scroll(int32_t window, int32_t view) {
+  win_view *v = win_at(win_find(window), view);
+  return v ? v->down : 0;
+}
+static inline void win_scroll_to(int32_t window, int32_t view, float down) {
+  win_view *v = win_at(win_find(window), view);
+  IScrollViewer *scroll = v ? WIN_AS(IScrollViewer, v->element) : NULL;
+  if (!scroll) return;
+  IUIElement *e = WIN_AS(IUIElement, v->element);
+  e->v->UpdateLayout(e);   // it goes no further than the content it knows
+  win_release(e);
+  void *made = NULL;
+  uint8_t moved = 0;
+  win_values()->v->CreateDouble(win_values(), down, &made);
+  void *to = win_as(made, &win_ref_double);
+  v->down = down;   // WinUI's own says so later
+  scroll->v->ChangeView2(scroll, NULL, to, NULL, 1, &moved);
+  win_release(to);
+  win_release(made);
+  win_release(scroll);
+}
+
+// What a pressable reports: win_event_number's bits.
+static double win_touched(win_view *v) {
+  uint8_t over = 0, down = 0;
+  int32_t focus = 0;
+  IButtonBase *button = WIN_AS(IButtonBase, v->element);
+  IUIElement *e = WIN_AS(IUIElement, v->element);
+  button->v->get_IsPointerOver(button, &over);
+  button->v->get_IsPressed(button, &down);
+  e->v->get_FocusState(e, &focus);
+  win_release(e);
+  win_release(button);
+  return (over ? WIN_OVER : 0) | (down ? WIN_DOWN : 0) | (focus ? WIN_FOCUS : 0);
+}
+
+// The files of a drop, once Windows has them. That is told on another thread.
+struct win_drop_note { int32_t window, view; void *files; };
+static HRESULT win_files_result(void *self, void *files, void *status) {
+  win_handler *h = self;
+  win_drop_note *note = malloc(sizeof *note);
+  *note = (win_drop_note){ h->window, h->view, files };
+  (*(IPanel **)&files)->v->AddRef(files);
+  (void)status;
+  PostMessageW(win_app, WM_APP, WIN_FILES, (LPARAM)note);
+  return S_OK;
+}
+// Tells Z their paths, a line for each.
+static void win_dropped(win_drop_note *note) {
+  // IAsyncOperation's GetResults, and a read-only list's own functions.
+  typedef HRESULT (*win_results)(void *, void *);
+  typedef HRESULT (*win_item_at)(void *, uint32_t, void *);
+  void *all = NULL;
+  uint32_t count = 0;
+  size_t size = 1;
+  wchar_t *text = calloc(1, sizeof *text);
+  (*(win_results **)note->files)[8](note->files, &all);
+  if (all) (*(win_results **)all)[7](all, &count);
+  for (uint32_t i = 0; i < count; i++) {
+    void *item = NULL;
+    HSTRING path = NULL;
+    (*(win_item_at **)all)[6](all, i, &item);
+    IStorageItem *file = WIN_AS(IStorageItem, item);
+    if (file) file->v->get_Path(file, &path);
+    const wchar_t *name = win_ro.read(path, NULL);
+    if (*name) {   // one that isn't on a disk has none
+      size += wcslen(name) + 1;
+      text = realloc(text, size * sizeof *text);
+      if (*text) wcscat(text, L"\n");
+      wcscat(text, name);
+    }
+    win_ro.drop(path);
+    win_release(file);
+    win_release(item);
+  }
+  win_release(all);
+  win_release(note->files);
+  win_view *v = win_at(win_find(note->window), note->view);
+  if (v) {
+    IDragOperationDeferral *wait = v->wait;
+    if (wait) wait->v->Complete(wait);
+    win_release(wait);
+    v->wait = NULL;
+  }
+  if (v && *text) win_tell(WIN_FILES, note->window, note->view, text);
+  free(text);
+  free(note);
+}
+static const win_event_table win_files_table = { win_handler_query, win_handler_keep, win_handler_drop, win_files_result };
+
+enum { WIN_DRAGGED = 300, WIN_LEFT_OVER, WIN_LET_GO, WIN_MOVED, WIN_GRABBED, WIN_SLID };   // what win_view_event hears, besides native.h's
+static HRESULT win_view_event(void *self, void *sender, void *details) {
+  (void)sender;
+  win_handler *h = self;
+  win_window *w = win_find(h->window);
+  win_view *v = win_at(w, h->view);
+  if (!v || !v->element) return S_OK;
+  if (h->kind == WIN_PRESSED) win_tell(WIN_PRESSED, h->window, h->view, NULL);
+  if (h->kind == WIN_PICKED) win_tell_number(WIN_PICKED, h->window, h->view, win_touched(v));
+  if (h->kind == WIN_MOVED) {   // a scroll
+    double down = 0;
+    IScrollViewer *scroll = WIN_AS(IScrollViewer, v->element);
+    scroll->v->get_VerticalOffset(scroll, &down);
+    win_release(scroll);
+    v->down = (float)down;
+    win_webs_place(w, false);
+  }
+  if (h->kind == WIN_GRABBED) v->grabbed = v->x;
+  if (h->kind == WIN_SLID) {   // by how much since the last time
+    double change = 0;
+    IDragDeltaEventArgs *slid = details;
+    slid->v->get_HorizontalChange(slid, &change);
+    v->grabbed += (float)change;
+    win_tell_number(WIN_PICKED, h->window, h->view, v->grabbed);
+  }
+  if (h->kind < WIN_DRAGGED || h->kind > WIN_LET_GO) return S_OK;
+  static HSTRING files;
+  if (!files) {
+    IStandardDataFormatsStatics *formats = win_factory(L"Windows.ApplicationModel.DataTransfer.StandardDataFormats", &ID_IStandardDataFormatsStatics);
+    formats->v->get_StorageItems(formats, &files);
+    win_release(formats);
+  }
+  IDragEventArgs *drag = details;
+  void *data = NULL;
+  uint8_t any = 0;
+  drag->v->get_DataView(drag, &data);
+  IDataPackageView *carried = WIN_AS(IDataPackageView, data);
+  if (carried) carried->v->Contains(carried, files, &any);
+  if (any && h->kind != WIN_LEFT_OVER) {
+    drag->v->put_AcceptedOperation(drag, 1 /* Copy */);
+    drag->v->put_Handled(drag, 1);
+  }
+  if (any && h->kind == WIN_LET_GO && !v->wait) {
+    void *asked = NULL;
+    drag->v->GetDeferral(drag, &v->wait);   // the files are gone once this event is over
+    carried->v->GetStorageItemsAsync(carried, &asked);
+    win_handler *ready = win_handler_make(&win_files_table, &win_files_ready, WIN_FILES, h->window, h->view);
+    if (asked) (*(HRESULT (***)(void *, void *))asked)[6](asked, ready);   // IAsyncOperation's put_Completed
+    win_handler_drop(ready);
+    win_release(asked);
+  }
+  win_release(carried);
+  win_release(data);
+  win_tell_number(WIN_PICKED, h->window, h->view, any && h->kind == WIN_DRAGGED);
+  return S_OK;
+}
+static const win_event_table win_view_table = { win_handler_query, win_handler_keep, win_handler_drop, win_view_event };
+
+static const wchar_t *win_view_xaml(int32_t kind) {
+  switch (kind) {
+    case WIN_IMAGE: return L"<Image AutomationProperties.AccessibilityView=\"Raw\"/>";
+    case WIN_SCROLL: return L"<ScrollViewer HorizontalScrollMode=\"Disabled\" HorizontalScrollBarVisibility=\"Disabled\" VerticalScrollBarVisibility=\"Auto\" VerticalContentAlignment=\"Top\"/>";
+    case WIN_LIST: return L"<ListView SelectionMode=\"None\"><ListView.ItemTemplate><DataTemplate><Canvas/></DataTemplate></ListView.ItemTemplate></ListView>";
+    // A line in the middle of what can be dragged.
+    case WIN_DIVIDER: return L"<Thumb><Thumb.Template><ControlTemplate TargetType=\"Thumb\"><Grid Background=\"Transparent\"><Border Width=\"1\" HorizontalAlignment=\"Center\" Background=\"{ThemeResource DividerStrokeColorDefaultBrush}\"/></Grid></ControlTemplate></Thumb.Template></Thumb>";
+    case WIN_DROP: return L"<Canvas AllowDrop=\"True\" Background=\"Transparent\"/>";
+    // A button that draws nothing of its own but the ring around it when the
+    // keyboard is on it.
+    case WIN_PRESSABLE: return L"<Button UseSystemFocusVisuals=\"True\"><Button.Template><ControlTemplate TargetType=\"Button\"><Grid Background=\"Transparent\"><ContentPresenter/></Grid></ControlTemplate></Button.Template></Button>";
+  }
+  return NULL;
+}
+// Makes one of these. NULL: `kind` is none of them.
+static void *win_view_make(win_window *w, int32_t view, int32_t kind) {
+  const wchar_t *xaml = win_view_xaml(kind);
+  void *element = xaml ? win_load(xaml) : NULL;
+  if (!element) return NULL;
+  Windows_Foundation_EventRegistrationToken token;
+  IUIElement *e = WIN_AS(IUIElement, element);
+  if (kind == WIN_SCROLL) {
+    IScrollViewer *scroll = WIN_AS(IScrollViewer, element);
+    win_handler *moved = win_handler_make(&win_view_table, &win_scrolled_id, WIN_MOVED, w->number, view);
+    scroll->v->add_ViewChanged(scroll, moved, &token);
+    win_handler_drop(moved);
+    win_release(scroll);
+  }
+  if (kind == WIN_LIST) {
+    win_picked_by(element, w, view, kind);
+    win_rows_hear(w, view, element);
+  }
+  if (kind == WIN_DIVIDER) {
+    IThumb *thumb = WIN_AS(IThumb, element);
+    win_handler *drag = win_handler_make(&win_view_table, &ID_DragStartedEventHandler, WIN_GRABBED, w->number, view);
+    thumb->v->add_DragStarted(thumb, drag, &token);
+    win_handler_drop(drag);
+    drag = win_handler_make(&win_view_table, &ID_DragDeltaEventHandler, WIN_SLID, w->number, view);
+    thumb->v->add_DragDelta(thumb, drag, &token);
+    win_handler_drop(drag);
+    win_release(thumb);
+    win_canvas->v->SetZIndex(win_canvas, e, 1);   // over the panes on both sides
+    IInputSystemCursorStatics *cursors = win_factory(L"Microsoft.UI.Input.InputSystemCursor", &ID_IInputSystemCursorStatics);
+    IUIElementProtected *shown = WIN_AS(IUIElementProtected, element);
+    void *cursor = NULL;
+    cursors->v->Create(cursors, 10 /* SizeWestEast */, &cursor);
+    if (shown) shown->v->put_ProtectedCursor(shown, cursor);
+    win_release(cursor);
+    win_release(shown);
+    win_release(cursors);
+  }
+  if (kind == WIN_DROP) {
+    win_handler *drag = win_handler_make(&win_view_table, &ID_DragEventHandler, WIN_DRAGGED, w->number, view);
+    e->v->add_DragEnter(e, drag, &token);
+    e->v->add_DragOver(e, drag, &token);
+    win_handler_drop(drag);
+    drag = win_handler_make(&win_view_table, &ID_DragEventHandler, WIN_LEFT_OVER, w->number, view);
+    e->v->add_DragLeave(e, drag, &token);
+    win_handler_drop(drag);
+    drag = win_handler_make(&win_view_table, &ID_DragEventHandler, WIN_LET_GO, w->number, view);
+    e->v->add_Drop(e, drag, &token);
+    win_handler_drop(drag);
+  }
+  if (kind == WIN_PRESSABLE) {
+    IButtonBase *button = WIN_AS(IButtonBase, element);
+    IDependencyObject *object = WIN_AS(IDependencyObject, element);
+    IButtonBaseStatics *parts = win_factory(L"Microsoft.UI.Xaml.Controls.Primitives.ButtonBase", &ID_IButtonBaseStatics);
+    win_handler *pressed = win_handler_make(&win_view_table, &ID_RoutedEventHandler, WIN_PRESSED, w->number, view);
+    button->v->add_Click(button, pressed, &token);
+    win_handler_drop(pressed);
+    win_handler *focus = win_handler_make(&win_view_table, &ID_RoutedEventHandler, WIN_PICKED, w->number, view);
+    e->v->add_GotFocus(e, focus, &token);
+    e->v->add_LostFocus(e, focus, &token);
+    win_handler_drop(focus);
+    win_handler *touched = win_handler_make(&win_view_table, &ID_DependencyPropertyChangedCallback, WIN_PICKED, w->number, view);
+    void *over = NULL, *down = NULL;
+    int64_t number;
+    parts->v->get_IsPointerOverProperty(parts, &over);
+    parts->v->get_IsPressedProperty(parts, &down);
+    object->v->RegisterPropertyChangedCallback(object, over, touched, &number);
+    object->v->RegisterPropertyChangedCallback(object, down, touched, &number);
+    win_release(down);
+    win_release(over);
+    win_handler_drop(touched);
+    win_release(parts);
+    win_release(object);
+    win_release(button);
+  }
+  win_release(e);
+  return element;
+}

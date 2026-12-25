@@ -16,11 +16,21 @@ enum {
   WIN_PRESSED,       // a button
   WIN_EDITED,        // a field; its text is win_event_text
   WIN_SUBMITTED,     // Return in a field with WIN_SUBMITS
-  WIN_DEFAULT,       // Return that no control took
+  WIN_PICKED,        // a control's value: win_event_number, a stepper's 1 or -1, -1 for none
+  WIN_FILES,         // files dropped on a view: win_event_text's lines
+  WIN_ROW,           // a list shows its row win_event_number: call win_add for it
+  WIN_ROW_GONE,      // that view's row went off screen, or is another now
+  WIN_ROW_MOVED,     // the user dragged row win_event_number to win_event_place
+  WIN_DEFAULT,       // Return that no control took, in that popover or sheet, or -1
+  WIN_DISMISSED,     // the user closed that popover, or wants that sheet closed
+  WIN_TICK,          // a frame is about to be drawn, at win_event_number seconds
+  WIN_SHORTCUT,      // the key of win_shortcut's that many was pressed; 1 when that ran it
   WIN_MESSAGE,       // a page's message to its bridge: win_event_text
   WIN_REQUEST,       // a page asks for win_event_text, a URL: call win_answer
   WIN_NAVIGATE,      // a page goes to win_event_text; 1 stops it
   WIN_POPUP,         // the user opened win_event_text in a new window
+  WIN_RETURNED,      // what win_page_ask's `number`, win_event_number, gave: JSON, "" for nothing
+  WIN_ENDED,         // the page's process ended, which leaves it blank
   WIN_LATER,         // after win_wake
   WIN_SYSTEM,        // the app in front, light or dark, or a display changed
   WIN_MENU,          // a view's menu is about to open: answer with one, or 0
@@ -33,10 +43,33 @@ enum {
 };
 
 // What win_add adds.
-enum { WIN_CONTAINER = 1, WIN_LAYER, WIN_TEXT, WIN_BUTTON, WIN_FIELD, WIN_WEB };
+enum {
+  WIN_CONTAINER = 1, WIN_LAYER, WIN_TEXT, WIN_BUTTON, WIN_FIELD, WIN_WEB,
+  WIN_AREA, WIN_CHECKBOX, WIN_SWITCH, WIN_SLIDER, WIN_STEPPER,
+  WIN_DATE, WIN_CALENDAR,      // a field that opens a calendar, and one always open
+  WIN_COMBO, WIN_SEGMENTS,
+  WIN_BAR, WIN_BUSY_BAR, WIN_RING, WIN_BUSY_RING,
+  WIN_TABS,                    // the row of tabs alone
+  WIN_LIST,
+  WIN_IMAGE, WIN_SCROLL, WIN_PRESSABLE,
+  WIN_DROP,                    // a container that takes files
+  WIN_POPOVER, WIN_SHEET,      // it opens once it has a size, by its parent or over it
+  WIN_DIVIDER,                 // a line the user drags sideways: WIN_PICKED with its new x
+};
 
-// What win_set sets. WIN_ALIGN is WinUI's TextAlignment: 0 center, 1 start, 2 end.
-enum { WIN_ENABLED = 1, WIN_HIDDEN, WIN_ALIGN, WIN_LINES, WIN_SELECTABLE, WIN_SUBMITS };
+// What win_set sets. WIN_ALIGN is WinUI's TextAlignment: 0 center, 1 start, 2
+// end. WIN_FILLS is its Stretch: 0 its own size, 1 the frame's, 2 all of it
+// with its shape kept, 3 over the whole frame. WIN_DRAGS is a list's rows.
+// WIN_EDGE is the side of its parent a popover opens on, as WinUI's Placement: 0
+// above, 1 below, 2 left, 3 right.
+enum { WIN_ENABLED = 1, WIN_HIDDEN, WIN_ALIGN, WIN_LINES, WIN_SELECTABLE, WIN_SUBMITS, WIN_CLIPPED, WIN_FILLS, WIN_DRAGS, WIN_EDGE };
+
+// What win_number sets. A toggle's value is 0 or 1, a day's is 20261224, and
+// a choice's is its option's index, or -1.
+enum { WIN_VALUE = 1, WIN_LEAST, WIN_MOST };
+
+// What a pressable is told by: the mouse over it, pressed, with the focus.
+enum { WIN_OVER = 1, WIN_DOWN = 2, WIN_FOCUS = 4 };
 
 // What win_menu_add adds, what an item is like, and a key's modifiers.
 enum { WIN_ITEM = 1, WIN_SUBMENU, WIN_SEPARATOR };
@@ -48,7 +81,13 @@ enum { WIN_UNDO = 1, WIN_REDO, WIN_CUT, WIN_COPY, WIN_PASTE, WIN_SELECT_ALL };
 enum { WIN_ASK = 1, WIN_OPEN_FILE, WIN_OPEN_FILES, WIN_OPEN_FOLDER, WIN_SAVE_FILE };
 
 // win_state's bits.
-enum { WIN_MINIMIZED = 1, WIN_ZOOMED = 2, WIN_FOCUSED = 4 };
+enum { WIN_MINIMIZED = 1, WIN_ZOOMED = 2, WIN_FOCUSED = 4, WIN_FULL = 8 };
+
+// What win_page_act does.
+enum { WIN_RELOADS = 1, WIN_GOES_BACK, WIN_GOES_ON };
+
+// The title bar's buttons, for win_button.
+enum { WIN_CLOSES = 1, WIN_MINIMIZES, WIN_ZOOMS };
 
 typedef int32_t (*win_listener)(void *context, int32_t kind, int32_t window, int32_t view);
 typedef void (*win_drop)(void *context);
@@ -57,6 +96,8 @@ typedef void (*win_drop)(void *context);
 void win_start(void);
 void win_listen(win_listener listener, void *context, win_drop drop);
 const char *win_event_text(void);
+double win_event_number(void);
+double win_event_place(void);
 void win_run(void);
 void win_stop(void);
 void win_wake(void);
@@ -70,7 +111,7 @@ const char *win_screen_name(int32_t screen);
 int32_t win_open(float width, float height, int32_t resizable);
 void win_limit(int32_t window, float min_width, float min_height, float max_width, float max_height);
 void win_close(int32_t window);
-void win_ask_close(int32_t window);
+void win_ask_close(int32_t window, int32_t user);
 void win_again(int32_t window);
 void win_title(int32_t window, const char *title);
 void win_show(int32_t window);
@@ -78,6 +119,12 @@ int32_t win_state(int32_t window);
 void win_minimize(int32_t window, int32_t on);
 void win_zoom(int32_t window, int32_t on);
 void win_front(int32_t window);
+void win_fill(int32_t window, int32_t on);
+void win_above(int32_t window, int32_t on);
+void win_button(int32_t window, int32_t button, int32_t on);
+void win_tools(int32_t window, float height);
+void win_shortcut(int32_t window, int32_t key, int32_t modifiers);
+int32_t win_tick(int32_t window, int32_t on);
 void win_center(int32_t window);
 float win_width(int32_t window);
 float win_height(int32_t window);
@@ -94,15 +141,31 @@ void win_remove(int32_t window, int32_t view);
 void win_text(int32_t window, int32_t view, const char *text);
 void win_placeholder(int32_t window, int32_t view, const char *text);
 void win_style(int32_t window, int32_t view, const char *xaml);
+void win_tint(int32_t window, int32_t view, const char *xaml);
 void win_set(int32_t window, int32_t view, int32_t what, int32_t value);
+void win_number(int32_t window, int32_t view, int32_t what, double value);
+void win_option(int32_t window, int32_t view, int32_t index, const char *text);
+void win_options_drop(int32_t window, int32_t view);
+void win_label(int32_t window, int32_t view, const char *text);
+void win_rows_add(int32_t window, int32_t view, int32_t at, int32_t count);
+void win_rows_drop(int32_t window, int32_t view, int32_t at, int32_t count);
+void win_rows_move(int32_t window, int32_t view, int32_t row, int32_t to);
+void win_box(int32_t window, int32_t view, const char *xaml, float rise, float radius, float edge, int32_t cuts);
+void win_fade(int32_t window, int32_t view, double opacity, double seconds);
+int32_t win_image(int32_t window, int32_t view, const char *path);
+float win_scroll(int32_t window, int32_t view);
+void win_scroll_to(int32_t window, int32_t view, float down);
 void win_frame(int32_t window, int32_t view, float x, float y, float width, float height);
 void win_measure(int32_t window, int32_t view, float available, float *width, float *height);
 void win_focus(int32_t window, int32_t view, int32_t on);
 int32_t win_focused(int32_t window, int32_t view);
 
-void win_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, uint32_t background, int32_t tools);
+void win_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, uint32_t background, int32_t tools, int32_t pinch);
 void win_page_start(int32_t window, int32_t view, const char *start);
 void win_page_script(int32_t window, int32_t view, const char *script);
+void win_page_zoom(int32_t window, int32_t view, double zoom);
+void win_page_act(int32_t window, int32_t view, int32_t action);
+int32_t win_page_ask(int32_t window, int32_t view, int32_t number, const char *what);
 void win_answer(const char *path, const char *type);
 const char *win_folder(void);
 int32_t win_outside(const char *address);
@@ -152,18 +215,41 @@ typedef struct {
   bool hidden, submits;    // hidden: a layer's
   bool menu;               // it has a context menu
   float x, y, width, height;
+  float widest;            // a pop-up choice's width with any option chosen, once measured
   void *element;           // WinUI's, once the window has any
+  void *paint, *cut, *inside;   // a container's: its paint, and what cuts its views, with their canvas
+  float edge;              // its border's width
+  bool cuts, clipped;
+  float own_width, own_height;   // an image's
+  int32_t fills;           // and how it fills its frame
+  float down;              // how far a scroll is
+  void *wait;              // a drop whose files Windows is still finding
+  float grabbed;           // where a divider the user drags would be
+  void *item, *slot;       // a list row's: WinUI's item, and the canvas in it
+  int32_t *rows;           // a list's items by row, as Z has them
+  int32_t row_count, row_last, chosen;
+  bool dragged;            // the user moved a row, which Z is told of
+  void *host, *shade;      // a popover's flyout or a sheet's popup, and what a sheet covers the rest with
+  int32_t edge_side, before;   // and the view that had the focus before
+  bool open;
   win_web *web;
 } win_view;
 typedef struct {
   HWND handle;
   int32_t number, count, webs;
   int32_t acting;          // the view of its own that last had the focus, or -1
+  int32_t wants;           // the view that was given the focus and has yet to take it, or -1
   win_view *views;
   int32_t *web_views;      // the pages' views
   float scale, min_width, min_height, max_width, max_height;
   bool placed;
-  float top;               // the menu bar's height, above the content; 0 without one
+  float top, tools;        // the height of what's above the content, and the toolbar's part of it
+  bool full;               // full screen; what it was before is in these
+  LONG style;
+  WINDOWPLACEMENT place;
+  int64_t ticking;         // WinUI's token while it ticks
+  struct { int32_t key, modifiers; } *keys;   // its shortcuts
+  int32_t key_count;
   void *island, *bridge;   // WinUI's, once it has a native control
   void *whole, *root, *bar;   // the island's canvas, and in it the views' and the menu bar
 } win_window;
@@ -231,10 +317,21 @@ static void win_bar_open(win_window *w);
 static bool win_menu_key(MSG *message);
 static bool win_bar_leave(win_window *w);
 static bool win_focus_on(win_window *w, int32_t from, bool back);
+static bool win_waits(win_view *v);
+static bool win_web_made(win_view *v);
+static void win_web_focus(win_view *v);
+static void win_hear_loaded(win_window *w, int32_t view);
 static inline void win_focus(int32_t window, int32_t view, int32_t on);
 typedef struct win_dialog win_dialog;
+typedef struct win_drop_note win_drop_note;
+static void win_dropped(win_drop_note *note);
 static void win_dialog_answered(win_dialog *d);
 static void win_dialogs_close(HWND owner);
+static bool win_presents(int32_t kind);
+static void win_sheets_place(win_window *w);
+static void win_present_all(win_window *w);
+static void win_present_open(win_window *w, int32_t view);
+static inline int32_t win_tick(int32_t window, int32_t on);
 
 static RECT win_outer(win_window *w, float width, float height) {
   RECT outer = { 0, 0, (LONG)lroundf(width * w->scale), (LONG)lroundf((height + w->top) * w->scale) };
@@ -249,24 +346,41 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
     case WM_SIZE:
       if (wide != SIZE_MINIMIZED) {
         win_island_size(w);
+        win_sheets_place(w);
         win_tell(WIN_RESIZED, w->number, 0, NULL);
       }
       win_tell(WIN_CHANGED, w->number, 0, NULL);
       return 0;
-    case WM_MOVE:
     case WM_KEYDOWN: {   // nothing in it has the focus, as when it has just opened
       bool back = GetKeyState(VK_SHIFT) < 0;
       if (wide != VK_TAB) break;
       win_focus_on(w, back ? 0 : w->webs, back);
       return 0;
     }
+    case WM_MOVE:
     case WM_ACTIVATE:
       win_alt = false;   // Alt+Tab
       win_tell(WIN_CHANGED, w->number, 0, NULL);
       break;
+    case WM_NCACTIVATE:   // all that comes when a click brings forward an app Windows had started behind another
+      if (wide) {
+        win_tell(WIN_CHANGED, w->number, 0, NULL);
+        win_tell(WIN_SYSTEM, 0, 0, NULL);
+      }
+      break;
     case WM_APP:   // keyboard focus moved, win_close, or win_again
       if (wide == 1) {
         DestroyWindow(handle);
+        return 0;
+      }
+      if (wide == 3) {
+        win_view *v = win_at(w, (int32_t)long_);
+        if (v && win_presents(v->kind)) win_tell(WIN_DISMISSED, w->number, (int32_t)long_, NULL);
+        return 0;
+      }
+      if (wide == 4) {
+        win_view *v = win_at(w, (int32_t)long_);
+        if (v && v->web) win_tell(WIN_ENDED, w->number, (int32_t)long_, NULL);
         return 0;
       }
       if (wide == 2) win_tell(WIN_RESIZED, w->number, 0, NULL);
@@ -295,10 +409,12 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       DeleteObject(brush);
       return 1;
     }
-    case WM_CLOSE:
+    case WM_CLOSE:   // Alt+F4 sends it even with the title bar's close button off; 1 is the app's own call
+      if (!wide && GetMenuState(GetSystemMenu(handle, FALSE), SC_CLOSE, MF_BYCOMMAND) & MF_GRAYED) return 0;
       if (!win_tell(WIN_CLOSING, w->number, 0, NULL)) DestroyWindow(handle);
       return 0;
     case WM_DESTROY:
+      win_tick(w->number, 0);
       win_dialogs_close(handle);
       win_tell(WIN_CLOSED, w->number, 0, NULL);
       win_all[w->number] = NULL;   // nothing finds it from here on
@@ -307,6 +423,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       win_island_close(w);
       free(w->web_views);
       free(w->views);
+      free(w->keys);
       free(w);
       return 0;
   }
@@ -330,6 +447,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
         win_tell(WIN_CHOSEN, LOWORD(long_), HIWORD(long_), NULL);
       } else if (wide == WIN_MENU) SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_ARROW));
       else if (wide == WIN_ANSWERED) win_dialog_answered((win_dialog *)long_);
+      else if (wide == WIN_FILES) win_dropped((win_drop_note *)long_);
       else if (wide == WIN_MESSAGE) {
         win_note *note = (win_note *)long_;
         win_tell(WIN_MESSAGE, note->window, note->view, note->text);
@@ -444,7 +562,7 @@ static inline int32_t win_open(float width, float height, int32_t resizable) {
   win_window *w = calloc(1, sizeof *w);
   w->handle = CreateWindowExW(0, L"ZappWindow", L"", style, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
   w->scale = GetDpiForWindow(w->handle) / 96.0f;
-  w->acting = -1;
+  w->acting = w->wants = -1;
   w->top = win_bar ? WIN_BAR_HEIGHT : 0;
   if (win_count == 0) win_count = 1;   // 0 is no window
   w->number = win_count++;
@@ -466,7 +584,7 @@ static inline void win_limit(int32_t window, float min_width, float min_height, 
 // Each after the current event: closes it, asks it to as the close button
 // does, and tells its size and state again.
 static inline void win_close(int32_t window) { win_window *w = win_find(window); if (w) PostMessageW(w->handle, WM_APP, 1, 0); }
-static inline void win_ask_close(int32_t window) { win_window *w = win_find(window); if (w) PostMessageW(w->handle, WM_CLOSE, 0, 0); }
+static inline void win_ask_close(int32_t window, int32_t user) { win_window *w = win_find(window); if (w) PostMessageW(w->handle, WM_CLOSE, !user, 0); }
 static inline void win_again(int32_t window) { win_window *w = win_find(window); if (w) PostMessageW(w->handle, WM_APP, 2, 0); }
 static inline void win_title(int32_t window, const char *title) {
   win_window *w = win_find(window);
@@ -475,14 +593,21 @@ static inline void win_title(int32_t window, const char *title) {
   SetWindowTextW(w->handle, wide);
   free(wide);
 }
+// In the middle of its display, and no larger than it if its size can change.
 static inline void win_center(int32_t window) {
   win_window *w = win_find(window);
   if (!w) return;
   MONITORINFO about = { .cbSize = sizeof about };
   GetMonitorInfoW(MonitorFromWindow(w->handle, MONITOR_DEFAULTTONEAREST), &about);
-  RECT r, room = about.rcWork;
-  GetWindowRect(w->handle, &r);
-  SetWindowPos(w->handle, NULL, (room.left + room.right - (r.right - r.left)) / 2, (room.top + room.bottom - (r.bottom - r.top)) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  RECT work = about.rcWork, own;
+  GetWindowRect(w->handle, &own);
+  LONG width = own.right - own.left, height = own.bottom - own.top, all = work.right - work.left, tall = work.bottom - work.top;
+  bool resizes = GetWindowLongW(w->handle, GWL_STYLE) & WS_THICKFRAME;
+  if (resizes && width > all) width = all;
+  if (resizes && height > tall) height = tall;
+  LONG left = work.left + (all - width) / 2, top = work.top + (tall - height) / 2;
+  if (top < work.top) top = work.top;   // its title bar stays in reach
+  SetWindowPos(w->handle, NULL, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 static inline void win_front(int32_t window) { win_window *w = win_find(window); if (w) SetForegroundWindow(w->handle); }
 static inline void win_show(int32_t window) {
@@ -491,11 +616,61 @@ static inline void win_show(int32_t window) {
   if (!w->placed && !IsWindowVisible(w->handle)) win_center(window);
   ShowWindow(w->handle, IsIconic(w->handle) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(w->handle);
+  win_present_all(w);
 }
 static inline int32_t win_state(int32_t window) {
   win_window *w = win_find(window);
   if (!w) return 0;
-  return (IsIconic(w->handle) ? WIN_MINIMIZED : 0) | (IsZoomed(w->handle) ? WIN_ZOOMED : 0) | (GetForegroundWindow() == w->handle ? WIN_FOCUSED : 0);
+  return (IsIconic(w->handle) ? WIN_MINIMIZED : 0) | (IsZoomed(w->handle) ? WIN_ZOOMED : 0) | (GetForegroundWindow() == w->handle ? WIN_FOCUSED : 0) | (w->full ? WIN_FULL : 0);
+}
+// Full screen: no frame, over the whole display and the taskbar. A window that
+// can't zoom doesn't.
+static inline void win_fill(int32_t window, int32_t on) {
+  win_window *w = win_find(window);
+  if (!w || w->full == (on != 0)) return;
+  if (on) {
+    w->style = GetWindowLongW(w->handle, GWL_STYLE);
+    if (!(w->style & WS_MAXIMIZEBOX)) return;
+    w->place.length = sizeof w->place;
+    GetWindowPlacement(w->handle, &w->place);
+    MONITORINFO about = { .cbSize = sizeof about };
+    GetMonitorInfoW(MonitorFromWindow(w->handle, MONITOR_DEFAULTTONEAREST), &about);
+    RECT all = about.rcMonitor;
+    w->full = true;
+    SetWindowLongW(w->handle, GWL_STYLE, w->style & ~(LONG)WS_OVERLAPPEDWINDOW);
+    SetWindowPos(w->handle, HWND_TOP, all.left, all.top, all.right - all.left, all.bottom - all.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+  } else {
+    w->full = false;
+    SetWindowLongW(w->handle, GWL_STYLE, w->style);
+    SetWindowPlacement(w->handle, &w->place);
+    SetWindowPos(w->handle, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+  }
+}
+static inline void win_above(int32_t window, int32_t on) {
+  win_window *w = win_find(window);
+  if (w) SetWindowPos(w->handle, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+static inline void win_button(int32_t window, int32_t button, int32_t on) {
+  win_window *w = win_find(window);
+  if (!w) return;
+  if (button == WIN_CLOSES) {
+    EnableMenuItem(GetSystemMenu(w->handle, FALSE), SC_CLOSE, MF_BYCOMMAND | (on ? MF_ENABLED : MF_GRAYED));
+    return;
+  }
+  LONG part = button == WIN_MINIMIZES ? WS_MINIMIZEBOX : WS_MAXIMIZEBOX, style = w->full ? w->style : GetWindowLongW(w->handle, GWL_STYLE);
+  if (button == WIN_ZOOMS && !(style & WS_THICKFRAME)) on = 0;   // its size is fixed
+  style = on ? style | part : style & ~part;
+  w->style = style;
+  if (w->full) return;
+  SetWindowLongW(w->handle, GWL_STYLE, style);
+  SetWindowPos(w->handle, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+static inline void win_shortcut(int32_t window, int32_t key, int32_t modifiers) {
+  win_window *w = win_find(window);
+  if (!w) return;
+  w->keys = realloc(w->keys, (size_t)(w->key_count + 1) * sizeof *w->keys);
+  w->keys[w->key_count].key = key;
+  w->keys[w->key_count++].modifiers = modifiers;
 }
 static inline void win_minimize(int32_t window, int32_t on) { win_window *w = win_find(window); if (w) ShowWindow(w->handle, on ? SW_MINIMIZE : SW_RESTORE); }
 static inline void win_zoom(int32_t window, int32_t on) { win_window *w = win_find(window); if (w) ShowWindow(w->handle, on ? SW_MAXIMIZE : SW_RESTORE); }
@@ -569,6 +744,7 @@ typedef struct {
   LONG count;
   const GUID *id;   // the one interface it is, besides IUnknown
   int32_t kind, window, view;
+  int32_t number;   // which of Z's questions it answers
 } win_handler;
 static const GUID win_agile = { 0x94ea2b94, 0xe9cc, 0x49e0, { 0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90 } };
 static HRESULT win_handler_query(void *self, const GUID *id, void **found) {
@@ -598,13 +774,17 @@ typedef struct {
 } win_result_table;
 static win_handler *win_handler_make(const void *table, const GUID *id, int32_t kind, int32_t window, int32_t view) {
   win_handler *h = malloc(sizeof *h);
-  *h = (win_handler){ table, 1, id, kind, window, view };
+  *h = (win_handler){ table, 1, id, kind, window, view, 0 };
   return h;
 }
 
 #include "island.h"
+#include "controls.h"
+#include "views.h"
+#include "rows.h"
 #include "page.h"
 #include "menu.h"
+#include "present.h"
 #include "system.h"
 
 static inline void win_add(int32_t window, int32_t view, int32_t parent, int32_t kind) {
@@ -615,11 +795,12 @@ static inline void win_add(int32_t window, int32_t view, int32_t parent, int32_t
     memset(w->views + w->count, 0, (size_t)(view + 1 - w->count) * sizeof *w->views);
     w->count = view + 1;
   }
-  w->views[view] = (win_view){ .kind = kind, .parent = parent };
+  w->views[view] = (win_view){ .kind = kind, .parent = parent, .chosen = -1 };
   if (kind == WIN_WEB) {
     w->web_views = realloc(w->web_views, (size_t)(w->webs + 1) * sizeof *w->web_views);
     w->web_views[w->webs++] = view;
     win_web_add(w, view);
+    if (win_covered(w, view, false)) for (int32_t at = parent; at >= 0; at = w->views[at].parent) if (win_presents(w->views[at].kind)) win_missing("A page in a popover or a sheet");
   } else if (kind != WIN_LAYER) {
     win_element_add(w, view);
   }
@@ -636,8 +817,9 @@ static inline void win_remove(int32_t window, int32_t view) {
     w->webs = kept;
     win_webs_place(w, true);
   }
-  win_element_remove(w, v);
+  win_element_remove(w, view);
   if (w->acting == view) w->acting = -1;
+  if (w->wants == view) w->wants = -1;
   *v = (win_view){0};
 }
 // Whether a layer that `view` is in is hidden, itself or by one around it.
@@ -645,6 +827,8 @@ static bool win_covered(win_window *w, int32_t view, bool nearest) {
   for (int32_t at = w->views[view].parent; at >= 0; at = w->views[at].parent) {
     if (w->views[at].kind == WIN_LAYER) {
       if (w->views[at].hidden) return true;
+    } else if (!nearest && win_presents(w->views[at].kind)) {
+      return true;   // a page's window can't go in one yet
     } else if (nearest) {
       return false;   // the container it's in hides it too
     }
@@ -656,6 +840,8 @@ static inline void win_set(int32_t window, int32_t view, int32_t what, int32_t v
   win_view *v = win_at(w, view);
   if (!v) return;
   if (what == WIN_SUBMITS) v->submits = value;
+  else if (what == WIN_EDGE) v->edge_side = value;
+  else if (what == WIN_HIDDEN && win_presents(v->kind)) win_present_close(w, view);   // for good
   else if (what == WIN_HIDDEN) {
     v->hidden = value;
     for (int32_t i = 0; i < w->count; i++) if (w->views[i].element) win_element_hide(&w->views[i], win_covered(w, i, true));
@@ -671,23 +857,33 @@ static inline void win_frame(int32_t window, int32_t view, float x, float y, flo
   v->x = x; v->y = y; v->width = width; v->height = height;
   win_element_place(v);
   win_webs_place(w, false);
+  if (!win_presents(v->kind)) return;
+  win_present_open(w, view);
+  win_sheets_place(w);
 }
 // Whether keyboard focus is in the view, or a view inside it.
 static inline int32_t win_focused(int32_t window, int32_t view) {
   win_window *w = win_find(window);
   if (!win_at(w, view)) return 0;
-  for (int32_t i = 0; i < w->count; i++) {
-    if (!win_element_focused(&w->views[i]) && !win_web_focused(&w->views[i])) continue;
-    for (int32_t at = i; at >= 0; at = w->views[at].parent) if (at == view) return 1;
-  }
+  int32_t in = w->wants >= 0 ? w->wants : win_island_focus(w);
+  for (int32_t i = 0; in < 0 && i < w->webs; i++) if (win_web_focused(&w->views[w->web_views[i]])) in = w->web_views[i];
+  for (int32_t at = in; at >= 0; at = w->views[at].parent) if (at == view) return 1;
   return 0;
 }
 static inline void win_focus(int32_t window, int32_t view, int32_t on) {
   win_window *w = win_find(window);
   win_view *v = win_at(w, view);
   if (!v) return;
-  if (!on) SetFocus(w->handle);
-  else if (v->web) win_web_focus(v);
-  else win_element_focus(v);
+  if (!on) {
+    w->wants = -1;
+    SetFocus(w->handle);
+    return;
+  }
+  // A page takes it later, a control only once it's on screen, and the call
+  // itself puts the window in front, which asks who has the focus.
+  w->wants = view;
+  if (v->web) win_web_focus(v);
+  else if (win_waits(v)) win_hear_loaded(w, view);
+  else if (!win_element_focus(v) || win_island_focus(w) >= 0) w->wants = -1;
 }
 #endif
