@@ -106,24 +106,25 @@ yet.
 
 | Works | Not yet (a dev build logs each one an app uses, once) |
 |---|---|
-| Windows: size and limits, position, title, state, close requests, displays | Full screen, hidden title bars, always on top, shortcuts, toolbars, sheets, popovers |
-| `Sidebar` and `Inspector` at their starting width | Dragging their edge |
-| `Text`, `Button`, `TextField`, and the layout around them | Every other view, a container's `Box`, control sizes, tints, animations |
-| `WebView` with its bridge, reload, and web and mail links in the browser | Page zoom, scripts, `onProcessEnded`, storage other than `shared` (that page stays empty), the dev server, a page's right-click menu without Back and Reload |
-| The menu bar, context menus, and menus a page shows | The tray |
-| File and message dialogs, the clipboard, `zapp/shell`, light and dark mode | Notifications, global shortcuts, deep links, updates |
+| Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, close requests, shortcuts, displays | A window without its title bar |
+| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `Sidebar`, `Inspector`, popovers and sheets | A font the app ships, an `Image` of one of Apple's symbols, an animation's curve (each moves evenly) |
+| Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
+| `WebView` with its bridge, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Storage other than `shared` (that page stays empty), the dev server, dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
+| The menu bar, context menus, and menus a page shows | The tray, so nothing brings back an app that runs on with no windows |
+| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | Notifications, global shortcuts, deep links, updates |
 
 - `native.h` holds the Windows calls as plain C functions, `island.h` WinUI's
-  part, `page.h` WebView2's, `menu.h` the menus and `system.h` the dialogs,
-  clipboard and files. A window and a view are numbers there: Z never
-  holds a Windows object. Events come to one listener, `Events` in `host.zs`,
-  and what they mean is decided in Z. On other platforms `native.h` has only
-  its declarations.
+  part, `controls.h` the form controls, `views.h` boxes, images and scrolling,
+  `rows.h` a list's rows, `present.h` popovers and sheets, `page.h` WebView2's
+  part, `menu.h` the menus and `system.h` the dialogs, clipboard and files. A
+  window and a view are numbers there: Z never holds a Windows object. Events
+  come to one listener, `Events` in `host.zs`, and what they mean is decided in
+  Z. On other platforms `native.h` has only its declarations.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
   and WebView2 interfaces those files call, from Microsoft's metadata.
-- WinUI loads when a window gets its first text, button or field, or a menu
-  bar, and when a page first shows a menu. An app whose windows hold only pages
-  and that has no menu of its own never loads it. It comes from the Windows App SDK
+- WinUI loads when a window gets its first native view, or a menu bar, and
+  when a page first shows a menu. An app whose windows hold only pages and that
+  has no menu of its own never loads it. It comes from the Windows App SDK
   runtime installed on the PC; without one, the app shows a message and quits.
 - Layout stays Zapp's: every control sits in a `Canvas` at the frame the tree
   gives it. A control has its whole style from the moment it's made, since
@@ -131,8 +132,19 @@ yet.
   `look.zs` writes that style as XAML that names Windows' own fonts and
   brushes, so it follows light, dark and contrast themes.
 - A page is a window of its own above WinUI's, which has a hole cut where each
-  page is so the page gets its clicks. Tab goes from the last native control
-  into the first page, through the pages, and back.
+  page is so the page gets its clicks. WinUI can't cut a page off at the edge
+  of a scroll or of a box that clips, so Zapp does, with square corners. Tab
+  goes from the last native control into the first page, through the pages, and
+  back.
+- Windows moves keyboard focus after the call that asks for it returns, and a
+  control takes none until it's on screen. A view that was given the focus
+  counts as focused from then on, and takes it once it can.
+- A sheet is drawn above its window, which can't be used until it closes. A
+  page under one is dimmed by a see-through window over it, which Windows
+  makes only for an app whose manifest names Windows 10 or later in
+  `supportedOS`.
+- Files dropped from Explorer, and rows dragged in a `List`, need the app to
+  run as a normal user: Windows refuses both to one run as administrator.
 - Every window shows the app's menu bar, above its content: the window is that
   much taller, so the content keeps the size the app asked for. A menu with
   only the standard `app`, `edit` and `window` entries shows no bar, since the
@@ -142,7 +154,8 @@ yet.
 - Dialogs are Windows' own. Each runs on a thread of its own, because Windows
   returns from one only once it closes; its answer comes back as an event. A
   message needs version 6 of the common controls, which the .exe's manifest
-  asks for.
+  asks for. A page's `alert()`, `confirm()` and `prompt()` are dialogs like
+  these, since a narrow page cuts off the ones WebView2 draws.
 - Pages load from `zapp://app/`, as on macOS. `files.zs` turns a request into a
   file beside the .exe, and refuses a path that could leave the page's folder.
   WebView2 comes from the PC, and keeps the pages' data in

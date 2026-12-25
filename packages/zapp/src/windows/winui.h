@@ -7,10 +7,13 @@
 
 typedef struct { uint64_t Value; } Microsoft_UI_WindowId;
 typedef struct { int32_t X, Y, Width, Height; } RectInt32;
-typedef struct { uint16_t Weight; } Windows_UI_Text_FontWeight;
 typedef struct { double Left; double Top; double Right; double Bottom; } Microsoft_UI_Xaml_Thickness;
 typedef struct { double TopLeft; double TopRight; double BottomRight; double BottomLeft; } Microsoft_UI_Xaml_CornerRadius;
+typedef struct { int64_t UniversalTime; } Windows_Foundation_DateTime;
 typedef struct { int64_t Value; } Windows_Foundation_EventRegistrationToken;
+typedef struct { uint16_t Weight; } Windows_UI_Text_FontWeight;
+typedef struct { uint32_t Count; } Microsoft_UI_Xaml_Data_LoadMoreItemsResult;
+typedef struct { int64_t Duration; } Windows_Foundation_TimeSpan;
 typedef struct { float X; float Y; } Windows_Foundation_Point;
 typedef struct { float X; float Y; float Width; float Height; } Windows_Foundation_Rect;
 typedef struct { float Width; float Height; } Windows_Foundation_Size;
@@ -21,8 +24,6 @@ typedef struct { uint32_t RepeatCount; uint32_t ScanCode; uint8_t IsExtendedKey;
 typedef struct { HSTRING Name; int32_t Kind; } TypeName;
 typedef struct { HSTRING XmlNamespace; HSTRING Namespace; } Microsoft_UI_Xaml_Markup_XmlnsDefinition;
 typedef struct { uint8_t A; uint8_t R; uint8_t G; uint8_t B; } Windows_UI_Color;
-typedef struct { int64_t UniversalTime; } Windows_Foundation_DateTime;
-typedef struct { int64_t Duration; } Windows_Foundation_TimeSpan;
 
 static const GUID ID_IDesktopChildSiteBridge = {0xb2f2ff7b, 0x1825, 0x51b0, {0xb8, 0xb, 0x75, 0x99, 0x88, 0x9c, 0x56, 0x9f}};
 typedef struct IDesktopChildSiteBridgeTable {
@@ -62,6 +63,132 @@ typedef struct IDispatcherQueueControllerStaticsTable {
 } IDispatcherQueueControllerStaticsTable;
 typedef struct IDispatcherQueueControllerStatics { const IDispatcherQueueControllerStaticsTable *v; } IDispatcherQueueControllerStatics;
 
+static const GUID ID_IInputSystemCursorStatics = {0xd3860bb6, 0x698a, 0x5814, {0xae, 0xdd, 0xc2, 0xfa, 0x8b, 0xba, 0x5a, 0x2}};
+typedef struct IInputSystemCursorStaticsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*Create)(void *, int32_t, void * *);
+} IInputSystemCursorStaticsTable;
+typedef struct IInputSystemCursorStatics { const IInputSystemCursorStaticsTable *v; } IInputSystemCursorStatics;
+
+static const GUID ID_IAutomationPropertiesStatics = {0xb1e3e0f3, 0x112f, 0x5966, {0x87, 0xdc, 0x78, 0x62, 0xd4, 0xad, 0x50, 0xe5}};
+typedef struct IAutomationPropertiesStaticsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_AcceleratorKeyProperty)(void *, void * *);
+  HRESULT (*GetAcceleratorKey)(void *, void *, HSTRING *);
+  HRESULT (*SetAcceleratorKey)(void *, void *, HSTRING);
+  HRESULT (*get_AccessKeyProperty)(void *, void * *);
+  HRESULT (*GetAccessKey)(void *, void *, HSTRING *);
+  HRESULT (*SetAccessKey)(void *, void *, HSTRING);
+  HRESULT (*get_AutomationIdProperty)(void *, void * *);
+  HRESULT (*GetAutomationId)(void *, void *, HSTRING *);
+  HRESULT (*SetAutomationId)(void *, void *, HSTRING);
+  HRESULT (*get_HelpTextProperty)(void *, void * *);
+  HRESULT (*GetHelpText)(void *, void *, HSTRING *);
+  HRESULT (*SetHelpText)(void *, void *, HSTRING);
+  HRESULT (*get_IsRequiredForFormProperty)(void *, void * *);
+  HRESULT (*GetIsRequiredForForm)(void *, void *, uint8_t *);
+  HRESULT (*SetIsRequiredForForm)(void *, void *, uint8_t);
+  HRESULT (*get_ItemStatusProperty)(void *, void * *);
+  HRESULT (*GetItemStatus)(void *, void *, HSTRING *);
+  HRESULT (*SetItemStatus)(void *, void *, HSTRING);
+  HRESULT (*get_ItemTypeProperty)(void *, void * *);
+  HRESULT (*GetItemType)(void *, void *, HSTRING *);
+  HRESULT (*SetItemType)(void *, void *, HSTRING);
+  HRESULT (*get_LabeledByProperty)(void *, void * *);
+  HRESULT (*GetLabeledBy)(void *, void *, void * *);
+  HRESULT (*SetLabeledBy)(void *, void *, void *);
+  HRESULT (*get_NameProperty)(void *, void * *);
+  HRESULT (*GetName)(void *, void *, HSTRING *);
+  HRESULT (*SetName)(void *, void *, HSTRING);
+  HRESULT (*get_LiveSettingProperty)(void *, void * *);
+  HRESULT (*GetLiveSetting)(void *, void *, int32_t *);
+  HRESULT (*SetLiveSetting)(void *, void *, int32_t);
+  HRESULT (*get_AccessibilityViewProperty)(void *, void * *);
+  HRESULT (*GetAccessibilityView)(void *, void *, int32_t *);
+  HRESULT (*SetAccessibilityView)(void *, void *, int32_t);
+  HRESULT (*get_ControlledPeersProperty)(void *, void * *);
+  HRESULT (*GetControlledPeers)(void *, void *, void * *);
+  HRESULT (*get_PositionInSetProperty)(void *, void * *);
+  HRESULT (*GetPositionInSet)(void *, void *, int32_t *);
+  HRESULT (*SetPositionInSet)(void *, void *, int32_t);
+  HRESULT (*get_SizeOfSetProperty)(void *, void * *);
+  HRESULT (*GetSizeOfSet)(void *, void *, int32_t *);
+  HRESULT (*SetSizeOfSet)(void *, void *, int32_t);
+  HRESULT (*get_LevelProperty)(void *, void * *);
+  HRESULT (*GetLevel)(void *, void *, int32_t *);
+  HRESULT (*SetLevel)(void *, void *, int32_t);
+  HRESULT (*get_AnnotationsProperty)(void *, void * *);
+  HRESULT (*GetAnnotations)(void *, void *, void * *);
+  HRESULT (*get_LandmarkTypeProperty)(void *, void * *);
+  HRESULT (*GetLandmarkType)(void *, void *, int32_t *);
+  HRESULT (*SetLandmarkType)(void *, void *, int32_t);
+  HRESULT (*get_LocalizedLandmarkTypeProperty)(void *, void * *);
+  HRESULT (*GetLocalizedLandmarkType)(void *, void *, HSTRING *);
+  HRESULT (*SetLocalizedLandmarkType)(void *, void *, HSTRING);
+  HRESULT (*get_IsPeripheralProperty)(void *, void * *);
+  HRESULT (*GetIsPeripheral)(void *, void *, uint8_t *);
+  HRESULT (*SetIsPeripheral)(void *, void *, uint8_t);
+  HRESULT (*get_IsDataValidForFormProperty)(void *, void * *);
+  HRESULT (*GetIsDataValidForForm)(void *, void *, uint8_t *);
+  HRESULT (*SetIsDataValidForForm)(void *, void *, uint8_t);
+  HRESULT (*get_FullDescriptionProperty)(void *, void * *);
+  HRESULT (*GetFullDescription)(void *, void *, HSTRING *);
+  HRESULT (*SetFullDescription)(void *, void *, HSTRING);
+  HRESULT (*get_LocalizedControlTypeProperty)(void *, void * *);
+  HRESULT (*GetLocalizedControlType)(void *, void *, HSTRING *);
+  HRESULT (*SetLocalizedControlType)(void *, void *, HSTRING);
+  HRESULT (*get_DescribedByProperty)(void *, void * *);
+  HRESULT (*GetDescribedBy)(void *, void *, void * *);
+  HRESULT (*get_FlowsToProperty)(void *, void * *);
+  HRESULT (*GetFlowsTo)(void *, void *, void * *);
+  HRESULT (*get_FlowsFromProperty)(void *, void * *);
+  HRESULT (*GetFlowsFrom)(void *, void *, void * *);
+  HRESULT (*get_CultureProperty)(void *, void * *);
+  HRESULT (*GetCulture)(void *, void *, int32_t *);
+  HRESULT (*SetCulture)(void *, void *, int32_t);
+  HRESULT (*get_HeadingLevelProperty)(void *, void * *);
+  HRESULT (*GetHeadingLevel)(void *, void *, int32_t *);
+  HRESULT (*SetHeadingLevel)(void *, void *, int32_t);
+  HRESULT (*get_IsDialogProperty)(void *, void * *);
+  HRESULT (*GetIsDialog)(void *, void *, uint8_t *);
+  HRESULT (*SetIsDialog)(void *, void *, uint8_t);
+} IAutomationPropertiesStaticsTable;
+typedef struct IAutomationPropertiesStatics { const IAutomationPropertiesStaticsTable *v; } IAutomationPropertiesStatics;
+
+static const GUID ID_DragItemsStartingEventHandler = {0x55532800, 0x7617, 0x5d67, {0x80, 0xbf, 0xb9, 0x8c, 0xa, 0x41, 0xb9, 0xd6}};
+typedef struct DragItemsStartingEventHandlerTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*Invoke)(void *, void *, void *);
+} DragItemsStartingEventHandlerTable;
+typedef struct DragItemsStartingEventHandler { const DragItemsStartingEventHandlerTable *v; } DragItemsStartingEventHandler;
+
+static const GUID ID_IBorder = {0x1ca13b47, 0xff5c, 0x5abc, {0xa4, 0x11, 0xa1, 0x77, 0xdf, 0x94, 0x82, 0xa9}};
+typedef struct IBorderTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_BorderBrush)(void *, void * *);
+  HRESULT (*put_BorderBrush)(void *, void *);
+  HRESULT (*get_BorderThickness)(void *, Microsoft_UI_Xaml_Thickness *);
+  HRESULT (*put_BorderThickness)(void *, Microsoft_UI_Xaml_Thickness);
+  HRESULT (*get_Background)(void *, void * *);
+  HRESULT (*put_Background)(void *, void *);
+  HRESULT (*get_BackgroundSizing)(void *, int32_t *);
+  HRESULT (*put_BackgroundSizing)(void *, int32_t);
+  HRESULT (*get_CornerRadius)(void *, Microsoft_UI_Xaml_CornerRadius *);
+  HRESULT (*put_CornerRadius)(void *, Microsoft_UI_Xaml_CornerRadius);
+  HRESULT (*get_Padding)(void *, Microsoft_UI_Xaml_Thickness *);
+  HRESULT (*put_Padding)(void *, Microsoft_UI_Xaml_Thickness);
+  HRESULT (*get_Child)(void *, void * *);
+  HRESULT (*put_Child)(void *, void *);
+  HRESULT (*get_ChildTransitions)(void *, void * *);
+  HRESULT (*put_ChildTransitions)(void *, void *);
+  HRESULT (*get_BackgroundTransition)(void *, void * *);
+  HRESULT (*put_BackgroundTransition)(void *, void *);
+} IBorderTable;
+typedef struct IBorder { const IBorderTable *v; } IBorder;
+
 static const GUID ID_IButtonFactory = {0xfe393422, 0xd91c, 0x57b1, {0x9a, 0x9c, 0x2c, 0x7e, 0x3f, 0x41, 0xf7, 0x7c}};
 typedef struct IButtonFactoryTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -69,6 +196,220 @@ typedef struct IButtonFactoryTable {
   HRESULT (*CreateInstance)(void *, void *, void * *, void * *);
 } IButtonFactoryTable;
 typedef struct IButtonFactory { const IButtonFactoryTable *v; } IButtonFactory;
+
+static const GUID ID_ICalendarDatePicker = {0xe3d9faa1, 0xfd0, 0x5932, {0xa6, 0xdb, 0xff, 0x0, 0xc0, 0x3, 0xac, 0x21}};
+typedef struct ICalendarDatePickerTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Date)(void *, void * *);
+  HRESULT (*put_Date)(void *, void *);
+  HRESULT (*get_IsCalendarOpen)(void *, uint8_t *);
+  HRESULT (*put_IsCalendarOpen)(void *, uint8_t);
+  HRESULT (*get_DateFormat)(void *, HSTRING *);
+  HRESULT (*put_DateFormat)(void *, HSTRING);
+  HRESULT (*get_PlaceholderText)(void *, HSTRING *);
+  HRESULT (*put_PlaceholderText)(void *, HSTRING);
+  HRESULT (*get_Header)(void *, void * *);
+  HRESULT (*put_Header)(void *, void *);
+  HRESULT (*get_HeaderTemplate)(void *, void * *);
+  HRESULT (*put_HeaderTemplate)(void *, void *);
+  HRESULT (*get_CalendarViewStyle)(void *, void * *);
+  HRESULT (*put_CalendarViewStyle)(void *, void *);
+  HRESULT (*get_LightDismissOverlayMode)(void *, int32_t *);
+  HRESULT (*put_LightDismissOverlayMode)(void *, int32_t);
+  HRESULT (*get_Description)(void *, void * *);
+  HRESULT (*put_Description)(void *, void *);
+  HRESULT (*get_MinDate)(void *, Windows_Foundation_DateTime *);
+  HRESULT (*put_MinDate)(void *, Windows_Foundation_DateTime);
+  HRESULT (*get_MaxDate)(void *, Windows_Foundation_DateTime *);
+  HRESULT (*put_MaxDate)(void *, Windows_Foundation_DateTime);
+  HRESULT (*get_IsTodayHighlighted)(void *, uint8_t *);
+  HRESULT (*put_IsTodayHighlighted)(void *, uint8_t);
+  HRESULT (*get_DisplayMode)(void *, int32_t *);
+  HRESULT (*put_DisplayMode)(void *, int32_t);
+  HRESULT (*get_FirstDayOfWeek)(void *, int32_t *);
+  HRESULT (*put_FirstDayOfWeek)(void *, int32_t);
+  HRESULT (*get_DayOfWeekFormat)(void *, HSTRING *);
+  HRESULT (*put_DayOfWeekFormat)(void *, HSTRING);
+  HRESULT (*get_CalendarIdentifier)(void *, HSTRING *);
+  HRESULT (*put_CalendarIdentifier)(void *, HSTRING);
+  HRESULT (*get_IsOutOfScopeEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsOutOfScopeEnabled)(void *, uint8_t);
+  HRESULT (*get_IsGroupLabelVisible)(void *, uint8_t *);
+  HRESULT (*put_IsGroupLabelVisible)(void *, uint8_t);
+  HRESULT (*add_CalendarViewDayItemChanging)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_CalendarViewDayItemChanging)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_DateChanged)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_DateChanged)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_Opened)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Opened)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_Closed)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Closed)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*SetDisplayDate)(void *, Windows_Foundation_DateTime);
+  HRESULT (*SetYearDecadeDisplayDimensions)(void *, int32_t, int32_t);
+} ICalendarDatePickerTable;
+typedef struct ICalendarDatePicker { const ICalendarDatePickerTable *v; } ICalendarDatePicker;
+
+static const GUID ID_ICalendarView = {0xe786081e, 0xb680, 0x56ab, {0xbf, 0xbb, 0x52, 0xd5, 0xb1, 0x7c, 0x36, 0x5e}};
+typedef struct ICalendarViewTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_CalendarIdentifier)(void *, HSTRING *);
+  HRESULT (*put_CalendarIdentifier)(void *, HSTRING);
+  HRESULT (*get_DayOfWeekFormat)(void *, HSTRING *);
+  HRESULT (*put_DayOfWeekFormat)(void *, HSTRING);
+  HRESULT (*get_IsGroupLabelVisible)(void *, uint8_t *);
+  HRESULT (*put_IsGroupLabelVisible)(void *, uint8_t);
+  HRESULT (*get_DisplayMode)(void *, int32_t *);
+  HRESULT (*put_DisplayMode)(void *, int32_t);
+  HRESULT (*get_FirstDayOfWeek)(void *, int32_t *);
+  HRESULT (*put_FirstDayOfWeek)(void *, int32_t);
+  HRESULT (*get_IsOutOfScopeEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsOutOfScopeEnabled)(void *, uint8_t);
+  HRESULT (*get_IsTodayHighlighted)(void *, uint8_t *);
+  HRESULT (*put_IsTodayHighlighted)(void *, uint8_t);
+  HRESULT (*get_MaxDate)(void *, Windows_Foundation_DateTime *);
+  HRESULT (*put_MaxDate)(void *, Windows_Foundation_DateTime);
+  HRESULT (*get_MinDate)(void *, Windows_Foundation_DateTime *);
+  HRESULT (*put_MinDate)(void *, Windows_Foundation_DateTime);
+  HRESULT (*get_NumberOfWeeksInView)(void *, int32_t *);
+  HRESULT (*put_NumberOfWeeksInView)(void *, int32_t);
+  HRESULT (*get_SelectedDates)(void *, void * *);
+  HRESULT (*get_SelectionMode)(void *, int32_t *);
+  HRESULT (*put_SelectionMode)(void *, int32_t);
+  HRESULT (*get_TemplateSettings)(void *, void * *);
+  HRESULT (*get_FocusBorderBrush)(void *, void * *);
+  HRESULT (*put_FocusBorderBrush)(void *, void *);
+  HRESULT (*get_SelectedHoverBorderBrush)(void *, void * *);
+  HRESULT (*put_SelectedHoverBorderBrush)(void *, void *);
+  HRESULT (*get_SelectedPressedBorderBrush)(void *, void * *);
+  HRESULT (*put_SelectedPressedBorderBrush)(void *, void *);
+  HRESULT (*get_SelectedDisabledBorderBrush)(void *, void * *);
+  HRESULT (*put_SelectedDisabledBorderBrush)(void *, void *);
+  HRESULT (*get_SelectedBorderBrush)(void *, void * *);
+  HRESULT (*put_SelectedBorderBrush)(void *, void *);
+  HRESULT (*get_HoverBorderBrush)(void *, void * *);
+  HRESULT (*put_HoverBorderBrush)(void *, void *);
+  HRESULT (*get_PressedBorderBrush)(void *, void * *);
+  HRESULT (*put_PressedBorderBrush)(void *, void *);
+  HRESULT (*get_TodaySelectedInnerBorderBrush)(void *, void * *);
+  HRESULT (*put_TodaySelectedInnerBorderBrush)(void *, void *);
+  HRESULT (*get_BlackoutStrikethroughBrush)(void *, void * *);
+  HRESULT (*put_BlackoutStrikethroughBrush)(void *, void *);
+  HRESULT (*get_CalendarItemBorderBrush)(void *, void * *);
+  HRESULT (*put_CalendarItemBorderBrush)(void *, void *);
+  HRESULT (*get_BlackoutBackground)(void *, void * *);
+  HRESULT (*put_BlackoutBackground)(void *, void *);
+  HRESULT (*get_OutOfScopeBackground)(void *, void * *);
+  HRESULT (*put_OutOfScopeBackground)(void *, void *);
+  HRESULT (*get_CalendarItemBackground)(void *, void * *);
+  HRESULT (*put_CalendarItemBackground)(void *, void *);
+  HRESULT (*get_CalendarItemHoverBackground)(void *, void * *);
+  HRESULT (*put_CalendarItemHoverBackground)(void *, void *);
+  HRESULT (*get_CalendarItemPressedBackground)(void *, void * *);
+  HRESULT (*put_CalendarItemPressedBackground)(void *, void *);
+  HRESULT (*get_CalendarItemDisabledBackground)(void *, void * *);
+  HRESULT (*put_CalendarItemDisabledBackground)(void *, void *);
+  HRESULT (*get_TodayBackground)(void *, void * *);
+  HRESULT (*put_TodayBackground)(void *, void *);
+  HRESULT (*get_TodayBlackoutBackground)(void *, void * *);
+  HRESULT (*put_TodayBlackoutBackground)(void *, void *);
+  HRESULT (*get_TodayHoverBackground)(void *, void * *);
+  HRESULT (*put_TodayHoverBackground)(void *, void *);
+  HRESULT (*get_TodayPressedBackground)(void *, void * *);
+  HRESULT (*put_TodayPressedBackground)(void *, void *);
+  HRESULT (*get_TodayDisabledBackground)(void *, void * *);
+  HRESULT (*put_TodayDisabledBackground)(void *, void *);
+  HRESULT (*get_PressedForeground)(void *, void * *);
+  HRESULT (*put_PressedForeground)(void *, void *);
+  HRESULT (*get_TodayForeground)(void *, void * *);
+  HRESULT (*put_TodayForeground)(void *, void *);
+  HRESULT (*get_BlackoutForeground)(void *, void * *);
+  HRESULT (*put_BlackoutForeground)(void *, void *);
+  HRESULT (*get_TodayBlackoutForeground)(void *, void * *);
+  HRESULT (*put_TodayBlackoutForeground)(void *, void *);
+  HRESULT (*get_SelectedForeground)(void *, void * *);
+  HRESULT (*put_SelectedForeground)(void *, void *);
+  HRESULT (*get_SelectedHoverForeground)(void *, void * *);
+  HRESULT (*put_SelectedHoverForeground)(void *, void *);
+  HRESULT (*get_SelectedPressedForeground)(void *, void * *);
+  HRESULT (*put_SelectedPressedForeground)(void *, void *);
+  HRESULT (*get_SelectedDisabledForeground)(void *, void * *);
+  HRESULT (*put_SelectedDisabledForeground)(void *, void *);
+  HRESULT (*get_OutOfScopeForeground)(void *, void * *);
+  HRESULT (*put_OutOfScopeForeground)(void *, void *);
+  HRESULT (*get_OutOfScopeHoverForeground)(void *, void * *);
+  HRESULT (*put_OutOfScopeHoverForeground)(void *, void *);
+  HRESULT (*get_OutOfScopePressedForeground)(void *, void * *);
+  HRESULT (*put_OutOfScopePressedForeground)(void *, void *);
+  HRESULT (*get_CalendarItemForeground)(void *, void * *);
+  HRESULT (*put_CalendarItemForeground)(void *, void *);
+  HRESULT (*get_DisabledForeground)(void *, void * *);
+  HRESULT (*put_DisabledForeground)(void *, void *);
+  HRESULT (*get_DayItemFontFamily)(void *, void * *);
+  HRESULT (*put_DayItemFontFamily)(void *, void *);
+  HRESULT (*get_DayItemFontSize)(void *, double *);
+  HRESULT (*put_DayItemFontSize)(void *, double);
+  HRESULT (*get_DayItemFontStyle)(void *, int32_t *);
+  HRESULT (*put_DayItemFontStyle)(void *, int32_t);
+  HRESULT (*get_DayItemFontWeight)(void *, Windows_UI_Text_FontWeight *);
+  HRESULT (*put_DayItemFontWeight)(void *, Windows_UI_Text_FontWeight);
+  HRESULT (*get_TodayFontWeight)(void *, Windows_UI_Text_FontWeight *);
+  HRESULT (*put_TodayFontWeight)(void *, Windows_UI_Text_FontWeight);
+  HRESULT (*get_FirstOfMonthLabelFontFamily)(void *, void * *);
+  HRESULT (*put_FirstOfMonthLabelFontFamily)(void *, void *);
+  HRESULT (*get_FirstOfMonthLabelFontSize)(void *, double *);
+  HRESULT (*put_FirstOfMonthLabelFontSize)(void *, double);
+  HRESULT (*get_FirstOfMonthLabelFontStyle)(void *, int32_t *);
+  HRESULT (*put_FirstOfMonthLabelFontStyle)(void *, int32_t);
+  HRESULT (*get_FirstOfMonthLabelFontWeight)(void *, Windows_UI_Text_FontWeight *);
+  HRESULT (*put_FirstOfMonthLabelFontWeight)(void *, Windows_UI_Text_FontWeight);
+  HRESULT (*get_MonthYearItemFontFamily)(void *, void * *);
+  HRESULT (*put_MonthYearItemFontFamily)(void *, void *);
+  HRESULT (*get_MonthYearItemFontSize)(void *, double *);
+  HRESULT (*put_MonthYearItemFontSize)(void *, double);
+  HRESULT (*get_MonthYearItemFontStyle)(void *, int32_t *);
+  HRESULT (*put_MonthYearItemFontStyle)(void *, int32_t);
+  HRESULT (*get_MonthYearItemFontWeight)(void *, Windows_UI_Text_FontWeight *);
+  HRESULT (*put_MonthYearItemFontWeight)(void *, Windows_UI_Text_FontWeight);
+  HRESULT (*get_FirstOfYearDecadeLabelFontFamily)(void *, void * *);
+  HRESULT (*put_FirstOfYearDecadeLabelFontFamily)(void *, void *);
+  HRESULT (*get_FirstOfYearDecadeLabelFontSize)(void *, double *);
+  HRESULT (*put_FirstOfYearDecadeLabelFontSize)(void *, double);
+  HRESULT (*get_FirstOfYearDecadeLabelFontStyle)(void *, int32_t *);
+  HRESULT (*put_FirstOfYearDecadeLabelFontStyle)(void *, int32_t);
+  HRESULT (*get_FirstOfYearDecadeLabelFontWeight)(void *, Windows_UI_Text_FontWeight *);
+  HRESULT (*put_FirstOfYearDecadeLabelFontWeight)(void *, Windows_UI_Text_FontWeight);
+  HRESULT (*get_DayItemMargin)(void *, Microsoft_UI_Xaml_Thickness *);
+  HRESULT (*put_DayItemMargin)(void *, Microsoft_UI_Xaml_Thickness);
+  HRESULT (*get_MonthYearItemMargin)(void *, Microsoft_UI_Xaml_Thickness *);
+  HRESULT (*put_MonthYearItemMargin)(void *, Microsoft_UI_Xaml_Thickness);
+  HRESULT (*get_FirstOfMonthLabelMargin)(void *, Microsoft_UI_Xaml_Thickness *);
+  HRESULT (*put_FirstOfMonthLabelMargin)(void *, Microsoft_UI_Xaml_Thickness);
+  HRESULT (*get_FirstOfYearDecadeLabelMargin)(void *, Microsoft_UI_Xaml_Thickness *);
+  HRESULT (*put_FirstOfYearDecadeLabelMargin)(void *, Microsoft_UI_Xaml_Thickness);
+  HRESULT (*get_HorizontalDayItemAlignment)(void *, int32_t *);
+  HRESULT (*put_HorizontalDayItemAlignment)(void *, int32_t);
+  HRESULT (*get_VerticalDayItemAlignment)(void *, int32_t *);
+  HRESULT (*put_VerticalDayItemAlignment)(void *, int32_t);
+  HRESULT (*get_HorizontalFirstOfMonthLabelAlignment)(void *, int32_t *);
+  HRESULT (*put_HorizontalFirstOfMonthLabelAlignment)(void *, int32_t);
+  HRESULT (*get_VerticalFirstOfMonthLabelAlignment)(void *, int32_t *);
+  HRESULT (*put_VerticalFirstOfMonthLabelAlignment)(void *, int32_t);
+  HRESULT (*get_CalendarItemBorderThickness)(void *, Microsoft_UI_Xaml_Thickness *);
+  HRESULT (*put_CalendarItemBorderThickness)(void *, Microsoft_UI_Xaml_Thickness);
+  HRESULT (*get_CalendarViewDayItemStyle)(void *, void * *);
+  HRESULT (*put_CalendarViewDayItemStyle)(void *, void *);
+  HRESULT (*get_CalendarItemCornerRadius)(void *, Microsoft_UI_Xaml_CornerRadius *);
+  HRESULT (*put_CalendarItemCornerRadius)(void *, Microsoft_UI_Xaml_CornerRadius);
+  HRESULT (*add_CalendarViewDayItemChanging)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_CalendarViewDayItemChanging)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_SelectedDatesChanged)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_SelectedDatesChanged)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*SetDisplayDate)(void *, Windows_Foundation_DateTime);
+  HRESULT (*SetYearDecadeDisplayDimensions)(void *, int32_t, int32_t);
+} ICalendarViewTable;
+typedef struct ICalendarView { const ICalendarViewTable *v; } ICalendarView;
 
 static const GUID ID_ICanvasFactory = {0x374c5050, 0x3481, 0x5557, {0x99, 0x48, 0x80, 0x4c, 0xb, 0x8e, 0xea, 0x89}};
 typedef struct ICanvasFactoryTable {
@@ -93,6 +434,22 @@ typedef struct ICanvasStaticsTable {
   HRESULT (*SetZIndex)(void *, void *, int32_t);
 } ICanvasStaticsTable;
 typedef struct ICanvasStatics { const ICanvasStaticsTable *v; } ICanvasStatics;
+
+static const GUID ID_IContainerContentChangingEventArgs = {0xf4c8c937, 0xb070, 0x53ce, {0xa7, 0x6c, 0x7, 0x4e, 0xe5, 0x75, 0xa, 0x71}};
+typedef struct IContainerContentChangingEventArgsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_ItemContainer)(void *, void * *);
+  HRESULT (*get_InRecycleQueue)(void *, uint8_t *);
+  HRESULT (*get_ItemIndex)(void *, int32_t *);
+  HRESULT (*get_Item)(void *, void * *);
+  HRESULT (*get_Phase)(void *, uint32_t *);
+  HRESULT (*get_Handled)(void *, uint8_t *);
+  HRESULT (*put_Handled)(void *, uint8_t);
+  HRESULT (*RegisterUpdateCallback)(void *, void *);
+  HRESULT (*RegisterUpdateCallback2)(void *, uint32_t, void *);
+} IContainerContentChangingEventArgsTable;
+typedef struct IContainerContentChangingEventArgs { const IContainerContentChangingEventArgsTable *v; } IContainerContentChangingEventArgs;
 
 static const GUID ID_IContentControl = {0x7e81761, 0x11b2, 0x52ae, {0x8f, 0x8b, 0x4d, 0x53, 0xd2, 0xb5, 0x90, 0xa}};
 typedef struct IContentControlTable {
@@ -172,6 +529,145 @@ typedef struct IControlTable {
   HRESULT (*ApplyTemplate)(void *, uint8_t *);
 } IControlTable;
 typedef struct IControl { const IControlTable *v; } IControl;
+
+static const GUID ID_IDragItemsStartingEventArgs = {0xa6938886, 0x20df, 0x558e, {0xac, 0x74, 0xbb, 0x5b, 0x7f, 0x2f, 0x7e, 0x90}};
+typedef struct IDragItemsStartingEventArgsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Cancel)(void *, uint8_t *);
+  HRESULT (*put_Cancel)(void *, uint8_t);
+  HRESULT (*get_Items)(void *, void * *);
+  HRESULT (*get_Data)(void *, void * *);
+} IDragItemsStartingEventArgsTable;
+typedef struct IDragItemsStartingEventArgs { const IDragItemsStartingEventArgsTable *v; } IDragItemsStartingEventArgs;
+
+static const GUID ID_IFlyout = {0xd4a1eb7d, 0x59b8, 0x5df9, {0x87, 0xc3, 0xbd, 0x5e, 0x38, 0x56, 0x92, 0x3f}};
+typedef struct IFlyoutTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Content)(void *, void * *);
+  HRESULT (*put_Content)(void *, void *);
+  HRESULT (*get_FlyoutPresenterStyle)(void *, void * *);
+  HRESULT (*put_FlyoutPresenterStyle)(void *, void *);
+} IFlyoutTable;
+typedef struct IFlyout { const IFlyoutTable *v; } IFlyout;
+
+static const GUID ID_IImage = {0x220d3d8d, 0x66de, 0x53a1, {0xa2, 0x15, 0xba, 0x9c, 0x16, 0x55, 0x65, 0xab}};
+typedef struct IImageTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Source)(void *, void * *);
+  HRESULT (*put_Source)(void *, void *);
+  HRESULT (*get_Stretch)(void *, int32_t *);
+  HRESULT (*put_Stretch)(void *, int32_t);
+  HRESULT (*get_NineGrid)(void *, Microsoft_UI_Xaml_Thickness *);
+  HRESULT (*put_NineGrid)(void *, Microsoft_UI_Xaml_Thickness);
+  HRESULT (*add_ImageFailed)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ImageFailed)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_ImageOpened)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ImageOpened)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*GetAsCastingSource)(void *, void * *);
+  HRESULT (*GetAlphaMask)(void *, void * *);
+} IImageTable;
+typedef struct IImage { const IImageTable *v; } IImage;
+
+static const GUID ID_IItemsControl = {0xbf1ccb54, 0x83e2, 0x5b98, {0xac, 0xbc, 0x73, 0x6f, 0x87, 0x6c, 0x3d, 0x35}};
+typedef struct IItemsControlTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_ItemsSource)(void *, void * *);
+  HRESULT (*put_ItemsSource)(void *, void *);
+  HRESULT (*get_Items)(void *, void * *);
+  HRESULT (*get_ItemTemplate)(void *, void * *);
+  HRESULT (*put_ItemTemplate)(void *, void *);
+  HRESULT (*get_ItemTemplateSelector)(void *, void * *);
+  HRESULT (*put_ItemTemplateSelector)(void *, void *);
+  HRESULT (*get_ItemsPanel)(void *, void * *);
+  HRESULT (*put_ItemsPanel)(void *, void *);
+  HRESULT (*get_DisplayMemberPath)(void *, HSTRING *);
+  HRESULT (*put_DisplayMemberPath)(void *, HSTRING);
+  HRESULT (*get_ItemsPanelRoot)(void *, void * *);
+  HRESULT (*get_ItemContainerStyle)(void *, void * *);
+  HRESULT (*put_ItemContainerStyle)(void *, void *);
+  HRESULT (*get_ItemContainerStyleSelector)(void *, void * *);
+  HRESULT (*put_ItemContainerStyleSelector)(void *, void *);
+  HRESULT (*get_ItemContainerGenerator)(void *, void * *);
+  HRESULT (*get_ItemContainerTransitions)(void *, void * *);
+  HRESULT (*put_ItemContainerTransitions)(void *, void *);
+  HRESULT (*get_GroupStyle)(void *, void * *);
+  HRESULT (*get_GroupStyleSelector)(void *, void * *);
+  HRESULT (*put_GroupStyleSelector)(void *, void *);
+  HRESULT (*get_IsGrouping)(void *, uint8_t *);
+  HRESULT (*GroupHeaderContainerFromItemContainer)(void *, void *, void * *);
+} IItemsControlTable;
+typedef struct IItemsControl { const IItemsControlTable *v; } IItemsControl;
+
+static const GUID ID_IListViewBase = {0x775c57ac, 0xabce, 0x5beb, {0x8e, 0x34, 0x3b, 0x81, 0x58, 0xae, 0xdd, 0x80}};
+typedef struct IListViewBaseTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_SelectedItems)(void *, void * *);
+  HRESULT (*get_SelectionMode)(void *, int32_t *);
+  HRESULT (*put_SelectionMode)(void *, int32_t);
+  HRESULT (*get_IsSwipeEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsSwipeEnabled)(void *, uint8_t);
+  HRESULT (*get_CanDragItems)(void *, uint8_t *);
+  HRESULT (*put_CanDragItems)(void *, uint8_t);
+  HRESULT (*get_CanReorderItems)(void *, uint8_t *);
+  HRESULT (*put_CanReorderItems)(void *, uint8_t);
+  HRESULT (*get_IsItemClickEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsItemClickEnabled)(void *, uint8_t);
+  HRESULT (*get_DataFetchSize)(void *, double *);
+  HRESULT (*put_DataFetchSize)(void *, double);
+  HRESULT (*get_IncrementalLoadingThreshold)(void *, double *);
+  HRESULT (*put_IncrementalLoadingThreshold)(void *, double);
+  HRESULT (*get_IncrementalLoadingTrigger)(void *, int32_t *);
+  HRESULT (*put_IncrementalLoadingTrigger)(void *, int32_t);
+  HRESULT (*get_ShowsScrollingPlaceholders)(void *, uint8_t *);
+  HRESULT (*put_ShowsScrollingPlaceholders)(void *, uint8_t);
+  HRESULT (*get_ReorderMode)(void *, int32_t *);
+  HRESULT (*put_ReorderMode)(void *, int32_t);
+  HRESULT (*get_SelectedRanges)(void *, void * *);
+  HRESULT (*get_IsMultiSelectCheckBoxEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsMultiSelectCheckBoxEnabled)(void *, uint8_t);
+  HRESULT (*get_SingleSelectionFollowsFocus)(void *, uint8_t *);
+  HRESULT (*put_SingleSelectionFollowsFocus)(void *, uint8_t);
+  HRESULT (*add_ItemClick)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ItemClick)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_DragItemsStarting)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_DragItemsStarting)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_DragItemsCompleted)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_DragItemsCompleted)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_ContainerContentChanging)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ContainerContentChanging)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_ChoosingItemContainer)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ChoosingItemContainer)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_ChoosingGroupHeaderContainer)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ChoosingGroupHeaderContainer)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*ScrollIntoView)(void *, void *);
+  HRESULT (*SelectAll)(void *);
+  HRESULT (*LoadMoreItemsAsync)(void *, void * *);
+  HRESULT (*ScrollIntoView2)(void *, void *, int32_t);
+  HRESULT (*SetDesiredContainerUpdateDuration)(void *, Windows_Foundation_TimeSpan);
+  HRESULT (*SelectRange)(void *, void *);
+  HRESULT (*DeselectRange)(void *, void *);
+  HRESULT (*IsDragSource)(void *, uint8_t *);
+  HRESULT (*TryStartConnectedAnimationAsync)(void *, void *, void *, HSTRING, void * *);
+  HRESULT (*PrepareConnectedAnimation)(void *, HSTRING, void *, HSTRING, void * *);
+  HRESULT (*get_Header)(void *, void * *);
+  HRESULT (*put_Header)(void *, void *);
+  HRESULT (*get_HeaderTemplate)(void *, void * *);
+  HRESULT (*put_HeaderTemplate)(void *, void *);
+  HRESULT (*get_HeaderTransitions)(void *, void * *);
+  HRESULT (*put_HeaderTransitions)(void *, void *);
+  HRESULT (*get_Footer)(void *, void * *);
+  HRESULT (*put_Footer)(void *, void *);
+  HRESULT (*get_FooterTemplate)(void *, void * *);
+  HRESULT (*put_FooterTemplate)(void *, void *);
+  HRESULT (*get_FooterTransitions)(void *, void * *);
+  HRESULT (*put_FooterTransitions)(void *, void *);
+} IListViewBaseTable;
+typedef struct IListViewBase { const IListViewBaseTable *v; } IListViewBase;
 
 static const GUID ID_IMenuBar = {0xba97f337, 0x8f1e, 0x5141, {0xb5, 0x3f, 0xe7, 0x7a, 0x8b, 0xa3, 0xeb, 0xbd}};
 typedef struct IMenuBarTable {
@@ -296,6 +792,138 @@ typedef struct IPanelTable {
   HRESULT (*put_BackgroundTransition)(void *, void *);
 } IPanelTable;
 typedef struct IPanel { const IPanelTable *v; } IPanel;
+
+static const GUID ID_IProgressRing = {0x2670d03f, 0xe28c, 0x5652, {0xbe, 0xe2, 0xb5, 0x21, 0x2e, 0xbd, 0xf7, 0xff}};
+typedef struct IProgressRingTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_IsActive)(void *, uint8_t *);
+  HRESULT (*put_IsActive)(void *, uint8_t);
+  HRESULT (*get_IsIndeterminate)(void *, uint8_t *);
+  HRESULT (*put_IsIndeterminate)(void *, uint8_t);
+  HRESULT (*get_TemplateSettings)(void *, void * *);
+  HRESULT (*get_Value)(void *, double *);
+  HRESULT (*put_Value)(void *, double);
+  HRESULT (*get_Minimum)(void *, double *);
+  HRESULT (*put_Minimum)(void *, double);
+  HRESULT (*get_Maximum)(void *, double *);
+  HRESULT (*put_Maximum)(void *, double);
+} IProgressRingTable;
+typedef struct IProgressRing { const IProgressRingTable *v; } IProgressRing;
+
+static const GUID ID_IScrollViewer = {0x1dc28c2e, 0x996c, 0x5394, {0x89, 0xc3, 0x4d, 0xc6, 0x56, 0xb4, 0xad, 0x46}};
+typedef struct IScrollViewerTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_HorizontalScrollBarVisibility)(void *, int32_t *);
+  HRESULT (*put_HorizontalScrollBarVisibility)(void *, int32_t);
+  HRESULT (*get_VerticalScrollBarVisibility)(void *, int32_t *);
+  HRESULT (*put_VerticalScrollBarVisibility)(void *, int32_t);
+  HRESULT (*get_IsHorizontalRailEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsHorizontalRailEnabled)(void *, uint8_t);
+  HRESULT (*get_IsVerticalRailEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsVerticalRailEnabled)(void *, uint8_t);
+  HRESULT (*get_IsHorizontalScrollChainingEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsHorizontalScrollChainingEnabled)(void *, uint8_t);
+  HRESULT (*get_IsVerticalScrollChainingEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsVerticalScrollChainingEnabled)(void *, uint8_t);
+  HRESULT (*get_IsZoomChainingEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsZoomChainingEnabled)(void *, uint8_t);
+  HRESULT (*get_IsScrollInertiaEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsScrollInertiaEnabled)(void *, uint8_t);
+  HRESULT (*get_IsZoomInertiaEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsZoomInertiaEnabled)(void *, uint8_t);
+  HRESULT (*get_HorizontalScrollMode)(void *, int32_t *);
+  HRESULT (*put_HorizontalScrollMode)(void *, int32_t);
+  HRESULT (*get_VerticalScrollMode)(void *, int32_t *);
+  HRESULT (*put_VerticalScrollMode)(void *, int32_t);
+  HRESULT (*get_ZoomMode)(void *, int32_t *);
+  HRESULT (*put_ZoomMode)(void *, int32_t);
+  HRESULT (*get_HorizontalSnapPointsAlignment)(void *, int32_t *);
+  HRESULT (*put_HorizontalSnapPointsAlignment)(void *, int32_t);
+  HRESULT (*get_VerticalSnapPointsAlignment)(void *, int32_t *);
+  HRESULT (*put_VerticalSnapPointsAlignment)(void *, int32_t);
+  HRESULT (*get_HorizontalSnapPointsType)(void *, int32_t *);
+  HRESULT (*put_HorizontalSnapPointsType)(void *, int32_t);
+  HRESULT (*get_VerticalSnapPointsType)(void *, int32_t *);
+  HRESULT (*put_VerticalSnapPointsType)(void *, int32_t);
+  HRESULT (*get_ZoomSnapPointsType)(void *, int32_t *);
+  HRESULT (*put_ZoomSnapPointsType)(void *, int32_t);
+  HRESULT (*get_HorizontalOffset)(void *, double *);
+  HRESULT (*get_ViewportWidth)(void *, double *);
+  HRESULT (*get_ScrollableWidth)(void *, double *);
+  HRESULT (*get_ComputedHorizontalScrollBarVisibility)(void *, int32_t *);
+  HRESULT (*get_ExtentWidth)(void *, double *);
+  HRESULT (*get_VerticalOffset)(void *, double *);
+  HRESULT (*get_ViewportHeight)(void *, double *);
+  HRESULT (*get_ScrollableHeight)(void *, double *);
+  HRESULT (*get_ComputedVerticalScrollBarVisibility)(void *, int32_t *);
+  HRESULT (*get_ExtentHeight)(void *, double *);
+  HRESULT (*get_MinZoomFactor)(void *, float *);
+  HRESULT (*put_MinZoomFactor)(void *, float);
+  HRESULT (*get_MaxZoomFactor)(void *, float *);
+  HRESULT (*put_MaxZoomFactor)(void *, float);
+  HRESULT (*get_ZoomFactor)(void *, float *);
+  HRESULT (*get_ZoomSnapPoints)(void *, void * *);
+  HRESULT (*get_TopLeftHeader)(void *, void * *);
+  HRESULT (*put_TopLeftHeader)(void *, void *);
+  HRESULT (*get_LeftHeader)(void *, void * *);
+  HRESULT (*put_LeftHeader)(void *, void *);
+  HRESULT (*get_TopHeader)(void *, void * *);
+  HRESULT (*put_TopHeader)(void *, void *);
+  HRESULT (*get_ReduceViewportForCoreInputViewOcclusions)(void *, uint8_t *);
+  HRESULT (*put_ReduceViewportForCoreInputViewOcclusions)(void *, uint8_t);
+  HRESULT (*get_HorizontalAnchorRatio)(void *, double *);
+  HRESULT (*put_HorizontalAnchorRatio)(void *, double);
+  HRESULT (*get_VerticalAnchorRatio)(void *, double *);
+  HRESULT (*put_VerticalAnchorRatio)(void *, double);
+  HRESULT (*get_CanContentRenderOutsideBounds)(void *, uint8_t *);
+  HRESULT (*put_CanContentRenderOutsideBounds)(void *, uint8_t);
+  HRESULT (*add_AnchorRequested)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_AnchorRequested)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_ViewChanging)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ViewChanging)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_ViewChanged)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ViewChanged)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_DirectManipulationStarted)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_DirectManipulationStarted)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_DirectManipulationCompleted)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_DirectManipulationCompleted)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*ScrollToHorizontalOffset)(void *, double);
+  HRESULT (*ScrollToVerticalOffset)(void *, double);
+  HRESULT (*ZoomToFactor)(void *, float);
+  HRESULT (*ChangeView)(void *, void *, void *, void *, uint8_t *);
+  HRESULT (*ChangeView2)(void *, void *, void *, void *, uint8_t, uint8_t *);
+  HRESULT (*InvalidateScrollInfo)(void *);
+  HRESULT (*get_IsDeferredScrollingEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsDeferredScrollingEnabled)(void *, uint8_t);
+  HRESULT (*get_BringIntoViewOnFocusChange)(void *, uint8_t *);
+  HRESULT (*put_BringIntoViewOnFocusChange)(void *, uint8_t);
+} IScrollViewerTable;
+typedef struct IScrollViewer { const IScrollViewerTable *v; } IScrollViewer;
+
+static const GUID ID_ISelectorBar = {0x7f4ad191, 0x55ea, 0x508e, {0xbf, 0x47, 0x70, 0x47, 0xd8, 0x67, 0x73, 0x70}};
+typedef struct ISelectorBarTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Items)(void *, void * *);
+  HRESULT (*get_SelectedItem)(void *, void * *);
+  HRESULT (*put_SelectedItem)(void *, void *);
+  HRESULT (*add_SelectionChanged)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_SelectionChanged)(void *, Windows_Foundation_EventRegistrationToken);
+} ISelectorBarTable;
+typedef struct ISelectorBar { const ISelectorBarTable *v; } ISelectorBar;
+
+static const GUID ID_ISelectorBarItem = {0x3cdba1f9, 0xa13a, 0x56a2, {0xb9, 0xa9, 0xf9, 0x54, 0x99, 0x8d, 0x36, 0x58}};
+typedef struct ISelectorBarItemTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Text)(void *, HSTRING *);
+  HRESULT (*put_Text)(void *, HSTRING);
+  HRESULT (*get_Icon)(void *, void * *);
+  HRESULT (*put_Icon)(void *, void *);
+} ISelectorBarItemTable;
+typedef struct ISelectorBarItem { const ISelectorBarItemTable *v; } ISelectorBarItem;
 
 static const GUID ID_ISlider = {0xf7418ecf, 0x7c35, 0x5216, {0x8b, 0xf1, 0xd8, 0x2d, 0x47, 0xcc, 0xe5, 0xdf}};
 typedef struct ISliderTable {
@@ -567,6 +1195,20 @@ typedef struct IXamlControlsResourcesTable {
 } IXamlControlsResourcesTable;
 typedef struct IXamlControlsResources { const IXamlControlsResourcesTable *v; } IXamlControlsResources;
 
+static const GUID ID_DragDeltaEventHandler = {0x49ca91d0, 0xfc43, 0x56b1, {0x98, 0xbd, 0x68, 0xe2, 0xe1, 0xe2, 0x4d, 0xe9}};
+typedef struct DragDeltaEventHandlerTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*Invoke)(void *, void *, void *);
+} DragDeltaEventHandlerTable;
+typedef struct DragDeltaEventHandler { const DragDeltaEventHandlerTable *v; } DragDeltaEventHandler;
+
+static const GUID ID_DragStartedEventHandler = {0x13191f6d, 0xa651, 0x5870, {0xb3, 0xa1, 0x22, 0x15, 0x50, 0x0, 0x35, 0x12}};
+typedef struct DragStartedEventHandlerTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*Invoke)(void *, void *, void *);
+} DragStartedEventHandlerTable;
+typedef struct DragStartedEventHandler { const DragStartedEventHandlerTable *v; } DragStartedEventHandler;
+
 static const GUID ID_IButtonBase = {0x65714269, 0x2473, 0x5327, {0xa6, 0x52, 0xe, 0xa6, 0xbc, 0xe7, 0xf4, 0x3}};
 typedef struct IButtonBaseTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -583,6 +1225,27 @@ typedef struct IButtonBaseTable {
   HRESULT (*remove_Click)(void *, Windows_Foundation_EventRegistrationToken);
 } IButtonBaseTable;
 typedef struct IButtonBase { const IButtonBaseTable *v; } IButtonBase;
+
+static const GUID ID_IButtonBaseStatics = {0xdbe812f6, 0xadf8, 0x51d3, {0x81, 0x37, 0xa8, 0xfb, 0xf6, 0x44, 0x5b, 0x3c}};
+typedef struct IButtonBaseStaticsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_ClickModeProperty)(void *, void * *);
+  HRESULT (*get_IsPointerOverProperty)(void *, void * *);
+  HRESULT (*get_IsPressedProperty)(void *, void * *);
+  HRESULT (*get_CommandProperty)(void *, void * *);
+  HRESULT (*get_CommandParameterProperty)(void *, void * *);
+} IButtonBaseStaticsTable;
+typedef struct IButtonBaseStatics { const IButtonBaseStaticsTable *v; } IButtonBaseStatics;
+
+static const GUID ID_IDragDeltaEventArgs = {0xbc405765, 0xed94, 0x5697, {0x85, 0x6, 0xa8, 0xf3, 0xd1, 0x52, 0x72, 0xf9}};
+typedef struct IDragDeltaEventArgsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_HorizontalChange)(void *, double *);
+  HRESULT (*get_VerticalChange)(void *, double *);
+} IDragDeltaEventArgsTable;
+typedef struct IDragDeltaEventArgs { const IDragDeltaEventArgsTable *v; } IDragDeltaEventArgs;
 
 static const GUID ID_IFlyoutBase = {0xbb6603bf, 0x744d, 0x5c31, {0xa8, 0x7d, 0x74, 0x43, 0x94, 0x63, 0x4d, 0x77}};
 typedef struct IFlyoutBaseTable {
@@ -627,6 +1290,34 @@ typedef struct IFlyoutBaseTable {
 } IFlyoutBaseTable;
 typedef struct IFlyoutBase { const IFlyoutBaseTable *v; } IFlyoutBase;
 
+static const GUID ID_IPopup = {0x4e3ab19d, 0x2f95, 0x579c, {0x95, 0x35, 0x90, 0x6c, 0x58, 0x62, 0x94, 0x37}};
+typedef struct IPopupTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Child)(void *, void * *);
+  HRESULT (*put_Child)(void *, void *);
+  HRESULT (*get_IsOpen)(void *, uint8_t *);
+  HRESULT (*put_IsOpen)(void *, uint8_t);
+  HRESULT (*get_HorizontalOffset)(void *, double *);
+  HRESULT (*put_HorizontalOffset)(void *, double);
+  HRESULT (*get_VerticalOffset)(void *, double *);
+  HRESULT (*put_VerticalOffset)(void *, double);
+  HRESULT (*get_ChildTransitions)(void *, void * *);
+  HRESULT (*put_ChildTransitions)(void *, void *);
+  HRESULT (*get_IsLightDismissEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsLightDismissEnabled)(void *, uint8_t);
+  HRESULT (*get_LightDismissOverlayMode)(void *, int32_t *);
+  HRESULT (*put_LightDismissOverlayMode)(void *, int32_t);
+  HRESULT (*get_ShouldConstrainToRootBounds)(void *, uint8_t *);
+  HRESULT (*put_ShouldConstrainToRootBounds)(void *, uint8_t);
+  HRESULT (*get_IsConstrainedToRootBounds)(void *, uint8_t *);
+  HRESULT (*add_Opened)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Opened)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_Closed)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Closed)(void *, Windows_Foundation_EventRegistrationToken);
+} IPopupTable;
+typedef struct IPopup { const IPopupTable *v; } IPopup;
+
 static const GUID ID_IRangeBase = {0x540d6d61, 0x8fac, 0x5d5c, {0xb5, 0xb0, 0xe1, 0x72, 0xa7, 0xdd, 0xe1, 0x3}};
 typedef struct IRangeBaseTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -655,6 +1346,57 @@ typedef struct IRangeBaseValueChangedEventArgsTable {
 } IRangeBaseValueChangedEventArgsTable;
 typedef struct IRangeBaseValueChangedEventArgs { const IRangeBaseValueChangedEventArgsTable *v; } IRangeBaseValueChangedEventArgs;
 
+static const GUID ID_ISelector = {0x8f7e2159, 0xe61d, 0x576f, {0x84, 0x76, 0xf8, 0x3f, 0xde, 0x3d, 0x68, 0x9e}};
+typedef struct ISelectorTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_SelectedIndex)(void *, int32_t *);
+  HRESULT (*put_SelectedIndex)(void *, int32_t);
+  HRESULT (*get_SelectedItem)(void *, void * *);
+  HRESULT (*put_SelectedItem)(void *, void *);
+  HRESULT (*get_SelectedValue)(void *, void * *);
+  HRESULT (*put_SelectedValue)(void *, void *);
+  HRESULT (*get_SelectedValuePath)(void *, HSTRING *);
+  HRESULT (*put_SelectedValuePath)(void *, HSTRING);
+  HRESULT (*get_IsSynchronizedWithCurrentItem)(void *, void * *);
+  HRESULT (*put_IsSynchronizedWithCurrentItem)(void *, void *);
+  HRESULT (*add_SelectionChanged)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_SelectionChanged)(void *, Windows_Foundation_EventRegistrationToken);
+} ISelectorTable;
+typedef struct ISelector { const ISelectorTable *v; } ISelector;
+
+static const GUID ID_IThumb = {0x9b540ae4, 0x98ed, 0x5a19, {0x95, 0x12, 0xa5, 0x68, 0x78, 0xc5, 0x2f, 0xee}};
+typedef struct IThumbTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_IsDragging)(void *, uint8_t *);
+  HRESULT (*add_DragStarted)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_DragStarted)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_DragDelta)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_DragDelta)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_DragCompleted)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_DragCompleted)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*CancelDrag)(void *);
+} IThumbTable;
+typedef struct IThumb { const IThumbTable *v; } IThumb;
+
+static const GUID ID_IToggleButton = {0x686fbaa4, 0xc866, 0x568b, {0x8f, 0x75, 0x48, 0x1d, 0x8d, 0x54, 0x52, 0x91}};
+typedef struct IToggleButtonTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_IsChecked)(void *, void * *);
+  HRESULT (*put_IsChecked)(void *, void *);
+  HRESULT (*get_IsThreeState)(void *, uint8_t *);
+  HRESULT (*put_IsThreeState)(void *, uint8_t);
+  HRESULT (*add_Checked)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Checked)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_Unchecked)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Unchecked)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_Indeterminate)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Indeterminate)(void *, Windows_Foundation_EventRegistrationToken);
+} IToggleButtonTable;
+typedef struct IToggleButton { const IToggleButtonTable *v; } IToggleButton;
+
 static const GUID ID_RangeBaseValueChangedEventHandler = {0x23f0e209, 0x9455, 0x54cb, {0xb8, 0xbc, 0xb, 0x49, 0x55, 0x3c, 0x7d, 0xcc}};
 typedef struct RangeBaseValueChangedEventHandlerTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -662,12 +1404,33 @@ typedef struct RangeBaseValueChangedEventHandlerTable {
 } RangeBaseValueChangedEventHandlerTable;
 typedef struct RangeBaseValueChangedEventHandler { const RangeBaseValueChangedEventHandlerTable *v; } RangeBaseValueChangedEventHandler;
 
+static const GUID ID_SelectionChangedEventHandler = {0xa232390d, 0xe34, 0x595e, {0x89, 0x31, 0xfa, 0x92, 0x8a, 0x99, 0x9, 0xf4}};
+typedef struct SelectionChangedEventHandlerTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*Invoke)(void *, void *, void *);
+} SelectionChangedEventHandlerTable;
+typedef struct SelectionChangedEventHandler { const SelectionChangedEventHandlerTable *v; } SelectionChangedEventHandler;
+
 static const GUID ID_TextChangedEventHandler = {0x5d8ddcff, 0x45d8, 0x5e7c, {0x9b, 0x8b, 0xc4, 0x1d, 0x28, 0x93, 0xc6, 0xa1}};
 typedef struct TextChangedEventHandlerTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
   HRESULT (*Invoke)(void *, void *, void *);
 } TextChangedEventHandlerTable;
 typedef struct TextChangedEventHandler { const TextChangedEventHandlerTable *v; } TextChangedEventHandler;
+
+static const GUID ID_DependencyPropertyChangedCallback = {0xf055bb21, 0x219b, 0x5b0c, {0x80, 0x5d, 0xbc, 0xae, 0xda, 0xe1, 0x54, 0x58}};
+typedef struct DependencyPropertyChangedCallbackTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*Invoke)(void *, void *, void *);
+} DependencyPropertyChangedCallbackTable;
+typedef struct DependencyPropertyChangedCallback { const DependencyPropertyChangedCallbackTable *v; } DependencyPropertyChangedCallback;
+
+static const GUID ID_DragEventHandler = {0x277afc83, 0xcb67, 0x56c8, {0xb6, 0x1, 0x1b, 0x9c, 0xf, 0x1c, 0x3d, 0x32}};
+typedef struct DragEventHandlerTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*Invoke)(void *, void *, void *);
+} DragEventHandlerTable;
+typedef struct DragEventHandler { const DragEventHandlerTable *v; } DragEventHandler;
 
 static const GUID ID_IDesktopWindowXamlSource = {0x553af92c, 0x1381, 0x51d6, {0xbe, 0xe0, 0xf3, 0x4b, 0xeb, 0x4, 0x2e, 0xa8}};
 typedef struct IDesktopWindowXamlSourceTable {
@@ -775,6 +1538,49 @@ typedef struct IApplicationOverridesTable {
 } IApplicationOverridesTable;
 typedef struct IApplicationOverrides { const IApplicationOverridesTable *v; } IApplicationOverrides;
 
+static const GUID ID_IDependencyObject = {0xe7beaee7, 0x160e, 0x50f7, {0x87, 0x89, 0xd6, 0x34, 0x63, 0xf9, 0x79, 0xfa}};
+typedef struct IDependencyObjectTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*GetValue)(void *, void *, void * *);
+  HRESULT (*SetValue)(void *, void *, void *);
+  HRESULT (*ClearValue)(void *, void *);
+  HRESULT (*ReadLocalValue)(void *, void *, void * *);
+  HRESULT (*GetAnimationBaseValue)(void *, void *, void * *);
+  HRESULT (*RegisterPropertyChangedCallback)(void *, void *, void *, int64_t *);
+  HRESULT (*UnregisterPropertyChangedCallback)(void *, void *, int64_t);
+  HRESULT (*get_Dispatcher)(void *, void * *);
+  HRESULT (*get_DispatcherQueue)(void *, void * *);
+} IDependencyObjectTable;
+typedef struct IDependencyObject { const IDependencyObjectTable *v; } IDependencyObject;
+
+static const GUID ID_IDragEventArgs = {0x47ac5757, 0xe4bc, 0x52ba, {0x8a, 0xb9, 0x1b, 0xf8, 0x1a, 0xad, 0x79, 0x0}};
+typedef struct IDragEventArgsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Handled)(void *, uint8_t *);
+  HRESULT (*put_Handled)(void *, uint8_t);
+  HRESULT (*get_Data)(void *, void * *);
+  HRESULT (*put_Data)(void *, void *);
+  HRESULT (*get_DataView)(void *, void * *);
+  HRESULT (*get_DragUIOverride)(void *, void * *);
+  HRESULT (*get_Modifiers)(void *, int32_t *);
+  HRESULT (*get_AcceptedOperation)(void *, int32_t *);
+  HRESULT (*put_AcceptedOperation)(void *, int32_t);
+  HRESULT (*get_AllowedOperations)(void *, int32_t *);
+  HRESULT (*GetDeferral)(void *, void * *);
+  HRESULT (*GetPosition)(void *, void *, Windows_Foundation_Point *);
+} IDragEventArgsTable;
+typedef struct IDragEventArgs { const IDragEventArgsTable *v; } IDragEventArgs;
+
+static const GUID ID_IDragOperationDeferral = {0x462c1880, 0xfc6a, 0x5035, {0x8a, 0xbf, 0x56, 0x4b, 0xac, 0xb7, 0x81, 0x58}};
+typedef struct IDragOperationDeferralTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*Complete)(void *);
+} IDragOperationDeferralTable;
+typedef struct IDragOperationDeferral { const IDragOperationDeferralTable *v; } IDragOperationDeferral;
+
 static const GUID ID_IFrameworkElement = {0xfe08f13d, 0xdc6a, 0x5495, {0xad, 0x44, 0xc2, 0xd8, 0xd2, 0x18, 0x63, 0xb0}};
 typedef struct IFrameworkElementTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -866,6 +1672,23 @@ typedef struct IResourceDictionaryTable {
   HRESULT (*get_ThemeDictionaries)(void *, void * *);
 } IResourceDictionaryTable;
 typedef struct IResourceDictionary { const IResourceDictionaryTable *v; } IResourceDictionary;
+
+static const GUID ID_IScalarTransition = {0xc2da2ac8, 0x814c, 0x5889, {0xb2, 0xf4, 0x4e, 0xbe, 0x4b, 0x0, 0x1e, 0xe3}};
+typedef struct IScalarTransitionTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Duration)(void *, Windows_Foundation_TimeSpan *);
+  HRESULT (*put_Duration)(void *, Windows_Foundation_TimeSpan);
+} IScalarTransitionTable;
+typedef struct IScalarTransition { const IScalarTransitionTable *v; } IScalarTransition;
+
+static const GUID ID_IScalarTransitionFactory = {0xa1650cf8, 0xa15b, 0x54fc, {0xb5, 0x95, 0xc5, 0x24, 0x91, 0x31, 0x8f, 0x58}};
+typedef struct IScalarTransitionFactoryTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*CreateInstance)(void *, void *, void * *, void * *);
+} IScalarTransitionFactoryTable;
+typedef struct IScalarTransitionFactory { const IScalarTransitionFactoryTable *v; } IScalarTransitionFactory;
 
 static const GUID ID_IUIElement = {0xc3c01020, 0x320c, 0x5cf6, {0x9d, 0x24, 0xd3, 0x96, 0xbb, 0xfa, 0x4d, 0x8b}};
 typedef struct IUIElementTable {
@@ -1097,6 +1920,43 @@ typedef struct IUIElementTable {
 } IUIElementTable;
 typedef struct IUIElement { const IUIElementTable *v; } IUIElement;
 
+static const GUID ID_IUIElementProtected = {0x8f69b9e9, 0x1f00, 0x5834, {0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0}};
+typedef struct IUIElementProtectedTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_ProtectedCursor)(void *, void * *);
+  HRESULT (*put_ProtectedCursor)(void *, void *);
+} IUIElementProtectedTable;
+typedef struct IUIElementProtected { const IUIElementProtectedTable *v; } IUIElementProtected;
+
+static const GUID ID_IFocusManagerStatics = {0xe73dce04, 0xe23a, 0x5fb3, {0x96, 0xab, 0x7d, 0xf0, 0x4c, 0x51, 0xdf, 0xf2}};
+typedef struct IFocusManagerStaticsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*add_GotFocus)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_GotFocus)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_LostFocus)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_LostFocus)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_GettingFocus)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_GettingFocus)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_LosingFocus)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_LosingFocus)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*TryFocusAsync)(void *, void *, int32_t, void * *);
+  HRESULT (*TryMoveFocusAsync)(void *, int32_t, void * *);
+  HRESULT (*TryMoveFocusAsync2)(void *, int32_t, void *, void * *);
+  HRESULT (*TryMoveFocus)(void *, int32_t, void *, uint8_t *);
+  HRESULT (*FindNextElement)(void *, int32_t, void * *);
+  HRESULT (*FindFirstFocusableElement)(void *, void *, void * *);
+  HRESULT (*FindLastFocusableElement)(void *, void *, void * *);
+  HRESULT (*FindNextElement2)(void *, int32_t, void *, void * *);
+  HRESULT (*FindNextFocusableElement)(void *, int32_t, void * *);
+  HRESULT (*FindNextFocusableElement2)(void *, int32_t, Windows_Foundation_Rect, void * *);
+  HRESULT (*TryMoveFocus2)(void *, int32_t, uint8_t *);
+  HRESULT (*GetFocusedElement)(void *, void * *);
+  HRESULT (*GetFocusedElement2)(void *, void *, void * *);
+} IFocusManagerStaticsTable;
+typedef struct IFocusManagerStatics { const IFocusManagerStaticsTable *v; } IFocusManagerStatics;
+
 static const GUID ID_IKeyRoutedEventArgs = {0xee357007, 0xa2d6, 0x5c75, {0x94, 0x31, 0x5, 0xfd, 0x66, 0xec, 0x79, 0x15}};
 typedef struct IKeyRoutedEventArgsTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -1136,6 +1996,28 @@ typedef struct IXamlReaderStaticsTable {
 } IXamlReaderStaticsTable;
 typedef struct IXamlReaderStatics { const IXamlReaderStaticsTable *v; } IXamlReaderStatics;
 
+static const GUID ID_ICompositionTargetStatics = {0x12a4be6f, 0x6db1, 0x5165, {0xb6, 0x22, 0xd5, 0x7a, 0xb7, 0x82, 0x74, 0x5b}};
+typedef struct ICompositionTargetStaticsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*add_Rendering)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Rendering)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_Rendered)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Rendered)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_SurfaceContentsLost)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_SurfaceContentsLost)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*GetCompositorForCurrentThread)(void *, void * *);
+} ICompositionTargetStaticsTable;
+typedef struct ICompositionTargetStatics { const ICompositionTargetStaticsTable *v; } ICompositionTargetStatics;
+
+static const GUID ID_IImageSource = {0x6c2038f6, 0xd6d5, 0x55e9, {0x9b, 0x9e, 0x8, 0x2f, 0x12, 0xdb, 0xff, 0x60}};
+typedef struct IImageSourceTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+
+} IImageSourceTable;
+typedef struct IImageSource { const IImageSourceTable *v; } IImageSource;
+
 static const GUID ID_IMicaBackdropFactory = {0x774379ce, 0x74bd, 0x59d4, {0x84, 0x9d, 0xd9, 0x9c, 0x41, 0x84, 0xd8, 0x38}};
 typedef struct IMicaBackdropFactoryTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -1143,6 +2025,15 @@ typedef struct IMicaBackdropFactoryTable {
   HRESULT (*CreateInstance)(void *, void *, void * *, void * *);
 } IMicaBackdropFactoryTable;
 typedef struct IMicaBackdropFactory { const IMicaBackdropFactoryTable *v; } IMicaBackdropFactory;
+
+static const GUID ID_IRectangleGeometry = {0xb6143890, 0xa5f5, 0x54e0, {0xab, 0x42, 0xd8, 0x8b, 0xab, 0x45, 0x1f, 0x4}};
+typedef struct IRectangleGeometryTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Rect)(void *, Windows_Foundation_Rect *);
+  HRESULT (*put_Rect)(void *, Windows_Foundation_Rect);
+} IRectangleGeometryTable;
+typedef struct IRectangleGeometry { const IRectangleGeometryTable *v; } IRectangleGeometry;
 
 static const GUID ID_ISolidColorBrushFactory = {0x7b559384, 0x4daa, 0x54f4, {0x91, 0xef, 0x33, 0xa2, 0x3f, 0xd8, 0x16, 0xca}};
 typedef struct ISolidColorBrushFactoryTable {
@@ -1160,12 +2051,92 @@ typedef struct ISystemBackdropTable {
 } ISystemBackdropTable;
 typedef struct ISystemBackdrop { const ISystemBackdropTable *v; } ISystemBackdrop;
 
+static const GUID ID_IVisualTreeHelperStatics = {0x5aece43c, 0x7651, 0x5bb5, {0x85, 0x5c, 0x21, 0x98, 0x49, 0x6e, 0x45, 0x5e}};
+typedef struct IVisualTreeHelperStaticsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*FindElementsInHostCoordinates)(void *, Windows_Foundation_Point, void *, void * *);
+  HRESULT (*FindElementsInHostCoordinates2)(void *, Windows_Foundation_Rect, void *, void * *);
+  HRESULT (*FindElementsInHostCoordinates3)(void *, Windows_Foundation_Point, void *, uint8_t, void * *);
+  HRESULT (*FindElementsInHostCoordinates4)(void *, Windows_Foundation_Rect, void *, uint8_t, void * *);
+  HRESULT (*GetChild)(void *, void *, int32_t, void * *);
+  HRESULT (*GetChildrenCount)(void *, void *, int32_t *);
+  HRESULT (*GetParent)(void *, void *, void * *);
+  HRESULT (*DisconnectChildrenRecursive)(void *, void *);
+  HRESULT (*GetOpenPopups)(void *, void *, void * *);
+  HRESULT (*GetOpenPopupsForXamlRoot)(void *, void *, void * *);
+} IVisualTreeHelperStaticsTable;
+typedef struct IVisualTreeHelperStatics { const IVisualTreeHelperStaticsTable *v; } IVisualTreeHelperStatics;
+
+static const GUID ID_IBitmapImage = {0x5cc29916, 0xa411, 0x5bc2, {0xa3, 0xc5, 0xa0, 0xd, 0x99, 0xa5, 0x9d, 0xa8}};
+typedef struct IBitmapImageTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_CreateOptions)(void *, int32_t *);
+  HRESULT (*put_CreateOptions)(void *, int32_t);
+  HRESULT (*get_UriSource)(void *, void * *);
+  HRESULT (*put_UriSource)(void *, void *);
+  HRESULT (*get_DecodePixelWidth)(void *, int32_t *);
+  HRESULT (*put_DecodePixelWidth)(void *, int32_t);
+  HRESULT (*get_DecodePixelHeight)(void *, int32_t *);
+  HRESULT (*put_DecodePixelHeight)(void *, int32_t);
+  HRESULT (*get_DecodePixelType)(void *, int32_t *);
+  HRESULT (*put_DecodePixelType)(void *, int32_t);
+  HRESULT (*get_IsAnimatedBitmap)(void *, uint8_t *);
+  HRESULT (*get_IsPlaying)(void *, uint8_t *);
+  HRESULT (*get_AutoPlay)(void *, uint8_t *);
+  HRESULT (*put_AutoPlay)(void *, uint8_t);
+  HRESULT (*add_DownloadProgress)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_DownloadProgress)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_ImageOpened)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ImageOpened)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_ImageFailed)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ImageFailed)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*Play)(void *);
+  HRESULT (*Stop)(void *);
+} IBitmapImageTable;
+typedef struct IBitmapImage { const IBitmapImageTable *v; } IBitmapImage;
+
 static const GUID ID_RoutedEventHandler = {0xdae23d85, 0x69ca, 0x5bdf, {0x80, 0x5b, 0x61, 0x61, 0xa3, 0xa2, 0x15, 0xcc}};
 typedef struct RoutedEventHandlerTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
   HRESULT (*Invoke)(void *, void *, void *);
 } RoutedEventHandlerTable;
 typedef struct RoutedEventHandler { const RoutedEventHandlerTable *v; } RoutedEventHandler;
+
+static const GUID ID_IDataPackageView = {0x7b840471, 0x5900, 0x4d85, {0xa9, 0xb, 0x10, 0xcb, 0x85, 0xfe, 0x35, 0x52}};
+typedef struct IDataPackageViewTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Properties)(void *, void * *);
+  HRESULT (*get_RequestedOperation)(void *, int32_t *);
+  HRESULT (*ReportOperationCompleted)(void *, int32_t);
+  HRESULT (*get_AvailableFormats)(void *, void * *);
+  HRESULT (*Contains)(void *, HSTRING, uint8_t *);
+  HRESULT (*GetDataAsync)(void *, HSTRING, void * *);
+  HRESULT (*GetTextAsync)(void *, void * *);
+  HRESULT (*GetTextAsync2)(void *, HSTRING, void * *);
+  HRESULT (*GetUriAsync)(void *, void * *);
+  HRESULT (*GetHtmlFormatAsync)(void *, void * *);
+  HRESULT (*GetResourceMapAsync)(void *, void * *);
+  HRESULT (*GetRtfAsync)(void *, void * *);
+  HRESULT (*GetBitmapAsync)(void *, void * *);
+  HRESULT (*GetStorageItemsAsync)(void *, void * *);
+} IDataPackageViewTable;
+typedef struct IDataPackageView { const IDataPackageViewTable *v; } IDataPackageView;
+
+static const GUID ID_IStandardDataFormatsStatics = {0x7ed681a1, 0xa880, 0x40c9, {0xb4, 0xed, 0xb, 0xee, 0x1e, 0x15, 0xf5, 0x49}};
+typedef struct IStandardDataFormatsStaticsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Text)(void *, HSTRING *);
+  HRESULT (*get_Uri)(void *, HSTRING *);
+  HRESULT (*get_Html)(void *, HSTRING *);
+  HRESULT (*get_Rtf)(void *, HSTRING *);
+  HRESULT (*get_Bitmap)(void *, HSTRING *);
+  HRESULT (*get_StorageItems)(void *, HSTRING *);
+} IStandardDataFormatsStaticsTable;
+typedef struct IStandardDataFormatsStatics { const IStandardDataFormatsStaticsTable *v; } IStandardDataFormatsStatics;
 
 static const GUID ID_IPropertyValueStatics = {0x629bdbc8, 0xd932, 0x4ff4, {0x96, 0xb9, 0x8d, 0x96, 0xc5, 0xc1, 0xe8, 0x58}};
 typedef struct IPropertyValueStaticsTable {
@@ -1212,3 +2183,29 @@ typedef struct IPropertyValueStaticsTable {
   HRESULT (*CreateRectArray)(void *, uint32_t, Windows_Foundation_Rect *, void * *);
 } IPropertyValueStaticsTable;
 typedef struct IPropertyValueStatics { const IPropertyValueStaticsTable *v; } IPropertyValueStatics;
+
+static const GUID ID_IUriRuntimeClassFactory = {0x44a9796f, 0x723e, 0x4fdf, {0xa2, 0x18, 0x3, 0x3e, 0x75, 0xb0, 0xc0, 0x84}};
+typedef struct IUriRuntimeClassFactoryTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*CreateUri)(void *, HSTRING, void * *);
+  HRESULT (*CreateWithRelativeUri)(void *, HSTRING, HSTRING, void * *);
+} IUriRuntimeClassFactoryTable;
+typedef struct IUriRuntimeClassFactory { const IUriRuntimeClassFactoryTable *v; } IUriRuntimeClassFactory;
+
+static const GUID ID_IStorageItem = {0x4207a996, 0xca2f, 0x42f7, {0xbd, 0xe8, 0x8b, 0x10, 0x45, 0x7a, 0x7f, 0x30}};
+typedef struct IStorageItemTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*RenameAsync)(void *, HSTRING, void * *);
+  HRESULT (*RenameAsync2)(void *, HSTRING, int32_t, void * *);
+  HRESULT (*DeleteAsync)(void *, void * *);
+  HRESULT (*DeleteAsync2)(void *, int32_t, void * *);
+  HRESULT (*GetBasicPropertiesAsync)(void *, void * *);
+  HRESULT (*get_Name)(void *, HSTRING *);
+  HRESULT (*get_Path)(void *, HSTRING *);
+  HRESULT (*get_Attributes)(void *, int32_t *);
+  HRESULT (*get_DateCreated)(void *, Windows_Foundation_DateTime *);
+  HRESULT (*IsOfType)(void *, int32_t, uint8_t *);
+} IStorageItemTable;
+typedef struct IStorageItem { const IStorageItemTable *v; } IStorageItem;

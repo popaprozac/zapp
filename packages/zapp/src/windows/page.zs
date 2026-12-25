@@ -2,9 +2,10 @@
 // its bridge messages. page.h has the WebView2 under it.
 
 import { build } from "std/build";
+import json from "std/json";
 import { thread } from "std/thread";
 import { BridgeSession } from "../bridge.zs";
-import { Color, PageSpec, Rgb, WebStorage } from "../host.zs";
+import { Color, PageAction, PageSpec, Rgb, scriptAnswer, ScriptAnswer, scriptBody, WebStorage } from "../host.zs";
 import { NavigationPolicy, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { contentType, navigationTo, pageFile } from "./files.zs";
 import { byteOf } from "./look.zs";
@@ -16,6 +17,25 @@ const DEV = !build.release;
 // WebView2 posts messages its own way; the client uses WebKit's.
 const postScript = "globalThis.webkit={messageHandlers:{zapp:{postMessage:(t)=>chrome.webview.postMessage(t)}}};";
 
+// Runtime.evaluate's, in Chromium's debugging protocol.
+struct Asking {
+  expression: String;
+  awaitPromise: boolean;
+  returnByValue: boolean;
+}
+struct Answered {
+  result: AnsweredValue;
+}
+struct AnsweredValue {
+  value: Option<String>;
+}
+
+// A script the page runs, until it answers.
+struct Asked {
+  number: i32;
+  done: @thread(main) (answer: ScriptAnswer) => void;
+}
+
 @thread(main)
 internal class WindowsPage {
   private window: i32;
@@ -23,12 +43,18 @@ internal class WindowsPage {
   private folder: String;   // what it serves, beside the .exe
   private session: Option<BridgeSession>;
   private settle: @thread(main) () => void;
+  private asked: Array<Asked>;
+  private asks: i32;
+  ended: Option<@thread(main) () => void>;   // in place of loading it again
 
   constructor(window: i32, view: usize, in entry: String, session: Option<BridgeSession>, settle: @thread(main) () => void) {
     this.window = window;
     this.view = view;
     this.session = session;
     this.settle = settle;
+    this.asked = Array<Asked>();
+    this.asks = 0;
+    this.ended = Option.none;
     const beside = native.win_folder();
     const base: String = String.from(beside);
     const cut = nameStart(in entry);
@@ -36,7 +62,6 @@ internal class WindowsPage {
   }
 
   function load(in spec: PageSpec): void {
-    if (spec.pinchToZoom) missing("A page's pinchToZoom");
     // Another store would mix data the app keeps apart, so such a page stays
     // empty rather than load with the shared one.
     if (!isShared(in spec.storage)) {
@@ -47,7 +72,7 @@ internal class WindowsPage {
     const start = this.start();
     const agent = textOf(in spec.userAgent);
     const suffix = textOf(in spec.userAgentSuffix);
-    native.win_page(this.window, i32(this.view), address, start, agent, suffix, backgroundOf(in spec.underPageColor), spec.inspectable || DEV ? 1 : 0);
+    native.win_page(this.window, i32(this.view), address, start, agent, suffix, backgroundOf(in spec.underPageColor), spec.inspectable || DEV ? 1 : 0, spec.pinchToZoom ? 1 : 0);
   }
 
   // What runs in each document before the page's own scripts.
@@ -112,7 +137,72 @@ internal class WindowsPage {
     }
   }
 
-  function dispose(): void {
+  function act(action: PageAction): void {
+    const what = match (action) {
+      reload => native.WIN_RELOADS;
+      back => native.WIN_GOES_BACK;
+      forward => native.WIN_GOES_ON;
+    };
+    native.win_page_act(this.window, i32(this.view), what);
+  }
+
+  function run(inout this, in script: String, done: @thread(main) (answer: ScriptAnswer) => void): void {
+    const body = scriptBody(in script);
+    const asking = Asking({ expression: `(async () => {\n${body}\n})()`, awaitPromise: true, returnByValue: true });
+    const encoded = attempt json.encode(in asking);
+    match (encoded) {
+      success(text) => {
+        this.asks = this.asks + 1;
+        if (native.win_page_ask(this.window, i32(this.view), this.asks, text) == 0) done(ScriptAnswer.failed("The page hasn't loaded yet."));
+        else this.asked.push(Asked({ number: this.asks, done: done }));
+      }
+      failure(error) => done(ScriptAnswer.failed("The script isn't valid text."));
+    }
+  }
+
+  function answered(inout this, number: i32, in text: String): void {
+    let left = Array<Asked>();
+    let asker: Option<@thread(main) (answer: ScriptAnswer) => void> = Option.none;
+    for (const one of this.asked) {
+      if (one.number == number) asker = Option.some(one.done);
+      else left.push(copy one);
+    }
+    this.asked = left;
+    const read = attempt json.decode<Answered>(in text);
+    let said = "";
+    match (read) {
+      success(answer) => {
+        const value = copy answer.result.value;
+        match (value) {
+          some(text) => said = text;
+          none => {}
+        }
+      }
+      failure(error) => {}
+    }
+    match (asker) {
+      some(done) => done(scriptAnswer(in said));
+      none => {}
+    }
+  }
+
+  // The page's process ended: the app's say, or it loads again.
+  function endedItself(): void {
+    const ended = this.ended;
+    match (ended) {
+      some(tell) => tell();
+      none => this.act(PageAction.reload);
+    }
+  }
+
+  function dispose(inout this): void {
+    const asked = copy this.asked;
+    this.asked = Array<Asked>();
+    for (const one of asked) {
+      const done = one.done;
+      done(ScriptAnswer.failed("The page closed."));
+    }
+    this.ended = Option.none;
     match (in this.session) {
       some(session) => {
         let live = session;

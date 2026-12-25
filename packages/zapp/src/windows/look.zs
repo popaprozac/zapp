@@ -4,7 +4,7 @@
 // calls.
 
 import math from "std/math";
-import { ButtonKind, Color, Font, FontWeight, Rgb, SystemFont, TextStyle } from "../host.zs";
+import { Box, ButtonKind, Color, ControlSize, Font, FontWeight, Rgb, Shadow, SystemFont, TextStyle } from "../host.zs";
 
 // `dark` picks an adaptive color's side: make the style again when it changes.
 export function textXaml(in font: Font, in color: Color, dark: boolean): String {
@@ -19,21 +19,133 @@ export function textXaml(in font: Font, in color: Color, dark: boolean): String 
   return style("TextBlock", base, `${setters}${setter("Foreground", brush(in color, dark))}`);
 }
 
-export function buttonXaml(kind: ButtonKind): String {
+export function buttonXaml(kind: ButtonKind, size: ControlSize): String {
+  const sized = sizeSetters(size);
   match (kind) {
-    standard => return style("Button", "DefaultButtonStyle", "");
+    standard => return style("Button", "DefaultButtonStyle", sized);
     primary => {
       // The accent style leaves these to the default one, which a button
       // only gets once its window shows; without them it measures too small.
-      return style("Button", "AccentButtonStyle", `${setter("Padding", "{StaticResource ButtonPadding}")}${setter("BorderThickness", "{ThemeResource ButtonBorderThemeThickness}")}`);
+      const padding = sized == "" ? setter("Padding", "{StaticResource ButtonPadding}") : "";
+      return style("Button", "AccentButtonStyle", `${sized}${padding}${setter("BorderThickness", "{ThemeResource ButtonBorderThemeThickness}")}`);
     }
-    destructive => return style("Button", "DefaultButtonStyle", setter("Foreground", "{ThemeResource SystemFillColorCriticalBrush}"));
-    plain => return style("Button", "DefaultButtonStyle", `${setter("Background", "Transparent")}${setter("BorderBrush", "Transparent")}`);
+    destructive => return style("Button", "DefaultButtonStyle", `${sized}${setter("Foreground", "{ThemeResource SystemFillColorCriticalBrush}")}`);
+    plain => return style("Button", "DefaultButtonStyle", `${sized}${setter("Background", "Transparent")}${setter("BorderBrush", "Transparent")}`);
   }
 }
 
-export function fieldXaml(): String {
-  return style("TextBox", "DefaultTextBoxStyle", "");
+// A button that shows one of Windows' icons, by its character.
+export function iconXaml(): String {
+  return style("Button", "DefaultButtonStyle", `${setter("FontFamily", "Segoe Fluent Icons, Segoe MDL2 Assets")}${setter("FontSize", "16")}${setter("Background", "Transparent")}${setter("BorderBrush", "Transparent")}`);
+}
+
+// The colors WinUI's button templates look up, in place of its own: a plain
+// button's title, or another's background and what's on it.
+export function tintXaml(kind: ButtonKind, in color: Color, dark: boolean): String {
+  const tint = paint(in color, dark);
+  const ink = onTint(in color, dark);
+  match (kind) {
+    plain => return dictionary(`${unboxed()}${states("ButtonForeground", in tint)}`);
+    primary => return dictionary(`${states("AccentButtonBackground", in tint)}${states("AccentButtonForeground", in ink)}`);
+    _ => return dictionary(`${states("ButtonBackground", in tint)}${states("ButtonForeground", in ink)}`);
+  }
+}
+
+// A plain button's: no box when it's off either.
+export function plainXaml(): String {
+  return dictionary(unboxed());
+}
+
+function unboxed(): String {
+  return `<SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent"/><SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent"/>`;
+}
+
+function dictionary(entries: String): String {
+  return `<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">${entries}</ResourceDictionary>`;
+}
+
+// The brush for each state, fainter under the mouse and when pressed.
+function states(name: String, in color: String): String {
+  return `${solid(copy name, in color, "1")}${solid(`${name}PointerOver`, in color, "0.9")}${solid(`${name}Pressed`, in color, "0.8")}`;
+}
+
+function solid(name: String, in color: String, opacity: String): String {
+  // Another resource's brush can't have an opacity of its own here.
+  if (color.startsWith("{ThemeResource ")) return `<StaticResource x:Key="${name}" ResourceKey="${color.copyBytes(15, color.byteLength - 1)}"/>`;
+  return `<SolidColorBrush x:Key="${name}" Color="${color}" Opacity="${opacity}"/>`;
+}
+
+// Black or white, whichever reads better on the tint.
+export function onTint(in color: Color, dark: boolean): String {
+  match (in color) {
+    rgb(value) => return isLight(value) ? "#FF000000" : "#FFFFFFFF";
+    adaptive(pair) => return isLight(dark ? pair.dark : pair.light) ? "#FF000000" : "#FFFFFFFF";
+    accent => return theme("TextOnAccentFillColorPrimaryBrush");
+    danger => return dark ? "#FF000000" : "#FFFFFFFF";
+    success => return dark ? "#FF000000" : "#FFFFFFFF";
+    warning => return dark ? "#FF000000" : "#FFFFFFFF";
+    link => return theme("TextOnAccentFillColorPrimaryBrush");
+    label => return dark ? "#FF000000" : "#FFFFFFFF";
+    secondaryLabel => return dark ? "#FF000000" : "#FFFFFFFF";
+    _ => return theme("TextFillColorPrimaryBrush");
+  }
+}
+
+function isLight(color: Rgb): boolean {
+  return color.red * 0.299 + color.green * 0.587 + color.blue * 0.114 > 0.6;
+}
+
+export function controlXaml(control: String, size: ControlSize): String {
+  const base = `Default${control}Style`;
+  return style(control, base, sizeSetters(size));
+}
+
+// WinUI has one size of control, 32 high. The others keep its looks.
+function sizeSetters(size: ControlSize): String {
+  match (size) {
+    small => return `${setter("FontSize", "12")}${setter("MinHeight", "24")}${setter("Padding", "8,2,8,3")}`;
+    regular => return "";
+    large => return `${setter("FontSize", "16")}${setter("MinHeight", "40")}${setter("Padding", "14,8,14,9")}`;
+  }
+}
+
+// What a container paints: a Border's style, or "" when it paints nothing.
+export function boxXaml(in box: Box, dark: boolean): String {
+  if (isClear(in box.background) && box.border.width <= 0 && shadowRise(box.shadow) == 0) return "";
+  const shadow = shadowRise(box.shadow) == 0 ? "" : `<Setter Property="Shadow"><Setter.Value><ThemeShadow/></Setter.Value></Setter>`;
+  const border = box.border.width <= 0 ? "" : `${setter("BorderThickness", `${f64(box.border.width)}`)}${setter("BorderBrush", paint(in box.border.color, dark))}`;
+  return `<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Border">${setter("Background", paint(in box.background, dark))}${setter("CornerRadius", `${f64(box.radius)}`)}${border}${shadow}</Style>`;
+}
+
+// How far above its shadow a box sits, in points.
+export function shadowRise(shadow: Shadow): f32 {
+  match (shadow) {
+    none => return 0;
+    small => return 8;
+    medium => return 16;
+    large => return 32;
+  }
+}
+
+function isClear(in color: Color): boolean {
+  match (in color) {
+    clear => return true;
+    _ => return false;
+  }
+}
+
+// A color an area is filled with: the accent has another shade for text.
+function paint(in color: Color, dark: boolean): String {
+  match (in color) {
+    accent => return theme("AccentFillColorDefaultBrush");
+    _ => return brush(in color, dark);
+  }
+}
+
+// A list's rows. WinUI's own are at least 40 points tall.
+export function rowXaml(height: f32): String {
+  const tall = `${f64(height)}`;
+  return `<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">${setter("MinHeight", copy tall)}${setter("Height", tall)}${setter("HorizontalContentAlignment", "Stretch")}${setter("VerticalContentAlignment", "Stretch")}</Style>`;
 }
 
 export function isAdaptive(in color: Color): boolean {

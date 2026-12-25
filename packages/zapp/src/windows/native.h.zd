@@ -21,11 +21,17 @@ declare module "native.h" {
   export function win_title(window: _, in title: _): _;
   export function win_text(window: _, view: _, in text: _): _;
   export function win_placeholder(window: _, view: _, in text: _): _;
+  export function win_option(window: _, view: _, index: _, in text: _): _;
+  export function win_label(window: _, view: _, in text: _): _;
+  export function win_box(window: _, view: _, in xaml: _, rise: _, radius: _, edge: _, cuts: _): _;
+  export function win_image(window: _, view: _, in path: _): _;
   export function win_style(window: _, view: _, in xaml: _): _;
+  export function win_tint(window: _, view: _, in xaml: _): _;
   export function win_measure(window: _, view: _, available: _, out width: _, out height: _): _;
-  export function win_page(window: _, view: _, in address: _, in start: _, in agent: _, in suffix: _, background: _, tools: _): _;
+  export function win_page(window: _, view: _, in address: _, in start: _, in agent: _, in suffix: _, background: _, tools: _, pinch: _): _;
   export function win_page_start(window: _, view: _, in start: _): _;
   export function win_page_script(window: _, view: _, in script: _): _;
+  export function win_page_ask(window: _, view: _, number: _, in what: _): _;
   export function win_answer(in path: _, in type: _): _;
   export function win_outside(in address: _): _;
   export function win_missing(in what: _): _;

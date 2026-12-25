@@ -2,12 +2,12 @@
 // page's address names, where a page goes, the styles texts and buttons get,
 // and what menus and file dialogs say.
 import { expect } from "std/test";
-import { ButtonKind, Color, CustomFont, Font, Rgb, TextStyle } from "../src/host.zs";
+import { Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, TextStyle } from "../src/host.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { NavigationTarget } from "../src/navigation.zs";
 import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, schemeOf } from "../src/windows/files.zs";
 import { keyCode, keysText, modifiersOf } from "../src/windows/keys.zs";
-import { buttonXaml, byteOf, textXaml } from "../src/windows/look.zs";
+import { boxXaml, buttonXaml, byteOf, onTint, rowXaml, textXaml } from "../src/windows/look.zs";
 
 function file(address: String): String {
   match (pageFile(in address)) {
@@ -80,7 +80,7 @@ test "an exact color is written out, and an app's font name can't break the styl
 }
 
 test "a standard button is WinUI's own" {
-  expect(buttonXaml(ButtonKind.standard)).toEqual(`${opening}"Button" BasedOn="{StaticResource DefaultButtonStyle}"></Style>`);
+  expect(buttonXaml(ButtonKind.standard, ControlSize.regular)).toEqual(`${opening}"Button" BasedOn="{StaticResource DefaultButtonStyle}"></Style>`);
 }
 
 test "a color's part between two whole ones rounds" {
@@ -89,6 +89,24 @@ test "a color's part between two whole ones rounds" {
   expect(byteOf(0.001)).toEqual(0);
   expect(byteOf(-1)).toEqual(0);
   expect(byteOf(7)).toEqual(255);
+}
+
+test "a box that paints nothing has no style, and a border alone has one" {
+  const bare = Box({ radius: 8 });
+  expect(boxXaml(in bare, false)).toEqual("");
+  const edged = Box({ border: Border({ width: 1.5, color: Color.rgb(Rgb({ red: 0.8, green: 0, blue: 0 })) }) });
+  expect(boxXaml(in edged, false)).toEqual(`${opening}"Border"><Setter Property="Background" Value="Transparent"/><Setter Property="CornerRadius" Value="0"/><Setter Property="BorderThickness" Value="1.5"/><Setter Property="BorderBrush" Value="#FFCC0000"/></Style>`);
+}
+
+test "a list's rows are as tall as the app says" {
+  expect(rowXaml(28)).toEqual(`${opening}"ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}"><Setter Property="MinHeight" Value="28"/><Setter Property="Height" Value="28"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Stretch"/></Style>`);
+}
+
+test "a tinted button's title is black or white, whichever reads on its tint" {
+  const pale = Color.rgb(Rgb({ red: 1, green: 1, blue: 0.6 }));
+  const deep = Color.rgb(Rgb({ red: 0.1, green: 0.1, blue: 0.4 }));
+  expect(onTint(in pale, false)).toEqual("#FF000000");
+  expect(onTint(in deep, false)).toEqual("#FFFFFFFF");
 }
 
 test "a shortcut's Command is Ctrl on Windows" {

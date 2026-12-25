@@ -96,7 +96,10 @@ struct win_dialog {
   HWND owner;
   wchar_t *title, *detail, *name, *paths;
   COMDLG_FILTERSPEC *parts;   // a file dialog's filters, or a message's buttons (their names)
+  void *page, *waits;         // a page's own: what WebView2 asked, and what lets its script go on
+  int32_t asks;
 };
+enum { WIN_ALERT, WIN_CONFIRM, WIN_PROMPT, WIN_LEAVING };   // `asks`, as WebView2 numbers them
 static win_dialog *win_dialogs, *win_asking;   // those open, and the one being described
 
 static wchar_t *win_app_title(void) {
@@ -177,20 +180,84 @@ static void win_dialog_message(win_dialog *d) {
     .dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | (d->owner ? TDF_POSITION_RELATIVE_TO_WINDOW : 0),
     .pszWindowTitle = win_app_title(),
     .pszMainIcon = d->critical ? TD_WARNING_ICON : NULL,
-    .pszMainInstruction = d->title,
+    .pszMainInstruction = d->page ? NULL : d->title,
     .pszContent = d->detail,
+    .dwCommonButtons = !d->page ? 0 : d->asks == WIN_ALERT ? TDCBF_OK_BUTTON : TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON,
     .cButtons = (UINT)d->count,
     .pButtons = buttons,
-    .nDefaultButton = 100,
+    .nDefaultButton = d->page ? IDOK : 100,
   };
   int pressed = 0;
   if (!win_failed("show a message", show(&about, &pressed, NULL, NULL)) && pressed >= 100) d->button = pressed - 100;
+  if (d->page && pressed == IDOK) d->button = 0;
   free(buttons);
+}
+// prompt()'s dialog: a message dialog has no text field.
+static INT_PTR CALLBACK win_prompt_handle(HWND dialog, UINT message, WPARAM wide, LPARAM long_) {
+  enum { FIELD = 10, WIDE = 336, EDGE = 12 };
+  if (message == WM_INITDIALOG) {
+    win_dialog *d = (win_dialog *)long_;
+    SetWindowLongPtrW(dialog, DWLP_USER, long_);
+    SetWindowTextW(dialog, win_app_title());
+    UINT dpi = GetDpiForWindow(d->owner);
+    #define WIN_PX(n) MulDiv(n, (int)dpi, 96)
+    NONCLIENTMETRICSW metrics = { .cbSize = sizeof metrics };
+    SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof metrics, &metrics, 0, dpi);
+    HFONT font = CreateFontIndirectW(&metrics.lfMessageFont);
+    RECT text = { 0, 0, WIN_PX(WIDE), 0 };
+    HDC paper = GetDC(dialog);
+    HGDIOBJ before = SelectObject(paper, font);
+    DrawTextW(paper, d->detail, -1, &text, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(paper, before);
+    ReleaseDC(dialog, paper);
+    int tall = min(text.bottom, WIN_PX(400));   // shortcut: a longer message is cut off, until a page has one
+    LPCWSTR (WINAPI *word)(UINT) = (void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "MB_GetString");   // in the user's language
+    int field = WIN_PX(EDGE) + tall + WIN_PX(8), buttons = field + WIN_PX(24 + 16);
+    struct { const wchar_t *kind, *text; DWORD style, extra; int id, x, y, width, height; } parts[] = {
+      { L"Static", d->detail, SS_NOPREFIX, 0, -1, WIN_PX(EDGE), WIN_PX(EDGE), WIN_PX(WIDE), tall },
+      { L"Edit", d->name, WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, FIELD, WIN_PX(EDGE), field, WIN_PX(WIDE), WIN_PX(24) },
+      { L"Button", word ? word(0) : L"OK", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, IDOK, WIN_PX(EDGE + WIDE - 184), buttons, WIN_PX(88), WIN_PX(26) },
+      { L"Button", word ? word(1) : L"Cancel", WS_TABSTOP, 0, IDCANCEL, WIN_PX(EDGE + WIDE - 88), buttons, WIN_PX(88), WIN_PX(26) },
+    };
+    for (int i = 0; i < 4; i++) {
+      HWND part = CreateWindowExW(parts[i].extra, parts[i].kind, parts[i].text, WS_CHILD | WS_VISIBLE | parts[i].style, parts[i].x, parts[i].y, parts[i].width, parts[i].height, dialog, (HMENU)(INT_PTR)parts[i].id, NULL, NULL);
+      SendMessageW(part, WM_SETFONT, (WPARAM)font, 0);
+    }
+    RECT over, outer = { 0, 0, WIN_PX(EDGE + WIDE + EDGE), buttons + WIN_PX(26 + EDGE) };
+    #undef WIN_PX
+    AdjustWindowRectExForDpi(&outer, (DWORD)GetWindowLongPtrW(dialog, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(dialog, GWL_EXSTYLE), dpi);
+    GetWindowRect(d->owner, &over);
+    int width = outer.right - outer.left, height = outer.bottom - outer.top;
+    SetWindowPos(dialog, NULL, (over.left + over.right - width) / 2, (over.top + over.bottom - height) / 2, width, height, SWP_NOZORDER);
+    SendMessageW(dialog, DM_SETDEFID, IDOK, 0);
+    SendMessageW(dialog, DM_REPOSITION, 0, 0);   // onto the screen
+    SetPropW(dialog, L"font", font);
+    SendDlgItemMessageW(dialog, FIELD, EM_SETSEL, 0, -1);
+    SetFocus(GetDlgItem(dialog, FIELD));
+    return FALSE;   // the focus is set
+  }
+  if (message == WM_DESTROY) DeleteObject(RemovePropW(dialog, L"font"));
+  if (message != WM_COMMAND || (LOWORD(wide) != IDOK && LOWORD(wide) != IDCANCEL)) return FALSE;
+  if (LOWORD(wide) == IDOK) {
+    win_dialog *d = (win_dialog *)GetWindowLongPtrW(dialog, DWLP_USER);
+    int size = GetWindowTextLengthW(GetDlgItem(dialog, FIELD)) + 1;
+    free(d->name);
+    d->name = calloc((size_t)size, sizeof *d->name);
+    GetDlgItemTextW(dialog, FIELD, d->name, size);
+    d->button = 0;
+  }
+  EndDialog(dialog, 0);
+  return TRUE;
+}
+static void win_dialog_prompt(win_dialog *d) {
+  struct { DLGTEMPLATE about; WORD menu, kind, title; } empty = { { .style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME } };
+  DialogBoxIndirectParamW(GetModuleHandleW(NULL), &empty.about, d->owner, win_prompt_handle, (LPARAM)d);
 }
 static DWORD WINAPI win_dialog_run(void *data) {
   win_dialog *d = data;
   CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-  if (d->kind == WIN_ASK) win_dialog_message(d);
+  if (d->page && d->asks == WIN_PROMPT) win_dialog_prompt(d);
+  else if (d->kind == WIN_ASK) win_dialog_message(d);
   else win_dialog_files(d);
   CoUninitialize();
   PostMessageW(win_app, WM_APP, WIN_ANSWERED, (LPARAM)d);
@@ -226,6 +293,9 @@ static inline void win_ask_add(const char *name, const char *pattern) {
   d->parts[d->count++] = (COMDLG_FILTERSPEC){ shown, win_wide(pattern) };
 }
 static void win_dialog_drop(win_dialog *d) {
+  if (d->waits) ((ICoreWebView2Deferral *)d->waits)->v->Complete(d->waits);
+  win_release(d->waits);
+  win_release(d->page);
   for (int32_t i = 0; i < d->count; i++) {
     free((void *)d->parts[i].pszName);
     free((void *)d->parts[i].pszSpec);
@@ -260,8 +330,45 @@ static void win_dialog_answered(win_dialog *d) {
     *at = d->next;
     break;
   }
-  win_tell(WIN_ANSWERED, d->number, d->button, d->paths);
+  ICoreWebView2ScriptDialogOpeningEventArgs *page = d->page;
+  if (!page) win_tell(WIN_ANSWERED, d->number, d->button, d->paths);
+  if (page && d->button == 0) {
+    if (d->asks == WIN_PROMPT) page->v->put_ResultText(page, d->name);
+    page->v->Accept(page);
+  }
   win_dialog_drop(d);
+}
+// A page's alert(), confirm() or prompt(), whose script waits for the answer.
+// WebView2's own are cut off by a narrow page. Only the app's own pages get
+// one; another gets the answer a dismissed dialog gives.
+static void win_page_asks(int32_t window, void *details) {
+  ICoreWebView2ScriptDialogOpeningEventArgs *e = details;
+  int32_t asks = 0;
+  e->v->get_Kind(e, &asks);
+  if (asks == WIN_LEAVING) {   // beforeunload, which macOS doesn't ask about either
+    e->v->Accept(e);
+    return;
+  }
+  wchar_t *from = NULL, *said = NULL, *start = NULL;
+  e->v->get_Uri(e, &from);
+  if (win_find(window) && from && !wcsncmp(from, L"zapp://app/", 11)) {
+    win_ask(WIN_ASK, window, "", "", "");
+    win_dialog *d = win_asking;
+    e->v->get_Message(e, &said);
+    e->v->get_DefaultText(e, &start);
+    free(d->detail);
+    free(d->name);
+    d->detail = _wcsdup(said ? said : L"");
+    d->name = _wcsdup(start ? start : L"");
+    d->asks = asks;
+    d->page = e;
+    e->v->AddRef(e);
+    e->v->GetDeferral(e, &d->waits);
+    win_ask_show(0);
+  }
+  CoTaskMemFree(from);
+  CoTaskMemFree(said);
+  CoTaskMemFree(start);
 }
 // A window that closes ends its dialogs: they're on other threads, so
 // Windows would leave them open.

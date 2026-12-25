@@ -78,7 +78,7 @@ internal class WindowsMenu {
       copy => native.win_edit(window, native.WIN_COPY);
       paste => native.win_edit(window, native.WIN_PASTE);
       selectAll => native.win_edit(window, native.WIN_SELECT_ALL);
-      close => native.win_ask_close(window);
+      close => native.win_ask_close(window, 1);
       minimize => native.win_minimize(window, 1);
       zoom => native.win_zoom(window, (native.win_state(window) & native.WIN_ZOOMED) != 0 ? 0 : 1);
       _ => {}

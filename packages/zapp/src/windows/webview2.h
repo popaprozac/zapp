@@ -192,6 +192,47 @@ typedef struct ICoreWebView2Settings2Table {
 } ICoreWebView2Settings2Table;
 typedef struct ICoreWebView2Settings2 { const ICoreWebView2Settings2Table *v; } ICoreWebView2Settings2;
 
+static const GUID ID_ICoreWebView2Settings5 = {0x183e7052, 0x1d03, 0x43a0, {0xab, 0x99, 0x98, 0xe0, 0x43, 0xb6, 0x6b, 0x39}};
+typedef struct ICoreWebView2Settings5Table {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*get_IsScriptEnabled)(void *, BOOL *);
+  HRESULT (*put_IsScriptEnabled)(void *, BOOL);
+  HRESULT (*get_IsWebMessageEnabled)(void *, BOOL *);
+  HRESULT (*put_IsWebMessageEnabled)(void *, BOOL);
+  HRESULT (*get_AreDefaultScriptDialogsEnabled)(void *, BOOL *);
+  HRESULT (*put_AreDefaultScriptDialogsEnabled)(void *, BOOL);
+  HRESULT (*get_IsStatusBarEnabled)(void *, BOOL *);
+  HRESULT (*put_IsStatusBarEnabled)(void *, BOOL);
+  HRESULT (*get_AreDevToolsEnabled)(void *, BOOL *);
+  HRESULT (*put_AreDevToolsEnabled)(void *, BOOL);
+  HRESULT (*get_AreDefaultContextMenusEnabled)(void *, BOOL *);
+  HRESULT (*put_AreDefaultContextMenusEnabled)(void *, BOOL);
+  HRESULT (*get_AreHostObjectsAllowed)(void *, BOOL *);
+  HRESULT (*put_AreHostObjectsAllowed)(void *, BOOL);
+  HRESULT (*get_IsZoomControlEnabled)(void *, BOOL *);
+  HRESULT (*put_IsZoomControlEnabled)(void *, BOOL);
+  HRESULT (*get_IsBuiltInErrorPageEnabled)(void *, BOOL *);
+  HRESULT (*put_IsBuiltInErrorPageEnabled)(void *, BOOL);
+  HRESULT (*get_UserAgent)(void *, LPWSTR *);
+  HRESULT (*put_UserAgent)(void *, LPCWSTR);
+  HRESULT (*get_AreBrowserAcceleratorKeysEnabled)(void *, BOOL *);
+  HRESULT (*put_AreBrowserAcceleratorKeysEnabled)(void *, BOOL);
+  HRESULT (*get_IsPasswordAutosaveEnabled)(void *, BOOL *);
+  HRESULT (*put_IsPasswordAutosaveEnabled)(void *, BOOL);
+  HRESULT (*get_IsGeneralAutofillEnabled)(void *, BOOL *);
+  HRESULT (*put_IsGeneralAutofillEnabled)(void *, BOOL);
+  HRESULT (*get_IsPinchZoomEnabled)(void *, BOOL *);
+  HRESULT (*put_IsPinchZoomEnabled)(void *, BOOL);
+} ICoreWebView2Settings5Table;
+typedef struct ICoreWebView2Settings5 { const ICoreWebView2Settings5Table *v; } ICoreWebView2Settings5;
+
+static const GUID ID_ICoreWebView2ProcessFailedEventArgs = {0x8155a9a4, 0x1474, 0x4a86, {0x8c, 0xae, 0x15, 0x1b, 0x0f, 0xa6, 0xb8, 0xca}};
+typedef struct ICoreWebView2ProcessFailedEventArgsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*get_ProcessFailedKind)(void *, int32_t *);
+} ICoreWebView2ProcessFailedEventArgsTable;
+typedef struct ICoreWebView2ProcessFailedEventArgs { const ICoreWebView2ProcessFailedEventArgsTable *v; } ICoreWebView2ProcessFailedEventArgs;
+
 static const GUID ID_ICoreWebView2WebMessageReceivedEventArgs = {0x0f99a40c, 0xe962, 0x4207, {0x9e, 0x92, 0xe3, 0xd5, 0x42, 0xef, 0xf8, 0x49}};
 typedef struct ICoreWebView2WebMessageReceivedEventArgsTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -273,6 +314,27 @@ typedef struct ICoreWebView2AcceleratorKeyPressedEventArgsTable {
 } ICoreWebView2AcceleratorKeyPressedEventArgsTable;
 typedef struct ICoreWebView2AcceleratorKeyPressedEventArgs { const ICoreWebView2AcceleratorKeyPressedEventArgsTable *v; } ICoreWebView2AcceleratorKeyPressedEventArgs;
 
+static const GUID ID_ICoreWebView2ScriptDialogOpeningEventArgs = {0x7390bb70, 0xabe0, 0x4843, {0x95, 0x29, 0xf1, 0x43, 0xb3, 0x1b, 0x03, 0xd6}};
+typedef struct ICoreWebView2ScriptDialogOpeningEventArgsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*get_Uri)(void *, LPWSTR *);
+  HRESULT (*get_Kind)(void *, int32_t *);
+  HRESULT (*get_Message)(void *, LPWSTR *);
+  HRESULT (*Accept)(void *);
+  HRESULT (*get_DefaultText)(void *, LPWSTR *);
+  HRESULT (*get_ResultText)(void *, LPWSTR *);
+  HRESULT (*put_ResultText)(void *, LPCWSTR);
+  HRESULT (*GetDeferral)(void *, void **);
+} ICoreWebView2ScriptDialogOpeningEventArgsTable;
+typedef struct ICoreWebView2ScriptDialogOpeningEventArgs { const ICoreWebView2ScriptDialogOpeningEventArgsTable *v; } ICoreWebView2ScriptDialogOpeningEventArgs;
+
+static const GUID ID_ICoreWebView2Deferral = {0xc10e7f7b, 0xb585, 0x46f0, {0xa6, 0x23, 0x8b, 0xef, 0xbf, 0x3e, 0x4e, 0xe0}};
+typedef struct ICoreWebView2DeferralTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*Complete)(void *);
+} ICoreWebView2DeferralTable;
+typedef struct ICoreWebView2Deferral { const ICoreWebView2DeferralTable *v; } ICoreWebView2Deferral;
+
 // The ids of the handlers it calls back.
 static const GUID ID_CreateCoreWebView2EnvironmentCompletedHandler = {0x4e8a3389, 0xc9d8, 0x4bd2, {0xb6, 0xb5, 0x12, 0x4f, 0xee, 0x6c, 0xc1, 0x4d}};
 static const GUID ID_CreateCoreWebView2ControllerCompletedHandler = {0x6c4819f3, 0xc9b7, 0x4260, {0x81, 0x27, 0xc9, 0xf5, 0xbd, 0xe7, 0xf6, 0x8c}};
@@ -284,3 +346,6 @@ static const GUID ID_WebResourceRequestedEventHandler = {0xab00b74c, 0x15f1, 0x4
 static const GUID ID_MoveFocusRequestedEventHandler = {0x69035451, 0x6dc7, 0x4cb8, {0x9b, 0xce, 0xb2, 0xbd, 0x70, 0xad, 0x28, 0x9f}};
 static const GUID ID_FocusChangedEventHandler = {0x05ea24bd, 0x6452, 0x4926, {0x90, 0x14, 0x4b, 0x82, 0xb4, 0x98, 0x13, 0x5d}};
 static const GUID ID_AcceleratorKeyPressedEventHandler = {0xb29c7e28, 0xfa79, 0x41a8, {0x8e, 0x44, 0x65, 0x81, 0x1c, 0x76, 0xdc, 0xb2}};
+static const GUID ID_ProcessFailedEventHandler = {0x79e0aea4, 0x990b, 0x42d9, {0xaa, 0x1d, 0x0f, 0xcc, 0x2e, 0x5b, 0xc7, 0xf1}};
+static const GUID ID_ScriptDialogOpeningEventHandler = {0xef381bf9, 0xafa8, 0x4e37, {0x91, 0xc4, 0x8a, 0xc4, 0x85, 0x24, 0xbd, 0xfb}};
+static const GUID ID_CallDevToolsProtocolMethodCompletedHandler = {0x5c4889f0, 0x5ef6, 0x4c5a, {0x95, 0x2c, 0xd8, 0xf1, 0xb9, 0x2d, 0x05, 0x74}};

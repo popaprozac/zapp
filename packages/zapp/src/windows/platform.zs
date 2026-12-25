@@ -82,7 +82,7 @@ export struct WindowsPlatform implements Platform {
   }
 
   function closeWindow(window: isize): void {
-    native.win_ask_close(i32(window));
+    native.win_ask_close(i32(window), 0);
   }
 
   function focusWindow(window: isize): void {

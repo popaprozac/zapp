@@ -3,13 +3,14 @@
 #include "webview2.h"
 
 struct win_web {
-  HWND handle;
+  HWND handle, shade;               // the shade is over it while a sheet is open
   void *controller, *web;           // WebView2's, once it has started
   wchar_t *address, *agent, *suffix;
   wchar_t *start, *start_id;        // the document-start script, and WebView2's id for it
   uint32_t background;
-  bool tools, opening;
-  RECT place;
+  bool tools, pinch, opening;
+  double zoom;
+  RECT place, shows;                // the part of it that nothing around it cuts off
 };
 
 static void *win_browser;           // WebView2's environment, which every page shares
@@ -67,12 +68,14 @@ static HRESULT win_options_query(void *self, const GUID *id, void **found) {
 
 enum { WIN_ON = 1, WIN_BACK = 2 };   // WebView2's reasons to move focus
 static HRESULT win_web_event(void *self, void *sender, void *details);
-static bool win_menu_ran(int32_t key);
+static bool win_menu_ran(win_window *w, int32_t key);
 static bool win_bar_key(win_window *w, int32_t key, bool down);
 static HRESULT win_web_result(void *self, HRESULT result, void *value);
+static void win_page_asks(int32_t window, void *details);
+static int32_t win_tell_with(int32_t kind, int32_t window, int32_t view, double number, const wchar_t *text);
 static const win_event_table win_web_events = { win_handler_query, win_handler_keep, win_handler_drop, win_web_event };
 static const win_result_table win_web_results = { win_handler_query, win_handler_keep, win_handler_drop, win_web_result };
-enum { WIN_GOT_BROWSER = 100, WIN_GOT_CONTROLLER, WIN_GOT_SCRIPT };
+enum { WIN_GOT_BROWSER = 100, WIN_GOT_CONTROLLER, WIN_GOT_SCRIPT, WIN_GOT_ANSWER, WIN_SCRIPT_ASKS };
 
 static win_web *win_web_of(int32_t window, int32_t view) {
   win_view *v = win_at(win_find(window), view);
@@ -118,6 +121,11 @@ static void win_web_ready(win_window *w, int32_t view, void *controller) {
   ICoreWebView2Settings *settings = found;
   settings->v->put_AreDevToolsEnabled(settings, p->tools);
   settings->v->put_IsStatusBarEnabled(settings, FALSE);
+  settings->v->put_AreDefaultScriptDialogsEnabled(settings, FALSE);   // win_page_asks shows them
+  settings->v->put_IsZoomControlEnabled(settings, p->pinch);   // Ctrl with the wheel, + or -
+  ICoreWebView2Settings5 *settings5 = win_as(settings, &ID_ICoreWebView2Settings5);
+  if (settings5) settings5->v->put_IsPinchZoomEnabled(settings5, p->pinch);
+  win_release(settings5);
   ICoreWebView2Settings2 *settings2 = win_as(settings, &ID_ICoreWebView2Settings2);
   if (settings2 && *p->agent) settings2->v->put_UserAgent(settings2, p->agent);
   else if (settings2 && *p->suffix) {
@@ -152,10 +160,18 @@ static void win_web_ready(win_window *w, int32_t view, void *controller) {
   h = win_handler_make(&win_web_events, &ID_AcceleratorKeyPressedEventHandler, WIN_KEY, w->number, view);
   c->v->add_AcceleratorKeyPressed(c, h, &token);
   win_handler_drop(h);
+  h = win_handler_make(&win_web_events, &ID_ScriptDialogOpeningEventHandler, WIN_SCRIPT_ASKS, w->number, view);
+  web->v->add_ScriptDialogOpening(web, h, &token);
+  win_handler_drop(h);
+  h = win_handler_make(&win_web_events, &ID_ProcessFailedEventHandler, WIN_ENDED, w->number, view);
+  web->v->add_ProcessFailed(web, h, &token);
+  win_handler_drop(h);
+  if (p->zoom != 1) c->v->put_ZoomFactor(c, p->zoom);
   win_web_start(p, w->number, view);
   SetRectEmpty(&p->place);
   win_webs_place(w, true);
   web->v->Navigate(web, p->address);
+  if (w->wants == view) win_web_focus(&w->views[view]);
 }
 
 // WebView2 finished something it was asked for.
@@ -172,6 +188,10 @@ static HRESULT win_web_result(void *self, HRESULT result, void *value) {
     return S_OK;
   }
   win_web *p = win_web_of(h->window, h->view);
+  if (h->kind == WIN_GOT_ANSWER) {
+    if (p) win_tell_with(WIN_RETURNED, h->window, h->view, h->number, SUCCEEDED(result) ? value : L"");
+    return S_OK;
+  }
   if (h->kind == WIN_GOT_CONTROLLER) {
     if (win_failed("make a page", result)) return S_OK;
     ICoreWebView2Controller *c = value;
@@ -205,9 +225,11 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
       PostMessageW(win_app, WM_APP, WIN_MESSAGE, (LPARAM)note);
     }
   }
+  if (h->kind == WIN_SCRIPT_ASKS) win_page_asks(h->window, details);
   if (h->kind == WIN_CHANGED) {
     win_window *w = win_find(h->window);
     if (w) w->acting = h->view;
+    if (w) w->wants = -1;
     if (w) PostMessageW(w->handle, WM_APP, 0, 0);
   }
   if (h->kind == WIN_KEY) {   // one with Ctrl or Alt, or a function key: the page's process has the rest
@@ -218,7 +240,7 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
     e->v->get_VirtualKey(e, &key);
     win_window *w = win_find(h->window);
     bool down = press == 0 || press == 2;   // the second with Alt
-    if (w && (win_bar_key(w, (int32_t)key, down) || (down && win_menu_ran((int32_t)key)))) e->v->put_Handled(e, TRUE);
+    if (w && (win_bar_key(w, (int32_t)key, down) || (down && win_menu_ran(w, (int32_t)key)))) e->v->put_Handled(e, TRUE);
   }
   if (h->kind == WIN_LEFT) {   // Tab went past the page's last link or field, or Shift+Tab the first
     ICoreWebView2MoveFocusRequestedEventArgs *e = details;
@@ -253,6 +275,15 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
     win_tell(h->kind, h->window, h->view, text);
     if (win_asked) win_answer("", "text/plain");   // nothing answered
     win_asked = before;
+  }
+  if (h->kind == WIN_ENDED) {
+    ICoreWebView2ProcessFailedEventArgs *e = details;
+    int32_t which = 0;
+    e->v->get_ProcessFailedKind(e, &which);
+    // shortcut: WebView2's own process ending (0) leaves every page blank;
+    // start it again when that's seen to happen.
+    win_window *w = win_find(h->window);
+    if (which == 1 /* the page's */ && w) PostMessageW(w->handle, WM_APP, 4, h->view);
   }
   CoTaskMemFree(text);
   return S_OK;
@@ -326,7 +357,7 @@ static void win_web_add(win_window *w, int32_t view) {
   p->handle = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 0, 0, w->handle, NULL, GetModuleHandleW(NULL), NULL);
   w->views[view].web = p;
 }
-static inline void win_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, uint32_t background, int32_t tools) {
+static inline void win_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, uint32_t background, int32_t tools, int32_t pinch) {
   win_web *p = win_web_of(window, view);
   if (!p) return;
   p->address = win_wide(address);
@@ -334,7 +365,9 @@ static inline void win_page(int32_t window, int32_t view, const char *address, c
   p->agent = win_wide(agent);
   p->suffix = win_wide(suffix);
   p->background = background;
+  p->zoom = 1;
   p->tools = tools;
+  p->pinch = pinch;
   win_browser_start();
   win_web_open(win_find(window), view);
 }
@@ -344,6 +377,34 @@ static inline void win_page_start(int32_t window, int32_t view, const char *star
   free(p->start);
   p->start = win_wide(start);
   win_web_start(p, window, view);
+}
+static inline void win_page_zoom(int32_t window, int32_t view, double zoom) {
+  win_web *p = win_web_of(window, view);
+  if (!p) return;
+  p->zoom = zoom;
+  ICoreWebView2Controller *c = p->controller;
+  if (c) c->v->put_ZoomFactor(c, zoom);
+}
+static inline void win_page_act(int32_t window, int32_t view, int32_t action) {
+  win_web *p = win_web_of(window, view);
+  if (!p || !p->web) return;
+  ICoreWebView2 *web = p->web;
+  if (action == WIN_RELOADS) web->v->Reload(web);
+  if (action == WIN_GOES_BACK) web->v->GoBack(web);
+  if (action == WIN_GOES_ON) web->v->GoForward(web);
+}
+// ExecuteScript doesn't wait for a promise; the debugger's own call does.
+static inline int32_t win_page_ask(int32_t window, int32_t view, int32_t number, const char *what) {
+  win_web *p = win_web_of(window, view);
+  if (!p || !p->web) return 0;
+  ICoreWebView2 *web = p->web;
+  win_handler *answered = win_handler_make(&win_web_results, &ID_CallDevToolsProtocolMethodCompletedHandler, WIN_GOT_ANSWER, window, view);
+  answered->number = number;
+  wchar_t *wide = win_wide(what);
+  HRESULT asked = web->v->CallDevToolsProtocolMethod(web, L"Runtime.evaluate", wide, answered);
+  free(wide);
+  win_handler_drop(answered);
+  return SUCCEEDED(asked);
 }
 static inline void win_page_script(int32_t window, int32_t view, const char *script) {
   win_web *p = win_web_of(window, view);
@@ -359,19 +420,46 @@ static inline void win_page_script(int32_t window, int32_t view, const char *scr
 static void win_webs_place(win_window *w, bool changed) {
   if (w->webs == 0 && !changed) return;
   for (int32_t i = 0; i < w->webs; i++) {
-    win_web *p = w->views[w->web_views[i]].web;
-    float x = 0, y = w->top;
-    for (int32_t at = w->web_views[i]; at >= 0; at = w->views[at].parent) {
-      x += w->views[at].x;
-      y += w->views[at].y;
-    }
     win_view *v = &w->views[w->web_views[i]];
+    win_web *p = v->web;
+    float x = 0, y = 0, left = 0, top = 0, right = v->width, bottom = v->height;   // where it is, and the part that shows
+    for (int32_t at = w->web_views[i]; at >= 0; at = w->views[at].parent) {
+      win_view *by = &w->views[at];
+      y -= by->down; top -= by->down; bottom -= by->down;
+      if (by->kind == WIN_SCROLL || by->cuts || by->clipped) {   // shortcut: square corners, until a page fills a rounded box
+        float edge = by->cuts ? by->edge : 0;
+        left = fmaxf(left, edge); top = fmaxf(top, edge);
+        right = fmaxf(left, fminf(right, by->width - edge)); bottom = fmaxf(top, fminf(bottom, by->height - edge));
+      }
+      x += by->x; left += by->x; right += by->x;
+      y += by->y; top += by->y; bottom += by->y;
+    }
+    y += w->top; top += w->top; bottom += w->top;
     RECT place = { lroundf(x * w->scale), lroundf(y * w->scale), lroundf((x + v->width) * w->scale), lroundf((y + v->height) * w->scale) };
-    if (EqualRect(&place, &p->place) && !changed) continue;
+    RECT shows = { lroundf(left * w->scale), lroundf(top * w->scale), lroundf(right * w->scale), lroundf(bottom * w->scale) };
+    if (EqualRect(&place, &p->place) && EqualRect(&shows, &p->shows) && !changed) continue;
     p->place = place;
+    p->shows = shows;
     changed = true;
     bool hidden = win_covered(w, w->web_views[i], false);
     SetWindowPos(p->handle, HWND_TOP, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
+    bool shaded = win_sheet_front(w) >= 0;
+    EnableWindow(p->handle, !shaded);
+    // Windows makes one of these only for an app whose manifest names Windows
+    // 8 or later; without it the page stays bright.
+    if (shaded && !p->shade) {
+      p->shade = CreateWindowExW(WS_EX_LAYERED, L"Static", L"", WS_CHILD | SS_BLACKRECT, 0, 0, 0, 0, w->handle, NULL, NULL, NULL);
+      SetLayeredWindowAttributes(p->shade, 0, 77 /* WinUI's own, 30% */, LWA_ALPHA);
+    }
+    if (!shaded && p->shade) {
+      DestroyWindow(p->shade);
+      p->shade = NULL;
+    }
+    // A window of its own, so nothing around it cuts it.
+    OffsetRect(&shows, -place.left, -place.top);
+    SetWindowRgn(p->handle, EqualRect(&place, &p->shows) ? NULL : CreateRectRgnIndirect(&shows), TRUE);
+    if (p->shade) SetWindowRgn(p->shade, EqualRect(&place, &p->shows) ? NULL : CreateRectRgnIndirect(&shows), TRUE);
+    if (p->shade) SetWindowPos(p->shade, HWND_TOP, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     ICoreWebView2Controller *c = p->controller;
     if (!c) continue;
     RECT inside = { 0, 0, place.right - place.left, place.bottom - place.top };
@@ -384,7 +472,7 @@ static void win_webs_place(win_window *w, bool changed) {
   HRGN region = CreateRectRgnIndirect(&all);
   for (int32_t i = 0; i < w->webs; i++) {
     if (win_covered(w, w->web_views[i], false)) continue;
-    HRGN hole = CreateRectRgnIndirect(&w->views[w->web_views[i]].web->place);
+    HRGN hole = CreateRectRgnIndirect(&w->views[w->web_views[i]].web->shows);
     CombineRgn(region, region, hole, RGN_DIFF);
     DeleteObject(hole);
   }
@@ -413,6 +501,7 @@ static bool win_web_focused(win_view *v) {
   HWND focused = GetFocus();
   return v->web && focused && (focused == v->web->handle || IsChild(v->web->handle, focused));
 }
+static bool win_web_made(win_view *v) { return v->web->controller; }
 static void win_web_focus(win_view *v) {
   ICoreWebView2Controller *c = v->web->controller;
   if (c) c->v->MoveFocus(c, 0 /* Programmatic */);
@@ -426,6 +515,7 @@ static void win_web_close(win_view *v) {
   win_release(p->web);
   win_release(c);
   CoTaskMemFree(p->start_id);
+  if (p->shade) DestroyWindow(p->shade);
   DestroyWindow(p->handle);
   free(p->address);
   free(p->start);

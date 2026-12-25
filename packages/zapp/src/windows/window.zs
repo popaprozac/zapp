@@ -3,13 +3,18 @@
 // backend doesn't draw yet are empty containers, so the rest of the window
 // still lays out.
 
+import console from "std/console";
+import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
 import { NavigationTarget } from "../navigation.zs";
-import { buttonXaml, fieldXaml, isAdaptive, textXaml } from "./look.zs";
+import { dragPane, paneWidths } from "../split.zs";
+import { linesOf } from "./files.zs";
+import { keyCode, modifiersOf } from "./keys.zs";
+import { boxXaml, buttonXaml, controlXaml, iconXaml, isAdaptive, plainXaml, rowXaml, shadowRise, textXaml, tintXaml } from "./look.zs";
 import { ContextMenu, WindowsMenu } from "./menu.zs";
 import { missing } from "./missing.zs";
 import native from "./native.h";
@@ -25,17 +30,35 @@ class View {
   font: Font;
   color: Color;
   button: ButtonKind;
+  tint: Option<Color>;  // a button's
+  icon: boolean;        // a button's title is one of Windows' icons
+  size: ControlSize;
+  value: f64;           // a control's, as native.h gives it
+  least: f64;           // a stepper's limits, and how far an arrow takes it
+  most: f64;
+  step: f64;
+  options: Array<String>;   // a choice's, or a Tabs' labels
+  box: Box;             // a container's paint
+  filled: i32;          // the container that fills a pressable or a drop target; -1: none yet
   enabled: boolean;
   hidden: boolean;      // a layer's
   run: Option<@thread(main) () => void>;                 // a button's pressed, a field's submitted, or a pane's resized
   edited: Option<@thread(main) (in text: String) => void>;
+  picked: Option<@thread(main) (value: f64) => void>;    // what the user set a control's value to
+  dropped: Option<@thread(main) (paths: Array<String>) => void>;
   menu: Option<ContextMenu>;
+  split: Option<SplitPanes>;
+  tabs: Option<TabPages>;
+  list: Option<ListRows>;
 
   // Lets go of what the app gave it.
   function drop(): void {
     let gone = this;
     gone.run = Option.none;
     gone.edited = Option.none;
+    gone.picked = Option.none;
+    gone.dropped = Option.none;
+    gone.list = Option.none;
     const menu = gone.menu;
     match (menu) {
       some(context) => context.drop();
@@ -45,15 +68,83 @@ class View {
   }
 }
 
-// The sidebar or the inspector. Its view is in a layer, which hides it.
+// The window's toolbar: a row above its content, each group over its pane.
+@thread(main)
+class Toolbar {
+  bar: usize;
+  slots: Array<ToolbarSlot>;
+  views: Array<i32>;    // by slot; -1: a space
+}
+
+// What the window's tree animates with, while it does.
+@thread(main)
+class Ticks {
+  run: Option<@thread(main) (time: f64) => boolean>;
+}
+
+// The sidebar or the inspector. Its view is in a layer, which hides it, with
+// the divider at its edge.
 @thread(main)
 class Pane {
   sidebar: boolean;
   layer: usize;
   view: usize;
+  divider: usize;
   width: f32;
+  least: f32;
+  most: f32;    // 0: no limit
   shown: boolean;
+  hides: boolean;   // the user can hide it
 }
+
+// A split's panes, and the dividers between them.
+@thread(main)
+class SplitPanes {
+  holdsFirst: boolean;
+  least: f64;
+  panes: Array<usize>;
+  dividers: Array<usize>;
+  widths: Array<f64>;    // not rounded to pixels, as the panes are
+}
+
+// A Tabs: the row of tabs, and under it a layer for each, one of them shown.
+@thread(main)
+class TabPages {
+  bar: usize;
+  layers: Array<usize>;
+  views: Array<usize>;
+}
+
+// A list's rows on screen, by their containers.
+@thread(main)
+class ListRows {
+  height: f32;
+  count: usize;    // all of them
+  shown: Array<usize>;
+  row: @thread(main) (index: usize, container: ViewId) => void;
+  resized: @thread(main) (container: ViewId) => void;
+  removed: @thread(main) (container: ViewId) => void;
+  moved: Option<@thread(main) (index: usize, to: usize) => void>;
+}
+
+// What a split leaves between two panes: a line, with room for the mouse. A
+// page is a window over the rest, so the room can't lie over the panes.
+const dividerWidth: f32 = 5;
+// The same at a sidebar's edge, inside it.
+const edgeWidth: f32 = 5;
+// The least width of a sidebar or an inspector that asks for none.
+const leastPane: f32 = 144;
+// WinUI's row of tabs, and the room around a list row's content.
+const tabsHeight: f32 = 48;
+const rowPadding: f32 = 28;
+// The toolbar, and what's in it: controls WinUI's height, with a gap between
+// two and at each end of a group.
+const toolbarHeight: f32 = 48;
+const toolHeight: f32 = 32;
+const toolGap: f32 = 8;
+const iconWidth: f32 = 40;
+const searchWidth: f32 = 220;
+const leastSearch: f32 = 80;
 
 @thread(main)
 export class WindowsWindow implements NativeWindow {
@@ -63,6 +154,9 @@ export class WindowsWindow implements NativeWindow {
   private panes: Array<Pane>;
   private sidebarWidth: f32;
   private inspectorWidth: f32;
+  private toolbar: Option<Toolbar>;
+  private ticks: Ticks;
+  private shortcut: Option<@thread(main) (index: usize) => boolean>;
   private resized: Option<@thread(main) () => void>;     // listen's
   private closed: Option<@thread(main) () => void>;
   private changed: Option<@thread(main) () => void>;
@@ -75,6 +169,9 @@ export class WindowsWindow implements NativeWindow {
     this.panes = Array<Pane>();
     this.sidebarWidth = spec.sidebarWidth;
     this.inspectorWidth = spec.inspectorWidth;
+    this.toolbar = Option.none;
+    this.ticks = new Ticks({ run: Option.none });
+    this.shortcut = Option.none;
     this.resized = Option.none;
     this.closed = Option.none;
     this.changed = Option.none;
@@ -90,7 +187,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   // What native.h tells about this window. 1 refuses it.
-  internal function heard(kind: i32, view: i32): i32 {
+  internal function heard(inout this, kind: i32, view: i32): i32 {
     if (kind == native.WIN_RESIZED) {
       this.arrange();
       const panes = copy this.panes;
@@ -116,12 +213,49 @@ export class WindowsWindow implements NativeWindow {
       return 0;
     }
     if (kind == native.WIN_DEFAULT) {
-      this.pressDefault();
+      this.pressDefault(view);
+      return 0;
+    }
+    if (kind == native.WIN_SHORTCUT) {
+      const shortcut = this.shortcut;
+      match (shortcut) {
+        some(pressed) => return pressed(usize(view)) ? 1 : 0;
+        none => return 0;
+      }
+    }
+    if (kind == native.WIN_TICK) {
+      this.tick(native.win_event_number());
       return 0;
     }
     const index = usize(view);
-    if (kind == native.WIN_PRESSED || kind == native.WIN_SUBMITTED) {
+    if (kind == native.WIN_PRESSED || kind == native.WIN_SUBMITTED || kind == native.WIN_DISMISSED) {
       run(this.views[index].run);
+      return 0;
+    }
+    if (kind == native.WIN_ROW) {
+      this.showRow(index, usize(native.win_event_number()));
+      return 0;
+    }
+    if (kind == native.WIN_ROW_GONE) {
+      this.dropRow(index);
+      return 0;
+    }
+    if (kind == native.WIN_ROW_MOVED) {
+      const list = this.views[index].list;
+      match (list) {
+        some(rows) => {
+          const moved = rows.moved;
+          match (moved) {
+            some(tell) => tell(usize(native.win_event_number()), usize(native.win_event_place()));
+            none => {}
+          }
+        }
+        none => {}
+      }
+      return 0;
+    }
+    if (kind == native.WIN_PICKED) {
+      this.picks(index, native.win_event_number());
       return 0;
     }
     if (kind == native.WIN_MENU) {
@@ -135,6 +269,18 @@ export class WindowsWindow implements NativeWindow {
     const text: String = String.from(told);
     if (kind == native.WIN_EDITED) {
       this.fieldSays(index, text);
+      return 0;
+    }
+    if (kind == native.WIN_FILES) {
+      const dropped = this.views[index].dropped;
+      const paths = linesOf(in text);
+      match (dropped) {
+        some(take) => match (paths) {
+          some(files) => take(files);
+          none => {}
+        }
+        none => {}
+      }
       return 0;
     }
     return this.pageTold(kind, index, in text);
@@ -161,13 +307,25 @@ export class WindowsWindow implements NativeWindow {
     return Option.none;
   }
 
-  // Colors that differ in light and dark follow the system's change. WinUI's
-  // own follow it by themselves.
+  // Tints, and colors that differ in light and dark, follow the system's
+  // change. The rest of WinUI's own colors follow it by themselves.
   internal function restyle(): void {
     let index: usize = 0;
     while (index < this.views.length) {
-      const color = copy this.views[index].color;
-      if (isAdaptive(in color)) this.style(index);
+      const view = this.views[index];
+      if (view.kind == 0) {   // removed: there's nothing left to paint
+        index = index + 1;
+        continue;
+      }
+      const color = copy view.color;
+      const tint = copy view.tint;
+      const tinted = match (tint) {
+        some(shade) => true;
+        none => false;
+      };
+      if (isAdaptive(in color) || tinted) this.style(index);
+      const box = copy view.box;
+      if (isAdaptive(in box.background) || isAdaptive(in box.border.color)) this.paint(index);
       index = index + 1;
     }
   }
@@ -184,29 +342,74 @@ export class WindowsWindow implements NativeWindow {
     }
   }
 
+  // The user changed a control. Some tell again what Z set, later.
+  private function picks(index: usize, number: f64): void {
+    let control = this.views[index];
+    let value = number;
+    if (control.kind == native.WIN_DIVIDER) {
+      this.slide(index, math.toF32(number));
+      return;
+    }
+    if (control.kind == native.WIN_STEPPER) {
+      value = control.value + number * control.step;
+      if (value > control.most) value = control.most;
+      if (value < control.least) value = control.least;
+    }
+    if (value == control.value && control.kind != native.WIN_LIST) return;
+    // A day the user picked again is no day to WinUI: it stays.
+    if (value < 0 && (control.kind == native.WIN_DATE || control.kind == native.WIN_CALENDAR)) {
+      native.win_number(this.window, i32(index), native.WIN_VALUE, control.value);
+      return;
+    }
+    control.value = value;
+    if (control.kind == native.WIN_TABS) this.showTab(usize(control.parent));
+    const picked = control.picked;
+    match (picked) {
+      some(tell) => tell(value);
+      none => {}
+    }
+  }
+
   private function pageTold(kind: i32, index: usize, in text: String): i32 {
     const pages = copy this.pages;
     for (const page of pages) {
       if (page.view != index) continue;
       if (kind == native.WIN_MESSAGE) page.receive(in text);
       if (kind == native.WIN_REQUEST) page.answer(in text);
+      if (kind == native.WIN_ENDED) page.endedItself();
+      if (kind == native.WIN_RETURNED) {
+        let asker = page;
+        asker.answered(i32(math.floor(native.win_event_number())), in text);
+      }
       if (kind == native.WIN_NAVIGATE) return page.navigates(in text, NavigationTarget.mainFrame) ? 0 : 1;
       if (kind == native.WIN_POPUP) page.navigates(in text, NavigationTarget.newWindow);
     }
     return 0;
   }
 
-  // Return presses the primary button, if it could be clicked.
-  private function pressDefault(): void {
+  // Return presses the primary button, if it could be clicked, of the popover
+  // or sheet around, or of the window's own when that's -1.
+  private function pressDefault(around: i32): void {
     let index: usize = 0;
     while (index < this.views.length) {
       const view = this.views[index];
-      if (view.kind == native.WIN_BUTTON && view.enabled && isPrimary(view.button) && !this.covered(index)) {
+      if (view.kind == native.WIN_BUTTON && view.enabled && isPrimary(view.button) && !this.covered(index) && this.presenter(index) == around) {
         run(view.run);
         return;
       }
       index = index + 1;
     }
+  }
+
+  // The popover or the sheet the view is in, or -1.
+  private function presenter(index: usize): i32 {
+    let at = this.views[index].parent;
+    while (at >= 0) {
+      const around = this.views[usize(at)];
+      if (around.kind == native.WIN_POPOVER || around.kind == native.WIN_SHEET) return at;
+      at = around.parent;
+    }
+    return -1;
   }
 
   // Whether a layer around the view is hidden.
@@ -229,17 +432,239 @@ export class WindowsWindow implements NativeWindow {
     for (const pane of this.panes) {
       if (!pane.shown) continue;
       this.place(pane.view, Frame({ x: pane.sidebar ? 0 : width - pane.width, y: 0, width: pane.width, height: height }));
+      this.place(pane.divider, Frame({ x: pane.sidebar ? pane.width - edgeWidth : width - pane.width, y: 0, width: edgeWidth, height: height }));
       if (pane.sidebar) left = pane.width;
       else right = pane.width;
     }
     const between = width - left - right;
     this.place(0, Frame({ x: left, y: 0, width: between > 0 ? between : 0, height: height }));
+    this.arrangeToolbar(width, left, right);
+  }
+
+  // Each group over its pane, as wide as it needs; a hidden pane's group
+  // stays, beside the content's.
+  private function arrangeToolbar(width: f32, left: f32, right: f32): void {
+    const toolbar = this.toolbar;
+    match (toolbar) {
+      some(shown) => {
+        this.place(shown.bar, Frame({ x: 0, y: -toolbarHeight, width: width, height: toolbarHeight }));
+        const first = this.groupWidth(shown, ToolbarGroup.sidebar);
+        const last = this.groupWidth(shown, ToolbarGroup.inspector);
+        const start = left > first ? left : first;
+        const end = width - (right > last ? right : last);
+        this.placeGroup(shown, ToolbarGroup.sidebar, 0, start);
+        this.placeGroup(shown, ToolbarGroup.content, start, end);
+        this.placeGroup(shown, ToolbarGroup.inspector, end, width);
+      }
+      none => {}
+    }
+  }
+
+  // Without its flexible spaces, and 0 when it has nothing.
+  private function groupWidth(toolbar: Toolbar, group: ToolbarGroup): f32 {
+    let width: f32 = 0;
+    let index: usize = 0;
+    while (index < toolbar.slots.length) {
+      if (toolbar.slots[index].group == group) width = width + this.toolWidth(toolbar, index) + toolGap;
+      index = index + 1;
+    }
+    return width > 0 ? width + toolGap : 0;
+  }
+
+  private function toolWidth(toolbar: Toolbar, index: usize): f32 {
+    match (toolbar.slots[index].kind) {
+      button => return measured(this.window, toolbar.views[index], native.WIN_BUTTON, Option.none).width;
+      search => return searchWidth;
+      space => return iconWidth - toolGap;
+      flexibleSpace => return 0;
+      toggleSidebar => return iconWidth;
+      toggleInspector => return iconWidth;
+    }
+  }
+
+  private function placeGroup(toolbar: Toolbar, group: ToolbarGroup, left: f32, right: f32): void {
+    let flexible: f32 = 0;
+    let searches: f32 = 0;
+    let index: usize = 0;
+    while (index < toolbar.slots.length) {
+      if (toolbar.slots[index].group == group && isFlexible(toolbar.slots[index].kind)) flexible = flexible + 1;
+      if (toolbar.slots[index].group == group && isSearch(toolbar.slots[index].kind)) searches = searches + 1;
+      index = index + 1;
+    }
+    const room = right - left - this.groupWidth(toolbar, group);
+    let extra: f32 = 0;
+    if (flexible > 0 && room > 0) extra = room / flexible;
+    // A search field gives way first.
+    let search = searchWidth;
+    if (searches > 0 && room < 0) search = search + room / searches;
+    if (search < leastSearch) search = leastSearch;
+    let x = left + toolGap;
+    index = 0;
+    while (index < toolbar.slots.length) {
+      if (toolbar.slots[index].group == group) {
+        let width = this.toolWidth(toolbar, index);
+        if (isFlexible(toolbar.slots[index].kind)) width = extra;
+        if (isSearch(toolbar.slots[index].kind)) width = search;
+        if (toolbar.views[index] >= 0) this.place(usize(toolbar.views[index]), Frame({ x: x, y: (toolbarHeight - toolHeight) / 2, width: width, height: toolHeight }));
+        x = x + width + toolGap;
+      }
+      index = index + 1;
+    }
   }
 
   private function place(index: usize, frame: Frame): void {
     let view = this.views[index];
     view.frame = frame;
     native.win_frame(this.window, i32(index), frame.x, frame.y, frame.width, frame.height);
+    if (view.filled >= 0) this.place(usize(view.filled), Frame({ x: 0, y: 0, width: frame.width, height: frame.height }));
+    const split = view.split;
+    match (split) {
+      some(panes) => this.placePanes(panes, frame);
+      none => {}
+    }
+    const tabs = view.tabs;
+    match (tabs) {
+      some(pages) => {
+        this.place(pages.bar, Frame({ x: 0, y: 0, width: frame.width, height: tabsHeight }));
+        const room = frame.height - tabsHeight;
+        for (const page of pages.views) {
+          this.place(page, Frame({ x: 0, y: tabsHeight, width: frame.width, height: room > 0 ? room : 0 }));
+        }
+      }
+      none => {}
+    }
+    const list = view.list;
+    match (list) {
+      some(rows) => {
+        const shown = copy rows.shown;
+        for (const row of shown) {
+          const before = this.views[row].frame.width;
+          this.placeRow(rows, row, frame.width);
+          const resized = rows.resized;
+          if (this.views[row].frame.width != before) resized(ViewId({ index: row }));
+        }
+      }
+      none => {}
+    }
+  }
+
+  // The panes beside each other, on whole pixels, and those whose size
+  // changed told.
+  private function placePanes(split: SplitPanes, frame: Frame): void {
+    if (frame.width <= 0 || split.panes.length == 0) return;
+    let panes = split;
+    const before = copy panes.widths;
+    panes.widths = paneWidths(in before, panes.holdsFirst, panes.least, paneRoom(panes, frame.width));
+    let index: usize = 0;
+    let x: f32 = 0;
+    while (index < panes.panes.length) {
+      const pane = panes.panes[index];
+      const left = this.pixel(x);
+      const width = this.pixel(x + math.toF32(panes.widths[index])) - left;
+      const was = this.views[pane].frame;
+      this.place(pane, Frame({ x: left, y: 0, width: width, height: frame.height }));
+      if (was.width != width || was.height != frame.height) run(this.views[pane].run);
+      x = left + width;
+      if (index < panes.dividers.length) this.place(panes.dividers[index], Frame({ x: x, y: 0, width: dividerWidth, height: frame.height }));
+      x = x + dividerWidth;
+      index = index + 1;
+    }
+  }
+
+  private function pixel(at: f32): f32 {
+    const scale = this.scale();
+    return math.floor(at * scale + 0.5) / scale;
+  }
+
+  // The user drags divider `index` to `x`.
+  private function slide(index: usize, x: f32): void {
+    const all = native.win_width(this.window);
+    for (const kept of this.panes) {
+      if (kept.divider != index) continue;
+      let pane = kept;
+      pane.width = this.pixel(paneWidth(pane, pane.sidebar ? x + edgeWidth : all - x));
+      this.arrange();
+      run(this.views[pane.view].run);
+      run(this.resized);
+      return;
+    }
+    const around = usize(this.views[index].parent);
+    const split = this.views[around].split;
+    match (split) {
+      some(found) => {
+        let panes = found;
+        const frame = this.views[around].frame;
+        let divider: usize = 0;
+        while (panes.dividers[divider] != index) {
+          divider = divider + 1;
+        }
+        const before = copy panes.widths;
+        panes.widths = dragPane(in before, divider, f64(x - this.views[panes.panes[divider]].frame.x), panes.least, paneRoom(panes, frame.width));
+        this.placePanes(panes, frame);
+      }
+      none => {}
+    }
+  }
+
+  private function placeRow(rows: ListRows, row: usize, width: f32): void {
+    const inside = width - rowPadding;
+    this.place(row, Frame({ x: 0, y: 0, width: inside > 0 ? inside : 0, height: rows.height }));
+  }
+
+  // Row `index` of the list came on screen.
+  private function showRow(inout this, list: usize, index: usize): void {
+    const found = this.views[list].list;
+    match (found) {
+      some(shown) => {
+        let rows = shown;
+        const container = this.add(i32(list), native.WIN_CONTAINER);
+        rows.shown.push(container.index);
+        this.placeRow(rows, container.index, this.views[list].frame.width);
+        const row = rows.row;
+        row(index, container);
+      }
+      none => {}
+    }
+  }
+
+  private function dropRow(container: usize): void {
+    const found = this.views[usize(this.views[container].parent)].list;
+    match (found) {
+      some(shown) => {
+        let rows = shown;
+        let kept = Array<usize>();
+        for (const row of rows.shown) {
+          if (row != container) kept.push(row);
+        }
+        rows.shown = move kept;
+        const removed = rows.removed;
+        removed(ViewId({ index: container }));
+      }
+      none => {}
+    }
+  }
+
+  // Shows the page of the tab that's selected, and hides the others'.
+  private function showTab(index: usize): void {
+    const tabs = this.views[index].tabs;
+    match (tabs) {
+      some(pages) => {
+        const selected = this.views[pages.bar].value;
+        let at: usize = 0;
+        while (at < pages.layers.length) {
+          this.hideLayer(pages.layers[at], f64(at) != selected);
+          at = at + 1;
+        }
+      }
+      none => {}
+    }
+  }
+
+  private function hideLayer(index: usize, hidden: boolean): void {
+    let layer = this.views[index];
+    if (layer.hidden == hidden) return;
+    layer.hidden = hidden;
+    this.set(ViewId({ index: index }), native.WIN_HIDDEN, hidden ? 1 : 0);
   }
 
   private function add(inout this, parent: i32, kind: i32): ViewId {
@@ -252,29 +677,30 @@ export class WindowsWindow implements NativeWindow {
       font: Font.text(TextStyle.body),
       color: Color.label,
       button: ButtonKind.standard,
+      tint: Option.none,
+      icon: false,
+      size: ControlSize.regular,
+      value: -1,
+      least: 0,
+      most: 1,
+      step: 1,
+      options: Array<String>(),
+      box: Box(),
+      filled: -1,
       enabled: true,
       hidden: false,
       run: Option.none,
       edited: Option.none,
+      picked: Option.none,
+      dropped: Option.none,
       menu: Option.none,
+      split: Option.none,
+      tabs: Option.none,
+      list: Option.none,
     }));
     native.win_add(this.window, i32(index), parent, kind);
     if (kind != native.WIN_CONTAINER && kind != native.WIN_LAYER) this.style(index);
     return ViewId({ index: index });
-  }
-
-  // An empty container for a view this backend doesn't draw yet.
-  private function stand(inout this, parent: ViewId, what: String): ViewId {
-    missing(what);
-    return this.add(i32(parent.index), native.WIN_CONTAINER);
-  }
-
-  // The same, where the user must not see what goes in it.
-  private function hide(inout this, what: String): ViewId {
-    missing(what);
-    const layer = this.add(-1, native.WIN_LAYER);
-    this.setLayerHidden(layer, true);
-    return this.add(i32(layer.index), native.WIN_CONTAINER);
   }
 
   private function style(index: usize): void {
@@ -283,9 +709,30 @@ export class WindowsWindow implements NativeWindow {
     const color = copy view.color;
     let xaml = "";
     if (view.kind == native.WIN_TEXT) xaml = textXaml(in font, in color, native.win_dark() != 0);
-    if (view.kind == native.WIN_BUTTON) xaml = buttonXaml(view.button);
-    if (view.kind == native.WIN_FIELD) xaml = fieldXaml();
+    if (view.kind == native.WIN_BUTTON) xaml = view.icon ? iconXaml() : buttonXaml(view.button, view.size);
+    const tint = copy view.tint;
+    match (tint) {
+      some(shade) => {
+        const colors = tintXaml(view.button, in shade, native.win_dark() != 0);
+        native.win_tint(this.window, i32(index), colors);
+      }
+      none => {
+        if (view.kind == native.WIN_BUTTON && isPlain(view.button)) {
+          const colors = plainXaml();
+          native.win_tint(this.window, i32(index), colors);
+        }
+      }
+    }
+    if (view.kind == native.WIN_FIELD || view.kind == native.WIN_AREA) xaml = controlXaml("TextBox", view.size);
+    if (view.kind == native.WIN_COMBO) xaml = controlXaml("ComboBox", view.size);
+    if (view.kind == native.WIN_CHECKBOX) xaml = controlXaml("CheckBox", view.size);
     if (xaml != "") native.win_style(this.window, i32(index), xaml);
+  }
+
+  private function paint(index: usize): void {
+    const box = copy this.views[index].box;
+    const xaml = boxXaml(in box, native.win_dark() != 0);
+    native.win_box(this.window, i32(index), xaml, shadowRise(box.shadow), box.radius, box.border.width, box.clip ? 1 : 0);
   }
 
   private function set(view: ViewId, what: i32, value: i32): void {
@@ -322,7 +769,7 @@ export class WindowsWindow implements NativeWindow {
   function state(): WindowState {
     const bits = native.win_state(this.window);
     let state = WindowState({
-      fullscreen: false,
+      fullscreen: (bits & native.WIN_FULL) != 0,
       minimized: (bits & native.WIN_MINIMIZED) != 0,
       zoomed: (bits & native.WIN_ZOOMED) != 0,
       focused: (bits & native.WIN_FOCUSED) != 0,
@@ -335,7 +782,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function setFullscreen(value: boolean): void {
-    if (value) missing("Full screen");
+    native.win_fill(this.window, value ? 1 : 0);
   }
 
   function setMinimized(value: boolean): void {
@@ -384,7 +831,8 @@ export class WindowsWindow implements NativeWindow {
     const view = this.add(i32(layer.index), native.WIN_CONTAINER);
     let kept = this.views[view.index];
     kept.run = Option.some(resized);
-    this.panes.push(new Pane({ sidebar: sidebar, layer: layer.index, view: view.index, width: sidebar ? this.sidebarWidth : this.inspectorWidth, shown: true }));
+    const divider = this.add(i32(layer.index), native.WIN_DIVIDER);
+    this.panes.push(new Pane({ sidebar: sidebar, layer: layer.index, view: view.index, divider: divider.index, width: sidebar ? this.sidebarWidth : this.inspectorWidth, least: leastPane, most: 0, shown: true, hides: true }));
     this.arrange();
     return view;
   }
@@ -394,65 +842,190 @@ export class WindowsWindow implements NativeWindow {
       if (kept.sidebar != isSidebar(pane) || kept.shown == shown) continue;
       let changed = kept;
       changed.shown = shown;
-      let layer = this.views[changed.layer];
-      layer.hidden = !shown;
-      this.set(ViewId({ index: changed.layer }), native.WIN_HIDDEN, shown ? 0 : 1);
+      this.hideLayer(changed.layer, !shown);
       native.win_again(this.window);
     }
   }
 
-  // The user can't drag a pane's edge here yet, so only its width follows.
   function setPaneLimits(pane: WindowPane, limits: PaneLimits): void {
-    if (limits.resizable) missing("Dragging a sidebar's or an inspector's edge");
     for (const kept of this.panes) {
       if (kept.sidebar != isSidebar(pane)) continue;
       let changed = kept;
-      if (limits.maxWidth > 0 && changed.width > limits.maxWidth) changed.width = limits.maxWidth;
-      if (changed.width < limits.minWidth) changed.width = limits.minWidth;
+      changed.least = limits.minWidth > 0 ? limits.minWidth : leastPane;
+      changed.most = limits.maxWidth;
+      changed.hides = limits.collapsible;
+      changed.width = paneWidth(changed, changed.width);
+      this.set(ViewId({ index: changed.divider }), native.WIN_ENABLED, limits.resizable ? 1 : 0);
       native.win_again(this.window);
     }
   }
 
   function setButtonEnabled(button: WindowButton, enabled: boolean): void {
-    if (!enabled) missing("Turning off a title-bar button");
+    const which = match (button) {
+      close => native.WIN_CLOSES;
+      minimize => native.WIN_MINIMIZES;
+      zoom => native.WIN_ZOOMS;
+    };
+    native.win_button(this.window, which, enabled ? 1 : 0);
   }
 
   function setAlwaysOnTop(on: boolean): void {
-    if (on) missing("A window above other apps' windows");
+    native.win_above(this.window, on ? 1 : 0);
   }
 
   function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {
-    if (shortcuts.length > 0) missing("A window's shortcut");
+    this.shortcut = Option.some(pressed);
+    for (const shortcut of shortcuts) {
+      native.win_shortcut(this.window, keyCode(shortcut.key), modifiersOf(in shortcut));
+    }
   }
 
   function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void {
-    missing("A toolbar");
+    const before = this.toolbar;
+    match (before) {
+      some(old) => this.removeView(ViewId({ index: old.bar }));
+      none => {}
+    }
+    const bar = this.add(-1, native.WIN_CONTAINER);
+    let views = Array<i32>();
+    let index: usize = 0;
+    while (index < items.length) {
+      const at = index;
+      const view = match (items[at].kind) {
+        button => this.addTool(bar, move (): void => pressed(at));
+        search => i32(this.addTextField(bar, move (in text: String): void => edited(at, in text), Option.some(move (): void => submitted(at))).index);
+        toggleSidebar => this.addPaneToggle(bar, WindowPane.sidebar);
+        toggleInspector => this.addPaneToggle(bar, WindowPane.inspector);
+        _ => -1;
+      };
+      views.push(view);
+      index = index + 1;
+    }
+    this.toolbar = Option.some(new Toolbar({ bar: bar.index, slots: copy items, views: views }));
+    native.win_tools(this.window, items.length > 0 ? toolbarHeight : 0);
+    this.arrange();
   }
 
-  function setToolbarEnabled(index: usize, enabled: boolean): void {}
-  function setToolbarText(index: usize, in text: String): void {}
-  function setToolbarLabel(index: usize, in label: String): void {}
-  function setToolbarIcon(index: usize, in icon: ImageSource): void {}
+  private function addTool(inout this, bar: ViewId, pressed: @thread(main) () => void): i32 {
+    const button = this.addButton(bar, pressed);
+    this.setButtonKind(button, ButtonKind.plain);
+    return i32(button.index);
+  }
+
+  private function addPaneToggle(inout this, bar: ViewId, pane: WindowPane): i32 {
+    const link = weak this;
+    const button = this.addButton(bar, move (): void => {
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(window) => window.togglePane(pane);
+        failure(error) => {}
+      }
+    });
+    let icon = this.views[button.index];
+    icon.icon = true;
+    this.style(button.index);
+    // U+E90C DockLeft and U+E90D DockRight, in Windows' icon font.
+    const shown = isSidebar(pane) ? "" : "";
+    const name = isSidebar(pane) ? "Sidebar" : "Inspector";
+    this.setText(button, in shown);
+    this.setAccessibilityLabel(button, in name);
+    return i32(button.index);
+  }
+
+  private function togglePane(pane: WindowPane): void {
+    const panes = copy this.panes;
+    for (const kept of panes) {
+      if (kept.sidebar == isSidebar(pane) && kept.hides) this.setPaneShown(pane, !kept.shown);
+    }
+  }
+
+  // The view of the toolbar's item, if it has one.
+  private function tool(index: usize): Option<ViewId> {
+    const toolbar = this.toolbar;
+    match (toolbar) {
+      some(shown) => {
+        if (index < shown.views.length && shown.views[index] >= 0) return Option.some(ViewId({ index: usize(shown.views[index]) }));
+        return Option.none;
+      }
+      none => return Option.none;
+    }
+  }
+
+  function setToolbarEnabled(index: usize, enabled: boolean): void {
+    match (this.tool(index)) {
+      some(view) => this.setEnabled(view, enabled);
+      none => {}
+    }
+  }
+  function setToolbarText(index: usize, in text: String): void {
+    match (this.tool(index)) {
+      some(view) => this.setFieldText(view, in text);
+      none => {}
+    }
+  }
+  function setToolbarLabel(index: usize, in label: String): void {
+    match (this.tool(index)) {
+      some(view) => {
+        if (this.views[view.index].kind == native.WIN_FIELD) {
+          this.setPlaceholder(view, in label);
+          this.setAccessibilityLabel(view, in label);
+        } else {
+          this.setText(view, in label);
+          this.arrange();
+        }
+      }
+      none => {}
+    }
+  }
+  // Its label shows in its place: Windows has none of Apple's symbols.
+  function setToolbarIcon(index: usize, in icon: ImageSource): void {
+    match (in icon) {
+      file(path) => missing("An image in a toolbar button, which shows its label:");
+      symbol(name) => {}
+    }
+  }
 
   function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId {
-    return this.hide("A popover");
+    const popover = this.add(i32(anchor.index), native.WIN_POPOVER);
+    const side = match (edge) {
+      top => 0;
+      bottom => 1;
+      leading => 2;
+      trailing => 3;
+    };
+    this.set(popover, native.WIN_EDGE, side);
+    return this.presented(popover, closed);
   }
 
   function openSheet(inout this, over: ViewId, closed: @thread(main) () => void): ViewId {
-    return this.hide("A sheet");
+    return this.presented(this.add(i32(over.index), native.WIN_SHEET), closed);
   }
 
-  function closePresented(inout this, content: ViewId): void {}
+  private function presented(inout this, view: ViewId, closed: @thread(main) () => void): ViewId {
+    let shown = this.views[view.index];
+    shown.run = Option.some(closed);
+    return this.add(i32(view.index), native.WIN_CONTAINER);
+  }
+
+  // removeView then takes its views, and it, out.
+  function closePresented(inout this, content: ViewId): void {
+    this.set(ViewId({ index: usize(this.views[content.index].parent) }), native.WIN_HIDDEN, 1);
+  }
 
   function setPresentedSize(content: ViewId, size: Size): void {
-    this.place(content.index, Frame({ x: 0, y: 0, width: size.width, height: size.height }));
+    const frame = Frame({ x: 0, y: 0, width: size.width, height: size.height });
+    this.place(content.index, frame);
+    this.place(usize(this.views[content.index].parent), frame);   // which opens it
   }
 
   function release(inout this): void {
     for (const page of this.pages) {
-      page.dispose();
+      let open = page;
+      open.dispose();
     }
     this.pages = Array<WindowsPage>();
+    this.ticks.run = Option.none;
+    this.shortcut = Option.none;
     this.resized = Option.none;
     this.closed = Option.none;
     this.changed = Option.none;
@@ -467,10 +1040,13 @@ export class WindowsWindow implements NativeWindow {
   function removeView(inout this, view: ViewId): Array<ViewId> {
     let removed = Array<ViewId>();
     let index = this.views.length;
-    while (index > view.index) {
+    // A popover's or a sheet's content goes with it.
+    const around = this.presenter(view.index);
+    const outer = around >= 0 && around == this.views[view.index].parent ? usize(around) : view.index;
+    while (index > outer) {
       index = index - 1;
       let gone = this.views[index];
-      if (gone.kind == 0 || !this.within(index, view.index)) continue;
+      if (gone.kind == 0 || !this.within(index, outer)) continue;
       if (gone.kind == native.WIN_WEB) this.dropPage(index);
       native.win_remove(this.window, i32(index));
       removed.push(ViewId({ index: index }));
@@ -495,14 +1071,21 @@ export class WindowsWindow implements NativeWindow {
   private function dropPage(inout this, index: usize): void {
     let kept = Array<WindowsPage>();
     for (const page of this.pages) {
-      if (page.view == index) page.dispose();
-      else kept.push(page);
+      if (page.view == index) {
+        let gone = page;
+        gone.dispose();
+      } else {
+        kept.push(page);
+      }
     }
     this.pages = kept;
   }
 
   function addContainer(inout this, parent: ViewId): ViewId {
-    return this.add(i32(parent.index), native.WIN_CONTAINER);
+    const id = this.add(i32(parent.index), native.WIN_CONTAINER);
+    let around = this.views[parent.index];
+    if (around.kind == native.WIN_PRESSABLE || around.kind == native.WIN_DROP) around.filled = i32(id.index);
+    return id;
   }
 
   function addLayer(inout this, parent: ViewId): ViewId {
@@ -541,55 +1124,125 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: @thread(main) (checked: boolean) => void): ViewId {
-    return this.stand(parent, isSwitch ? "A Switch" : "A Checkbox");
+    const id = this.control(parent, isSwitch ? native.WIN_SWITCH : native.WIN_CHECKBOX, move (value: f64): void => toggled(value != 0));
+    let toggle = this.views[id.index];
+    toggle.value = 0;
+    return id;
+  }
+
+  // A control with a value: `picked` with each one the user sets.
+  private function control(inout this, parent: ViewId, kind: i32, picked: @thread(main) (value: f64) => void): ViewId {
+    const id = this.add(i32(parent.index), kind);
+    let made = this.views[id.index];
+    made.picked = Option.some(picked);
+    return id;
   }
 
   function addSlider(inout this, parent: ViewId, slid: @thread(main) (value: f64) => void): ViewId {
-    return this.stand(parent, "A Slider");
+    const id = this.control(parent, native.WIN_SLIDER, slid);
+    this.setRange(id, 0, 1);
+    return id;
   }
 
   function addTextArea(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void): ViewId {
-    return this.stand(parent, "A TextArea");
+    const id = this.add(i32(parent.index), native.WIN_AREA);
+    let area = this.views[id.index];
+    area.edited = Option.some(edited);
+    return id;
   }
 
   function addStepper(inout this, parent: ViewId, stepped: @thread(main) (value: f64) => void): ViewId {
-    return this.stand(parent, "A Stepper");
+    const id = this.control(parent, native.WIN_STEPPER, stepped);
+    let stepper = this.views[id.index];
+    stepper.value = 0;
+    return id;
   }
 
   function addDatePicker(inout this, parent: ViewId, calendar: boolean, picked: @thread(main) (in date: CalendarDate) => void): ViewId {
-    return this.stand(parent, "A DatePicker");
+    return this.control(parent, calendar ? native.WIN_CALENDAR : native.WIN_DATE, move (value: f64): void => {
+      const day = i32(value);
+      const date = CalendarDate({ year: day / 10000, month: day / 100 % 100, day: day % 100 });
+      picked(in date);
+    });
   }
 
   function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: @thread(main) (index: usize) => void): ViewId {
-    return this.stand(parent, "A Picker");
+    return this.control(parent, segmented ? native.WIN_SEGMENTS : native.WIN_COMBO, move (value: f64): void => {
+      if (value >= 0) chosen(usize(value));
+    });
   }
 
   function addProgress(inout this, parent: ViewId, spinner: boolean, indeterminate: boolean): ViewId {
-    return this.stand(parent, "A Progress");
+    const bar = indeterminate ? native.WIN_BUSY_BAR : native.WIN_BAR;
+    const ring = indeterminate ? native.WIN_BUSY_RING : native.WIN_RING;
+    return this.add(i32(parent.index), spinner ? ring : bar);
   }
 
   function addImage(inout this, parent: ViewId, scaling: ImageScaling): ViewId {
-    return this.stand(parent, "An Image");
+    const id = this.add(i32(parent.index), native.WIN_IMAGE);
+    this.set(id, native.WIN_FILLS, match (scaling) {
+      none => 0;
+      stretch => 1;
+      fit => 2;
+      fill => 3;
+    });
+    return id;
   }
 
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean, minPaneWidth: f32): ViewId {
-    return this.stand(parent, "A Split");
+    const id = this.add(i32(parent.index), native.WIN_CONTAINER);
+    let split = this.views[id.index];
+    split.split = Option.some(new SplitPanes({ holdsFirst: holdsFirst, least: f64(minPaneWidth), panes: Array<usize>(), dividers: Array<usize>(), widths: Array<f64>() }));
+    return id;
   }
 
   function addPane(inout this, split: ViewId, width: f32, resized: @thread(main) () => void): ViewId {
-    return this.stand(split, "A Split");
+    const around = this.views[split.index].split;
+    match (around) {
+      some(found) => {
+        let panes = found;
+        if (panes.panes.length > 0) panes.dividers.push(this.add(i32(split.index), native.WIN_DIVIDER).index);
+        const id = this.add(i32(split.index), native.WIN_CONTAINER);
+        let pane = this.views[id.index];
+        pane.run = Option.some(resized);
+        panes.panes.push(id.index);
+        panes.widths.push(f64(width));
+        return id;
+      }
+      none => return this.add(i32(split.index), native.WIN_CONTAINER);
+    }
   }
 
   function addTabs(inout this, parent: ViewId, selected: @thread(main) (index: usize) => void): ViewId {
-    return this.stand(parent, "A Tabs");
+    const id = this.add(i32(parent.index), native.WIN_CONTAINER);
+    const bar = this.control(id, native.WIN_TABS, move (value: f64): void => selected(usize(value)));
+    let tabs = this.views[id.index];
+    tabs.tabs = Option.some(new TabPages({ bar: bar.index, layers: Array<usize>(), views: Array<usize>() }));
+    return id;
   }
 
+  // The first one is selected.
   function addTab(inout this, tabs: ViewId): ViewId {
-    return this.hide("A Tabs");
+    const layer = this.add(i32(tabs.index), native.WIN_LAYER);
+    const id = this.add(i32(layer.index), native.WIN_CONTAINER);
+    const around = this.views[tabs.index].tabs;
+    match (around) {
+      some(found) => {
+        let pages = found;
+        const bar = ViewId({ index: pages.bar });
+        native.win_option(this.window, i32(pages.bar), i32(pages.layers.length), "");
+        pages.layers.push(layer.index);
+        pages.views.push(id.index);
+        if (pages.layers.length == 1) this.setValue(bar, 0);
+        this.showTab(tabs.index);
+      }
+      none => {}
+    }
+    return id;
   }
 
   function addScroll(inout this, parent: ViewId): ViewId {
-    return this.stand(parent, "A Scroll");
+    return this.add(i32(parent.index), native.WIN_SCROLL);
   }
 
   function addScrollContent(inout this, scroll: ViewId): ViewId {
@@ -598,23 +1251,71 @@ export class WindowsWindow implements NativeWindow {
 
   function visibleRect(scroll: ViewId): Frame {
     const frame = this.views[scroll.index].frame;
-    return Frame({ x: 0, y: 0, width: frame.width, height: frame.height });
+    return Frame({ x: 0, y: native.win_scroll(this.window, i32(scroll.index)), width: frame.width, height: frame.height });
   }
 
-  function scrollTo(scroll: ViewId, y: f32): void {}
+  function scrollTo(scroll: ViewId, y: f32): void {
+    native.win_scroll_to(this.window, i32(scroll.index), y);
+  }
 
   function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
-    return this.stand(parent, "A List");
+    const id = this.control(parent, native.WIN_LIST, move (value: f64): void => selected(value >= 0 ? Option.some(usize(value)) : Option.none));
+    let list = this.views[id.index];
+    list.list = Option.some(new ListRows({ height: rowHeight, count: 0, shown: Array<usize>(), row: row, resized: resized, removed: removed, moved: moved }));
+    native.win_style(this.window, i32(id.index), rowXaml(rowHeight));
+    if (selectable) this.set(id, native.WIN_SELECTABLE, 1);
+    match (in moved) {
+      some(tell) => this.set(id, native.WIN_DRAGS, 1);
+      none => {}
+    }
+    return id;
   }
 
-  function updateRows(list: ViewId, in changes: Array<RowChange>): void {}
+  function updateRows(list: ViewId, in changes: Array<RowChange>): void {
+    const found = this.views[list.index].list;
+    const view = i32(list.index);
+    match (found) {
+      some(all) => {
+        let rows = all;
+        for (const change of changes) {
+          match (in change) {
+            inserted(span) => {
+              native.win_rows_add(this.window, view, i32(span.at), i32(span.count));
+              rows.count = rows.count + span.count;
+            }
+            removed(span) => {
+              native.win_rows_drop(this.window, view, i32(span.at), i32(span.count));
+              rows.count = rows.count - span.count;
+            }
+            moved(step) => native.win_rows_move(this.window, view, i32(step.row), i32(step.to));
+          }
+        }
+      }
+      none => {}
+    }
+  }
 
   function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
-    return this.stand(parent, "A Pressable");
+    const id = this.control(parent, native.WIN_PRESSABLE, move (value: f64): void => {
+      const bits = i32(value);
+      changed(Interaction({
+        hovered: (bits & native.WIN_OVER) != 0,
+        pressed: (bits & native.WIN_DOWN) != 0,
+        focused: (bits & native.WIN_FOCUS) != 0,
+      }));
+    });
+    let made = this.views[id.index];
+    made.run = Option.some(pressed);
+    made.value = 0;
+    return id;
   }
 
   function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId {
-    return this.stand(parent, "A DropTarget");
+    const id = this.control(parent, native.WIN_DROP, move (value: f64): void => over(value != 0));
+    let target = this.views[id.index];
+    target.dropped = Option.some(dropped);
+    target.value = 0;
+    return id;
   }
 
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
@@ -686,45 +1387,160 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
-    missing("A container's background, border and shadow");
+    let container = this.views[view.index];
+    container.box = copy box;
+    this.paint(view.index);
+    // shortcut: WinUI eases it one way, whatever the curve; a Composition
+    // animation when an app needs the others.
+    const seconds = match (animation) {
+      some(how) => how.duration;
+      none => 0.0;
+    };
+    native.win_fade(this.window, i32(view.index), f64(box.opacity), seconds);
   }
 
   function setControlSize(view: ViewId, size: ControlSize): void {
-    missing("A control's size");
+    let control = this.views[view.index];
+    control.size = size;
+    this.style(view.index);
   }
 
   function setTint(view: ViewId, in color: Color): void {
-    missing("A tint");
+    let button = this.views[view.index];
+    if (button.kind != native.WIN_BUTTON) return;   // an image's is for Apple's symbols
+    button.tint = Option.some(copy color);
+    this.style(view.index);
   }
 
-  // The views these set aren't drawn yet, and said so when they were added.
-  function setAccessibilityLabel(view: ViewId, in label: String): void {}
-  function setOn(view: ViewId, checked: boolean): void {}
-  function setRange(view: ViewId, min: f64, max: f64): void {}
-  function setStep(view: ViewId, step: f64): void {}
-  function setTabLabel(tab: ViewId, in label: String): void {}
-  function setValue(view: ViewId, value: f64): void {}
-  function setDate(view: ViewId, in date: CalendarDate): void {}
-  function setOptions(view: ViewId, in options: Array<String>): boolean {
-    return false;
+  function setAccessibilityLabel(view: ViewId, in label: String): void {
+    native.win_label(this.window, i32(view.index), label);
   }
-  function setSelection(view: ViewId, index: usize): void {}
-  function setImage(view: ViewId, in source: ImageSource): void {}
+
+  function setOn(view: ViewId, checked: boolean): void {
+    this.setValue(view, checked ? 1 : 0);
+  }
+
+  function setRange(view: ViewId, min: f64, max: f64): void {
+    let control = this.views[view.index];
+    control.least = min;
+    control.most = max;
+    native.win_number(this.window, i32(view.index), native.WIN_LEAST, min);
+    native.win_number(this.window, i32(view.index), native.WIN_MOST, max);
+  }
+
+  function setStep(view: ViewId, step: f64): void {
+    let stepper = this.views[view.index];
+    stepper.step = step;
+  }
+
+  function setValue(view: ViewId, value: f64): void {
+    let control = this.views[view.index];
+    if (control.value == value) return;
+    control.value = value;
+    native.win_number(this.window, i32(view.index), native.WIN_VALUE, value);
+  }
+
+  function setDate(view: ViewId, in date: CalendarDate): void {
+    this.setValue(view, f64(date.year * 10000 + date.month * 100 + date.day));
+  }
+
+  function setOptions(view: ViewId, in options: Array<String>): boolean {
+    let choice = this.views[view.index];
+    const shown = copy choice.options;
+    if (sameTexts(in shown, in options)) return false;
+    choice.options = copy options;
+    choice.value = -1;
+    native.win_options_drop(this.window, i32(view.index));
+    let index: usize = 0;
+    while (index < options.length) {
+      const option = copy options[index];
+      native.win_option(this.window, i32(view.index), i32(index), option);
+      index = index + 1;
+    }
+    return true;
+  }
+
+  function setSelection(view: ViewId, index: usize): void {
+    const tabs = this.views[view.index].tabs;
+    match (tabs) {
+      some(pages) => {
+        if (index >= pages.layers.length) return;
+        this.setValue(ViewId({ index: pages.bar }), f64(index));
+        this.showTab(view.index);
+        return;
+      }
+      none => {}
+    }
+    const list = this.views[view.index].list;
+    match (list) {
+      some(rows) => {
+        // Rows that came or went moved the selected one: always said again.
+        const row = index < rows.count ? f64(index) : -1.0;
+        let shown = this.views[view.index];
+        shown.value = row;
+        native.win_number(this.window, i32(view.index), native.WIN_VALUE, row);
+        return;
+      }
+      none => {}
+    }
+    const options = copy this.views[view.index].options;
+    this.setValue(view, index < options.length ? f64(index) : -1);
+  }
+
+  function setTabLabel(tab: ViewId, in label: String): void {
+    const tabs = this.views[usize(this.views[usize(this.views[tab.index].parent)].parent)].tabs;
+    match (tabs) {
+      some(pages) => {
+        let index: usize = 0;
+        while (index < pages.views.length) {
+          if (pages.views[index] == tab.index) native.win_option(this.window, i32(pages.bar), i32(index), label);
+          index = index + 1;
+        }
+      }
+      none => {}
+    }
+  }
+
+  function setImage(view: ViewId, in source: ImageSource): void {
+    match (in source) {
+      file(path) => {
+        const beside = native.win_folder();
+        const base: String = String.from(beside);
+        const file = `${base}/${path}`;
+        if (native.win_image(this.window, i32(view.index), file) == 0) console.log(`No image Zapp can read at ${file}, so it shows nothing`);
+      }
+      symbol(name) => {
+        native.win_image(this.window, i32(view.index), "");
+        console.log(`"${name}" is one of Apple's symbols, which Windows doesn't have, so it shows nothing`);
+      }
+    }
+  }
 
   function setPageZoom(view: ViewId, zoom: f64): void {
-    if (zoom != 1) missing("A page's zoom");
+    native.win_page_zoom(this.window, i32(view.index), zoom);
   }
 
   function pageAction(view: ViewId, action: PageAction): void {
-    missing("Reloading a page from Z");
+    for (const page of this.pages) {
+      if (page.view == view.index) page.act(action);
+    }
   }
 
   function evaluateScript(view: ViewId, in script: String, done: @thread(main) (answer: ScriptAnswer) => void): void {
-    done(ScriptAnswer.failed("Running a script in a page isn't on Windows yet"));
+    for (const page of this.pages) {
+      if (page.view != view.index) continue;
+      let asked = page;
+      asked.run(in script, done);
+      return;
+    }
+    done(ScriptAnswer.failed("The page closed."));
   }
 
   function setProcessEnded(inout this, view: ViewId, ended: @thread(main) () => void): void {
-    missing("A page's onProcessEnded");
+    for (const page of this.pages) {
+      let kept = page;
+      if (kept.view == view.index) kept.ended = Option.some(ended);
+    }
   }
 
   function size(view: ViewId): Size {
@@ -736,12 +1552,29 @@ export class WindowsWindow implements NativeWindow {
     this.place(view.index, frame);
   }
 
-  // Changes show at once until animations come.
   function startTicks(tick: @thread(main) (time: f64) => boolean): boolean {
-    return false;
+    if (native.win_tick(this.window, 1) == 0) return false;
+    let ticks = this.ticks;
+    ticks.run = Option.some(tick);
+    return true;
   }
 
-  function setClipped(view: ViewId, clipped: boolean): void {}
+  private function tick(time: f64): void {
+    let ticks = this.ticks;
+    const going = ticks.run;
+    match (going) {
+      some(step) => {
+        if (step(time)) return;
+        ticks.run = Option.none;
+      }
+      none => {}
+    }
+    native.win_tick(this.window, 0);
+  }
+
+  function setClipped(view: ViewId, clipped: boolean): void {
+    this.set(view, native.WIN_CLIPPED, clipped ? 1 : 0);
+  }
 
   function measure(view: ViewId): Measure {
     const window = this.window;
@@ -757,6 +1590,40 @@ export class WindowsWindow implements NativeWindow {
   }
 }
 
+function isPlain(kind: ButtonKind): boolean {
+  return match (kind) {
+    plain => true;
+    _ => false;
+  };
+}
+
+function isSearch(kind: ToolbarKind): boolean {
+  return match (kind) {
+    search => true;
+    _ => false;
+  };
+}
+
+function isFlexible(kind: ToolbarKind): boolean {
+  return match (kind) {
+    flexibleSpace => true;
+    _ => false;
+  };
+}
+
+// What a split has for its panes, without its dividers.
+@thread(main)
+function paneRoom(split: SplitPanes, width: f32): f64 {
+  return f64(width) - f64(dividerWidth) * f64(split.dividers.length);
+}
+
+// `width`, within the sidebar's or the inspector's limits.
+@thread(main)
+function paneWidth(pane: Pane, width: f32): f32 {
+  if (width < pane.least) return pane.least;
+  return pane.most > 0 && width > pane.most ? pane.most : width;
+}
+
 // How big WinUI wants the view.
 function measured(window: i32, view: i32, kind: i32, offered: Option<f32>): Size {
   let available: f32 = 0;   // any width
@@ -769,11 +1636,22 @@ function measured(window: i32, view: i32, kind: i32, offered: Option<f32>): Size
   let width: f32;
   let height: f32;
   native.win_measure(window, view, available, out width, out height);
+  if (kind == native.WIN_AREA) return Size({ width: 0, height: 0 });   // it scrolls
   if (kind == native.WIN_FIELD) return Size({ width: 0, height: height });   // as wide as its row lets it be
   if (kind != native.WIN_TEXT) return Size({ width: width, height: height });
   // A text exactly as wide as its line can wrap once it's drawn.
   const roomy = width + 1;
   return Size({ width: available > 0 && roomy > available ? available : roomy, height: height });
+}
+
+function sameTexts(in one: Array<String>, in other: Array<String>): boolean {
+  if (one.length != other.length) return false;
+  let index: usize = 0;
+  while (index < one.length) {
+    if (one[index] != other[index]) return false;
+    index = index + 1;
+  }
+  return true;
 }
 
 @thread(main)
