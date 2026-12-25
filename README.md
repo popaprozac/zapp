@@ -95,10 +95,10 @@ z check packages/signals/src/signals.zs
 z test packages/signals/tests/signals.test.zs
 z check packages/layout/src/layout.zs
 z test packages/layout/tests/layout.test.zs
-for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate menu devserver tray updates; do z test packages/zapp/tests/$t.test.zs; done
+for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate windows menu devserver tray updates; do z test packages/zapp/tests/$t.test.zs; done
 for t in native hybrid web; do (cd templates/$t && bun ../../packages/js/zx/src/cli.ts) && z check templates/$t/app.zs; done
 z check examples/minimal/main.zs
 (cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs
 for e in window menu dialog notification tray shortcuts split sidebar-inspector hybrid web pages; do (cd examples/$e && bun ../../packages/js/zx/src/cli.ts) && z check examples/$e/main.zs; done
-bun scripts/check-platform.ts     # platform code only in src/macos/ and target.zs
+bun scripts/check-platform.ts     # platform code only in src/macos/, src/windows/ and target.zs
 ```

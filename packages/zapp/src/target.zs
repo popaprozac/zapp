@@ -1,6 +1,6 @@
-// The backend this build targets: the one file outside src/macos/ that names
-// it. Every other module reaches the platform through platform(), the Host
-// that App holds, and the traits in platform.zs.
+// The backend this build targets: the one file outside src/macos/ and
+// src/windows/ that names either. Every other module reaches the platform
+// through platform(), the Host that App holds, and the traits in platform.zs.
 //
 // Each backend's backend.zs exports platform() and platformHost(). Z keeps
 // only the re-export marked for the target's platform (z.json's
@@ -12,3 +12,6 @@ import { target } from "std/target";
 
 @if(target.macos)
 export { platform, platformHost } from "./macos/backend.zs";
+
+@if(target.windows)
+export { platform, platformHost } from "./windows/backend.zs";

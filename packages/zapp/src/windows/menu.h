@@ -1,0 +1,395 @@
+// native.h's menus: WinUI's MenuBar at the top of each window, and
+// MenuFlyouts for views' context menus and pages' menus. A menu here is a
+// list Z describes; each place that shows it makes controls of its own.
+typedef struct {
+  int32_t kind, parent, flags, key, modifiers;   // parent -1: the menu itself
+  char *title, *keys;
+} win_item;
+typedef struct { int32_t count; win_item *items; } win_menu;
+static win_menu **win_menus;   // by number, NULL once dropped
+static int32_t win_menu_count;
+// Pages' menus being shown, and the item chosen or -1. More than one when a
+// click opens the next before WinUI says that the last has closed.
+static struct { int32_t menu, picked; IFlyoutBase *base; } win_pops[8];
+static int32_t win_pop_count;
+static void *win_showing;      // the control WIN_SHOWS is about
+
+static win_menu *win_menu_at(int32_t menu) { return menu > 0 && menu < win_menu_count ? win_menus[menu] : NULL; }
+static inline int32_t win_menu_new(void) {
+  int32_t menu = 1;   // 0 is no menu
+  while (menu < win_menu_count && win_menus[menu]) menu++;
+  if (menu >= win_menu_count) {
+    win_menu_count = menu + 1;
+    win_menus = realloc(win_menus, (size_t)win_menu_count * sizeof *win_menus);
+  }
+  win_menus[menu] = calloc(1, sizeof **win_menus);
+  return menu;
+}
+static inline int32_t win_menu_add(int32_t menu, int32_t parent, int32_t kind, const char *title, int32_t flags) {
+  win_menu *m = win_menu_at(menu);
+  if (!m) return -1;
+  m->items = realloc(m->items, (size_t)(m->count + 1) * sizeof *m->items);
+  m->items[m->count] = (win_item){ .kind = kind, .parent = parent, .flags = flags, .title = _strdup(title) };
+  return m->count++;
+}
+static inline void win_menu_keys(int32_t menu, int32_t item, const char *shown, int32_t key, int32_t modifiers) {
+  win_menu *m = win_menu_at(menu);
+  if (!m || item < 0 || item >= m->count) return;
+  free(m->items[item].keys);
+  m->items[item].keys = _strdup(shown);
+  m->items[item].key = key;
+  m->items[item].modifiers = modifiers;
+}
+static inline void win_menu_drop(int32_t menu) {
+  win_menu *m = win_menu_at(menu);
+  if (!m) return;
+  for (int32_t i = 0; i < m->count; i++) {
+    free(m->items[i].title);
+    free(m->items[i].keys);
+  }
+  free(m->items);
+  free(m);
+  win_menus[menu] = NULL;
+}
+
+// An item's control was put on screen, or clicked; or a view's menu is about
+// to open; or a page's menu closed.
+enum { WIN_POPPED = 300 };
+static void win_menu_fill(int32_t menu, int32_t parent, void *list);
+static HRESULT win_menu_event(void *self, void *sender, void *details) {
+  (void)details;
+  win_handler *h = self;
+  if (h->kind == WIN_SHOWS) {
+    void *before = win_showing;
+    win_showing = sender;
+    win_tell(WIN_SHOWS, h->window, h->view, NULL);
+    win_showing = before;
+  } else if (h->kind == WIN_CHOSEN) {
+    for (int32_t i = 0; i < win_pop_count; i++) {
+      if (win_pops[i].menu != h->window) continue;
+      win_pops[i].picked = h->view;
+      return S_OK;
+    }
+    PostMessageW(win_app, WM_APP, WIN_CHOSEN, MAKELPARAM(h->window, h->view));   // once the menu has closed
+  } else if (h->kind == WIN_POPPED) {
+    win_pops[h->view].menu = 0;
+  } else if (h->kind == WIN_MENU) {
+    IMenuFlyout *flyout = WIN_AS(IMenuFlyout, sender);
+    void *list = NULL;
+    flyout->v->get_Items(flyout, &list);
+    win_list(list)->clear(list);
+    win_menu_fill(win_tell(WIN_MENU, h->window, h->view, NULL), -1, list);
+    win_release(list);
+    win_release(flyout);
+    PostMessageW(win_app, WM_APP, WIN_MENU, 0);   // under a still mouse, WinUI's menu keeps the busy cursor
+  }
+  return S_OK;
+}
+static const win_event_table win_menu_table = { win_handler_query, win_handler_keep, win_handler_drop, win_menu_event };
+// EventHandler of Object, whose id Windows works out from its type.
+static const GUID win_object_event = { 0xc50898f6, 0xc536, 0x5f47, { 0x85, 0x83, 0x8b, 0x2c, 0x24, 0x38, 0xa1, 0x3b } };
+
+static void win_item_put(void *element, const char *title, int32_t flags) {
+  IMenuFlyoutItem *item = WIN_AS(IMenuFlyoutItem, element);
+  HSTRING text = win_string_utf8(title);
+  item->v->put_Text(item, text);
+  win_ro.drop(text);
+  win_release(item);
+  IControl *control = WIN_AS(IControl, element);
+  control->v->put_IsEnabled(control, (flags & WIN_ITEM_ON) != 0);
+  win_release(control);
+  IUIElement *shown = WIN_AS(IUIElement, element);
+  shown->v->put_Visibility(shown, (flags & WIN_ITEM_HIDDEN) != 0);
+  win_release(shown);
+  IToggleMenuFlyoutItem *toggle = WIN_AS(IToggleMenuFlyoutItem, element);
+  if (toggle) toggle->v->put_IsChecked(toggle, (flags & WIN_ITEM_CHECKED) != 0);
+  win_release(toggle);
+}
+static inline void win_menu_item(const char *title, int32_t flags) { if (win_showing) win_item_put(win_showing, title, flags); }
+
+// Puts controls for the items in `parent` into a WinUI list. A line shows
+// only between two of them.
+static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
+  win_menu *m = win_menu_at(menu);
+  bool any = false, line = false;
+  for (int32_t i = 0; m && i < m->count; i++) {
+    win_item *item = &m->items[i];
+    if (item->parent != parent) continue;
+    if (item->kind == WIN_SEPARATOR) {
+      line = any;
+      continue;
+    }
+    for (int pass = line ? 0 : 1; pass < 2; pass++) {
+      void *element = NULL;
+      if (pass == 0) {
+        element = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyoutSeparator", &ID_IMenuFlyoutSeparatorFactory);
+      } else if (item->kind == WIN_SUBMENU) {
+        element = win_new(L"Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem");
+        IMenuFlyoutSubItem *sub = WIN_AS(IMenuFlyoutSubItem, element);
+        HSTRING text = win_string_utf8(item->title);
+        void *inner = NULL;
+        sub->v->put_Text(sub, text);
+        sub->v->get_Items(sub, &inner);
+        win_menu_fill(menu, i, inner);
+        win_ro.drop(text);
+        win_release(inner);
+        win_release(sub);
+      } else {
+        element = item->flags & WIN_ITEM_CHECKS ? win_new_open(L"Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem", &ID_IToggleMenuFlyoutItemFactory) : win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyoutItem", &ID_IMenuFlyoutItemFactory);
+        win_item_put(element, item->title, item->flags);
+        IMenuFlyoutItem *made = WIN_AS(IMenuFlyoutItem, element);
+        Windows_Foundation_EventRegistrationToken token;
+        win_handler *chosen = win_handler_make(&win_menu_table, &ID_RoutedEventHandler, WIN_CHOSEN, menu, i);
+        made->v->add_Click(made, chosen, &token);
+        win_handler_drop(chosen);
+        if (item->keys) {
+          HSTRING keys = win_string_utf8(item->keys);
+          made->v->put_KeyboardAcceleratorTextOverride(made, keys);
+          win_ro.drop(keys);
+        }
+        win_release(made);
+        IFrameworkElement *placed = WIN_AS(IFrameworkElement, element);
+        win_handler *shows = win_handler_make(&win_menu_table, &ID_RoutedEventHandler, WIN_SHOWS, menu, i);
+        placed->v->add_Loaded(placed, shows, &token);
+        win_handler_drop(shows);
+        win_release(placed);
+      }
+      void *entry = win_as(element, &ID_IMenuFlyoutItemBase);
+      win_failed("add a menu item", win_list(list)->append(list, entry));
+      win_release(entry);
+      win_release(element);
+    }
+    any = true;
+    line = false;
+  }
+}
+
+// Gives the window the app's menu bar, in place of any it has. Its content
+// keeps its size: the window grows or shrinks by the bar.
+static void win_bar_open(win_window *w) {
+  float width = win_width(w->number), height = win_height(w->number), top = win_bar ? WIN_BAR_HEIGHT : 0;
+  if (win_bar) win_island_open(w);
+  if (!w->island) return;
+  IPanel *whole = WIN_AS(IPanel, w->whole);
+  void *children = NULL;
+  whole->v->get_Children(whole, &children);
+  win_release(whole);
+  if (w->bar) win_list(children)->remove_at(children, 0);
+  win_release(w->bar);
+  w->bar = NULL;
+  if (win_bar) {
+    w->bar = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuBar", &ID_IMenuBarFactory);
+    IMenuBar *bar = WIN_AS(IMenuBar, w->bar);
+    void *titles = NULL, *element = WIN_AS(IUIElement, w->bar);
+    bar->v->get_Items(bar, &titles);
+    win_menu *m = win_menu_at(win_bar);
+    for (int32_t i = 0; m && i < m->count; i++) {
+      if (m->items[i].parent != -1 || m->items[i].kind != WIN_SUBMENU) continue;
+      void *made = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuBarItem", &ID_IMenuBarItemFactory), *list = NULL;
+      IMenuBarItem *title = WIN_AS(IMenuBarItem, made);
+      HSTRING text = win_string_utf8(m->items[i].title);
+      title->v->put_Title(title, text);
+      title->v->get_Items(title, &list);
+      win_menu_fill(win_bar, i, list);
+      win_failed("add a menu", win_list(titles)->append(titles, title));
+      win_ro.drop(text);
+      win_release(list);
+      win_release(title);
+      win_release(made);
+    }
+    win_list(children)->insert_at(children, 0, element);   // first, so Tab and F10 come to it first
+    win_release(element);
+    win_release(titles);
+    win_release(bar);
+  }
+  win_release(children);
+  if (top != w->top) {
+    w->top = top;
+    if (!IsZoomed(w->handle)) win_resize(w->number, width, height);
+  }
+  IUIElement *root = WIN_AS(IUIElement, w->root);
+  win_canvas->v->SetTop(win_canvas, root, w->top);
+  win_release(root);
+  win_island_size(w);
+  win_webs_place(w, true);
+}
+// Whether the bar had the focus, which then goes back to the view that had
+// it before.
+static bool win_bar_leave(win_window *w) {
+  if (!w->bar) return false;
+  bool had = false;
+  IMenuBar *bar = WIN_AS(IMenuBar, w->bar);
+  void *titles = NULL;
+  uint32_t count = 0;
+  bar->v->get_Items(bar, &titles);
+  win_list(titles)->size(titles, &count);
+  for (uint32_t i = 0; i < count; i++) {
+    void *title = NULL;
+    int32_t state = 0;
+    win_list(titles)->at(titles, i, &title);
+    IUIElement *element = WIN_AS(IUIElement, title);
+    element->v->get_FocusState(element, &state);
+    had |= state != 0;
+    win_release(element);
+    win_release(title);
+  }
+  win_release(titles);
+  win_release(bar);
+  if (had && w->acting >= 0) win_focus(w->number, w->acting, 1);
+  return had;
+}
+static inline void win_menu_bar(int32_t menu) {
+  win_bar = menu;
+  for (int32_t i = 1; i < win_count; i++) if (win_all[i]) {
+    win_bar_open(win_all[i]);
+    win_again(i);
+  }
+}
+
+// Whether the key ran an item of the menu bar. It comes before what has the
+// focus, as a menu's keys do.
+static bool win_menu_ran(int32_t key) {
+  win_menu *m = win_menu_at(win_bar);
+  if (!m || GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0) return false;
+  int32_t held = (GetKeyState(VK_CONTROL) < 0 ? WIN_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? WIN_SHIFT : 0) | (GetKeyState(VK_MENU) < 0 ? WIN_ALT : 0);
+  for (int32_t i = 0; i < m->count; i++) {
+    if (m->items[i].key == key && m->items[i].modifiers == held) return win_tell(WIN_KEY, win_bar, i, NULL) != 0;
+  }
+  return false;
+}
+// Alt on its own, or F10: to the menu bar, or back from it.
+static bool win_bar_key(win_window *w, int32_t key, bool down) {
+  bool go = down ? key == VK_F10 && GetKeyState(VK_SHIFT) >= 0 : key == VK_MENU && win_alt;
+  win_alt = down && key == VK_MENU && GetKeyState(VK_CONTROL) >= 0;   // with Ctrl it's AltGr
+  if (!go || !w->bar) return false;
+  if (!win_bar_leave(w)) win_island_enter(w, false);
+  return true;
+}
+static bool win_menu_key(MSG *message) {
+  bool down = message->message == WM_KEYDOWN || message->message == WM_SYSKEYDOWN;
+  if (!win_bar || (!down && message->message != WM_KEYUP && message->message != WM_SYSKEYUP)) return false;
+  HWND top = GetAncestor(message->hwnd, GA_ROOT);
+  for (int32_t i = 1; i < win_count; i++) {
+    if (!win_all[i] || win_all[i]->handle != top) continue;
+    int32_t key = (int32_t)message->wParam;
+    if (win_bar_key(win_all[i], key, down)) return true;
+    return down && ((key == VK_ESCAPE && win_bar_leave(win_all[i])) || win_menu_ran(key));
+  }
+  return false;   // an open menu's own keys
+}
+
+// Gives the view a menu that Z makes each time it opens.
+static void win_element_menu(win_window *w, int32_t view) {
+  win_view *v = &w->views[view];
+  if (!v->menu || !v->element) return;
+  IFlyoutBase *base = NULL;
+  void *flyout = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyout", &ID_IMenuFlyoutFactory);
+  base = WIN_AS(IFlyoutBase, flyout);
+  Windows_Foundation_EventRegistrationToken token;
+  win_handler *opens = win_handler_make(&win_menu_table, &win_object_event, WIN_MENU, w->number, view);
+  base->v->add_Opening(base, opens, &token);
+  win_handler_drop(opens);
+  IUIElement *element = WIN_AS(IUIElement, v->element);
+  element->v->put_ContextFlyout(element, base);
+  win_release(element);
+  win_release(base);
+  win_release(flyout);
+  // WinUI passes clicks through a container that paints nothing.
+  if (v->kind == WIN_CONTAINER) win_style(w->number, view, "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Canvas'><Setter Property='Background' Value='Transparent'/></Style>");
+}
+static inline void win_menu_of(int32_t window, int32_t view) {
+  win_window *w = win_find(window);
+  win_view *v = win_at(w, view);
+  if (!v) return;
+  v->menu = true;
+  win_element_menu(w, view);
+}
+
+// Shows `menu` in the window until it closes: the chosen item, or -1. It
+// opens at the mouse, or at (x, y) in the page the mouse is over.
+static inline int32_t win_menu_pop(int32_t menu, int32_t window, int32_t placed, float x, float y) {
+  win_window *w = win_find(window);
+  int32_t depth = win_pop_count;
+  if (!w || !win_menu_at(menu) || depth == 8) return -1;
+  if (depth && win_pops[depth - 1].menu) win_pops[depth - 1].base->v->Hide(win_pops[depth - 1].base);
+  int32_t page = -1;
+  for (int32_t i = 0; i < w->webs; i++) if (win_web_focused(&w->views[w->web_views[i]])) page = w->web_views[i];
+  win_island_open(w);
+  IFrameworkElement *root = WIN_AS(IFrameworkElement, w->root);
+  uint8_t loaded = 0;
+  while (win_find(window) && SUCCEEDED(root->v->get_IsLoaded(root, &loaded)) && !loaded && win_step()) {}
+  win_release(root);
+  if (!win_find(window) || !loaded) return -1;
+  POINT mouse;
+  GetCursorPos(&mouse);
+  ScreenToClient(w->handle, &mouse);
+  Windows_Foundation_Point at = { mouse.x / w->scale, mouse.y / w->scale - w->top };
+  for (int32_t i = 0; placed && i < w->webs; i++) {
+    win_web *p = w->views[w->web_views[i]].web;
+    if (!p->controller || win_covered(w, w->web_views[i], false) || (w->webs > 1 && !PtInRect(&p->place, mouse))) continue;
+    double zoom = 1;
+    ((ICoreWebView2Controller *)p->controller)->v->get_ZoomFactor(p->controller, &zoom);
+    at = (Windows_Foundation_Point){ p->place.left / w->scale + x * (float)zoom, p->place.top / w->scale - w->top + y * (float)zoom };
+  }
+  void *made = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyout", &ID_IMenuFlyoutFactory), *list = NULL;
+  IMenuFlyout *flyout = WIN_AS(IMenuFlyout, made);
+  IFlyoutBase *base = WIN_AS(IFlyoutBase, made);
+  IUIElement *over = WIN_AS(IUIElement, w->root);
+  flyout->v->get_Items(flyout, &list);
+  win_menu_fill(menu, -1, list);
+  Windows_Foundation_EventRegistrationToken token;
+  win_handler *closed = win_handler_make(&win_menu_table, &win_object_event, WIN_POPPED, window, depth);
+  base->v->add_Closed(base, closed, &token);
+  win_handler_drop(closed);
+  SetFocus(win_island_handle(w));   // from the page, for the menu's keys
+  win_pops[depth].menu = menu;
+  win_pops[depth].picked = -1;
+  win_pops[depth].base = base;
+  win_pop_count++;
+  if (win_failed("show a menu", flyout->v->ShowAt(flyout, over, at))) win_pops[depth].menu = 0;
+  while (win_pops[depth].menu && win_find(window) && win_step()) {}
+  win_pop_count--;
+  win_release(over);
+  win_release(list);
+  win_release(base);
+  win_release(flyout);
+  win_release(made);
+  // Unless a click in the page closed the menu, and moved the focus already.
+  if (page >= 0 && !depth && win_find(window) && !win_web_focused(&w->views[page])) win_web_focus(&w->views[page]);
+  return win_pops[depth].picked;
+}
+
+// Undo to Select all, for the field or the page the user was last in: the
+// menu has the focus while it's open.
+static inline int32_t win_edits(int32_t window) {
+  win_window *w = win_find(window);
+  win_view *v = w ? win_at(w, w->acting) : NULL;
+  return v && (v->kind == WIN_FIELD || v->kind == WIN_WEB);
+}
+static inline void win_edit(int32_t window, int32_t what) {
+  if (!win_edits(window)) return;
+  win_window *w = win_find(window);
+  win_view *v = win_at(w, w->acting);
+  if (v->kind == WIN_WEB) {
+    static const struct { char key; const wchar_t *command; } edits[] = { { 0, L"" }, { 'Z', L"undo" }, { 'Y', L"redo" }, { 'X', L"cut" }, { 'C', L"copy" }, { 'V', L"paste" }, { 'A', L"selectAll" } };
+    ICoreWebView2 *web = v->web->web;
+    if (!web) return;
+    win_web_focus(v);
+    // As the key would: a page can't run paste itself.
+    wchar_t call[300];
+    swprintf(call, 300, L"{\"type\":\"rawKeyDown\",\"modifiers\":2,\"windowsVirtualKeyCode\":%d,\"code\":\"Key%c\",\"key\":\"%c\",\"commands\":[\"%ls\"]}", edits[what].key, edits[what].key, edits[what].key | 32, edits[what].command);
+    web->v->CallDevToolsProtocolMethod(web, L"Input.dispatchKeyEvent", call, NULL);
+    swprintf(call, 300, L"{\"type\":\"keyUp\",\"modifiers\":2,\"windowsVirtualKeyCode\":%d,\"code\":\"Key%c\",\"key\":\"%c\"}", edits[what].key, edits[what].key, edits[what].key | 32);
+    web->v->CallDevToolsProtocolMethod(web, L"Input.dispatchKeyEvent", call, NULL);
+    return;
+  }
+  win_element_focus(v);
+  ITextBox *field = WIN_AS(ITextBox, v->element);
+  if (what == WIN_UNDO) field->v->Undo(field);
+  if (what == WIN_REDO) field->v->Redo(field);
+  if (what == WIN_CUT) field->v->CutSelectionToClipboard(field);
+  if (what == WIN_COPY) field->v->CopySelectionToClipboard(field);
+  if (what == WIN_PASTE) field->v->PasteFromClipboard(field);
+  if (what == WIN_SELECT_ALL) field->v->SelectAll(field);
+  win_release(field);
+}

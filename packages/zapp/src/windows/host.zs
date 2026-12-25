@@ -1,0 +1,247 @@
+// The Windows app: its event loop, its windows, its look and its displays.
+
+import { OnceLifetime } from "std/sync";
+import { thread } from "std/thread";
+import { Frame } from "layout";
+import { Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
+import { Menu, Shortcut } from "../menu.zs";
+import { NotificationClick } from "../platform.zs";
+import { Dialogs, publishDialogs } from "./dialog.zs";
+import { WindowsMenu, isStandard } from "./menu.zs";
+import { missing } from "./missing.zs";
+import native from "./native.h";
+import { WindowsTray } from "./tray.zs";
+import { WindowsWindow } from "./window.zs";
+
+@thread(main)
+export class WindowsHost implements Host {
+  private events: Events;
+  private dialogs: OnceLifetime<Dialogs>;
+
+  constructor() {
+    native.win_start();
+    const dialogs = new Dialogs();
+    this.events = new Events({ windows: Array<WindowsWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs });
+    this.dialogs = publishDialogs(dialogs);
+    const events = this.events;
+    native.win_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
+  }
+
+  function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    let events = this.events;
+    const before = events.bar;
+    events.bar = isStandard(in menu) ? Option<WindowsMenu>.none : Option.some(new WindowsMenu(in menu.items, settle, quit));
+    const bar = events.bar;
+    match (bar) {
+      some(shown) => native.win_menu_bar(shown.number);
+      none => native.win_menu_bar(0);
+    }
+    match (before) {
+      some(old) => old.dispose();
+      none => {}
+    }
+  }
+
+  function openWindow(inout this, in spec: WindowSpec): NativeWindow {
+    const window = new WindowsWindow(in spec);
+    let events = this.events;
+    events.windows.push(window);
+    return window;
+  }
+
+  function addFont(in path: String): void {
+    missing("A font the app ships");
+  }
+
+  function run(): void {
+    native.win_run();
+  }
+
+  function stop(): void {
+    native.win_stop();
+  }
+
+  function later(run: @thread(main) () => void): void {
+    let events = this.events;
+    events.queue.push(run);
+    native.win_wake();
+  }
+
+  // Windows asks none of these yet: links, notifications and logging out
+  // come with packaging.
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {}
+
+  function addTray(inout this, clicked: @thread(main) (secondary: boolean) => void): NativeTray {
+    missing("A tray icon");
+    return new WindowsTray();
+  }
+
+  function setDockShown(shown: boolean): void {}   // Windows has no Dock
+
+  function setDockBadge(in label: String): void {
+    missing("A badge on the app's icon");
+  }
+
+  function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    missing("A menu on the app's icon");
+  }
+
+  // Refuses every one.
+  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize> {
+    let refused = Array<usize>();
+    let index: usize = 0;
+    while (index < shortcuts.length) {
+      refused.push(index);
+      index = index + 1;
+    }
+    if (index > 0) missing("A global shortcut");
+    return refused;
+  }
+
+  function listenSystem(inout this, changed: @thread(main) () => void, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void {
+    let events = this.events;
+    events.changed = Option.some(changed);
+  }
+
+  function isActive(): boolean {
+    return native.win_active() != 0;
+  }
+
+  function appearance(): Appearance {
+    return native.win_dark() != 0 ? Appearance.dark : Appearance.light;
+  }
+
+  function screens(): Array<Screen> {
+    let found = Array<Screen>();
+    const count = native.win_screens();
+    let index: i32 = 0;
+    while (index < count) {
+      const name = native.win_screen_name(index);
+      found.push(Screen({
+        id: u32(native.win_screen_id(index)),
+        name: String.from(name),
+        frame: screenFrame(index, 0),
+        visibleFrame: screenFrame(index, 4),
+        scale: native.win_screen_part(index, 8),
+        primary: index == 0,
+      }));
+      index = index + 1;
+    }
+    return found;
+  }
+}
+
+@thread(main)
+function screenFrame(screen: i32, first: i32): Frame {
+  return Frame({
+    x: native.win_screen_part(screen, first),
+    y: native.win_screen_part(screen, first + 1),
+    width: native.win_screen_part(screen, first + 2),
+    height: native.win_screen_part(screen, first + 3),
+  });
+}
+
+// Hears everything native.h tells, and passes it to its window.
+@thread(main)
+internal class Events {
+  windows: Array<WindowsWindow>;                // the open ones
+  queue: Array<@thread(main) () => void>;       // later()'s
+  changed: Option<@thread(main) () => void>;    // listenSystem's
+  bar: Option<WindowsMenu>;                     // the menu bar, when the app has one
+  dialogs: Dialogs;
+
+  // 1 to refuse what's about to happen.
+  function heard(kind: i32, number: i32, view: i32): i32 {
+    if (kind == native.WIN_LATER) {
+      this.runQueue();
+      return 0;
+    }
+    if (kind == native.WIN_SYSTEM) {
+      this.systemChanged();
+      return 0;
+    }
+    if (kind == native.WIN_ANSWERED) {
+      const told = native.win_event_text();
+      const paths: String = String.from(told);
+      this.dialogs.answered(number, view, in paths);
+      return 0;
+    }
+    if (kind == native.WIN_SHOWS || kind == native.WIN_CHOSEN || kind == native.WIN_KEY) {
+      const menu = this.menuAt(number);
+      match (menu) {
+        some(found) => return found.heard(kind, view);
+        none => return 0;   // a page's, or gone
+      }
+    }
+    const at = this.indexOf(number);
+    if (at == this.windows.length) return 0;
+    const window = this.windows[at];
+    const answer = window.heard(kind, view);
+    if (kind == native.WIN_CLOSED) this.drop(number);
+    return answer;
+  }
+
+  private function runQueue(): void {
+    let events = this;
+    const runs = copy events.queue;
+    events.queue = Array<@thread(main) () => void>();
+    let index: usize = 0;
+    while (index < runs.length) {
+      const run = runs[index];
+      run();
+      index = index + 1;
+    }
+  }
+
+  private function systemChanged(): void {
+    let index: usize = 0;
+    while (index < this.windows.length) {
+      const window = this.windows[index];
+      window.restyle();
+      index = index + 1;
+    }
+    const changed = this.changed;
+    match (changed) {
+      some(run) => run();
+      none => {}
+    }
+  }
+
+  private function menuAt(number: i32): Option<WindowsMenu> {
+    const bar = this.bar;
+    match (bar) {
+      some(menu) => {
+        if (menu.number == number) return Option.some(menu);
+      }
+      none => {}
+    }
+    const windows = copy this.windows;
+    for (const window of windows) {
+      const menu = window.menuAt(number);
+      match (menu) {
+        some(found) => return Option.some(found);
+        none => {}
+      }
+    }
+    return Option.none;
+  }
+
+  private function indexOf(number: i32): usize {
+    let index: usize = 0;
+    while (index < this.windows.length) {
+      if (this.windows[index].window == number) return index;
+      index = index + 1;
+    }
+    return index;
+  }
+
+  // Its close may have opened or closed others, so look it up again.
+  private function drop(number: i32): void {
+    let events = this;
+    let kept = Array<WindowsWindow>();
+    for (const window of events.windows) {
+      if (window.window != number) kept.push(window);
+    }
+    events.windows = kept;
+  }
+}
