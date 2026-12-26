@@ -112,21 +112,33 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
 | Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's taskbar button (`app.dock`) |
-| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | Deep links, updates |
-| Notifications and global shortcuts | |
+| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | Updates |
 
 - `native.h` holds the Windows calls as plain C functions, `island.h` WinUI's
   part, `controls.h` the form controls, `views.h` boxes, images and scrolling,
   `rows.h` a list's rows, `present.h` popovers and sheets, `page.h` WebView2's
-  part, `devserver.h` pages from a dev server, `menu.h` the menus, `tray.h` the tray, `system.h` the dialogs, clipboard and
-  files, and `toast.h` the notifications, whose text `toast.zs` writes. A
-  window and a view are numbers there: Z never holds a Windows object. Events
-  come to one listener, `Events` in `host.zs`, and what they mean is decided in
-  Z. On other platforms `native.h` has only its declarations.
+  part, `devserver.h` pages from a dev server, `menu.h` the menus, `tray.h` the
+  tray, `system.h` the dialogs, clipboard and files, `toast.h` the
+  notifications, whose text `toast.zs` writes, and `opened.h` links and the
+  app's one copy. A window and a view are numbers there: Z never holds a
+  Windows object. Events come to one listener, `Events` in `host.zs`, and what
+  they mean is decided in Z. On other platforms `native.h` has only its
+  declarations.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
   and WebView2 interfaces those files call. To call another interface, add its
   name to `scripts/windows-headers.ts` and run that with Microsoft's files,
   which aren't in the repository; the script says where they come from.
+- Each start of an app writes its URL schemes under `HKCU\Software\Classes`, so
+  links need no installer and go to the copy that started last. Windows starts
+  that .exe with the link, also when the app runs. Then the new copy finds the
+  first by a mutex and its hidden window, both named from the .exe's path, sends
+  it the link with `WM_COPYDATA`, and ends; without a link, `onReopen` hears it.
+  A link counts only with one of the app's own schemes, whether it comes on the
+  command line or from another program. Copies in different folders are
+  different apps, so `zapp dev` runs beside an installed one. A second copy runs
+  too when the first doesn't answer for ten seconds, or runs as administrator.
+  Deleting the app leaves its keys in the registry.
 - WinUI loads when a window gets its first native view, or a menu bar, and
   when a page first shows a menu. An app whose windows hold only pages and that
   has no menu of its own never loads it. It comes from the Windows App SDK
@@ -223,8 +235,9 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   `app.urlSchemes`, at launch or while the app runs; links that come before
   a handler wait for it, and the app settles after each. `app.onReopen((visibleWindows)
   => ...)` hears the user ask for the running app again: its Dock icon, or a
-  second launch, which macOS sends to the running copy rather than starting
-  another (so an app is one instance on macOS without more code).
+  second launch, which goes to the running copy rather than starting another
+  (so an app is one instance without more code). macOS does that itself; on
+  Windows the second copy tells the first and ends.
   `app.onNotificationClick((click) => ...)` gets a `NotificationClick
   { id, action, text }` for each of the app's notifications the user clicks
   or answers with a button (`zapp/notification`, below); a click on one
@@ -2161,7 +2174,9 @@ only through grants (below).
   and never binds a scheme to one under a temporary folder; `zapp dev`
   unregisters it when it stops. On Windows it runs from `build/dev/<name>.exe`,
   a copy, so the next build can replace its own while the app runs, with
-  `ZAPP_DEV_FOLDER` set to the app's folder for the files it loads. The relay passes requests and answers through as they are, and
+  `ZAPP_DEV_FOLDER` set to the app's folder for the files it loads. When
+  `zapp dev` stops, it deletes the registry keys that have the app's links open
+  that copy, and leaves one that opens another by then. The relay passes requests and answers through as they are, and
   opens each WebSocket to the dev server with the dev server's own origin:
   a dev server can refuse a live-reload socket from `zapp://app` (Bun's
   answers 403). It answers only requests for `127.0.0.1` at its own port,
@@ -2213,14 +2228,13 @@ only through grants (below).
 - On Windows, `zapp build` makes a folder, `build/<name>`, with `<name>.exe`
   and each `build.resources` folder beside it. The .exe's resources, made in
   `build/.windows` and compiled by `windres`, have the icon at the sizes
-  Windows shows, `app.name` and `app.version` for Explorer, the names the
-  backend reads, and a manifest that asks for the common controls dialogs need
+  Windows shows, `app.name` and `app.version` for Explorer, the names and URL
+  schemes the backend reads, and a manifest that asks for the common controls dialogs need
   and for Windows 10. They reach the linker through `z build`'s own arguments.
   `app.name` may have characters a Windows file name can't; they're hyphens
   there. `z.json` names one platform, so an app whose target says
   `"platform": "macos"` stops with an error there; `zapp create` on Windows
-  leaves it out. `app.urlSchemes`, `app.dock` and `app.updates` do nothing on
-  Windows yet.
+  leaves it out. `app.dock` and `app.updates` do nothing on Windows yet.
 - `zapp package` makes `build/<name> <version>.dmg`, with the app and a link
   to `/Applications`, for other Macs to download. It takes `app.version`, the
   keychain's Developer ID Application certificate (`ZAPP_SIGN_IDENTITY` picks

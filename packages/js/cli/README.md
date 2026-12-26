@@ -157,7 +157,9 @@ folder, so the app reads its files there, as `z run` would. Each start
 signs the bundle ad hoc, as `zapp build` does, so the app runs as its id,
 and registers it with LaunchServices: macOS needs both before it shows the
 app's notifications, and the registration before it sends it a link such as
-`open notes://open/1`. `zapp dev` unregisters it when it stops. macOS picks the app
+`open notes://open/1`. `zapp dev` unregisters it when it stops. On Windows the
+app has its links open it as it starts, and `zapp dev` takes that back when it
+stops. macOS picks the app
 for a link or a notification click by `app.id`, so with a copy of the app in
 Applications too, it may open that one instead of the one running. LaunchServices ignores apps in
 temporary folders, so links don't reach an app folder under `/tmp`. A dev build forwards `zapp://app`
@@ -229,7 +231,8 @@ It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
 `z build --release`, assembles the bundle with its icon, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
 runs from anywhere on this Mac. To give it to others, use `zapp package`.
 
-On Windows, `app.urlSchemes`, `app.dock` and `app.updates` do nothing yet. An
+On Windows, links go to the copy of the app that started last, and `app.dock`
+and `app.updates` do nothing yet. An
 app whose `z.json` has `"platform": "macos"` can't build there: take
 `"platform"` and `"minimumVersion"` out of its `"target"`. `zapp create` leaves
 them out when it runs on Windows.
