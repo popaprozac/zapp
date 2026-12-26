@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { BuildError, build } from "../src/build.ts";
 import { packageApp } from "../src/package.ts";
 import { SettingsError } from "../src/settings.ts";
+import { exeName, ico, resourceScript } from "../src/windows.ts";
 import { png } from "./png.ts";
 
 const path = process.env.PATH;
@@ -124,6 +125,53 @@ test("without a name or a build command, the bundle is named for z.json's target
   const bundle = await build(folder, { log: () => {} });
   expect(bundle).toBe(join(folder, "build", "notes.app"));
   expect(plist(bundle).CFBundleName).toBe("notes");
+});
+
+// Puts a stand-in for a Windows tool on PATH; it runs `script` in sh.
+function tool(name: string, script: string) {
+  writeFileSync(join(folder, "bin", name), `#!/bin/sh\n${script}\n`);
+  chmodSync(join(folder, "bin", name), 0o755);
+}
+
+test("on Windows, the .exe has the app's resources and its pages are beside it", async () => {
+  app(
+    { app: { id: "dev.zapp.notes", name: "Notes", version: "1.2.0", icon: "icon.png" }, build: { command: "mkdir -p dist && echo hi > dist/index.html", resources: { web: "dist" } } },
+    'mkdir -p build && echo "$@" > build/notes.exe',
+  );
+  writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs" } }));
+  writeFileSync(join(folder, "icon.png"), png(1024, 1024));
+  tool("windres", 'cat app.rc > "$7"; [ -s app.ico ]');
+  tool("powershell", "for size in 16 20 24 32 40 48 64 256; do echo $size > build/.windows/$size.png; done");
+  const made = await build(folder, { platform: "win32", log: () => {} });
+  expect(made).toBe(join(folder, "build", "Notes"));
+  expect(readdirSync(made).sort()).toEqual(["Notes.exe", "web"]);
+  expect(readFileSync(join(made, "web", "index.html"), "utf8")).toBe("hi\n");
+  const resources = join(folder, "build", ".windows", "app.res.o");
+  expect(readFileSync(join(made, "Notes.exe"), "utf8")).toBe(`build ${folder} --release -- -Xlinker ${resources} -Wl,--subsystem,windows\n`);
+  expect(readFileSync(resources, "utf8")).toContain('1 ICON "app.ico"');
+});
+
+test("on Windows, a z.json for macOS stops the build and says what to take out", async () => {
+  app({ app: { id: "dev.zapp.notes" } });
+  writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs", platform: "macos", minimumVersion: "14.0" } }));
+  await expect(build(folder, { platform: "win32", log: () => {} })).rejects.toThrow('take "platform" and "minimumVersion" out of its "target" to build on Windows');
+});
+
+test("a Windows app's resources quote its name, and its file name leaves out what Windows refuses", () => {
+  const script = resourceScript({ id: "dev.zapp.notes", version: "1.2.0", name: 'My "A\\B"' });
+  expect(script).toContain('  1, "dev.zapp.notes"\n  2, "My ""A\\\\B"""\n');
+  expect(script).toContain("FILEVERSION 1,2,0,0\n");
+  expect(script).not.toContain("ICON");
+  expect(resourceScript({ id: "dev.zapp.notes", version: undefined, name: "Notes" })).toContain("FILEVERSION 0,0,0,0\n");
+  expect(exeName('What? 50: "Notes". ')).toBe("What- 50- -Notes-.exe");
+});
+
+test("an .ico lists each image's size and place", () => {
+  const file = ico([{ size: 16, png: Buffer.from("ab") }, { size: 256, png: Buffer.from("cde") }]);
+  expect([file.readUInt16LE(2), file.readUInt16LE(4)]).toEqual([1, 2]);
+  expect([file[6], file.readUInt32LE(14), file.readUInt32LE(18)]).toEqual([16, 2, 38]);
+  expect([file[22], file.readUInt32LE(30), file.readUInt32LE(34)]).toEqual([0, 3, 40]);
+  expect(file.subarray(38).toString()).toBe("abcde");
 });
 
 test("a failing step, a missing resource folder, or no app.id stops the build", async () => {

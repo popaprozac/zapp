@@ -24,6 +24,15 @@ bun link
 That puts `zapp` in `~/.bun/bin`, as a link to this checkout, so it's always
 the checkout's version.
 
+On Windows it also takes [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
+on `PATH`, whose `clang` z builds with and whose `windres` puts the icon and
+name in the app. An app with native controls or a menu bar needs the Windows
+App SDK runtime on each PC that runs it. `zapp package` is for macOS only.
+
+z's current main can't build a Zapp app on Windows: it compares paths written
+with different slashes, so it takes a package's own files for another's, and it
+starts `clang` without quoting a path that has a space.
+
 ## zapp.json
 
 ```json
@@ -137,14 +146,15 @@ and no relay, and restarts when a `.zs` or `.zx` file changes.
 
 | Field | What it does |
 |---|---|
-| `dev.command` | Starts the dev server; runs in the app's folder through `sh -c`. Required when `dev` is given. |
+| `dev.command` | Starts the dev server; runs in the app's folder through `sh -c`, or on Windows through Bun's shell, which has commands such as `rm` too. Required when `dev` is given. |
 | `dev.url` | The dev server's address. Without it, `zapp dev` uses the first local http address the command prints, such as Vite's `Local:` line. If something already answers there when `zapp dev` starts, it stops with an error instead of starting the dev server. |
 
 `zapp dev` stops with an error, before starting the dev server, when `z`
 isn't on `PATH`. It waits up to 30 seconds for the dev server to answer, then
 builds `z.json`'s target with `z build` and runs it from
 `build/dev/<name>.app`, with `ZAPP_DEV_URL` set to a relay on `127.0.0.1` in
-front of the dev server. The bundle has the `Info.plist` `zapp build` writes,
+front of the dev server. On Windows it runs from `build/dev/<name>.exe`, with
+its icon and name, and reads its files from the app's folder too. The bundle has the `Info.plist` `zapp build` writes,
 so the app has its id, name, version, icon and URL schemes in development too
 (macOS keys links and notifications to a bundle); its `Resources` is a link to the app's
 folder, so the app reads its files there, as `z run` would. Each start
@@ -202,7 +212,9 @@ export default defineConfig({
 
 ## zapp build
 
-Makes a signed macOS app bundle, `build/<name>.app`.
+On macOS, makes a signed app bundle, `build/<name>.app`. On Windows, makes a
+folder, `build/<name>`, with `<name>.exe` and the pages beside it; keep them
+together.
 
 | Field | What it does |
 |---|---|
@@ -214,12 +226,17 @@ Makes a signed macOS app bundle, `build/<name>.app`.
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
 | `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. Optional; the Dock icon shows by default. |
 | `app.updates` | The `https` address of the folder an app gets its updates from; see [Updates](#updates). Optional. |
-| `build.command` | Builds the pages; runs in the app's folder through `sh -c`. Optional. |
-| `build.resources` | Folders to copy into `Contents/Resources`: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
+| `build.command` | Builds the pages; runs like `dev.command`. Optional. |
+| `build.resources` | Folders to copy into `Contents/Resources`, or beside the .exe: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
 
 It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
 `z build --release`, assembles the bundle with its icon, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
 runs from anywhere on this Mac. To give it to others, use `zapp package`.
+
+On Windows, `app.urlSchemes`, `app.dock` and `app.updates` do nothing yet. An
+app whose `z.json` has `"platform": "macos"` can't build there: take
+`"platform"` and `"minimumVersion"` out of its `"target"`. `zapp create` leaves
+them out when it runs on Windows.
 
 ## zapp package
 

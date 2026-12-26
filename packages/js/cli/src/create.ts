@@ -12,7 +12,8 @@ export class CreateError extends Error {}
 
 // How an app starts. One left out takes its default: native views, a plain
 // page, Bun's dev server where the page can use it, and Bun to install.
-export type Choices = { template?: string; framework?: string; server?: string; manager?: string };
+// `platform` is the system the app is made on; tests pass the other one.
+export type Choices = { template?: string; framework?: string; server?: string; manager?: string; platform?: NodeJS.Platform };
 
 // `manager` installs the page's packages; there is none when it has no packages.
 export type Created = { folder: string; name: string; id: string; manager?: string };
@@ -63,6 +64,7 @@ export function create(folder: string, choices: Choices = {}): Created {
   const slug = basename(resolve(folder));
   const name = titled(slug);
   const settings = JSON.parse(readFileSync(join(source, "zapp.json"), "utf8"));
+  const windows = (choices.platform ?? process.platform) === "win32";
   const id = `com.example.${slug}`;
   mkdirSync(folder, { recursive: true });
   // A path up and out of a folder reached through a link starts where the link leads.
@@ -81,6 +83,12 @@ export function create(folder: string, choices: Choices = {}): Created {
   if (framework !== "none") {
     for (const file of ["app.js", "jsconfig.json"]) rmSync(join(target, "web", file));
     copyTemplate(join(templates, "pages", framework), target, page);
+  }
+  // shortcut: z.json names one platform, so an app made on Windows names none
+  // and takes the PC's; drop this with windows.ts's checkTarget.
+  if (windows) {
+    const manifest = join(target, "z.json");
+    writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/,\s*"platform": "macos",\s*"minimumVersion": "[^"]*"/, ""));
   }
   if (server === "vite" && runsOnBun(framework)) copyTemplate(join(templates, "vite", framework), target, page);
   // npm otherwise links the client's folder, and the build looks for the
@@ -112,7 +120,7 @@ export function copyTemplate(source: string, target: string, renames: [string, s
     if (original.includes("\0")) continue; // an image or a font, not text
     const text = renames
       .reduce((text, [from, to]) => text.replaceAll(from, () => to), original)
-      .replace(/"(file:)?((?:\.\.\/)+packages\/[^"]*)"/g, (_, scheme = "", path) => `"${scheme}${relative(dirname(join(target, file)), resolve(dirname(join(source, file)), path))}"`);
+      .replace(/"(file:)?((?:\.\.\/)+packages\/[^"]*)"/g, (_, scheme = "", path) => `"${scheme}${relative(dirname(join(target, file)), resolve(dirname(join(source, file)), path)).replaceAll("\\", "/")}"`);
     writeFileSync(path, text);
   }
 }

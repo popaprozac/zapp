@@ -2,9 +2,11 @@
 // its bridge messages. page.h has the WebView2 under it.
 
 import { build } from "std/build";
+import console from "std/console";
 import json from "std/json";
 import { thread } from "std/thread";
 import { BridgeSession } from "../bridge.zs";
+import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
 import { Color, PageAction, PageSpec, Rgb, scriptAnswer, ScriptAnswer, scriptBody, WebStorage } from "../host.zs";
 import { NavigationPolicy, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { contentType, navigationTo, pageFile } from "./files.zs";
@@ -13,6 +15,22 @@ import { missing } from "./missing.zs";
 import native from "./native.h";
 
 const DEV = !build.release;
+
+// The dev server `zapp dev` names in ZAPP_DEV_URL, when it is plain http on
+// this machine.
+function upstreamServer(): Option<String> {
+  if comptime (DEV) {
+    const borrowed = native.win_dev_url();
+    const text: String = String.from(borrowed);
+    if (text != "") {
+      match (devServer(in text)) {
+        some(server) => return Option.some(server);
+        none => console.log(`ZAPP_DEV_URL isn't plain http on this machine, so pages load their files: ${text}`);
+      }
+    }
+  }
+  return Option.none;
+}
 
 // WebView2 posts messages its own way; the client uses WebKit's.
 const postScript = "globalThis.webkit={messageHandlers:{zapp:{postMessage:(t)=>chrome.webview.postMessage(t)}}};";
@@ -41,6 +59,7 @@ internal class WindowsPage {
   private window: i32;
   view: usize;
   private folder: String;   // what it serves, beside the .exe
+  private upstream: Option<String>;   // the dev server that serves it instead, in a dev build
   private session: Option<BridgeSession>;
   private settle: @thread(main) () => void;
   private asked: Array<Asked>;
@@ -59,6 +78,7 @@ internal class WindowsPage {
     const base: String = String.from(beside);
     const cut = nameStart(in entry);
     this.folder = cut == 0 ? base : `${base}/${entry.copyBytes(0, cut - 1)}`;
+    this.upstream = upstreamServer();
   }
 
   function load(in spec: PageSpec): void {
@@ -77,9 +97,13 @@ internal class WindowsPage {
 
   // What runs in each document before the page's own scripts.
   private function start(): String {
+    const dev = match (in this.upstream) {
+      some(server) => devPageScript(in server);
+      none => "";
+    };
     match (in this.session) {
-      some(session) => return `${postScript}${session.snapshot()}`;
-      none => return "";
+      some(session) => return `${dev}${postScript}${session.snapshot()}`;
+      none => return dev;
     }
   }
 
@@ -96,6 +120,16 @@ internal class WindowsPage {
   }
 
   function answer(in address: String): void {
+    match (in this.upstream) {
+      some(server) => match (forwardedAddress(in server, in address)) {
+        some(remote) => {
+          native.win_forward(remote);
+          return;
+        }
+        none => {}
+      }
+      none => {}
+    }
     match (pageFile(in address)) {
       some(path) => {
         const file = `${this.folder}${path}`;

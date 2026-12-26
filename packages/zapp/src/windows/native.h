@@ -40,6 +40,7 @@ enum {
   WIN_KEY,           // its key was pressed; 1 when that ran it
   // With a dialog's number, and the button's place or -1:
   WIN_ANSWERED,      // it closed; the files chosen are win_event_text's lines
+  WIN_FETCHED,       // the dev server answered a page: devserver.h's own, never told
 };
 
 // What win_add adds.
@@ -167,6 +168,8 @@ void win_page_zoom(int32_t window, int32_t view, double zoom);
 void win_page_act(int32_t window, int32_t view, int32_t action);
 int32_t win_page_ask(int32_t window, int32_t view, int32_t number, const char *what);
 void win_answer(const char *path, const char *type);
+void win_forward(const char *address);
+const char *win_dev_url(void);
 const char *win_folder(void);
 int32_t win_outside(const char *address);
 void win_missing(const char *what);
@@ -195,6 +198,8 @@ void win_ask(int32_t kind, int32_t window, const char *title, const char *detail
 void win_ask_add(const char *name, const char *pattern);
 int32_t win_ask_show(int32_t critical);
 #else
+#undef _WIN32_WINNT // MinGW's own is Windows 7, which hides newer calls
+#define _WIN32_WINNT 0x0A00
 #define COBJMACROS
 #define CINTERFACE
 #include <windows.h>
@@ -326,6 +331,8 @@ typedef struct win_dialog win_dialog;
 typedef struct win_drop_note win_drop_note;
 static void win_dropped(win_drop_note *note);
 static void win_dialog_answered(win_dialog *d);
+typedef struct win_fetch win_fetch;
+static void win_fetched(win_fetch *f);
 static void win_dialogs_close(HWND owner);
 static bool win_presents(int32_t kind);
 static void win_sheets_place(win_window *w);
@@ -448,6 +455,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       } else if (wide == WIN_MENU) SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_ARROW));
       else if (wide == WIN_ANSWERED) win_dialog_answered((win_dialog *)long_);
       else if (wide == WIN_FILES) win_dropped((win_drop_note *)long_);
+      else if (wide == WIN_FETCHED) win_fetched((win_fetch *)long_);
       else if (wide == WIN_MESSAGE) {
         win_note *note = (win_note *)long_;
         win_tell(WIN_MESSAGE, note->window, note->view, note->text);
@@ -706,7 +714,8 @@ static inline int32_t win_in_front(void) {
   return 0;
 }
 
-// The folder the .exe is in, with forward slashes.
+// The folder the app's files are in, with forward slashes: the .exe's, or the
+// app's own folder in `zapp dev`, whose .exe is under build/.
 static inline const char *win_folder(void) {
   static char *folder;
   if (folder) return folder;
@@ -714,6 +723,10 @@ static inline const char *win_folder(void) {
   GetModuleFileNameW(NULL, path, 2048);
   wchar_t *cut = wcsrchr(path, L'\\');
   if (cut) *cut = 0;
+#ifndef NDEBUG
+  const wchar_t *app = _wgetenv(L"ZAPP_DEV_FOLDER");
+  if (app && wcslen(app) < 2048) wcscpy(path, app);
+#endif
   folder = win_narrow(path);
   for (char *at = folder; *at; at++) if (*at == '\\') *at = '/';
   return folder;
@@ -783,6 +796,7 @@ static win_handler *win_handler_make(const void *table, const GUID *id, int32_t 
 #include "views.h"
 #include "rows.h"
 #include "page.h"
+#include "devserver.h"
 #include "menu.h"
 #include "present.h"
 #include "system.h"
