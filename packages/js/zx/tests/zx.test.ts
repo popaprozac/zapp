@@ -163,4 +163,8 @@ test("a generated file's path may have spaces, or be relative to the folder", ()
   );
   expect(sourceLocations("main.zs:2:1: error", files, "/My Apps/notes")).toBe("main.zx:2 (main.zs:2:1): error");
   expect(sourceLocations("lib/main.zs:2:1: error", files, "/My Apps/notes")).toBe("lib/main.zs:2:1: error");
+  // z writes Windows paths with either slash.
+  const windows = new Map([["C:\\My Apps\\main.zs", "C:\\My Apps\\main.zx"]]);
+  expect(sourceLocations("C:/My Apps/main.zs:9:4: error", windows, "C:\\My Apps")).toBe("C:/My Apps/main.zx:9 (C:/My Apps/main.zs:9:4): error");
+  expect(sourceLocations("C:\\My Apps\\main.zs:9:4: error", windows, "C:\\My Apps")).toBe("C:\\My Apps\\main.zx:9 (C:\\My Apps\\main.zs:9:4): error");
 });

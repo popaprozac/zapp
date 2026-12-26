@@ -101,22 +101,22 @@ doesn't compile, so a new platform's work list is the traits, its
 ### The Windows backend
 
 `src/windows/` runs an app's windows with WebView2 pages and WinUI 3 controls.
-It isn't complete, and `zapp build` and `zapp dev` don't make Windows apps
-yet.
+It isn't complete. `zapp dev` and `zapp build` run on Windows, for the PC
+they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
 
 | Works | Not yet (a dev build logs each one an app uses, once) |
 |---|---|
 | Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, close requests, shortcuts, displays | A window without its title bar |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `Sidebar`, `Inspector`, popovers and sheets | A font the app ships, an `Image` of one of Apple's symbols, an animation's curve (each moves evenly) |
 | Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
-| `WebView` with its bridge, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Storage other than `shared` (that page stays empty), the dev server, dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
+| `WebView` with its bridge, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Storage other than `shared` (that page stays empty), dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, and menus a page shows | The tray, so nothing brings back an app that runs on with no windows |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | Notifications, global shortcuts, deep links, updates |
 
 - `native.h` holds the Windows calls as plain C functions, `island.h` WinUI's
   part, `controls.h` the form controls, `views.h` boxes, images and scrolling,
   `rows.h` a list's rows, `present.h` popovers and sheets, `page.h` WebView2's
-  part, `menu.h` the menus and `system.h` the dialogs, clipboard and files. A
+  part, `devserver.h` pages from a dev server, `menu.h` the menus and `system.h` the dialogs, clipboard and files. A
   window and a view are numbers there: Z never holds a Windows object. Events
   come to one listener, `Events` in `host.zs`, and what they mean is decided in
   Z. On other platforms `native.h` has only its declarations.
@@ -159,7 +159,17 @@ yet.
 - Pages load from `zapp://app/`, as on macOS. `files.zs` turns a request into a
   file beside the .exe, and refuses a path that could leave the page's folder.
   WebView2 comes from the PC, and keeps the pages' data in
-  `%LOCALAPPDATA%\<exe name>\WebView2`.
+  `%LOCALAPPDATA%\<app.id>\WebView2`.
+- In a dev build, `devserver.h` asks the relay in `ZAPP_DEV_URL` for each
+  request with WinHTTP, on a thread, and gives WebView2 the whole answer at
+  once, so an answer that never ends, such as server-sent events, never
+  arrives. Files come from the folder in `ZAPP_DEV_FOLDER`, not the .exe's.
+- The .exe's string table names the app: 1 is `app.id` and 2 is `app.name`,
+  which the menu bar and dialogs show. One made without them goes by its file
+  name.
+- `native.h` asks for Windows 10's declarations, since MinGW's headers show
+  only Windows 7's by default, and `z.json` links `uuid` for the ids of the
+  shell's interfaces.
 
 ## Application model
 
@@ -2047,7 +2057,9 @@ only through grants (below).
   registers the bundle with LaunchServices, which routes links and allows
   notifications only for a registered bundle, registers one only once its executable is in place,
   and never binds a scheme to one under a temporary folder; `zapp dev`
-  unregisters it when it stops. The relay passes requests and answers through as they are, and
+  unregisters it when it stops. On Windows it runs from `build/dev/<name>.exe`,
+  a copy, so the next build can replace its own while the app runs, with
+  `ZAPP_DEV_FOLDER` set to the app's folder for the files it loads. The relay passes requests and answers through as they are, and
   opens each WebSocket to the dev server with the dev server's own origin:
   a dev server can refuse a live-reload socket from `zapp://app` (Bun's
   answers 403). It answers only requests for `127.0.0.1` at its own port,
@@ -2061,7 +2073,8 @@ only through grants (below).
   { "dev": { "command": "bunx vite web", "url": "http://localhost:5173" } }
   ```
 
-  `dev.command` runs in the app's folder through `sh -c`. `dev.url` is
+  `dev.command` runs in the app's folder through `sh -c`, or on Windows
+  through Bun's shell, `bun exec`. `dev.url` is
   optional; without it, `zapp dev` uses the first local http address the
   command prints. When something already answers at `dev.url`, `zapp dev`
   stops with an error rather than take it for the dev server. Unknown
@@ -2095,6 +2108,17 @@ only through grants (below).
   `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
   Anyone can still read the files by opening the bundle.
+- On Windows, `zapp build` makes a folder, `build/<name>`, with `<name>.exe`
+  and each `build.resources` folder beside it. The .exe's resources, made in
+  `build/.windows` and compiled by `windres`, have the icon at the sizes
+  Windows shows, `app.name` and `app.version` for Explorer, the names the
+  backend reads, and a manifest that asks for the common controls dialogs need
+  and for Windows 10. They reach the linker through `z build`'s own arguments.
+  `app.name` may have characters a Windows file name can't; they're hyphens
+  there. `z.json` names one platform, so an app whose target says
+  `"platform": "macos"` stops with an error there; `zapp create` on Windows
+  leaves it out. `app.urlSchemes`, `app.dock` and `app.updates` do nothing on
+  Windows yet.
 - `zapp package` makes `build/<name> <version>.dmg`, with the app and a link
   to `/Applications`, for other Macs to download. It takes `app.version`, the
   keychain's Developer ID Application certificate (`ZAPP_SIGN_IDENTITY` picks

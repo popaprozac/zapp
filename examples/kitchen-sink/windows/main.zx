@@ -1,6 +1,8 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
+import { target } from "std/target";
+@if(target.macos)
 import Foundation from "Foundation/Foundation.h";
 import { Box, Color, Column, Font, Image, ImageSource, List, Row, Show, Split, SystemFont, Text, TextStyle, View, WebView } from "zapp";
 import { Bridge } from "zapp/bridge";
@@ -109,11 +111,15 @@ function topicRow(row: @thread(main) () => TopicRow): View {
 }
 
 // The app's version from its bundle, set by zapp.json's app.version.
+@if(target.macos)
 function appVersion(): String {
   const version = Foundation.NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString");
   if (version instanceof Foundation.NSString) return version;
   return "";
 }
+
+@if(!target.macos)
+function appVersion(): String { return ""; }
 
 // The sidebar's right-click menu, built each time it opens: Reset shows only
 // when there's something to reset.

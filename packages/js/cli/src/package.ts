@@ -22,6 +22,7 @@ const login = ["--keychain-profile", "zapp"];
 // Returns the disk image's path. Logs what build does, and [sign], [dmg] and
 // [notarize] lines.
 export async function packageApp(folder: string, options: PackageOptions = {}): Promise<string> {
+  if (process.platform !== "darwin") throw new BuildError("zapp package makes macOS disk images only, for now; zapp build makes the app");
   const log = options.log ?? ((line: string) => console.log(line));
   const { app: settings } = await readSettings(folder);
   if (settings && !settings.version) throw new SettingsError(`zapp.json: "app.version" is missing, and the .dmg is named for it; set it, like "1.2.0"`);

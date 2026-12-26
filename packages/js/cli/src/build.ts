@@ -1,10 +1,12 @@
 // zapp build: builds the pages with build.command, compiles .zx files with zx,
 // and builds the app with `z build --release` while it writes the page's types
-// (zapp.gen.d.ts), then puts the app and the pages in a macOS app
-// bundle, build/<name>.app:
+// (zapp.gen.d.ts), then puts the app and the pages together for the system it
+// runs on. On macOS, in an app bundle, build/<name>.app:
 // the executable in Contents/MacOS, each build.resources folder and the icon in
 // Contents/Resources, and an Info.plist. Signed ad hoc, so the signature seals
-// Resources. An app run from the bundle serves its pages from Resources.
+// Resources. An app run from the bundle serves its pages from Resources. On
+// Windows, in a folder, build/<name>: <name>.exe, with the icon in it, and each
+// build.resources folder beside it, where the app serves its pages from.
 
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,47 +16,55 @@ import { createInterface } from "node:readline";
 import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
 import { type AppSettings, SettingsError, readManifest, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
+import { checkTarget, exeName, linkArguments } from "./windows.ts";
 
 export class BuildError extends Error {}
 
 export type BuildOptions = {
   log?: (line: string) => void; // each output line, labeled [build], [zx], [z], [types], [icon], or [sign]
   updates?: boolean; // the app looks for updates at app.updates; a copy that isn't signed by its developer can't install one
+  platform?: NodeJS.Platform; // the system to build as; tests pass the other one
 };
 
-// Returns the app bundle's path.
+// Returns the path of the app bundle, or of the app's folder on Windows.
 export async function build(folder: string, options: BuildOptions = {}): Promise<string> {
   const log = options.log ?? ((line: string) => console.log(line));
-  if (process.platform !== "darwin") throw new BuildError("zapp build makes macOS apps only, for now");
+  const platform = options.platform ?? process.platform;
+  const windows = platform === "win32";
+  if (!windows && platform !== "darwin") throw new BuildError("zapp build makes macOS and Windows apps, for now");
   const settings = await readSettings(folder);
   if (settings.app === undefined) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
+  if (windows) checkTarget(folder, await readManifest(folder));
   const target = await readTarget(folder);
   const name = settings.app.name ?? target.name;
 
   const command = settings.build?.command;
-  if (command) await run("the build command", "sh", ["-c", command], folder, (line) => log(`[build] ${line}`));
+  if (command) await run("the build command", ...shell(command), folder, (line) => log(`[build] ${line}`));
   const markup = await zx(folder, log);
+  const link = windows ? await linkArguments(folder, { ...settings.app, name }, log) : [];
   await Promise.all([
-    run("z build", "z", ["build", folder, "--release"], folder, (line) => log(`[z] ${sourceLocations(line, markup, folder)}`)),
+    run("z build", "z", ["build", folder, "--release", ...link], folder, (line) => log(`[z] ${sourceLocations(line, markup, folder)}`)),
     logTypes(folder, log),
   ]);
-  const executable = join(folder, "build", target.name);
+  const executable = join(folder, "build", windows ? `${target.name}.exe` : target.name);
   if (!existsSync(executable)) throw new BuildError(`z build made no ${executable}`);
 
-  const app = join(folder, "build", `${name}.app`);
+  const app = join(folder, "build", windows ? exeName(name).slice(0, -4) : `${name}.app`);
   const contents = join(app, "Contents");
+  const resources = windows ? app : join(contents, "Resources");
   rmSync(app, { recursive: true, force: true });
-  mkdirSync(join(contents, "MacOS"), { recursive: true });
-  mkdirSync(join(contents, "Resources"));
-  cpSync(executable, join(contents, "MacOS", target.name));
+  mkdirSync(resources, { recursive: true });
+  if (!windows) mkdirSync(join(contents, "MacOS"));
+  cpSync(executable, windows ? join(app, exeName(name)) : join(contents, "MacOS", target.name));
   for (const [to, from] of Object.entries(settings.build?.resources ?? {})) {
     const source = join(folder, from);
     if (!existsSync(source)) throw new BuildError(`build.resources: ${from} doesn't exist; did the build command make it?`);
-    cpSync(source, join(contents, "Resources", to), { recursive: true });
+    cpSync(source, join(resources, to), { recursive: true });
   }
-  const icon = await makeIcon(folder, settings.app, target, join(contents, "Resources"), log);
+  if (windows) return app;
+  const icon = await makeIcon(folder, settings.app, target, resources, log);
   writeFileSync(join(contents, "Info.plist"), infoPlist({ ...settings.app, updates: options.updates ? settings.app.updates : undefined, executable: target.name, name, minimumVersion: target.minimumVersion, icon }));
   await run("codesign", "codesign", ["--force", "--sign", "-", app], folder, (line) => log(`[sign] ${line}`));
   return app;
@@ -91,11 +101,11 @@ export type Icon = { file: string; layered?: string };
 export async function makeIcon(folder: string, app: AppSettings, target: Target, to: string, log: (line: string) => void): Promise<Icon | undefined> {
   const icon = app.macos?.icon ?? app.icon;
   if (icon === undefined) return undefined;
-  const source = resolve(folder, icon);
-  if (!existsSync(source)) throw new BuildError(`the icon ${icon} doesn't exist`);
   const line = (text: string) => log(`[icon] ${text}`);
 
   if (icon.endsWith(".icon")) {
+    const source = resolve(folder, icon);
+    if (!existsSync(source)) throw new BuildError(missingIcon(icon));
     const name = basename(icon, ".icon");
     const args = ["--compile", to, "--platform", "macosx", "--minimum-deployment-target", target.minimumVersion ?? "14.0", "--app-icon", name];
     const errors: string[] = [];
@@ -112,10 +122,7 @@ export async function makeIcon(folder: string, app: AppSettings, target: Target,
     return { file: name, layered: name };
   }
 
-  const size = pngSize(readFileSync(source));
-  if (!size || size.width !== size.height || size.width < 1024) {
-    throw new BuildError(`the icon ${icon} must be a square PNG, at least 1024 by 1024 pixels${size ? `, not ${size.width} by ${size.height}` : ""}`);
-  }
+  const source = iconSource(folder, icon);
   const work = mkdtempSync(join(tmpdir(), "zapp-icon-"));
   try {
     const set = join(work, "AppIcon.iconset");
@@ -135,6 +142,21 @@ export async function makeIcon(folder: string, app: AppSettings, target: Target,
     rmSync(work, { recursive: true, force: true });
   }
   return { file: "AppIcon" };
+}
+
+// The path of the .png an icon is made from, once it's known to be big enough.
+export function iconSource(folder: string, icon: string): string {
+  const source = resolve(folder, icon);
+  if (!existsSync(source)) throw new BuildError(missingIcon(icon));
+  const size = pngSize(readFileSync(source));
+  if (!size || size.width !== size.height || size.width < 1024) {
+    throw new BuildError(`the icon ${icon} must be a square PNG, at least 1024 by 1024 pixels${size ? `, not ${size.width} by ${size.height}` : ""}`);
+  }
+  return source;
+}
+
+function missingIcon(icon: string): string {
+  return `the icon ${icon} doesn't exist`;
 }
 
 // Undefined when the bytes aren't a PNG's.
@@ -198,6 +220,12 @@ ${entries}${schemes}${agent}  <key>NSHighResolutionCapable</key>
 
 function xml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// What runs a command line from zapp.json: sh, or on Windows, which has none,
+// Bun's own shell, which knows the same commands.
+export function shell(command: string): [string, string[]] {
+  return process.platform === "win32" ? [process.execPath, ["exec", command]] : ["sh", ["-c", command]];
 }
 
 // In this process group, so Ctrl-C stops it too.

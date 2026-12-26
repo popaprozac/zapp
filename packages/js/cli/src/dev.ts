@@ -4,7 +4,9 @@
 // dev server (see relay.ts), so a dev build's pages come from the dev server.
 // The bundle gives the app zapp.json's id, name and URL schemes, which macOS
 // keys to a bundle (notifications, links); its Resources is a link to the
-// app's folder, so files load from there as they would without one. A change
+// app's folder, so files load from there as they would without one. On Windows
+// it runs from build/dev/<name>.exe, with ZAPP_DEV_FOLDER set to the app's
+// folder for the same reason. A change
 // to a .zs or .zx file or z.json, in the app's folder or a path dependency,
 // restarts the app while the dev server keeps running; an app that fails to
 // build or exits with an error starts again at the next change. Ctrl-C, or the
@@ -18,11 +20,12 @@ import { constants } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, projectFolders, sourceLocations } from "../../zx/src/zx.ts";
-import { BuildError, type Icon, type Target, infoPlist, makeIcon, readTarget } from "./build.ts";
+import { BuildError, type Icon, type Target, infoPlist, makeIcon, readTarget, shell } from "./build.ts";
 import { findLocalURL } from "./detect.ts";
 import { type Relay, relay } from "./relay.ts";
-import { type Settings, readSettings } from "./settings.ts";
+import { type Settings, readManifest, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
+import { checkTarget, exeName, linkArguments } from "./windows.ts";
 
 export class DevError extends Error {}
 
@@ -31,12 +34,21 @@ export type DevOptions = {
   timeout?: number; // milliseconds to find the dev server's URL and get an answer
   lsregister?: string; // the LaunchServices tool that registers the dev bundle; tests pass a stand-in
   codesign?: string; // the tool that signs the dev bundle; tests pass a stand-in
+  platform?: NodeJS.Platform; // the system to run the app as; tests pass the other one
+};
+
+// How the app is built and started, once for each change to it.
+type App = {
+  start: (env: NodeJS.ProcessEnv) => ChildProcess; // `z build`, then the app
+  finish?: () => void; // when zapp dev ends
 };
 
 export async function dev(folder: string, options: DevOptions = {}): Promise<number> {
   const log = options.log ?? ((line: string) => console.log(line));
   const deadline = Date.now() + (options.timeout ?? 30_000);
   const settings = await readSettings(folder);
+  const windows = (options.platform ?? process.platform) === "win32";
+  if (windows) checkTarget(folder, await readManifest(folder));
   const target = await readTarget(folder);
   // Every build runs z, so no edit can fix its absence: stop instead of waiting.
   if (!Bun.which("z", { PATH: process.env.PATH ?? "" })) throw new DevError("zapp dev runs z, and z isn't on PATH");
@@ -47,20 +59,10 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     throw new DevError(`something already serves ${fixed}; stop it, or change "dev.url" in zapp.json`);
   }
 
-  const bundle = await devBundle(folder, settings, target, log);
-  const built = join(folder, "build", target.name);
-  const executable = join(bundle, "Contents", "MacOS", target.name);
-  // macOS sends links and shows notifications only for an app LaunchServices
-  // has registered, and registers one only once its executable is in place:
-  // register at each start, and let go at the end. Its notification center
-  // also takes only a process signed as the bundle's id, and the linker's
-  // signature names the executable instead: sign the bundle, as zapp build
-  // does, once the executable is in.
-  const register = options.lsregister ?? lsregister;
-  const sign = options.codesign ?? "codesign";
+  const built = await (windows ? windowsApp : macApp)(folder, settings, target, log, options);
   // An app with no "dev" in zapp.json, such as one with no page, runs with no
   // dev server and no relay.
-  const server = settings.dev && start("sh", ["-c", settings.dev.command], folder, process.env);
+  const server = settings.dev && start(...shell(settings.dev.command), folder, process.env);
   let app: ChildProcess | undefined;
   let relayed: Relay | undefined;
   const stopAll = () => {
@@ -111,10 +113,7 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
         const markup = await zx(folder, log);
         if (markup) {
           types = types.then(() => logTypes(folder, log));
-          // A fresh file, not one copied over: macOS kills a process whose
-          // executable changed in place under its signature.
-          const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && { "$6" --force --sign - "$5" || true; } && { "$4" -f "$5" || true; } && exec "$3"`;
-          const started = start("sh", ["-c", run, "sh", folder, built, executable, register, bundle, sign], folder, env);
+          const started = built.start(env);
           app = started;
           each(started, (line) => log(`[app] ${sourceLocations(line, markup, folder)}`));
           outcome = await first<Outcome>(
@@ -146,11 +145,49 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     process.off("SIGTERM", interrupted);
     process.off("SIGHUP", interrupted);
     stopAll();
-    Bun.spawnSync([register, "-u", bundle]);
+    built.finish?.();
   }
 }
 
 const lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+
+async function macApp(folder: string, settings: Settings, target: Target, log: (line: string) => void, options: DevOptions): Promise<App> {
+  const bundle = await devBundle(folder, settings, target, log);
+  // macOS sends links and shows notifications only for an app LaunchServices
+  // has registered, and registers one only once its executable is in place:
+  // register at each start, and let go at the end. Its notification center
+  // also takes only a process signed as the bundle's id, and the linker's
+  // signature names the executable instead: sign the bundle, as zapp build
+  // does, once the executable is in.
+  const register = options.lsregister ?? lsregister;
+  const sign = options.codesign ?? "codesign";
+  // A fresh file, not one copied over: macOS kills a process whose
+  // executable changed in place under its signature.
+  const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && { "$6" --force --sign - "$5" || true; } && { "$4" -f "$5" || true; } && exec "$3"`;
+  const args = [folder, join(folder, "build", target.name), join(bundle, "Contents", "MacOS", target.name), register, bundle, sign];
+  return {
+    start: (env) => start("sh", ["-c", run, "sh", ...args], folder, env),
+    finish: () => void Bun.spawnSync([register, "-u", bundle]),
+  };
+}
+
+async function windowsApp(folder: string, settings: Settings, target: Target, log: (line: string) => void): Promise<App> {
+  const app = { ...settings.app, id: settings.app?.id ?? devID(target), name: settings.app?.name ?? target.name };
+  const link = await linkArguments(folder, app, log).catch((error) => {
+    if (!(error instanceof BuildError) || app.icon === undefined) throw error;
+    log(`[icon] ${error.message}; the app runs without its icon`);
+    return linkArguments(folder, { ...app, icon: undefined }, log);
+  });
+  const dev = join(folder, "build", "dev");
+  mkdirSync(dev, { recursive: true });
+  const args = [join(import.meta.dir, "windows-run.ts"), folder, join(folder, "build", `${target.name}.exe`), join(dev, exeName(app.name)), ...link];
+  return { start: (env) => start(process.execPath, args, folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }) };
+}
+
+// The id of an app whose zapp.json gives none.
+function devID(target: Target): string {
+  return `dev.zapp.${target.name.replace(/[^A-Za-z0-9-]/g, "-")}`;
+}
 
 // build/dev/<name>.app without its executable, which each start copies in.
 async function devBundle(folder: string, settings: Settings, target: Target, log: (line: string) => void): Promise<string> {
@@ -159,7 +196,7 @@ async function devBundle(folder: string, settings: Settings, target: Target, log
   const contents = join(bundle, "Contents");
   rmSync(bundle, { recursive: true, force: true });
   mkdirSync(join(contents, "MacOS"), { recursive: true });
-  const id = settings.app?.id ?? `dev.zapp.${target.name.replace(/[^A-Za-z0-9-]/g, "-")}`;
+  const id = settings.app?.id ?? devID(target);
   // Resources is a link to the app's folder, so the icon stays in build/dev,
   // where a path from Resources reaches the .icns. macOS looks for Assets.car
   // only in Resources itself, so a .icon shows here as it does on older macOS.
@@ -227,13 +264,19 @@ function source(file: string): boolean {
   return (/\.z[sx]$/.test(name) || name === "z.json") && !parts.some((part) => part.startsWith(".") || part === "node_modules");
 }
 
-// Its own process group, so stopping it stops what it started too.
+// Its own process group, so stopping it stops what it started too, and Ctrl-C
+// reaches only zapp. On Windows, a hidden console of its own does the second.
 function start(command: string, args: string[], folder: string, env: NodeJS.ProcessEnv): ChildProcess {
-  return spawn(command, args, { cwd: folder, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const windows = process.platform === "win32";
+  return spawn(command, args, { cwd: folder, env, detached: !windows, windowsHide: windows, stdio: ["ignore", "pipe", "pipe"] });
 }
 
 function stop(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
+  if (process.platform === "win32") {
+    Bun.spawnSync(["taskkill", "/pid", `${child.pid}`, "/t", "/f"]); // with what it started
+    return;
+  }
   try {
     process.kill(-child.pid, "SIGTERM");
   } catch {

@@ -5,8 +5,8 @@
 // .z-cache/zx until what it came from changes.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { type ClosingTag, ZxError, compile, declarations } from "./compile.ts";
 import { type Contract, type Metadata, contract, isOwn } from "./contract.ts";
 
@@ -102,10 +102,15 @@ export function sourceLocations(line: string, files: Map<string, string>, folder
   if (files.size === 0 || !line.includes(".zs:")) return line;
   const paths = new Set<string>();
   for (const zs of files.keys()) paths.add(zs).add(real(zs)).add(relative(folder, zs));
-  const names = [...paths].sort((a, b) => b.length - a.length).map((path) => path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const names = [...paths].sort((a, b) => b.length - a.length).map((path) => slashes(path).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("/", "[\\\\/]"));
   // Not preceded by part of a longer path, so other/main.zs isn't main.zs.
   const pattern = new RegExp(`(?<![^\\s:(])(${names.join("|")}):(\\d+):(\\d+)`, "g");
   return line.replace(pattern, (all, path: string, row: string) => `${path.slice(0, -3)}.zx:${row} (${all})`);
+}
+
+// z writes Windows paths with either slash.
+function slashes(path: string): string {
+  return path.replaceAll("\\", "/");
 }
 
 function real(path: string): string {
@@ -188,12 +193,12 @@ async function ownMetadata(folder: string, binary: string, rules: Contract): Pro
       const z = declared.get(name.replace(/\.zx$/, ".zs"));
       mkdirSync(dirname(join(copy, name)), { recursive: true });
       if (z !== undefined) writeFileSync(join(copy, name.replace(/\.zx$/, ".zs")), z);
-      else if (name !== "z.json") symlinkSync(path, join(copy, name));   // a .zd, or a file embed.bytes reads
+      else if (name !== "z.json") (process.platform === "win32" ? linkSync : symlinkSync)(path, join(copy, name));   // a .zd, or a file embed.bytes reads; Windows lets only administrators make symbolic links
     }
     const found = await runMetadata<Metadata>(binary, copy, ["--declarations"]).catch((error) => {
       throw error instanceof ZxError ? new ZxError(inProject(error.message, copy, folder)) : error;
     });
-    const modules = found.modules.filter((m) => m.path.startsWith(`${copy}/`)).map((m) => ({ path: sourceOf(join(folder, relative(copy, m.path))), symbols: m.symbols }));
+    const modules = found.modules.filter((m) => resolve(m.path).startsWith(copy + sep)).map((m) => ({ path: sourceOf(join(folder, relative(copy, m.path))), symbols: m.symbols }));
     const own = { schemaVersion: found.schemaVersion, modules };
     writeFileSync(cache, JSON.stringify({ z: identity, files: {}, key, metadata: own } satisfies Cached));
     return located(own);
@@ -204,7 +209,7 @@ async function ownMetadata(folder: string, binary: string, rules: Contract): Pro
 
 // z's first line about the copy, about the project's file instead.
 function inProject(message: string, copy: string, folder: string): string {
-  const at = message.indexOf(`${copy}/`);
+  const at = slashes(message).indexOf(`${slashes(copy)}/`);
   if (at < 0) return message.replaceAll(copy, folder);
   const line = message.slice(at + copy.length + 1).split("\n")[0]!;
   return line.replace(/^.*?\.zs(?=:)/, (path) => relative(folder, sourceOf(join(folder, path))));

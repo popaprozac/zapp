@@ -293,6 +293,27 @@ typedef struct ICoreWebView2WebResourceRequestTable {
 } ICoreWebView2WebResourceRequestTable;
 typedef struct ICoreWebView2WebResourceRequest { const ICoreWebView2WebResourceRequestTable *v; } ICoreWebView2WebResourceRequest;
 
+static const GUID ID_ICoreWebView2HttpRequestHeaders = {0xe86cac0e, 0x5523, 0x465c, {0xb5, 0x36, 0x8f, 0xb9, 0xfc, 0x8c, 0x8c, 0x60}};
+typedef struct ICoreWebView2HttpRequestHeadersTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetHeader)(void *, LPCWSTR, LPWSTR *);
+  HRESULT (*GetHeaders)(void *, LPCWSTR, void **);
+  HRESULT (*Contains)(void *, LPCWSTR, BOOL *);
+  HRESULT (*SetHeader)(void *, LPCWSTR, LPCWSTR);
+  HRESULT (*RemoveHeader)(void *, LPCWSTR);
+  HRESULT (*GetIterator)(void *, void **);
+} ICoreWebView2HttpRequestHeadersTable;
+typedef struct ICoreWebView2HttpRequestHeaders { const ICoreWebView2HttpRequestHeadersTable *v; } ICoreWebView2HttpRequestHeaders;
+
+static const GUID ID_ICoreWebView2HttpHeadersCollectionIterator = {0x0702fc30, 0xf43b, 0x47bb, {0xab, 0x52, 0xa4, 0x2c, 0xb5, 0x52, 0xad, 0x9f}};
+typedef struct ICoreWebView2HttpHeadersCollectionIteratorTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetCurrentHeader)(void *, LPWSTR *, LPWSTR *);
+  HRESULT (*get_HasCurrentHeader)(void *, BOOL *);
+  HRESULT (*MoveNext)(void *, BOOL *);
+} ICoreWebView2HttpHeadersCollectionIteratorTable;
+typedef struct ICoreWebView2HttpHeadersCollectionIterator { const ICoreWebView2HttpHeadersCollectionIteratorTable *v; } ICoreWebView2HttpHeadersCollectionIterator;
+
 static const GUID ID_ICoreWebView2MoveFocusRequestedEventArgs = {0x2d6aa13b, 0x3839, 0x4a15, {0x92, 0xfc, 0xd8, 0x8b, 0x3c, 0x0d, 0x9c, 0x9d}};
 typedef struct ICoreWebView2MoveFocusRequestedEventArgsTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);

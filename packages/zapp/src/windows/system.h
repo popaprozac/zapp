@@ -103,11 +103,12 @@ enum { WIN_ALERT, WIN_CONFIRM, WIN_PROMPT, WIN_LEAVING };   // `asks`, as WebVie
 static win_dialog *win_dialogs, *win_asking;   // those open, and the one being described
 
 static wchar_t *win_app_title(void) {
-  static wchar_t name[1024];
-  if (*name) return PathFindFileNameW(name);
+  static wchar_t name[1024], *title;
+  if (title) return title;
+  if (LoadStringW(GetModuleHandleW(NULL), 2, name, 1024)) return title = name;
   GetModuleFileNameW(NULL, name, 1024);
   PathRemoveExtensionW(name);
-  return PathFindFileNameW(name);
+  return title = PathFindFileNameW(name);
 }
 static inline const char *win_app_name(void) { win_reads(win_app_title()); return win_read; }
 
@@ -250,7 +251,7 @@ static INT_PTR CALLBACK win_prompt_handle(HWND dialog, UINT message, WPARAM wide
   return TRUE;
 }
 static void win_dialog_prompt(win_dialog *d) {
-  struct { DLGTEMPLATE about; WORD menu, kind, title; } empty = { { .style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME } };
+  struct { DLGTEMPLATE about; WORD menu, kind, title; } empty = { .about.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME };
   DialogBoxIndirectParamW(GetModuleHandleW(NULL), &empty.about, d->owner, win_prompt_handle, (LPARAM)d);
 }
 static DWORD WINAPI win_dialog_run(void *data) {
