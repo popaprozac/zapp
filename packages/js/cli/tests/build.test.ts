@@ -162,6 +162,8 @@ test("a Windows app's resources quote its name, and its file name leaves out wha
   expect(script).toContain('  1, "dev.zapp.notes"\n  2, "My ""A\\\\B"""\n');
   expect(script).toContain("FILEVERSION 1,2,0,0\n");
   expect(script).not.toContain("ICON");
+  expect(script).not.toContain("  3, ");
+  expect(resourceScript({ id: "dev.zapp.notes", name: "Notes", urlSchemes: ["notes", "memo"] })).toContain('  2, "Notes"\n  3, "notes memo"\nEND');
   expect(resourceScript({ id: "dev.zapp.notes", version: undefined, name: "Notes" })).toContain("FILEVERSION 0,0,0,0\n");
   expect(exeName('What? 50: "Notes". ')).toBe("What- 50- -Notes-.exe");
 });

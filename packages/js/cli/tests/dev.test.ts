@@ -105,13 +105,22 @@ await dev(${JSON.stringify(folder)}, { lsregister: ${JSON.stringify(lsregister()
 
 test("on Windows, the app runs from build/dev/<name>.exe and is told where its folder is", async () => {
   app("bun server.ts", `echo "ran $0 in $ZAPP_DEV_FOLDER, dev server says $(curl -s $ZAPP_DEV_URL)"; exit 0`);
-  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", name: "Notes" }, dev: { command: "bun server.ts" } }));
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", name: "Notes", urlSchemes: ["notes", "memo"] }, dev: { command: "bun server.ts" } }));
+  // Stands in for the registry, where another app has taken memo's links.
+  writeFileSync(join(folder, "bin", "reg"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${folder}/registry"\ncase "$2" in *memo*) exit 1;; esac\n`);
+  chmodSync(join(folder, "bin", "reg"), 0o755);
   writeFileSync(join(folder, "bin", "z"), readFileSync(join(folder, "bin", "z"), "utf8").replace("build/app", "build/app.exe"));
   writeFileSync(join(folder, "bin", "windres"), "#!/bin/sh\n");
   chmodSync(join(folder, "bin", "windres"), 0o755);
   const lines: string[] = [];
   expect(await dev(folder, { platform: "win32", log: (line) => lines.push(line) })).toBe(0);
-  expect(lines).toContain(`[app] ran ${join(folder, "build", "dev", "Notes.exe")} in ${folder}, dev server says ok`);
+  const exe = join(folder, "build", "dev", "Notes.exe");
+  expect(lines).toContain(`[app] ran ${exe} in ${folder}, dev server says ok`);
+  // Its links are let go when zapp dev ends, but not one that opens another app.
+  const key = "HKCU\\Software\\Classes\\";
+  expect(readFileSync(join(folder, "registry"), "utf8")).toBe(
+    `query ${key}notes\\shell\\open\\command /f ${exe} /d\ndelete ${key}notes /f\nquery ${key}memo\\shell\\open\\command /f ${exe} /d\n`,
+  );
 });
 
 test("the app has its icon and version in development, and runs without an icon that can't be made", async () => {

@@ -181,8 +181,20 @@ async function windowsApp(folder: string, settings: Settings, target: Target, lo
   });
   const dev = join(folder, "build", "dev");
   mkdirSync(dev, { recursive: true });
-  const args = [join(import.meta.dir, "windows-run.ts"), folder, join(folder, "build", `${target.name}.exe`), join(dev, exeName(app.name)), ...link];
-  return { start: (env) => start(process.execPath, args, folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }) };
+  const exe = join(dev, exeName(app.name));
+  const args = [join(import.meta.dir, "windows-run.ts"), folder, join(folder, "build", `${target.name}.exe`), exe, ...link];
+  return {
+    start: (env) => start(process.execPath, args, folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
+    // The app has its links open it as it starts, which it can't do without
+    // zapp dev: take back each scheme that still opens this .exe.
+    finish: () => {
+      for (const scheme of app.urlSchemes ?? []) {
+        const key = `HKCU\\Software\\Classes\\${scheme}`;
+        const reg = (...args: string[]) => Bun.spawnSync(["reg", ...args], { env: process.env }).exitCode === 0;
+        if (reg("query", `${key}\\shell\\open\\command`, "/f", exe, "/d")) reg("delete", key, "/f");
+      }
+    },
+  };
 }
 
 // The id of an app whose zapp.json gives none.
