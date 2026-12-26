@@ -8,9 +8,11 @@ import { Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "
 import { Menu, Shortcut } from "../menu.zs";
 import { NotificationClick } from "../platform.zs";
 import { Dialogs, publishDialogs } from "./dialog.zs";
+import { keyCode, modifiersOf } from "./keys.zs";
 import { WindowsMenu, isStandard } from "./menu.zs";
 import { missing } from "./missing.zs";
 import native from "./native.h";
+import { clickOn } from "./toast.zs";
 import { WindowsTray } from "./tray.zs";
 import { WindowsWindow } from "./window.zs";
 
@@ -22,7 +24,7 @@ export class WindowsHost implements Host {
   constructor() {
     native.win_start();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<WindowsWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none });
+    this.events = new Events({ windows: Array<WindowsWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, clicked: Option.none, pressed: Option.none });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
     native.win_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
@@ -68,9 +70,13 @@ export class WindowsHost implements Host {
     native.win_wake();
   }
 
-  // Windows asks none of these yet: links, notifications and logging out
-  // come with packaging.
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {}
+  // Links and logging out aren't here yet: they come with packaging. Windows
+  // starts another copy of an app that's opened again.
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
+    let events = this.events;
+    events.clicked = Option.some(clicked);
+    native.win_toast_listen();
+  }
 
   function addTray(inout this, clicked: @thread(main) (secondary: boolean) => void): NativeTray {
     const windows = this.events;
@@ -93,15 +99,17 @@ export class WindowsHost implements Host {
     missing("A menu on the app's icon");
   }
 
-  // Refuses every one.
+  // Windows gives a key to one app only, and refuses the others.
   function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize> {
+    let events = this.events;
+    events.pressed = Option.some(pressed);
+    native.win_globals_drop();
     let refused = Array<usize>();
     let index: usize = 0;
     while (index < shortcuts.length) {
-      refused.push(index);
+      if (native.win_global(i32(index), keyCode(shortcuts[index].key), modifiersOf(in shortcuts[index])) == 0) refused.push(index);
       index = index + 1;
     }
-    if (index > 0) missing("A global shortcut");
     return refused;
   }
 
@@ -157,6 +165,8 @@ internal class Events {
   bar: Option<WindowsMenu>;                     // the menu bar, when the app has one
   dialogs: Dialogs;
   tray: Option<WindowsTray>;                    // the last one, if any
+  clicked: Option<@thread(main) (in click: NotificationClick) => void>;   // listenApp's
+  pressed: Option<@thread(main) (index: usize) => void>;                  // setGlobalShortcuts'
 
   // 1 to refuse what's about to happen.
   function heard(kind: i32, number: i32, view: i32): i32 {
@@ -174,6 +184,18 @@ internal class Events {
         some(icon) => icon.heard(view != 0);
         none => {}
       }
+      return 0;
+    }
+    if (kind == native.WIN_GLOBAL) {
+      const pressed = this.pressed;
+      match (pressed) {
+        some(run) => run(usize(view));
+        none => {}
+      }
+      return 0;
+    }
+    if (kind == native.WIN_CLICKED) {
+      this.notificationClicked();
       return 0;
     }
     if (kind == native.WIN_ANSWERED) {
@@ -195,6 +217,24 @@ internal class Events {
     const answer = window.heard(kind, view);
     if (kind == native.WIN_CLOSED) this.drop(number);
     return answer;
+  }
+
+  private function notificationClicked(): void {
+    const part = native.win_event_text();
+    const name: String = String.from(part);
+    const typed = native.win_got();
+    const click = clickOn(in name, String.from(typed));
+    const clicked = this.clicked;
+    match (click) {
+      some(made) => {
+        if (made.action == "") native.win_come_forward();   // as macOS does, though not for a button
+        match (clicked) {
+          some(run) => run(in made);
+          none => {}
+        }
+      }
+      none => {}
+    }
   }
 
   private function runQueue(): void {

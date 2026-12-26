@@ -1,4 +1,4 @@
-// The parts of WinUI 3 the Windows backend calls: each interface's functions in
+// The parts of WinUI 3 and Windows the backend calls: each interface's functions in
 // the order Microsoft's metadata gives them, which never changes. Generated.
 #pragma once
 #include <windows.h>
@@ -2291,6 +2291,16 @@ typedef struct IStandardDataFormatsStaticsTable {
 } IStandardDataFormatsStaticsTable;
 typedef struct IStandardDataFormatsStatics { const IStandardDataFormatsStaticsTable *v; } IStandardDataFormatsStatics;
 
+static const GUID ID_IXmlDocumentIO = {0x6cd0e74e, 0xee65, 0x4489, {0x9e, 0xbf, 0xca, 0x43, 0xe8, 0x7b, 0xa6, 0x37}};
+typedef struct IXmlDocumentIOTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*LoadXml)(void *, HSTRING);
+  HRESULT (*LoadXml2)(void *, HSTRING, void *);
+  HRESULT (*SaveToFileAsync)(void *, void *, void * *);
+} IXmlDocumentIOTable;
+typedef struct IXmlDocumentIO { const IXmlDocumentIOTable *v; } IXmlDocumentIO;
+
 static const GUID ID_IPropertyValueStatics = {0x629bdbc8, 0xd932, 0x4ff4, {0x96, 0xb9, 0x8d, 0x96, 0xc5, 0xc1, 0xe8, 0x58}};
 typedef struct IPropertyValueStaticsTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -2362,3 +2372,69 @@ typedef struct IStorageItemTable {
   HRESULT (*IsOfType)(void *, int32_t, uint8_t *);
 } IStorageItemTable;
 typedef struct IStorageItem { const IStorageItemTable *v; } IStorageItem;
+
+static const GUID ID_IToastNotification2 = {0x9dfb9fd1, 0x143a, 0x490e, {0x90, 0xbf, 0xb9, 0xfb, 0xa7, 0x13, 0x2d, 0xe7}};
+typedef struct IToastNotification2Table {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*put_Tag)(void *, HSTRING);
+  HRESULT (*get_Tag)(void *, HSTRING *);
+  HRESULT (*put_Group)(void *, HSTRING);
+  HRESULT (*get_Group)(void *, HSTRING *);
+  HRESULT (*put_SuppressPopup)(void *, uint8_t);
+  HRESULT (*get_SuppressPopup)(void *, uint8_t *);
+} IToastNotification2Table;
+typedef struct IToastNotification2 { const IToastNotification2Table *v; } IToastNotification2;
+
+static const GUID ID_IToastNotificationFactory = {0x4124b20, 0x82c6, 0x4229, {0xb1, 0x9, 0xfd, 0x9e, 0xd4, 0x66, 0x2b, 0x53}};
+typedef struct IToastNotificationFactoryTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*CreateToastNotification)(void *, void *, void * *);
+} IToastNotificationFactoryTable;
+typedef struct IToastNotificationFactory { const IToastNotificationFactoryTable *v; } IToastNotificationFactory;
+
+static const GUID ID_IToastNotificationHistory = {0x5caddc63, 0x1d3, 0x4c97, {0x98, 0x6f, 0x5, 0x33, 0x48, 0x3f, 0xee, 0x14}};
+typedef struct IToastNotificationHistoryTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*RemoveGroup)(void *, HSTRING);
+  HRESULT (*RemoveGroup2)(void *, HSTRING, HSTRING);
+  HRESULT (*Remove)(void *, HSTRING, HSTRING, HSTRING);
+  HRESULT (*Remove2)(void *, HSTRING, HSTRING);
+  HRESULT (*Remove3)(void *, HSTRING);
+  HRESULT (*Clear)(void *);
+  HRESULT (*Clear2)(void *, HSTRING);
+} IToastNotificationHistoryTable;
+typedef struct IToastNotificationHistory { const IToastNotificationHistoryTable *v; } IToastNotificationHistory;
+
+static const GUID ID_IToastNotificationManagerStatics = {0x50ac103f, 0xd235, 0x4598, {0xbb, 0xef, 0x98, 0xfe, 0x4d, 0x1a, 0x3a, 0xd4}};
+typedef struct IToastNotificationManagerStaticsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*CreateToastNotifier)(void *, void * *);
+  HRESULT (*CreateToastNotifier2)(void *, HSTRING, void * *);
+  HRESULT (*GetTemplateContent)(void *, int32_t, void * *);
+} IToastNotificationManagerStaticsTable;
+typedef struct IToastNotificationManagerStatics { const IToastNotificationManagerStaticsTable *v; } IToastNotificationManagerStatics;
+
+static const GUID ID_IToastNotificationManagerStatics2 = {0x7ab93c52, 0xe48, 0x4750, {0xba, 0x9d, 0x1a, 0x41, 0x13, 0x98, 0x18, 0x47}};
+typedef struct IToastNotificationManagerStatics2Table {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_History)(void *, void * *);
+} IToastNotificationManagerStatics2Table;
+typedef struct IToastNotificationManagerStatics2 { const IToastNotificationManagerStatics2Table *v; } IToastNotificationManagerStatics2;
+
+static const GUID ID_IToastNotifier = {0x75927b93, 0x3f3, 0x41ec, {0x91, 0xd3, 0x6e, 0x5b, 0xac, 0x1b, 0x38, 0xe7}};
+typedef struct IToastNotifierTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*Show)(void *, void *);
+  HRESULT (*Hide)(void *, void *);
+  HRESULT (*get_Setting)(void *, int32_t *);
+  HRESULT (*AddToSchedule)(void *, void *);
+  HRESULT (*RemoveFromSchedule)(void *, void *);
+  HRESULT (*GetScheduledToastNotifications)(void *, void * *);
+} IToastNotifierTable;
+typedef struct IToastNotifier { const IToastNotifierTable *v; } IToastNotifier;

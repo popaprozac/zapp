@@ -26,4 +26,4 @@ changes.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Not yet | Not yet |
+| Works | Works, with Ctrl for ⌘ and Alt for ⌥, so ⌃⌥⌘J is Ctrl+Alt+J; only one app can hold a global shortcut, and a second one is told so | Not yet |

@@ -16,6 +16,18 @@ static struct {
   const wchar_t *(WINAPI *read)(HSTRING, UINT32 *);
 } win_ro;
 
+static void win_ro_load(void) {
+  if (win_ro.start) return;
+  HMODULE com = LoadLibraryW(L"combase.dll");
+  win_ro.start = (void *)GetProcAddress(com, "RoInitialize");
+  win_ro.factory = (void *)GetProcAddress(com, "RoGetActivationFactory");
+  win_ro.activate = (void *)GetProcAddress(com, "RoActivateInstance");
+  win_ro.create = (void *)GetProcAddress(com, "WindowsCreateString");
+  win_ro.drop = (void *)GetProcAddress(com, "WindowsDeleteString");
+  win_ro.read = (void *)GetProcAddress(com, "WindowsGetStringRawBuffer");
+  win_ro.start(0 /* RO_INIT_SINGLETHREADED */);
+}
+
 static HSTRING win_string(const wchar_t *text) { HSTRING made = NULL; win_ro.create(text, (UINT32)wcslen(text), &made); return made; }
 static HSTRING win_string_utf8(const char *text) { wchar_t *wide = win_wide(text); HSTRING made = win_string(wide); free(wide); return made; }
 
@@ -46,7 +58,7 @@ static void *win_factory(const wchar_t *name, const GUID *id) {
   HRESULT result = win_ro.factory(text, id, &made);
   win_ro.drop(text);
   if (FAILED(result)) fprintf(stderr, "%ls: ", name);
-  win_failed("find a WinUI class", result);
+  win_failed("find a class", result);
   return made;
 }
 static void *win_new(const wchar_t *name) {
@@ -55,7 +67,7 @@ static void *win_new(const wchar_t *name) {
   HRESULT result = win_ro.activate(text, &made);
   win_ro.drop(text);
   if (FAILED(result)) fprintf(stderr, "%ls: ", name);
-  win_failed("make a WinUI object", result);
+  win_failed("make an object", result);
   return made;
 }
 // A class others can derive from is made by its factory, whose
@@ -144,14 +156,7 @@ static void win_xaml_start(void) {
     MessageBoxW(NULL, L"This app needs Microsoft's Windows App Runtime, version 2 or 1.8, which this PC doesn't have.", L"Windows App Runtime", MB_ICONERROR);
     ExitProcess(1);
   }
-  HMODULE com = LoadLibraryW(L"combase.dll");
-  win_ro.start = (void *)GetProcAddress(com, "RoInitialize");
-  win_ro.factory = (void *)GetProcAddress(com, "RoGetActivationFactory");
-  win_ro.activate = (void *)GetProcAddress(com, "RoActivateInstance");
-  win_ro.create = (void *)GetProcAddress(com, "WindowsCreateString");
-  win_ro.drop = (void *)GetProcAddress(com, "WindowsDeleteString");
-  win_ro.read = (void *)GetProcAddress(com, "WindowsGetStringRawBuffer");
-  win_ro.start(0 /* RO_INIT_SINGLETHREADED */);
+  win_ro_load();
 
   void *queue = NULL, *made = NULL, *manager = NULL, *resources = NULL, *merged = NULL;
   IDispatcherQueueControllerStatics *queues = win_factory(L"Microsoft.UI.Dispatching.DispatcherQueueController", &ID_IDispatcherQueueControllerStatics);

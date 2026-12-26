@@ -9,6 +9,7 @@ import { firstOf, schemeOf } from "./files.zs";
 import { popUpPageMenu } from "./menu.zs";
 import { missing } from "./missing.zs";
 import native from "./native.h";
+import { toastXml } from "./toast.zs";
 
 @thread(main)
 export struct WindowsPlatform implements Platform {
@@ -106,19 +107,32 @@ export struct WindowsPlatform implements Platform {
   }
 
   function notificationPermission(answer: OneshotSender<NotificationPermission>): void {
-    const sent = attempt answer.send(NotificationPermission.denied);
+    const sent = attempt answer.send(native.win_toast_allowed() == native.WIN_ALLOWED ? NotificationPermission.granted : NotificationPermission.denied);
   }
 
+  // Windows never asks: an app may, until the user turns it off in Settings.
   function requestNotificationPermission(answer: OneshotSender<NotificationPermission>): void {
-    missing("A notification");
-    const sent = attempt answer.send(NotificationPermission.denied);
+    this.notificationPermission(answer);
   }
 
   function postNotification(in notification: Notification, answer: OneshotSender<String>): void {
-    const sent = attempt answer.send("Notifications aren't on Windows yet");
+    const allowed = native.win_toast_allowed();
+    let problem = "";
+    if (allowed == native.WIN_NAMELESS) {
+      problem = "notifications need the app's id, which zapp dev and zapp build put in the .exe";
+    } else if (allowed == native.WIN_REFUSED) {
+      problem = "Windows' settings don't let this app show notifications";
+    } else {
+      const xml = toastXml(in notification);
+      const refusal = native.win_toast_show(notification.id, xml);
+      problem = String.from(refusal);
+    }
+    const sent = attempt answer.send(move problem);
   }
 
-  function removeNotification(in id: String): void {}
+  function removeNotification(in id: String): void {
+    native.win_toast_remove(id);
+  }
 
   // None, so the app looks for no updates and calls nothing below.
   function updateSource(): Option<UpdateSource> {

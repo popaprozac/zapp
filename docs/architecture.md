@@ -111,12 +111,14 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
 | Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's taskbar button (`app.dock`) |
-| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | Notifications, global shortcuts, deep links, updates |
+| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | Deep links, updates |
+| Notifications and global shortcuts | |
 
 - `native.h` holds the Windows calls as plain C functions, `island.h` WinUI's
   part, `controls.h` the form controls, `views.h` boxes, images and scrolling,
   `rows.h` a list's rows, `present.h` popovers and sheets, `page.h` WebView2's
-  part, `devserver.h` pages from a dev server, `menu.h` the menus, `tray.h` the tray and `system.h` the dialogs, clipboard and files. A
+  part, `devserver.h` pages from a dev server, `menu.h` the menus, `tray.h` the tray, `system.h` the dialogs, clipboard and
+  files, and `toast.h` the notifications, whose text `toast.zs` writes. A
   window and a view are numbers there: Z never holds a Windows object. Events
   come to one listener, `Events` in `host.zs`, and what they mean is decided in
   Z. On other platforms `native.h` has only its declarations.
@@ -258,10 +260,13 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   onPress })))` registers keys that run `onPress` whichever app is in
   front, then settle; the last call wins and an empty array removes them.
   Only native code can register them: no page grant reaches this. A key
-  macOS refuses (one this app already registered, as when the array names
-  it twice) throws `GlobalShortcutError` naming it, and the rest still work.
-  macOS doesn't say when another app or the system uses the same key, so
-  Zapp can't either; when two Zapp apps hold one, a press runs both. The
+  the system refuses throws `GlobalShortcutError` naming it, and the rest
+  still work. macOS refuses only one this app already registered, as when the
+  array names it twice. It doesn't say when another app or the system uses the
+  same key, so Zapp can't either; when two Zapp apps hold one, a press runs
+  both. Windows gives a key to one app only, so it refuses one another app has.
+  Command is Ctrl there, as in menus, and a key held down counts once
+  (`RegisterHotKey`). The
   macOS backend registers each with Carbon's
   `RegisterEventHotKey`, which needs no Accessibility permission, from
   `src/macos/Carbon.h.zd`. AppKit hands each press to the app as a
@@ -1930,6 +1935,24 @@ only through grants (below).
   take a one-shot sender, which any thread may use, where the dialog calls
   take a main-thread `done`. Notifications show as banners while the app is
   in front too, which macOS doesn't do by itself.
+  On Windows:
+  - There is nothing to ask: `permission()` is `granted` until the user turns
+    the app off in Settings, then `denied`, and `notify` throws. It also throws
+    Windows' own reason, as when the text is too long.
+  - A text field shows in the notification from the start, with its button
+    beside it. Only the first five buttons show, since Windows takes no more.
+  - Windows finds an app by its id, which `zapp dev` and `zapp build` put in
+    the `.exe`; without one, `permission()` is `denied`. The first
+    call to any of these functions writes the app's name, icon and `.exe` to
+    the user's registry, under `Software\Classes\AppUserModelId\<id>` and
+    `Software\Classes\CLSID`, and the icon to `%LOCALAPPDATA%\<id>`. Nothing
+    removes them yet.
+  - A click starts the `.exe` that wrote them last. For one `zapp dev` built,
+    that is without the app's folder, so its pages don't load once `zapp dev`
+    has stopped.
+  - Windows calls the app through COM (`INotificationActivationCallback` in
+    `toast.h`). A click on the notification itself brings the app's last window
+    forward, as on macOS; a button doesn't.
 - `zapp/updates`: async `checkForUpdate()` returns the version it got ready,
   or none; `updateReady()` is the tracked version that waits; async
   `installUpdate()` puts it in this app's place. The files and the format come
