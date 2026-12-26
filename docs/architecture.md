@@ -31,6 +31,7 @@ packages/
     zx/                @zapp/zx: compiles .zx files (Z with markup) to Z
 scripts/
   check-platform.ts    fails on platform code outside a backend
+  windows-headers.ts   writes the Windows backend's generated headers
 templates/
   native/              a window of native views, in .zx (app.zx, zapp.json)
   hybrid/              a native sidebar beside a WebView, in .zx, with a bridge (app.zx, page.zx, web/, zapp.json)
@@ -123,8 +124,9 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   come to one listener, `Events` in `host.zs`, and what they mean is decided in
   Z. On other platforms `native.h` has only its declarations.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
-  and WebView2 interfaces those files call, from Microsoft's metadata. The
-  profile interfaces in `webview2.h` were added by hand.
+  and WebView2 interfaces those files call. To call another interface, add its
+  name to `scripts/windows-headers.ts` and run that with Microsoft's files,
+  which aren't in the repository; the script says where they come from.
 - WinUI loads when a window gets its first native view, or a menu bar, and
   when a page first shows a menu. An app whose windows hold only pages and that
   has no menu of its own never loads it. It comes from the Windows App SDK
