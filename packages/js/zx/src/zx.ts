@@ -45,8 +45,8 @@ export function projectFolders(folder: string, found = new Set<string>()): Set<s
 }
 
 // The props contract for a project folder: its z.json's path dependencies'
-// and, once a tag isn't one of theirs, its own components'. When those can't
-// be read, as while a file has a syntax error, the last ones read stay, with
+// and, once a tag isn't one of theirs, its own components'. Those that can't
+// be read, as while a file has a syntax error, stay as they were last read, with
 // the reason as the contract's `problem`; z's own check shows the mistake.
 export async function loadContract(folder: string, z = "z"): Promise<Contract> {
   const binary = findZ(z);
@@ -54,7 +54,10 @@ export async function loadContract(folder: string, z = "z"): Promise<Contract> {
   const rules = contract(found);
   try {
     const own = await ownMetadata(folder, binary, rules);
-    return own ? contract(found, own) : rules;
+    if (!own) return rules;
+    const all = contract(found, own.metadata);
+    all.problem = own.problem;
+    return all;
   } catch (error) {
     if (!(error instanceof ZxError)) throw error;
     const last = contract(found, readCache(cachePath(folder, folder))?.metadata);
@@ -156,8 +159,9 @@ function identityOf(binary: string): string {
 // `rules`, its dependencies' contract. zx can't compile the .zx files z would
 // read until it has this, so z reads a copy of the project in .z-cache/zx with
 // only the declarations in it. It runs again when those change, not when a
-// function's body does.
-async function ownMetadata(folder: string, binary: string, rules: Contract): Promise<Metadata | undefined> {
+// function's body does. `problem` is the mistake that kept z from listing a
+// component it listed before, which stays.
+async function ownMetadata(folder: string, binary: string, rules: Contract): Promise<{ metadata: Metadata; problem?: string } | undefined> {
   if (!existsSync(join(folder, "z.json"))) return undefined;
   const all = projectFiles(folder);
   let needed = false;
@@ -182,7 +186,7 @@ async function ownMetadata(folder: string, binary: string, rules: Contract): Pro
   const identity = identityOf(binary);
   const cache = cachePath(folder, folder);
   const cached = readCache(cache);
-  if (cached?.z === identity && cached.key === key) return located(cached.metadata);
+  if (cached?.z === identity && cached.key === key) return { metadata: located(cached.metadata) };
 
   mkdirSync(dirname(cache), { recursive: true });
   const copy = realpathSync(mkdtempSync(join(dirname(cache), "declarations-")));
@@ -200,8 +204,23 @@ async function ownMetadata(folder: string, binary: string, rules: Contract): Pro
     });
     const modules = found.modules.filter((m) => resolve(m.path).startsWith(copy + sep)).map((m) => ({ path: sourceOf(join(folder, relative(copy, m.path))), symbols: m.symbols }));
     const own = { schemaVersion: found.schemaVersion, modules };
-    writeFileSync(cache, JSON.stringify({ z: identity, files: {}, key, metadata: own } satisfies Cached));
-    return located(own);
+    // z can exit 0 with a mistake in `diagnostics`, and list what it could read.
+    const [mistake] = found.diagnostics ?? [];
+    let problem: string | undefined;
+    if (mistake) {
+      const read = new Set(modules.flatMap((m) => m.symbols.map((s) => s.name)));
+      for (const { path, symbols } of cached?.metadata.modules ?? []) {
+        const missing = symbols.filter((s) => !read.has(s.name));
+        if (missing.length === 0) continue;
+        problem = inProject(`${mistake.path}:${mistake.line}:${mistake.column}: error: ${mistake.message}`, copy, folder);
+        const module = modules.find((m) => m.path === path);
+        if (module) module.symbols = [...module.symbols, ...missing];
+        else modules.push({ path, symbols: missing });
+      }
+    }
+    // No key with a mistake, so z runs again: a header can be what gets fixed.
+    writeFileSync(cache, JSON.stringify({ z: identity, files: {}, ...(mistake ? {} : { key }), metadata: own } satisfies Cached));
+    return { metadata: located(own), problem };
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }

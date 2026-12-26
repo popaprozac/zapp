@@ -1444,9 +1444,10 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
     comments and markup left out (`z metadata --declarations`, which checks no
     bodies). It does so when some tag isn't a dependency's, and again when a
     declaration or `z.json` changes, not when a body does.
-  - While z can't read them, as with a syntax error in some file, the last
-    ones read stay, so z's own check shows that error. A markup mistake on
-    one of the app's components then names it too.
+  - Those z can't read, as with a syntax error in some file, stay as they
+    were last read, so z's own check shows that error. A markup mistake on
+    one of the app's components then names it too. z reads the declarations
+    again each time until the error is gone.
 - A tag zx has no props for gets its props as written, none made a closure, and
   its children as `children: Array<View>(...)`, so they can't be text: a
   component that isn't exported, one that two of the app's files export under
