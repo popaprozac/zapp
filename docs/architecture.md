@@ -110,13 +110,13 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `Sidebar`, `Inspector`, popovers and sheets | An `Image` of one of Apple's symbols, an animation's curve (each moves evenly) |
 | Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
-| The menu bar, context menus, and menus a page shows | The tray, so nothing brings back an app that runs on with no windows |
+| The menu bar, context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's taskbar button (`app.dock`) |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | Notifications, global shortcuts, deep links, updates |
 
 - `native.h` holds the Windows calls as plain C functions, `island.h` WinUI's
   part, `controls.h` the form controls, `views.h` boxes, images and scrolling,
   `rows.h` a list's rows, `present.h` popovers and sheets, `page.h` WebView2's
-  part, `devserver.h` pages from a dev server, `menu.h` the menus and `system.h` the dialogs, clipboard and files. A
+  part, `devserver.h` pages from a dev server, `menu.h` the menus, `tray.h` the tray and `system.h` the dialogs, clipboard and files. A
   window and a view are numbers there: Z never holds a Windows object. Events
   come to one listener, `Events` in `host.zs`, and what they mean is decided in
   Z. On other platforms `native.h` has only its declarations.
@@ -234,6 +234,12 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   each open; it doesn't count as a window for `quitsWithLastWindow`, which
   stays the app's own choice. The macOS backend makes an `NSStatusItem` and
   shows its icon as a template image, which macOS tints for the menu bar.
+  The Windows backend puts the icon in the taskbar's corner, where Windows 11
+  keeps a new one behind the `^` until the user drags it out. An image file is
+  drawn in the taskbar's color, black or white; one of Apple's symbols becomes
+  the app's own icon. Windows shows no text beside an icon, so `title` is a line
+  in the tooltip. The panel is a window of its own by the icon, not a WinUI
+  flyout, so it can hold a page.
 - `app.dock(Dock({ shown, badge, menu }))` sets the Dock icon, and the last
   call wins: `shown` shows or hides it (and with it the app's menu bar),
   `badge` is the label on it (`""` for none), and `menu` adds items above

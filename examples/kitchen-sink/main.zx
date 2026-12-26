@@ -128,6 +128,7 @@ function run(): i32 {
     panel: move () => trayPanel(trayOpen),
     panelOpen: trayOpen,
     menu: Menu({ items: Array<MenuItem>(
+      MenuItem.item({ title: () => "Open Kitchen Sink", onSelect: () => openWindow("main") }),
       MenuItem.item({ title: () => "Open Controls", onSelect: () => openWindow("controls") }),
       MenuItem.item({ title: () => "Show in Dock", checked: move () => inDock.get(), onSelect: move () => inDock.set(!inDock.get()) }),
       MenuItem.separator,

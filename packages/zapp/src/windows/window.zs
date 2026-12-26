@@ -149,6 +149,7 @@ const leastSearch: f32 = 80;
 @thread(main)
 export class WindowsWindow implements NativeWindow {
   window: i32;
+  private tray: boolean;    // it's the tray panel's: what opens at its content is the panel, and fills it
   private views: Array<View>;
   private pages: Array<WindowsPage>;
   private panes: Array<Pane>;
@@ -162,8 +163,9 @@ export class WindowsWindow implements NativeWindow {
   private changed: Option<@thread(main) () => void>;
   private closing: Option<@thread(main) () => boolean>;
 
-  constructor(in spec: WindowSpec) {
-    this.window = native.win_open(spec.width, spec.height, spec.resizable ? 1 : 0);
+  constructor(in spec: WindowSpec, tray: boolean) {
+    this.window = native.win_open(spec.width, spec.height, spec.resizable ? 1 : 0, tray ? 1 : 0);
+    this.tray = tray;
     this.views = Array<View>();
     this.pages = Array<WindowsPage>();
     this.panes = Array<Pane>();
@@ -1009,6 +1011,12 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId {
+    if (this.tray && anchor.index == 0) {
+      const panel = this.add(0, native.WIN_CONTAINER);
+      let shown = this.views[panel.index];
+      shown.run = Option.some(closed);
+      return panel;
+    }
     const popover = this.add(i32(anchor.index), native.WIN_POPOVER);
     const side = match (edge) {
       top => 0;
@@ -1032,13 +1040,25 @@ export class WindowsWindow implements NativeWindow {
 
   // removeView then takes its views, and it, out.
   function closePresented(inout this, content: ViewId): void {
+    if (this.isPanel(content)) {
+      native.win_panel_close(this.window);
+      return;
+    }
     this.set(ViewId({ index: usize(this.views[content.index].parent) }), native.WIN_HIDDEN, 1);
   }
 
   function setPresentedSize(content: ViewId, size: Size): void {
     const frame = Frame({ x: 0, y: 0, width: size.width, height: size.height });
     this.place(content.index, frame);
+    if (this.isPanel(content)) {
+      native.win_panel(this.window, i32(content.index));
+      return;
+    }
     this.place(usize(this.views[content.index].parent), frame);   // which opens it
+  }
+
+  private function isPanel(content: ViewId): boolean {
+    return this.tray && this.views[content.index].parent == 0;
   }
 
   function release(inout this): void {

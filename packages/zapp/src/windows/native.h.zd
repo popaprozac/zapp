@@ -43,6 +43,8 @@ declare module "native.h" {
   }
   export function win_outside(in address: _): _;
   export function win_missing(in what: _): _;
+  export function win_tray_icon(in path: _): _;
+  export function win_tray_tip(in text: _): _;
   export function win_menu_add(menu: _, parent: _, kind: _, in title: _, flags: _): _;
   export function win_menu_keys(menu: _, item: _, in shown: _, key: _, modifiers: _): _;
   export function win_menu_item(in title: _, flags: _): _;
