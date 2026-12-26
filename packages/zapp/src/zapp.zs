@@ -691,8 +691,9 @@ export class App {
   // Registers keys that work whichever app is in front, such as one that
   // brings the app forward from anywhere. The last call wins; an empty array
   // removes them. Only native code can register them: no page grant reaches
-  // this. macOS refuses a key this app already registered, as when the array
-  // names one twice: the rest still work, and this throws naming it.
+  // this. The system refuses a key this app already registered, as when the
+  // array names one twice, and Windows one another app has: the rest still
+  // work, and this throws naming it.
   function globalShortcuts(inout this, shortcuts: Array<GlobalShortcut>): void throws GlobalShortcutError {
     let keys = Array<Shortcut>();
     for (const each of shortcuts) {
@@ -702,7 +703,7 @@ export class App {
     const presses = weak this;
     const refused = this.host.setGlobalShortcuts(in keys, move (index: usize): void => globalPressedApp(in presses, index));
     if (refused.length > 0) {
-      throw GlobalShortcutError({ message: `macOS refused the global shortcut ${shortcutText(in keys[refused[0]])}. It refuses a key this app already registered, as when the array names it twice. The rest work.` });
+      throw GlobalShortcutError({ message: `The system refused the global shortcut ${shortcutText(in keys[refused[0]])}. This app already registered it, as when the array names it twice, or on Windows another app has it. The rest work.` });
     }
   }
 

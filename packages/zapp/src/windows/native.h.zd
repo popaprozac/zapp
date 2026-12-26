@@ -61,4 +61,8 @@ declare module "native.h" {
   export function win_trash(in path: _): _;
   export function win_ask(kind: _, window: _, in title: _, in detail: _, in name: _): _;
   export function win_ask_add(in name: _, in pattern: _): _;
+  export function win_toast_show(in id: _, in xml: _): _ {
+    borrowed;
+  }
+  export function win_toast_remove(in id: _): _;
 }

@@ -110,6 +110,19 @@ static wchar_t *win_app_title(void) {
   PathRemoveExtensionW(name);
   return title = PathFindFileNameW(name);
 }
+// The app's id, which zapp puts in the .exe as its text number 1; "" for none.
+static const wchar_t *win_app_id(void) {
+  static wchar_t id[1024];
+  if (!*id) LoadStringW(GetModuleHandleW(NULL), 1, id, 1024);
+  return id;
+}
+// Makes the folder the app's data is in, named by its id, else by the .exe.
+// `path` has room for 2048.
+static void win_data_folder(wchar_t *path) {
+  ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\", path, 1024);
+  wcscat(path, *win_app_id() ? win_app_id() : win_app_title());
+  CreateDirectoryW(path, NULL);
+}
 static inline const char *win_app_name(void) { win_reads(win_app_title()); return win_read; }
 
 static void win_dialog_path(win_dialog *d, IShellItem *item) {

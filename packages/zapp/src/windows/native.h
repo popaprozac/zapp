@@ -35,6 +35,8 @@ enum {
   WIN_LATER,         // after win_wake
   WIN_SYSTEM,        // the app in front, light or dark, or a display changed
   WIN_ICON,          // a click on the tray's icon; `view` is 1 for the right button
+  WIN_GLOBAL,        // the key of the win_global with number `view` was pressed, in any app
+  WIN_CLICKED,       // a click on a notification: win_event_text is its part's name, win_got what was typed
   WIN_MENU,          // a view's menu is about to open: answer with one, or 0
   // With a menu's number and an item's, in place of a window's and a view's:
   WIN_SHOWS,         // the item is about to show: call win_menu_item
@@ -83,6 +85,10 @@ enum { WIN_CONTROL = 1, WIN_SHIFT = 2, WIN_ALT = 4 };
 enum { WIN_UNDO = 1, WIN_REDO, WIN_CUT, WIN_COPY, WIN_PASTE, WIN_SELECT_ALL };
 enum { WIN_ASK = 1, WIN_OPEN_FILE, WIN_OPEN_FILES, WIN_OPEN_FOLDER, WIN_SAVE_FILE };
 
+// Whether the app can show notifications: it can, the user's settings don't let
+// it, or the .exe has no app id, which Windows knows an app's by.
+enum { WIN_ALLOWED = 1, WIN_REFUSED, WIN_NAMELESS };
+
 // win_state's bits.
 enum { WIN_MINIMIZED = 1, WIN_ZOOMED = 2, WIN_FOCUSED = 4, WIN_FULL = 8 };
 
@@ -110,6 +116,8 @@ int32_t win_screens(void);
 int32_t win_screen_id(int32_t screen);
 float win_screen_part(int32_t screen, int32_t part);
 const char *win_screen_name(int32_t screen);
+int32_t win_global(int32_t number, int32_t key, int32_t modifiers);
+void win_globals_drop(void);
 
 int32_t win_open(float width, float height, int32_t resizable, int32_t tray);
 void win_limit(int32_t window, float min_width, float min_height, float max_width, float max_height);
@@ -138,6 +146,7 @@ void win_move(int32_t window, float x, float y);
 float win_scale(int32_t window);
 int32_t win_screen(int32_t window);
 int32_t win_in_front(void);
+void win_come_forward(void);
 
 void win_add(int32_t window, int32_t view, int32_t parent, int32_t kind);
 void win_remove(int32_t window, int32_t view);
@@ -208,6 +217,11 @@ int32_t win_trash(const char *path);
 void win_ask(int32_t kind, int32_t window, const char *title, const char *detail, const char *name);
 void win_ask_add(const char *name, const char *pattern);
 int32_t win_ask_show(int32_t critical);
+
+void win_toast_listen(void);
+int32_t win_toast_allowed(void);
+const char *win_toast_show(const char *id, const char *xml);
+void win_toast_remove(const char *id);
 #else
 #undef _WIN32_WINNT // MinGW's own is Windows 7, which hides newer calls
 #define _WIN32_WINNT 0x0A00
@@ -346,6 +360,8 @@ typedef struct win_dialog win_dialog;
 typedef struct win_drop_note win_drop_note;
 static void win_dropped(win_drop_note *note);
 static void win_dialog_answered(win_dialog *d);
+typedef struct win_click win_click;
+static void win_clicked(win_click *click);
 typedef struct win_fetch win_fetch;
 static void win_fetched(win_fetch *f);
 static void win_dialogs_close(HWND owner);
@@ -487,12 +503,17 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       else if (wide == WIN_ANSWERED) win_dialog_answered((win_dialog *)long_);
       else if (wide == WIN_FILES) win_dropped((win_drop_note *)long_);
       else if (wide == WIN_FETCHED) win_fetched((win_fetch *)long_);
+      else if (wide == WIN_CLICKED) win_clicked((win_click *)long_);
       else if (wide == WIN_MESSAGE) {
         win_note *note = (win_note *)long_;
         win_tell(WIN_MESSAGE, note->window, note->view, note->text);
         free(note->text);
         free(note);
       } else win_tell(WIN_LATER, 0, 0, NULL);
+      return 0;
+    case WM_HOTKEY:
+      win_alt = false;   // the key that came with Alt went here
+      win_tell(WIN_GLOBAL, 0, (int32_t)wide, NULL);
       return 0;
     case WM_SETTINGCHANGE:
       if (!long_ || wcscmp((const wchar_t *)long_, L"ImmersiveColorSet")) break;
@@ -554,6 +575,16 @@ static inline int32_t win_active(void) {
   GetWindowThreadProcessId(GetForegroundWindow(), &process);
   return process == GetCurrentProcessId();
 }
+
+// A key that works whichever app is in front. 0 when Windows refused it: this
+// app or another has it already.
+static int32_t win_globals;   // one more than the last number
+static inline int32_t win_global(int32_t number, int32_t key, int32_t modifiers) {
+  if (number >= win_globals) win_globals = number + 1;
+  UINT held = (modifiers & WIN_CONTROL ? MOD_CONTROL : 0) | (modifiers & WIN_SHIFT ? MOD_SHIFT : 0) | (modifiers & WIN_ALT ? MOD_ALT : 0);
+  return RegisterHotKey(win_app, number, held | MOD_NOREPEAT, (UINT)key);
+}
+static inline void win_globals_drop(void) { while (win_globals > 0) UnregisterHotKey(win_app, --win_globals); }
 
 // The displays, as win_screens last found them, the main one first.
 typedef struct { MONITORINFOEXW about; float scale; char name[128]; } win_display;
@@ -655,7 +686,13 @@ static inline void win_center(int32_t window) {
   if (top < work.top) top = work.top;   // its title bar stays in reach
   SetWindowPos(w->handle, NULL, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
-static inline void win_front(int32_t window) { win_window *w = win_find(window); if (w) SetForegroundWindow(w->handle); }
+// Brings the window to the front, from the taskbar too, as macOS does.
+static inline void win_front(int32_t window) {
+  win_window *w = win_find(window);
+  if (!w) return;
+  if (IsIconic(w->handle)) ShowWindow(w->handle, SW_RESTORE);
+  SetForegroundWindow(w->handle);
+}
 static inline void win_show(int32_t window) {
   win_window *w = win_find(window);
   if (!w) return;
@@ -752,6 +789,18 @@ static inline int32_t win_in_front(void) {
   return 0;
 }
 
+// Brings forward the window the user last had in front, if any shows.
+static inline void win_come_forward(void) {
+  for (HWND at = GetTopWindow(NULL); at; at = GetWindow(at, GW_HWNDNEXT)) {
+    if (!IsWindowVisible(at)) continue;
+    for (int32_t i = 1; i < win_count; i++) {
+      if (!win_all[i] || win_all[i]->handle != at || win_all[i]->tray) continue;
+      win_front(i);
+      return;
+    }
+  }
+}
+
 // The folder the app's files are in, with forward slashes: the .exe's, or the
 // app's own folder in `zapp dev`, whose .exe is under build/.
 static inline const char *win_folder(void) {
@@ -839,6 +888,7 @@ static win_handler *win_handler_make(const void *table, const GUID *id, int32_t 
 #include "present.h"
 #include "tray.h"
 #include "system.h"
+#include "toast.h"
 
 static inline void win_add(int32_t window, int32_t view, int32_t parent, int32_t kind) {
   win_window *w = win_find(window);

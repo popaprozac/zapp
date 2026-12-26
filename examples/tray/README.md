@@ -29,4 +29,4 @@ changes.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Works, without the notifications, the badge and the Dock menu; the count is in the icon's tooltip | Not yet |
+| Works | Works, without the badge and the Dock menu; the count is in the icon's tooltip | Not yet |

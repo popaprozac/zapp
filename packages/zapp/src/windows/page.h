@@ -17,7 +17,7 @@ struct win_web {
 static void *win_browser;           // WebView2's environment, which every page shares
 static void *win_asked;             // the request being told, until win_answer
 static inline void win_answer(const char *path, const char *type);
-static wchar_t *win_app_title(void);
+static void win_data_folder(wchar_t *path);
 
 // The scheme's registration: zapp:// is a secure origin with a host.
 static const GUID win_id_scheme = { 0xd60ac92c, 0x37a6, 0x4b26, { 0xa3, 0x9e, 0x95, 0xcf, 0xe5, 0x90, 0x47, 0xbb } };
@@ -410,13 +410,8 @@ static void win_browser_start(void) {
     fprintf(stderr, "This PC has no WebView2, so pages stay empty\n");
     return;
   }
-  // Pages keep their data under the app's id, which zapp puts in the .exe as
-  // its text number 1, else under the .exe's name.
-  wchar_t name[1024], data[2048];
-  if (!LoadStringW(GetModuleHandleW(NULL), 1, name, 1024)) wcscpy(name, win_app_title());
-  ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\", data, 1024);
-  wcscat(data, name);
-  CreateDirectoryW(data, NULL);
+  wchar_t data[2048];
+  win_data_folder(data);
   wcscat(data, L"\\WebView2");
   win_handler *ready = win_handler_make(&win_web_results, &ID_CreateCoreWebView2EnvironmentCompletedHandler, WIN_GOT_BROWSER, 0, 0);
   win_failed("start WebView2", create(TRUE, 0, data, &win_options, ready));

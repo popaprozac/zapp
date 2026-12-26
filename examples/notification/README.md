@@ -28,4 +28,4 @@ changes.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Not yet | Not yet |
+| Works | Works, without asking first; the reply field shows from the start | Not yet |

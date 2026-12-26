@@ -5,9 +5,11 @@ import { expect } from "std/test";
 import { Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, TextStyle } from "../src/host.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { NavigationTarget } from "../src/navigation.zs";
+import { Notification, NotificationAction } from "../src/platform.zs";
 import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, schemeOf } from "../src/windows/files.zs";
 import { keyCode, keysText, modifiersOf } from "../src/windows/keys.zs";
 import { boxXaml, buttonXaml, byteOf, onTint, rowXaml, textXaml } from "../src/windows/look.zs";
+import { clickOn, partName, toastXml } from "../src/windows/toast.zs";
 
 function file(address: String): String {
   match (pageFile(in address)) {
@@ -135,5 +137,41 @@ test "a file filter's pattern, and the paths a dialog answers" {
       expect(paths[1]).toEqual("C:\\two two.txt");
     }
     none => expect("no paths").toEqual("two paths");
+  }
+}
+
+test "a notification is XML Windows can read, whatever text is in it" {
+  const plain = Notification({ id: "a", title: "Tom & \"Jo\" <3", body: "one\ntwo" });
+  expect(toastXml(in plain)).toEqual(`<toast launch="1:a" useButtonStyle="true"><visual><binding template="ToastGeneric"><text>Tom &#38; &#34;Jo&#34; &#60;3</text><text>one&#10;two</text></binding></visual></toast>`);
+  let actions = Array<NotificationAction>();
+  actions.push(NotificationAction({ id: "reply", title: "Reply", textField: true, placeholder: "Message" }));
+  actions.push(NotificationAction({ id: "drop", title: "Delete", destructive: true }));
+  const asks = Notification({ id: "a", title: "Hi", actions: actions });
+  expect(toastXml(in asks).endsWith(`<actions><input id="1:areply" type="text" placeHolderContent="Message"/><action content="Reply" arguments="1:areply" hint-inputId="1:areply"/><action content="Delete" arguments="1:adrop" hint-buttonStyle="Critical"/></actions></toast>`)).toEqual(true);
+}
+
+test "a notification shows its first five buttons, all Windows takes" {
+  let actions = Array<NotificationAction>();
+  for (const id of ["1", "2", "3", "4", "5", "6"]) {
+    actions.push(NotificationAction({ id: copy id, title: `Button ${id}` }));
+  }
+  const many = Notification({ id: "a", title: "Hi", actions: actions });
+  const xml = toastXml(in many);
+  expect(xml.endsWith(`<action content="Button 5" arguments="1:a5"/></actions></toast>`)).toEqual(true);
+}
+
+test "a click names the notification and the button, whatever is in their ids" {
+  expect(clicked(partName("7:a", "b:c"), "")).toEqual("7:a|b:c|");
+  expect(clicked(partName("", ""), "")).toEqual("||");
+  expect(clicked(partName("né", "reply"), "typed")).toEqual("né|reply|typed");
+  for (const broken of ["", "a", "9:a", "1", ":a", "99999999999999999999:a"]) {
+    expect(clicked(copy broken, "")).toEqual("none");
+  }
+}
+
+function clicked(name: String, text: String): String {
+  match (clickOn(in name, text)) {
+    some(click) => return `${click.id}|${click.action}|${click.text}`;
+    none => return "none";
   }
 }
