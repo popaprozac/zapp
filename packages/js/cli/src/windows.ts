@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { BuildError, iconSource, run } from "./build.ts";
 import type { AppSettings } from "./settings.ts";
 
-export type WindowsApp = Pick<AppSettings, "id" | "version" | "icon"> & { name: string };
+export type WindowsApp = Pick<AppSettings, "id" | "version" | "icon" | "urlSchemes"> & { name: string };
 
 // What `z build` takes after the folder to put the app's resources in the .exe
 // and open no console window with it. Makes them in build/.windows; an icon
@@ -40,8 +40,9 @@ const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </assembly>
 `;
 
-// Text 1 is the app's id and text 2 its name, which the app reads back
-// (packages/zapp/src/windows/system.h). Explorer shows the version block.
+// Text 1 is the app's id, 2 its name and 3 its URL schemes, which the app reads
+// back (system.h and opened.h in packages/zapp/src/windows). Explorer shows the
+// version block.
 export function resourceScript(app: WindowsApp): string {
   const text = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, '""')}"`;
   const version = app.version ? `${app.version.replaceAll(".", ",")},0` : "0,0,0,0";
@@ -66,7 +67,7 @@ STRINGTABLE
 BEGIN
   1, ${text(app.id)}
   2, ${text(app.name)}
-END
+${app.urlSchemes?.length ? `  3, ${text(app.urlSchemes.join(" "))}\n` : ""}END
 `;
 }
 

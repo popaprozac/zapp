@@ -738,8 +738,8 @@ export class App {
   }
 
   // Calls `handle` when the user asks for the running app again: its Dock
-  // icon, or launching it a second time, which on macOS comes here rather
-  // than starting another copy. `visibleWindows` is whether any of its
+  // icon, or launching it a second time, which comes here rather than
+  // starting another copy. `visibleWindows` is whether any of its
   // windows show; with none, an app that keeps running without windows
   // usually opens one. The last call wins; the app settles after.
   function onReopen(inout this, handle: @thread(main) (visibleWindows: boolean) => void): void {

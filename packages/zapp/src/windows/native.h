@@ -37,6 +37,7 @@ enum {
   WIN_ICON,          // a click on the tray's icon; `view` is 1 for the right button
   WIN_GLOBAL,        // the key of the win_global with number `view` was pressed, in any app
   WIN_CLICKED,       // a click on a notification: win_event_text is its part's name, win_got what was typed
+  WIN_OPENED,        // the user opened the app with a link, win_event_text, or again, with ""; `view` is 1 when a window showed
   WIN_QUITTING,      // Windows is logging out, or an installer needs the app closed: call win_quits with the answer, now or later
   WIN_MENU,          // a view's menu is about to open: answer with one, or 0
   // With a menu's number and an item's, in place of a window's and a view's:
@@ -364,6 +365,12 @@ static void win_dropped(win_drop_note *note);
 static void win_dialog_answered(win_dialog *d);
 typedef struct win_click win_click;
 static void win_clicked(win_click *click);
+static void win_one_copy(wchar_t name[40]);
+static void win_links_register(void);
+static const wchar_t *win_link(void);
+static void win_open_later(const wchar_t *link);
+static void win_opened(wchar_t *link);
+static LRESULT win_opened_again(const COPYDATASTRUCT *sent);
 static BOOL win_quit_ask(void);
 static bool win_leaving;   // Windows is logging out, unless the user goes back
 static void win_webs_back(void);
@@ -509,6 +516,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       else if (wide == WIN_FILES) win_dropped((win_drop_note *)long_);
       else if (wide == WIN_FETCHED) win_fetched((win_fetch *)long_);
       else if (wide == WIN_CLICKED) win_clicked((win_click *)long_);
+      else if (wide == WIN_OPENED) win_opened((wchar_t *)long_);
       else if (wide == WIN_MESSAGE) {
         win_note *note = (win_note *)long_;
         win_tell(WIN_MESSAGE, note->window, note->view, note->text);
@@ -516,6 +524,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
         free(note);
       } else win_tell(WIN_LATER, 0, 0, NULL);
       return 0;
+    case WM_COPYDATA: return win_opened_again((const COPYDATASTRUCT *)long_);
     case WM_QUERYENDSESSION:
       win_leaving = true;
       return long_ & ENDSESSION_CRITICAL || win_quit_ask();   // critical: Windows won't wait
@@ -544,17 +553,21 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
 
 static inline void win_start(void) {
   if (win_app) return;
+  wchar_t name[40];
+  win_one_copy(name);
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
   win_main_scale = GetDpiForSystem() / 96.0f;
   WNDCLASSW kind = { .lpfnWndProc = win_app_handle, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"ZappApp" };
   RegisterClassW(&kind);
-  win_app = CreateWindowExW(WS_EX_TOOLWINDOW, L"ZappApp", L"", WS_POPUP, 0, 0, 0, 0, NULL, NULL, kind.hInstance, NULL);
+  win_app = CreateWindowExW(WS_EX_TOOLWINDOW, L"ZappApp", name, WS_POPUP, 0, 0, 0, 0, NULL, NULL, kind.hInstance, NULL);
   kind.lpfnWndProc = win_handle;
   kind.lpszClassName = L"ZappWindow";
   kind.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
   kind.hIcon = LoadIconW(kind.hInstance, MAKEINTRESOURCEW(1));   // the .exe's own, when it has one
   RegisterClassW(&kind);
+  win_links_register();
+  if (*win_link()) win_open_later(win_link());
 }
 static inline void win_listen(win_listener listener, void *context, win_drop drop) {
   (void)drop;   // it listens until the process ends
@@ -922,6 +935,7 @@ static win_handler *win_handler_make(const void *table, const GUID *id, int32_t 
 #include "tray.h"
 #include "system.h"
 #include "toast.h"
+#include "opened.h"
 
 static inline void win_add(int32_t window, int32_t view, int32_t parent, int32_t kind) {
   win_window *w = win_find(window);
