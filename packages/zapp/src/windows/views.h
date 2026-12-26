@@ -190,6 +190,50 @@ static inline void win_fade(int32_t window, int32_t view, double opacity, double
   win_release(e);
 }
 
+// The app's own font files, as WinUI names them: "ms-appx:///file#family",
+// from the .exe's folder. It takes no other path, so in `zapp dev`, whose .exe
+// is elsewhere, each file is copied there first.
+static char *win_fonts[32];   // shortcut: 32 files; grow it if an app ships more
+static int32_t win_font_count;
+static inline int32_t win_font_add(const char *path) {
+  char *whole = malloc(strlen(win_folder()) + strlen(path) + 2), *name = malloc(strlen(path) * 3 + 1), *at = name;
+  sprintf(whole, "%s/%s", win_folder(), path);
+  wchar_t *from = win_wide(whole);
+  bool there = PathFileExistsW(from) && win_font_count < 32;
+#ifndef NDEBUG
+  wchar_t to[2048], *under = win_wide(path);
+  GetModuleFileNameW(NULL, to, 1024);
+  PathRemoveFileSpecW(to);
+  wcscat(wcscat(to, L"\\"), under);
+  for (wchar_t *c = to; *c; c++) if (*c == L'/') *c = L'\\';
+  if (there && _wcsicmp(from, to)) {
+    wchar_t *file = PathFindFileNameW(to), first = *file;
+    *file = 0;
+    SHCreateDirectoryExW(NULL, to, NULL);
+    *file = first;
+    CopyFileW(from, to, FALSE);
+  }
+  free(under);
+#endif
+  for (const unsigned char *c = (const unsigned char *)path; *c; c++) at += sprintf(at, isalnum(*c) || strchr("/-_.", *c) ? "%c" : "%%%02X", *c);
+  if (there) win_fonts[win_font_count++] = name;
+  else free(name);
+  free(from);
+  free(whole);
+  return there;
+}
+// The names a text asks for: the family in each file, then on the PC.
+static inline const char *win_font_family(const char *family) {
+  static char *names;
+  size_t size = strlen(family) + 1;
+  for (int32_t i = 0; i < win_font_count; i++) size += strlen(win_fonts[i]) + strlen(family) + 14;
+  free(names);
+  char *at = names = malloc(size);
+  for (int32_t i = 0; i < win_font_count; i++) at += sprintf(at, "ms-appx:///%s#%s, ", win_fonts[i], family);
+  strcpy(at, family);
+  return names;
+}
+
 // Shows the image file at `path`, or nothing for "". 0: it can't be read.
 static inline int32_t win_image(int32_t window, int32_t view, const char *path) {
   win_view *v = win_at(win_find(window), view);

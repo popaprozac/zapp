@@ -1,7 +1,7 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Button, CalendarDate, Checkbox, Color, Column, DatePicker, DatePickerKind, Row, Spacer, Stepper, Text, TextArea, View, signal } from "zapp";
+import { Button, CalendarDate, Checkbox, Color, Column, DatePicker, DatePickerKind, Row, Scroll, Spacer, Stepper, Text, TextArea, View, signal } from "zapp";
 import { Window, WindowRef, WindowShortcut } from "zapp/window";
 import { Key, Shortcut } from "zapp/menu";
 import { MessageOptions } from "zapp/dialog";
@@ -9,10 +9,12 @@ import { Signal } from "signals";
 import { FormRow } from "../components/form-row.zs";
 
 // A stepper, a date picker of each kind, and a text area that fills the rest,
-// each two-way with the signal the text beside it reads. Edit gives the notes
-// keyboard focus through the same kind of signal. Closing the window, or
-// quitting, with unsaved notes asks to save them first. ⌘S, this window's own
-// shortcut, saves them while they're unsaved; otherwise the key goes on.
+// each two-way with the signal the text beside it reads. They scroll when the
+// window is too short, since the calendar is taller on Windows than on macOS.
+// Edit gives the notes keyboard focus through the same kind of signal. Closing
+// the window, or quitting, with unsaved notes asks to save them first. ⌘S, this
+// window's own shortcut, saves them while they're unsaved; otherwise the key
+// goes on.
 export function datesWindow(): Window {
   const copies = signal(f64(2));
   const due = signal(CalendarDate({ year: 2026, month: 12, day: 24 }));
@@ -22,35 +24,37 @@ export function datesWindow(): Window {
   const notesFocused = signal(false);
   const window = new WindowRef();
   return (
-    <Window title="Notes and Dates" width={440} height={540} minWidth={380} minHeight={480} ref={window}
+    <Window title="Notes and Dates" width={450} height={540} minWidth={380} minHeight={480} ref={window}
       onCloseRequest={await closeNotes(window, notes, saved)}
       shortcuts={Array<WindowShortcut>(WindowShortcut({
         shortcut: Shortcut({ key: Key.s }),
         enabled: move () => notes.get() != saved.get(),
         onPress: move () => saved.set(notes.get()),
       }))}>
-      <Column style={{ gap: 12, padding: Insets.all(16) }}>
-        <FormRow label="Copies">
-          <Stepper value={copies} min={1.0} max={10.0} />
-          <Text>{`${i32(copies.get())}`}</Text>
-        </FormRow>
-        <FormRow label="Due">
-          <DatePicker value={due} />
-          <Text color={Color.secondaryLabel}>{`${due.get().year}-${due.get().month}-${due.get().day}`}</Text>
-        </FormRow>
-        <FormRow label="">
-          <DatePicker value={due} kind={DatePickerKind.calendar} />
-        </FormRow>
-        <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
-          <Checkbox value={editable} title="Notes editable" />
-          <Spacer />
-          <Text color={Color.secondaryLabel}>{`${bytesOf(notes.get())}${notesFocused.get() ? ", focused" : ""}${notes.get() == saved.get() ? "" : ", unsaved"}`}</Text>
-          <Button onPress={notesFocused.set(true)}>Edit</Button>
-          <Button onPress={notes.set("")}>Clear</Button>
-          <Button onPress={saved.set(notes.get())}>Save</Button>
-        </Row>
-        <TextArea value={notes} enabled={editable} focused={notesFocused} />
-      </Column>
+      <Scroll>
+        <Column style={{ width: Length.grow(1), height: Length.grow(1), gap: 12, padding: Insets.all(16) }}>
+          <FormRow label="Copies">
+            <Stepper value={copies} min={1.0} max={10.0} />
+            <Text>{`${i32(copies.get())}`}</Text>
+          </FormRow>
+          <FormRow label="Due">
+            <DatePicker value={due} />
+            <Text color={Color.secondaryLabel}>{`${due.get().year}-${due.get().month}-${due.get().day}`}</Text>
+          </FormRow>
+          <FormRow label="">
+            <DatePicker value={due} kind={DatePickerKind.calendar} />
+          </FormRow>
+          <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
+            <Checkbox value={editable} title="Notes editable" />
+            <Spacer />
+            <Text color={Color.secondaryLabel}>{`${bytesOf(notes.get())}${notesFocused.get() ? ", focused" : ""}${notes.get() == saved.get() ? "" : ", unsaved"}`}</Text>
+            <Button onPress={notesFocused.set(true)}>Edit</Button>
+            <Button onPress={notes.set("")}>Clear</Button>
+            <Button onPress={saved.set(notes.get())}>Save</Button>
+          </Row>
+          <TextArea value={notes} enabled={editable} focused={notesFocused} style={{ width: Length.grow(1), height: Length.grow(1), minHeight: 120 }} />
+        </Column>
+      </Scroll>
     </Window>
   );
 }

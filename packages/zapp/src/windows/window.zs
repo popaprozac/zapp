@@ -8,7 +8,7 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
 import { NavigationTarget } from "../navigation.zs";
 import { dragPane, paneWidths } from "../split.zs";
@@ -708,7 +708,10 @@ export class WindowsWindow implements NativeWindow {
     const font = copy view.font;
     const color = copy view.color;
     let xaml = "";
-    if (view.kind == native.WIN_TEXT) xaml = textXaml(in font, in color, native.win_dark() != 0);
+    if (view.kind == native.WIN_TEXT) {
+      const shipped = withFiles(in font);
+      xaml = textXaml(in shipped, in color, native.win_dark() != 0);
+    }
     if (view.kind == native.WIN_BUTTON) xaml = view.icon ? iconXaml() : buttonXaml(view.button, view.size);
     const tint = copy view.tint;
     match (tint) {
@@ -856,6 +859,7 @@ export class WindowsWindow implements NativeWindow {
       changed.hides = limits.collapsible;
       changed.width = paneWidth(changed, changed.width);
       this.set(ViewId({ index: changed.divider }), native.WIN_ENABLED, limits.resizable ? 1 : 0);
+      this.enableToggles();
       native.win_again(this.window);
     }
   }
@@ -903,6 +907,7 @@ export class WindowsWindow implements NativeWindow {
     }
     this.toolbar = Option.some(new Toolbar({ bar: bar.index, slots: copy items, views: views }));
     native.win_tools(this.window, items.length > 0 ? toolbarHeight : 0);
+    this.enableToggles();
     this.arrange();
   }
 
@@ -930,6 +935,24 @@ export class WindowsWindow implements NativeWindow {
     this.setText(button, in shown);
     this.setAccessibilityLabel(button, in name);
     return i32(button.index);
+  }
+
+  // Turns off the toggle of a pane the user can't hide.
+  private function enableToggles(): void {
+    const toolbar = this.toolbar;
+    match (toolbar) {
+      some(shown) => {
+        for (const pane of this.panes) {
+          const toggle = pane.sidebar ? ToolbarKind.toggleSidebar : ToolbarKind.toggleInspector;
+          let index: usize = 0;
+          while (index < shown.slots.length) {
+            if (shown.slots[index].kind == toggle) this.setToolbarEnabled(index, pane.hides);
+            index = index + 1;
+          }
+        }
+      }
+      none => {}
+    }
   }
 
   private function togglePane(pane: WindowPane): void {
@@ -1659,6 +1682,18 @@ function run(callback: Option<@thread(main) () => void>): void {
   match (callback) {
     some(call) => call();
     none => {}
+  }
+}
+
+// The font, with a family's name that also finds it in the app's own files.
+function withFiles(in font: Font): Font {
+  match (in font) {
+    custom(face) => {
+      const names = native.win_font_family(face.family);
+      const family: String = String.from(names);
+      return Font.custom(CustomFont({ family: family, size: face.size }));
+    }
+    _ => return copy font;
   }
 }
 

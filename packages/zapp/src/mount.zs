@@ -179,6 +179,7 @@ export class WindowTree {
   inspectorShown: Option<Signal<boolean>>;
   focusBindings: Array<FocusBinding>;
   arranging: boolean;
+  scale: f32;                      // the last layout's
   animation: Option<Animation>;    // how this settle's frame and opacity changes animate: animate()'s
   motions: Motions;                // views moving, a step each display tick
   entering: Array<Entering>;       // views Show or Each added this settle, which grow in
@@ -212,6 +213,7 @@ export class WindowTree {
       inspectorShown: Option.none,
       focusBindings: Array<FocusBinding>(),
       arranging: false,
+      scale: 0,
       animation: Option.none,
       motions: new Motions({ items: Array<Motion>(), window: Option.none, place: Option.none, ticking: false }),
       entering: Array<Entering>(),
@@ -696,6 +698,13 @@ export class WindowTree {
     if (this.arranging) return;    // a pane resized by the frames this pass sets
     this.arranging = true;
     const scale = this.native.scale();
+    if (scale != this.scale) {   // a view measures whole pixels, and theirs are another size now
+      this.scale = scale;
+      for (const placed of this.placed) {
+        let node = placed.node;
+        node.invalidate();
+      }
+    }
     let index: usize = 0;
     while (index < this.roots.length) {
       const root = this.roots[index].node;

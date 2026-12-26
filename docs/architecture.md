@@ -107,9 +107,9 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
 | Works | Not yet (a dev build logs each one an app uses, once) |
 |---|---|
 | Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, close requests, shortcuts, displays | A window without its title bar |
-| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `Sidebar`, `Inspector`, popovers and sheets | A font the app ships, an `Image` of one of Apple's symbols, an animation's curve (each moves evenly) |
+| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `Sidebar`, `Inspector`, popovers and sheets | An `Image` of one of Apple's symbols, an animation's curve (each moves evenly) |
 | Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
-| `WebView` with its bridge, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Storage other than `shared` (that page stays empty), dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
+| `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, and menus a page shows | The tray, so nothing brings back an app that runs on with no windows |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | Notifications, global shortcuts, deep links, updates |
 
@@ -121,7 +121,8 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   come to one listener, `Events` in `host.zs`, and what they mean is decided in
   Z. On other platforms `native.h` has only its declarations.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
-  and WebView2 interfaces those files call, from Microsoft's metadata.
+  and WebView2 interfaces those files call, from Microsoft's metadata. The
+  profile interfaces in `webview2.h` were added by hand.
 - WinUI loads when a window gets its first native view, or a menu bar, and
   when a page first shows a menu. An app whose windows hold only pages and that
   has no menu of its own never loads it. It comes from the Windows App SDK
@@ -131,6 +132,14 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   WinUI measures one without a style as empty until its window shows.
   `look.zs` writes that style as XAML that names Windows' own fonts and
   brushes, so it follows light, dark and contrast themes.
+- Sizes and positions are in points, and at a display scale such as 125% a
+  whole pixel is a fraction of one. Z's `i32(x)` and `f32(x)` end the app when
+  `x` doesn't fit exactly, so round first: `i32(math.floor(x + 0.5))`,
+  `math.toF32(x)`. A window measures its views again when its scale changes,
+  since text is sized in whole pixels.
+- WinUI takes an app's font only as `ms-appx:///<file>#<family>`, from the
+  .exe's folder. In a dev build `app.fonts` copies each file beside the .exe
+  first.
 - A page is a window of its own above WinUI's, which has a hole cut where each
   page is so the page gets its clicks. WinUI can't cut a page off at the edge
   of a scroll or of a box that clips, so Zapp does, with square corners. Tab
@@ -159,7 +168,10 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
 - Pages load from `zapp://app/`, as on macOS. `files.zs` turns a request into a
   file beside the .exe, and refuses a path that could leave the page's folder.
   WebView2 comes from the PC, and keeps the pages' data in
-  `%LOCALAPPDATA%\<app.id>\WebView2`.
+  `%LOCALAPPDATA%\<app.id>\WebView2`. A `named` store is a WebView2 profile
+  there, and so is each `ephemeral` page, InPrivate: that one saves none of the
+  page's data, and its folder goes as the page closes, or at the app's next
+  start if it was open when the app quit.
 - In a dev build, `devserver.h` asks the relay in `ZAPP_DEV_URL` for each
   request with WinHTTP, on a thread, and gives WebView2 the whole answer at
   once, so an answer that never ends, such as server-sent events, never
@@ -776,9 +788,10 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   Each path is like a WebView entry: from the working folder, or the app's
   `Resources` once bundled, so ship the folder with `build.resources`
   (`{ "fonts": "fonts" }`). A file that's missing, isn't a font, or was
-  already added logs a line. A font change remeasures the text. On macOS a
-  text style is `NSFont.preferredFontForTextStyle` (`title` is Title1,
-  `subtitle` Title2, `caption` Caption1), monospaced is the system font's
+  already added logs a line (on Windows, only a missing one). A font change
+  remeasures the text. On macOS a text style is
+  `NSFont.preferredFontForTextStyle` (`title` is Title1, `subtitle` Title2,
+  `caption` Caption1), monospaced is the system font's
   monospaced design, a family is `NSFontManager`'s `fontWithFamily` at
   weight 5, and `app.fonts` registers each file for the process with
   CoreText's `CTFontManagerRegisterFontsForURL`.
@@ -1193,9 +1206,10 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
     private window.
   - `named(name)`: kept across launches, apart from the others; every WebView
     with the same name shares it. On macOS it is WebKit's store for a version
-    8 UUID made from the name (`storeId` in `src/macos/page.zs`), under
-    `~/Library/WebKit/<bundle id>/WebsiteDataStore/`; that function never
-    changes, so a name finds the same data after an update.
+    8 UUID made from the name (`storeId` in `src/storage.zs`), under
+    `~/Library/WebKit/<bundle id>/WebsiteDataStore/`; on Windows it is the
+    WebView2 profile of that id. That function never changes, so a name finds
+    the same data after an update.
 
   ```z
   WebView({
@@ -1625,7 +1639,8 @@ const placed = search.frame();
 - A `fit` child larger than the space across its row or column, or in an
   overlay, is offered that space the same way.
 - Edges snap to 1/scale points, and frames come from snapped edges, so
-  siblings never gap or overlap.
+  siblings never gap or overlap. A child measured in whole pixels keeps them
+  wherever it lands.
 - `Node.fragment()` holds children that lay out as its parent's own, like
   CSS `display: contents`: they take part in the parent's stack, gaps, and
   alignment, and an empty fragment adds no gap. A fragment has no frame of

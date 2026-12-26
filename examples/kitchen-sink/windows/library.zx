@@ -7,7 +7,7 @@ import { Inspector, Sidebar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch,
 // A window in AppKit's shape: a sidebar the window's full height, the
 // content, an inspector, and a toolbar over all three. The switches and the
 // toolbar's toggles show and hide the same panes; Lock keeps the inspector
-// at its width and stops the user hiding it.
+// at its width and turns off its toggle; the switch still hides it.
 export function libraryWindow(): Window {
   const folder = signal("Inbox");
   const notes = signal(i32(3));
@@ -47,8 +47,7 @@ export function libraryWindow(): Window {
         inspector: Array<ToolbarItem>(ToolbarItem.toggleInspector),
       })}
     >
-      <Sidebar open={sidebarOpen} minWidth={160} maxWidth={300} resizable={!locked.get()}
-        collapsible={!locked.get()} style={{ padding: Insets.all(10), gap: 4 }}>
+      <Sidebar open={sidebarOpen} minWidth={160} maxWidth={300} style={{ padding: Insets.all(10), gap: 4 }}>
         <Text font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>Folders</Text>
         <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Inbox")}>Inbox</Button>
         <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Drafts")}>Drafts</Button>
@@ -115,7 +114,7 @@ export function libraryWindow(): Window {
       >
         <Text font={Font.text(TextStyle.headline)}>Inspector</Text>
         <Text color={Color.secondaryLabel}>{`${folder.get()}: ${notes.get()} notes`}</Text>
-        <Text color={Color.secondaryLabel}>{locked.get() ? "Locked: it keeps its width and can't be hidden" : "Drag its edge between 240 and 420"}</Text>
+        <Text color={Color.secondaryLabel}>{locked.get() ? "Locked: it keeps its width, and its button is off" : "Drag its edge between 240 and 420"}</Text>
       </Inspector>
     </Window>
   );

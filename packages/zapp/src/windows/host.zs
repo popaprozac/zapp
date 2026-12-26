@@ -1,5 +1,6 @@
 // The Windows app: its event loop, its windows, its look and its displays.
 
+import console from "std/console";
 import { OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { Frame } from "layout";
@@ -50,7 +51,7 @@ export class WindowsHost implements Host {
   }
 
   function addFont(in path: String): void {
-    missing("A font the app ships");
+    if (native.win_font_add(path) == 0) console.log(`No font file at ${path}, so text in its family uses the system font`);
   }
 
   function run(): void {

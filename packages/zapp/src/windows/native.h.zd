@@ -31,12 +31,16 @@ declare module "native.h" {
   export function win_style(window: _, view: _, in xaml: _): _;
   export function win_tint(window: _, view: _, in xaml: _): _;
   export function win_measure(window: _, view: _, available: _, out width: _, out height: _): _;
-  export function win_page(window: _, view: _, in address: _, in start: _, in agent: _, in suffix: _, background: _, tools: _, pinch: _): _;
+  export function win_page(window: _, view: _, in address: _, in start: _, in agent: _, in suffix: _, in store: _, alone: _, background: _, tools: _, pinch: _): _;
   export function win_page_start(window: _, view: _, in start: _): _;
   export function win_page_script(window: _, view: _, in script: _): _;
   export function win_page_ask(window: _, view: _, number: _, in what: _): _;
   export function win_answer(in path: _, in type: _): _;
   export function win_forward(in address: _): _;
+  export function win_font_add(in path: _): _;
+  export function win_font_family(in family: _): _ {
+    borrowed;
+  }
   export function win_outside(in address: _): _;
   export function win_missing(in what: _): _;
   export function win_menu_add(menu: _, parent: _, kind: _, in title: _, flags: _): _;

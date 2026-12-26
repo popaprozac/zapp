@@ -24,7 +24,7 @@ static const wchar_t *const win_made_of[] = {
     L"<RepeatButton" WIN_STYLED(L"RepeatButton") L" Padding=\"8\" AutomationProperties.Name=\"Increase\"><FontIcon Glyph=\"&#xE70E;\" FontSize=\"12\"/></RepeatButton>"
     L"<RepeatButton" WIN_STYLED(L"RepeatButton") L" Padding=\"8\" AutomationProperties.Name=\"Decrease\"><FontIcon Glyph=\"&#xE70D;\" FontSize=\"12\"/></RepeatButton></StackPanel>",
   [WIN_DATE] = L"<CalendarDatePicker MinWidth=\"136\" MinHeight=\"32\"/>",
-  [WIN_CALENDAR] = L"<CalendarView" WIN_STYLED(L"CalendarView") L" MinWidth=\"320\" MinHeight=\"360\"/>",
+  [WIN_CALENDAR] = L"<CalendarView" WIN_STYLED(L"CalendarView") L" MinWidth=\"328\" MinHeight=\"360\"/>",
   [WIN_COMBO] = L"<ComboBox" WIN_STYLED(L"ComboBox") L"/>",
   [WIN_SEGMENTS] = L"<StackPanel Orientation=\"Horizontal\" Spacing=\"2\"/>",
   [WIN_BAR] = L"<ProgressBar" WIN_STYLED(L"ProgressBar") L" Maximum=\"1\"/>",

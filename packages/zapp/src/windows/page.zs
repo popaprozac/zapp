@@ -9,6 +9,7 @@ import { BridgeSession } from "../bridge.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
 import { Color, PageAction, PageSpec, Rgb, scriptAnswer, ScriptAnswer, scriptBody, WebStorage } from "../host.zs";
 import { NavigationPolicy, NavigationTarget, navigationPolicy } from "../navigation.zs";
+import { storeId } from "../storage.zs";
 import { contentType, navigationTo, pageFile } from "./files.zs";
 import { byteOf } from "./look.zs";
 import { missing } from "./missing.zs";
@@ -82,17 +83,11 @@ internal class WindowsPage {
   }
 
   function load(in spec: PageSpec): void {
-    // Another store would mix data the app keeps apart, so such a page stays
-    // empty rather than load with the shared one.
-    if (!isShared(in spec.storage)) {
-      missing("A page's own storage, so the page stays empty: it");
-      return;
-    }
     const address = `zapp://app/${spec.entry.copyBytes(nameStart(in spec.entry), spec.entry.byteLength)}`;
     const start = this.start();
     const agent = textOf(in spec.userAgent);
     const suffix = textOf(in spec.userAgentSuffix);
-    native.win_page(this.window, i32(this.view), address, start, agent, suffix, backgroundOf(in spec.underPageColor), spec.inspectable || DEV ? 1 : 0, spec.pinchToZoom ? 1 : 0);
+    native.win_page(this.window, i32(this.view), address, start, agent, suffix, storeOf(in spec.storage), isAlone(in spec.storage) ? 1 : 0, backgroundOf(in spec.underPageColor), spec.inspectable || DEV ? 1 : 0, spec.pinchToZoom ? 1 : 0);
   }
 
   // What runs in each document before the page's own scripts.
@@ -257,9 +252,17 @@ function nameStart(in path: String): usize {
   return 0;
 }
 
-function isShared(in storage: WebStorage): boolean {
+// The WebView2 profile a named store is kept in.
+function storeOf(in storage: WebStorage): String {
   match (in storage) {
-    shared => return true;
+    named(name) => return storeId(in name);
+    _ => return "";
+  }
+}
+
+function isAlone(in storage: WebStorage): boolean {
+  match (in storage) {
+    ephemeral => return true;
     _ => return false;
   }
 }

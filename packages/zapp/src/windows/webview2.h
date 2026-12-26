@@ -356,7 +356,44 @@ typedef struct ICoreWebView2DeferralTable {
 } ICoreWebView2DeferralTable;
 typedef struct ICoreWebView2Deferral { const ICoreWebView2DeferralTable *v; } ICoreWebView2Deferral;
 
+static const GUID ID_ICoreWebView2Environment10 = {0xee0eb9df, 0x6f12, 0x46ce, {0xb5, 0x3f, 0x3f, 0x47, 0xb9, 0xc9, 0x28, 0xe0}};
+typedef struct ICoreWebView2Environment10Table {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  void *before[17];   // ICoreWebView2Environment's to ICoreWebView2Environment9's
+  HRESULT (*CreateCoreWebView2ControllerOptions)(void *, void **);
+  HRESULT (*CreateCoreWebView2ControllerWithOptions)(void *, HWND, void *, void *);
+} ICoreWebView2Environment10Table;
+typedef struct ICoreWebView2Environment10 { const ICoreWebView2Environment10Table *v; } ICoreWebView2Environment10;
+
+static const GUID ID_ICoreWebView2ControllerOptions = {0x12aae616, 0x8ccb, 0x44ec, {0xbc, 0xb3, 0xeb, 0x18, 0x31, 0x88, 0x16, 0x35}};
+typedef struct ICoreWebView2ControllerOptionsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*get_ProfileName)(void *, LPWSTR *);
+  HRESULT (*put_ProfileName)(void *, LPCWSTR);
+  HRESULT (*get_IsInPrivateModeEnabled)(void *, BOOL *);
+  HRESULT (*put_IsInPrivateModeEnabled)(void *, BOOL);
+} ICoreWebView2ControllerOptionsTable;
+typedef struct ICoreWebView2ControllerOptions { const ICoreWebView2ControllerOptionsTable *v; } ICoreWebView2ControllerOptions;
+
+static const GUID ID_ICoreWebView2_13 = {0xf75f09a8, 0x667e, 0x4983, {0x88, 0xd6, 0xc8, 0x77, 0x3f, 0x31, 0x5e, 0x84}};
+typedef struct ICoreWebView2_13Table {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  void *before[102];   // ICoreWebView2's to ICoreWebView2_12's
+  HRESULT (*get_Profile)(void *, void **);
+} ICoreWebView2_13Table;
+typedef struct ICoreWebView2_13 { const ICoreWebView2_13Table *v; } ICoreWebView2_13;
+
+static const GUID ID_ICoreWebView2Profile8 = {0xfbf70c2f, 0xeb1f, 0x4383, {0x85, 0xa0, 0x16, 0x3e, 0x92, 0x04, 0x40, 0x11}};
+typedef struct ICoreWebView2Profile8Table {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  void *before[21];   // ICoreWebView2Profile's to ICoreWebView2Profile7's
+  HRESULT (*Delete)(void *);
+  HRESULT (*add_Deleted)(void *, void *, EventRegistrationToken *);
+} ICoreWebView2Profile8Table;
+typedef struct ICoreWebView2Profile8 { const ICoreWebView2Profile8Table *v; } ICoreWebView2Profile8;
+
 // The ids of the handlers it calls back.
+static const GUID ID_ProfileDeletedEventHandler = {0xdf35055d, 0x772e, 0x4dbe, {0xb7, 0x43, 0x5f, 0xbf, 0x74, 0xa2, 0xb2, 0x58}};
 static const GUID ID_CreateCoreWebView2EnvironmentCompletedHandler = {0x4e8a3389, 0xc9d8, 0x4bd2, {0xb6, 0xb5, 0x12, 0x4f, 0xee, 0x6c, 0xc1, 0x4d}};
 static const GUID ID_CreateCoreWebView2ControllerCompletedHandler = {0x6c4819f3, 0xc9b7, 0x4260, {0x81, 0x27, 0xc9, 0xf5, 0xbd, 0xe7, 0xf6, 0x8c}};
 static const GUID ID_AddScriptToExecuteOnDocumentCreatedCompletedHandler = {0xb99369f3, 0x9b11, 0x47b5, {0xbc, 0x6f, 0x8e, 0x78, 0x95, 0xfc, 0xea, 0x17}};
