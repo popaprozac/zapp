@@ -420,6 +420,17 @@ test "what fill gives a node's fit axes stays when its style changes" {
   expect(whole).toEqual("0,0,100,50");
 }
 
+test "a child measured in whole pixels keeps them from a half pixel down, where f32 can err either way" {
+  // At 150%, 5 points are 7.5 pixels, and this child is 17.
+  const column = Node.container(Style({ stack: Stack.column, padding: Insets.axes(0, 5) }));
+  const scale: f32 = 1.5;
+  const child = fixed(30, 17 / scale);
+  column.append(child);
+  layout(column, Proposal(), scale);
+  const pixels = child.frame().height * scale;
+  expect(pixels > 16.9 && pixels < 17.1).toEqual(true);
+}
+
 test "a subtree moved by whole pixels keeps its placement" {
   const column = Node.container(Style({ stack: Stack.column, width: Length.fixed(100) }));
   const header = fixed(100, 10);

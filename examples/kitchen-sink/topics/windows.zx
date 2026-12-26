@@ -51,7 +51,7 @@ export function windowsTopic(): View {
           <Button kind={ButtonKind.destructive} onPress={window.close()}>Close</Button>
         </Row>
       </Card>
-      <Card title="Sticky note" detail={`At ${i32(stickyAt.get().x)}, ${i32(stickyAt.get().y)}. Drag it, or send it to a corner.`}>
+      <Card title="Sticky note" detail={`At ${i32(math.floor(stickyAt.get().x + 0.5))}, ${i32(math.floor(stickyAt.get().y + 0.5))}. Drag it, or send it to a corner.`}>
         <Row style={{ gap: 8 }}>
           <Button onPress={openWindow("sticky")}>Open</Button>
           <Button onPress={animate(() => stickyAt.set(stickyCorner(true)))}>Top Left</Button>

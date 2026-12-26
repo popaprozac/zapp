@@ -951,9 +951,11 @@ function collectLaid(node: Node, inout into: Array<Node>): void {
   }
 }
 
-// Rounds to the nearest device pixel.
+// Rounds to the nearest device pixel, and half of one up. The little more is
+// for f32 error: at 125% many edges are at half a pixel, and a view whose top
+// rounds up and bottom down is a pixel short of its last line of text.
 function snap(value: f32, scale: f32): f32 {
-  return math.floor(value * scale + 0.5) / scale;
+  return math.floor(value * scale + 0.51) / scale;
 }
 
 // How far a point sits past a device-pixel boundary. Shifting a subtree by

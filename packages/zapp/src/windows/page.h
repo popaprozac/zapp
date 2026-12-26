@@ -7,8 +7,9 @@ struct win_web {
   void *controller, *web;           // WebView2's, once it has started
   wchar_t *address, *agent, *suffix;
   wchar_t *start, *start_id;        // the document-start script, and WebView2's id for it
+  wchar_t *store;                   // the WebView2 profile with its data, "" for the app's own
   uint32_t background;
-  bool tools, pinch, opening;
+  bool tools, pinch, opening, alone;   // `alone`: in memory, and gone with it
   double zoom;
   RECT place, shows;                // the part of it that nothing around it cuts off
 };
@@ -76,7 +77,7 @@ static void win_page_asks(int32_t window, void *details);
 static int32_t win_tell_with(int32_t kind, int32_t window, int32_t view, double number, const wchar_t *text);
 static const win_event_table win_web_events = { win_handler_query, win_handler_keep, win_handler_drop, win_web_event };
 static const win_result_table win_web_results = { win_handler_query, win_handler_keep, win_handler_drop, win_web_result };
-enum { WIN_GOT_BROWSER = 100, WIN_GOT_CONTROLLER, WIN_GOT_SCRIPT, WIN_GOT_ANSWER, WIN_SCRIPT_ASKS };
+enum { WIN_GOT_BROWSER = 100, WIN_GOT_CONTROLLER, WIN_GOT_SCRIPT, WIN_GOT_ANSWER, WIN_SCRIPT_ASKS, WIN_PROFILE_GONE };
 
 static win_web *win_web_of(int32_t window, int32_t view) {
   win_view *v = win_at(win_find(window), view);
@@ -99,8 +100,77 @@ static void win_web_open(win_window *w, int32_t view) {
   p->opening = true;   // once: WebView2 can be ready before win_browser_start returns
   ICoreWebView2Environment *browser = win_browser;
   win_handler *made = win_handler_make(&win_web_results, &ID_CreateCoreWebView2ControllerCompletedHandler, WIN_GOT_CONTROLLER, w->number, view);
-  win_failed("start a page", browser->v->CreateCoreWebView2Controller(browser, p->handle, made));
+  HRESULT asked = E_NOINTERFACE;   // WebView2 before 2022, where the page stays empty: the app's own store would mix their data
+  if (!*p->store) asked = browser->v->CreateCoreWebView2Controller(browser, p->handle, made);
+  else {
+    ICoreWebView2Environment10 *newer = win_as(browser, &ID_ICoreWebView2Environment10);
+    void *found = NULL;
+    if (newer) asked = newer->v->CreateCoreWebView2ControllerOptions(newer, &found);
+    ICoreWebView2ControllerOptions *options = found;
+    if (options) asked = options->v->put_ProfileName(options, p->store);
+    if (options && SUCCEEDED(asked)) asked = options->v->put_IsInPrivateModeEnabled(options, p->alone);
+    if (options && SUCCEEDED(asked)) asked = newer->v->CreateCoreWebView2ControllerWithOptions(newer, p->handle, options, made);
+    win_release(options);
+    win_release(newer);
+  }
+  win_failed("start a page", asked);
   win_handler_drop(made);
+}
+
+// Closes a page and its window. A page with a store in memory saved nothing,
+// but its profile has a folder, and WebView2 leaves that behind if the page
+// closes before it says the profile is deleted: until then both wait, unseen.
+// shortcut: one closed before it ever opened leaves its folder; delete that too if apps do it often.
+static int32_t win_web_waits;
+static void win_web_end(win_web *p) {
+  ICoreWebView2Controller *c = p->controller;
+  ICoreWebView2_13 *web = p->alone && p->web ? win_as(p->web, &ID_ICoreWebView2_13) : NULL;
+  void *found = NULL;
+  if (web) web->v->get_Profile(web, &found);
+  ICoreWebView2Profile8 *profile = win_as(found, &ID_ICoreWebView2Profile8);
+  bool waits = false;
+  if (profile) {
+    EventRegistrationToken token;
+    win_handler *gone = win_handler_make(&win_web_events, &ID_ProfileDeletedEventHandler, WIN_PROFILE_GONE, (int32_t)(intptr_t)p->handle, 0);
+    ShowWindow(p->handle, SW_HIDE);
+    SetParent(p->handle, HWND_MESSAGE);
+    SetPropW(p->handle, L"page", c);
+    profile->v->add_Deleted(profile, gone, &token);
+    waits = SUCCEEDED(profile->v->Delete(profile));
+    win_handler_drop(gone);
+  }
+  win_release(profile);
+  win_release(found);
+  win_release(web);
+  win_release(p->web);
+  p->controller = p->web = NULL;
+  if (waits) {
+    win_web_waits++;
+    return;
+  }
+  if (c) c->v->Close(c);
+  win_release(c);
+  DestroyWindow(p->handle);
+}
+static void win_web_gone(HWND handle) {
+  win_web_waits--;
+  win_release(RemovePropW(handle, L"page"));
+  DestroyWindow(handle);
+}
+// As the app quits, with its windows still open: the same for those, for up to
+// two seconds. WebView2 deletes their folders the next time the app starts.
+static void win_web_finish(void) {
+  for (int32_t i = 1; i < win_count; i++) {
+    win_window *w = win_all[i];
+    for (int32_t at = 0; w && at < w->webs; at++) {
+      win_web *p = w->views[w->web_views[at]].web;
+      if (p && p->alone && p->controller) win_web_end(p);
+    }
+  }
+  MSG message;
+  for (ULONGLONG end = GetTickCount64() + 2000; win_web_waits && GetTickCount64() < end; MsgWaitForMultipleObjects(0, NULL, FALSE, 50, QS_ALLINPUT)) {
+    while (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+  }
 }
 
 static void win_web_ready(win_window *w, int32_t view, void *controller) {
@@ -212,6 +282,7 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
   (void)sender;
   win_handler *h = self;
   wchar_t *text = NULL;
+  if (h->kind == WIN_PROFILE_GONE) win_web_gone((HWND)(intptr_t)h->window);
   if (h->kind == WIN_MESSAGE) {
     // Only the top document's messages come here; an iframe's don't. They
     // count only while it's the app's own.
@@ -356,13 +427,21 @@ static void win_web_add(win_window *w, int32_t view) {
   p->handle = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 0, 0, w->handle, NULL, GetModuleHandleW(NULL), NULL);
   w->views[view].web = p;
 }
-static inline void win_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, uint32_t background, int32_t tools, int32_t pinch) {
+static inline void win_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, const char *store, int32_t alone, uint32_t background, int32_t tools, int32_t pinch) {
   win_web *p = win_web_of(window, view);
   if (!p) return;
   p->address = win_wide(address);
   p->start = win_wide(start);
   p->agent = win_wide(agent);
   p->suffix = win_wide(suffix);
+  p->store = win_wide(store);
+  p->alone = alone;
+  if (alone) {   // a profile no other page has, not even in another copy of the app
+    static int32_t made;
+    free(p->store);
+    p->store = calloc(64, sizeof *p->store);
+    swprintf(p->store, 64, L"alone-%lu-%d", GetCurrentProcessId(), ++made);
+  }
   p->background = background;
   p->zoom = 1;
   p->tools = tools;
@@ -509,16 +588,13 @@ static void win_web_close(win_view *v) {
   win_web *p = v->web;
   if (!p) return;
   v->web = NULL;
-  ICoreWebView2Controller *c = p->controller;
-  if (c) c->v->Close(c);
-  win_release(p->web);
-  win_release(c);
   CoTaskMemFree(p->start_id);
   if (p->shade) DestroyWindow(p->shade);
-  DestroyWindow(p->handle);
+  win_web_end(p);
   free(p->address);
   free(p->start);
   free(p->agent);
   free(p->suffix);
+  free(p->store);
   free(p);
 }

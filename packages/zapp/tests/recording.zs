@@ -507,6 +507,7 @@ class Shown {
   focus: Option<usize>;      // the view with keyboard focus
   position: Position;           // the window's top-left corner
   screen: u32;               // the Screen it's on
+  scale: f32;                // and that one's scale
 }
 
 // What a window's display refreshes call while views move.
@@ -515,9 +516,9 @@ class Ticker {
   run: Option<@thread(main) (time: f64) => boolean>;
 }
 
-// Every view measures 100 by 20 and the scale is 1, so frames are whole
-// points. Pages aren't loaded, and sendPages isn't recorded: every settle
-// calls it.
+// Every view measures 100 by 20, times the display's scale. That starts at 1,
+// so frames are whole points. Pages aren't loaded, and sendPages isn't
+// recorded: every settle calls it.
 @thread(main)
 export class RecordingWindow implements NativeWindow {
   private log: Log;
@@ -551,6 +552,7 @@ export class RecordingWindow implements NativeWindow {
       focus: Option.none,
       position: Position({ x: 0, y: 0 }),
       screen: 1,
+      scale: 1,
     });
     this.hooks = Array<Hook>();
     this.edits = Array<EditHook>();
@@ -804,6 +806,13 @@ export class RecordingWindow implements NativeWindow {
     this.fire("change", 0);
   }
 
+  // The window went to a display with another scale, at the same size.
+  function rescale(scale: f32): void {
+    let shown = this.shown;
+    shown.scale = scale;
+    this.fire("resize", 0);
+  }
+
   // As the user dragging the window to `x`, `y`.
   function drag(x: f32, y: f32): void {
     let shown = this.shown;
@@ -869,7 +878,7 @@ export class RecordingWindow implements NativeWindow {
   }
 
   function scale(): f32 {
-    return 1;
+    return this.shown.scale;
   }
 
   function setTitle(in title: String): void {
@@ -1466,7 +1475,8 @@ export class RecordingWindow implements NativeWindow {
   }
 
   function measure(view: ViewId): Measure {
-    return Measure.create((proposal: Proposal): Size => Size({ width: 100, height: 20 }));
+    const shown = this.shown;
+    return Measure.create(move (proposal: Proposal): Size => Size({ width: 100 * shown.scale, height: 20 * shown.scale }));
   }
 
   function sendPages(): void {}

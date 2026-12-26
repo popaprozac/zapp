@@ -1,6 +1,7 @@
 @thread(main);
 
 import { Length, Style } from "layout";
+import math from "std/math";
 import { Appearance, Color, Row, Text, View, appActive, appearance } from "zapp";
 import { allScreens } from "zapp/screen";
 import { Card } from "../components/card.zs";
@@ -34,13 +35,14 @@ function fact(name: String, value: @thread(main) () => String): View {
   );
 }
 
-// Each display's name, size in points, and scale.
+// Each display's name, size in points, and scale. At a scale like 1.25 the
+// size has a fraction, and i32() of a fraction stops the app.
 function screensLabel(): String {
   let line = "";
   const screens = allScreens();
   for (const screen of screens) {
     if (line != "") line = `${line}; `;
-    line = `${line}${screen.name} ${i32(screen.frame.width)} x ${i32(screen.frame.height)} @${i32(screen.scale)}x`;
+    line = `${line}${screen.name} ${i32(math.floor(screen.frame.width + 0.5))} x ${i32(math.floor(screen.frame.height + 0.5))} @${f64(screen.scale)}x`;
   }
   return line;
 }

@@ -161,7 +161,7 @@ void win_measure(int32_t window, int32_t view, float available, float *width, fl
 void win_focus(int32_t window, int32_t view, int32_t on);
 int32_t win_focused(int32_t window, int32_t view);
 
-void win_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, uint32_t background, int32_t tools, int32_t pinch);
+void win_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, const char *store, int32_t alone, uint32_t background, int32_t tools, int32_t pinch);
 void win_page_start(int32_t window, int32_t view, const char *start);
 void win_page_script(int32_t window, int32_t view, const char *script);
 void win_page_zoom(int32_t window, int32_t view, double zoom);
@@ -171,6 +171,8 @@ void win_answer(const char *path, const char *type);
 void win_forward(const char *address);
 const char *win_dev_url(void);
 const char *win_folder(void);
+int32_t win_font_add(const char *path);
+const char *win_font_family(const char *family);
 int32_t win_outside(const char *address);
 void win_missing(const char *what);
 
@@ -209,6 +211,7 @@ int32_t win_ask_show(int32_t critical);
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -315,6 +318,7 @@ static bool win_island_key(MSG *message);
 static bool win_step(void);
 static void win_webs_place(win_window *w, bool moved);
 static void win_web_close(win_view *v);
+static void win_web_finish(void);
 enum { WIN_BAR_HEIGHT = 40 };   // WinUI's own
 static int32_t win_bar;   // the menu bar's menu, or 0
 static bool win_alt;      // Alt went down, and no other key since
@@ -511,7 +515,10 @@ static bool win_step(void) {
   DispatchMessageW(&message);
   return true;
 }
-static inline void win_run(void) { while (win_step()) {} }
+static inline void win_run(void) {
+  while (win_step()) {}
+  win_web_finish();
+}
 static inline void win_stop(void) { PostQuitMessage(0); }
 static inline void win_wake(void) { PostMessageW(win_app, WM_APP, 0, 0); }
 static inline int32_t win_active(void) {

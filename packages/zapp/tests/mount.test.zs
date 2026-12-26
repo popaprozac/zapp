@@ -1062,6 +1062,19 @@ test "a bottom-anchored scroll starts at the end and stays there; scrolled up, n
   expect(log.takeStarting(in watched)).toEqual("scroll 1 to 240");
 }
 
+@thread(main)
+test "a window measures its views again on a display with another scale" {
+  const log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const content: View = Column({ children: Array<View>(Text({ value: () => "One" }), Text({ value: () => "Two" })) });
+  let tree = mount(window, rt, in content, (): void => {});
+  const watched = Array<String>("frame 3 ");
+  expect(log.takeStarting(in watched)).toEqual("frame 3 = 0,20 100x20");
+  window.rescale(2);
+  expect(log.takeStarting(in watched)).toEqual("frame 3 = 0,40 200x40");
+}
+
 // Mounts `content` in `window` with a settle that logs, and runs its
 // effects: the log has what mounting asked, then what the effects did.
 @thread(main)

@@ -619,8 +619,13 @@ static inline void win_measure(int32_t window, int32_t view, float available, fl
   if (v->kind == WIN_COMBO) size.Width = win_widest(v);
   if (v->kind == WIN_RING || v->kind == WIN_BUSY_RING) size = (Windows_Foundation_Size){ 32, 32 };   // WinUI says 0 until it shows
   win_element_place(v);   // it may keep that frame
-  *width = ceilf(size.Width);   // whole points, so rounding to pixels can't cut it
-  *height = ceilf(size.Height);
+  // Whole pixels, so layout can't round one off and cut the text: at 125% a
+  // whole point isn't one. The little less is for a size that already was.
+  float scale = win_scale(window), wide = ceilf(size.Width * scale - 0.01f);
+  // At such a scale WinUI itself can lose one, between a control and its text.
+  if (scale != floorf(scale) && (available <= 0 || wide + 1 <= available * scale)) wide++;
+  *width = wide / scale;
+  *height = ceilf(size.Height * scale - 0.01f) / scale;
 }
 // `xaml` is a <Style>, so what it names follows light, dark and contrast. A
 // list's is its items'.

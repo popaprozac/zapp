@@ -1,6 +1,7 @@
 // The Windows menus: the bar at the top of each window, views' context menus
 // and pages' menus, from zapp/menu's values. menu.h shows them.
 
+import math from "std/math";
 import { thread } from "std/thread";
 import { Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Key, Submenu } from "../menu.zs";
 import { MessageOptions, PageMenuItem, PagePopup } from "../platform.zs";
@@ -279,7 +280,7 @@ internal function popUpPageMenu(window: isize, in popup: PagePopup): Option<i32>
   const menu = native.win_menu_new();
   let ids = Array<i32>();
   addPageItems(menu, -1, in popup.items, inout ids);
-  const at = native.win_menu_pop(menu, i32(window), popup.positioned ? 1 : 0, f32(popup.x), f32(popup.y));
+  const at = native.win_menu_pop(menu, i32(window), popup.positioned ? 1 : 0, math.toF32(popup.x), math.toF32(popup.y));
   native.win_menu_drop(menu);
   if (at < 0 || ids[usize(at)] == 0) return Option.none;
   return Option.some(ids[usize(at)]);
