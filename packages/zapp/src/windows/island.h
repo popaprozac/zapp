@@ -91,7 +91,7 @@ static ULONG win_xaml_count(void *self) { (void)self; return 2; }
 static HRESULT win_xaml_ids(void *self, uint32_t *count, GUID **ids) { (void)self; *count = 0; *ids = NULL; return S_OK; }
 static HRESULT win_xaml_name(void *self, HSTRING *name) { (void)self; *name = win_string(L"Zapp.App"); return S_OK; }
 static HRESULT win_xaml_trust(void *self, int32_t *level) { (void)self; *level = 0; return S_OK; }
-static HRESULT win_xaml_type(void *self, TypeName name, void **type) { (void)self; return win_types->v->GetXamlType(win_types, name, type); }
+static HRESULT win_xaml_type(void *self, Windows_UI_Xaml_Interop_TypeName name, void **type) { (void)self; return win_types->v->GetXamlType(win_types, name, type); }
 static HRESULT win_xaml_type_named(void *self, HSTRING name, void **type) { (void)self; return win_types->v->GetXamlType2(win_types, name, type); }
 static HRESULT win_xaml_prefixes(void *self, uint32_t *count, Microsoft_UI_Xaml_Markup_XmlnsDefinition **prefixes) { (void)self; *count = 0; *prefixes = NULL; return S_OK; }
 static const IXamlMetadataProviderTable win_xaml_table = { win_xaml_query, win_xaml_count, win_xaml_count, win_xaml_ids, win_xaml_name, win_xaml_trust, win_xaml_type, win_xaml_type_named, win_xaml_prefixes };
@@ -318,7 +318,7 @@ static void win_island_size(win_window *w) {
   if (!w->bridge) return;
   RECT r;
   GetClientRect(w->handle, &r);
-  RectInt32 all = { 0, 0, r.right, r.bottom };
+  Windows_Graphics_RectInt32 all = { 0, 0, r.right, r.bottom };
   IDesktopSiteBridge *bridge = w->bridge;
   bridge->v->MoveAndResize(bridge, all);
   IFrameworkElement *bar = WIN_AS(IFrameworkElement, w->bar);

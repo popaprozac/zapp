@@ -24,7 +24,7 @@ export class WindowsHost implements Host {
   constructor() {
     native.win_start();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<WindowsWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, opened: Option.none, reopened: Option.none, clicked: Option.none, pressed: Option.none });
+    this.events = new Events({ windows: Array<WindowsWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
     native.win_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
@@ -70,12 +70,12 @@ export class WindowsHost implements Host {
     native.win_wake();
   }
 
-  // Logging out isn't here yet: it comes with packaging.
   function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
     let events = this.events;
     events.opened = Option.some(opened);
     events.reopened = Option.some(reopened);
     events.clicked = Option.some(clicked);
+    events.quitting = Option.some(quitting);
     native.win_toast_listen();
   }
 
@@ -166,9 +166,10 @@ internal class Events {
   bar: Option<WindowsMenu>;                     // the menu bar, when the app has one
   dialogs: Dialogs;
   tray: Option<WindowsTray>;                    // the last one, if any
-  opened: Option<@thread(main) (in url: String) => void>;                 // listenApp's, as the next two
+  opened: Option<@thread(main) (in url: String) => void>;                 // listenApp's, as the next three
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
   clicked: Option<@thread(main) (in click: NotificationClick) => void>;
+  quitting: Option<@thread(main) (answer: @thread(main) (agreed: boolean) => void) => void>;
   pressed: Option<@thread(main) (index: usize) => void>;                  // setGlobalShortcuts'
 
   // 1 to refuse what's about to happen.
@@ -203,6 +204,14 @@ internal class Events {
     }
     if (kind == native.WIN_OPENED) {
       this.appOpened(view != 0);
+      return 0;
+    }
+    if (kind == native.WIN_QUITTING) {
+      const quitting = this.quitting;
+      match (quitting) {
+        some(ask) => ask((agreed: boolean): void => native.win_quits(agreed ? 1 : 0));
+        none => native.win_quits(1);
+      }
       return 0;
     }
     if (kind == native.WIN_ANSWERED) {

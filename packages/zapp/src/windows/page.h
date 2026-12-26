@@ -10,11 +10,14 @@ struct win_web {
   wchar_t *store;                   // the WebView2 profile with its data, "" for the app's own
   uint32_t background;
   bool tools, pinch, opening, alone;   // `alone`: in memory, and gone with it
+  bool over;                        // WebView2's own process ended, which closed the page for good
+  int32_t browser;                  // the win_browsers it opened in
   double zoom;
   RECT place, shows;                // the part of it that nothing around it cuts off
 };
 
 static void *win_browser;           // WebView2's environment, which every page shares
+static int32_t win_browsers;        // how many of those were started
 static void *win_asked;             // the request being told, until win_answer
 static inline void win_answer(const char *path, const char *type);
 static void win_data_folder(wchar_t *path);
@@ -97,6 +100,7 @@ static void win_web_start(win_web *p, int32_t window, int32_t view) {
 static void win_web_open(win_window *w, int32_t view) {
   win_web *p = w->views[view].web;
   if (!p || !p->address || p->opening || !win_browser) return;
+  p->browser = win_browsers;
   p->opening = true;   // once: WebView2 can be ready before win_browser_start returns
   ICoreWebView2Environment *browser = win_browser;
   win_handler *made = win_handler_make(&win_web_results, &ID_CreateCoreWebView2ControllerCompletedHandler, WIN_GOT_CONTROLLER, w->number, view);
@@ -278,6 +282,20 @@ static HRESULT win_web_result(void *self, HRESULT result, void *value) {
   return S_OK;
 }
 
+// Told after the current event.
+static void win_web_ended(int32_t window, int32_t view) {
+  win_window *w = win_find(window);
+  if (w) PostMessageW(w->handle, WM_APP, 4, view);
+}
+// The user went back from logging out.
+static void win_webs_back(void) {
+  win_leaving = false;
+  for (int32_t i = 1; i < win_count; i++) {
+    win_window *w = win_all[i];
+    for (int32_t j = 0; w && j < w->webs; j++) if (w->views[w->web_views[j]].web->over) win_web_ended(i, w->web_views[j]);
+  }
+}
+
 static HRESULT win_web_event(void *self, void *sender, void *details) {
   (void)sender;
   win_handler *h = self;
@@ -353,10 +371,20 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
     ICoreWebView2ProcessFailedEventArgs *e = details;
     int32_t which = 0;
     e->v->get_ProcessFailedKind(e, &which);
-    // shortcut: WebView2's own process ending (0) leaves every page blank;
-    // start it again when that's seen to happen.
-    win_window *w = win_find(h->window);
-    if (which == 1 /* the page's */ && w) PostMessageW(w->handle, WM_APP, 4, h->view);
+    win_web *p = win_web_of(h->window, h->view);
+    if (which == 0 /* WebView2's own, so every page's */ && p) {
+      p->over = true;
+      ICoreWebView2 *web = p->web;
+      wchar_t *at = NULL;
+      if (web && SUCCEEDED(web->v->get_Source(web, &at)) && at && *at) {   // where it opens again
+        free(p->address);
+        p->address = _wcsdup(at);
+      }
+      CoTaskMemFree(at);
+    }
+    // WebView2 ends as soon as Windows starts to log out, and couldn't start
+    // before the user goes back: win_webs_back tells it then.
+    if ((which == 0 && p && !win_leaving) || which == 1 /* the page's */) win_web_ended(h->window, h->view);
   }
   CoTaskMemFree(text);
   return S_OK;
@@ -385,10 +413,11 @@ static inline void win_answer(const char *path, const char *type) {
 // Starts WebView2 from the PC's own copy, which Windows 11 always has.
 // shortcut: this calls the entry point inside it, which Microsoft doesn't
 // document; ship Microsoft's WebView2Loader once apps are packaged.
+static bool win_browser_asked;
 static void win_browser_start(void) {
-  static bool started;
-  if (started) return;
-  started = true;
+  if (win_browser_asked) return;
+  win_browser_asked = true;
+  win_browsers++;
   static const wchar_t *const keys[] = { L"SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", L"Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" };
   wchar_t version[64], place[1024], path[2048];
 #if defined(__aarch64__)
@@ -459,8 +488,27 @@ static inline void win_page_zoom(int32_t window, int32_t view, double zoom) {
   ICoreWebView2Controller *c = p->controller;
   if (c) c->v->put_ZoomFactor(c, zoom);
 }
+// Opens a page that's over in a WebView2 of its own, which the first such page
+// starts: the old one can't come back.
+static void win_web_again(win_window *w, int32_t view) {
+  win_web *p = w->views[view].web;
+  win_release(p->web);
+  win_release(p->controller);
+  CoTaskMemFree(p->start_id);
+  p->web = p->controller = NULL;
+  p->start_id = NULL;
+  p->over = p->opening = false;
+  if (p->browser == win_browsers) {
+    win_release(win_browser);
+    win_browser = NULL;
+    win_browser_asked = false;
+  }
+  win_browser_start();
+  win_web_open(w, view);
+}
 static inline void win_page_act(int32_t window, int32_t view, int32_t action) {
   win_web *p = win_web_of(window, view);
+  if (p && p->over && action == WIN_RELOADS) win_web_again(win_find(window), view);
   if (!p || !p->web) return;
   ICoreWebView2 *web = p->web;
   if (action == WIN_RELOADS) web->v->Reload(web);

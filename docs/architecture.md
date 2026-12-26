@@ -31,6 +31,7 @@ packages/
     zx/                @zapp/zx: compiles .zx files (Z with markup) to Z
 scripts/
   check-platform.ts    fails on platform code outside a backend
+  windows-headers.ts   writes the Windows backend's generated headers
 templates/
   native/              a window of native views, in .zx (app.zx, zapp.json)
   hybrid/              a native sidebar beside a WebView, in .zx, with a bridge (app.zx, page.zx, web/, zapp.json)
@@ -111,21 +112,23 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
 | Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's taskbar button (`app.dock`) |
-| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | Updates |
-| Notifications, global shortcuts, links (`app.urlSchemes`), and one running copy of an app | Asking the app before the user logs out |
+| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | Updates |
 
 - `native.h` holds the Windows calls as plain C functions, `island.h` WinUI's
   part, `controls.h` the form controls, `views.h` boxes, images and scrolling,
   `rows.h` a list's rows, `present.h` popovers and sheets, `page.h` WebView2's
-  part, `devserver.h` pages from a dev server, `menu.h` the menus, `tray.h` the tray, `system.h` the dialogs, clipboard and
-  files, `toast.h` the notifications, whose text `toast.zs` writes, and
-  `opened.h` links and the app's one copy. A
-  window and a view are numbers there: Z never holds a Windows object. Events
-  come to one listener, `Events` in `host.zs`, and what they mean is decided in
-  Z. On other platforms `native.h` has only its declarations.
+  part, `devserver.h` pages from a dev server, `menu.h` the menus, `tray.h` the
+  tray, `system.h` the dialogs, clipboard and files, `toast.h` the
+  notifications, whose text `toast.zs` writes, and `opened.h` links and the
+  app's one copy. A window and a view are numbers there: Z never holds a
+  Windows object. Events come to one listener, `Events` in `host.zs`, and what
+  they mean is decided in Z. On other platforms `native.h` has only its
+  declarations.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
-  and WebView2 interfaces those files call, from Microsoft's metadata. The
-  profile interfaces in `webview2.h` were added by hand.
+  and WebView2 interfaces those files call. To call another interface, add its
+  name to `scripts/windows-headers.ts` and run that with Microsoft's files,
+  which aren't in the repository; the script says where they come from.
 - Each start of an app writes its URL schemes under `HKCU\Software\Classes`, so
   links need no installer and go to the copy that started last. Windows starts
   that .exe with the link, also when the app runs. Then the new copy finds the
@@ -185,6 +188,14 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   there, and so is each `ephemeral` page, InPrivate: that one saves none of the
   page's data, and its folder goes as the page closes, or at the app's next
   start if it was open when the app quit.
+- When the user logs out, or an installer needs the app closed, the app's
+  windows are asked as for any quit (see `onCloseRequest`). Windows covers the
+  screen right away, so a question a window asks is answered only after the
+  user goes back.
+- WebView2's own process can end, which closes every page: Windows ends it when
+  the user starts to log out. `page.h` then opens each page again at its last
+  address, once the user has gone back from logging out, unless the app has an
+  `onProcessEnded`, whose `reload()` does the same.
 - In a dev build, `devserver.h` asks the relay in `ZAPP_DEV_URL` for each
   request with WinHTTP, on a thread, and gives WebView2 the whole answer at
   once, so an answer that never ends, such as server-sent events, never
@@ -554,7 +565,10 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   do; the first no keeps the app running with every window open. A quit
   while the windows are still answering does nothing. For the system's quit
   AppKit waits, running main's work and sheets meanwhile; a no stops a
-  logout, and macOS says this app stopped it. `onClosed` runs once the
+  logout, and macOS says this app stopped it. On Windows, a window still
+  asking after 5 seconds is on the page Windows shows, where the user logs out
+  anyway or goes back; an answer after going back leaves the app open.
+  `onClosed` runs once the
   window has closed, however it closed, but not when the app quits. Writes
   in either settle after the current event.
 - `Window({ shortcuts: Array<WindowShortcut>(WindowShortcut({ shortcut,
@@ -1690,6 +1704,14 @@ const placed = search.frame();
   the stack positions the group when space is left over, and the other
   positions each child across the stack. `gap` separates the children of a
   row or column; `padding` insets all children.
+- A row with `wrap: true` starts a new line for a child that doesn't fit, as
+  CSS `flex-wrap` does. `gap` also separates the lines, `alignX` places each
+  line's children as a group, and `alignY` places each child in its line, and
+  the lines as a group in a taller row. A growing child counts as its
+  `minWidth` when lines break and then shares its own line's space, so
+  `minWidth` says when it stops sitting beside the others. A row on one line,
+  or with no width proposed, is laid out as without `wrap`. Columns and
+  overlays ignore it.
 - When the children of a row or column overflow it, growing children get
   their minimum and the `fit` children shrink: each is offered a share of
   the space left, by its ideal size, and text wraps to its share. A child
@@ -1716,8 +1738,8 @@ const placed = search.frame();
   and a container keeps its children's frames until it changes or is placed
   at a different size or pixel phase. A pass therefore recomputes the changed
   nodes, their ancestors, and subtrees moved by a fraction of a device pixel.
-- Not supported yet: right-to-left, wrapping, grid, baseline or per-child
-  alignment, and aspect ratio.
+- Not supported yet: right-to-left, a column that wraps, grid, baseline or
+  per-child alignment, and aspect ratio.
 
 ## Bridge (webview and Z)
 
