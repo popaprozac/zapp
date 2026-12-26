@@ -29,10 +29,6 @@ on `PATH`, whose `clang` z builds with and whose `windres` puts the icon and
 name in the app. An app with native controls or a menu bar needs the Windows
 App SDK runtime on each PC that runs it. `zapp package` is for macOS only.
 
-z's current main can't build a Zapp app on Windows: it compares paths written
-with different slashes, so it takes a package's own files for another's, and it
-starts `clang` without quoting a path that has a space.
-
 ## zapp.json
 
 ```json
