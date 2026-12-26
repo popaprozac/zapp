@@ -13,7 +13,7 @@ export function viewsTopic(): View {
   return (
     <Topic title="Views">
       <Card title="Buttons" detail={`Four kinds and three sizes. Pressed ${pressed.get()} times.`}>
-        <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row style={{ gap: 8, wrap: true, alignY: Align.center }}>
           <Button kind={ButtonKind.primary} onPress={pressed.set(pressed.get() + 1)}>Primary</Button>
           <Button onPress={pressed.set(pressed.get() + 1)}>Standard</Button>
           <Button kind={ButtonKind.destructive} onPress={pressed.set(pressed.get() + 1)}>Delete</Button>
