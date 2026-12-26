@@ -60,6 +60,8 @@ One feature each, in `.zx`, run with `zapp dev` from the example's folder
   dividers, as a view inside the content
 - [`examples/sidebar-inspector`](examples/sidebar-inspector): a window's own
   full-height sidebar and inspector, with toolbar toggles
+- [`examples/navigation`](examples/navigation): screens that open over each
+  other, with the platform's Back button, and a web page as one of them
 - [`examples/hybrid`](examples/hybrid): a chat app, with friends in a native
   sidebar and messages in a web page beside it, sharing state in Z
 - [`examples/web`](examples/web): a web page as the whole UI, as in
@@ -95,7 +97,7 @@ z check packages/signals/src/signals.zs
 z test packages/signals/tests/signals.test.zs
 z check packages/layout/src/layout.zs
 z test packages/layout/tests/layout.test.zs
-for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate windows menu devserver tray updates; do z test packages/zapp/tests/$t.test.zs; done
+for t in bridge grants shell clipboard dialog notification downloads pageui navigation mount stack app window windowstate windows menu devserver tray updates; do z test packages/zapp/tests/$t.test.zs; done
 for t in native hybrid web; do (cd templates/$t && bun ../../packages/js/zx/src/cli.ts) && z check templates/$t/app.zs; done
 z check examples/minimal/main.zs
 (cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs

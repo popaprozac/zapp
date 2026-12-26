@@ -1,0 +1,32 @@
+@thread(main);
+
+// A NavigationStack: screens that open over each other, with the platform's own
+// Back button. The app holds the path, so opening a screen, going back and
+// jumping to a place are each one call on it.
+import { Insets, Style } from "layout";
+import { App, Button, ButtonKind, NavigationScreen, NavigationStack, View, navigationPath } from "zapp";
+import { Window } from "zapp/window";
+import { Notes, Place, openNote } from "./notes.zs";
+import { folderTitle, screenFor } from "./screens.zs";
+
+function run(): i32 {
+  let app = App.create();
+  const notes = Notes.create();
+  const path = navigationPath<Place>();
+  app.open(
+    <Window title="Navigation" width={420} height={520} minWidth={300} minHeight={240}>
+      <NavigationStack path={path} screen={(in place) => screenFor(in place, notes, path)}>
+        <NavigationScreen title="Folders" style={{ padding: Insets.all(16), gap: 12 }}>
+          <Button onPress={path.push(Place.folder("Inbox"))}>{folderTitle("Inbox", notes)}</Button>
+          <Button onPress={path.push(Place.folder("Drafts"))}>{folderTitle("Drafts", notes)}</Button>
+          <Button kind={ButtonKind.plain} onPress={openNote(3, notes, path)}>Jump to a Draft</Button>
+        </NavigationScreen>
+      </NavigationStack>
+    </Window>
+  );
+  return app.run();
+}
+
+export function main(): i32 {
+  return run();
+}

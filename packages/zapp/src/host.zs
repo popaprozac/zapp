@@ -549,6 +549,18 @@ export trait NativeWindow {
   // shows, laid out on its own. While its tab is selected, the view fills the
   // tab view's content area and follows its resizes.
   function addTab(inout this, tabs: ViewId): ViewId;
+  // A stack of screens, which shows the last one setStackScreens names. While
+  // there's one below it, the platform's own ways back work: `popped` with how
+  // many screens stay over the first, once the user has gone back. A window
+  // shows Back and the titles of the stack added last.
+  function addStack(inout this, parent: ViewId, popped: @thread(main) (depth: usize) => void): ViewId;
+  // A screen for `stack`, laid out on its own: `resized` after its size
+  // changes. It shows, and has a size, once setStackScreens names it last.
+  function addStackScreen(inout this, stack: ViewId, resized: @thread(main) () => void): ViewId;
+  // The stack's open screens, first to last. Remove one that closed after this.
+  function setStackScreens(inout this, stack: ViewId, in screens: Array<ViewId>): void;
+  // While the screen shows, its title replaces setTitle's.
+  function setStackTitle(screen: ViewId, in title: String): void;
   // A view that scrolls its content vertically; addScrollContent makes the
   // content. Its insets don't follow the title bar.
   function addScroll(inout this, parent: ViewId): ViewId;

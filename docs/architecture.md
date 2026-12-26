@@ -107,7 +107,7 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
 | Works | Not yet (a dev build logs each one an app uses, once) |
 |---|---|
 | Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, close requests, shortcuts, displays | A window without its title bar |
-| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `Sidebar`, `Inspector`, popovers and sheets | An `Image` of one of Apple's symbols, an animation's curve (each moves evenly) |
+| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | An `Image` of one of Apple's symbols, an animation's curve (each moves evenly) |
 | Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's taskbar button (`app.dock`) |
@@ -994,6 +994,41 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   ) })
   ```
 
+- `NavigationStack` shows screens one at a time: its `root`, and over it one per
+  place in `path`, made by `screen`. The app makes the path with
+  `navigationPath<Place>()`, where `Place` is its own type, usually an enum, and
+  changes it from anywhere:
+
+  | Call | What it does |
+  |---|---|
+  | `push(place)` | opens a screen over the last |
+  | `pop()` | closes the last; nothing at the root |
+  | `popTo(depth)` | keeps the first `depth` places; 0 is the root |
+  | `set(places)` | opens these places instead, as a link into the app does |
+  | `depth()` | how many places are open; what reads it follows it |
+
+  Calls in one handler add up. Going back by the platform's Back changes the
+  path too. A `NavigationScreen` has a `title`, a `style`, and `children` in a
+  column that fills the screen. Each push builds its own screen, so one place
+  can be open twice. A covered screen stays mounted and keeps its state; one
+  that closes loses its views, and its effects stop.
+
+  ```zx
+  <NavigationStack path={path} screen={(in place) => screenFor(in place, notes, path)}>
+    <NavigationScreen title="Folders">
+      <Button onPress={path.push(Place.folder("Inbox"))}>Inbox</Button>
+    </NavigationScreen>
+  </NavigationStack>
+  ```
+
+  A stack belongs in a window's content, one to a window. Its shown screen's
+  title is the window's; the window's own `title` is back when the stack
+  goes. The window gets a Back button, first over the content in its
+  toolbar, and a toolbar if it has none. Back is disabled at the root. ⌘[ on
+  macOS and Alt+Left on Windows do the same, unless the window has its own
+  shortcut for the key. So does the mouse's back button on Windows, except over
+  a page, which goes back in its own history. Screens change without a slide.
+
 - `Async` shows one of three builders for a `status: () => Status`, like a
   match on it: `loading` until it's ready, then `ready`, and `failed(reason)`
   after a failure. A builder's views are built when its branch comes up and
@@ -1159,12 +1194,14 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   | `WebView` | WKWebView | grow on both axes |
   | `Split` | NSSplitView | grow on both axes |
   | `Tabs` | NSTabView; each tab's content a flipped NSView its NSTabViewItem holds | grow on both axes |
+  | `NavigationStack` | NSView holding the shown screen's flipped NSView; a covered one is kept out of the window | grow on both axes |
 
 - The window's content, its sidebar and inspector, and each split pane are
   layout roots, laid out at their view's size; their `fit` axes grow. A scroll's content is one too,
   laid out at the scroll's visible width and its own height, and so is each
   row a `List` has on screen, at the row's size, and each tab's content a
-  `Tabs` has built, at the tab view's content area. A popover's or a sheet's
+  `Tabs` has built, at the tab view's content area, and each open screen of
+  a `NavigationStack`, at the stack's size. A popover's or a sheet's
   content is one, laid out at its fit size, which then sizes what shows it.
   When that content is a `Show` or an `Async`, what it shows grows the same
   way. A root

@@ -266,6 +266,7 @@ static bool win_menu_ran(win_window *w, int32_t key) {
   for (int32_t i = 0; i < w->key_count; i++) {
     if (w->keys[i].key == key && w->keys[i].modifiers == held && win_tell(WIN_SHORTCUT, w->number, i, NULL)) return true;
   }
+  if (key == VK_LEFT && held == WIN_ALT && win_tell(WIN_SCREEN_BACK, w->number, 0, NULL)) return true;
   for (int32_t i = 0; m && i < m->count; i++) {
     if (m->items[i].key == key && m->items[i].modifiers == held) return win_tell(WIN_KEY, win_bar, i, NULL) != 0;
   }

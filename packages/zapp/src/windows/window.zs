@@ -26,7 +26,7 @@ class View {
   kind: i32;            // native.h's; 0 once removed
   parent: i32;          // -1: the window itself
   frame: Frame;
-  text: String;         // a text's, a button's title, or what a field last said
+  text: String;         // a text's, a button's or a stack's screen's title, or what a field last said
   font: Font;
   color: Color;
   button: ButtonKind;
@@ -49,6 +49,7 @@ class View {
   menu: Option<ContextMenu>;
   split: Option<SplitPanes>;
   tabs: Option<TabPages>;
+  stack: Option<ScreenStack>;
   list: Option<ListRows>;
 
   // Lets go of what the app gave it.
@@ -58,6 +59,7 @@ class View {
     gone.edited = Option.none;
     gone.picked = Option.none;
     gone.dropped = Option.none;
+    gone.stack = Option.none;
     gone.list = Option.none;
     const menu = gone.menu;
     match (menu) {
@@ -68,10 +70,12 @@ class View {
   }
 }
 
-// The window's toolbar: a row above its content, each group over its pane.
+// The window's toolbar: a row above its content, each group over its pane. A
+// stack's Back button is first over the content.
 @thread(main)
 class Toolbar {
   bar: usize;
+  back: i32;            // -1: none
   slots: Array<ToolbarSlot>;
   views: Array<i32>;    // by slot; -1: a space
 }
@@ -115,6 +119,15 @@ class TabPages {
   views: Array<usize>;
 }
 
+// A stack's screens, each in a layer: the shown one's is the only one not
+// hidden.
+@thread(main)
+class ScreenStack {
+  shown: usize;    // its view; 0 before the first
+  depth: usize;    // how many screens are over the first
+  popped: @thread(main) (depth: usize) => void;
+}
+
 // A list's rows on screen, by their containers.
 @thread(main)
 class ListRows {
@@ -156,6 +169,8 @@ export class WindowsWindow implements NativeWindow {
   private sidebarWidth: f32;
   private inspectorWidth: f32;
   private toolbar: Option<Toolbar>;
+  private stacks: Array<usize>;    // the last added has the window's Back and titles
+  private title: String;           // setTitle's, shown while no stack's is
   private ticks: Ticks;
   private shortcut: Option<@thread(main) (index: usize) => boolean>;
   private resized: Option<@thread(main) () => void>;     // listen's
@@ -172,6 +187,8 @@ export class WindowsWindow implements NativeWindow {
     this.sidebarWidth = spec.sidebarWidth;
     this.inspectorWidth = spec.inspectorWidth;
     this.toolbar = Option.none;
+    this.stacks = Array<usize>();
+    this.title = "";
     this.ticks = new Ticks({ run: Option.none });
     this.shortcut = Option.none;
     this.resized = Option.none;
@@ -225,6 +242,7 @@ export class WindowsWindow implements NativeWindow {
         none => return 0;
       }
     }
+    if (kind == native.WIN_SCREEN_BACK) return this.goBack() ? 1 : 0;
     if (kind == native.WIN_TICK) {
       this.tick(native.win_event_number());
       return 0;
@@ -455,7 +473,12 @@ export class WindowsWindow implements NativeWindow {
         const start = left > first ? left : first;
         const end = width - (right > last ? right : last);
         this.placeGroup(shown, ToolbarGroup.sidebar, 0, start);
-        this.placeGroup(shown, ToolbarGroup.content, start, end);
+        let tools = start;
+        if (shown.back >= 0) {
+          this.place(usize(shown.back), Frame({ x: start + toolGap, y: (toolbarHeight - toolHeight) / 2, width: iconWidth, height: toolHeight }));
+          tools = start + toolGap + iconWidth;
+        }
+        this.placeGroup(shown, ToolbarGroup.content, tools, end);
         this.placeGroup(shown, ToolbarGroup.inspector, end, width);
       }
       none => {}
@@ -535,6 +558,11 @@ export class WindowsWindow implements NativeWindow {
       }
       none => {}
     }
+    const stack = view.stack;
+    match (stack) {
+      some(screens) => this.placeScreen(screens, frame);
+      none => {}
+    }
     const list = view.list;
     match (list) {
       some(rows) => {
@@ -571,6 +599,15 @@ export class WindowsWindow implements NativeWindow {
       x = x + dividerWidth;
       index = index + 1;
     }
+  }
+
+  // The shown screen over the whole stack, and told when that's a new size. A
+  // covered one gets its size once it's back.
+  private function placeScreen(stack: ScreenStack, frame: Frame): void {
+    if (stack.shown == 0) return;
+    const was = this.views[stack.shown].frame;
+    this.place(stack.shown, Frame({ x: 0, y: 0, width: frame.width, height: frame.height }));
+    if (was.width != frame.width || was.height != frame.height) run(this.views[stack.shown].run);
   }
 
   private function pixel(at: f32): f32 {
@@ -698,6 +735,7 @@ export class WindowsWindow implements NativeWindow {
       menu: Option.none,
       split: Option.none,
       tabs: Option.none,
+      stack: Option.none,
       list: Option.none,
     }));
     native.win_add(this.window, i32(index), parent, kind);
@@ -764,7 +802,9 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function setTitle(in title: String): void {
-    native.win_title(this.window, title);
+    let window = this;
+    window.title = copy title;
+    this.followStack();
   }
 
   function show(): void {
@@ -907,9 +947,11 @@ export class WindowsWindow implements NativeWindow {
       views.push(view);
       index = index + 1;
     }
-    this.toolbar = Option.some(new Toolbar({ bar: bar.index, slots: copy items, views: views }));
-    native.win_tools(this.window, items.length > 0 ? toolbarHeight : 0);
+    const back = this.stacks.length > 0 ? this.addBack(bar) : -1;
+    this.toolbar = Option.some(new Toolbar({ bar: bar.index, back: back, slots: copy items, views: views }));
+    native.win_tools(this.window, items.length > 0 || back >= 0 ? toolbarHeight : 0);
     this.enableToggles();
+    this.followStack();
     this.arrange();
   }
 
@@ -919,24 +961,37 @@ export class WindowsWindow implements NativeWindow {
     return i32(button.index);
   }
 
-  private function addPaneToggle(inout this, bar: ViewId, pane: WindowPane): i32 {
+  // `shown` is a letter of Windows' icon font.
+  private function addIcon(inout this, bar: ViewId, in shown: String, in name: String, pressed: @thread(main) (window: WindowsWindow) => void): i32 {
     const link = weak this;
     const button = this.addButton(bar, move (): void => {
       const upgraded = attempt link.upgrade();
       match (upgraded) {
-        success(window) => window.togglePane(pane);
+        success(window) => pressed(window);
         failure(error) => {}
       }
     });
     let icon = this.views[button.index];
     icon.icon = true;
+    icon.button = ButtonKind.plain;   // no box while it's off
     this.style(button.index);
-    // U+E90C DockLeft and U+E90D DockRight, in Windows' icon font.
-    const shown = isSidebar(pane) ? "" : "";
-    const name = isSidebar(pane) ? "Sidebar" : "Inspector";
     this.setText(button, in shown);
     this.setAccessibilityLabel(button, in name);
     return i32(button.index);
+  }
+
+  private function addPaneToggle(inout this, bar: ViewId, pane: WindowPane): i32 {
+    // U+E90C DockLeft and U+E90D DockRight.
+    const shown = isSidebar(pane) ? "" : "";
+    const name = isSidebar(pane) ? "Sidebar" : "Inspector";
+    return this.addIcon(bar, in shown, in name, move (window: WindowsWindow): void => window.togglePane(pane));
+  }
+
+  private function addBack(inout this, bar: ViewId): i32 {
+    // U+E72B Back.
+    return this.addIcon(bar, "", "Back", (window: WindowsWindow): void => {
+      window.goBack();
+    });
   }
 
   // Turns off the toggle of a pane the user can't hide.
@@ -1085,7 +1140,8 @@ export class WindowsWindow implements NativeWindow {
     let index = this.views.length;
     // A popover's or a sheet's content goes with it.
     const around = this.presenter(view.index);
-    const outer = around >= 0 && around == this.views[view.index].parent ? usize(around) : view.index;
+    let outer = around >= 0 && around == this.views[view.index].parent ? usize(around) : view.index;
+    if (this.isScreen(view.index)) outer = usize(this.views[view.index].parent);
     while (index > outer) {
       index = index - 1;
       let gone = this.views[index];
@@ -1099,7 +1155,25 @@ export class WindowsWindow implements NativeWindow {
       gone.kind = 0;
       gone.drop();
     }
+    let stacks = Array<usize>();
+    for (const stack of this.stacks) {
+      if (this.views[stack].kind != 0) stacks.push(stack);
+    }
+    const lost = stacks.length < this.stacks.length;
+    this.stacks = stacks;
+    if (lost) this.followStack();
     return removed;
+  }
+
+  // Whether the view is a stack's screen, whose layer goes with it.
+  private function isScreen(index: usize): boolean {
+    const layer = this.views[index].parent;
+    if (layer < 0 || this.views[usize(layer)].kind != native.WIN_LAYER || this.views[usize(layer)].parent < 0) return false;
+    const stack = this.views[usize(this.views[usize(layer)].parent)].stack;
+    return match (stack) {
+      some(screens) => true;
+      none => false;
+    };
   }
 
   private function within(index: usize, around: usize): boolean {
@@ -1253,6 +1327,101 @@ export class WindowsWindow implements NativeWindow {
         return id;
       }
       none => return this.add(i32(split.index), native.WIN_CONTAINER);
+    }
+  }
+
+  function addStack(inout this, parent: ViewId, popped: @thread(main) (depth: usize) => void): ViewId {
+    const id = this.addContainer(parent);
+    let around = this.views[id.index];
+    around.stack = Option.some(new ScreenStack({ shown: 0, depth: 0, popped: popped }));
+    this.stacks.push(id.index);
+    const toolbar = this.toolbar;
+    match (toolbar) {
+      some(shown) => {
+        let tools = shown;
+        if (tools.back < 0) tools.back = this.addBack(ViewId({ index: tools.bar }));
+        native.win_tools(this.window, toolbarHeight);
+        this.followStack();
+        this.arrange();
+      }
+      none => {   // the app's own replaces it, if it has one
+        const items = Array<ToolbarSlot>();
+        this.setToolbar(in items, (index: usize): void => {}, (index: usize, in text: String): void => {}, (index: usize): void => {});
+      }
+    }
+    return id;
+  }
+
+  function addStackScreen(inout this, stack: ViewId, resized: @thread(main) () => void): ViewId {
+    const layer = this.add(i32(stack.index), native.WIN_LAYER);
+    this.hideLayer(layer.index, true);
+    const id = this.add(i32(layer.index), native.WIN_CONTAINER);
+    let screen = this.views[id.index];
+    screen.run = Option.some(resized);
+    return id;
+  }
+
+  function setStackScreens(inout this, stack: ViewId, in screens: Array<ViewId>): void {
+    const top = screens[screens.length - 1].index;
+    const found = this.views[stack.index].stack;
+    match (found) {
+      some(known) => {
+        let changed = known;
+        changed.depth = screens.length - 1;
+        if (changed.shown != top) {
+          if (changed.shown != 0) this.hideLayer(usize(this.views[changed.shown].parent), true);
+          changed.shown = top;
+          this.placeScreen(changed, this.views[stack.index].frame);
+          this.hideLayer(usize(this.views[top].parent), false);
+        }
+      }
+      none => {}
+    }
+    this.followStack();
+  }
+
+  function setStackTitle(screen: ViewId, in title: String): void {
+    let titled = this.views[screen.index];
+    titled.text = copy title;
+    this.followStack();
+  }
+
+  // One screen back in the window's stack; false at its first.
+  private function goBack(): boolean {
+    if (this.stacks.length == 0) return false;
+    const stack = this.views[this.stacks[this.stacks.length - 1]].stack;
+    match (stack) {
+      some(screens) => {
+        if (screens.depth == 0) return false;
+        const popped = screens.popped;
+        popped(screens.depth - 1);
+        return true;
+      }
+      none => return false;
+    }
+  }
+
+  // The window's title and its Back button follow the stack added last.
+  private function followStack(): void {
+    let title = copy this.title;
+    let deep = false;
+    if (this.stacks.length > 0) {
+      const stack = this.views[this.stacks[this.stacks.length - 1]].stack;
+      match (stack) {
+        some(screens) => {
+          deep = screens.depth > 0;
+          if (screens.shown != 0) title = copy this.views[screens.shown].text;
+        }
+        none => {}
+      }
+    }
+    native.win_title(this.window, title);
+    const toolbar = this.toolbar;
+    match (toolbar) {
+      some(shown) => {
+        if (shown.back >= 0) this.setEnabled(ViewId({ index: usize(shown.back) }), deep);
+      }
+      none => {}
     }
   }
 

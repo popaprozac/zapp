@@ -245,9 +245,15 @@ export class WindowTree {
   function mountWindowPane(inout this, pane: WindowPane, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>): void {
     const arranges = weak this;
     const id = this.native.windowPane(pane, move (): void => arrangeTree(in arranges));
+    this.mountColumn(in children, style, contextMenu, id);
+  }
+
+  // `container` as a layout root, which a column of `children` fills: a
+  // window pane's, or a stack's root screen.
+  function mountColumn(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, container: ViewId): void {
     let root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
-    this.roots.push(LayoutRoot({ node: root, view: id, scroll: Option.none }));
-    let top = this.mountStack(in children, style, Option.none, contextMenu, Direction.column, id);
+    this.roots.push(LayoutRoot({ node: root, view: container, scroll: Option.none }));
+    let top = this.mountStack(in children, style, Option.none, contextMenu, Direction.column, container);
     top.fill(Length.grow(1), Length.grow(1));
     root.append(top);
   }
@@ -1216,6 +1222,16 @@ export class WindowTree {
 
   function bindTabLabel(inout this, tab: ViewId, label: @thread(main) () => String throws NotReady): void {
     this.bindProp(label, move (tree: WindowTree, value: String): void => tree.native.setTabLabel(tab, in value));
+  }
+
+  // A screen for `stack`, laid out at the size the platform gives it.
+  function addStackScreen(inout this, stack: ViewId): ViewId {
+    const arranges = weak this;
+    return this.native.addStackScreen(stack, move (): void => arrangeTree(in arranges));
+  }
+
+  function bindStackTitle(inout this, screen: ViewId, title: @thread(main) () => String throws NotReady): void {
+    this.bindProp(title, move (tree: WindowTree, value: String): void => tree.native.setStackTitle(screen, in value));
   }
 
   function bindPageZoom(inout this, view: ViewId, zoom: @thread(main) () => f64 throws NotReady): void {

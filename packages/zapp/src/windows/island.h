@@ -117,6 +117,7 @@ static void win_items_style(void *element, const char *xaml);
 static void *win_present_make(win_window *w, int32_t view, int32_t kind);
 static void win_present_close(win_window *w, int32_t view);
 static int32_t win_sheet_front(win_window *w);
+static void *win_load(const wchar_t *xaml);
 static ICanvasStatics *win_canvas;
 static IXamlReaderStatics *win_reader;
 static BOOL (WINAPI *win_translate)(const MSG *);
@@ -179,7 +180,7 @@ static void *win_new_canvas(void) { return win_new_open(L"Microsoft.UI.Xaml.Cont
 
 // Tab leaving the island. The id is of TypedEventHandler with its two types,
 // which Windows works out from their names.
-enum { WIN_LEFT = 200, WIN_LOADED, WIN_FIRST = 3, WIN_LAST = 4 };   // WinUI's reasons: into the first or the last control
+enum { WIN_LEFT = 200, WIN_LOADED, WIN_RELEASED, WIN_FIRST = 3, WIN_LAST = 4 };   // WinUI's reasons: into the first or the last control
 static const GUID win_left_id = { 0xa16513ab, 0xcc2e, 0x57a0, { 0x9b, 0x6a, 0x0c, 0xe9, 0xf4, 0x83, 0x72, 0x85 } };
 
 // What happened to a control, or to the island's root (view -1).
@@ -206,6 +207,18 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
     ((IXamlSourceFocusNavigationRequest *)request)->v->get_Reason(request, &reason);
     win_release(request);
     win_focus_on(w, 0, reason == WIN_LAST);
+    return S_OK;
+  }
+  if (h->kind == WIN_RELEASED) {   // a mouse button
+    IPointerRoutedEventArgs *pointer = details;
+    void *point = NULL, *properties = NULL;
+    int32_t change = 0;
+    pointer->v->GetCurrentPoint(pointer, NULL, &point);
+    ((IPointerPoint *)point)->v->get_Properties(point, &properties);
+    ((IPointerPointProperties *)properties)->v->get_PointerUpdateKind(properties, &change);
+    win_release(properties);
+    win_release(point);
+    if (change == 8 /* XButton1Released */ && win_sheet_front(w) < 0) win_tell(WIN_SCREEN_BACK, h->window, 0, NULL);
     return S_OK;
   }
   if (h->kind == WIN_EDITED) {
@@ -238,6 +251,52 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
   return S_OK;
 }
 static const win_event_table win_control_table = { win_handler_query, win_handler_keep, win_handler_drop, win_control_event };
+
+// A handler in an object (an IReference), as WinUI's AddHandler takes one.
+typedef struct { const void *v; LONG count; win_handler *handler; } win_boxed;
+static const GUID win_ref_pointer = { 0xa136a7c3, 0xb398, 0x5438, { 0x95, 0xce, 0x2b, 0x47, 0xb9, 0x05, 0x2d, 0xb6 } };
+static HRESULT win_boxed_query(void *self, const GUID *id, void **found) {
+  bool known = IsEqualGUID(id, &IID_IUnknown) || IsEqualGUID(id, &win_inspectable) || IsEqualGUID(id, &win_agile) || IsEqualGUID(id, &win_ref_pointer);
+  *found = known ? self : NULL;
+  if (known) InterlockedIncrement(&((win_boxed *)self)->count);
+  return known ? S_OK : E_NOINTERFACE;
+}
+static ULONG win_boxed_keep(void *self) { return (ULONG)InterlockedIncrement(&((win_boxed *)self)->count); }
+static ULONG win_boxed_drop(void *self) {
+  win_boxed *h = self;
+  LONG left = InterlockedDecrement(&h->count);
+  if (left == 0) { win_handler_drop(h->handler); free(h); }
+  return (ULONG)left;
+}
+static HRESULT win_boxed_ids(void *self, ULONG *count, GUID **ids) { (void)self; *count = 0; *ids = NULL; return S_OK; }
+static HRESULT win_boxed_name(void *self, HSTRING *name) { (void)self; *name = NULL; return S_OK; }
+static HRESULT win_boxed_trust(void *self, int32_t *level) { (void)self; *level = 0; return S_OK; }
+static HRESULT win_boxed_value(void *self, void **value) {
+  *value = ((win_boxed *)self)->handler;
+  win_handler_keep(*value);
+  return S_OK;
+}
+static const struct {
+  HRESULT (*query)(void *, const GUID *, void **); ULONG (*keep)(void *); ULONG (*drop)(void *);
+  HRESULT (*ids)(void *, ULONG *, GUID **); HRESULT (*name)(void *, HSTRING *); HRESULT (*trust)(void *, int32_t *);
+  HRESULT (*value)(void *, void **);
+} win_boxed_table = { win_boxed_query, win_boxed_keep, win_boxed_drop, win_boxed_ids, win_boxed_name, win_boxed_trust, win_boxed_value };
+
+// Hears the mouse's buttons all over the window, those a control has kept for
+// itself too: a text field keeps every one.
+static void win_hear_mouse(win_window *w) {
+  IUIElementStatics *events = win_factory(L"Microsoft.UI.Xaml.UIElement", &ID_IUIElementStatics);
+  IUIElement *whole = win_as(w->whole, &ID_IUIElement);
+  win_boxed *boxed = malloc(sizeof *boxed);
+  *boxed = (win_boxed){ &win_boxed_table, 1, win_handler_make(&win_control_table, &ID_PointerEventHandler, WIN_RELEASED, w->number, -1) };
+  void *released = NULL;
+  events->v->get_PointerReleasedEvent(events, &released);
+  win_failed("hear the mouse", whole->v->AddHandler(whole, released, boxed, 1));
+  win_boxed_drop(boxed);
+  win_release(released);
+  win_release(whole);
+  win_release(events);
+}
 
 // Puts `element` last in `panel`.
 static void win_append(void *panel, void *element) {
@@ -275,12 +334,15 @@ static void win_island_open(win_window *w) {
   IDesktopWindowXamlSource *island = w->island;
   Microsoft_UI_WindowId in = { (uint64_t)(uintptr_t)w->handle };
   win_failed("put an island in a window", island->v->Initialize(island, in));
-  w->whole = win_new_canvas();
+  // WinUI hears the mouse over empty space only with a background there, even
+  // one that draws nothing.
+  w->whole = win_load(L"<Canvas Background=\"Transparent\"/>");
   w->root = win_new_canvas();
   void *content = win_as(w->whole, &ID_IUIElement);
   win_failed("fill an island", island->v->put_Content(island, content));
   win_release(content);
   win_append(w->whole, w->root);
+  win_hear_mouse(w);
   content = win_as(w->root, &ID_IUIElement);
   Windows_Foundation_EventRegistrationToken token;
   IUIElement *root = content;

@@ -13,11 +13,19 @@ import { nsImage } from "./image.zs";
 @thread(main)
 export class NativeToolbar {
   toolbar: WebKit.NSToolbar;
+  source: ToolbarSource;
   delegate: objc.Adapter<WebKit.NSToolbarDelegate>;
   buttons: Array<WebKit.NSToolbarItem | null>;   // by slot: a button's item
   fields: Array<WebKit.NSSearchField | null>;   // by slot: a search's field
   searches: Array<objc.Adapter<WebKit.NSSearchFieldDelegate>>;   // the fields hold them weakly
   connections: Array<objc.Connection>;
+
+  // Puts the Back button of a stack added later first over the content.
+  function addBack(item: WebKit.NSToolbarItem): void {
+    let source = this.source;
+    source.built.push(item);
+    this.toolbar.insertItemWithItemIdentifier(item.itemIdentifier, atIndex: isize(source.contentAt));
+  }
 
   function setEnabled(index: usize, enabled: boolean): void {
     const item = this.buttons[index];
@@ -52,9 +60,9 @@ export class NativeToolbar {
 }
 
 // `name` must be the window's own: AppKit keeps toolbars with one name alike
-// across windows.
+// across windows. `back` is the Back button of a stack the window has.
 @thread(main)
-export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sidebar: boolean, inspector: boolean, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): NativeToolbar {
+export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sidebar: boolean, inspector: boolean, back: WebKit.NSToolbarItem | null, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): NativeToolbar {
   let buttons = Array<WebKit.NSToolbarItem | null>();
   let fields = Array<WebKit.NSSearchField | null>();
   let searches = Array<objc.Adapter<WebKit.NSSearchFieldDelegate>>();
@@ -107,15 +115,20 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
   let identifiers = WebKit.NSMutableArray.array();
   addGroup(in slots, ToolbarGroup.sidebar, identifiers);
   if (sidebar) identifiers.addObject(WebKit.NSToolbarSidebarTrackingSeparatorItemIdentifier);
+  const contentAt = usize(identifiers.count);
+  if (back != null) {
+    built.push(back);
+    identifiers.addObject(back.itemIdentifier);
+  }
   addGroup(in slots, ToolbarGroup.content, identifiers);
   if (inspector) identifiers.addObject(WebKit.NSToolbarInspectorTrackingSeparatorItemIdentifier);
   addGroup(in slots, ToolbarGroup.inspector, identifiers);
-  const source = new ToolbarSource({ identifiers: identifiers, built: built });
+  const source = new ToolbarSource({ identifiers: identifiers, built: built, contentAt: contentAt });
   const delegate = objc.adapt<WebKit.NSToolbarDelegate>(source);
   const toolbar = WebKit.NSToolbar.alloc().initWithIdentifier(copy name);
   toolbar.displayMode = WebKit.NSToolbarDisplayModeIconOnly;
   toolbar.delegate = delegate;
-  return new NativeToolbar({ toolbar: toolbar, delegate: delegate, buttons: buttons, fields: fields, searches: searches, connections: connections });
+  return new NativeToolbar({ toolbar: toolbar, source: source, delegate: delegate, buttons: buttons, fields: fields, searches: searches, connections: connections });
 }
 
 // Each slot in `group`, in order, by its identifier: a built item's, or one
@@ -164,6 +177,7 @@ function sameGroup(a: ToolbarGroup, b: ToolbarGroup): boolean {
 class ToolbarSource implements WebKit.NSToolbarDelegate {
   identifiers: WebKit.NSArray;
   built: Array<WebKit.NSToolbarItem>;
+  contentAt: usize;   // where the content's items start
 
   function defaults(in toolbar: WebKit.NSToolbar): WebKit.NSArray as "toolbarDefaultItemIdentifiers:" {
     return this.identifiers;
