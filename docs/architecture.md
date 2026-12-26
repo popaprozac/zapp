@@ -176,6 +176,14 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   there, and so is each `ephemeral` page, InPrivate: that one saves none of the
   page's data, and its folder goes as the page closes, or at the app's next
   start if it was open when the app quit.
+- When the user logs out, or an installer needs the app closed, the app's
+  windows are asked as for any quit (see `onCloseRequest`). Windows covers the
+  screen right away, so a question a window asks is answered only after the
+  user goes back.
+- WebView2's own process can end, which closes every page: Windows ends it when
+  the user starts to log out. `page.h` then opens each page again at its last
+  address, once the user has gone back from logging out, unless the app has an
+  `onProcessEnded`, whose `reload()` does the same.
 - In a dev build, `devserver.h` asks the relay in `ZAPP_DEV_URL` for each
   request with WinHTTP, on a thread, and gives WebView2 the whole answer at
   once, so an answer that never ends, such as server-sent events, never
@@ -544,7 +552,10 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   do; the first no keeps the app running with every window open. A quit
   while the windows are still answering does nothing. For the system's quit
   AppKit waits, running main's work and sheets meanwhile; a no stops a
-  logout, and macOS says this app stopped it. `onClosed` runs once the
+  logout, and macOS says this app stopped it. On Windows, a window still
+  asking after 5 seconds is on the page Windows shows, where the user logs out
+  anyway or goes back; an answer after going back leaves the app open.
+  `onClosed` runs once the
   window has closed, however it closed, but not when the app quits. Writes
   in either settle after the current event.
 - `Window({ shortcuts: Array<WindowShortcut>(WindowShortcut({ shortcut,

@@ -127,10 +127,10 @@ static inline void win_forward(const char *address) {
 }
 
 static void win_fetched(win_fetch *f) {
-  ICoreWebView2Environment *browser = win_browser;
+  ICoreWebView2Environment *browser = win_browser;   // NULL while WebView2 starts again, and nothing waits for this
   void *response = NULL;
   const wchar_t *headers = f->answered ? wcschr(f->answered, L'\n') : NULL;   // after the status line
-  browser->v->CreateWebResourceResponse(browser, f->content, (int)f->status, f->reason, headers ? headers + 1 : L"", &response);
+  if (browser) browser->v->CreateWebResourceResponse(browser, f->content, (int)f->status, f->reason, headers ? headers + 1 : L"", &response);
   f->asked->v->put_Response(f->asked, response);
   f->waits->v->Complete(f->waits);
   win_release(response);
