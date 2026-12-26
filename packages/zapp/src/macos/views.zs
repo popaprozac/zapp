@@ -24,6 +24,7 @@ import { ShortcutMenu, attachContextMenu, shortcutMenu, shortcutRan } from "./me
 import { Page, openPage } from "./page.zs";
 import { NativePopover, makePopover } from "./popover.zs";
 import { NativeSheet, makeSheet } from "./sheet.zs";
+import { BackControls, NativeStack, makeBackControls } from "./stack.zs";
 import { NativeTabs, makeTabs } from "./tabs.zs";
 import { FocusReport, focusMoved } from "./focus.zs";
 import { appKitPoint, screenId, topLeft } from "./screen.zs";
@@ -58,6 +59,10 @@ export class MacWindow implements NativeWindow {
   private popovers: Array<Kept<NativePopover>>;   // by content view
   private sheets: Array<Kept<NativeSheet>>;       // by content view, outer sheets first
   private tabViews: Array<Kept<NativeTabs>>;
+  private stacks: Array<Kept<NativeStack>>;       // the last added has the window's Back and titles
+  private stackTitles: Array<Kept<String>>;       // by screen
+  private title: String;                          // setTitle's, shown while no stack's is
+  private back: Option<BackControls>;             // once there's a stack
   private splits: Array<Kept<SplitLimitsParts>>;  // split views hold their delegates weakly
   private areas: Array<Kept<TextAreaParts>>;  // text views hold their delegates weakly
   private events: Option<objc.Adapter<WebKit.NSWindowDelegate>>;   // the window holds it weakly
@@ -143,6 +148,10 @@ export class MacWindow implements NativeWindow {
     this.popovers = Array<Kept<NativePopover>>();
     this.sheets = Array<Kept<NativeSheet>>();
     this.tabViews = Array<Kept<NativeTabs>>();
+    this.stacks = Array<Kept<NativeStack>>();
+    this.stackTitles = Array<Kept<String>>();
+    this.title = "";
+    this.back = Option.none;
     this.splits = Array<Kept<SplitLimitsParts>>();
     this.areas = Array<Kept<TextAreaParts>>();
     this.events = Option.none;
@@ -192,11 +201,14 @@ export class MacWindow implements NativeWindow {
   }
 
   function setTitle(in title: String): void {
-    const window = this.window;
-    window.title = copy title;
+    let native = this;
+    native.title = copy title;
+    native.followStack();
   }
 
   function show(): void {
+    let native = this;
+    native.showBack();
     const window = this.window;
     if (!this.placed) window.center();
     // In front even when the app isn't: one opened from the tray, or by an
@@ -314,7 +326,7 @@ export class MacWindow implements NativeWindow {
 
   function setToolbar(inout this, in items: Array<ToolbarSlot>, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): void {
     let window = this.window;
-    const built = makeToolbar(in items, `zapp.window.${window.windowNumber}`, this.sidebarItem != null, this.inspectorItem != null, pressed, edited, submitted);
+    const built = makeToolbar(in items, `zapp.window.${window.windowNumber}`, this.sidebarItem != null, this.inspectorItem != null, this.backItem(), pressed, edited, submitted);
     window.toolbar = built.toolbar;
     window.toolbarStyle = WebKit.NSWindowToolbarStyleUnified;
     this.toolbar = Option.some(built);
@@ -522,6 +534,8 @@ export class MacWindow implements NativeWindow {
     }
     this.sheets = Array<Kept<NativeSheet>>();
     this.tabViews = Array<Kept<NativeTabs>>();
+    this.stacks = Array<Kept<NativeStack>>();
+    this.back = Option.none;
     this.splits = Array<Kept<SplitLimitsParts>>();
     this.toolbar = Option.none;
     this.areas = Array<Kept<TextAreaParts>>();
@@ -570,6 +584,11 @@ export class MacWindow implements NativeWindow {
     this.popovers = remaining(copy this.popovers, in gone);
     this.sheets = remaining(copy this.sheets, in gone);
     this.tabViews = remaining(copy this.tabViews, in gone);
+    if (this.stacks.length > 0) {
+      this.stacks = remaining(copy this.stacks, in gone);
+      this.stackTitles = remaining(copy this.stackTitles, in gone);
+      this.followStack();
+    }
     this.splits = remaining(copy this.splits, in gone);
     this.areas = remaining(copy this.areas, in gone);
     let presses = Array<PressListener>();
@@ -918,6 +937,101 @@ export class MacWindow implements NativeWindow {
     const id = this.register(split, pane, false);
     pane.listen(this.keep(id.index, resized));
     return id;
+  }
+
+  function addStack(inout this, parent: ViewId, popped: @thread(main) (depth: usize) => void): ViewId {
+    // Not addContainer(): a FlippedView leaves its children's sizes to layout,
+    // and the shown screen fills this one.
+    const id = this.add(parent, WebKit.NSView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0)), false);
+    this.stacks.push(new Kept<NativeStack>({ view: id.index, item: new NativeStack({ view: this.views[id.index], depth: 0, top: 0, shown: null, popped: popped }) }));
+    if (this.backItem() == null) {
+      const link = weak this;
+      const controls = makeBackControls(move (): boolean => wentBack(in link));
+      const item = controls.item;
+      let window = this.window;
+      window.setBackKey(controls.key);
+      this.back = Option.some(controls);
+      match (in this.toolbar) {
+        some(toolbar) => toolbar.addBack(item);
+        none => {}
+      }
+    }
+    if (this.window.visible) this.showBack();
+    return id;
+  }
+
+  function addStackScreen(inout this, stack: ViewId, resized: @thread(main) () => void): ViewId {
+    let screen = new HostView(WebKit.NSMakeRect(0, 0, 0, 0));
+    const id = this.register(stack, screen, false);
+    screen.listen(this.keep(id.index, resized));
+    return id;
+  }
+
+  function setStackScreens(inout this, stack: ViewId, in screens: Array<ViewId>): void {
+    const top = screens[screens.length - 1].index;
+    for (const kept of this.stacks) {
+      if (kept.view == stack.index) {
+        let shown = kept.item;
+        shown.show(this.views[top], top, screens.length - 1);
+      }
+    }
+    this.followStack();
+  }
+
+  function setStackTitle(screen: ViewId, in title: String): void {
+    let native = this;
+    let gone = Set<usize>();
+    gone.add(screen.index);
+    native.stackTitles = remaining(copy native.stackTitles, in gone);   // its old one
+    native.stackTitles.push(new Kept<String>({ view: screen.index, item: copy title }));
+    native.followStack();
+  }
+
+  // One screen back in the window's stack; false at its first.
+  internal function goBack(): boolean {
+    if (this.stacks.length == 0) return false;
+    return this.stacks[this.stacks.length - 1].item.back();
+  }
+
+  private function backItem(): WebKit.NSToolbarItem | null {
+    match (in this.back) {
+      some(controls) => return controls.item;
+      none => return null;
+    }
+  }
+
+  // A window with a stack has a toolbar, for its Back button.
+  private function showBack(inout this): void {
+    if (this.stacks.length == 0) return;
+    match (in this.toolbar) {
+      some(toolbar) => return;
+      none => {}
+    }
+    const none = Array<ToolbarSlot>();
+    this.setToolbar(in none, (index: usize): void => {}, (index: usize, in text: String): void => {}, (index: usize): void => {});
+  }
+
+  // The window's title and its Back button follow the stack added last.
+  private function followStack(inout this): void {
+    const window = this.window;
+    let title = copy this.title;
+    let deep = false;
+    if (this.stacks.length > 0) {
+      const stack = this.stacks[this.stacks.length - 1].item;
+      deep = stack.depth > 0;
+      for (const kept of this.stackTitles) {
+        if (kept.view == stack.top) title = copy kept.item;
+      }
+    }
+    const shown: String = window.title;
+    if (shown != title) window.title = title;
+    match (in this.back) {
+      some(controls) => {
+        let item = controls.item;
+        item.enabled = deep;
+      }
+      none => {}
+    }
   }
 
   function addTabs(inout this, parent: ViewId, selected: @thread(main) (index: usize) => void): ViewId {
@@ -1405,6 +1519,15 @@ export class MacWindow implements NativeWindow {
     this.children.push(Array<usize>());
     this.children[parent.index].push(id);
     return ViewId({ index: id });
+  }
+}
+
+@thread(main)
+function wentBack(in link: Weak<MacWindow>): boolean {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(window) => return window.goBack();
+    failure(error) => return false;
   }
 }
 
@@ -2179,6 +2302,7 @@ class SplitView extends WebKit.NSSplitView {
 class AppWindow extends WebKit.NSWindow {
   private focus: Option<Weak<FocusReport>>;
   private shortcuts: Option<Weak<ShortcutMenu>>;   // the MacWindow keeps it
+  private backKey: Option<Weak<ShortcutMenu>>;     // and this, a stack's ⌘[
   private noZoom: boolean;   // the user can't zoom it or take it full screen
   private displayLink: QuartzCore.CADisplayLink | null;   // only while a transition runs
   private viewTarget: WebKit.NSResponder;   // a ViewTickTarget: a native field holds it as its AppKit class
@@ -2230,6 +2354,7 @@ class AppWindow extends WebKit.NSWindow {
     this.needsDisplay = true;
     this.focus = Option.none;
     this.shortcuts = Option.none;
+    this.backKey = Option.none;
     this.noZoom = false;
     this.autorecalculatesKeyViewLoop = true;   // Tab follows where views sit, as views come and go
   }
@@ -2248,6 +2373,10 @@ class AppWindow extends WebKit.NSWindow {
 
   function setShortcuts(inout this, menu: ShortcutMenu): void {
     this.shortcuts = Option.some(weak menu);
+  }
+
+  function setBackKey(inout this, menu: ShortcutMenu): void {
+    this.backKey = Option.some(weak menu);
   }
 
   function zoomable(): boolean {
@@ -2277,6 +2406,7 @@ class AppWindow extends WebKit.NSWindow {
   // matched a shortcut that didn't run goes on to them.
   override function performKeyEquivalent(in event: WebKit.NSEvent): boolean as "performKeyEquivalent:" {
     if (shortcutRan(copy this.shortcuts, event)) return true;
+    if (shortcutRan(copy this.backKey, event)) return true;
     return super.performKeyEquivalent(event);
   }
 

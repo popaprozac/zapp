@@ -10,6 +10,7 @@ examples/kitchen-sink/components/*.zs
 examples/kitchen-sink/topics/*.zs
 examples/kitchen-sink/windows/*.zs
 examples/hybrid/page.zs
+examples/navigation/screens.zs
 examples/pages/pages.zs
 
 zapp.gen.d.ts

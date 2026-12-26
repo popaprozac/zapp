@@ -1,0 +1,68 @@
+@thread(main);
+
+// A function per screen, and screenFor, which picks the one for a place.
+import { build } from "std/build";
+import { Insets, Length, Style } from "layout";
+import { Signal } from "signals";
+import { Button, ButtonKind, Each, NavigationPath, NavigationScreen, TextField, View, WebView, signal } from "zapp";
+import { Bridge, BridgeSignal } from "zapp/bridge";
+import { Note, Notes, Place } from "./notes.zs";
+
+export function screenFor(in place: Place, notes: Notes, path: NavigationPath<Place>): NavigationScreen {
+  match (in place) {
+    folder(name) => return folderScreen(copy name, notes, path);
+    note(id) => return noteScreen(id, notes, path);
+    preview(id) => return previewScreen(id, notes);
+  }
+}
+
+// "Inbox (2)"
+export function folderTitle(in folder: String, notes: Notes): String {
+  return `${folder} (${notes.inFolder(in folder).length})`;
+}
+
+function folderScreen(folder: String, notes: Notes, path: NavigationPath<Place>): NavigationScreen {
+  const named = copy folder;
+  const into = copy folder;
+  return (
+    <NavigationScreen title={folderTitle(in named, notes)} style={{ padding: Insets.all(16), gap: 12 }}>
+      <Each<Note> items={notes.inFolder(in folder)} key={(in note) => `${note.id}`}>
+        {note => <Button onPress={path.push(Place.note(note().id))}>{note().title}</Button>}
+      </Each>
+      <Button kind={ButtonKind.primary} onPress={path.push(Place.note(notes.add(copy into, "Untitled")))}>New Note</Button>
+    </NavigationScreen>
+  );
+}
+
+function titleOf(id: u32, notes: Notes): Signal<String> {
+  const found = notes.find(id);
+  return match (found) {
+    some(note) => note.title;
+    none => signal("This note is gone");
+  };
+}
+
+function noteScreen(id: u32, notes: Notes, path: NavigationPath<Place>): NavigationScreen {
+  const title = titleOf(id, notes);
+  return (
+    <NavigationScreen title={title} style={{ padding: Insets.all(16), gap: 12 }}>
+      <TextField value={title} placeholder="Title" style={{ width: Length.grow(1) }} />
+      <Button onPress={path.push(Place.preview(id))}>Edit in a Page</Button>
+      <Button kind={ButtonKind.plain} onPress={path.popTo(0)}>All Folders</Button>
+    </NavigationScreen>
+  );
+}
+
+// A web page is a screen like any other. Its Bridge is all it can reach: this
+// note's title.
+function previewScreen(id: u32, notes: Notes): NavigationScreen {
+  const bridge = Bridge({
+    name: "preview",   // connect("preview") in web/app.js
+    signals: Array<BridgeSignal>(BridgeSignal.write("title", titleOf(id, notes))),
+  });
+  return (
+    <NavigationScreen title="Page">
+      <WebView entry="web/index.html" bridge={bridge} inspectable={!build.release} />
+    </NavigationScreen>
+  );
+}

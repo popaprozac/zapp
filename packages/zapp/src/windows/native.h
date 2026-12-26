@@ -25,6 +25,7 @@ enum {
   WIN_DISMISSED,     // the user closed that popover, or wants that sheet closed
   WIN_TICK,          // a frame is about to be drawn, at win_event_number seconds
   WIN_SHORTCUT,      // the key of win_shortcut's that many was pressed; 1 when that ran it
+  WIN_SCREEN_BACK,   // Alt+Left, or the mouse's back button; 1 when there was a screen to go back to
   WIN_MESSAGE,       // a page's message to its bridge: win_event_text
   WIN_REQUEST,       // a page asks for win_event_text, a URL: call win_answer
   WIN_NAVIGATE,      // a page goes to win_event_text; 1 stops it

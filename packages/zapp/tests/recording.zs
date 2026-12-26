@@ -1217,6 +1217,34 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
+  // The user going back until `depth` screens stay over the first is `choose`.
+  function addStack(inout this, parent: ViewId, popped: @thread(main) (depth: usize) => void): ViewId {
+    const view = this.add(parent);
+    this.choices.push(ChoiceHook({ view: view.index, run: popped }));
+    this.record(`stack ${view.index} in ${parent.index}`);
+    return view;
+  }
+
+  function addStackScreen(inout this, stack: ViewId, resized: @thread(main) () => void): ViewId {
+    const view = this.add(stack);
+    this.tabs.push(view.index);
+    this.hooks.push(Hook({ event: "resize", view: view.index, run: resized }));
+    this.record(`screen ${view.index} in ${stack.index}`);
+    return view;
+  }
+
+  function setStackScreens(inout this, stack: ViewId, in screens: Array<ViewId>): void {
+    let named = "";
+    for (const screen of screens) {
+      named = `${named} ${screen.index}`;
+    }
+    this.record(`screens of ${stack.index} =${named}`);
+  }
+
+  function setStackTitle(screen: ViewId, in title: String): void {
+    this.record(`screen title ${screen.index} = ${title}`);
+  }
+
   function addScroll(inout this, parent: ViewId): ViewId {
     const view = this.add(parent);
     this.record(`scroll ${view.index} in ${parent.index}`);

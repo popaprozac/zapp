@@ -21,9 +21,11 @@ import { NamedWindow, OpenWindow, Window, WindowRef, WindowShortcut, Windowing, 
 import { Screening, publishScreening, sameScreens } from "./screen.zs";
 import { Updating, publishUpdating } from "./updates.zs";
 import { NotificationClick } from "./platform.zs";
+import { NavigationPath, OpenPlace } from "./stack.zs";
 
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
 export { View } from "./mount.zs";
+export { NavigationPath, NavigationScreen, NavigationStack } from "./stack.zs";
 export {
   Async,
   Button,
@@ -165,6 +167,14 @@ export function asyncMemo<T>(compute: @thread(main) () => T throws NotReady): As
 export function effect(run: @thread(main) () => void throws NotReady): void {
   const rt = published.get();
   rt.effect(run);
+}
+
+// The path a NavigationStack follows: which screens are open over its root,
+// none at first.
+@thread(main)
+export function navigationPath<T>(): NavigationPath<T> {
+  const rt = published.get();
+  return new NavigationPath<T>(rt.signal(Array<OpenPlace<T>>()));
 }
 
 // One signal for which of several views has keyboard focus, as SwiftUI's
