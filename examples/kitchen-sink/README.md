@@ -13,15 +13,16 @@ git ignores.
 - `web/` is the page, with a `<section>` for each of its cards.
 - `state.zs` is plain Z for the state the whole app shares.
 
-It keeps running with no windows: its Dock icon then opens the main window
-again, rebuilt from its named window with the values its signals kept, and
-Quit ends it. An icon in the menu bar shows the shared count; a click opens a
-panel under it with the count, Add One, Reset, and Open Controls, and a
-right-click opens its menu, where Show in Dock hides the Dock icon and the
-menu bar. The Dock icon carries the count as a badge, and its menu adds Add
-One. The menu bar has a Demo menu. ⌃⌥⌘K, a global shortcut, brings the main
-window forward from any app, or opens it again. The app's icon is `Zapp.icon`,
-made with Apple's Icon Composer, so `zapp build` takes Xcode 26 or later here.
+On macOS it keeps running with no windows: its Dock icon then opens the main
+window again, rebuilt from its named window with the values its signals kept,
+and Quit ends it. On Windows closing its last window ends it. An icon in the
+menu bar shows the shared count; a click opens a panel under it with the count,
+Add One, Reset, and Open Controls, and a right-click opens its menu, where Show
+in Dock hides the Dock icon and the menu bar. The Dock icon carries the count
+as a badge, and its menu adds Add One. The menu bar has a Demo menu. ⌃⌥⌘K, a
+global shortcut, brings the main window forward from any app, or opens it
+again. The app's icon is `Zapp.icon`, made with Apple's Icon Composer, so
+`zapp build` takes Xcode 26 or later here.
 
 ## The main window
 
