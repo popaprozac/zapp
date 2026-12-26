@@ -50,7 +50,8 @@ export struct Style {
   maxWidth?: f32;
   maxHeight?: f32;
   padding: Insets = Insets();
-  gap: f32 = 0;                 // between children of a row or column
+  gap: f32 = 0;                 // between children of a row or column, and between a row's lines
+  wrap: boolean = false;        // a row's children that don't fit start a new line; only rows wrap
   alignX: Align = Align.start;  // where children sit horizontally
   alignY: Align = Align.start;  // where children sit vertically
 }
@@ -480,29 +481,109 @@ function contentOf(node: Node, size: Proposal): Size {
     return Size({ width: largest(widths) + horizontal, height: largest(heights) + vertical });
   }
   const row = style.stack == Stack.row;
-  sizeStack(node, row, row ? innerWidth : innerHeight, row ? innerHeight : innerWidth, inout widths, inout heights);
+  const lines = linesOf(node, innerWidth);
+  if (lines.length > 1) return Size({ width: widest(lines, style.gap) + horizontal, height: stacked(lines, style.gap) + vertical });
+  sizeStack(node.laid, style.gap, row, row ? innerWidth : innerHeight, row ? innerHeight : innerWidth, inout widths, inout heights);
   const along = total(widths) + gapTotal(style.gap, node.laid.length);
   const across = largest(heights);
   if (row) return Size({ width: along + horizontal, height: across + vertical });
   return Size({ width: across + horizontal, height: along + vertical });
 }
 
+// One line of a row that wrapped, each child sized for its place in it.
+struct Line {
+  children: Array<Node>;
+  widths: Array<f32>;
+  heights: Array<f32>;
+  height: f32;   // its tallest child's
+}
+
+// A wrapping row's lines in the space, or none when it needs only one: that
+// one is sized and placed as any row. A line takes the children that fit,
+// and at least one; a growing child counts as its minimum.
+function linesOf(node: Node, space: Option<f32>): Array<Line> {
+  let lines = Array<Line>();
+  const style = node.styled;
+  if (!style.wrap || style.stack != Stack.row || !isSet(space)) return lines;
+  // (The tolerance absorbs rounding from taking the padding off.)
+  const limit = (space ?? 0) + 0.001;
+  let current = Array<Node>();
+  let used: f32 = 0;
+  let index: usize = 0;
+  while (index < node.laid.length) {
+    const child = node.laid[index];
+    const width = isGrow(child.styled.width) ? child.styled.minWidth : sizeChild(child, true, Option.none, Option.none).width;
+    if (current.length > 0 && used + style.gap + width > limit) {
+      lines.push(sizeLine(move current, style.gap, space));
+      current = Array<Node>();
+      used = 0;
+    }
+    if (current.length > 0) used = used + style.gap;
+    used = used + width;
+    current.push(child);
+    index = index + 1;
+  }
+  if (lines.length > 0) lines.push(sizeLine(move current, style.gap, space));
+  return lines;
+}
+
+// Sizes a line's children as a row's of their own. One that grows downward
+// fills the line.
+function sizeLine(children: Array<Node>, gap: f32, space: Option<f32>): Line {
+  let widths = Array<f32>();
+  let heights = Array<f32>();
+  sizeStack(children, gap, true, space, Option.none, inout widths, inout heights);
+  const height = largest(heights);
+  let index: usize = 0;
+  while (index < children.length) {
+    const child = children[index];
+    if (isGrow(child.styled.height)) {
+      heights[index] = sizeChild(child, true, Option.some(widths[index]), Option.some(height)).height;
+    }
+    index = index + 1;
+  }
+  return Line({ children: move children, widths: move widths, heights: move heights, height: height });
+}
+
+function widest(in lines: Array<Line>, gap: f32): f32 {
+  let result: f32 = 0;
+  let index: usize = 0;
+  while (index < lines.length) {
+    const width = total(lines[index].widths) + gapTotal(gap, lines[index].widths.length);
+    if (width > result) result = width;
+    index = index + 1;
+  }
+  return result;
+}
+
+// The lines' height, one over the other.
+function stacked(in lines: Array<Line>, gap: f32): f32 {
+  let sum = gapTotal(gap, lines.length);
+  let index: usize = 0;
+  while (index < lines.length) {
+    sum = sum + lines[index].height;
+    index = index + 1;
+  }
+  return sum;
+}
+
 // Sizes the children of a row or column: mains along the stack, crosses
 // across it.
 function sizeStack(
-  node: Node,
+  in children: Array<Node>,
+  gap: f32,
   row: boolean,
   innerMain: Option<f32>,
   innerCross: Option<f32>,
   inout mains: Array<f32>,
   inout crosses: Array<f32>
 ): void {
-  const count = node.laid.length;
+  const count = children.length;
   let growing = Array<boolean>();
   let reserved: f32 = 0;   // the growing children's minimums
   let index: usize = 0;
   while (index < count) {
-    const child = node.laid[index];
+    const child = children[index];
     const childStyle = child.styled;
     // Without a proposed main size there is no free space, so growing
     // children take their content size.
@@ -523,16 +604,16 @@ function sizeStack(
   }
   match (innerMain) {
     some(space) => {
-      const free = space - gapTotal(node.styled.gap, count);
-      shrinkFits(node, row, growing, free - reserved, innerCross, inout mains, inout crosses);
-      distribute(node, row, inout mains, growing, free - total(mains));
+      const free = space - gapTotal(gap, count);
+      shrinkFits(children, row, growing, free - reserved, innerCross, inout mains, inout crosses);
+      distribute(children, row, inout mains, growing, free - total(mains));
     }
     none => {}
   }
   index = 0;
   while (index < count) {
     if (growing[index]) {
-      const size = sizeChild(node.laid[index], row, Option.some(mains[index]), innerCross);
+      const size = sizeChild(children[index], row, Option.some(mains[index]), innerCross);
       mains[index] = row ? size.width : size.height;
       crosses[index] = row ? size.height : size.width;
     }
@@ -564,7 +645,7 @@ function sizeWithin(child: Node, proposal: Proposal, space: Proposal): Size {
 // size; one whose content needs more keeps what it needs, and the rest share
 // again. Growing children are sized after, and fixed ones never shrink.
 function shrinkFits(
-  node: Node,
+  in children: Array<Node>,
   row: boolean,
   in growing: Array<boolean>,
   space: f32,
@@ -572,11 +653,11 @@ function shrinkFits(
   inout mains: Array<f32>,
   inout crosses: Array<f32>
 ): void {
-  const count = node.laid.length;
+  const count = children.length;
   let frozen = Array<boolean>();
   let index: usize = 0;
   while (index < count) {
-    const childStyle = node.laid[index].styled;
+    const childStyle = children[index].styled;
     frozen.push(growing[index] || !isFit(row ? childStyle.width : childStyle.height));
     index = index + 1;
   }
@@ -599,7 +680,7 @@ function shrinkFits(
     while (index < count && settled) {
       if (!frozen[index]) {
         const share = scaled(mains[index], available, basis);
-        const size = sizeChild(node.laid[index], row, Option.some(share), innerCross);
+        const size = sizeChild(children[index], row, Option.some(share), innerCross);
         const got = row ? size.width : size.height;
         if (got > share) {
           mains[index] = got;
@@ -614,7 +695,7 @@ function shrinkFits(
   index = 0;
   while (index < count) {
     if (!frozen[index]) {
-      const size = sizeChild(node.laid[index], row, Option.some(scaled(mains[index], available, basis)), innerCross);
+      const size = sizeChild(children[index], row, Option.some(scaled(mains[index], available, basis)), innerCross);
       mains[index] = row ? size.width : size.height;
       crosses[index] = row ? size.height : size.width;
     }
@@ -631,8 +712,8 @@ function scaled(ideal: f32, available: f32, basis: f32): f32 {
 // Shares free main space among growing children by weight. A child its min
 // or max clamps keeps that size and the rest is shared again. Without free
 // space, growing children get their minimum.
-function distribute(node: Node, row: boolean, inout mains: Array<f32>, in growing: Array<boolean>, free: f32): void {
-  const count = node.laid.length;
+function distribute(in children: Array<Node>, row: boolean, inout mains: Array<f32>, in growing: Array<boolean>, free: f32): void {
+  const count = children.length;
   let frozen = Array<boolean>();
   let index: usize = 0;
   while (index < count) {
@@ -642,12 +723,12 @@ function distribute(node: Node, row: boolean, inout mains: Array<f32>, in growin
   let remaining = free;
   let settled = false;
   while (!settled) {
-    const weight = unfrozenWeight(node, row, frozen);
+    const weight = unfrozenWeight(children, row, frozen);
     settled = true;
     index = 0;
     while (index < count && settled) {
       if (!frozen[index]) {
-        const childStyle = node.laid[index].styled;
+        const childStyle = children[index].styled;
         const share = shareOf(remaining, growOf(row ? childStyle.width : childStyle.height), weight);
         const clamped = clamp(share, row ? childStyle.minWidth : childStyle.minHeight, row ? childStyle.maxWidth : childStyle.maxHeight);
         if (clamped != share) {
@@ -660,23 +741,23 @@ function distribute(node: Node, row: boolean, inout mains: Array<f32>, in growin
       index = index + 1;
     }
   }
-  const weight = unfrozenWeight(node, row, frozen);
+  const weight = unfrozenWeight(children, row, frozen);
   index = 0;
   while (index < count) {
     if (!frozen[index]) {
-      const childStyle = node.laid[index].styled;
+      const childStyle = children[index].styled;
       mains[index] = shareOf(remaining, growOf(row ? childStyle.width : childStyle.height), weight);
     }
     index = index + 1;
   }
 }
 
-function unfrozenWeight(node: Node, row: boolean, in frozen: Array<boolean>): f32 {
+function unfrozenWeight(in children: Array<Node>, row: boolean, in frozen: Array<boolean>): f32 {
   let weight: f32 = 0;
   let index: usize = 0;
   while (index < frozen.length) {
     if (!frozen[index]) {
-      const childStyle = node.laid[index].styled;
+      const childStyle = children[index].styled;
       weight = weight + growOf(row ? childStyle.width : childStyle.height);
     }
     index = index + 1;
@@ -745,6 +826,11 @@ function placeStack(node: Node, row: boolean, size: Size, at: Placement): void {
   const innerHeight = size.height - padding.top - padding.bottom;
   const innerMain = row ? innerWidth : innerHeight;
   const innerCross = row ? innerHeight : innerWidth;
+  const lines = linesOf(node, Option.some(innerWidth));
+  if (lines.length > 1) {
+    placeLines(node, lines, innerWidth, innerHeight, at);
+    return;
+  }
   const count = node.laid.length;
   let mains = Array<f32>();
   let crosses = Array<f32>();
@@ -753,11 +839,11 @@ function placeStack(node: Node, row: boolean, size: Size, at: Placement): void {
   // stack shrunk below its content shares its size among them, as it was
   // sized. (The tolerance absorbs rounding from taking the padding off.)
   const fitMain = isFit(row ? style.width : style.height);
-  if (fitMain) sizeStack(node, row, Option.none, Option.some(innerCross), inout mains, inout crosses);
+  if (fitMain) sizeStack(node.laid, style.gap, row, Option.none, Option.some(innerCross), inout mains, inout crosses);
   if (!fitMain || total(mains) + gapTotal(style.gap, count) > innerMain + 0.001) {
     mains.clear();
     crosses.clear();
-    sizeStack(node, row, Option.some(innerMain), Option.some(innerCross), inout mains, inout crosses);
+    sizeStack(node.laid, style.gap, row, Option.some(innerMain), Option.some(innerCross), inout mains, inout crosses);
   }
   const free = innerMain - total(mains) - gapTotal(style.gap, count);
   let offset = alignOffset(row ? style.alignX : style.alignY, free);
@@ -771,6 +857,30 @@ function placeStack(node: Node, row: boolean, size: Size, at: Placement): void {
     else place(child, at, padding.left + crossOffset, padding.top + offset, Size({ width: cross, height: main }));
     offset = offset + main + style.gap;
     index = index + 1;
+  }
+}
+
+// Places a wrapped row's lines top to bottom: alignX places each line's
+// children as a group, and alignY each child in its line, and the lines as a
+// group in a row taller than they are.
+function placeLines(node: Node, in lines: Array<Line>, innerWidth: f32, innerHeight: f32, at: Placement): void {
+  const style = node.styled;
+  let y = style.padding.top + alignOffset(style.alignY, innerHeight - stacked(lines, style.gap));
+  let number: usize = 0;
+  while (number < lines.length) {
+    const height = lines[number].height;
+    const count = lines[number].children.length;
+    const free = innerWidth - total(lines[number].widths) - gapTotal(style.gap, count);
+    let x = style.padding.left + alignOffset(style.alignX, free);
+    let index: usize = 0;
+    while (index < count) {
+      const size = Size({ width: lines[number].widths[index], height: lines[number].heights[index] });
+      place(lines[number].children[index], at, x, y + alignOffset(style.alignY, height - size.height), size);
+      x = x + size.width + style.gap;
+      index = index + 1;
+    }
+    y = y + height + style.gap;
+    number = number + 1;
   }
 }
 

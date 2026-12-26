@@ -73,7 +73,7 @@ function run(): i32 {
   app.open(
     <Window title="Dialog" width={560} height={180} ref={window}>
       <Column style={{ padding: Insets.all(20), gap: 12 }}>
-        <Row style={{ gap: 8 }}>
+        <Row style={{ gap: 8, wrap: true }}>
           <Button onPress={pickImage(window, answer)}>Image…</Button>
           <Button onPress={pickFiles(window, answer)}>Files…</Button>
           <Button onPress={pickFolder(window, answer)}>Folder…</Button>

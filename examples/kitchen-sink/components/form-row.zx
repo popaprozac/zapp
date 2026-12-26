@@ -12,13 +12,14 @@ export struct FormRowProps {
   children: Array<View>;
 }
 
-// A label in a fixed-width column, then the row's children.
+// A label in a fixed-width column, then the row's children, on as many lines
+// as they need.
 export function FormRow(props: FormRowProps): View {
   const { label, children } = move props;
   return (
     <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
       <Text style={{ width: Length.fixed(80) }}>{label()}</Text>
-      <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }} children={children} />
+      <Row style={{ width: Length.grow(1), gap: 10, wrap: true, alignY: Align.center }} children={children} />
     </Row>
   );
 }

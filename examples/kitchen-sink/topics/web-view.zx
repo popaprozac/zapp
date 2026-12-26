@@ -15,7 +15,7 @@ export function webViewTopic(): View {
   return (
     <Topic title="Web View">
       <Card title="The page, from Z" detail={answered}>
-        <Row style={{ gap: 8 }}>
+        <Row style={{ gap: 8, wrap: true }}>
           <Button onPress={page.reload()}>Reload</Button>
           <Button onPress={page.goBack()}>Back</Button>
           <Button onPress={page.goForward()}>Forward</Button>

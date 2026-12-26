@@ -1678,6 +1678,14 @@ const placed = search.frame();
   the stack positions the group when space is left over, and the other
   positions each child across the stack. `gap` separates the children of a
   row or column; `padding` insets all children.
+- A row with `wrap: true` starts a new line for a child that doesn't fit, as
+  CSS `flex-wrap` does. `gap` also separates the lines, `alignX` places each
+  line's children as a group, and `alignY` places each child in its line, and
+  the lines as a group in a taller row. A growing child counts as its
+  `minWidth` when lines break and then shares its own line's space, so
+  `minWidth` says when it stops sitting beside the others. A row on one line,
+  or with no width proposed, is laid out as without `wrap`. Columns and
+  overlays ignore it.
 - When the children of a row or column overflow it, growing children get
   their minimum and the `fit` children shrink: each is offered a share of
   the space left, by its ideal size, and text wraps to its share. A child
@@ -1704,8 +1712,8 @@ const placed = search.frame();
   and a container keeps its children's frames until it changes or is placed
   at a different size or pixel phase. A pass therefore recomputes the changed
   nodes, their ancestors, and subtrees moved by a fraction of a device pixel.
-- Not supported yet: right-to-left, wrapping, grid, baseline or per-child
-  alignment, and aspect ratio.
+- Not supported yet: right-to-left, a column that wraps, grid, baseline or
+  per-child alignment, and aspect ratio.
 
 ## Bridge (webview and Z)
 

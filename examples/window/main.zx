@@ -75,14 +75,14 @@ function run(): i32 {
     <Window title="Window" ref={window} size={size} minWidth={480} minHeight={280} alwaysOnTop={onTop}>
       <Column style={{ padding: Insets.all(20), gap: 12 }}>
         <Text>{`Open: ${openList()}`}</Text>
-        <Row style={{ gap: 8 }}>
+        <Row style={{ gap: 8, wrap: true }}>
           <Button onPress={newNote(notes)}>New Note</Button>
           <Button onPress={openWindow("note", "1")}>Note 1</Button>
           <Button onPress={closeWindow("note")}>Close Notes</Button>
           <Button onPress={openWindow("palette")}>Palette</Button>
         </Row>
         <Text>{`Size: ${sizeLine(size.get())}`}</Text>
-        <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row style={{ gap: 8, wrap: true, alignY: Align.center }}>
           <Button onPress={animate(() => size.set(Size({ width: 560, height: 320 })))}>Small</Button>
           <Button onPress={animate(() => size.set(Size({ width: 820, height: 520 })))}>Large</Button>
           <Button onPress={window.center({ animate: true })}>Center</Button>
