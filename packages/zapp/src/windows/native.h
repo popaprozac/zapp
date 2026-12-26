@@ -655,7 +655,13 @@ static inline void win_center(int32_t window) {
   if (top < work.top) top = work.top;   // its title bar stays in reach
   SetWindowPos(w->handle, NULL, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
-static inline void win_front(int32_t window) { win_window *w = win_find(window); if (w) SetForegroundWindow(w->handle); }
+// Brings the window to the front, from the taskbar too, as macOS does.
+static inline void win_front(int32_t window) {
+  win_window *w = win_find(window);
+  if (!w) return;
+  if (IsIconic(w->handle)) ShowWindow(w->handle, SW_RESTORE);
+  SetForegroundWindow(w->handle);
+}
 static inline void win_show(int32_t window) {
   win_window *w = win_find(window);
   if (!w) return;
