@@ -562,3 +562,69 @@ test "adding to, removing from, and changing a fragment's children reflow its ro
   const removed = layout(row, Proposal({ width: Option.none, height: Option.none }), 1);
   expect(removed.width).toEqual(20.0);
 }
+
+// A row that wraps, in a column `width` wide and as high as the row, laid
+// out. Its frame, then the children's.
+function wrap(width: f32, style: Style, one: Node, two: Node, three: Node): String {
+  const column = Node.container(Style({ width: Length.fixed(width) }));
+  const row = Node.container(Style({ ...style, stack: Stack.row, wrap: true }));
+  row.append(one);
+  row.append(two);
+  row.append(three);
+  column.append(row);
+  layout(column, Proposal(), 1);
+  return `${framed(row)}: ${framed(one)} ${framed(two)} ${framed(three)}`;
+}
+
+test "a wrapping row's children that don't fit start a new line, a gap below" {
+  // 60 + 10 + 60 fits the 140 inside the padding; the third is under the
+  // taller of them.
+  const got = wrap(150, Style({ gap: 10, padding: Insets.all(5) }), fixed(60, 20), fixed(60, 30), fixed(60, 20));
+  expect(got).toEqual("0,0,150,70: 5,5,60,20 75,5,60,30 5,45,60,20");
+}
+
+test "a wrapping row its children fit is laid out as any row" {
+  const style = Style({ width: Length.grow(1), height: Length.fixed(50), gap: 10, alignY: Align.center });
+  const growing = Node.container(Style({ width: Length.grow(1), height: Length.grow(1) }));
+  const got = wrap(220, style, fixed(60, 20), growing, fixed(60, 30));
+  expect(got).toEqual("0,0,220,50: 0,15,60,20 70,0,80,50 160,10,60,30");
+}
+
+test "alignment places each line, each child in its line, and the lines in a taller row" {
+  // The lines are 30 + 10 + 20 high, so they start 20 down.
+  const style = Style({ width: Length.grow(1), height: Length.fixed(100), gap: 10, alignX: Align.end, alignY: Align.center });
+  const got = wrap(150, style, fixed(60, 20), fixed(60, 30), fixed(60, 20));
+  expect(got).toEqual("0,0,150,100: 20,25,60,20 90,20,60,30 90,60,60,20");
+}
+
+test "a growing child wraps at its least width and shares its line's space and height" {
+  const field = Style({ width: Length.grow(1), height: Length.grow(1), minWidth: 80 });
+  const style = Style({ width: Length.grow(1), gap: 10 });
+  const beside = wrap(160, style, Node.container(field), fixed(60, 20), fixed(60, 20));
+  expect(beside).toEqual("0,0,160,50: 0,0,90,20 100,0,60,20 0,30,60,20");
+  const above = wrap(149, style, Node.container(Style({ ...field, height: Length.fixed(20) })), fixed(60, 20), fixed(60, 20));
+  expect(above).toEqual("0,0,149,50: 0,0,149,20 0,30,60,20 70,30,60,20");
+}
+
+test "a child wider than its wrapping row has a line of its own, and text wraps in it" {
+  const got = wrap(100, Style({ gap: 5 }), fixed(60, 20), wrapping(250, 10), fixed(60, 20));
+  expect(got).toEqual("0,0,100,80: 0,0,60,20 0,25,100,30 0,60,60,20");
+}
+
+test "a row wraps and unwraps as its space changes, and has one line without a width to fit" {
+  const column = Node.container(Style({ width: Length.grow(1) }));
+  const row = Node.container(Style({ stack: Stack.row, gap: 10, wrap: true }));
+  const second = fixed(60, 20);
+  row.append(fixed(60, 20));
+  row.append(second);
+  column.append(row);
+  layout(column, Proposal({ width: 130 }), 2);
+  const wide = `${framed(row)}: ${framed(second)}`;
+  expect(wide).toEqual("0,0,130,20: 70,0,60,20");
+  layout(column, Proposal({ width: 129 }), 2);
+  const narrow = `${framed(row)}: ${framed(second)}`;
+  expect(narrow).toEqual("0,0,129,50: 0,30,60,20");
+  layout(column, Proposal(), 2);
+  const free = `${framed(row)}: ${framed(second)}`;
+  expect(free).toEqual("0,0,130,20: 70,0,60,20");
+}
