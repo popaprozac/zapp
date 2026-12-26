@@ -88,6 +88,21 @@ test("the app runs from build/dev/<name>.app, whose Info.plist is zapp.json's an
   expect(readFileSync(join(folder, "registered"), "utf8")).toBe(`-f ${bundle}\n-u ${bundle}\n`);
 });
 
+test("Ctrl-C lets the bundle go too", async () => {
+  app("bun server.ts", "echo up; sleep 20");
+  const script = `import { dev } from ${JSON.stringify(join(import.meta.dir, "../src/dev.ts"))};
+await dev(${JSON.stringify(folder)}, { lsregister: ${JSON.stringify(lsregister())}, codesign: ${JSON.stringify(codesign())} });`;
+  const running = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "inherit", env: process.env });
+  let printed = "";
+  for await (const part of running.stdout) {
+    printed += new TextDecoder().decode(part);
+    if (printed.includes("[app] up")) running.kill("SIGINT");
+  }
+  expect(await running.exited).toBe(130);
+  const bundle = join(folder, "build", "dev", "app.app");
+  expect(readFileSync(join(folder, "registered"), "utf8")).toBe(`-f ${bundle}\n-u ${bundle}\n`);
+});
+
 test("on Windows, the app runs from build/dev/<name>.exe and is told where its folder is", async () => {
   app("bun server.ts", `echo "ran $0 in $ZAPP_DEV_FOLDER, dev server says $(curl -s $ZAPP_DEV_URL)"; exit 0`);
   writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", name: "Notes" }, dev: { command: "bun server.ts" } }));

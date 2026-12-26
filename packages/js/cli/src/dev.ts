@@ -72,6 +72,7 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   };
   const interrupted = () => {
     stopAll();
+    built.finish?.();
     process.exit(130);
   };
   // The children have their own process group, so a closing terminal's SIGHUP
