@@ -37,6 +37,7 @@ enum {
   WIN_ICON,          // a click on the tray's icon; `view` is 1 for the right button
   WIN_GLOBAL,        // the key of the win_global with number `view` was pressed, in any app
   WIN_CLICKED,       // a click on a notification: win_event_text is its part's name, win_got what was typed
+  WIN_QUITTING,      // Windows is logging out, or an installer needs the app closed: call win_quits with the answer, now or later
   WIN_MENU,          // a view's menu is about to open: answer with one, or 0
   // With a menu's number and an item's, in place of a window's and a view's:
   WIN_SHOWS,         // the item is about to show: call win_menu_item
@@ -147,6 +148,7 @@ float win_scale(int32_t window);
 int32_t win_screen(int32_t window);
 int32_t win_in_front(void);
 void win_come_forward(void);
+void win_quits(int32_t agreed);   // after WIN_QUITTING: 1 when the app may quit
 
 void win_add(int32_t window, int32_t view, int32_t parent, int32_t kind);
 void win_remove(int32_t window, int32_t view);
@@ -362,6 +364,9 @@ static void win_dropped(win_drop_note *note);
 static void win_dialog_answered(win_dialog *d);
 typedef struct win_click win_click;
 static void win_clicked(win_click *click);
+static BOOL win_quit_ask(void);
+static bool win_leaving;   // Windows is logging out, unless the user goes back
+static void win_webs_back(void);
 typedef struct win_fetch win_fetch;
 static void win_fetched(win_fetch *f);
 static void win_dialogs_close(HWND owner);
@@ -511,6 +516,13 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
         free(note);
       } else win_tell(WIN_LATER, 0, 0, NULL);
       return 0;
+    case WM_QUERYENDSESSION:
+      win_leaving = true;
+      return long_ & ENDSESSION_CRITICAL || win_quit_ask();   // critical: Windows won't wait
+    case WM_ENDSESSION:
+      if (wide) PostQuitMessage(0);
+      else win_webs_back();
+      return 0;
     case WM_HOTKEY:
       win_alt = false;   // the key that came with Alt went here
       win_tell(WIN_GLOBAL, 0, (int32_t)wide, NULL);
@@ -569,6 +581,27 @@ static inline void win_run(void) {
   win_web_finish();
 }
 static inline void win_stop(void) { PostQuitMessage(0); }
+
+// Asks the app whether it may quit, and handles messages until it answers, as
+// a window may ask the user first. Windows covers the screen meanwhile, and
+// after 5 seconds shows the reason given here, for the user to log out anyway
+// or go back and answer. An answer after they went back changes nothing: the
+// app stays open.
+static int32_t win_quit_answer, win_quit_asks;   // -1 until it answers; and those waiting for it
+static BOOL win_quit_ask(void) {
+  HWND shown = NULL;
+  for (int32_t i = 1; i < win_count && !shown; i++) if (win_all[i] && IsWindowVisible(win_all[i]->handle)) shown = win_all[i]->handle;
+  if (!win_quit_asks++) {
+    win_quit_answer = -1;
+    win_tell(WIN_QUITTING, 0, 0, NULL);
+  }
+  if (win_quit_answer < 0 && shown) ShutdownBlockReasonCreate(shown, L"It's waiting for your answer in one of its windows.");
+  while (win_quit_answer < 0 && win_step()) {}
+  if (shown) ShutdownBlockReasonDestroy(shown);
+  win_quit_asks--;
+  return win_quit_answer != 0;
+}
+static inline void win_quits(int32_t agreed) { win_quit_answer = agreed; }
 static inline void win_wake(void) { PostMessageW(win_app, WM_APP, 0, 0); }
 static inline int32_t win_active(void) {
   DWORD process = 0;

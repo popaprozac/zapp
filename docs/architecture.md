@@ -31,6 +31,7 @@ packages/
     zx/                @zapp/zx: compiles .zx files (Z with markup) to Z
 scripts/
   check-platform.ts    fails on platform code outside a backend
+  windows-headers.ts   writes the Windows backend's generated headers
 templates/
   native/              a window of native views, in .zx (app.zx, zapp.json)
   hybrid/              a native sidebar beside a WebView, in .zx, with a bridge (app.zx, page.zx, web/, zapp.json)
@@ -123,8 +124,9 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   come to one listener, `Events` in `host.zs`, and what they mean is decided in
   Z. On other platforms `native.h` has only its declarations.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
-  and WebView2 interfaces those files call, from Microsoft's metadata. The
-  profile interfaces in `webview2.h` were added by hand.
+  and WebView2 interfaces those files call. To call another interface, add its
+  name to `scripts/windows-headers.ts` and run that with Microsoft's files,
+  which aren't in the repository; the script says where they come from.
 - WinUI loads when a window gets its first native view, or a menu bar, and
   when a page first shows a menu. An app whose windows hold only pages and that
   has no menu of its own never loads it. It comes from the Windows App SDK
@@ -174,6 +176,14 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   there, and so is each `ephemeral` page, InPrivate: that one saves none of the
   page's data, and its folder goes as the page closes, or at the app's next
   start if it was open when the app quit.
+- When the user logs out, or an installer needs the app closed, the app's
+  windows are asked as for any quit (see `onCloseRequest`). Windows covers the
+  screen right away, so a question a window asks is answered only after the
+  user goes back.
+- WebView2's own process can end, which closes every page: Windows ends it when
+  the user starts to log out. `page.h` then opens each page again at its last
+  address, once the user has gone back from logging out, unless the app has an
+  `onProcessEnded`, whose `reload()` does the same.
 - In a dev build, `devserver.h` asks the relay in `ZAPP_DEV_URL` for each
   request with WinHTTP, on a thread, and gives WebView2 the whole answer at
   once, so an answer that never ends, such as server-sent events, never
@@ -542,7 +552,10 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   do; the first no keeps the app running with every window open. A quit
   while the windows are still answering does nothing. For the system's quit
   AppKit waits, running main's work and sheets meanwhile; a no stops a
-  logout, and macOS says this app stopped it. `onClosed` runs once the
+  logout, and macOS says this app stopped it. On Windows, a window still
+  asking after 5 seconds is on the page Windows shows, where the user logs out
+  anyway or goes back; an answer after going back leaves the app open.
+  `onClosed` runs once the
   window has closed, however it closed, but not when the app quits. Writes
   in either settle after the current event.
 - `Window({ shortcuts: Array<WindowShortcut>(WindowShortcut({ shortcut,

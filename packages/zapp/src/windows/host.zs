@@ -24,7 +24,7 @@ export class WindowsHost implements Host {
   constructor() {
     native.win_start();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<WindowsWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, clicked: Option.none, pressed: Option.none });
+    this.events = new Events({ windows: Array<WindowsWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
     native.win_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
@@ -70,11 +70,12 @@ export class WindowsHost implements Host {
     native.win_wake();
   }
 
-  // Links and logging out aren't here yet: they come with packaging. Windows
-  // starts another copy of an app that's opened again.
+  // Links aren't here yet. Windows starts another copy of an app that's
+  // opened again.
   function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
     let events = this.events;
     events.clicked = Option.some(clicked);
+    events.quitting = Option.some(quitting);
     native.win_toast_listen();
   }
 
@@ -166,6 +167,7 @@ internal class Events {
   dialogs: Dialogs;
   tray: Option<WindowsTray>;                    // the last one, if any
   clicked: Option<@thread(main) (in click: NotificationClick) => void>;   // listenApp's
+  quitting: Option<@thread(main) (answer: @thread(main) (agreed: boolean) => void) => void>;   // listenApp's too
   pressed: Option<@thread(main) (index: usize) => void>;                  // setGlobalShortcuts'
 
   // 1 to refuse what's about to happen.
@@ -196,6 +198,14 @@ internal class Events {
     }
     if (kind == native.WIN_CLICKED) {
       this.notificationClicked();
+      return 0;
+    }
+    if (kind == native.WIN_QUITTING) {
+      const quitting = this.quitting;
+      match (quitting) {
+        some(ask) => ask((agreed: boolean): void => native.win_quits(agreed ? 1 : 0));
+        none => native.win_quits(1);
+      }
       return 0;
     }
     if (kind == native.WIN_ANSWERED) {

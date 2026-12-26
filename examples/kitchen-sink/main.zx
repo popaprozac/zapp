@@ -1,6 +1,6 @@
 // Zapp's kitchen sink: one app that uses all of Zapp, to click through by hand.
-// Keeps running with no windows, with an icon in the menu bar too, until Quit.
-// See README.md.
+// On macOS it keeps running with no windows, with an icon in the menu bar too,
+// until Quit. See README.md.
 //
 // This file builds the App: its menus, tray, Dock icon and shortcut, and the
 // bridge its page reaches Z through. windows/ has one file per window the app
@@ -9,6 +9,7 @@
 @thread(main);
 
 import console from "std/console";
+import { target } from "std/target";
 import { delay } from "std/time";
 import { Insets, Style } from "layout";
 import { App, AppOptions, Button, ControlSize, Column, Dock, Font, GlobalShortcut, ImageSource, Row, Text, TextStyle, Tray, View, WebStorage, signal } from "zapp";
@@ -75,9 +76,10 @@ function trayPanel(open: Signal<boolean>): View {
 }
 
 function run(): i32 {
-  // Like many macOS apps, it keeps running with no windows: its Dock icon
-  // then opens the main window again (onReopen below), and Quit ends it.
-  let app = App.create(AppOptions({ quitsWithLastWindow: false }));
+  // Like many macOS apps, it keeps running there with no windows: its Dock
+  // icon then opens the main window again (onReopen below), and Quit ends it.
+  // On Windows closing the last window ends it, as people expect there.
+  let app = App.create(AppOptions({ quitsWithLastWindow: !target.macos }));
   app.fonts(Array<String>("fonts/SpaceGrotesk-Bold.ttf"));
   const keep = state.initialize(AppState.create());   // as long as the App
   const { count, note, topic, person, fullName, window, fullscreen, minimized, zoomed, focused, link, clicked, wakes, updates, last } = state.get();
