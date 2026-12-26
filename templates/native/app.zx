@@ -10,7 +10,7 @@ function run(): i32 {
   let app = App.create();
   // A view that reads a signal updates by itself when the signal changes.
   const count = signal(i32(0));
-  const name = signal("placeholder");
+  const name = signal("");
   app.open(
     <Window title="Native" width={480} height={300} minWidth={360} minHeight={240}>
       <Column style={{ padding: Insets.all(24), gap: 16, alignX: Align.center }}>
