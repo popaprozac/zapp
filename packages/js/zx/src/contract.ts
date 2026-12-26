@@ -32,6 +32,7 @@ export type Contract = Map<string, Component> & { problem?: string };
 // The parts of `z metadata`'s output (schemaVersion 1) read here.
 export type Metadata = {
   schemaVersion: number;
+  diagnostics?: { path: string; line: number; column: number; message: string }[];
   modules: {
     path: string;
     symbols: {

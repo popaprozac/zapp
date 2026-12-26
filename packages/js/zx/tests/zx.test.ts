@@ -131,6 +131,34 @@ test("declarations z can't read leave the last ones, and a mistake on one of the
   );
 });
 
+test("a mistake z lists with exit 0 keeps the components it hid, and only those", async () => {
+  appWithCard({ "app.zx": "const a = <Card title={name} />;\n" });
+  await generate(folder);
+  const own = join(folder, "own.json");
+  const good = JSON.parse(readFileSync(own, "utf8"));
+  const diagnostics = [{ path: "COPY/app.zs", line: 2, column: 7, code: null, message: "expected a name" }];
+
+  writeFileSync(own, JSON.stringify({ ...good, modules: [], diagnostics }));
+  writeFileSync(join(folder, "app.zx"), "const = 1;\nconst a = <Card title={other} />;\n");
+  for (const _ of [1, 2]) await generate(folder);   // the second reads what the first kept
+  expect(readFileSync(join(folder, "app.zs"), "utf8")).toContain("Card({ title: move () => zxRead(copy other) })");
+  writeFileSync(join(folder, "app.zx"), "const = 1;\nconst a = <Card hint={other} />;\n");
+  await expect(generate(folder)).rejects.toThrow("zx couldn't read the app's own components again: app.zx:2:7: error: expected a name");
+
+  // Everything is listed: the new title counts, and nothing went unread.
+  const plain = JSON.parse(JSON.stringify(good).replace("@thread(main) () => String", "String"));
+  writeFileSync(own, JSON.stringify({ ...plain, diagnostics }));
+  await expect(generate(folder)).rejects.toThrow(/has no field hint$/);
+  writeFileSync(join(folder, "app.zx"), "const = 1;\nconst a = <Card title={other} />;\n");
+  await generate(folder);
+  expect(readFileSync(join(folder, "app.zs"), "utf8")).toContain("Card({ title: other })");
+
+  // Fixed in a file zx doesn't read, such as a header.
+  writeFileSync(own, JSON.stringify(good));
+  await generate(folder);
+  expect(readFileSync(join(folder, "app.zs"), "utf8")).toContain("Card({ title: move () => zxRead(copy other) })");
+});
+
 test("a folder without .zx files needs no z", async () => {
   app({ "app.zs": "" });
   process.env.PATH = "/usr/bin:/bin";
