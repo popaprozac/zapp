@@ -75,6 +75,6 @@ async function closeNotes(window: WindowRef, notes: Signal<String>, saved: Signa
 }
 
 function bytesOf(text: String): String {
-  const length: usize = text.length;
+  const length: usize = text.byteLength;
   return `${length} bytes`;
 }
