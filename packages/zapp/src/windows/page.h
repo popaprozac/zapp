@@ -312,6 +312,7 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
     e->v->get_VirtualKey(e, &key);
     win_window *w = win_find(h->window);
     bool down = press == 0 || press == 2;   // the second with Alt
+    if (w && down && key == VK_ESCAPE) win_panel_leave(w, false);
     if (w && (win_bar_key(w, (int32_t)key, down) || (down && win_menu_ran(w, (int32_t)key)))) e->v->put_Handled(e, TRUE);
   }
   if (h->kind == WIN_LEFT) {   // Tab went past the page's last link or field, or Shift+Tab the first

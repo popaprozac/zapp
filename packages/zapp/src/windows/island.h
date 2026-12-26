@@ -224,6 +224,7 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
     IKeyRoutedEventArgs *key = details;
     int32_t code = 0;
     key->v->get_Key(key, &code);
+    if (code == VK_ESCAPE && h->kind == WIN_DEFAULT) win_panel_leave(w, false);
     if (code != VK_RETURN) return S_OK;
     if (h->kind == WIN_SUBMITTED) {
       win_view *v = win_at(w, h->view);

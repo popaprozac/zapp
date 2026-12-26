@@ -33,6 +33,7 @@ enum {
   WIN_ENDED,         // the page's process ended, which leaves it blank
   WIN_LATER,         // after win_wake
   WIN_SYSTEM,        // the app in front, light or dark, or a display changed
+  WIN_ICON,          // a click on the tray's icon; `view` is 1 for the right button
   WIN_MENU,          // a view's menu is about to open: answer with one, or 0
   // With a menu's number and an item's, in place of a window's and a view's:
   WIN_SHOWS,         // the item is about to show: call win_menu_item
@@ -109,7 +110,7 @@ int32_t win_screen_id(int32_t screen);
 float win_screen_part(int32_t screen, int32_t part);
 const char *win_screen_name(int32_t screen);
 
-int32_t win_open(float width, float height, int32_t resizable);
+int32_t win_open(float width, float height, int32_t resizable, int32_t tray);
 void win_limit(int32_t window, float min_width, float min_height, float max_width, float max_height);
 void win_close(int32_t window);
 void win_ask_close(int32_t window, int32_t user);
@@ -175,6 +176,13 @@ int32_t win_font_add(const char *path);
 const char *win_font_family(const char *family);
 int32_t win_outside(const char *address);
 void win_missing(const char *what);
+
+int32_t win_tray_icon(const char *path);
+void win_tray_tip(const char *text);
+void win_tray_show(int32_t on);
+void win_tray_menu(int32_t menu);
+void win_panel(int32_t window, int32_t view);
+void win_panel_close(int32_t window);
 
 int32_t win_menu_new(void);
 int32_t win_menu_add(int32_t menu, int32_t parent, int32_t kind, const char *title, int32_t flags);
@@ -251,6 +259,8 @@ typedef struct {
   int32_t *web_views;      // the pages' views
   float scale, min_width, min_height, max_width, max_height;
   bool placed;
+  bool tray;               // by the tray's icon: no frame, and nothing above its content
+  int32_t panel;           // what it's open for, or -1
   float top, tools;        // the height of what's above the content, and the toolbar's part of it
   bool full;               // full screen; what it was before is in these
   LONG style;
@@ -338,6 +348,13 @@ static void win_dialog_answered(win_dialog *d);
 typedef struct win_fetch win_fetch;
 static void win_fetched(win_fetch *f);
 static void win_dialogs_close(HWND owner);
+enum { WIN_TRAY_SAYS = WM_APP + 1, WIN_TRAY_SHUT = 500 };   // Windows about the tray's icon, and its menu closed
+static int32_t win_tray_host;   // the window the tray's menu is in, which nobody sees
+static bool win_tray_heard(UINT message, LPARAM what);
+static inline void win_tray_show(int32_t on);
+static void win_tray_shut(void);
+static void win_panel_place(win_window *w);
+static void win_panel_leave(win_window *w, bool clicked);
 static bool win_presents(int32_t kind);
 static void win_sheets_place(win_window *w);
 static void win_present_all(win_window *w);
@@ -364,6 +381,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       return 0;
     case WM_KEYDOWN: {   // nothing in it has the focus, as when it has just opened
       bool back = GetKeyState(VK_SHIFT) < 0;
+      if (wide == VK_ESCAPE) win_panel_leave(w, false);
       if (wide != VK_TAB) break;
       win_focus_on(w, back ? 0 : w->webs, back);
       return 0;
@@ -371,6 +389,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
     case WM_MOVE:
     case WM_ACTIVATE:
       win_alt = false;   // Alt+Tab
+      if (message == WM_ACTIVATE && LOWORD(wide) == WA_INACTIVE && GetWindow((HWND)long_, GW_OWNER) != handle) win_panel_leave(w, true);   // a dialog of its own leaves it open
       win_tell(WIN_CHANGED, w->number, 0, NULL);
       break;
     case WM_NCACTIVATE:   // all that comes when a click brings forward an app Windows had started behind another
@@ -386,7 +405,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       }
       if (wide == 3) {
         win_view *v = win_at(w, (int32_t)long_);
-        if (v && win_presents(v->kind)) win_tell(WIN_DISMISSED, w->number, (int32_t)long_, NULL);
+        if (v && (win_presents(v->kind) || w->panel == (int32_t)long_)) win_tell(WIN_DISMISSED, w->number, (int32_t)long_, NULL);
         return 0;
       }
       if (wide == 4) {
@@ -409,7 +428,8 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
     case WM_DPICHANGED: {
       RECT *to = (RECT *)long_;
       w->scale = LOWORD(wide) / 96.0f;
-      SetWindowPos(handle, NULL, to->left, to->top, to->right - to->left, to->bottom - to->top, SWP_NOZORDER | SWP_NOACTIVATE);
+      if (w->tray) win_panel_place(w);
+      else SetWindowPos(handle, NULL, to->left, to->top, to->right - to->left, to->bottom - to->top, SWP_NOZORDER | SWP_NOACTIVATE);
       return 0;
     }
     case WM_ERASEBKGND: {
@@ -421,6 +441,10 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       return 1;
     }
     case WM_CLOSE:   // Alt+F4 sends it even with the title bar's close button off; 1 is the app's own call
+      if (w->tray) {   // only the app's own call takes it away, win_close
+        win_panel_leave(w, false);
+        return 0;
+      }
       if (!wide && GetMenuState(GetSystemMenu(handle, FALSE), SC_CLOSE, MF_BYCOMMAND) & MF_GRAYED) return 0;
       if (!win_tell(WIN_CLOSING, w->number, 0, NULL)) DestroyWindow(handle);
       return 0;
@@ -451,12 +475,14 @@ static void win_paint_title(HWND handle) {
 typedef struct { int32_t window, view; wchar_t *text; } win_note;
 
 static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, LPARAM long_) {
+  if (win_tray_heard(message, long_)) return 0;
   switch (message) {
     case WM_APP:   // win_wake, or what was put off until the current event is over
       if (wide == WIN_CHOSEN) {
         for (int32_t i = 1; i < win_count; i++) if (win_all[i]) win_bar_leave(win_all[i]);
         win_tell(WIN_CHOSEN, LOWORD(long_), HIWORD(long_), NULL);
       } else if (wide == WIN_MENU) SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_ARROW));
+      else if (wide == WIN_TRAY_SHUT) win_tray_shut();
       else if (wide == WIN_ANSWERED) win_dialog_answered((win_dialog *)long_);
       else if (wide == WIN_FILES) win_dropped((win_drop_note *)long_);
       else if (wide == WIN_FETCHED) win_fetched((win_fetch *)long_);
@@ -517,6 +543,7 @@ static bool win_step(void) {
 }
 static inline void win_run(void) {
   while (win_step()) {}
+  win_tray_show(0);   // else it stays until the mouse is over it
   win_web_finish();
 }
 static inline void win_stop(void) { PostQuitMessage(0); }
@@ -571,14 +598,17 @@ static inline float win_screen_part(int32_t screen, int32_t part) {
   return parts[part % 4] / win_main_scale;
 }
 
-static inline int32_t win_open(float width, float height, int32_t resizable) {
-  DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+static inline int32_t win_open(float width, float height, int32_t resizable, int32_t tray) {
+  DWORD style = (tray ? WS_POPUP : WS_OVERLAPPEDWINDOW) | WS_CLIPCHILDREN;
   if (!resizable) style &= ~(DWORD)(WS_THICKFRAME | WS_MAXIMIZEBOX);
   win_window *w = calloc(1, sizeof *w);
-  w->handle = CreateWindowExW(0, L"ZappWindow", L"", style, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
+  w->handle = CreateWindowExW(tray ? WS_EX_TOOLWINDOW | WS_EX_TOPMOST : 0, L"ZappWindow", L"", style, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
   w->scale = GetDpiForWindow(w->handle) / 96.0f;
-  w->acting = w->wants = -1;
-  w->top = win_bar ? WIN_BAR_HEIGHT : 0;
+  w->acting = w->wants = w->panel = -1;
+  w->tray = tray;
+  w->top = win_bar && !tray ? WIN_BAR_HEIGHT : 0;
+  int32_t round = 2 /* DWMWCP_ROUND */;   // on Windows 11, as its own by the taskbar are
+  if (tray) DwmSetWindowAttribute(w->handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof round);
   if (win_count == 0) win_count = 1;   // 0 is no window
   w->number = win_count++;
   win_all = realloc(win_all, (size_t)win_count * sizeof *win_all);
@@ -717,7 +747,7 @@ static inline int32_t win_screen(int32_t window) {
 // The window in front of all others, when it's one of these.
 static inline int32_t win_in_front(void) {
   HWND front = GetForegroundWindow();
-  for (int32_t i = 1; i < win_count; i++) if (win_all[i] && win_all[i]->handle == front) return i;
+  for (int32_t i = 1; i < win_count; i++) if (win_all[i] && win_all[i]->handle == front && i != win_tray_host) return i;
   return 0;
 }
 
@@ -806,6 +836,7 @@ static win_handler *win_handler_make(const void *table, const GUID *id, int32_t 
 #include "devserver.h"
 #include "menu.h"
 #include "present.h"
+#include "tray.h"
 #include "system.h"
 
 static inline void win_add(int32_t window, int32_t view, int32_t parent, int32_t kind) {

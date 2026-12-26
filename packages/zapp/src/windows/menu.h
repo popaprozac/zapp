@@ -73,6 +73,8 @@ static HRESULT win_menu_event(void *self, void *sender, void *details) {
     PostMessageW(win_app, WM_APP, WIN_CHOSEN, MAKELPARAM(h->window, h->view));   // once the menu has closed
   } else if (h->kind == WIN_POPPED) {
     win_pops[h->view].menu = 0;
+  } else if (h->kind == WIN_TRAY_SHUT) {
+    PostMessageW(win_app, WM_APP, WIN_TRAY_SHUT, 0);   // after WIN_CHOSEN's
   } else if (h->kind == WIN_MENU) {
     IMenuFlyout *flyout = WIN_AS(IMenuFlyout, sender);
     void *list = NULL;
@@ -167,6 +169,7 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
 // Gives the window the app's menu bar, in place of any it has. Its content
 // keeps its size: the window grows or shrinks by the bar.
 static void win_bar_open(win_window *w) {
+  if (w->tray) return;
   float width = win_width(w->number), height = win_height(w->number), top = (win_bar ? WIN_BAR_HEIGHT : 0) + w->tools;
   if (win_bar) win_island_open(w);
   if (!w->island) return;
@@ -316,6 +319,16 @@ static inline void win_menu_of(int32_t window, int32_t view) {
   win_element_menu(w, view);
 }
 
+// Waits until WinUI has put the window's island on screen. False: the window
+// closed first.
+static bool win_loaded(win_window *w) {
+  int32_t window = w->number;
+  IFrameworkElement *root = WIN_AS(IFrameworkElement, w->root);
+  uint8_t loaded = 0;
+  while (win_find(window) && SUCCEEDED(root->v->get_IsLoaded(root, &loaded)) && !loaded && win_step()) {}
+  win_release(root);
+  return win_find(window) && loaded;
+}
 // Shows `menu` in the window until it closes: the chosen item, or -1. It
 // opens at the mouse, or at (x, y) in the page the mouse is over.
 static inline int32_t win_menu_pop(int32_t menu, int32_t window, int32_t placed, float x, float y) {
@@ -326,11 +339,7 @@ static inline int32_t win_menu_pop(int32_t menu, int32_t window, int32_t placed,
   int32_t page = -1;
   for (int32_t i = 0; i < w->webs; i++) if (win_web_focused(&w->views[w->web_views[i]])) page = w->web_views[i];
   win_island_open(w);
-  IFrameworkElement *root = WIN_AS(IFrameworkElement, w->root);
-  uint8_t loaded = 0;
-  while (win_find(window) && SUCCEEDED(root->v->get_IsLoaded(root, &loaded)) && !loaded && win_step()) {}
-  win_release(root);
-  if (!win_find(window) || !loaded) return -1;
+  if (!win_loaded(w)) return -1;
   POINT mouse;
   GetCursorPos(&mouse);
   ScreenToClient(w->handle, &mouse);

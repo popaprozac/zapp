@@ -22,7 +22,7 @@ export class WindowsHost implements Host {
   constructor() {
     native.win_start();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<WindowsWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs });
+    this.events = new Events({ windows: Array<WindowsWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
     native.win_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
@@ -44,7 +44,7 @@ export class WindowsHost implements Host {
   }
 
   function openWindow(inout this, in spec: WindowSpec): NativeWindow {
-    const window = new WindowsWindow(in spec);
+    const window = new WindowsWindow(in spec, false);
     let events = this.events;
     events.windows.push(window);
     return window;
@@ -73,8 +73,14 @@ export class WindowsHost implements Host {
   function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {}
 
   function addTray(inout this, clicked: @thread(main) (secondary: boolean) => void): NativeTray {
-    missing("A tray icon");
-    return new WindowsTray();
+    const windows = this.events;
+    const tray = new WindowsTray(clicked, move (window: WindowsWindow): void => {
+      let events = windows;
+      events.windows.push(window);
+    });
+    let events = this.events;
+    events.tray = Option.some(tray);
+    return tray;
   }
 
   function setDockShown(shown: boolean): void {}   // Windows has no Dock
@@ -145,11 +151,12 @@ function screenFrame(screen: i32, first: i32): Frame {
 // Hears everything native.h tells, and passes it to its window.
 @thread(main)
 internal class Events {
-  windows: Array<WindowsWindow>;                // the open ones
+  windows: Array<WindowsWindow>;                // the open ones, and the tray panel's
   queue: Array<@thread(main) () => void>;       // later()'s
   changed: Option<@thread(main) () => void>;    // listenSystem's
   bar: Option<WindowsMenu>;                     // the menu bar, when the app has one
   dialogs: Dialogs;
+  tray: Option<WindowsTray>;                    // the last one, if any
 
   // 1 to refuse what's about to happen.
   function heard(kind: i32, number: i32, view: i32): i32 {
@@ -159,6 +166,14 @@ internal class Events {
     }
     if (kind == native.WIN_SYSTEM) {
       this.systemChanged();
+      return 0;
+    }
+    if (kind == native.WIN_ICON) {
+      const tray = this.tray;
+      match (tray) {
+        some(icon) => icon.heard(view != 0);
+        none => {}
+      }
       return 0;
     }
     if (kind == native.WIN_ANSWERED) {
@@ -213,6 +228,17 @@ internal class Events {
     match (bar) {
       some(menu) => {
         if (menu.number == number) return Option.some(menu);
+      }
+      none => {}
+    }
+    const tray = this.tray;
+    match (tray) {
+      some(icon) => {
+        const menu = icon.menuAt(number);
+        match (menu) {
+          some(found) => return Option.some(found);
+          none => {}
+        }
       }
       none => {}
     }

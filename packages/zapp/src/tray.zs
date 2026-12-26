@@ -1,5 +1,6 @@
-// The app's icons outside its windows: Tray, its icon in the menu bar, and
-// Dock, its icon in the Dock, as App.tray and App.dock take them.
+// The app's icons outside its windows: Tray, its icon in the menu bar (on
+// Windows, in the taskbar's corner), and Dock, its icon in the Dock, as
+// App.tray and App.dock take them.
 
 import console from "std/console";
 import { thread } from "std/thread";
@@ -18,7 +19,7 @@ import { presentPopover } from "./view.zs";
 // Control-click opens the menu. A tray has a panel or onClick, not both.
 export struct Tray {
   icon: @thread(main) () => ImageSource throws NotReady;   // drawn in the menu bar's color
-  title?: @thread(main) () => String throws NotReady;      // text beside the icon; "" for none
+  title?: @thread(main) () => String throws NotReady;      // text beside the icon, or in the tooltip on Windows; "" for none
   tooltip?: @thread(main) () => String throws NotReady;
   visible?: @thread(main) () => boolean throws NotReady;   // default true
   menu?: Menu;
