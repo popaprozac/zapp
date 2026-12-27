@@ -1975,6 +1975,7 @@ internal function pageSpecOf(in web: WebView): PageSpec {
   });
 }
 
+@thread(main)
 function measureNothing(): Measure {
   return Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 }));
 }

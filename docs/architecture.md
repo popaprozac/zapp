@@ -1725,7 +1725,8 @@ const placed = search.frame();
   parent.
 - A parent proposes a size per axis, or none to ask for the ideal size, and
   the child answers. A leaf answers through its `Measure`, which must not
-  change the tree. `layout` proposes the available size to the root the same
+  change the tree. A `Measure` and everything that runs one are
+  `@thread(main)`, since a leaf is usually a platform's view. `layout` proposes the available size to the root the same
   way, so a `fit` root takes its content size.
 - `minWidth`, `maxWidth`, `minHeight`, and `maxHeight` clamp a node's size. A
   growing child they clamp keeps that size and the rest of the space is shared

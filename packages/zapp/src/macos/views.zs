@@ -1690,8 +1690,7 @@ function isFullscreen(in window: WebKit.NSWindow): boolean {
   return (window.styleMask & WebKit.NSWindowStyleMaskFullScreen) == WebKit.NSWindowStyleMaskFullScreen;
 }
 
-// A control's fitting size; an empty text field reports width 0. Layout
-// calls it on the main thread.
+// A control's fitting size; an empty text field reports width 0.
 @thread(main)
 function measureFitting(view: WebKit.NSView): Measure {
   return Measure.create(move (proposal: Proposal): Size => {

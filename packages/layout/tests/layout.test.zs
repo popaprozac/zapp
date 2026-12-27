@@ -1,3 +1,5 @@
+@thread(main);
+
 import { expect } from "std/test";
 import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack, Style, layout } from "../src/layout.zs";
 

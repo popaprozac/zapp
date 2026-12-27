@@ -81,15 +81,17 @@ export struct Frame {
 }
 
 // Answers a leaf's size for a proposal: a native control's fitting size, or
-// text wrapped to the proposed width. It must not change the tree.
+// text wrapped to the proposed width. It must not change the tree. It runs on
+// the main thread, as native controls do, so nodes are laid out there.
+@thread(main)
 export class Measure {
-  private size: (proposal: Proposal) => Size;
+  private size: @thread(main) (proposal: Proposal) => Size;
 
-  private constructor(size: (proposal: Proposal) => Size) {
+  private constructor(size: @thread(main) (proposal: Proposal) => Size) {
     this.size = size;
   }
 
-  static function create(size: (proposal: Proposal) => Size): Measure {
+  static function create(size: @thread(main) (proposal: Proposal) => Size): Measure {
     return new Measure(size);
   }
 
@@ -410,6 +412,7 @@ export class Node {
 // Lays out the tree in the available space; none on an axis means "as large
 // as the content". Returns the root's size. Edges snap to 1/scale points, so
 // frames land on device pixels.
+@thread(main)
 export function layout(root: Node, available: Proposal, scale: f32): Size {
   const style = root.styled;
   const proposal = Proposal({
@@ -427,6 +430,7 @@ export function layout(root: Node, available: Proposal, scale: f32): Size {
 // take the content or measured size, and a fit axis proposed less than its
 // content takes the content. Min and max clamp both, and a width other than
 // the one measured is measured again, so text wraps to it.
+@thread(main)
 function sizeOf(node: Node, proposal: Proposal): Size {
   const recalled = node.recall(proposal);
   match (recalled) {
@@ -453,6 +457,7 @@ function sizeOf(node: Node, proposal: Proposal): Size {
 }
 
 // Content size including padding, for a node of the given size.
+@thread(main)
 function contentOf(node: Node, size: Proposal): Size {
   let measured: Option<Size> = Option.none;
   match (in node.measure) {
@@ -501,6 +506,7 @@ struct Line {
 // A wrapping row's lines in the space, or none when it needs only one: that
 // one is sized and placed as any row. A line takes the children that fit,
 // and at least one; a growing child counts as its minimum.
+@thread(main)
 function linesOf(node: Node, space: Option<f32>): Array<Line> {
   let lines = Array<Line>();
   const style = node.styled;
@@ -529,6 +535,7 @@ function linesOf(node: Node, space: Option<f32>): Array<Line> {
 
 // Sizes a line's children as a row's of their own. One that grows downward
 // fills the line.
+@thread(main)
 function sizeLine(children: Array<Node>, gap: f32, space: Option<f32>): Line {
   let widths = Array<f32>();
   let heights = Array<f32>();
@@ -569,6 +576,7 @@ function stacked(in lines: Array<Line>, gap: f32): f32 {
 
 // Sizes the children of a row or column: mains along the stack, crosses
 // across it.
+@thread(main)
 function sizeStack(
   in children: Array<Node>,
   gap: f32,
@@ -623,6 +631,7 @@ function sizeStack(
 
 // Sizes a child of a row or column at `main` along the stack; a fit cross
 // larger than the stack's is sized again at the stack's.
+@thread(main)
 function sizeChild(child: Node, row: boolean, main: Option<f32>, innerCross: Option<f32>): Size {
   const crossLength = row ? child.styled.height : child.styled.width;
   return sizeWithin(child, oriented(row, main, proposed(crossLength, innerCross)), oriented(row, Option.none, innerCross));
@@ -631,6 +640,7 @@ function sizeChild(child: Node, row: boolean, main: Option<f32>, innerCross: Opt
 // Sizes a child at `proposal`. A fit axis larger than the parent's `space` is
 // sized again at the space: text wraps to it, and a view whose content can't
 // fit keeps its content size.
+@thread(main)
 function sizeWithin(child: Node, proposal: Proposal, space: Proposal): Size {
   const size = sizeOf(child, proposal);
   const style = child.styled;
@@ -644,6 +654,7 @@ function sizeWithin(child: Node, proposal: Proposal, space: Proposal): Size {
 // stack. Each is offered a share of what the others leave, by its ideal
 // size; one whose content needs more keeps what it needs, and the rest share
 // again. Growing children are sized after, and fixed ones never shrink.
+@thread(main)
 function shrinkFits(
   in children: Array<Node>,
   row: boolean,
@@ -771,6 +782,7 @@ function shareOf(space: f32, grow: f32, weight: f32): f32 {
 }
 
 // Sizes each child of an overlay against the inner box.
+@thread(main)
 function sizeOverlay(
   node: Node,
   innerWidth: Option<f32>,
@@ -793,6 +805,7 @@ function sizeOverlay(
 
 // Gives the node its frame, then places its children unless the same size
 // and pixel phase were placed last time and nothing changed since.
+@thread(main)
 function place(node: Node, parent: Placement, x: f32, y: f32, size: Size): void {
   const absoluteX = parent.x + x;
   const absoluteY = parent.y + y;
@@ -819,6 +832,7 @@ function place(node: Node, parent: Placement, x: f32, y: f32, size: Size): void 
   node.setClean();
 }
 
+@thread(main)
 function placeStack(node: Node, row: boolean, size: Size, at: Placement): void {
   const style = node.styled;
   const padding = style.padding;
@@ -863,6 +877,7 @@ function placeStack(node: Node, row: boolean, size: Size, at: Placement): void {
 // Places a wrapped row's lines top to bottom: alignX places each line's
 // children as a group, and alignY each child in its line, and the lines as a
 // group in a row taller than they are.
+@thread(main)
 function placeLines(node: Node, in lines: Array<Line>, innerWidth: f32, innerHeight: f32, at: Placement): void {
   const style = node.styled;
   let y = style.padding.top + alignOffset(style.alignY, innerHeight - stacked(lines, style.gap));
@@ -884,6 +899,7 @@ function placeLines(node: Node, in lines: Array<Line>, innerWidth: f32, innerHei
   }
 }
 
+@thread(main)
 function placeOverlay(node: Node, size: Size, at: Placement): void {
   const style = node.styled;
   const padding = style.padding;
