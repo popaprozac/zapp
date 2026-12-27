@@ -6,7 +6,7 @@
 // of each. For panes inside the content, any number of them, see
 // examples/split.
 import { Align, Insets, Length, Style } from "layout";
-import { App, Button, ButtonKind, Color, Column, Font, ImageSource, Row, Switch, Text, TextStyle, View, signal } from "zapp";
+import { App, Button, ButtonKind, Color, Column, Font, Icon, ImageSource, Row, Switch, Text, TextStyle, View, signal } from "zapp";
 import { Inspector, Sidebar, Toolbar, ToolbarButton, ToolbarItem, Window } from "zapp/window";
 
 function run(): i32 {
@@ -29,7 +29,7 @@ function run(): i32 {
         sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
         content: Array<ToolbarItem>(
           ToolbarItem.flexibleSpace,
-          ToolbarItem.button(ToolbarButton({ label: () => "New Note", icon: () => ImageSource.symbol("square.and.pencil"), onPress: move (): void => notes.set(notes.get() + 1) }))
+          ToolbarItem.button(ToolbarButton({ label: () => "New Note", icon: () => ImageSource.icon(Icon.edit), onPress: move (): void => notes.set(notes.get() + 1) }))
         ),
         inspector: Array<ToolbarItem>(ToolbarItem.toggleInspector),
       })}

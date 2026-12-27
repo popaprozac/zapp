@@ -6,6 +6,7 @@ import { thread } from "std/thread";
 import { Length, Style } from "layout";
 import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, scriptAnswer } from "../src/host.zs";
+import { Icon } from "../src/icon.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
 import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Errored, Image, List, Loading, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView, WebViewRef } from "../src/view.zs";
@@ -1313,7 +1314,7 @@ test "a progress shows its value, or is indeterminate without one; a bar grows a
 }
 
 @thread(main)
-test "an image shows its source and fills its frame by its scaling; a symbol takes its font, color, and label; a new source shows" {
+test "an image shows its source and fills its frame by its scaling; an icon takes its font, color, and label; a new source shows" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
@@ -1323,7 +1324,7 @@ test "an image shows its source and fills its frame by its scaling; a symbol tak
     children: Array<View>(
       Image({ source: move () => cover.get(), scaling: ImageScaling.fill, style: () => Style({ width: Length.fixed(120), height: Length.fixed(80) }) }),
       Image({
-        source: () => ImageSource.symbol("star"),
+        source: () => ImageSource.icon(Icon.star),
         font: () => Font.text(TextStyle.title),
         color: move () => starred.get() ? Color.accent : Color.secondaryLabel,
         label: () => "Favorite",

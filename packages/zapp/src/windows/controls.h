@@ -486,6 +486,14 @@ static inline void zapp_label(int32_t window, int32_t view, const char *text) {
   HSTRING value = win_string_utf8(text);
   properties->v->SetName(properties, object, value);
   properties->v->SetAccessibilityView(properties, object, 2 /* Content */);   // an image without one is skipped
+  if (v->kind == ZAPP_BUTTON) {   // one with an icon shows it nowhere else
+    static IToolTipServiceStatics *tips;
+    if (!tips) tips = win_factory(L"Microsoft.UI.Xaml.Controls.ToolTipService", &ID_IToolTipServiceStatics);
+    void *tip = NULL;
+    win_values()->v->CreateString(win_values(), value, &tip);
+    tips->v->SetToolTip(tips, object, tip);
+    win_release(tip);
+  }
   win_ro.drop(value);
   win_release(object);
 }

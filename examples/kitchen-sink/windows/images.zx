@@ -1,11 +1,11 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Border, Box, Button, Color, Column, Font, Image, ImageScaling, ImageSource, Overlay, Row, Spacer, SystemFont, Text, TextStyle, View, signal } from "zapp";
+import { Border, Box, Button, Color, Column, Font, Icon, Image, ImageScaling, ImageSource, Overlay, Row, Spacer, SystemFont, Text, TextStyle, View, signal } from "zapp";
 import { Window } from "zapp/window";
 
-// A shipped picture in each scaling, and system symbols that take a font and
-// a color the way text does.
+// A shipped picture in each scaling, and system icons that take a font and a
+// color the way text does.
 export function imagesWindow(): Window {
   const starred = signal(false);
   return (
@@ -18,16 +18,16 @@ export function imagesWindow(): Window {
         </Row>
         <Row style={{ width: Length.grow(1), gap: 14, alignY: Align.center }}>
           <Image
-            source={ImageSource.symbol(starred.get() ? "star.fill" : "star")}
+            source={ImageSource.icon(starred.get() ? Icon.starFill : Icon.star)}
             font={Font.text(TextStyle.title)}
             color={starred.get() ? Color.accent : Color.secondaryLabel}
             label={starred.get() ? "Starred" : "Not starred"}
           />
           <Button onPress={starred.set(!starred.get())}>{starred.get() ? "Unstar" : "Star"}</Button>
           <Spacer />
-          <Image source={ImageSource.symbol("folder")} font={Font.system(SystemFont({ size: 24 }))} />
-          <Image source={ImageSource.symbol("gearshape")} />
-          <Image source={ImageSource.symbol("heart.fill")} font={Font.text(TextStyle.largeTitle)} color={Color.danger} />
+          <Image source={ImageSource.icon(Icon.folder)} font={Font.system(SystemFont({ size: 24 }))} />
+          <Image source={ImageSource.icon(Icon.settings)} />
+          <Image source={ImageSource.icon(Icon.heart)} font={Font.text(TextStyle.largeTitle)} color={Color.danger} />
         </Row>
       </Column>
     </Window>

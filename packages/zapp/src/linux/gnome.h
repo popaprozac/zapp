@@ -38,11 +38,15 @@ typedef struct GValue GValue;
 typedef struct graphene_point_t { float x; float y; } graphene_point_t;
 typedef struct graphene_size_t { float width; float height; } graphene_size_t;
 typedef struct graphene_rect_t { graphene_point_t origin; graphene_size_t size; } graphene_rect_t;
+typedef struct GskRenderNode GskRenderNode;
 typedef struct GskTransform GskTransform;
 typedef int32_t GdkDragAction;
+typedef struct GtkExpression GtkExpression;
 typedef int32_t GtkPropagationPhase;
 typedef struct GdkEventSequence GdkEventSequence;
 typedef int32_t GtkEventSequenceState;
+typedef int32_t GtkTextDirection;
+typedef int32_t GtkIconLookupFlags;
 typedef struct PangoAttrList PangoAttrList;
 typedef int32_t PangoEllipsizeMode;
 typedef int32_t GtkJustification;
@@ -150,8 +154,12 @@ void *g_dbus_node_info_ref(void *object);
 void g_dbus_node_info_unref(void *object);
 void *g_main_context_ref(void *object);
 void g_main_context_unref(void *object);
+void *gsk_render_node_ref(void *object);
+void gsk_render_node_unref(void *object);
 void *gsk_transform_ref(void *object);
 void gsk_transform_unref(void *object);
+void *gtk_expression_ref(void *object);
+void gtk_expression_unref(void *object);
 void *pango_attr_list_ref(void *object);
 void pango_attr_list_unref(void *object);
 void *gtk_scroll_info_ref(void *object);
@@ -384,9 +392,11 @@ static inline uint32_t g_dbus_connection_signal_subscribe_or_null(GObject *conne
 void g_dbus_method_invocation_return_value(GObject *invocation, GVariant *parameters);
 int32_t g_file_delete(GObject *file, GObject *cancellable, void **error);
 char *g_file_get_path(GObject *file);
+GObject *g_file_icon_new(GObject *file);
 int64_t g_file_info_get_size(GObject *info);
 GObject *g_file_input_stream_query_info(GObject *stream, const char *attributes, GObject *cancellable, void **error);
 GObject *g_file_new_for_path(const char *path);
+const char *g_file_peek_path(GObject *file);
 GObject *g_file_read(GObject *file, GObject *cancellable, void **error);
 char *g_file_read_link(const char *filename, void **error);
 int32_t g_file_test(const char *filename, GFileTest test);
@@ -486,7 +496,7 @@ int32_t gdk_texture_save_to_png(GObject *texture, const char *filename);
 void gdk_toplevel_begin_move(GObject *toplevel, GObject *device, int32_t button, double x, double y, uint32_t timestamp);
 GObject *gsk_cairo_renderer_new(void);
 int32_t gsk_renderer_realize(GObject *renderer, GObject *surface, void **error);
-GObject *gsk_renderer_render_texture(GObject *renderer, GObject *root, const graphene_rect_t *viewport);
+GObject *gsk_renderer_render_texture(GObject *renderer, GskRenderNode *root, const graphene_rect_t *viewport);
 void gsk_renderer_unrealize(GObject *renderer);
 GskTransform *gsk_transform_translate(GskTransform *next, const graphene_point_t *point);
 char *gtk_accelerator_get_label(uint32_t accelerator_key, GdkModifierType accelerator_mods);
@@ -505,7 +515,6 @@ static inline void gtk_button_on_clicked(GObject *self, void (*handler)(GObject 
   g_signal_connect_data(self, "clicked", (void (*)(void))handler, data, release, 0);
 }
 void gtk_button_set_child(GObject *button, GObject *child);
-void gtk_button_set_icon_name(GObject *button, const char *icon_name);
 void gtk_button_set_label(GObject *button, const char *label);
 GDateTime *gtk_calendar_get_date(GObject *self);
 GObject *gtk_calendar_new(void);
@@ -535,7 +544,7 @@ void gtk_drag_source_set_icon(GObject *source, GObject *paintable, int32_t hot_x
 GObject *gtk_drawing_area_new(void);
 void gtk_drawing_area_set_draw_func(GObject *self, void (*draw_func)(GObject *drawing_area, const cairo_t *cr, int32_t width, int32_t height, void *data), void *user_data, void (*destroy)(void *data));
 uint32_t gtk_drop_down_get_selected(GObject *self);
-GObject *gtk_drop_down_new(GObject *model, GObject *expression);
+GObject *gtk_drop_down_new(GObject *model, GtkExpression *expression);
 static inline void gtk_drop_down_on_notify_selected(GObject *self, void (*handler)(GObject *self, GParamSpec *what, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "notify::selected", (void (*)(void))handler, data, release, 0);
 }
@@ -649,8 +658,19 @@ static inline void gtk_gesture_drag_on_drag_update(GObject *self, void (*handler
 int32_t gtk_gesture_get_point(GObject *gesture, const GdkEventSequence *sequence, double *x, double *y);
 int32_t gtk_gesture_set_state(GObject *gesture, GtkEventSequenceState state);
 void gtk_gesture_single_set_button(GObject *gesture, uint32_t button);
+GObject *gtk_icon_paintable_get_file(GObject *self);
 GObject *gtk_icon_theme_get_for_display(GObject *display);
 int32_t gtk_icon_theme_has_icon(GObject *self, const char *icon_name);
+GObject *gtk_icon_theme_lookup_icon(GObject *self, const char *icon_name, const void *fallbacks, int32_t size, int32_t scale, GtkTextDirection direction, GtkIconLookupFlags flags);
+GObject *gtk_icon_theme_new(void);
+void gtk_icon_theme_set_theme_name(GObject *self, const char *theme_name);
+GObject *gtk_image_new(void);
+GObject *gtk_image_new_from_paintable(GObject *paintable);
+void gtk_image_set_from_gicon(GObject *image, GObject *icon);
+void gtk_image_set_from_icon_name(GObject *image, const char *icon_name);
+static inline void gtk_image_set_from_icon_name_or_null(GObject *image, const char *icon_name) {
+  gtk_image_set_from_icon_name(image, *icon_name ? icon_name : 0);
+}
 GObject *gtk_label_new(const char *str);
 void gtk_label_set_attributes(GObject *self, PangoAttrList *attrs);
 void gtk_label_set_ellipsize(GObject *self, PangoEllipsizeMode mode);
@@ -741,7 +761,7 @@ void gtk_snapshot_append_texture(GObject *snapshot, GObject *texture, const grap
 GObject *gtk_snapshot_new(void);
 void gtk_snapshot_pop(GObject *snapshot);
 void gtk_snapshot_push_mask(GObject *snapshot, GskMaskMode mask_mode);
-GObject *gtk_snapshot_to_node(GObject *snapshot);
+GskRenderNode *gtk_snapshot_to_node(GObject *snapshot);
 GObject *gtk_string_list_new(const void *strings);
 void gtk_style_context_add_provider_for_display(GObject *display, GObject *provider, uint32_t priority);
 int32_t gtk_switch_get_active(GObject *self);
@@ -767,6 +787,7 @@ void gtk_widget_allocate(GObject *widget, int32_t width, int32_t height, int32_t
 int32_t gtk_widget_compute_bounds(GObject *widget, GObject *target, graphene_rect_t *out_bounds);
 int32_t gtk_widget_contains(GObject *widget, double x, double y);
 void gtk_widget_get_color(GObject *widget, GdkRGBA *color);
+GtkTextDirection gtk_widget_get_default_direction(void);
 GObject *gtk_widget_get_first_child(GObject *widget);
 int32_t gtk_widget_get_mapped(GObject *widget);
 GObject *gtk_widget_get_next_sibling(GObject *widget);

@@ -5,6 +5,7 @@ import { thread } from "std/thread";
 import { View } from "../src/mount.zs";
 import { Text } from "../src/view.zs";
 import { ImageSource } from "../src/host.zs";
+import { Icon, Symbol } from "../src/icon.zs";
 import { Key, Menu, MenuEntry, MenuItem, Shortcut } from "../src/menu.zs";
 import { App, AppOptions, Dock, GlobalShortcut, GlobalShortcutError, Tray } from "../src/zapp.zs";
 import { Window } from "../src/window.zs";
@@ -22,18 +23,18 @@ test "a tray shows its icon, title and tooltip, and follows their signals" {
   let app = App.withHost(host, AppOptions({ quitsWithLastWindow: false }));
   const rt = app.runtime();
   const unread = rt.signal(3);
-  const symbol = rt.signal("bolt");
+  const on = rt.signal(true);
   const titled = unread;   // a move closure takes what it captures
   const seen = unread;
   app.tray(Tray({
-    icon: move () => ImageSource.symbol(symbol.get()),
+    icon: move () => on.get() ? ImageSource.icon(Icon.bolt) : ImageSource.symbol(Symbol({ apple: "bolt.slash" })),
     title: move () => `${titled.get()}`,
     tooltip: () => "Kitchen Sink",
     visible: move () => seen.get() > 0,
   }));
   expect(log.take()).toEqual("tray added\ntray icon symbol bolt\ntray title \"3\"\ntray tooltip \"Kitchen Sink\"\ntray visible true");
   unread.set(0);
-  symbol.set("bolt.slash");
+  on.set(false);
   host.runLater();   // a write outside a callback settles after the current event
   expect(log.take()).toEqual("tray title \"0\"\ntray visible false\ntray icon symbol bolt.slash");
 }
@@ -43,7 +44,7 @@ test "a tray with only a menu opens it on any click" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
-  app.tray(Tray({ icon: () => ImageSource.symbol("bolt"), menu: oneItem() }));
+  app.tray(Tray({ icon: () => ImageSource.icon(Icon.bolt), menu: oneItem() }));
   expect(log.takeStarting(Array<String>("tray menu"))).toEqual("tray menu, 1 items, on any click");
   host.trays[0].click(false);
   host.trays[0].click(true);
@@ -58,7 +59,7 @@ test "a click opens and closes a tray's panel, and a right-click opens its menu"
   const rt = app.runtime();
   const shown = rt.signal(false);
   app.tray(Tray({
-    icon: () => ImageSource.symbol("bolt"),
+    icon: () => ImageSource.icon(Icon.bolt),
     menu: oneItem(),
     panel: () => Text({ value: () => "Hi" }),
     panelOpen: shown,
@@ -83,7 +84,7 @@ test "onClick runs on a tray click, and a right-click opens the menu" {
   const clicks = rt.signal(0);
   const content: View = Text({ value: move () => `${clicks.get()} clicks` });
   app.open(Window({ title: () => "Main", content: content }));
-  app.tray(Tray({ icon: () => ImageSource.symbol("bolt"), menu: oneItem(), onClick: move () => clicks.set(clicks.get() + 1) }));
+  app.tray(Tray({ icon: () => ImageSource.icon(Icon.bolt), menu: oneItem(), onClick: move () => clicks.set(clicks.get() + 1) }));
   log.clear();
   host.trays[0].click(false);
   expect(log.takeStarting(Array<String>("text", "tray"))).toEqual("text 1 = 1 clicks");
@@ -96,9 +97,9 @@ test "a second tray takes the first one's place" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
-  app.tray(Tray({ icon: () => ImageSource.symbol("bolt") }));
+  app.tray(Tray({ icon: () => ImageSource.icon(Icon.bolt) }));
   log.clear();
-  app.tray(Tray({ icon: () => ImageSource.symbol("star") }));
+  app.tray(Tray({ icon: () => ImageSource.icon(Icon.star) }));
   expect(log.take()).toEqual("tray removed\ntray added\ntray icon symbol star");
 }
 

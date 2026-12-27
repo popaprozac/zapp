@@ -88,7 +88,7 @@ void zapp_rows_drop(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_move(int32_t window, int32_t view, int32_t row, int32_t to);
 void zapp_box(int32_t window, int32_t view, const char *look, float rise, float radius, float edge, int32_t cuts);
 void zapp_fade(int32_t window, int32_t view, double opacity, double seconds);
-int32_t zapp_image(int32_t window, int32_t view, const char *path);
+int32_t zapp_image(int32_t window, int32_t view, const char *path);   // in an image, or in a button in place of its title
 float zapp_scroll(int32_t window, int32_t view);
 void zapp_scroll_to(int32_t window, int32_t view, float down);
 void zapp_frame(int32_t window, int32_t view, float x, float y, float width, float height);
@@ -111,7 +111,7 @@ const char *zapp_font_family(const char *family);
 int32_t zapp_outside(const char *address);
 void zapp_missing(const char *what);
 
-int32_t zapp_tray_icon(const char *path);
+int32_t zapp_tray_icon(const char *shown, int32_t icon);   // an image's path, one of the system's icons, or "" for the app's own
 void zapp_tray_tip(const char *text);
 void zapp_tray_title(const char *title);          // beside the icon, where the system shows one
 void zapp_tray_holds(int32_t menu, int32_t clicks);   // its menu, or 0, and whether a click does something else

@@ -34,8 +34,16 @@ export const backIcon: String = "go-previous-symbolic";
 export const sidebarIcon: String = "sidebar";
 export const inspectorIcon: String = "inspector";
 
-export function iconLook(): String {
+// A button that shows one of those, or an icon of icons.zs's.
+export function iconButtonLook(): String {
   return "flat image-button|";
+}
+
+// An icon beside text in `font`, or `side` wide when that isn't 0. GNOME's
+// have one weight.
+export function iconLook(in font: Font, in color: Color, dark: boolean, side: f32): String {
+  const size = side == 0 ? "1.1em" : `${f64(side)}px`;   // 16 pixels beside GNOME's own text
+  return `${textLook(in font, in color, dark)} -gtk-icon-size: ${size};`;
 }
 
 // GNOME's buttons mark hover and press over whatever color they have.

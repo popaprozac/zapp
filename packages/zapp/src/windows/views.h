@@ -234,11 +234,13 @@ static inline const char *zapp_font_family(const char *family) {
   return names;
 }
 
-// Shows the image file at `path`, or nothing for "". 0: it can't be read.
+// Shows the image file at `path` in an image, or in a button in place of its
+// title. 0: it can't be read, and an image then shows nothing.
 static inline int32_t zapp_image(int32_t window, int32_t view, const char *path) {
   win_view *v = win_at(win_find(window), view);
-  IImage *shown = v ? WIN_AS(IImage, v->element) : NULL;
-  if (!shown) return 0;
+  if (!v || !v->element) return 0;
+  void *picture = v->kind == ZAPP_BUTTON ? win_load(L"<Image Width=\"16\" Height=\"16\"/>") : win_as(v->element, &IID_IUnknown);
+  IImage *shown = WIN_AS(IImage, picture);
   // Its size now, which WinUI only knows once it has loaded the file.
   wchar_t *wide = win_wide(path), whole[2048];
   UINT width = 0, height = 0;
@@ -280,9 +282,13 @@ static inline int32_t zapp_image(int32_t window, int32_t view, const char *path)
     win_release(uris);
   }
   shown->v->put_Source(shown, source);
-  win_image_size(v);
+  if (v->kind == ZAPP_IMAGE) win_image_size(v);
+  IContentControl *button = width ? WIN_AS(IContentControl, v->element) : NULL;
+  if (button) button->v->put_Content(button, picture);
+  win_release(button);
   win_release(source);
   win_release(shown);
+  win_release(picture);
   free(wide);
   return width > 0;
 }

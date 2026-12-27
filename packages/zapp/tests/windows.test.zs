@@ -2,7 +2,9 @@
 // page's address names, where a page goes, the styles texts and buttons get,
 // and what menus and file dialogs say.
 import { expect } from "std/test";
-import { Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, TextStyle } from "../src/host.zs";
+import { TextBuffer } from "std/text";
+import { Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, ImageSource, Rgb, SystemFont, TextStyle } from "../src/host.zs";
+import { Icon, Symbol } from "../src/icon.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { NavigationTarget } from "../src/navigation.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
@@ -10,7 +12,8 @@ import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, schem
 import { keysText, modifiersOf } from "../src/shared/keys.zs";
 import { byteOf } from "../src/shared/color.zs";
 import { clickOn, partName } from "../src/shared/notice.zs";
-import { boxLook, buttonLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
+import { iconText } from "../src/windows/icons.zs";
+import { boxLook, buttonLook, iconLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
 import { noticeOf } from "../src/windows/toast.zs";
 import { keyCode } from "../src/windows/words.zs";
 
@@ -86,6 +89,29 @@ test "an exact color is written out, and an app's font name can't break the styl
 
 test "a standard button is WinUI's own" {
   expect(buttonLook(ButtonKind.standard, ControlSize.regular)).toEqual(`${opening}"Button" BasedOn="{StaticResource DefaultButtonStyle}"></Style>`);
+}
+
+test "an icon is one character of Windows' icon font" {
+  const trash = ImageSource.icon(Icon.trash);
+  const byCode = ImageSource.symbol(Symbol({ windows: 0xE74D }));
+  const appleOnly = ImageSource.symbol(Symbol({ apple: "waveform" }));
+  const picture = ImageSource.file("trash.png");
+  let expected = TextBuffer();
+  expected.appendCodePoint(0xE74D);
+  expect(iconText(trash)).toEqual(expected.finish());
+  expect(iconText(trash)).toEqual(iconText(byCode));
+  expect(iconText(appleOnly)).toEqual("");
+  expect(iconText(picture)).toEqual("");
+}
+
+test "an icon is as tall as its text, or as the room it fills" {
+  const font = Font.system(SystemFont({ size: 14 }));
+  const beside = iconLook(in font, Color.label, false, 0);
+  const filling = iconLook(in font, Color.label, false, 48);
+  const start = "<Style xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" TargetType=\"TextBlock\" BasedOn=\"{StaticResource BodyTextBlockStyle}\"><Setter Property=\"FontFamily\" Value=\"Segoe Fluent Icons, Segoe MDL2 Assets\"/>";
+  const end = "<Setter Property=\"Foreground\" Value=\"{ThemeResource TextFillColorPrimaryBrush}\"/></Style>";
+  expect(beside).toEqual(`${start}<Setter Property="FontSize" Value="16"/>${end}`);
+  expect(filling).toEqual(`${start}<Setter Property="FontSize" Value="48"/><Setter Property="IsTextScaleFactorEnabled" Value="False"/>${end}`);
 }
 
 test "a color's part between two whole ones rounds" {

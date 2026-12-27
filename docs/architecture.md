@@ -133,8 +133,8 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | Works | Not yet (a dev build logs each one an app uses, once) |
 |---|---|
 | Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | |
-| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | An `Image` of one of Apple's symbols, an animation's curve (each moves evenly) |
-| Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
+| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | An animation's curve (each moves evenly) |
+| Toolbars | |
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's taskbar button (`app.dock`) |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
@@ -260,8 +260,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 | Works | Not yet |
 |---|---|
 | Windows: size and smallest size, title, state, full screen, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | Placing or centering a window, and a largest size: Wayland and GTK have neither |
-| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | An `Image` of one of Apple's symbols |
-| Toolbars, in the title bar. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
+| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
+| Toolbars, in the title bar | |
 | `WebView` with its bridge, storage, zoom, scripts, reload, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's icon (`app.dock`) |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
@@ -385,8 +385,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   stays the app's own choice. The macOS backend makes an `NSStatusItem` and
   shows its icon as a template image, which macOS tints for the menu bar.
   The Windows backend puts the icon in the taskbar's corner, where Windows 11
-  keeps a new one behind the `^` until the user drags it out. An image file is
-  drawn in the taskbar's color, black or white; one of Apple's symbols becomes
+  keeps a new one behind the `^` until the user drags it out. The icon is
+  drawn in the taskbar's color, black or white; one Windows can't draw becomes
   the app's own icon. Windows shows no text beside an icon, so `title` is a line
   in the tooltip. The panel is a window of its own by the icon, not a WinUI
   flyout, so it can hold a page.
@@ -394,7 +394,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   shows and GNOME needs an extension for; Ubuntu has it. The desktop draws the
   icon and the menu. On Ubuntu a click opens the menu and a double click does
   what a click does elsewhere, so for a tray with a panel or `onClick` the menu
-  starts with "Open" and the app's name, which does the same. An image file is
+  starts with "Open" and the app's name, which does the same. The icon is
   drawn in the top bar's color, and `title` shows beside it. Ubuntu shows no
   tooltip. The panel is a small window the desktop places, since Wayland lets no
   app put one by its icon; Esc or a click elsewhere closes it.
@@ -699,7 +699,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `value` as the user types and on clearing. The items are
   set once, when the window opens; a button's `label`, `icon` and
   `enabled`, and a search's `value` and `placeholder`, follow their
-  signals.
+  signals. An `icon` is any `ImageSource`. On Windows and Linux a button with
+  one shows its label as a tooltip, and a button whose icon can't be drawn
+  shows its label instead.
 - Zooming, from any source (the green button, the title bar, Window > Zoom,
   `zoom`, the `zoomed` signal), animates a frame at a time: AppKit picks the
   target, then a display link on the window's screen sets a plain frame on
@@ -1013,27 +1015,39 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 - `Image` shows `source: () => ImageSource`: a file the app ships
   (`ImageSource.file("images/cover.jpg")`), found like a font file, from the
   working folder or the app's `Resources` once bundled, so ship its folder
-  with `build.resources`; or a system symbol by name
-  (`ImageSource.symbol("star.fill")`). A file shows at its own size in
-  points, a symbol at its `font`'s size (body text when unset) in its
+  with `build.resources`; an icon (`ImageSource.icon(Icon.starFill)`) from
+  Zapp's list of everyday ones, which each platform draws as its own; or a
+  `Symbol`, for anything outside that list, with each platform's own name for
+  it (`ImageSource.symbol(Symbol({ apple: "waveform", windows: 0xE9D9, linux:
+  "audio-x-generic-symbolic" }))`). A file shows at its own size in
+  points, an icon at its `font`'s size (body text when unset) in its
   `color` (`Color.label` when unset), unless `style` sizes it. `scaling`
   says how the image fills its frame: `fit` (the default: all of it, its
   shape kept), `fill` (covers the frame, its shape kept, and what overflows
   is cut), `stretch` (its shape changed), or `none` (its own size, centered,
-  and what overflows is cut). A new source, or a new font for a symbol,
+  and what overflows is cut). A new source, or a new font for an icon,
   remeasures it. A screen reader skips an image until it has a `label`. A
-  file that's missing or isn't an image, or a symbol name that isn't one,
-  shows nothing and logs a line. On macOS an image is an `NSImageView`
+  file that's missing or isn't an image, or a name the platform doesn't have,
+  shows nothing and logs a line; a `Symbol` with no name for the platform
+  shows nothing. On macOS an image is an `NSImageView`
   loaded with `NSImage`'s `initWithContentsOfFile` or
-  `imageWithSystemSymbolName`, and a symbol's font is an
+  `imageWithSystemSymbolName`, and an icon's font is an
   `NSImageSymbolConfiguration`: a text style's, or a font's size and weight.
-  Symbols are Apple's SF Symbols, so another platform will show nothing for
-  one. There are no URLs, asset catalogs, or animated images
-  yet.
+  There are no URLs, asset catalogs, or animated images yet.
+- `Icon`'s names are in `src/icon.zs`, and what each is on a platform in
+  `icons.zs` in that platform's folder, so a new name doesn't compile until
+  every platform has it. macOS draws SF Symbols. Windows draws characters of
+  Segoe Fluent Icons, the font Windows 11 has, or Segoe MDL2 Assets on Windows
+  10, so a `Symbol`'s `windows` is a character's code from [Microsoft's
+  list](https://learn.microsoft.com/windows/apps/design/iconography/segoe-fluent-icons-font).
+  Linux draws the desktop's icon theme's, or GNOME's own, which comes with GTK,
+  for one that theme lacks. A `Symbol`'s `linux` is a name in either, such as
+  `starred-symbolic`; GNOME changes those names between versions. Neither
+  platform has weights.
 
   ```z
   Image({ source: () => ImageSource.file("images/cover.jpg"), scaling: ImageScaling.fill, label: () => "Album cover" })
-  Image({ source: () => ImageSource.symbol("star.fill"), font: () => Font.text(TextStyle.title), color: () => Color.accent })
+  Image({ source: () => ImageSource.icon(Icon.starFill), font: () => Font.text(TextStyle.title), color: () => Color.accent })
   ```
 
 - `Button` takes an optional `kind: () => ButtonKind`, `size: () =>
