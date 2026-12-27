@@ -218,7 +218,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 - A setup is the app's own .exe with the app's folder in it, compressed, as a
   resource; `zapp_start` finds that and installs the app before anything else
   runs. It unpacks beside the old folder, has the open app quit, and swaps the
-  two, so a setup that fails or is canceled leaves the version that was there.
+  two, so a setup that fails or is canceled leaves the version that was there,
+  and opens it again if it was open. One with an older version than the app's
+  asks first.
   Settings starts the installed .exe with `--uninstall`; a copy of it in the
   temporary folder removes the app, then itself. A setup runs from Downloads,
   so it loads Windows' libraries only from Windows' own folder, never one that

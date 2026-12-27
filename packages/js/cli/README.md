@@ -322,7 +322,8 @@ the app for that user, without an administrator, and starts it. The app goes in
 `%LOCALAPPDATA%\Programs\<app.id>`, in the Start menu, and in Settings > Apps,
 where Uninstall takes all of it back and offers to delete what the app saved. A
 newer setup replaces the app: it has a copy that's open quit first, and each of
-its windows can ask, as when the user quits.
+its windows can ask, as when the user quits. An older one asks before it replaces
+a newer app.
 
 Set `ZAPP_SIGN_COMMAND` to the command that signs a file with your certificate,
 as you'd type it in Command Prompt:

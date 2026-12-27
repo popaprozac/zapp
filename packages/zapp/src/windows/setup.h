@@ -2,7 +2,7 @@
 // administrator. A setup is an .exe with the app's folder in it, compressed: it
 // puts the folder in place, lists the app in Settings and the Start menu, and
 // starts it. Settings starts the installed app with --uninstall, which takes
-// all of it back.
+// all of it back. An update puts its folder in place the same way.
 //
 // Needs nothing but Windows, and an app with an id.
 #include <compressapi.h>
@@ -190,16 +190,17 @@ static bool win_app_quits(const wchar_t *exe) {
 static void win_listed_number(const win_product *p, const wchar_t *name, DWORD number) {
   RegSetKeyValueW(HKEY_CURRENT_USER, p->listed, name, REG_DWORD, &number, sizeof number);
 }
-// The version in an .exe, as text.
-static void win_exe_version(const wchar_t *exe, wchar_t version[64]) {
+// The version in an .exe, as text, and as a number to compare; 0 for none.
+static uint64_t win_exe_version(const wchar_t *exe, wchar_t version[64]) {
   __typeof__(&GetFileVersionInfoW) read = WIN_FROM(L"version.dll", GetFileVersionInfoW);
   __typeof__(&VerQueryValueW) find = WIN_FROM(L"version.dll", VerQueryValueW);
   uint8_t info[8192];
   VS_FIXEDFILEINFO *fixed = NULL;
   UINT size = 0;
   *version = 0;
-  if (!read || !find || !read(exe, 0, sizeof info, info) || !find(info, L"\\", (void **)&fixed, &size) || !fixed) return;
+  if (!read || !find || !read(exe, 0, sizeof info, info) || !find(info, L"\\", (void **)&fixed, &size) || !fixed) return 0;
   swprintf(version, 64, L"%u.%u.%u", HIWORD(fixed->dwFileVersionMS), LOWORD(fixed->dwFileVersionMS), HIWORD(fixed->dwFileVersionLS));
+  return (uint64_t)fixed->dwFileVersionMS << 32 | fixed->dwFileVersionLS;
 }
 static uint64_t win_folder_size(const wchar_t *folder) {
   wchar_t path[2048];
@@ -243,8 +244,45 @@ static void win_product_list(const win_product *p, const wchar_t *exe) {
   link->lpVtbl->Release(link);
 }
 
+// The app's .exe, from what was listed when it was installed.
+static bool win_listed_exe(const win_product *p, wchar_t exe[2048]) {
+  DWORD size = 2048 * sizeof *exe;
+  return !RegGetValueW(HKEY_CURRENT_USER, p->listed, L"DisplayIcon", RRF_RT_REG_SZ, NULL, exe, &size);
+}
+
+// Puts the folder `fresh` in the app's place, and what was there in `old`. The
+// old one steps aside until the new one is in place, so what goes wrong here
+// leaves the app that was there. No program may have a file in either open.
+static bool win_swap(const win_product *p, const wchar_t *fresh, const wchar_t *old) {
+  bool there = GetFileAttributesW(p->place) != INVALID_FILE_ATTRIBUTES;
+  if (!win_folder_gone(old) || (there && !win_folder_move(p->place, old))) return false;
+  if (win_folder_move(fresh, p->place)) return true;
+  if (there) win_folder_move(old, p->place);
+  return false;
+}
+// Starts the app; its process, or NULL.
+static HANDLE win_product_start(const win_product *p, const wchar_t *exe) {
+  STARTUPINFOW how = { .cb = sizeof how };
+  PROCESS_INFORMATION made;
+  if (!CreateProcessW(exe, NULL, NULL, NULL, FALSE, 0, NULL, p->place, &how, &made)) return NULL;
+  CloseHandle(made.hThread);
+  return made.hProcess;
+}
+
+// Whether to go on, when the app that's installed is newer than this setup's.
+static bool win_older_is_fine(const win_product *p) {
+  wchar_t exe[2048], own[2048], there[64], here[64], title[400], keep[100], change[100];
+  GetModuleFileNameW(NULL, own, 2048);
+  if (!win_listed_exe(p, exe) || win_exe_version(exe, there) <= win_exe_version(own, here)) return true;
+  swprintf(title, 400, L"A newer %ls is installed", win_app_title());
+  swprintf(keep, 100, L"Keep %ls", there);
+  swprintf(change, 100, L"Install %ls", here);
+  return win_setup_ask(title, L"This setup has an older version.", (const wchar_t *const[]){ keep, change }, 2, NULL, NULL, NULL) == 1;
+}
+
 static void win_install(win_product *p, HRSRC packed) {
-  wchar_t fresh[1040], old[1040], exe[1300], title[400];
+  wchar_t fresh[1040], old[1040], exe[1300], title[400], name[40];
+  if (!win_older_is_fine(p)) return;
   swprintf(fresh, 1040, L"%ls.new", p->place);
   swprintf(old, 1040, L"%ls.old", p->place);
   swprintf(exe, 1300, L"%ls", p->place);
@@ -254,30 +292,22 @@ static void win_install(win_product *p, HRSRC packed) {
   bool there = GetFileAttributesW(p->place) != INVALID_FILE_ATTRIBUTES;
   bool good = win_unpack(packed, fresh, p);
   swprintf(exe, 1300, L"%ls\\%ls", p->place, p->exe);
+  win_copy_name(exe, name);
+  bool open = FindWindowW(L"ZappApp", name);
   if (good && there && !win_app_quits(exe)) {
     win_folder_delete(fresh);
     return;
   }
-  // The old folder steps aside until the new one is in place, so what goes
-  // wrong here leaves the app that was there.
-  good = good && win_folder_gone(old) && (!there || win_folder_move(p->place, old));
-  if (good && !win_folder_move(fresh, p->place)) {
-    if (there) win_folder_move(old, p->place);
-    good = false;
-  }
-  if (!good) {
+  if (!good || !win_swap(p, fresh, old)) {
     win_folder_delete(fresh);
     swprintf(title, 400, L"%ls couldn't be installed", win_app_title());
     win_setup_ask(title, there ? L"The version you had is still there. Close your other programs and check that the disk has room, then open this setup again." : L"Check that the disk has room, then open this setup again.", (const wchar_t *const[]){ L"OK" }, 1, NULL, NULL, NULL);
+    if (good && open) CloseHandle(win_product_start(p, exe));   // after the message, which it would cover
     return;
   }
   win_folder_delete(old);
   win_product_list(p, exe);
-  STARTUPINFOW how = { .cb = sizeof how };
-  PROCESS_INFORMATION made;
-  if (!CreateProcessW(exe, NULL, NULL, NULL, FALSE, 0, NULL, p->place, &how, &made)) return;
-  CloseHandle(made.hThread);
-  CloseHandle(made.hProcess);
+  CloseHandle(win_product_start(p, exe));
 }
 
 // Whether a key's text, a command, starts the app that's being removed. One
@@ -324,23 +354,21 @@ static bool win_start_with(wchar_t *command, bool hidden) {
   CloseHandle(made.hProcess);
   return true;
 }
-static void win_uninstall_start(void) {
+static bool win_copy_start(const wchar_t *does) {
   wchar_t own[2048], folder[MAX_PATH], copy[2048], command[2200];
   GetModuleFileNameW(NULL, own, 2048);
   GetTempPathW(MAX_PATH, folder);
-  swprintf(copy, 2048, L"%lsuninstall-%lu.exe", folder, GetCurrentProcessId());
+  swprintf(copy, 2048, L"%lszapp-%lu.exe", folder, GetCurrentProcessId());
   SECURITY_ATTRIBUTES given = { sizeof given, NULL, TRUE };
-  if (!CopyFileW(own, copy, FALSE)) return;
+  if (!CopyFileW(own, copy, FALSE)) return false;
   HANDLE until = CreateFileW(copy, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, &given, OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE, NULL);
-  swprintf(command, 2200, L"\"%ls\" --uninstalling", copy);
-  if (until != INVALID_HANDLE_VALUE) win_start_with(command, false);
+  swprintf(command, 2200, L"\"%ls\" %ls", copy, does);
+  return until != INVALID_HANDLE_VALUE && win_start_with(command, false);
 }
 static void win_uninstall(win_product *p) {
-  wchar_t exe[2048] = L"", title[400], data[MAX_PATH];
-  DWORD size = sizeof exe;
+  wchar_t exe[2048], title[400], data[MAX_PATH];
   BOOL all = FALSE;
-  // The .exe, from what was listed when the app was installed.
-  if (RegGetValueW(HKEY_CURRENT_USER, p->listed, L"DisplayIcon", RRF_RT_REG_SZ, NULL, exe, &size)) return;
+  if (!win_listed_exe(p, exe)) return;
   swprintf(title, 400, L"Uninstall %ls?", win_app_title());
   if (win_setup_ask(title, NULL, (const wchar_t *const[]){ L"Uninstall", L"Cancel" }, 2, L"Also delete everything it saved on this PC", &all, NULL) == 0 && win_app_quits(exe)) {
     win_app_forgotten(exe);
@@ -359,25 +387,101 @@ static void win_uninstall(win_product *p) {
   }
 }
 
-// Installs or removes the app when this .exe was started for that, and ends.
+// The version that didn't start is kept beside what Settings lists, so the app
+// passes it over, and uninstalling takes it along.
+#define WIN_FAILED L"ZappFailedUpdate"
+
+// Has a copy of this app, which is known to start, put the folder at `fresh` in
+// its place once it has quit. The folder is on the same disk, and holds the
+// app's `version`, whose .exe is `name`. False when it can't, and the folder
+// stays where it was.
+static bool win_update_start(const wchar_t *fresh, const wchar_t *version, const wchar_t *name) {
+  win_product p = { 0 };
+  wchar_t ready[1040], does[400];
+  HANDLE own = NULL;
+  if (!win_product_read(&p)) return false;
+  swprintf(ready, 1040, L"%ls.new", p.place);
+  if (!win_folder_gone(ready) || !win_folder_move(fresh, ready)) return false;
+  // The copy waits for this handle: a process's number can be used again.
+  DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &own, SYNCHRONIZE, TRUE, 0);
+  swprintf(does, 400, L"--updating %llu %.63ls %.259ls", (unsigned long long)(uintptr_t)own, version, name);
+  if (own && win_copy_start(does)) return true;
+  if (own) CloseHandle(own);
+  win_folder_move(ready, fresh);
+  return false;
+}
+// Whether the app that just started from `exe` handles events, and still does
+// after a moment. It gets a while: an antivirus program reads new files first.
+static bool win_product_runs(const wchar_t *exe, HANDLE process) {
+  wchar_t name[40];
+  DWORD_PTR answer = 0;
+  win_copy_name(exe, name);
+  for (ULONGLONG until = GetTickCount64() + 30000; GetTickCount64() < until;) {
+    if (!WaitForSingleObject(process, 100)) return false;
+    HWND app = FindWindowW(L"ZappApp", name);
+    if (app && SendMessageTimeoutW(app, WM_NULL, 0, 0, SMTO_NORMAL, 1000, &answer)) return WaitForSingleObject(process, 1500) == WAIT_TIMEOUT;
+  }
+  return false;
+}
+// That copy's part. When the new version doesn't run, the old one comes back.
+// shortcut: Settings and the Start menu keep the app's old name after an update that changes it, until the next setup; read it from the new .exe if one does.
+static void win_update(const win_product *p, HANDLE app, const wchar_t *version, const wchar_t *name) {
+  wchar_t fresh[1040], old[1040], was[2048] = L"", exe[1300];
+  swprintf(fresh, 1040, L"%ls.new", p->place);
+  swprintf(old, 1040, L"%ls.old", p->place);
+  swprintf(exe, 1300, L"%ls\\%ls", p->place, name);
+  bool ended = !WaitForSingleObject(app, 30000);
+  if (ended && win_listed_exe(p, was) && win_swap(p, fresh, old)) {
+    HANDLE made = win_product_start(p, exe);
+    if (made && win_product_runs(exe, made)) {
+      win_product_list(p, exe);
+      win_folder_gone(old);
+      return;
+    }
+    if (made && TerminateProcess(made, 1)) WaitForSingleObject(made, 5000);
+    win_registry(p->listed, WIN_FAILED, version);
+    if (!win_folder_move(p->place, fresh) || !win_folder_move(old, p->place)) return;
+  }
+  win_folder_gone(fresh);
+  if (ended) CloseHandle(win_product_start(p, was));
+}
+
+// Installs, updates or removes the app when this .exe was started for that,
+// and ends.
 static void win_setup(void) {
   HRSRC packed = FindResourceW(NULL, MAKEINTRESOURCEW(1), WIN_SETUP_TYPE);
   const wchar_t *text = GetCommandLineW();
   text = *text == L'"' ? wcschr(text + 1, L'"') : wcschr(text, L' ');   // after the .exe's path
   if (text) text += 1 + wcsspn(text + 1, L" ");
+  unsigned long long app = 0;
+  wchar_t version[64], name[260];
   bool starts = text && !wcscmp(text, L"--uninstall"), goes = text && !wcscmp(text, L"--uninstalling");
-  if (!packed && !starts && !goes) return;
+  bool updates = text && swscanf(text, L"--updating %llu %63ls %259l[^\n]", &app, version, name) == 3;
+  if (!packed && !starts && !goes && !updates) return;
   wchar_t only[1100], last[] = L"ping.exe -n 3 127.0.0.1";
   win_product p = { 0 };
   swprintf(only, 1100, L"zapp setup %ls", win_app_id());
   CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-  if (starts && !packed) win_uninstall_start();
+  if (starts && !packed) win_copy_start(L"--uninstalling");
   // One at a time: two would write the same folder. Windows drops the mutex
   // when this ends.
   else if (CreateMutexW(NULL, FALSE, only) && GetLastError() != ERROR_ALREADY_EXISTS && win_product_read(&p)) {
     if (packed) win_install(&p, packed);
+    else if (updates) win_update(&p, (HANDLE)(uintptr_t)app, version, name);
     else win_uninstall(&p);
   }
-  if (goes) win_start_with(last, true);
+  if (goes || updates) win_start_with(last, true);
   ExitProcess(0);
+}
+
+// Puts the app in the folder `app` in this one's place once this one quits, and
+// starts it; 0 when that can't be. `version` is what it says it is, and `exe`
+// its .exe's name.
+static inline int32_t zapp_update_install(const char *app, const char *version, const char *exe) {
+  wchar_t *from = win_wide(app), *is = win_wide(version), *name = win_wide(exe);
+  bool starts = win_update_start(from, is, name);
+  free(from);
+  free(is);
+  free(name);
+  return starts;
 }
