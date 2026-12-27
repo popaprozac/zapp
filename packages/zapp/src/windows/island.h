@@ -135,6 +135,8 @@ static IXamlReaderStatics *win_reader;
 static BOOL (WINAPI *win_translate)(const MSG *);
 typedef struct { const wchar_t *name, *address; } win_part;   // of Windows, and where Microsoft has it
 static DWORD WINAPI win_lacks(void *part);
+static wchar_t *win_app_title(void);
+static int win_setup_ask(const wchar_t *title, const wchar_t *detail, const wchar_t *const *names, int count, const wchar_t *check, BOOL *checked, HANDLE app);
 
 // Lets Windows find WinUI: beside the app's .exe, where zapp package puts it
 // and names it in the .exe's manifest, or else in the Windows App Runtime the
@@ -160,6 +162,15 @@ static void win_xaml_start(void) {
   static bool started;
   if (started) return;
   started = true;
+  // Also where the PC has WinUI, as the developer's does: the user's may not.
+  if (win_plain()) {
+    static const wchar_t why[] = L"zapp.json has \"winui\": \"none\" in app.windows, for an app whose windows hold only pages. Take that out to show native controls.";
+    wchar_t title[400];
+    swprintf(title, 400, L"%ls has a native control, but not WinUI", win_app_title());
+    fprintf(stderr, "%ls: %ls\n", title, why);
+    win_setup_ask(title, why, (const wchar_t *const[]){ L"Close" }, 1, NULL, NULL, NULL);
+    ExitProcess(1);
+  }
   if (!win_runtime()) {
 #if defined(__aarch64__)
     static const win_part runtime = { L"Microsoft's Windows App Runtime", L"https://aka.ms/windowsappsdk/2.7/latest/windowsappruntimeinstall-arm64.exe" };

@@ -14,6 +14,7 @@ enum { WIN_FETCHED = 200 };   // the dev server answered a page: devserver.h's, 
 #include <dwmapi.h>
 #include <commctrl.h>
 #include <math.h>
+#include <oleacc.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -124,6 +125,18 @@ static inline int32_t zapp_dark(void) {
 // WinUI's window color, which shows until something is drawn.
 static COLORREF win_backdrop(void) { return zapp_dark() ? RGB(32, 32, 32) : RGB(243, 243, 243); }
 
+// Whether zapp.json leaves WinUI out: the .exe then has a text number 6. The app
+// shows only pages, and its menus are in classic.h.
+static bool win_plain(void) {
+  static int is = -1;
+  wchar_t text[8];
+  if (is < 0) is = LoadStringW(GetModuleHandleW(NULL), 6, text, 8) > 0;
+  return is;
+}
+static bool win_classic_heard(win_window *w, UINT message, WPARAM wide, LPARAM long_);
+static void win_classic_bar(win_window *w, bool shows);
+static void win_classic_line(HWND window);
+
 static void win_island_size(win_window *w);
 static void win_island_close(win_window *w);
 static bool win_island_key(MSG *message);
@@ -131,8 +144,8 @@ static bool win_step(void);
 static void win_webs_place(win_window *w, bool moved);
 static void win_web_close(win_view *v);
 static void win_web_finish(void);
-enum { WIN_BAR_HEIGHT = 40 };   // WinUI's own
 static int32_t win_bar;   // the menu bar's menu, or 0
+static int win_bar_height(void) { return win_plain() ? 0 : 40; }   // WinUI's; a classic one is in the window's frame
 static bool win_alt;      // Alt went down, and no other key since
 static void win_bar_open(win_window *w);
 static void win_caption_draw(win_window *w);
@@ -166,11 +179,12 @@ static void win_webs_back(void);
 typedef struct win_fetch win_fetch;
 static void win_fetched(win_fetch *f);
 static void win_dialogs_close(HWND owner);
-enum { WIN_TRAY_SAYS = WM_APP + 1, WIN_TRAY_SHUT = 500 };   // Windows about the tray's icon, and its menu closed
+enum { WIN_TRAY_SAYS = WM_APP + 1, WIN_TRAY_SHUT = 500, WIN_TRAY_CLASSIC };   // Windows about the tray's icon, its menu closed, and a classic one opens
 static int32_t win_tray_host;   // the window the tray's menu is in, which nobody sees
 static bool win_tray_heard(UINT message, LPARAM what);
 static inline void zapp_tray_show(int32_t on);
 static void win_tray_shut(void);
+static void win_tray_classic(int32_t menu);
 static void win_panel_place(win_window *w);
 static void win_panel_leave(win_window *w, bool clicked);
 static bool win_presents(int32_t kind);
@@ -181,7 +195,7 @@ static inline int32_t zapp_tick(int32_t window, int32_t on);
 
 static RECT win_outer(win_window *w, float width, float height) {
   RECT outer = { 0, 0, (LONG)lroundf(width * w->scale), (LONG)lroundf((height + w->top) * w->scale) };
-  AdjustWindowRectExForDpi(&outer, (DWORD)GetWindowLongPtrW(w->handle, GWL_STYLE), FALSE, 0, GetDpiForWindow(w->handle));
+  AdjustWindowRectExForDpi(&outer, (DWORD)GetWindowLongPtrW(w->handle, GWL_STYLE), GetMenu(w->handle) != NULL, 0, GetDpiForWindow(w->handle));
   if (w->title) outer.top = 0;
   return outer;
 }
@@ -189,6 +203,7 @@ static RECT win_outer(win_window *w, float width, float height) {
 static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARAM long_) {
   win_window *w = (win_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
   if (!w) return DefWindowProcW(handle, message, wide, long_);
+  if (win_plain() && win_classic_heard(w, message, wide, long_)) return 0;
   switch (message) {
     case WM_NCCALCSIZE: {   // without a title bar the content takes its place
       RECT *own = (RECT *)long_;
@@ -287,6 +302,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
     case WM_DESTROY:
       zapp_tick(w->number, 0);
       win_dialogs_close(handle);
+      if (win_plain()) win_classic_bar(w, false);
       win_tell(ZAPP_CLOSED, w->number, 0, NULL);
       win_all[w->number] = NULL;   // nothing finds it from here on
       SetWindowLongPtrW(handle, GWLP_USERDATA, 0);
@@ -299,7 +315,9 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       free(w);
       return 0;
   }
-  return DefWindowProcW(handle, message, wide, long_);
+  LRESULT answer = DefWindowProcW(handle, message, wide, long_);
+  if ((message == WM_NCPAINT || message == WM_NCACTIVATE) && GetMenu(handle)) win_classic_line(handle);
+  return answer;
 }
 
 static void win_paint_title(HWND handle) {
@@ -320,6 +338,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
         win_tell(ZAPP_CHOSEN, LOWORD(long_), HIWORD(long_), NULL);
       } else if (wide == ZAPP_MENU) SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_ARROW));
       else if (wide == WIN_TRAY_SHUT) win_tray_shut();
+      else if (wide == WIN_TRAY_CLASSIC) win_tray_classic((int32_t)long_);
       else if (wide == ZAPP_ANSWERED) win_dialog_answered((win_dialog *)long_);
       else if (wide == ZAPP_FILES) win_dropped((win_drop_note *)long_);
       else if (wide == WIN_FETCHED) win_fetched((win_fetch *)long_);
@@ -357,6 +376,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
         if (!win_all[i]) continue;
         win_paint_title(win_all[i]->handle);
         win_caption_draw(win_all[i]);
+        if (win_plain()) win_bar_open(win_all[i]);
         InvalidateRect(win_all[i]->handle, NULL, TRUE);
       }
       win_tell(ZAPP_SYSTEM, 0, 0, NULL);
@@ -503,7 +523,7 @@ static inline int32_t zapp_open(float width, float height, int32_t resizable, in
   w->scale = GetDpiForWindow(w->handle) / 96.0f;
   w->acting = w->wants = w->panel = -1;
   w->tray = tray;
-  w->top = win_bar && !tray ? WIN_BAR_HEIGHT : 0;
+  w->top = win_bar && !tray ? win_bar_height() : 0;
   int32_t round = 2 /* DWMWCP_ROUND */;   // on Windows 11, as its own by the taskbar are
   if (tray) DwmSetWindowAttribute(w->handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof round);
   if (win_count == 0) win_count = 1;   // 0 is no window
@@ -560,7 +580,7 @@ static inline void zapp_front(int32_t window) {
 static inline void zapp_show(int32_t window) {
   win_window *w = win_find(window);
   if (!w) return;
-  if (win_bar && !w->bar && !w->title) win_bar_open(w);   // not before: until now it may lose its title bar, and the bar with it
+  if (win_bar && !w->bar && !w->title && !GetMenu(w->handle)) win_bar_open(w);   // not before: until now it may lose its title bar, and the bar with it
   if (!w->placed && !IsWindowVisible(w->handle)) zapp_center(window);
   ShowWindow(w->handle, IsIconic(w->handle) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(w->handle);
@@ -752,6 +772,7 @@ static win_handler *win_handler_make(const void *table, const GUID *id, int32_t 
 #include "page.h"
 #include "devserver.h"
 #include "menu.h"
+#include "classic.h"
 #include "caption.h"
 #include "present.h"
 #include "tray.h"

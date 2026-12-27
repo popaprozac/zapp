@@ -238,7 +238,7 @@ the pages, [for this computer](#on-linux).
 | `app.macos.icon` | The icon on macOS, in place of `app.icon`: a `.png`, or a `.icon` from Apple's Icon Composer, whose layers macOS 26 and later draw as glass and in the user's light, dark or tinted style. A `.icon` takes Xcode 26 or later to build; older macOS gets a flat `.icns` made from it. Optional. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
 | `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. Optional; the Dock icon shows by default. |
-| `app.windows.winui` | `"shared"` keeps WinUI out of the setup `zapp package` makes, so the app needs the PC's; see [On Windows](#on-windows). Optional. |
+| `app.windows.winui` | `"none"`, for an app whose windows hold only pages, or `"shared"`, to use the PC's, keeps WinUI out of the setup `zapp package` makes; see [On Windows](#on-windows). Optional. |
 | `app.linux.appImage` | `true` has `zapp package` make an AppImage beside the `.deb`; see [On Linux](#on-linux-1). Optional. |
 | `app.updates` | The `https` address of the folder an app gets its updates from; see [Updates](#updates). Optional. |
 | `app.updateKey` | The public half of the key that signs updates for Windows; `zapp update-key` puts it there, see [On Windows](#on-windows). Optional. |
@@ -348,15 +348,20 @@ time, `zapp package` gets it from nuget.org, about 100 MB, and keeps it in
 [Microsoft's license](https://www.nuget.org/packages/Microsoft.WindowsAppSDK.WinUI/2.7.2/License),
 which asks that your app's own terms protect Microsoft as much as it does.
 
-For a small setup instead, have the app use the PC's WinUI:
+An app whose windows hold only pages can leave it out, in `app`:
 
 ```json
-"windows": { "winui": "shared" }
+"windows": { "winui": "none" }
 ```
 
-in `app`. On a PC without it, the app says so when it opens and offers
-Microsoft's download, about 125 MB. The same goes for WebView2, which shows
-pages: it always comes from the PC, and Windows 11 has it.
+The web template's setup is then 1.2 MB instead of 16.4 MB. The menu bar, the
+tray's menu and the menus a page shows are Windows' classic ones. A native view
+stops the app with a message that says why, in `zapp dev` too.
+
+An app with native views can use the PC's WinUI instead, with `"shared"`. On a
+PC without it, the app says so when it opens and offers Microsoft's download,
+about 125 MB. The same goes for WebView2, which shows pages: it always comes
+from the PC, and Windows 11 has it.
 
 The setup is one file that starts by itself, so an app that links a .dll of its
 own can't be packaged this way.

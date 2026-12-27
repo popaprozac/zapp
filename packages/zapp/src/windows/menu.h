@@ -14,6 +14,9 @@ static struct { int32_t menu, picked; IFlyoutBase *base; } win_pops[8];
 static int32_t win_pop_count;
 static void *win_showing;      // the control ZAPP_SHOWS is about
 
+static void win_classic_put(const char *title, int32_t flags);
+static int32_t win_classic_show(win_window *w, int32_t menu, POINT at, UINT how, const RECT *apart);
+
 static win_menu *win_menu_at(int32_t menu) { return menu > 0 && menu < win_menu_count ? win_menus[menu] : NULL; }
 static inline int32_t zapp_menu_new(void) {
   int32_t menu = 1;   // 0 is no menu
@@ -107,7 +110,10 @@ static void win_item_put(void *element, const char *title, int32_t flags) {
   if (toggle) toggle->v->put_IsChecked(toggle, (flags & ZAPP_ITEM_CHECKED) != 0);
   win_release(toggle);
 }
-static inline void zapp_menu_item(const char *title, int32_t flags) { if (win_showing) win_item_put(win_showing, title, flags); }
+static inline void zapp_menu_item(const char *title, int32_t flags) {
+  if (win_plain()) win_classic_put(title, flags);
+  else if (win_showing) win_item_put(win_showing, title, flags);
+}
 
 // Puts controls for the items in `parent` into a WinUI list. A line shows
 // only between two of them.
@@ -171,7 +177,12 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
 static void win_bar_open(win_window *w) {
   if (w->tray) return;
   bool shows = win_bar && !w->title;   // else its button has it (caption.h)
-  float width = zapp_width(w->number), height = zapp_height(w->number), top = (shows ? WIN_BAR_HEIGHT : 0) + w->tools;
+  float width = zapp_width(w->number), height = zapp_height(w->number), top = (shows ? win_bar_height() : 0) + w->tools;
+  if (win_plain()) {
+    win_classic_bar(w, shows);
+    if (!IsZoomed(w->handle) && !w->full) zapp_resize(w->number, width, height);
+    return;
+  }
   if (shows) win_island_open(w);
   if (!w->island) return;
   IPanel *whole = WIN_AS(IPanel, w->whole);
@@ -280,6 +291,7 @@ static bool win_bar_key(win_window *w, int32_t key, bool down) {
   bool go = down ? key == VK_F10 && GetKeyState(VK_SHIFT) >= 0 : key == VK_MENU && win_alt;
   win_alt = down && key == VK_MENU && GetKeyState(VK_CONTROL) >= 0;   // with Ctrl it's AltGr
   if (go && w->title == ZAPP_FLOATING && win_bar) return PostMessageW(w->caption, WM_APP, 0, 0);
+  if (go && GetMenu(w->handle)) return PostMessageW(w->handle, WM_SYSCOMMAND, SC_KEYMENU, 0);
   if (!go || !w->bar) return false;
   if (!win_bar_leave(w)) win_island_enter(w, false);
   return true;
@@ -339,6 +351,11 @@ static bool win_loaded(win_window *w) {
 static int32_t win_menu_show(win_window *w, int32_t menu, Windows_Foundation_Point at) {
   int32_t depth = win_pop_count, window = w->number;
   if (!win_menu_at(menu) || depth == 8) return -1;
+  if (win_plain()) {
+    POINT on = { lroundf(at.X * w->scale), lroundf((at.Y + w->top) * w->scale) };
+    ClientToScreen(w->handle, &on);
+    return win_classic_show(w, menu, on, 0, NULL);
+  }
   if (depth && win_pops[depth - 1].menu) win_pops[depth - 1].base->v->Hide(win_pops[depth - 1].base);
   int32_t page = -1;
   for (int32_t i = 0; i < w->webs; i++) if (win_web_focused(&w->views[w->web_views[i]])) page = w->web_views[i];

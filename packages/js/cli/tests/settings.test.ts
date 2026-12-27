@@ -38,6 +38,7 @@ test("app and build, for zapp build", () => {
   expect(parseSettings(`{ "app": { "id": "com.example.notes", "updates": "https://example.com/notes/" } }`)).toEqual({ app: { id: "com.example.notes", updates: "https://example.com/notes" } });
   const app = { id: "com.example.notes", version: "1.2.0", icon: "art/icon.png", macos: { icon: "art/Notes.icon" }, windows: { winui: "shared" } };
   expect(parseSettings(JSON.stringify({ app }))).toEqual({ app });
+  expect(parseSettings(`{ "app": { "id": "com.example.notes", "windows": { "winui": "none" } } }`)).toEqual({ app: { id: "com.example.notes", windows: { winui: "none" } } });
 });
 
 test("a bad version or icon is an error, and so is a platform Zapp has no settings for", () => {
@@ -47,7 +48,7 @@ test("a bad version or icon is an error, and so is a platform Zapp has no settin
   expect(app({ icon: "Notes.icon" })).toThrow(`a .icon goes in "app.macos.icon"`);
   for (const icon of ["icon.icns", "../Notes.icon", 1]) expect(app({ macos: { icon } })).toThrow(`"app.macos.icon"`);
   expect(app({ macos: { dock: false } })).toThrow(`unknown field "app.macos.dock"`);
-  expect(app({ windows: { winui: "none" } })).toThrow(`"app.windows.winui" can only be "shared"`);
+  expect(app({ windows: { winui: "classic" } })).toThrow(`"app.windows.winui" can only be "none"`);
   expect(app({ windows: { icon: "icon.png" } })).toThrow(`unknown field "app.windows.icon"`);
   expect(app({ linux: { appImage: "yes" } })).toThrow(`"app.linux.appImage" must be true or false`);
   expect(app({ linux: { icon: "icon.png" } })).toThrow(`unknown field "app.linux.icon"`);
