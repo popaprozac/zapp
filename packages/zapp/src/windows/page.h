@@ -436,7 +436,10 @@ static void win_browser_start(void) {
     if (library) create = (void *)GetProcAddress(library, "CreateWebViewEnvironmentWithOptionsInternal");
   }
   if (!create) {
+    // Told from a thread of its own: this one is in the middle of making a window.
+    static const win_part browser = { L"Microsoft Edge WebView2", L"https://go.microsoft.com/fwlink/p/?LinkId=2124703" };
     fprintf(stderr, "This PC has no WebView2, so pages stay empty\n");
+    CloseHandle(CreateThread(NULL, 0, win_lacks, (void *)&browser, 0, NULL));
     return;
   }
   wchar_t data[2048];

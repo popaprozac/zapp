@@ -78,16 +78,23 @@ static LRESULT win_opened_again(const COPYDATASTRUCT *sent) {
   return TRUE;
 }
 
+// The title of win_app in the copy that runs from the .exe at `path`, by which
+// others find it.
+static void win_copy_name(const wchar_t *path, wchar_t name[40]) {
+  wchar_t lower[2048];
+  uint64_t numbers[2];
+  wcscpy(lower, path);
+  CharLowerW(lower);
+  win_numbers(lower, numbers);
+  swprintf(name, 40, L"zapp %016llx%016llx", (unsigned long long)numbers[0], (unsigned long long)numbers[1]);
+}
 // Makes this the app's one copy, or tells the one there is and ends. Two
 // copies of the .exe in different folders are two apps, so `zapp dev` runs
-// beside an installed one. win_app's title is the name they meet by.
+// beside an installed one.
 static void win_one_copy(wchar_t name[40]) {
   wchar_t path[2048];
-  uint64_t numbers[2];
   GetModuleFileNameW(NULL, path, 2048);
-  CharLowerW(path);
-  win_numbers(path, numbers);
-  swprintf(name, 40, L"zapp %016llx%016llx", (unsigned long long)numbers[0], (unsigned long long)numbers[1]);
+  win_copy_name(path, name);
   const wchar_t *link = win_link();
   COPYDATASTRUCT sent = { .dwData = WIN_OPENED, .cbData = (DWORD)((wcslen(link) + 1) * sizeof *link), .lpData = (void *)link };
   // The first copy may still be starting or already be ending, so try for a

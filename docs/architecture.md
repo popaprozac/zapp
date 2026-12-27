@@ -102,8 +102,8 @@ doesn't compile, so a new platform's work list is the traits, its
 ### The Windows backend
 
 `src/windows/` runs an app's windows with WebView2 pages and WinUI 3 controls.
-It isn't complete. `zapp dev` and `zapp build` run on Windows, for the PC
-they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
+It isn't complete. `zapp dev`, `zapp build` and `zapp package` run on Windows,
+for the PC they're on (see [Web tooling](#web-tooling)).
 
 | Works | Not yet (a dev build logs each one an app uses, once) |
 |---|---|
@@ -120,8 +120,8 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   `rows.h` a list's rows, `present.h` popovers and sheets, `page.h` WebView2's
   part, `devserver.h` pages from a dev server, `menu.h` the menus, `tray.h` the
   tray, `system.h` the dialogs, clipboard and files, `toast.h` the
-  notifications, whose text `toast.zs` writes, and `opened.h` links and the
-  app's one copy. A window and a view are numbers there: Z never holds a
+  notifications, whose text `toast.zs` writes, `opened.h` links and the app's
+  one copy, and `setup.h` installing the app. A window and a view are numbers there: Z never holds a
   Windows object. Events come to one listener, `Events` in `host.zs`, and what
   they mean is decided in Z. On other platforms `native.h` has only its
   declarations.
@@ -130,7 +130,7 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   name to `scripts/windows-headers.ts` and run that with Microsoft's files,
   which aren't in the repository; the script says where they come from.
 - Each start of an app writes its URL schemes under `HKCU\Software\Classes`, so
-  links need no installer and go to the copy that started last. Windows starts
+  links work before the app is installed and go to the copy that started last. Windows starts
   that .exe with the link, also when the app runs. Then the new copy finds the
   first by a mutex and its hidden window, both named from the .exe's path, sends
   it the link with `WM_COPYDATA`, and ends; without a link, `onReopen` hears it.
@@ -141,8 +141,12 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   Deleting the app leaves its keys in the registry.
 - WinUI loads when a window gets its first native view, or a menu bar, and
   when a page first shows a menu. An app whose windows hold only pages and that
-  has no menu of its own never loads it. It comes from the Windows App SDK
-  runtime installed on the PC; without one, the app shows a message and quits.
+  has no menu of its own never loads it. It comes from the .exe's folder when
+  `zapp package` put it there, and else from the Windows App Runtime installed
+  on the PC; without either, the app says so, offers Microsoft's download, and
+  quits. Beside the .exe, WinUI isn't registered with Windows, so the .exe's
+  manifest says which file each of its classes is in. WebView2 only ever comes
+  from the PC; without it the app offers the download and its pages stay empty.
 - Layout stays Zapp's: every control sits in a `Canvas` at the frame the tree
   gives it. A control has its whole style from the moment it's made, since
   WinUI measures one without a style as empty until its window shows.
@@ -188,7 +192,15 @@ they're on (see [Web tooling](#web-tooling)); `zapp package` doesn't.
   there, and so is each `ephemeral` page, InPrivate: that one saves none of the
   page's data, and its folder goes as the page closes, or at the app's next
   start if it was open when the app quit.
-- When the user logs out, or an installer needs the app closed, the app's
+- A setup is the app's own .exe with the app's folder in it, compressed, as a
+  resource; `win_start` finds that and installs the app before anything else
+  runs. It unpacks beside the old folder, has the open app quit, and swaps the
+  two, so a setup that fails or is canceled leaves the version that was there.
+  Settings starts the installed .exe with `--uninstall`; a copy of it in the
+  temporary folder removes the app, then itself. A setup runs from Downloads,
+  so it loads Windows' libraries only from Windows' own folder, never one that
+  lies beside it.
+- When the user logs out, or a setup needs the app closed, the app's
   windows are asked as for any quit (see `onCloseRequest`). Windows covers the
   screen right away, so a question a window asks is answered only after the
   user goes back.
@@ -2231,12 +2243,14 @@ only through grants (below).
   `build/.windows` and compiled by `windres`, have the icon at the sizes
   Windows shows, `app.name` and `app.version` for Explorer, the names and URL
   schemes the backend reads, and a manifest that asks for the common controls dialogs need
-  and for Windows 10. They reach the linker through `z build`'s own arguments.
+  and for Windows 10, and that runs the app as the user. They reach the linker through `z build`'s own arguments,
+  in a file named for its contents: z reuses its last build while its arguments
+  and the code are the same, without looking in what's only linked.
   `app.name` may have characters a Windows file name can't; they're hyphens
   there. `z.json` names one platform, so an app whose target says
   `"platform": "macos"` stops with an error there; `zapp create` on Windows
   leaves it out. `app.dock` and `app.updates` do nothing on Windows yet.
-- `zapp package` makes `build/<name> <version>.dmg`, with the app and a link
+- On macOS, `zapp package` makes `build/<name> <version>.dmg`, with the app and a link
   to `/Applications`, for other Macs to download. It takes `app.version`, the
   keychain's Developer ID Application certificate (`ZAPP_SIGN_IDENTITY` picks
   one of several), and a notary login in the keychain profile `zapp`, and
@@ -2257,9 +2271,18 @@ only through grants (below).
   nothing. The release is fetched before the build, and one that can't be
   reached stops it. There is one patch, so a copy more than a release behind
   downloads the whole app.
-- `app` holds what every platform can use, and `app.macos` what only macOS
-  can; there is no `app.windows` or `app.linux` until those backends have a
-  setting to read, and naming one is an error like any unknown field.
+- On Windows, `zapp package` makes `build/<name> <version> Setup.exe` (above).
+  `src/setup.ts` packs the folder `zapp build` made, and PowerShell compresses
+  it with Windows' own compressor and adds it to a copy of the .exe. That copy
+  is made before the .exe is signed, since adding to a signed file breaks its
+  signature; `ZAPP_SIGN_COMMAND` signs the .exe that's packed, then the setup.
+  `src/winui.ts` gets WinUI from Microsoft's packages on nuget.org, at one
+  version with known hashes, and keeps it in `%LOCALAPPDATA%\zapp`; it isn't in
+  this repository, since the license has each app's maker ship it.
+  `app.windows.winui: "shared"` leaves it out.
+- `app` holds what every platform can use, and `app.macos` and `app.windows`
+  what only those can; there is no `app.linux` until that backend has a setting
+  to read, and naming it is an error like any unknown field.
   `app.icon` is a square PNG of at least 1024 pixels. `app.macos.icon`
   replaces it on macOS, and is a PNG or a `.icon` (Icon Composer's layered
   format). A PNG becomes `AppIcon.icns` with `sips` and `iconutil`, which

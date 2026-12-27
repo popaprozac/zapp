@@ -12,7 +12,7 @@
 // This is bsdiff's method (Colin Percival, 2003).
 
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import { BuildError } from "./build.ts";
 
@@ -68,14 +68,14 @@ function length(bytes: Uint8Array): Buffer {
 
 type AppFile = { mode: number; bytes: Buffer };
 
-// The app's files by path, sorted. Zapp's apps hold no links.
-function readApp(app: string): Map<string, AppFile> {
+// The app's files by path, with /, sorted. Zapp's apps hold no links.
+export function readApp(app: string): Map<string, AppFile> {
   const files = new Map<string, AppFile>();
   for (const entry of readdirSync(app, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) continue;
     const path = join(entry.parentPath, entry.name);
-    if (!entry.isFile()) throw new BuildError(`an update can only hold plain files, and ${path} is a link`);
-    files.set(path.slice(app.length + 1), { mode: statSync(path).mode & 0o777, bytes: readFileSync(path) });
+    if (!entry.isFile()) throw new BuildError(`zapp package takes only plain files, and ${path} is a link`);
+    files.set(path.slice(app.length + 1).replaceAll(sep, "/"), { mode: statSync(path).mode & 0o777, bytes: readFileSync(path) });
   }
   return new Map([...files].sort(([a], [b]) => (a < b ? -1 : 1)));
 }

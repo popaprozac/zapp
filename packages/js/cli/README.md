@@ -26,8 +26,9 @@ the checkout's version.
 
 On Windows it also takes [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
 on `PATH`, whose `clang` z builds with and whose `windres` puts the icon and
-name in the app. An app with native controls or a menu bar needs the Windows
-App SDK runtime on each PC that runs it. `zapp package` is for macOS only.
+name in the app. An app with native controls or a menu bar shows them with
+WinUI, which `zapp dev` and `zapp build` take from the PC, where Microsoft's
+Windows App Runtime puts it; `zapp package` puts it in the setup.
 
 ## zapp.json
 
@@ -223,13 +224,15 @@ together.
 | `app.macos.icon` | The icon on macOS, in place of `app.icon`: a `.png`, or a `.icon` from Apple's Icon Composer, whose layers macOS 26 and later draw as glass and in the user's light, dark or tinted style. A `.icon` takes Xcode 26 or later to build; older macOS gets a flat `.icns` made from it. Optional. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
 | `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. Optional; the Dock icon shows by default. |
+| `app.windows.winui` | `"shared"` keeps WinUI out of the setup `zapp package` makes, so the app needs the PC's; see [On Windows](#on-windows). Optional. |
 | `app.updates` | The `https` address of the folder an app gets its updates from; see [Updates](#updates). Optional. |
 | `build.command` | Builds the pages; runs like `dev.command`. Optional. |
 | `build.resources` | Folders to copy into `Contents/Resources`, or beside the .exe: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
 
 It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
 `z build --release`, assembles the bundle with its icon, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
-runs from anywhere on this Mac. To give it to others, use `zapp package`.
+runs from anywhere on this Mac, or on Windows from beside the .exe. To give it
+to others, use `zapp package`.
 
 On Windows, links go to the copy of the app that started last, and `app.dock`
 and `app.updates` do nothing yet. An
@@ -239,9 +242,13 @@ them out when it runs on Windows.
 
 ## zapp package
 
-Makes a disk image to give to others, `build/<name> <version>.dmg`, with the
-app beside a link to the Applications folder to drag it to. It takes
-`app.version`. It runs `zapp build`, signs the app and the image with your
+Makes a file to give to others. It takes `app.version`, and runs `zapp build`
+first.
+
+### On macOS
+
+Makes a disk image, `build/<name> <version>.dmg`, with the app beside a link to
+the Applications folder to drag it to. It signs the app and the image with your
 Developer ID, sends the image to Apple to be notarized, which usually takes a
 few minutes, attaches Apple's ticket to it, and checks that Gatekeeper accepts
 it. The image is in `build/` only when all of that worked. When Apple refuses
@@ -272,6 +279,51 @@ refuses an app with one that isn't signed the same way.
 `zapp package --unsigned` makes the same image without a certificate or Apple,
 for trying it. macOS won't open its app on a Mac that downloads it, until the
 user allows it in System Settings, under Privacy & Security.
+
+### On Windows
+
+Makes a setup, `build/<name> <version> Setup.exe`, for PCs of the kind it ran
+on, Intel or ARM; an ARM PC also runs an Intel one. Opening the setup installs
+the app for that user, without an administrator, and starts it. The app goes in
+`%LOCALAPPDATA%\Programs\<app.id>`, in the Start menu, and in Settings > Apps,
+where Uninstall takes all of it back and offers to delete what the app saved. A
+newer setup replaces the app: it has a copy that's open quit first, and each of
+its windows can ask, as when the user quits.
+
+Set `ZAPP_SIGN_COMMAND` to the command that signs a file with your certificate,
+as you'd type it in Command Prompt:
+
+```bat
+set ZAPP_SIGN_COMMAND=signtool sign /a /fd SHA256 /tr http://timestamp.example.com /td SHA256
+```
+
+`zapp package` runs it twice, with a file's path after it: for the app's .exe,
+then for the setup. It signs no other file, such as an .exe in a
+`build.resources` folder. The setup is in `build/` only when both worked.
+
+`zapp package --unsigned` makes the same setup without a certificate, for
+trying it. Windows warns before it opens one that was downloaded; it can also
+warn about a signed one until enough people have installed it.
+
+Microsoft's WinUI, which draws native controls and menus, goes in the setup, so
+the app runs on a PC that doesn't have it. That adds about 15 MB. The first
+time, `zapp package` gets it from nuget.org, about 100 MB, and keeps it in
+`%LOCALAPPDATA%\zapp`. Shipping it with your app accepts
+[Microsoft's license](https://www.nuget.org/packages/Microsoft.WindowsAppSDK.WinUI/2.7.2/License),
+which asks that your app's own terms protect Microsoft as much as it does.
+
+For a small setup instead, have the app use the PC's WinUI:
+
+```json
+"windows": { "winui": "shared" }
+```
+
+in `app`. On a PC without it, the app says so when it opens and offers
+Microsoft's download, about 125 MB. The same goes for WebView2, which shows
+pages: it always comes from the PC, and Windows 11 has it.
+
+The setup is one file that starts by itself, so an app that links a .dll of its
+own can't be packaged this way. `app.updates` does nothing on Windows yet.
 
 ### Updates
 
