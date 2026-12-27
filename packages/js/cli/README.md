@@ -241,6 +241,7 @@ the pages, [for this computer](#on-linux).
 | `app.windows.winui` | `"shared"` keeps WinUI out of the setup `zapp package` makes, so the app needs the PC's; see [On Windows](#on-windows). Optional. |
 | `app.linux.appImage` | `true` has `zapp package` make an AppImage beside the `.deb`; see [On Linux](#on-linux-1). Optional. |
 | `app.updates` | The `https` address of the folder an app gets its updates from; see [Updates](#updates). Optional. |
+| `app.updateKey` | The public half of the key that signs updates for Windows; `zapp update-key` puts it there, see [On Windows](#on-windows). Optional. |
 | `build.command` | Builds the pages; runs like `dev.command`. Optional. |
 | `build.resources` | Folders to copy into `Contents/Resources`, or beside the .exe: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
 
@@ -358,7 +359,22 @@ Microsoft's download, about 125 MB. The same goes for WebView2, which shows
 pages: it always comes from the PC, and Windows 11 has it.
 
 The setup is one file that starts by itself, so an app that links a .dll of its
-own can't be packaged this way. `app.updates` does nothing on Windows yet.
+own can't be packaged this way.
+
+Apps don't take updates on Windows yet; `zapp package` can already make the
+files for them. For that, set `app.updates`, then make the app's key, once:
+
+```sh
+zapp update-key
+```
+
+It puts the public half in `zapp.json` and the private half in
+`.zapp/keys/<app.id>.pem` in your user folder. Keep a copy of that file
+somewhere safe, and out of the project: anyone who has it can sign an update.
+On a build server, put its text in `ZAPP_UPDATE_KEY`. `zapp package` then fills
+`build/updates` with the setup, a patch from the release `app.updates` serves,
+and `update-windows-arm64.json` or `update-windows-x64.json`, a signed listing
+of both.
 
 ### On Linux
 
@@ -427,8 +443,8 @@ it moves to whatever the repository releases next.
 - `Notes-1.1.0.update`: the whole app, compressed.
 - `Notes-1.0.0-to-1.1.0.update`: a patch, with only what changed since the
   release that address serves now.
-- `update-macos.json`: names the two, the new version, and the oldest macOS it
-  runs on.
+- `update-macos.json`: names the two and their sizes, the new version, and the
+  oldest macOS it runs on.
 
 To release, upload the `.update` files first and `update-macos.json` last: an
 app looks for a new version there. On GitHub,

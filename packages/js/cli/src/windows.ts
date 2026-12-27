@@ -9,7 +9,12 @@ import { join } from "node:path";
 import { BuildError, iconSource, run } from "./build.ts";
 import type { AppSettings } from "./settings.ts";
 
-export type WindowsApp = Pick<AppSettings, "id" | "version" | "icon" | "urlSchemes"> & { name: string };
+export type WindowsApp = Pick<AppSettings, "id" | "version" | "icon" | "urlSchemes" | "updates" | "updateKey"> & { name: string };
+
+// What an update for this kind of PC is named after, and its listing, which has
+// one per kind: zapp package builds for the PC it runs on.
+export const system = `windows-${process.arch}`;
+export const listingName = `update-${system}.json`;
 
 // What `z build` takes after the folder to put the app's resources in the .exe
 // and open no console window with it. Makes them in build/.windows; an icon
@@ -54,7 +59,8 @@ ${files}</assembly>
 `;
 
 // Text 1 is the app's id, 2 its name and 3 its URL schemes, which the app reads
-// back (system.h and opened.h in packages/zapp/src/windows). Explorer shows the
+// back (system.h and opened.h in packages/zapp/src/windows). An app that updates
+// itself has the listing's address in 4 and its key in 5. Explorer shows the
 // version block.
 export function resourceScript(app: WindowsApp): string {
   const text = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, '""')}"`;
@@ -80,7 +86,7 @@ STRINGTABLE
 BEGIN
   1, ${text(app.id)}
   2, ${text(app.name)}
-${app.urlSchemes?.length ? `  3, ${text(app.urlSchemes.join(" "))}\n` : ""}END
+${app.urlSchemes?.length ? `  3, ${text(app.urlSchemes.join(" "))}\n` : ""}${app.updates && app.updateKey ? `  4, ${text(`${app.updates}/${listingName}`)}\n  5, ${text(app.updateKey)}\n` : ""}END
 `;
 }
 

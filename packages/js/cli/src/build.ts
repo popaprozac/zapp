@@ -26,7 +26,7 @@ export class BuildError extends Error {}
 
 export type BuildOptions = {
   log?: (line: string) => void; // each output line, labeled [build], [zx], [z], [types], [icon], or [sign]
-  updates?: boolean; // the app looks for updates at app.updates; a copy that isn't signed by its developer can't install one
+  updates?: boolean; // the app looks for updates at app.updates; not one that couldn't tell whether they're its developer's
   winui?: WinUI; // goes beside the .exe, which then doesn't need the PC's
   platform?: NodeJS.Platform; // the system to build as; tests pass the other one
 };
@@ -49,7 +49,7 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   const command = settings.build?.command;
   if (command) await run("the build command", ...shell(command), folder, (line) => log(`[build] ${line}`));
   const markup = await zx(folder, log);
-  const link = windows ? await linkArguments(folder, { ...settings.app, name }, log, options.winui?.manifest) : [];
+  const link = windows ? await linkArguments(folder, { ...settings.app, name, updates: options.updates ? settings.app.updates : undefined }, log, options.winui?.manifest) : [];
   await Promise.all([
     run("z build", "z", ["build", folder, "--release", ...link], folder, (line) => log(`[z] ${sourceLocations(line, markup, folder)}`)),
     logTypes(folder, log),

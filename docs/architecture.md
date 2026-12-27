@@ -2416,7 +2416,8 @@ only through grants (below).
   `app.name` may have characters a Windows file name can't; they're hyphens
   there. `z.json` names one platform, so an app whose target says
   `"platform": "macos"` stops with an error there; `zapp create` on Windows
-  leaves it out. `app.dock` and `app.updates` do nothing on Windows yet.
+  leaves it out. `app.dock` does nothing on Windows yet, and apps there take no
+  updates.
 - On Linux, `zapp build` makes a folder, `build/linux/<name>`, since z's own
   executable can be `build/<name>`. It has the executable, `app-id`,
   `url-schemes` if the app has any, each `build.resources` folder, `app.icon` as `<app.id>.png`, and `<app.id>.desktop`,
@@ -2460,6 +2461,15 @@ only through grants (below).
   each with the oldest version that has every function the app calls, so using a
   newer GTK function than before leaves out the systems without it. An app needs
   glibc 2.34, GTK 4.14, libadwaita 1.7 and WebKitGTK 2.40.
+  With `app.updates` and `app.updateKey`, it also fills `build/updates`: the
+  setup, which is the whole app, a patch in the same format as on macOS but
+  compressed by Windows, and a listing for that kind of PC. An app needs no
+  certificate on Windows, so the listing is what's signed, with a P-256 key
+  `zapp update-key` makes (`src/key.ts`). It has the hash of each file, and of
+  the app they make. The .exe's resources have the listing's address and the
+  key's public half. `setup.h` can put an update in the app's place, and the old
+  version back if the new one doesn't start, but nothing in an app downloads one
+  or calls that yet.
   `app.linux.appImage: true` makes `build/<name> <version>.AppImage` too:
   `src/appimage.ts` joins the AppImage project's runtime, at one version with
   known hashes, and the app's folder in a squashfs. It has no copy of GTK or

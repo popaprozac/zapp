@@ -17,6 +17,7 @@ export type AppSettings = {
   urlSchemes?: string[]; // links like notes://open/1 open the app and reach app.onOpenURL
   dock?: boolean; // false: the app starts with no Dock icon or menu bar, as a menu bar app does
   updates?: string; // the web folder that serves what zapp package puts in build/updates
+  updateKey?: string; // the public half of the key that signs updates on Windows; zapp update-key makes it
 };
 
 // What macOS takes in place of the fields above, or beside them.
@@ -78,7 +79,7 @@ export const bundleID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 export const urlScheme = /^[a-z][a-z0-9+.-]*$/;
 
 function parseApp(app: Record<string, unknown>): AppSettings {
-  only(app, ["id", "name", "version", "icon", "macos", "windows", "linux", "urlSchemes", "dock", "updates"], "app.");
+  only(app, ["id", "name", "version", "icon", "macos", "windows", "linux", "urlSchemes", "dock", "updates", "updateKey"], "app.");
   if (typeof app.id !== "string" || !bundleID.test(app.id)) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
@@ -120,6 +121,12 @@ function parseApp(app: Record<string, unknown>): AppSettings {
       throw new SettingsError(`zapp.json: "app.updates" must be the https address of a folder, like "https://example.com/notes"`);
     }
     parsed.updates = app.updates.replace(/\/+$/, "");
+  }
+  if (app.updateKey !== undefined) {
+    if (typeof app.updateKey !== "string" || !/^[0-9a-f]{128}$/.test(app.updateKey)) {
+      throw new SettingsError(`zapp.json: "app.updateKey" must be the key that zapp update-key puts there`);
+    }
+    parsed.updateKey = app.updateKey;
   }
   return parsed;
 }

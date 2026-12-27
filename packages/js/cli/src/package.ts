@@ -14,7 +14,7 @@ import { BuildError, type BuildOptions, build, readTarget, run } from "./build.t
 import { packageDeb } from "./deb.ts";
 import { SettingsError, readSettings } from "./settings.ts";
 import { packageSetup } from "./setup.ts";
-import { makeUpdate, unpackApp } from "./update.ts";
+import { type Release, makeUpdate, readRelease, served, unpackApp } from "./update.ts";
 
 export type PackageOptions = BuildOptions & { unsigned?: boolean };
 
@@ -78,32 +78,18 @@ export async function packageApp(folder: string, options: PackageOptions = {}): 
   return image;
 }
 
-// update-macos.json, as packages/zapp's updates.zs reads it.
-type Release = { version: string; minimumSystem?: string; file: string; patch?: { version: string; file: string } };
-
 // What app.updates serves now: its release, and that release's whole app.
 type LastRelease = { release: Release; whole: Uint8Array };
 
-// Undefined before the first release. Some hosts answer 403 for a missing file.
+// Undefined before the first release.
 async function lastRelease(address: string): Promise<LastRelease | undefined> {
-  const get = async (file: string) => {
-    const url = `${address}/${file}`;
-    const response = await fetch(url).catch((error: Error) => {
-      throw new BuildError(`couldn't reach app.updates, ${url}: ${error.message}`);
-    });
-    if (response.ok) return response;
-    if (response.status === 404 || response.status === 403) return undefined;
-    throw new BuildError(`app.updates, ${url}, answered ${response.status}`);
-  };
-  const listing = await get("update-macos.json");
+  const listing = await served(address, "update-macos.json");
   if (!listing) return undefined;
-  const release = (await listing.json().catch(() => undefined)) as Release | undefined;
-  if (typeof release?.version !== "string" || !/^[\d.]+$/.test(release.version) || typeof release.file !== "string") {
-    throw new BuildError(`app.updates, ${address}, serves an update-macos.json that zapp package didn't write`);
-  }
-  const whole = await get(release.file);
+  const release = readRelease(Buffer.from(listing).toString());
+  if (!release) throw new BuildError(`app.updates, ${address}, serves an update-macos.json that zapp package didn't write`);
+  const whole = await served(address, release.file);
   if (!whole) throw new BuildError(`app.updates, ${address}, has an update-macos.json but not its ${release.file}`);
-  return { release, whole: new Uint8Array(await whole.arrayBuffer()) };
+  return { release, whole };
 }
 
 // Fills the folder `to`: the whole app, a patch from the last release, and
@@ -116,16 +102,16 @@ function writeUpdates(to: string, app: string, now: { version: string; minimumSy
   const write = (file: string, bytes: Uint8Array) => {
     writeFileSync(join(to, file), bytes);
     log(`${file}, ${Math.ceil(bytes.length / 1024)} KB`);
-    return file;
+    return { file, size: bytes.length };
   };
   const whole = makeUpdate(app);
-  const release: Release = { ...now, file: write(`${name}-${now.version}.update`, whole) };
+  const release: Release = { ...now, ...write(`${name}-${now.version}.update`, whole) };
   if (!last) log("app.updates has no release yet, so there's no patch");
   else if (last.release.version === now.version) log(`app.updates already has ${now.version}: raise app.version, or no copy of the app will update`);
   else {
     unpackApp(last.whole, work);
     const patch = makeUpdate(app, work);
-    if (patch.length < whole.length) release.patch = { version: last.release.version, file: write(`${name}-${last.release.version}-to-${now.version}.update`, patch) };
+    if (patch.length < whole.length) release.patch = { version: last.release.version, ...write(`${name}-${last.release.version}-to-${now.version}.update`, patch) };
   }
   writeFileSync(join(to, "update-macos.json"), `${JSON.stringify(release, null, 2)}\n`);
 }

@@ -2,24 +2,29 @@
 // "builds" a copy of /usr/bin/true, so the real codesign can sign the bundle,
 // and its `z metadata` prints the app folder's metadata.json.
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appRun, readRuntime } from "../src/appimage.ts";
 import { BuildError, build } from "../src/build.ts";
+import { makeUpdateKey } from "../src/key.ts";
 import { desktopEntry, serviceEntry } from "../src/linux.ts";
 import { packageApp } from "../src/package.ts";
 import { SettingsError } from "../src/settings.ts";
+import { appHash } from "../src/update.ts";
 import { exeName, ico, resourceScript } from "../src/windows.ts";
 import { readWinUI } from "../src/winui.ts";
 import { png } from "./png.ts";
 
 const path = process.env.PATH;
+const home = process.env.HOME;
 let folder = "";
 
 afterEach(() => {
   process.env.PATH = path;
+  process.env.HOME = home;
+  delete process.env.ZAPP_UPDATE_KEY;
   delete process.env.ZAPP_SIGN_IDENTITY;
   delete process.env.ZAPP_SIGN_COMMAND;
   delete process.env.LOCALAPPDATA;
@@ -284,6 +289,116 @@ test("on Windows, zapp package signs the .exe and a setup with the app in it", a
   tool("cmd", "exit 3");
   await expect(make(false)).rejects.toThrow(new BuildError("ZAPP_SIGN_COMMAND failed (3)"));
   expect(readdirSync(join(folder, "build")).filter((name) => name.includes("Setup") || name.startsWith(".package"))).toEqual([]);
+});
+
+// Answers what's asked of `at` with the files in the folder `served` gives, or `status`.
+function serve(at: string, served: () => string, status = () => 404) {
+  return spyOn(globalThis, "fetch").mockImplementation((async (url: string) => {
+    const file = join(served(), url.slice(at.length + 1));
+    return served() && existsSync(file) ? new Response(readFileSync(file)) : new Response("no", { status: status() });
+  }) as unknown as typeof fetch);
+}
+
+test("on Windows, with a key, zapp package makes a signed listing of the setup and a patch", async () => {
+  const at = "https://example.com/notes";
+  const pages = (text: string) => ({ command: `mkdir -p dist && seq 1 500 > dist/same.txt && echo ${text} > dist/index.html`, resources: { web: "dist" } });
+  app({ app: { id: "dev.zapp.notes", name: "My Notes", version: "1.2.0", windows: { winui: "shared" }, updates: at }, build: pages("one") }, "mkdir -p build && printf exe > build/notes.exe");
+  process.env.HOME = folder;
+  writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs" } }));
+  tool("windres", "");
+  tool("powershell", `case "$4" in *::Open*) tail -c +5 last.exe > last;; *) printf '|' >> setup.exe; cat files >> setup.exe; [ ! -f patch ] || cp patch patch.update;; esac`);
+  const updates = join(folder, "build", "updates");
+  const kind = `windows-${process.arch}`;
+  const lines: string[] = [];
+  const make = async () => {
+    lines.length = 0;
+    await packageApp(folder, { platform: "win32", unsigned: true, log: (line) => lines.push(line) });
+  };
+  const change = (edit: (settings: any) => void) => {
+    const settings = JSON.parse(readFileSync(join(folder, "zapp.json"), "utf8"));
+    edit(settings);
+    writeFileSync(join(folder, "zapp.json"), JSON.stringify(settings));
+  };
+  let served = "";
+  const fetched = serve(at, () => served);
+  try {
+    // Without a key the app takes no updates, and the log says so.
+    await make();
+    expect(lines.join("\n")).toContain("zapp update-key makes one");
+    expect(existsSync(updates)).toBe(false);
+    const script = () => readFileSync(join(folder, "build", ".windows", "app.rc"), "utf8");
+    expect(script()).not.toContain("example.com");
+
+    const file = await makeUpdateKey(folder);
+    expect(file).toBe(join(folder, ".zapp", "keys", "dev.zapp.notes.pem"));
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    const half: string = JSON.parse(readFileSync(join(folder, "zapp.json"), "utf8")).app.updateKey;
+    const [x, y] = [half.slice(0, 64), half.slice(64)].map((part) => Buffer.from(part, "hex").toString("base64url"));
+    const key = createPublicKey({ key: { kty: "EC", crv: "P-256", x, y }, format: "jwk" });
+    const release = () => {
+      const { release, signature } = JSON.parse(readFileSync(join(updates, `update-${kind}.json`), "utf8"));
+      expect(verify("sha256", Buffer.from(release), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "hex"))).toBe(true);
+      const said = JSON.parse(release);
+      for (const listed of [said, said.patch].filter(Boolean)) {
+        const bytes = readFileSync(join(updates, listed.file));
+        expect(listed.size).toBe(bytes.length);
+        expect(listed.sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+      }
+      return said;
+    };
+    await make();
+    expect(script()).toContain(`  4, "${at}/update-${kind}.json"\n  5, "${half}"\n`);
+    const first = release();
+    expect(first).toMatchObject({ for: `dev.zapp.notes/update-${kind}.json`, version: "1.2.0", exe: "My Notes.exe", file: `My-Notes-1.2.0-${kind}-Setup.exe`, app: appHash(join(folder, "build", "My Notes")) });
+    expect(first.patch).toBeUndefined();
+    expect(readFileSync(join(updates, first.file))).toEqual(readFileSync(join(folder, "build", "My Notes 1.2.0 Setup.exe")));
+
+    // Then a patch, with only the page that changed.
+    served = join(folder, "served");
+    renameSync(updates, served);
+    change((settings) => ((settings.app.version = "1.3.0"), (settings.build = pages("two"))));
+    await make();
+    const { patch, app: hash } = release();
+    expect(patch).toMatchObject({ version: "1.2.0", file: `My-Notes-1.2.0-to-1.3.0-${kind}.update` });
+    expect(hash).not.toBe(first.app);
+    const bytes = readFileSync(join(updates, patch.file));
+    expect(JSON.parse(bytes.toString("utf8", 4, 4 + bytes.readUInt32LE()))).toMatchObject({ old: ["web/index.html"], files: [{ path: "web/index.html", size: 4 }] });
+
+    // Nothing is made from a listing or a setup that isn't the developer's.
+    const listing = join(served, `update-${kind}.json`);
+    const good = readFileSync(listing, "utf8");
+    writeFileSync(join(served, first.file), "other");
+    await expect(make()).rejects.toThrow("or another file by that name");
+    writeFileSync(listing, good.replace("1.2.0", "1.1.0"));
+    await expect(make()).rejects.toThrow("wasn't signed with this app's key");
+
+    // The key has to be the one the copies people have go by.
+    await expect(makeUpdateKey(folder)).resolves.toBe(file);
+    process.env.ZAPP_UPDATE_KEY = "no key";
+    await expect(make()).rejects.toThrow("ZAPP_UPDATE_KEY isn't a private key");
+    process.env.ZAPP_UPDATE_KEY = readFileSync(file, "utf8");
+    change((settings) => (settings.app.updateKey = "0".repeat(128)));
+    await expect(make()).rejects.toThrow("isn't the private half of zapp.json's app.updateKey");
+    delete process.env.ZAPP_UPDATE_KEY;
+    rmSync(file);
+    await expect(makeUpdateKey(folder)).rejects.toThrow("isn't on this computer");
+  } finally {
+    fetched.mockRestore();
+  }
+});
+
+test("zapp update-key adds one line to zapp.json, and leaves the rest as it was", async () => {
+  app({});
+  process.env.HOME = folder;
+  const file = join(folder, "zapp.json");
+  const before = `{\n  "app": {\n    "id": "dev.zapp.notes",\n    "updates": "https://example.com/notes",\n    "dock": true\n  },\n  "build": { "resources": { "updates": "web" } }\n}\n`;
+  writeFileSync(file, before);
+  await makeUpdateKey(folder);
+  const added = /\n    "updateKey": "[0-9a-f]{128}",/;
+  expect(readFileSync(file, "utf8")).toMatch(added);
+  expect(readFileSync(file, "utf8").replace(added, "")).toBe(before);
+  writeFileSync(file, `{ "app": { "id": "dev.zapp.notes" } }`);
+  await expect(makeUpdateKey(folder)).rejects.toThrow('has no "app.updates"');
 });
 
 test("on Windows, a z.json for macOS stops the build and says what to take out", async () => {
@@ -648,23 +763,21 @@ test("with app.updates, zapp package makes the whole app and a patch from the re
   appleTools([`${first} "Developer ID Application: Ada (TEAM)"`]);
   let served = "";
   let status = 404;
-  const fetched = spyOn(globalThis, "fetch").mockImplementation((async (url: string) => {
-    const file = join(served, url.slice(at.length + 1));
-    return served && existsSync(file) ? new Response(readFileSync(file)) : new Response("no", { status });
-  }) as unknown as typeof fetch);
+  const fetched = serve(at, () => served, () => status);
   try {
     const updates = join(folder, "build", "updates");
+    const size = (file: string) => ({ file, size: statSync(join(updates, file)).size });
     const listing = () => JSON.parse(readFileSync(join(updates, "update-macos.json"), "utf8"));
     await packageApp(folder, { log: () => {} });
     expect(readdirSync(updates).sort()).toEqual(["My-Notes-1.2.0.update", "update-macos.json"]);
-    expect(listing()).toEqual({ version: "1.2.0", minimumSystem: "14.0", file: "My-Notes-1.2.0.update" });
+    expect(listing()).toEqual({ version: "1.2.0", minimumSystem: "14.0", ...size("My-Notes-1.2.0.update") });
     expect(plist(join(folder, "build", "My Notes.app")).ZappUpdates).toBe(at);
 
     served = join(folder, "served");
     renameSync(updates, served);
     writeFileSync(join(folder, "zapp.json"), JSON.stringify(versioned("1.10.0")));
     await packageApp(folder, { log: () => {} });
-    expect(listing()).toEqual({ version: "1.10.0", minimumSystem: "14.0", file: "My-Notes-1.10.0.update", patch: { version: "1.2.0", file: "My-Notes-1.2.0-to-1.10.0.update" } });
+    expect(listing()).toEqual({ version: "1.10.0", minimumSystem: "14.0", ...size("My-Notes-1.10.0.update"), patch: { version: "1.2.0", ...size("My-Notes-1.2.0-to-1.10.0.update") } });
     expect(statSync(join(updates, "My-Notes-1.2.0-to-1.10.0.update")).size).toBeLessThan(statSync(join(updates, "My-Notes-1.10.0.update")).size);
     expect(readdirSync(join(folder, "build")).filter((name) => name.startsWith(".package-"))).toEqual([]);
 
