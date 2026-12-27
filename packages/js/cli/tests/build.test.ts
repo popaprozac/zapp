@@ -6,7 +6,9 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { appRun, readRuntime } from "../src/appimage.ts";
 import { BuildError, build } from "../src/build.ts";
+import { desktopEntry, serviceEntry } from "../src/linux.ts";
 import { packageApp } from "../src/package.ts";
 import { SettingsError } from "../src/settings.ts";
 import { exeName, ico, resourceScript } from "../src/windows.ts";
@@ -21,6 +23,7 @@ afterEach(() => {
   delete process.env.ZAPP_SIGN_IDENTITY;
   delete process.env.ZAPP_SIGN_COMMAND;
   delete process.env.LOCALAPPDATA;
+  delete process.env.XDG_CACHE_HOME;
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -287,6 +290,130 @@ test("on Windows, a z.json for macOS stops the build and says what to take out",
   app({ app: { id: "dev.zapp.notes" } });
   writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs", platform: "macos", minimumVersion: "14.0" } }));
   await expect(build(folder, { platform: "win32", log: () => {} })).rejects.toThrow('take "platform" and "minimumVersion" out of its "target" to build on Windows');
+});
+
+test("on Linux, the app's folder has its id, icon and .desktop file, and its pages are beside it", async () => {
+  // z's own executable is build/notes, so the app can't be there.
+  app({ app: { id: "dev.zapp.notes", icon: "icon.png" }, build: { command: "mkdir -p dist && echo hi > dist/index.html", resources: { web: "dist" } } });
+  writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs" } }));
+  writeFileSync(join(folder, "icon.png"), png(1024, 1024));
+  const make = () => build(folder, { platform: "linux", log: () => {} });
+  const made = await make();
+  expect(made).toBe(join(folder, "build", "linux", "notes"));
+  expect(await make()).toBe(made);
+  expect(readdirSync(made).sort()).toEqual(["app-id", "dev.zapp.notes.desktop", "dev.zapp.notes.png", "notes", "web"]);
+  expect(statSync(join(made, "notes")).mode & 0o111).toBe(0o111);
+  expect(readFileSync(join(made, "app-id"), "utf8")).toBe("dev.zapp.notes");
+  expect(readFileSync(join(made, "web", "index.html"), "utf8")).toBe("hi\n");
+  expect(readFileSync(join(made, "dev.zapp.notes.desktop"), "utf8")).toBe(
+    `[Desktop Entry]\nType=Application\nName=notes\nExec="${made}/notes"\nStartupNotify=true\nSingleMainWindow=true\nIcon=${made}/dev.zapp.notes.png\n`,
+  );
+
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes" }, build: { resources: { "notes/web": "dist" } } }));
+  await expect(make()).rejects.toThrow("notes/web has the name of the app's executable");
+  writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs", platform: "macos", minimumVersion: "14.0" } }));
+  await expect(make()).rejects.toThrow('take "platform" and "minimumVersion" out of its "target" to build on Linux');
+});
+
+test("a .desktop file quotes a program's path for the file and for its command", () => {
+  const entry = desktopEntry({ id: "dev.zapp.notes", name: "A\\B\nC", program: '/a b/$5 "50%"\\`x' });
+  expect(entry).toBe(String.raw`[Desktop Entry]
+Type=Application
+Name=A\\B\nC
+Exec="/a b/\\$5 \\"50%%\\"\\\\\\${"`"}x"
+StartupNotify=true
+SingleMainWindow=true
+`);
+  // A D-Bus service file has the same quotes, but % stands for nothing there.
+  expect(serviceEntry({ id: "dev.zapp.notes", program: '/a b/$5 "50%"' })).toBe('[D-BUS Service]\nName=dev.zapp.notes\nExec="/a b/\\\\$5 \\\\"50%\\\\""\n');
+  expect(serviceEntry({ id: "com.3m.notes", program: "/notes" })).toBeUndefined(); // not a name D-Bus has
+});
+
+test("on Linux, zapp package makes a .deb that installs the app in /opt, and an AppImage if zapp.json asks", async () => {
+  const settings = { id: "dev.zapp.Notes", name: "My Notes", version: "1.2.0", icon: "icon.png", urlSchemes: ["notes", "my-notes"], linux: { appImage: true } };
+  app({ app: settings, build: { command: "mkdir -p dist && echo hi > dist/index.html && chmod 600 dist/index.html", resources: { web: "dist" } } });
+  writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs" } }));
+  writeFileSync(join(folder, "icon.png"), png(1024, 1024));
+  const make = (unsigned = false) => packageApp(folder, { platform: "linux", unsigned, log: (line) => lines.push(line) });
+  const lines: string[] = [];
+  const deb = join(folder, "build", "My Notes 1.2.0.deb");
+  const image = join(folder, "build", "My Notes 1.2.0.AppImage");
+
+  await expect(make()).rejects.toThrow("zapp package needs dpkg-shlibdeps here; to get it, run: sudo apt install dpkg-dev");
+  // As dpkg-dev's: it needs a debian/control, and warns on stderr.
+  tool("dpkg-shlibdeps", '[ -f debian/control ] && [ -x "$2" ] || exit 9; echo "dpkg-shlibdeps: warning: unused library" >&2; echo "shlibs:Depends=libc6 (>= 2.34), libgtk-4-1 (>= 4.13.8)"');
+  tool("dpkg-deb", 'for to; do from=$last; last=$to; done; echo "dpkg-deb: building package"; tar -cf "$to" -C "$from" .');
+  await expect(make()).rejects.toThrow("sudo apt install squashfs-tools");
+  tool("mksquashfs", 'tar -cf "$2" -C "$1" .');
+  process.env.XDG_CACHE_HOME = join(folder, "cache");
+  let asked = 0;
+  using served = Bun.serve({ port: 0, fetch: () => (asked++, new Response("runtime")) });
+  const system = process.arch === "x64" ? "x86_64" : "aarch64";
+  const runtime = (hash: string) => readRuntime(() => {}, `http://localhost:${served.port}`, { [system]: hash });
+  await expect(runtime("0")).rejects.toThrow("isn't the file Zapp knows");
+  const hash = createHash("sha256").update("runtime").digest("hex");
+  expect(await runtime(hash)).toBe(await runtime(hash)); // from the cache, as packaging takes it now
+  expect(asked).toBe(2);
+
+  const unpack = (file: string, from = 0) => {
+    const to = mkdtempSync(join(folder, "unpacked-"));
+    writeFileSync(join(to, "..", "packed.tar"), readFileSync(file).subarray(from));
+    expect(Bun.spawnSync(["tar", "-xpf", join(to, "..", "packed.tar"), "-C", to]).exitCode).toBe(0);
+    return to;
+  };
+  expect(await make()).toBe(deb);
+  expect(lines.filter((line) => line.startsWith("[deb]"))).toEqual([]);
+  const root = unpack(deb);
+  expect(readFileSync(join(root, "DEBIAN", "control"), "utf8")).toBe(`Package: dev.zapp.notes
+Version: 1.2.0
+Architecture: ${process.arch === "x64" ? "amd64" : "arm64"}
+Maintainer: My Notes
+Depends: libc6 (>= 2.34), libgtk-4-1 (>= 4.13.8)
+Description: My Notes
+`);
+  const home = join(root, "opt", "dev.zapp.Notes");
+  expect(readdirSync(home).sort()).toEqual(["My Notes", "app-id", "dev.zapp.Notes.png", "url-schemes", "web"]);
+  expect(readFileSync(join(home, "url-schemes"), "utf8")).toBe("notes\nmy-notes");
+  expect(statSync(join(home, "My Notes")).mode & 0o777).toBe(0o755);
+  expect(statSync(join(home, "web", "index.html")).mode & 0o777).toBe(0o644); // others can read it
+  expect(readFileSync(join(root, "usr", "share", "dbus-1", "services", "dev.zapp.Notes.service"), "utf8")).toBe('[D-BUS Service]\nName=dev.zapp.Notes\nExec="/opt/dev.zapp.Notes/My Notes"\n');
+  expect(readFileSync(join(root, "usr", "share", "applications", "dev.zapp.Notes.desktop"), "utf8")).toBe(
+    `[Desktop Entry]\nType=Application\nName=My Notes\nExec="/opt/dev.zapp.Notes/My Notes" %u\nStartupNotify=true\nSingleMainWindow=true\nIcon=/opt/dev.zapp.Notes/dev.zapp.Notes.png\nMimeType=x-scheme-handler/notes;x-scheme-handler/my-notes;\n`,
+  );
+
+  expect(statSync(image).mode & 0o111).toBe(0o111);
+  expect(readFileSync(image).subarray(0, 7).toString()).toBe("runtime");
+  const inside = unpack(image, 7);
+  expect(readdirSync(inside).sort()).toEqual([".DirIcon", "AppRun", "My Notes", "app-id", "dev.zapp.Notes.desktop", "dev.zapp.Notes.png", "url-schemes", "web"]);
+  expect(readFileSync(join(inside, "dev.zapp.Notes.desktop"), "utf8")).toContain(`Exec="AppRun" %u\nStartupNotify=true\nSingleMainWindow=true\nIcon=dev.zapp.Notes\n`);
+
+  // A failed run leaves neither, not even the last ones, and says what the tool did.
+  tool("dpkg-shlibdeps", "echo 'no dependency information found' >&2; exit 2");
+  await expect(make(true)).rejects.toThrow(new BuildError("dpkg-shlibdeps failed (2)"));
+  expect(lines).toContain("[deb] no dependency information found");
+  expect(readdirSync(join(folder, "build")).sort()).toEqual(["linux", "notes"]);
+});
+
+test("an AppImage starts the app, or says what the system lacks", () => {
+  app({});
+  const name = "It's $HOME";
+  const start = () => {
+    const { stdout, stderr, exitCode } = Bun.spawnSync([join(folder, "AppRun"), "a b"], { env: { PATH: `${join(folder, "bin")}:/usr/bin:/bin` } });
+    return { out: stdout.toString(), error: stderr.toString(), exitCode };
+  };
+  writeFileSync(join(folder, "AppRun"), appRun(name), { mode: 0o755 });
+  writeFileSync(join(folder, name), '#!/bin/sh\necho "started $1"\n', { mode: 0o755 });
+  tool("zenity", "exit 0");
+  tool("ldd", 'echo "libgtk-4.so.1 => /usr/lib/libgtk-4.so.1 (0x1)"; echo "undefined symbol: other (/usr/lib/libother.so)"');
+  expect(start()).toEqual({ out: "started a b\n", error: "", exitCode: 0 });
+
+  tool("dnf", "");
+  for (const lack of ['echo "libadwaita-1.so.0 => not found"', 'echo "undefined symbol: adw_toggle_new ($2)" >&2']) {
+    tool("ldd", lack);
+    const { out, error, exitCode } = start();
+    expect([out, exitCode]).toEqual(["", 1]);
+    expect(error).toBe("It's $HOME needs libadwaita 1.7 and WebKitGTK 6.0, or newer, from your system. To get them, run: sudo dnf install libadwaita webkitgtk6.0\n");
+  }
 });
 
 test("a Windows app's resources quote its name, and its file name leaves out what Windows refuses", () => {

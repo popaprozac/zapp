@@ -15,6 +15,7 @@ const codesign = () => join(folder, "bin", "codesign");
 
 afterEach(() => {
   process.env.PATH = path;
+  delete process.env.XDG_DATA_HOME;
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -121,6 +122,31 @@ test("on Windows, the app runs from build/dev/<name>.exe and is told where its f
   expect(readFileSync(join(folder, "registry"), "utf8")).toBe(
     `query ${key}notes\\shell\\open\\command /f ${exe} /d\ndelete ${key}notes /f\nquery ${key}memo\\shell\\open\\command /f ${exe} /d\n`,
   );
+});
+
+test("on Linux, the app runs from build/dev/<name>, and the desktop knows it until it ends", async () => {
+  app("bun server.ts", `echo "ran $0 as $(cat "$(dirname "$0")/app-id") in $ZAPP_DEV_FOLDER, dev server says $(curl -s $ZAPP_DEV_URL)"; cat "$XDG_DATA_HOME/applications/dev.zapp.notes.desktop"; exit 0`);
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", name: "My Notes", icon: "icon.png", urlSchemes: ["notes"] }, dev: { command: "bun server.ts" } }));
+  process.env.XDG_DATA_HOME = join(folder, "share");
+  const entry = join(folder, "share", "applications", "dev.zapp.notes.desktop");
+  const run = async () => {
+    const lines: string[] = [];
+    expect(await dev(folder, { platform: "linux", log: (line) => lines.push(line) })).toBe(0);
+    return lines;
+  };
+  const program = join(folder, "build", "dev", "My Notes");
+  const without = await run();
+  expect(without).toContain(`[icon] the icon icon.png doesn't exist; the app runs without its icon`);
+  expect(without).toContain(`[app] ran ${program} as dev.zapp.notes in ${folder}, dev server says ok`);
+  writeFileSync(join(folder, "icon.png"), png(1024, 1024));
+  const lines = await run();
+  for (const line of ["Name=My Notes", `Exec="${program}" %u`, `Icon=${join(folder, "icon.png")}`, "MimeType=x-scheme-handler/notes;", "NoDisplay=true"]) expect(lines).toContain(`[app] ${line}`);
+  expect(existsSync(entry)).toBe(false);
+
+  // An installed copy of the app has the same id, and keeps its own file.
+  writeFileSync(entry, "[Desktop Entry]\nName=Installed\n");
+  expect(await run()).toContain("[app] Name=Installed");
+  expect(readFileSync(entry, "utf8")).toBe("[Desktop Entry]\nName=Installed\n");
 });
 
 test("the app has its icon and version in development, and runs without an icon that can't be made", async () => {

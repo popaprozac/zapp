@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 // The zapp command. `zapp create` starts an app in a new folder. The others run
 // from the folder with zapp.json and z.json: `zapp add web` gives the app a web
-// page; `zapp dev` runs the app against
-// its dev server; `zapp build` makes the app; `zapp package` signs it and puts
-// it in a .dmg that Apple has checked, or on Windows in a setup.
+// page; `zapp dev` runs the app against its dev server; `zapp build` makes the
+// app; `zapp package` signs it and puts it in a .dmg that Apple has checked, on
+// Windows in a setup, or on Linux, unsigned, in a .deb.
 
 import { parseArgs } from "node:util";
 import { ZxError } from "../../zx/src/zx.ts";

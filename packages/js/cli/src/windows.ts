@@ -124,10 +124,11 @@ export function ico(images: { size: number; png: Uint8Array }[]): Buffer {
 
 // shortcut: z.json names one platform, and Zapp's apps name macOS for its
 // oldest version; drop this once z takes that version per platform, so one
-// z.json builds on both.
-export function checkTarget(folder: string, manifest: { target?: { platform?: unknown } }): void {
+// z.json builds on all of them.
+export function checkTarget(folder: string, manifest: { target?: { platform?: unknown } }, on: "win32" | "linux"): void {
   const platform = manifest.target?.platform;
-  if (platform !== undefined && platform !== "windows") {
-    throw new BuildError(`${join(folder, "z.json")} builds for ${JSON.stringify(platform)} only; take "platform" and "minimumVersion" out of its "target" to build on Windows`);
+  const [own, name] = on === "win32" ? ["windows", "Windows"] : ["linux", "Linux"];
+  if (platform !== undefined && platform !== own) {
+    throw new BuildError(`${join(folder, "z.json")} builds for ${JSON.stringify(platform)} only; take "platform" and "minimumVersion" out of its "target" to build on ${name}`);
   }
 }

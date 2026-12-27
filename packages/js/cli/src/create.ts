@@ -64,7 +64,7 @@ export function create(folder: string, choices: Choices = {}): Created {
   const slug = basename(resolve(folder));
   const name = titled(slug);
   const settings = JSON.parse(readFileSync(join(source, "zapp.json"), "utf8"));
-  const windows = (choices.platform ?? process.platform) === "win32";
+  const mac = (choices.platform ?? process.platform) === "darwin";
   const id = `com.example.${slug}`;
   mkdirSync(folder, { recursive: true });
   // A path up and out of a folder reached through a link starts where the link leads.
@@ -84,9 +84,9 @@ export function create(folder: string, choices: Choices = {}): Created {
     for (const file of ["app.js", "jsconfig.json"]) rmSync(join(target, "web", file));
     copyTemplate(join(templates, "pages", framework), target, page);
   }
-  // shortcut: z.json names one platform, so an app made on Windows names none
-  // and takes the PC's; drop this with windows.ts's checkTarget.
-  if (windows) {
+  // shortcut: z.json names one platform, so an app made on Windows or Linux
+  // names none and takes the PC's; drop this with windows.ts's checkTarget.
+  if (!mac) {
     const manifest = join(target, "z.json");
     writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/,\s*"platform": "macos",\s*"minimumVersion": "[^"]*"/, ""));
   }

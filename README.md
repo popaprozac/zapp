@@ -32,7 +32,7 @@ native app a web page later. See [the CLI's README](packages/js/cli/README.md).
 - [`packages/layout`](packages/layout): the stack layout engine
 - [`packages/zapp`](packages/zapp): apps, windows, views, menus, and the WebView bridge
 - [`packages/js/client`](packages/js/client): `@zapp/client`, what a page imports to reach native code
-- [`packages/js/cli`](packages/js/cli): the `zapp` command: `zapp create` starts an app, `zapp add web` gives it a page, `zapp dev` runs it against a dev server, `zapp build` makes the `.app`, `zapp package` a `.dmg`
+- [`packages/js/cli`](packages/js/cli): the `zapp` command: `zapp create` starts an app, `zapp add web` gives it a page, `zapp dev` runs it against a dev server, `zapp build` makes the app, `zapp package` a `.dmg`, a Windows setup or a `.deb`
 - [`packages/js/zx`](packages/js/zx): `@zapp/zx`, compiles `.zx` files (Z with markup) to Z for `zapp dev` and `zapp build`
 
 ## Examples

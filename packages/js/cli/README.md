@@ -30,6 +30,15 @@ name in the app. An app with native controls or a menu bar shows them with
 WinUI, which `zapp dev` and `zapp build` take from the PC, where Microsoft's
 Windows App Runtime puts it; `zapp package` puts it in the setup.
 
+On Linux it also takes clang and the headers of GTK's libraries, on Ubuntu:
+
+```sh
+sudo apt install clang pkg-config libadwaita-1-dev libwebkitgtk-6.0-dev
+```
+
+Zapp is written for Ubuntu 26.04 on Wayland, and its Linux side
+[isn't complete](../../../docs/architecture.md#the-linux-backend).
+
 ## zapp.json
 
 ```json
@@ -151,7 +160,11 @@ isn't on `PATH`. It waits up to 30 seconds for the dev server to answer, then
 builds `z.json`'s target with `z build` and runs it from
 `build/dev/<name>.app`, with `ZAPP_DEV_URL` set to a relay on `127.0.0.1` in
 front of the dev server. On Windows it runs from `build/dev/<name>.exe`, with
-its icon and name, and reads its files from the app's folder too. The bundle has the `Info.plist` `zapp build` writes,
+its icon and name, and reads its files from the app's folder too. On Linux it
+runs from `build/dev/<name>`, the same way, and `zapp dev` puts a hidden
+`<app.id>.desktop` in `~/.local/share/applications` until it stops: the desktop
+takes the app's name and icon from it, and allows its global shortcuts by it. If
+you've installed the app there yourself, yours stays. The bundle has the `Info.plist` `zapp build` writes,
 so the app has its id, name, version, icon and URL schemes in development too
 (macOS keys links and notifications to a bundle); its `Resources` is a link to the app's
 folder, so the app reads its files there, as `z run` would. Each start
@@ -213,7 +226,8 @@ export default defineConfig({
 
 On macOS, makes a signed app bundle, `build/<name>.app`. On Windows, makes a
 folder, `build/<name>`, with `<name>.exe` and the pages beside it; keep them
-together.
+together. On Linux, makes a folder, `build/linux/<name>`, with the executable and
+the pages, [for this computer](#on-linux).
 
 | Field | What it does |
 |---|---|
@@ -225,20 +239,40 @@ together.
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
 | `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. Optional; the Dock icon shows by default. |
 | `app.windows.winui` | `"shared"` keeps WinUI out of the setup `zapp package` makes, so the app needs the PC's; see [On Windows](#on-windows). Optional. |
+| `app.linux.appImage` | `true` has `zapp package` make an AppImage beside the `.deb`; see [On Linux](#on-linux-1). Optional. |
 | `app.updates` | The `https` address of the folder an app gets its updates from; see [Updates](#updates). Optional. |
 | `build.command` | Builds the pages; runs like `dev.command`. Optional. |
 | `build.resources` | Folders to copy into `Contents/Resources`, or beside the .exe: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
 
 It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
 `z build --release`, assembles the bundle with its icon, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
-runs from anywhere on this Mac, or on Windows from beside the .exe. To give it
-to others, use `zapp package`.
+runs from anywhere on this Mac, or on Windows and Linux from beside the
+executable. To give it to others, use `zapp package`.
 
 On Windows, links go to the copy of the app that started last, and `app.dock`
 and `app.updates` do nothing yet. An
 app whose `z.json` has `"platform": "macos"` can't build there: take
 `"platform"` and `"minimumVersion"` out of its `"target"`. `zapp create` leaves
-them out when it runs on Windows.
+them out when it runs on Windows. All of that is so on Linux too, except for
+links, which go to the copy the app list has.
+
+### On Linux
+
+The app runs from its folder as it is. To have it in the app list, with its name
+and icon, and to let it have global shortcuts and links, copy its `.desktop` file:
+
+```sh
+cp "build/linux/Notes/com.example.notes.desktop" ~/.local/share/applications/
+```
+
+For links (`app.urlSchemes`), have the desktop read it too:
+
+```sh
+update-desktop-database ~/.local/share/applications
+```
+
+The file has the folder's full path, so build again after moving the app's
+folder. To give the app to others, use [`zapp package`](#on-linux-1).
 
 ## zapp package
 
@@ -324,6 +358,52 @@ pages: it always comes from the PC, and Windows 11 has it.
 
 The setup is one file that starts by itself, so an app that links a .dll of its
 own can't be packaged this way. `app.updates` does nothing on Windows yet.
+
+### On Linux
+
+Makes a package, `build/<name> <version>.deb`, for Ubuntu and Debian on
+computers of the kind it ran on, Intel or ARM. It takes one more tool:
+
+```sh
+sudo apt install dpkg-dev
+```
+
+The package puts the app in `/opt/<app.id>` and in every user's app list. It
+names the packages with the libraries the app uses, GTK and WebKitGTK among
+them, and `apt` installs any that are missing:
+
+```sh
+sudo apt install "./Notes 1.2.0.deb"
+```
+
+A newer one replaces it; a copy that's open runs on until it quits.
+`sudo apt remove <app.id>`, in lowercase, takes the app back out and leaves what
+it saved. Nothing is signed, with or without `--unsigned`: Ubuntu checks who
+signed a repository, not a single `.deb`.
+
+The installed app's notifications stay when it quits, and a click on one starts
+it again.
+
+For other distributions, have it make an AppImage too, one file that runs
+without being installed:
+
+```json
+"linux": { "appImage": true }
+```
+
+in `app`. That makes `build/<name> <version>.AppImage` and takes
+`squashfs-tools`. The first time, `zapp package` gets the AppImage project's
+runtime from GitHub, about 1 MB, and keeps it in `~/.cache/zapp`.
+
+An AppImage uses the system's GTK and WebKitGTK as well, so it stays small and
+gets their security fixes. It needs libadwaita 1.7 and WebKitGTK 6.0 or newer;
+without them it says so when it opens, and how to install them. The app list
+doesn't have it, so its icon is a plain one, it has no global shortcuts, no
+links open it, and its notifications go when it quits.
+
+Both have been tried on Ubuntu 26.04 on ARM only.
+
+`app.updates` does nothing on Linux yet.
 
 ### Updates
 

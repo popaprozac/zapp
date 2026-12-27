@@ -2342,7 +2342,14 @@ only through grants (below).
   a copy, so the next build can replace its own while the app runs, with
   `ZAPP_DEV_FOLDER` set to the app's folder for the files it loads. When
   `zapp dev` stops, it deletes the registry keys that have the app's links open
-  that copy, and leaves one that opens another by then. The relay passes requests and answers through as they are, and
+  that copy, and leaves one that opens another by then. On Linux it runs from
+  `build/dev/<name>`, a copy too, with `ZAPP_DEV_FOLDER`, and with `app-id`
+  and `url-schemes` beside it. A copy the desktop starts has no `ZAPP_DEV_FOLDER`,
+  and never stays: it hands its link to the running one, or drops it while
+  `zapp dev` builds. While `zapp dev` runs, `<app.id>.desktop` is in the user's
+  `~/.local/share/applications`, marked `NoDisplay` so the app list leaves it out
+  and `X-Zapp-Dev` so `zapp dev` knows its own: a file without that mark, such as
+  an installed copy's, stays as it is and is what the desktop goes by. The relay passes requests and answers through as they are, and
   opens each WebSocket to the dev server with the dev server's own origin:
   a dev server can refuse a live-reload socket from `zapp://app` (Bun's
   answers 403). It answers only requests for `127.0.0.1` at its own port,
@@ -2403,6 +2410,13 @@ only through grants (below).
   there. `z.json` names one platform, so an app whose target says
   `"platform": "macos"` stops with an error there; `zapp create` on Windows
   leaves it out. `app.dock` and `app.updates` do nothing on Windows yet.
+- On Linux, `zapp build` makes a folder, `build/linux/<name>`, since z's own
+  executable can be `build/<name>`. It has the executable, `app-id`,
+  `url-schemes` if the app has any, each `build.resources` folder, `app.icon` as `<app.id>.png`, and `<app.id>.desktop`,
+  which has the folder's full path and so is for this computer. It isn't put
+  where the desktop looks: that would be installing the app. `z.json` leaves out
+  `"platform"` and `"minimumVersion"`, as for Windows, and `app.dock` and
+  `app.updates` do nothing yet.
 - On macOS, `zapp package` makes `build/<name> <version>.dmg`, with the app and a link
   to `/Applications`, for other Macs to download. It takes `app.version`, the
   keychain's Developer ID Application certificate (`ZAPP_SIGN_IDENTITY` picks
@@ -2433,9 +2447,20 @@ only through grants (below).
   version with known hashes, and keeps it in `%LOCALAPPDATA%\zapp`; it isn't in
   this repository, since the license has each app's maker ship it.
   `app.windows.winui: "shared"` leaves it out.
-- `app` holds what every platform can use, and `app.macos` and `app.windows`
-  what only those can; there is no `app.linux` until that backend has a setting
-  to read, and naming it is an error like any unknown field.
+- On Linux, `zapp package` makes `build/<name> <version>.deb`. `src/deb.ts` puts
+  the folder `zapp build` made in `/opt/<app.id>`, with a `.desktop` file for that
+  place. `dpkg-shlibdeps` reads the executable and names the packages it needs,
+  each with the oldest version that has every function the app calls, so using a
+  newer GTK function than before leaves out the systems without it. An app needs
+  glibc 2.34, GTK 4.14, libadwaita 1.7 and WebKitGTK 2.40.
+  `app.linux.appImage: true` makes `build/<name> <version>.AppImage` too:
+  `src/appimage.ts` joins the AppImage project's runtime, at one version with
+  known hashes, and the app's folder in a squashfs. It has no copy of GTK or
+  WebKitGTK: those made on Ubuntu 26.04 need its glibc 2.43, WebKitGTK finds its
+  helper programs by fixed paths, and its security fixes wouldn't come. `AppRun`
+  asks `ldd` whether the system has them, and otherwise says what to install.
+- `app` holds what every platform can use, and `app.macos`, `app.windows` and
+  `app.linux` what only those can. An unknown field is an error.
   `app.icon` is a square PNG of at least 1024 pixels. `app.macos.icon`
   replaces it on macOS, and is a PNG or a `.icon` (Icon Composer's layered
   format). A PNG becomes `AppIcon.icns` with `sips` and `iconutil`, which

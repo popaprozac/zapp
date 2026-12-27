@@ -48,10 +48,11 @@ test("the page's @zapp/client is found from the new folder", () => {
   expect(existsSync(join(app.folder, "web", paths["@zapp/client/*"][0].replace("*", "shell")))).toBe(true);
 });
 
-test("an app made on Windows builds for the PC, not for macOS", () => {
+test("an app made on Windows or Linux builds for the PC, not for macOS", () => {
   const made = (platform: NodeJS.Platform) => json(join(create(join(folder, platform), { platform }).folder, "z.json")).target;
   expect(made("darwin")).toMatchObject({ platform: "macos", minimumVersion: "14.0" });
   expect(Object.keys(made("win32"))).toEqual(["name", "entry"]);
+  expect(Object.keys(made("linux"))).toEqual(["name", "entry"]);
 });
 
 test("hybrid and web start with the same page", () => {
