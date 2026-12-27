@@ -90,12 +90,17 @@ internal struct Global {
   title: String;   // what the desktop asks the user about
 }
 
+// A menu dbusmenu.zs answers for.
+internal class LinuxServed {
+  menu: i32;                           // or 0
+  opens: boolean;                      // a click on the tray does something besides opening it, which its first item does too
+  changes: u32;                        // how often it has
+}
+
 internal class LinuxTray {
   connection: Option<gnome.GObject>;   // while it shows
   shown: boolean;
-  menu: i32;                           // or 0
-  clicks: boolean;                     // a click does something besides opening the menu
-  changes: u32;                        // how often the menu has
+  readonly menu: LinuxServed;
   icon: String;                        // a name in the icon theme, a file's path, or "" for the app's own
   drawn: boolean;                      // that file is tray.zs's, to delete when the icon changes
   tip: String;
@@ -194,7 +199,7 @@ internal function desk(): Desk {
 internal function openDesk(): void {
   const loop = gnome.g_main_loop_new(null, 0);
   const sheet = gnome.gtk_css_provider_new();
-  const tray = new LinuxTray({ connection: Option.none, shown: false, menu: 0, clicks: true, changes: 1, icon: "", drawn: false, tip: "", title: "" });
+  const tray = new LinuxTray({ connection: Option.none, shown: false, menu: new LinuxServed({ menu: 0, opens: true, changes: 1 }), icon: "", drawn: false, tip: "", title: "" });
   const made = new Desk({ windows: Array<Option<LinuxWindow>>(Option.none), listener: Option.none, told: "", number: 0, place: 0, got: "", rows: Array<Option<LinuxRow>>(), waiting: Array<i32>(), filling: -1, dragged: -1, menus: Array<Option<LinuxMenu>>(Option.none), bar: 0, showing: Option.none, popped: 0, picked: -1, waits: false, dialog: Option.none, dialogs: 0, stores: Array<Store>(), request: Option.none, server: Option.none, quiet: 0, loop: loop, sheet: sheet, rules: Array<String>(), said: Array<String>(), token: "", begun: false, bus: Option.none, notices: Array<Notice>(), hears: false, portal: false, globals: Array<Global>(), sessions: 0, session: "", asked: "", client: "", leaves: 0, leaving: false, tray: tray, life: Option.none });
   let kept = made;
   kept.life = Option.some(root.initialize(move made));
