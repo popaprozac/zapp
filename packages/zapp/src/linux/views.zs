@@ -51,9 +51,15 @@ function label(): gnome.GObject {
   gnome.gtk_label_set_wrap_mode(made, gnome.PANGO_WRAP_WORD_CHAR);
   gnome.gtk_label_set_xalign(made, 0);
   gnome.gtk_label_set_yalign(made, 0);
-  const plain = gnome.pango_attr_list_from_string("0 -1 insert-hyphens false");
-  gnome.gtk_label_set_attributes(made, plain);
+  layAnew(made);
   return made;
+}
+
+// Has GTK lay a label's text out again, from its style as it is now. No hyphen
+// shows where a word is cut.
+function layAnew(in label: gnome.GObject): void {
+  const plain = gnome.pango_attr_list_from_string("0 -1 insert-hyphens false");
+  gnome.gtk_label_set_attributes(label, plain);
 }
 
 function field(window: i32, view: i32): gnome.GObject {
@@ -576,10 +582,27 @@ export function zapp_style(window: i32, view: i32, in look: String): void {
       } else {
         const text = own.kind == names.ZAPP_AREA ? copy own.inner : copy own.outer;
         styled.style = dress(text, copy own.style, in look);
-        if (own.kind == names.ZAPP_GLYPH) gnome.gtk_widget_queue_resize(own.outer);   // or it measures as it was until the next frame
+        restyled(own.outer);
+        if (own.kind == names.ZAPP_TEXT) layAnew(own.outer);   // its line height is in its layout
       }
     }
     none => {}
+  }
+}
+
+// GTK gives a widget its new style's font, and forgets its size, as it draws the
+// next frame. Zapp measures before that.
+function restyled(in widget: gnome.GObject): void {
+  const now = gnome.gtk_widget_create_pango_context(widget);
+  const kept = gnome.gtk_widget_get_pango_context(widget);
+  gnome.pango_context_set_font_description(kept, gnome.pango_context_get_font_description(now));
+  gnome.gtk_widget_queue_resize(widget);
+  let next = gnome.gtk_widget_get_first_child(widget);
+  while (true) {
+    const child = next;
+    if (child == null) return;
+    restyled(child);
+    next = gnome.gtk_widget_get_next_sibling(child);
   }
 }
 
