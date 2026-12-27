@@ -40,13 +40,18 @@ export trait Host {
   // button, or Control and a click), except while its menu opens on any
   // click.
   function addTray(inout this, clicked: @thread(main) (secondary: boolean) => void): NativeTray;
-  // The app's Dock icon. Hiding it also hides the app's menu bar and takes
-  // it out of the app switcher.
+  // The app's icon in the Dock, the taskbar or the desktop's dock. Only macOS
+  // hides it, and with it the app's menu bar and its place in the app
+  // switcher.
   function setDockShown(shown: boolean): void;
   function setDockBadge(in label: String): void;   // "" for none
-  // Items above the system's own when the user right-clicks the Dock icon;
-  // none for only the system's. Items settle after they run.
+  // Items above the system's own when the user right-clicks the icon; none for
+  // only the system's. Items settle after they run.
   function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
+  // Reads that menu's titles and states again. App calls it in an effect, so
+  // once more after each change of a signal they read, for a system that keeps
+  // the menu itself. macOS asks as the menu opens, so there it does nothing.
+  function refreshDockMenu(): void;
   // Registers each of `shortcuts` system-wide, in place of any before, and
   // calls `pressed` with a shortcut's index when the user presses it, in
   // whatever app is in front. `titles` says what each does, "" for none, for

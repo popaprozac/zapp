@@ -1,5 +1,5 @@
 // The desktop's services, which answer over D-Bus: notifications, global
-// shortcuts and the tray. What they're given is GVariant's text, as in
+// shortcuts, the tray and the dock. What they're given is GVariant's text, as in
 // ('Zapp', uint32 1).
 @thread(main);
 

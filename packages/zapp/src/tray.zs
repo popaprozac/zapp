@@ -31,17 +31,25 @@ export struct Tray {
   onClick?: @thread(main) () => void;
 }
 
-// The app's Dock icon. Its closures are read again whenever a signal they
-// read changes.
+// The app's icon in the Dock, in Windows' taskbar, or in a Linux desktop's dock.
+// Its closures are read again whenever a signal they read changes.
 export struct Dock {
   // Whether the Dock shows the icon; unset, as zapp.json's app.dock says.
   // Hiding it also hides the app's menu bar and takes the app out of the
-  // app switcher.
+  // app switcher. Only macOS: elsewhere the icon is there while a window is.
   shown?: @thread(main) () => boolean throws NotReady;
   // "" for none. macOS draws it only for an app the user lets show
   // notifications with badges: zapp/notification's requestPermission asks.
+  // Windows has room for two characters: a number over 99 is "99+" there, and
+  // a longer text a plain dot. Linux shows only whole numbers.
   badge?: @thread(main) () => String throws NotReady;
-  menu?: Menu;   // items above the system's own on a right-click on the icon
+  // Items above the system's own on a right-click on the icon. On Windows and
+  // Linux their titles and states follow only signals, not plain fields.
+  // Windows keeps the items when the app ends: one then starts the app, which
+  // runs it if the item still has that title. It can't gray one, so an item
+  // that isn't enabled is left out, and a submenu's items are in the list
+  // itself, between two lines.
+  menu?: Menu;
 }
 
 // A tray App.tray made: its icon, the effects that keep it current, and its

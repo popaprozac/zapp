@@ -6,6 +6,7 @@ import { Color, Font, TextStyle } from "../src/host.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
 import { iconLook, textLook } from "../src/linux/look.zs";
 import { actionIn, busName, noticeOf, objectPath, plain, portalNotice, quoted, quotedList } from "../src/linux/notice.zs";
+import { badgeText } from "../src/linux/words.zs";
 
 test "a notification's text keeps what the app wrote" {
   const both = Notification({ id: "a", title: "Tom & 'Jo' <3", subtitle: "one", body: "<b>two</b> \\ é" });
@@ -53,4 +54,14 @@ test "an icon is as tall as its text, or as the room it fills" {
   const text = textLook(in font, Color.label, false);
   expect(iconLook(in font, Color.label, false, 0)).toEqual(`${text} -gtk-icon-size: 1.1em;`);
   expect(iconLook(in font, Color.label, false, 48)).toEqual(`${text} -gtk-icon-size: 48px;`);
+}
+
+test "a dock's badge is a whole number" {
+  expect(badgeText("128")).toEqual("128");
+  expect(badgeText("0")).toEqual("0");
+  expect(badgeText("")).toEqual("");
+  expect(badgeText("007")).toEqual("");   // GVariant would read it by eights
+  expect(badgeText("99+")).toEqual("");
+  expect(badgeText("-1")).toEqual("");
+  expect(badgeText("9223372036854775808")).toEqual("");   // more than a dock can hold
 }

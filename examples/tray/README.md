@@ -29,4 +29,4 @@ changes.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Works, without the badge and the Dock menu; it shows the app's icon, with the count in its tooltip | Works, without the badge and the Dock menu; it shows the app's icon, and the panel opens in the middle of the screen, as Wayland lets no app place a window |
+| Works | Works, with the count in the icon's tooltip. With no window it has no taskbar button, so **Show in Dock** does nothing | Works. With no window it has no icon in the dock, so **Show in Dock** does nothing. The panel opens in the middle of the screen, as Wayland lets no app place a window |

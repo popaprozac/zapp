@@ -10,53 +10,66 @@ static ULONGLONG win_tray_left, win_tray_keyed;   // when a click on the icon cl
 static RECT win_panel_by;          // the icon when the panel opened: Windows then hides it among the others again
 static IFlyoutBase *win_tray_flyout;
 
-// An icon of the pixels' shapes, in the taskbar's color, as macOS draws one in
-// the menu bar's.
-static HICON win_tray_make(DWORD *pixels, UINT size) {
-  DWORD light = 0, length = sizeof light;
-  RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"SystemUsesLightTheme", RRF_RT_REG_DWORD, NULL, &light, &length);
-  for (size_t i = 0; i < (size_t)size * size; i++) pixels[i] = (pixels[i] & 0xff000000) | (light ? 0 : 0xffffff);
+static HICON win_icon_of(DWORD *pixels, UINT size) {
   ICONINFO parts = { .fIcon = TRUE, .hbmMask = CreateBitmap((int)size, (int)size, 1, 1, NULL), .hbmColor = CreateBitmap((int)size, (int)size, 1, 32, pixels) };
   HICON made = CreateIconIndirect(&parts);
   DeleteObject(parts.hbmMask);
   DeleteObject(parts.hbmColor);
   return made;
 }
+// `text` in the middle of a square this big, white on black: how much of each
+// pixel it covers.
+static DWORD *win_ink(HFONT font, const wchar_t *text, UINT size) {
+  BITMAPINFO about = { .bmiHeader = { .biSize = sizeof about.bmiHeader, .biWidth = (LONG)size, .biHeight = -(LONG)size, .biPlanes = 1, .biBitCount = 32 } };
+  DWORD *ink = calloc((size_t)size * size, sizeof *ink), *pixels = NULL;
+  HDC to = CreateCompatibleDC(NULL);
+  HBITMAP bitmap = CreateDIBSection(to, &about, DIB_RGB_COLORS, (void **)&pixels, NULL, 0);
+  if (bitmap) {
+    HGDIOBJ blank = SelectObject(to, bitmap), plain = SelectObject(to, font);
+    SetBkMode(to, TRANSPARENT);
+    SetTextColor(to, 0xffffff);
+    RECT whole = { 0, 0, (LONG)size, (LONG)size };
+    DrawTextW(to, text, -1, &whole, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+    GdiFlush();
+    memcpy(ink, pixels, (size_t)size * size * sizeof *ink);
+    SelectObject(to, plain);
+    SelectObject(to, blank);
+    DeleteObject(bitmap);
+  }
+  DeleteDC(to);
+  return ink;
+}
+
+// An icon of the pixels' shapes, in the taskbar's color, as macOS draws one in
+// the menu bar's.
+static HICON win_tray_make(DWORD *pixels, UINT size) {
+  DWORD light = 0, length = sizeof light;
+  RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"SystemUsesLightTheme", RRF_RT_REG_DWORD, NULL, &light, &length);
+  for (size_t i = 0; i < (size_t)size * size; i++) pixels[i] = (pixels[i] & 0xff000000) | (light ? 0 : 0xffffff);
+  return win_icon_of(pixels, size);
+}
 // The character of Windows' icon font, Windows 10's where there's no Windows
 // 11's, as an icon this big. GDI draws it, so an app without WinUI has it too.
 static HICON win_tray_write(const wchar_t *letter, UINT size) {
-  BITMAPINFO about = { .bmiHeader = { .biSize = sizeof about.bmiHeader, .biWidth = (LONG)size, .biHeight = -(LONG)size, .biPlanes = 1, .biBitCount = 32 } };
-  DWORD *pixels = NULL;
-  HDC to = CreateCompatibleDC(NULL);
-  HBITMAP bitmap = CreateDIBSection(to, &about, DIB_RGB_COLORS, (void **)&pixels, NULL, 0);
-  if (!bitmap) {
-    DeleteDC(to);
-    return NULL;
-  }
-  HGDIOBJ blank = SelectObject(to, bitmap), plain = GetCurrentObject(to, OBJ_FONT);
+  HDC screen = GetDC(NULL);
+  HGDIOBJ plain = GetCurrentObject(screen, OBJ_FONT);
   HFONT font = NULL;
   static const wchar_t *const fonts[] = { L"Segoe Fluent Icons", L"Segoe MDL2 Assets" };
   wchar_t found[LF_FACESIZE] = L"";
   for (int i = 0; i < 2; i++) {
     font = CreateFontW(-(int)size, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, fonts[i]);
-    SelectObject(to, font);
-    GetTextFaceW(to, LF_FACESIZE, found);   // another font's when the PC lacks it
+    SelectObject(screen, font);
+    GetTextFaceW(screen, LF_FACESIZE, found);   // another font's when the PC lacks it
+    SelectObject(screen, plain);
     if (i || !lstrcmpiW(found, fonts[i])) break;
-    SelectObject(to, plain);
     DeleteObject(font);
   }
-  SetBkMode(to, TRANSPARENT);
-  SetTextColor(to, 0xffffff);
-  RECT whole = { 0, 0, (LONG)size, (LONG)size };
-  DrawTextW(to, letter, -1, &whole, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
-  GdiFlush();
-  for (size_t i = 0; i < (size_t)size * size; i++) pixels[i] = pixels[i] << 24;   // as bright as it covers
+  ReleaseDC(NULL, screen);
+  DWORD *pixels = win_ink(font, letter, size);
+  for (size_t i = 0; i < (size_t)size * size; i++) pixels[i] <<= 24;   // as bright as it covers
   HICON made = win_tray_make(pixels, size);
-  SelectObject(to, plain);
-  SelectObject(to, blank);
+  free(pixels);
   DeleteObject(font);
-  DeleteObject(bitmap);
-  DeleteDC(to);
   return made;
 }
 // The image, as an icon this big.

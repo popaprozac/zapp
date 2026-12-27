@@ -6,6 +6,22 @@ export const systemName: String = "Windows";
 export const quitTitle: String = "Exit";
 export const trashName: String = "the Recycle Bin";
 
+// What can be read on the taskbar's small badge: two characters, "99+" for a
+// number over 99, or a dot for a longer text.
+export function badgeText(in label: String): String {
+  let characters: usize = 0;
+  let digits = true;
+  let index: usize = 0;
+  while (index < label.byteLength) {
+    const byte = label.byteAt(index);
+    if (byte < 128 || byte >= 192) characters = characters + 1;   // not inside one
+    if (byte < 48 || byte > 57) digits = false;
+    index = index + 1;
+  }
+  if (characters <= 2) return copy label;
+  return digits || label == "99+" ? "99+" : "•";
+}
+
 // The keys a standard item shows; "" for none.
 export function roleKeys(role: MenuRole): String {
   return match (role) {

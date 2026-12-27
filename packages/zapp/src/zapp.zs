@@ -668,7 +668,8 @@ export class App {
     this.settle();
   }
 
-  // Sets the app's Dock icon, as Dock says; the last call wins.
+  // Sets the app's icon in the Dock, or in the taskbar or dock of Windows and
+  // Linux, as Dock says; the last call wins.
   function dock(inout this, dock: Dock): void {
     match (this.dockOwner) {
       some(owner) => owner.dispose();
@@ -678,10 +679,12 @@ export class App {
     const quits = weak this;
     this.host.setDockMenu(in dock.menu, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
     if (!hasBadge(in dock)) this.host.setDockBadge("");   // a badge an earlier Dock set
-    // One effect, so the badge is set again after each show: macOS clears
-    // it when the icon comes back.
+    // One effect for both, so the badge is set again after each show: macOS
+    // clears it when the icon comes back.
     let effects = Array<@thread(main) () => void throws NotReady>();
     effects.push(dockEffect(weak this, dock.shown, dock.badge));
+    const reads = weak this;
+    effects.push(move (): void => dockMenuApp(in reads));
     const running = new DockEffects({ items: effects });
     const rt = this.rt;
     this.dockOwner = Option.some(this.rt.root(move (): void => {
@@ -727,6 +730,10 @@ export class App {
 
   internal function badgeDock(in label: String): void {
     this.host.setDockBadge(in label);
+  }
+
+  internal function readDockMenu(): void {
+    this.host.refreshDockMenu();
   }
 
   // Calls `handle` with each URL the app is asked to open: a link with one of
@@ -1216,6 +1223,15 @@ function dockBadgeApp(in link: Weak<App>, in label: String): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(app) => app.badgeDock(in label);
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function dockMenuApp(in link: Weak<App>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.readDockMenu();
     failure(error) => {}
   }
 }

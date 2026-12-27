@@ -31,10 +31,10 @@ export { noticeOf } from "../windows/toast.zs";
 export { noticeOf } from "../linux/notice.zs";
 
 @if(target.windows)
-export { keyCode, quitTitle, roleKeys, systemName, trashName } from "../windows/words.zs";
+export { badgeText, keyCode, quitTitle, roleKeys, systemName, trashName } from "../windows/words.zs";
 
 @if(target.linux)
-export { keyCode, quitTitle, roleKeys, systemName, trashName } from "../linux/words.zs";
+export { badgeText, keyCode, quitTitle, roleKeys, systemName, trashName } from "../linux/words.zs";
 
 @if(target.windows)
 export { answerText, appName, eventText, fontFamily, resourceFolder, screenName, serverUrl, showNotice } from "../windows/texts.zs";

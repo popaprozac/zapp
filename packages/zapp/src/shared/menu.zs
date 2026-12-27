@@ -8,6 +8,7 @@ import { Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Key, Submenu } from "../
 import { MessageOptions, PageMenuItem, PagePopup } from "../platform.zs";
 import { message } from "./dialog.zs";
 import { keysText, modifiersOf } from "./keys.zs";
+import { ListedItem, isLineOf, listOf } from "./listed.zs";
 import names from "./names.h";
 @if(!target.linux)
 import native from "./native.h";
@@ -20,6 +21,7 @@ import { appName, keyCode, quitTitle, roleKeys } from "./system.zs";
 class Item {
   entry: Option<MenuEntry>;
   role: Option<MenuRole>;
+  parent: i32;
 }
 
 @thread(main)
@@ -75,6 +77,44 @@ internal class SharedMenu {
     return 0;
   }
 
+  // The menu as listed.zs's text, with its titles and states read now.
+  internal function list(): String {
+    let all = Array<ListedItem>();
+    let index: usize = 0;
+    while (index < this.items.length) {
+      all.push(this.listed(index));
+      index = index + 1;
+    }
+    return listOf(in all);
+  }
+
+  private function listed(index: usize): ListedItem {
+    const item = this.items[index];
+    match (in item.entry) {
+      some(own) => return new ListedItem({ title: own.title(), parent: item.parent, flags: flagsOf(in own) });
+      none => {}
+    }
+    const role = item.role;
+    return match (role) {
+      some(standard) => new ListedItem({ title: roleTitle(standard), parent: item.parent, flags: roleReady(standard) ? names.ZAPP_ITEM_ON : 0 });
+      none => new ListedItem({ title: "", parent: item.parent, flags: 0 });
+    };
+  }
+
+  // The user chose `line` of a list(), which may be from before this menu or
+  // this run: only an item that still has its title there runs.
+  internal function choose(in line: String): void {
+    let index: usize = 0;
+    while (index < this.items.length) {
+      const item = this.listed(index);
+      if (isLineOf(in line, index, in item.title)) {
+        const ran = this.heard(names.ZAPP_CHOSEN, i32(index));
+        return;
+      }
+      index = index + 1;
+    }
+  }
+
   private function act(role: MenuRole): void {
     const window = native.zapp_in_front();
     match (role) {
@@ -108,7 +148,7 @@ internal class SharedMenu {
     match (in item) {
       item(entry) => {
         const title = entry.title();
-        const at = this.put(parent, names.ZAPP_ITEM, in title, flagsOf(in entry), new Item({ entry: Option.some(copy entry), role: Option.none }));
+        const at = this.put(parent, names.ZAPP_ITEM, in title, flagsOf(in entry), new Item({ entry: Option.some(copy entry), role: Option.none, parent: parent }));
         match (in entry.shortcut) {
           some(shortcut) => {
             const shown = keysText(in shortcut);
@@ -119,7 +159,7 @@ internal class SharedMenu {
       }
       submenu(submenu) => this.addSubmenu(in submenu.title, in submenu.items, parent);
       separator => {
-        const at = this.put(parent, names.ZAPP_SEPARATOR, "", 0, new Item({ entry: Option.none, role: Option.none }));
+        const at = this.put(parent, names.ZAPP_SEPARATOR, "", 0, new Item({ entry: Option.none, role: Option.none, parent: parent }));
       }
       role(role) => this.addRole(role, parent);
       app => {
@@ -147,7 +187,7 @@ internal class SharedMenu {
   }
 
   private function addSubmenu(inout this, in title: String, in items: Array<MenuItem>, parent: i32): void {
-    const at = this.put(parent, names.ZAPP_SUBMENU, in title, 0, new Item({ entry: Option.none, role: Option.none }));
+    const at = this.put(parent, names.ZAPP_SUBMENU, in title, 0, new Item({ entry: Option.none, role: Option.none, parent: parent }));
     this.add(in items, at);
   }
 
@@ -155,7 +195,7 @@ internal class SharedMenu {
   private function addRole(inout this, role: MenuRole, parent: i32): void {
     const title = roleTitle(role);
     if (title == "") return;
-    const at = this.put(parent, names.ZAPP_ITEM, in title, names.ZAPP_ITEM_ON, new Item({ entry: Option.none, role: Option.some(role) }));
+    const at = this.put(parent, names.ZAPP_ITEM, in title, names.ZAPP_ITEM_ON, new Item({ entry: Option.none, role: Option.some(role), parent: parent }));
     const keys = roleKeys(role);
     if (keys != "") native.zapp_menu_keys(this.number, at, keys, 0, 0);
   }

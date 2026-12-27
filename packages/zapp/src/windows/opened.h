@@ -39,6 +39,16 @@ static const wchar_t *win_link(void) {
   return link;
 }
 
+// The line of the taskbar's menu (taskbar.h) that started this copy, or "".
+// It's all of the command line, and a link starts with its scheme or a quote,
+// so none can pass for one.
+#define WIN_ITEM L"--item "
+static const wchar_t *win_item_line(void) {
+  const wchar_t *given = PathGetArgsW(GetCommandLineW());
+  given += wcsspn(given, L" ");
+  return wcsncmp(given, WIN_ITEM, wcslen(WIN_ITEM)) ? L"" : given + wcslen(WIN_ITEM);
+}
+
 // Has the app's links open this .exe: the last copy of an app to run gets
 // them. An app with no schemes writes nothing.
 static void win_links_register(void) {
@@ -68,13 +78,15 @@ static void win_opened(wchar_t *link) {
   win_tell(ZAPP_OPENED, 0, shows, link);
   free(link);
 }
-// What another copy of the app sent before it ended: a link, or "" when the
-// user only opened the app again.
+// What another copy of the app sent before it ended: a line of the taskbar's
+// menu, a link, or "" when the user only opened the app again.
 static LRESULT win_opened_again(const COPYDATASTRUCT *sent) {
-  const wchar_t *link = sent->lpData;
-  size_t length = sent->cbData / sizeof *link;
-  if (sent->dwData != ZAPP_OPENED || !length || link[length - 1] || (*link && !win_is_link(link))) return FALSE;
-  win_open_later(link);
+  const wchar_t *text = sent->lpData;
+  size_t length = sent->cbData / sizeof *text;
+  if (!length || text[length - 1]) return FALSE;
+  if (sent->dwData == ZAPP_LISTED) return PostMessageW(win_app, WM_APP, ZAPP_LISTED, (LPARAM)_wcsdup(text));   // Z checks it against the menu
+  if (sent->dwData != ZAPP_OPENED || (*text && !win_is_link(text))) return FALSE;
+  win_open_later(text);
   return TRUE;
 }
 
@@ -95,8 +107,8 @@ static void win_one_copy(wchar_t name[40]) {
   wchar_t path[2048];
   GetModuleFileNameW(NULL, path, 2048);
   win_copy_name(path, name);
-  const wchar_t *link = win_link();
-  COPYDATASTRUCT sent = { .dwData = ZAPP_OPENED, .cbData = (DWORD)((wcslen(link) + 1) * sizeof *link), .lpData = (void *)link };
+  const wchar_t *link = win_link(), *item = win_item_line(), *text = *item ? item : link;
+  COPYDATASTRUCT sent = { .dwData = *item ? ZAPP_LISTED : ZAPP_OPENED, .cbData = (DWORD)((wcslen(text) + 1) * sizeof *text), .lpData = (void *)text };
   // The first copy may still be starting or already be ending, so try for a
   // while. One that hangs, or runs as administrator, leaves this copy to run.
   for (ULONGLONG until = GetTickCount64() + 10000; GetTickCount64() < until; Sleep(50)) {
@@ -112,9 +124,9 @@ static void win_one_copy(wchar_t name[40]) {
     if (SendMessageTimeoutW(first, WM_COPYDATA, 0, (LPARAM)&sent, SMTO_NORMAL, 5000, &took) && took) ExitProcess(0);
   }
 #ifndef NDEBUG
-  // A link, or a click on a notification, can come while `zapp dev` builds the
-  // app. Windows starts the last build for it, with the link or -Embedding,
-  // and that would then be in the new one's way.
-  if (!_wgetenv(L"ZAPP_DEV_FOLDER") && (*link || wcsstr(GetCommandLineW(), L" -Embedding"))) ExitProcess(0);
+  // A link, a click on a notification, or an item of the taskbar's menu can
+  // come while `zapp dev` builds the app. Windows starts the last build for
+  // it, and that would then be in the new one's way.
+  if (!_wgetenv(L"ZAPP_DEV_FOLDER") && (*text || wcsstr(GetCommandLineW(), L" -Embedding"))) ExitProcess(0);
 #endif
 }

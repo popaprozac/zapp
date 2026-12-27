@@ -1,5 +1,5 @@
-// A menu the desktop draws, the tray's, as com.canonical.dbusmenu describes it
-// over D-Bus.
+// Menus the desktop draws, as com.canonical.dbusmenu describes them over
+// D-Bus: the tray's, and the one of the app's icon in the dock.
 @thread(main);
 
 import names from "../shared/names.h";

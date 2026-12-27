@@ -10,12 +10,14 @@ import { NavigationTarget } from "../src/navigation.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
 import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, schemeOf } from "../src/shared/files.zs";
 import { keysText, modifiersOf } from "../src/shared/keys.zs";
+import { ListedItem, isLineOf, listOf } from "../src/shared/listed.zs";
+import names from "../src/shared/names.h";
 import { byteOf } from "../src/shared/color.zs";
 import { clickOn, partName } from "../src/shared/notice.zs";
 import { iconText } from "../src/windows/icons.zs";
 import { boxLook, buttonLook, iconLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
 import { noticeOf } from "../src/windows/toast.zs";
-import { keyCode } from "../src/windows/words.zs";
+import { badgeText, keyCode } from "../src/windows/words.zs";
 
 function file(address: String): String {
   match (pageFile(in address)) {
@@ -203,4 +205,46 @@ function clicked(name: String, text: String): String {
     some(click) => return `${click.id}|${click.action}|${click.text}`;
     none => return "none";
   }
+}
+
+test "a badge says what fits on it" {
+  expect(badgeText("")).toEqual("");
+  expect(badgeText("0")).toEqual("0");
+  expect(badgeText("99")).toEqual("99");
+  expect(badgeText("100")).toEqual("99+");
+  expect(badgeText("99+")).toEqual("99+");
+  expect(badgeText("éé")).toEqual("éé");
+  expect(badgeText("new")).toEqual("•");
+}
+
+function listed(title: String, parent: i32, flags: i32): ListedItem {
+  return new ListedItem({ title: title, parent: parent, flags: flags });
+}
+
+test "the taskbar's menu has what can be chosen, in groups" {
+  const on = names.ZAPP_ITEM_ON;
+  const items = Array<ListedItem>(
+    listed("", -1, 0),                            // a line at the top is left out
+    listed("New Note", -1, on),
+    listed("Sync", -1, 0),                        // off
+    listed("Secret", -1, on | names.ZAPP_ITEM_HIDDEN),
+    listed("Muted", -1, on | names.ZAPP_ITEM_CHECKED),
+    listed("", -1, 0),                            // a submenu
+    listed("One", 5, on),
+    listed("Two\n7 Three", 5, on),                // it would pass for two
+    listed("Quit", -1, on),
+    listed("", -1, 0),
+  );
+  expect(listOf(in items)).toEqual("1 New Note\n4 ✓ Muted\n\n6 One\n\n8 Quit");
+  const none = Array<ListedItem>();
+  expect(listOf(in none)).toEqual("");
+}
+
+test "a line from an older menu runs only the item it was" {
+  expect(isLineOf("1 New Note", 1, "New Note")).toEqual(true);
+  expect(isLineOf("4 ✓ Muted", 4, "Muted")).toEqual(true);
+  expect(isLineOf("4 Muted", 4, "Muted")).toEqual(true);
+  expect(isLineOf("1 New Note", 2, "New Note")).toEqual(false);
+  expect(isLineOf("1 New Note", 1, "Delete All")).toEqual(false);
+  expect(isLineOf("5 ", 5, "")).toEqual(false);
 }
