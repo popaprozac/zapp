@@ -516,10 +516,12 @@ export class App {
     const asks = weak app;
     const leaves = weak app;
     const updates = new Updating({
+      found: Option.none,
       version: "",
       folder: "",
-      making: "",
+      exe: "",
       shown: app.rt.signal(""),
+      progress: app.rt.signal(Option<f64>.none),
       busy: false,
       askToQuit: move (done: @thread(main) (agreed: boolean) => void): void => systemQuitting(in asks, done),
       leave: move (): void => stopApp(in leaves),

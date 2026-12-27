@@ -241,6 +241,7 @@ the pages, [for this computer](#on-linux).
 | `app.windows.winui` | `"shared"` keeps WinUI out of the setup `zapp package` makes, so the app needs the PC's; see [On Windows](#on-windows). Optional. |
 | `app.linux.appImage` | `true` has `zapp package` make an AppImage beside the `.deb`; see [On Linux](#on-linux-1). Optional. |
 | `app.updates` | The `https` address of the folder an app gets its updates from; see [Updates](#updates). Optional. |
+| `app.updateKey` | The public half of the key that signs updates for Windows; `zapp update-key` puts it there, see [On Windows](#on-windows). Optional. |
 | `build.command` | Builds the pages; runs like `dev.command`. Optional. |
 | `build.resources` | Folders to copy into `Contents/Resources`, or beside the .exe: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
 
@@ -322,7 +323,8 @@ the app for that user, without an administrator, and starts it. The app goes in
 `%LOCALAPPDATA%\Programs\<app.id>`, in the Start menu, and in Settings > Apps,
 where Uninstall takes all of it back and offers to delete what the app saved. A
 newer setup replaces the app: it has a copy that's open quit first, and each of
-its windows can ask, as when the user quits.
+its windows can ask, as when the user quits. An older one asks before it replaces
+a newer app.
 
 Set `ZAPP_SIGN_COMMAND` to the command that signs a file with your certificate,
 as you'd type it in Command Prompt:
@@ -357,7 +359,22 @@ Microsoft's download, about 125 MB. The same goes for WebView2, which shows
 pages: it always comes from the PC, and Windows 11 has it.
 
 The setup is one file that starts by itself, so an app that links a .dll of its
-own can't be packaged this way. `app.updates` does nothing on Windows yet.
+own can't be packaged this way.
+
+Apps don't take updates on Windows yet; `zapp package` can already make the
+files for them. For that, set `app.updates`, then make the app's key, once:
+
+```sh
+zapp update-key
+```
+
+It puts the public half in `zapp.json` and the private half in
+`.zapp/keys/<app.id>.pem` in your user folder. Keep a copy of that file
+somewhere safe, and out of the project: anyone who has it can sign an update.
+On a build server, put its text in `ZAPP_UPDATE_KEY`. `zapp package` then fills
+`build/updates` with the setup, a patch from the release `app.updates` serves,
+and `update-windows-arm64.json` or `update-windows-x64.json`, a signed listing
+of both.
 
 ### On Linux
 
@@ -426,8 +443,8 @@ it moves to whatever the repository releases next.
 - `Notes-1.1.0.update`: the whole app, compressed.
 - `Notes-1.0.0-to-1.1.0.update`: a patch, with only what changed since the
   release that address serves now.
-- `update-macos.json`: names the two, the new version, and the oldest macOS it
-  runs on.
+- `update-macos.json`: names the two and their sizes, the new version, and the
+  oldest macOS it runs on.
 
 To release, upload the `.update` files first and `update-macos.json` last: an
 app looks for a new version there. On GitHub,
@@ -436,17 +453,37 @@ it, and apps can still get the old one for a few minutes. Keep the whole app of
 the last release in place until the next `zapp package`, which makes its patch
 from it. Raise `app.version` for each release; an app only takes a higher one.
 
-The app says when to look and when to install, with `zapp/updates`:
+The app says when to look, when to download and when to install, with
+`zapp/updates`:
 
 ```ts
-import { checkForUpdate, installUpdate, updateReady } from "zapp/updates";
+import { checkForUpdate, downloadUpdate, installUpdate, updateProgress, updateReady } from "zapp/updates";
 
-app.spawn(async (): void => {
-  const found = attempt await checkForUpdate();   // downloads it and checks it
-});
-// in a view: updateReady() is the version that waits, or none
-<Button onPress={spawn(async (): void => { const installed = attempt await installUpdate(); })}>Restart to update</Button>
+async function update(): void throws UpdateError {
+  const found = try await checkForUpdate();
+  match (found) {
+    some(newer) => try await downloadUpdate();   // newer.version, and newer.size in bytes
+    none => {}
+  }
+}
 ```
+
+`downloadUpdate()` also checks what came and gets it ready. In a view,
+`updateProgress()` is how much has come, from 0 to 1, and none when nothing is
+downloading; `updateReady()` is the version that waits for `installUpdate()`:
+
+```tsx
+<Show when={(updateProgress() ?? -1) >= 0}>
+  <Progress value={updateProgress() ?? 0} />
+</Show>
+<Show when={(updateReady() ?? "") != ""}>
+  <Button onPress={restart()}>Restart to update</Button>
+</Show>
+```
+
+To download without asking, call both from `app.spawn` at the start and show
+only the second. To ask first, show the version and size `checkForUpdate()`
+found and call `downloadUpdate()` from a button.
 
 A copy gets the patch when it has the version the patch starts from, and the
 whole app when it's older or the patch doesn't work. It installs only an app

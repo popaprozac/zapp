@@ -38,6 +38,7 @@ export class AppState {
   wakes: Signal<i32>;           // how many times the computer woke since launch
   posted: Signal<i32>;          // how many notifications Z has posted
   updates: Signal<String>;      // how the last look for an update went
+  newer: Signal<String>;        // the version it found, "" for none
   last: Signal<String>;         // the page's last line, sent over a channel
 
   // Call it once, after App.create().
@@ -66,6 +67,7 @@ export class AppState {
       wakes: signal(i32(0)),
       posted: signal(i32(0)),
       updates: signal("Not checked yet"),
+      newer: signal(""),
       last: signal("What the page does shows here"),
     });
   }

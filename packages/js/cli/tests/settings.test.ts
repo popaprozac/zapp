@@ -64,6 +64,7 @@ test("a bad bundle identifier, name, or resource path is an error", () => {
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["notes://"] } }`)).toThrow(`"app.urlSchemes"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["2notes"] } }`)).toThrow(`"app.urlSchemes"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "dock": "no" } }`)).toThrow(`"app.dock"`);
+  expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "updateKey": "short" } }`)).toThrow(`"app.updateKey" must be the key that zapp update-key puts there`);
   for (const updates of ["http://example.com/notes", "https://", "https://example.com/notes?a=1", 1]) {
     expect(() => parseSettings(JSON.stringify({ app: { id: "com.example.notes", updates } }))).toThrow(`"app.updates"`);
   }

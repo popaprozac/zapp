@@ -15,7 +15,7 @@ import { NamedWindow, OpenWindow, TitleBar, Window, WindowShortcut, allWindows, 
 import { Key, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
 import { NotificationClick } from "../src/notification.zs";
-import { checkForUpdate, installUpdate, updateReady } from "../src/updates.zs";
+import { checkForUpdate, downloadUpdate, installUpdate, updateProgress, updateReady } from "../src/updates.zs";
 import { Log, RecordingHost, testScreen } from "./recording.zs";
 
 @thread(main)
@@ -546,10 +546,15 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
   spawn(async move (): void => {
     const found = attempt await checkForUpdate();
     match (found) {
-      success(version) => match (version) {
-        some(number) => seen.add(copy number);
+      success(update) => match (update) {
+        some(newer) => seen.add(copy newer.version);
         none => seen.add("no update");
       }
+      failure(error) => seen.add(copy error.message);
+    }
+    const downloaded = attempt await downloadUpdate();
+    match (downloaded) {
+      success => seen.add("downloaded");
       failure(error) => seen.add(copy error.message);
     }
     const installed = attempt await installUpdate();
@@ -558,8 +563,9 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
       failure(error) => seen.add(copy error.message);
     }
   });
-  expect(seen.take()).toEqual("no update\nno update is ready: checkForUpdate() gets one");
+  expect(seen.take()).toEqual("no update\nno update to download: checkForUpdate() looks for one\nno update is ready: downloadUpdate() gets one");
   expect(updateReady() ?? "none").toEqual("none");
+  expect(updateProgress() ?? -1).toEqual(f64(-1));
   // A window moved to another display shows it in allWindows().
   host.windows[3].moveToScreen(2);
   const windows = allWindows();

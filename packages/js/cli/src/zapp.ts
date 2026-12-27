@@ -3,7 +3,8 @@
 // from the folder with zapp.json and z.json: `zapp add web` gives the app a web
 // page; `zapp dev` runs the app against its dev server; `zapp build` makes the
 // app; `zapp package` signs it and puts it in a .dmg that Apple has checked, on
-// Windows in a setup, or on Linux, unsigned, in a .deb.
+// Windows in a setup, or on Linux, unsigned, in a .deb; `zapp update-key` makes
+// the key that signs the app's updates on Windows.
 
 import { parseArgs } from "node:util";
 import { ZxError } from "../../zx/src/zx.ts";
@@ -12,13 +13,14 @@ import { ask } from "./ask.ts";
 import { BuildError, build } from "./build.ts";
 import { type Choices, CreateError, check, create } from "./create.ts";
 import { DevError, dev } from "./dev.ts";
+import { makeUpdateKey } from "./key.ts";
 import { packageApp } from "./package.ts";
 import { SettingsError } from "./settings.ts";
 
 const usage = `usage:
   zapp create <folder> [--template native|hybrid|web] [--framework none|react|solid|svelte|vue]
                        [--server bun|vite] [--manager bun|npm]
-  zapp add web | zapp dev | zapp build | zapp package [--unsigned]   (from the folder with zapp.json and z.json)`;
+  zapp add web | zapp dev | zapp build | zapp package [--unsigned] | zapp update-key   (from the folder with zapp.json and z.json)`;
 const command = process.argv[2];
 
 if (command === "help" || command === "--help" || command === "-h") {
@@ -33,7 +35,7 @@ if (command === "add") {
   await addPage(process.argv.slice(3));
   process.exit(0);
 }
-if (command !== "dev" && command !== "build" && command !== "package") {
+if (command !== "dev" && command !== "build" && command !== "package" && command !== "update-key") {
   console.error(usage);
   process.exit(1);
 }
@@ -45,7 +47,12 @@ if (command === "package" && process.argv.length > (unsigned ? 4 : 3)) {
 }
 try {
   if (command === "dev") process.exit(await dev(process.cwd()));
-  console.log(`built ${command === "build" ? await build(process.cwd()) : await packageApp(process.cwd(), { unsigned })}`);
+  if (command === "update-key") {
+    console.log(`zapp.json has the public half of the app's update key. The private half is ${await makeUpdateKey(process.cwd())}
+
+Keep a copy of that file somewhere safe, and out of the project. Without it, the
+copies people have can't update; anyone who has it can put a program on their PCs.`);
+  } else console.log(`built ${command === "build" ? await build(process.cwd()) : await packageApp(process.cwd(), { unsigned })}`);
 } catch (error) {
   // ZxError: a path dependency's z.json that isn't JSON, found as zapp dev starts.
   if (error instanceof SettingsError || error instanceof DevError || error instanceof BuildError || error instanceof ZxError) {

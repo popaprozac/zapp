@@ -2,15 +2,18 @@
 // the release before it. Both are one format, which packages/zapp's
 // updates.zs applies; a whole app is a patch that starts from nothing.
 //
-// The file is the length of what follows once decompressed, then a Brotli
-// stream of: the header's length, the header (JSON), the differences, the
-// additions. Both lengths are 4 bytes, little endian. The files that changed
+// Decompressed, the file is: the header's length, the header (JSON), the
+// differences, the additions. macOS gets it as a Brotli stream after its
+// length once decompressed, and Windows as its own compressor packs it, where
+// the whole app is the setup instead (setup.ts). Both lengths are 4 bytes,
+// little endian. The files that changed
 // are joined into one run of bytes, as are the old ones. Each step of the
 // header takes `add` bytes of the old run and adds as many differences to them
 // (a moved address in an executable changes a byte here and there), then
 // takes `copy` bytes of additions, then moves `seek` bytes in the old run.
 // This is bsdiff's method (Colin Percival, 2003).
 
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
@@ -24,10 +27,51 @@ export type UpdateHeader = {
   steps: Step[];
 };
 
-// The update from the app at `old`, or from nothing, to the one at `app`.
+// What the listing at app.updates says, as packages/zapp's updates.zs reads it.
+// `size` is the file's, in bytes. The hashes and what follows them are only in
+// Windows' listing, which is signed (setup.ts).
+export type Release = {
+  version: string;
+  minimumSystem?: string;
+  file: string; // the whole app
+  size?: number;
+  sha256?: string;
+  patch?: { version: string; file: string; size?: number; sha256?: string };
+  for?: string; // the app's id and this listing's name, so another app's or system's isn't taken for it
+  app?: string; // the hash of the app this makes, as appHash gives it
+  exe?: string; // its .exe
+};
+
+// The file app.updates serves by this name; undefined when it has none, as
+// before the first release. Some hosts answer 403 for a missing file.
+export async function served(address: string, file: string): Promise<Uint8Array | undefined> {
+  const url = `${address}/${file}`;
+  const response = await fetch(url).catch((error: Error) => {
+    throw new BuildError(`couldn't reach app.updates, ${url}: ${error.message}`);
+  });
+  if (response.ok) return new Uint8Array(await response.arrayBuffer());
+  if (response.status === 404 || response.status === 403) return undefined;
+  throw new BuildError(`app.updates, ${url}, answered ${response.status}`);
+}
+
+// What a listing's text says; undefined when zapp package didn't write it.
+export function readRelease(text: string): Release | undefined {
+  let release: Release | undefined;
+  try {
+    release = JSON.parse(text);
+  } catch {}
+  return typeof release?.version === "string" && /^[\d.]+$/.test(release.version) && typeof release.file === "string" ? release : undefined;
+}
+
+// The update from the app at `old`, or from nothing, to the one at `app`, for macOS.
 export function makeUpdate(app: string, old?: string): Uint8Array {
-  const after = readApp(app);
-  const before = old === undefined ? new Map<string, AppFile>() : readApp(old);
+  const plain = changes(readApp(app), old === undefined ? new Map() : readApp(old));
+  const packed = brotliCompressSync(plain, { params: { [constants.BROTLI_PARAM_LGWIN]: constants.BROTLI_MAX_WINDOW_BITS, [constants.BROTLI_PARAM_SIZE_HINT]: plain.length } });
+  return Buffer.concat([length(plain), packed]);
+}
+
+// The update from the files `before` to `after`, not compressed yet.
+export function changes(after: Map<string, AppFile>, before: Map<string, AppFile>): Buffer {
   const same = (path: string) => {
     const [a, b] = [before.get(path), after.get(path)];
     return a !== undefined && b !== undefined && a.mode === b.mode && a.bytes.equals(b.bytes);
@@ -40,10 +84,26 @@ export function makeUpdate(app: string, old?: string): Uint8Array {
   const { steps, differences, additions } = diff(from, to);
   const header: UpdateHeader = { old: gone, files: made.map(([path, file]) => ({ path, mode: file.mode, size: file.bytes.length })), steps };
   const json = Buffer.from(JSON.stringify(header));
-  const plain = Buffer.concat([length(json), json, differences, additions]);
-  const packed = brotliCompressSync(plain, { params: { [constants.BROTLI_PARAM_LGWIN]: constants.BROTLI_MAX_WINDOW_BITS, [constants.BROTLI_PARAM_SIZE_HINT]: plain.length } });
-  return Buffer.concat([length(plain), packed]);
+  return Buffer.concat([length(json), json, differences, additions]);
 }
+
+// The hash an updated app must have: of each file's path and hash, in the
+// order a walk through the folders meets them, names sorted by their bytes.
+export function appHash(app: string): string {
+  const all = createHash("sha256");
+  const walk = (folder: string, prefix: string) => {
+    const entries = readdirSync(folder, { withFileTypes: true }).sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
+    for (const entry of entries) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) walk(path, `${prefix}${entry.name}/`);
+      else all.update(`${prefix}${entry.name}\n${sha256(readFileSync(path))}\n`);
+    }
+  };
+  walk(app, "");
+  return all.digest("hex");
+}
+
+export const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 // Writes the app a whole update holds to the folder `to`. The update came from
 // the network, so it only gets to name files inside that folder.
@@ -66,7 +126,7 @@ function length(bytes: Uint8Array): Buffer {
   return buffer;
 }
 
-type AppFile = { mode: number; bytes: Buffer };
+export type AppFile = { mode: number; bytes: Buffer };
 
 // The app's files by path, with /, sorted. Zapp's apps hold no links.
 export function readApp(app: string): Map<string, AppFile> {
