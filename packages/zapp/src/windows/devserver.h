@@ -15,7 +15,7 @@ struct win_fetch {
 };
 
 // The dev server `zapp dev` names, "" for none.
-static inline const char *win_dev_url(void) {
+static inline const char *zapp_dev_url(void) {
   static char *url;
   const wchar_t *named = _wgetenv(L"ZAPP_DEV_URL");
   if (!url) url = win_narrow(named ? named : L"");
@@ -77,9 +77,9 @@ static DWORD WINAPI win_fetch_run(void *data) {
   return 0;
 }
 
-// While WIN_REQUEST is told: answers with what the dev server has at `address`,
+// While ZAPP_REQUEST is told: answers with what the dev server has at `address`,
 // once it has answered.
-static inline void win_forward(const char *address) {
+static inline void zapp_forward(const char *address) {
   ICoreWebView2WebResourceRequestedEventArgs *e = win_asked;
   if (!e) return;
   win_asked = NULL;

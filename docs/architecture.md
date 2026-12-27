@@ -24,7 +24,8 @@ packages/
     src/mount.zs       the View trait and WindowTree, a window's mounted views
     src/navigation.zs  where a page may go: navigationPolicy
     src/macos/         the macOS backend
-    src/windows/       the Windows backend, not complete yet
+    src/shared/        the Z half of a backend made of plain C functions; Windows uses it
+    src/windows/       the Windows backend's C half and its looks, not complete yet
   js/
     client/            @zapp/client: bridge client and the ZSignal contract
     cli/               @zapp/cli: the zapp command (zapp create, zapp add, zapp dev, zapp build, zapp package)
@@ -51,8 +52,8 @@ is added beside it.
 
 ## Platform backends
 
-Code outside `packages/zapp/src/macos/` and `src/windows/` reaches the
-operating system only through the traits in `src/platform.zs` and
+Code outside `packages/zapp/src/macos/`, `src/shared/` and `src/windows/`
+reaches the operating system only through the traits in `src/platform.zs` and
 `src/host.zs`. `src/target.zs` is the one other file that names a backend.
 Each backend's `backend.zs` exports `platform()` and `platformHost()`, and
 `target.zs` re-exports each pair marked with its platform, as in
@@ -95,9 +96,29 @@ doesn't compile, so a new platform's work list is the traits, its
   the effect that mounted it re-runs. The backend gets a page's options as a
   `PageSpec`, as it gets a window's as a `WindowSpec`.
 - `bun scripts/check-platform.ts` fails when a package source file outside
-  `src/macos/`, `src/windows/` and `target.zs` imports a native header or
-  `std/objc`, has a `@raw` native body, or imports or re-exports a backend's
+  `src/macos/`, `src/shared/`, `src/windows/` and `target.zs` imports a native
+  header or `std/objc`, has a `@raw` native body, or imports or re-exports a
+  backend's folder. In `src/shared/` only `system.zs` may name a platform's
   folder.
+
+### The shared half
+
+`src/shared/` implements the traits for a platform whose calls are plain C
+functions. Windows is the one that uses it. macOS doesn't: Z calls AppKit
+directly.
+
+- `native.h` declares those functions, all named `zapp_`, and what each must do.
+  A platform defines them in headers of its own, which `native.h` includes when
+  compiled for it; elsewhere it has only the declarations, so the Z half can be
+  checked on any computer. A window and a view are numbers there: Z never holds
+  a platform's object. Events come to one listener, `Events` in `host.zs`, and
+  what they mean is decided in Z.
+- `system.zs` re-exports what else a platform has its own of, under the same
+  names for each: how text, buttons, boxes and rows look, its icons, its key
+  codes and words ("Exit"), how a page posts a message and answers a script,
+  and how a notification is written.
+- A new platform needs the C functions, those Z files, an `@if` line for each of
+  them in `system.zs`, and one in `target.zs`.
 
 ### The Windows backend
 
@@ -115,16 +136,14 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | Updates |
 
-- `native.h` holds the Windows calls as plain C functions, `island.h` WinUI's
-  part, `controls.h` the form controls, `views.h` boxes, images and scrolling,
-  `rows.h` a list's rows, `present.h` popovers and sheets, `page.h` WebView2's
-  part, `devserver.h` pages from a dev server, `menu.h` the menus, `tray.h` the
-  tray, `system.h` the dialogs, clipboard and files, `toast.h` the
-  notifications, whose text `toast.zs` writes, `opened.h` links and the app's
-  one copy, and `setup.h` installing the app. A window and a view are numbers there: Z never holds a
-  Windows object. Events come to one listener, `Events` in `host.zs`, and what
-  they mean is decided in Z. On other platforms `native.h` has only its
-  declarations.
+- `core.h` defines the functions `src/shared/native.h` declares, `island.h`
+  has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
+  and scrolling, `rows.h` a list's rows, `present.h` popovers and sheets,
+  `page.h` WebView2's part, `devserver.h` pages from a dev server, `menu.h`
+  the menus, `tray.h` the tray, `system.h` the dialogs, clipboard and files,
+  `toast.h` the notifications, `opened.h` links and the app's one copy, and
+  `setup.h` installing the app. `look.zs`, `page.zs`, `toast.zs` and
+  `words.zs` are Windows' part of `src/shared/system.zs`.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
   and WebView2 interfaces those files call. To call another interface, add its
   name to `scripts/windows-headers.ts` and run that with Microsoft's files,
@@ -193,7 +212,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   page's data, and its folder goes as the page closes, or at the app's next
   start if it was open when the app quit.
 - A setup is the app's own .exe with the app's folder in it, compressed, as a
-  resource; `win_start` finds that and installs the app before anything else
+  resource; `zapp_start` finds that and installs the app before anything else
   runs. It unpacks beside the old folder, has the open app quit, and swaps the
   two, so a setup that fails or is canceled leaves the version that was there.
   Settings starts the installed .exe with `--uninstall`; a copy of it in the
@@ -215,7 +234,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 - The .exe's string table names the app: 1 is `app.id` and 2 is `app.name`,
   which the menu bar and dialogs show. One made without them goes by its file
   name.
-- `native.h` asks for Windows 10's declarations, since MinGW's headers show
+- `core.h` asks for Windows 10's declarations, since MinGW's headers show
   only Windows 7's by default, and `z.json` links `uuid` for the ids of the
   shell's interfaces.
 

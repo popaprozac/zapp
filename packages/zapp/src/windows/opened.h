@@ -60,12 +60,12 @@ static void win_links_register(void) {
 }
 
 // Tells Z the app was opened, once it handles events. `link` is freed then.
-static void win_open_later(const wchar_t *link) { PostMessageW(win_app, WM_APP, WIN_OPENED, (LPARAM)_wcsdup(link)); }
+static void win_open_later(const wchar_t *link) { PostMessageW(win_app, WM_APP, ZAPP_OPENED, (LPARAM)_wcsdup(link)); }
 static void win_opened(wchar_t *link) {
   int32_t shows = 0;
   for (int32_t i = 1; i < win_count; i++) if (win_all[i] && !win_all[i]->tray && IsWindowVisible(win_all[i]->handle)) shows = 1;
-  win_come_forward();
-  win_tell(WIN_OPENED, 0, shows, link);
+  zapp_come_forward();
+  win_tell(ZAPP_OPENED, 0, shows, link);
   free(link);
 }
 // What another copy of the app sent before it ended: a link, or "" when the
@@ -73,7 +73,7 @@ static void win_opened(wchar_t *link) {
 static LRESULT win_opened_again(const COPYDATASTRUCT *sent) {
   const wchar_t *link = sent->lpData;
   size_t length = sent->cbData / sizeof *link;
-  if (sent->dwData != WIN_OPENED || !length || link[length - 1] || (*link && !win_is_link(link))) return FALSE;
+  if (sent->dwData != ZAPP_OPENED || !length || link[length - 1] || (*link && !win_is_link(link))) return FALSE;
   win_open_later(link);
   return TRUE;
 }
@@ -96,7 +96,7 @@ static void win_one_copy(wchar_t name[40]) {
   GetModuleFileNameW(NULL, path, 2048);
   win_copy_name(path, name);
   const wchar_t *link = win_link();
-  COPYDATASTRUCT sent = { .dwData = WIN_OPENED, .cbData = (DWORD)((wcslen(link) + 1) * sizeof *link), .lpData = (void *)link };
+  COPYDATASTRUCT sent = { .dwData = ZAPP_OPENED, .cbData = (DWORD)((wcslen(link) + 1) * sizeof *link), .lpData = (void *)link };
   // The first copy may still be starting or already be ending, so try for a
   // while. One that hangs, or runs as administrator, leaves this copy to run.
   for (ULONGLONG until = GetTickCount64() + 10000; GetTickCount64() < until; Sleep(50)) {

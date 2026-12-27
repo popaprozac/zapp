@@ -46,8 +46,8 @@ State that several windows or deep views share goes in a module-level
 | `zapp/updates` | `checkForUpdate`, `updateReady` and `installUpdate` (with `UpdateError`): the app replaces itself with a newer version `zapp package` made |
 
 Core code is in `src/`; everything that calls AppKit or WebKit is in
-`src/macos/`, and everything that calls Windows in `src/windows/`, behind the
-traits in `src/host.zs` and `src/platform.zs`. The full contract is in
+`src/macos/`, and everything that calls Windows in `src/windows/`, under the Z
+code in `src/shared/`, behind the traits in `src/host.zs` and `src/platform.zs`. The full contract is in
 [docs/architecture.md](../../docs/architecture.md).
 
 ## Tests

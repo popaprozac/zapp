@@ -18,8 +18,8 @@ struct win_web {
 
 static void *win_browser;           // WebView2's environment, which every page shares
 static int32_t win_browsers;        // how many of those were started
-static void *win_asked;             // the request being told, until win_answer
-static inline void win_answer(const char *path, const char *type);
+static void *win_asked;             // the request being told, until zapp_answer
+static inline void zapp_answer(const char *path, const char *type);
 static void win_data_folder(wchar_t *path);
 
 // The scheme's registration: zapp:// is a secure origin with a host.
@@ -213,32 +213,32 @@ static void win_web_ready(win_window *w, int32_t view, void *controller) {
   win_release(settings2);
   win_release(settings);
   EventRegistrationToken token;
-  win_handler *h = win_handler_make(&win_web_events, &ID_WebMessageReceivedEventHandler, WIN_MESSAGE, w->number, view);
+  win_handler *h = win_handler_make(&win_web_events, &ID_WebMessageReceivedEventHandler, ZAPP_MESSAGE, w->number, view);
   web->v->add_WebMessageReceived(web, h, &token);
   win_handler_drop(h);
-  h = win_handler_make(&win_web_events, &ID_NavigationStartingEventHandler, WIN_NAVIGATE, w->number, view);
+  h = win_handler_make(&win_web_events, &ID_NavigationStartingEventHandler, ZAPP_NAVIGATE, w->number, view);
   web->v->add_NavigationStarting(web, h, &token);
   win_handler_drop(h);
-  h = win_handler_make(&win_web_events, &ID_NewWindowRequestedEventHandler, WIN_POPUP, w->number, view);
+  h = win_handler_make(&win_web_events, &ID_NewWindowRequestedEventHandler, ZAPP_POPUP, w->number, view);
   web->v->add_NewWindowRequested(web, h, &token);
   win_handler_drop(h);
-  h = win_handler_make(&win_web_events, &ID_WebResourceRequestedEventHandler, WIN_REQUEST, w->number, view);
+  h = win_handler_make(&win_web_events, &ID_WebResourceRequestedEventHandler, ZAPP_REQUEST, w->number, view);
   web->v->AddWebResourceRequestedFilter(web, L"zapp://*", 0 /* every kind */);
   web->v->add_WebResourceRequested(web, h, &token);
   win_handler_drop(h);
   h = win_handler_make(&win_web_events, &ID_MoveFocusRequestedEventHandler, WIN_LEFT, w->number, view);
   c->v->add_MoveFocusRequested(c, h, &token);
   win_handler_drop(h);
-  h = win_handler_make(&win_web_events, &ID_FocusChangedEventHandler, WIN_CHANGED, w->number, view);
+  h = win_handler_make(&win_web_events, &ID_FocusChangedEventHandler, ZAPP_CHANGED, w->number, view);
   c->v->add_GotFocus(c, h, &token);
   win_handler_drop(h);
-  h = win_handler_make(&win_web_events, &ID_AcceleratorKeyPressedEventHandler, WIN_KEY, w->number, view);
+  h = win_handler_make(&win_web_events, &ID_AcceleratorKeyPressedEventHandler, ZAPP_KEY, w->number, view);
   c->v->add_AcceleratorKeyPressed(c, h, &token);
   win_handler_drop(h);
   h = win_handler_make(&win_web_events, &ID_ScriptDialogOpeningEventHandler, WIN_SCRIPT_ASKS, w->number, view);
   web->v->add_ScriptDialogOpening(web, h, &token);
   win_handler_drop(h);
-  h = win_handler_make(&win_web_events, &ID_ProcessFailedEventHandler, WIN_ENDED, w->number, view);
+  h = win_handler_make(&win_web_events, &ID_ProcessFailedEventHandler, ZAPP_ENDED, w->number, view);
   web->v->add_ProcessFailed(web, h, &token);
   win_handler_drop(h);
   if (p->zoom != 1) c->v->put_ZoomFactor(c, p->zoom);
@@ -264,7 +264,7 @@ static HRESULT win_web_result(void *self, HRESULT result, void *value) {
   }
   win_web *p = win_web_of(h->window, h->view);
   if (h->kind == WIN_GOT_ANSWER) {
-    if (p) win_tell_with(WIN_RETURNED, h->window, h->view, h->number, SUCCEEDED(result) ? value : L"");
+    if (p) win_tell_with(ZAPP_RETURNED, h->window, h->view, h->number, SUCCEEDED(result) ? value : L"");
     return S_OK;
   }
   if (h->kind == WIN_GOT_CONTROLLER) {
@@ -301,7 +301,7 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
   win_handler *h = self;
   wchar_t *text = NULL;
   if (h->kind == WIN_PROFILE_GONE) win_web_gone((HWND)(intptr_t)h->window);
-  if (h->kind == WIN_MESSAGE) {
+  if (h->kind == ZAPP_MESSAGE) {
     // Only the top document's messages come here; an iframe's don't. They
     // count only while it's the app's own.
     ICoreWebView2WebMessageReceivedEventArgs *e = details;
@@ -312,17 +312,17 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
     if (ours && SUCCEEDED(e->v->TryGetWebMessageAsString(e, &text)) && text) {
       win_note *note = malloc(sizeof *note);
       *note = (win_note){ h->window, h->view, _wcsdup(text) };
-      PostMessageW(win_app, WM_APP, WIN_MESSAGE, (LPARAM)note);
+      PostMessageW(win_app, WM_APP, ZAPP_MESSAGE, (LPARAM)note);
     }
   }
   if (h->kind == WIN_SCRIPT_ASKS) win_page_asks(h->window, details);
-  if (h->kind == WIN_CHANGED) {
+  if (h->kind == ZAPP_CHANGED) {
     win_window *w = win_find(h->window);
     if (w) w->acting = h->view;
     if (w) w->wants = -1;
     if (w) PostMessageW(w->handle, WM_APP, 0, 0);
   }
-  if (h->kind == WIN_KEY) {   // one with Ctrl or Alt, or a function key: the page's process has the rest
+  if (h->kind == ZAPP_KEY) {   // one with Ctrl or Alt, or a function key: the page's process has the rest
     ICoreWebView2AcceleratorKeyPressedEventArgs *e = details;
     int32_t press = 0;
     UINT32 key = 0;
@@ -341,12 +341,12 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
     while (w && page < w->webs && w->web_views[page] != h->view) page++;
     if (w && win_focus_on(w, page + 1, reason == WIN_BACK)) e->v->put_Handled(e, TRUE);
   }
-  if (h->kind == WIN_NAVIGATE) {
+  if (h->kind == ZAPP_NAVIGATE) {
     ICoreWebView2NavigationStartingEventArgs *e = details;
     e->v->get_Uri(e, &text);
     if (win_tell(h->kind, h->window, h->view, text)) e->v->put_Cancel(e, TRUE);
   }
-  if (h->kind == WIN_POPUP) {
+  if (h->kind == ZAPP_POPUP) {
     ICoreWebView2NewWindowRequestedEventArgs *e = details;
     BOOL user = FALSE;
     e->v->put_Handled(e, TRUE);   // no window of WebView2's own
@@ -354,7 +354,7 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
     e->v->get_Uri(e, &text);
     if (user) win_tell(h->kind, h->window, h->view, text);
   }
-  if (h->kind == WIN_REQUEST) {
+  if (h->kind == ZAPP_REQUEST) {
     ICoreWebView2WebResourceRequestedEventArgs *e = details;
     void *found = NULL;
     e->v->get_Request(e, &found);
@@ -364,10 +364,10 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
     void *before = win_asked;
     win_asked = e;
     win_tell(h->kind, h->window, h->view, text);
-    if (win_asked) win_answer("", "text/plain");   // nothing answered
+    if (win_asked) zapp_answer("", "text/plain");   // nothing answered
     win_asked = before;
   }
-  if (h->kind == WIN_ENDED) {
+  if (h->kind == ZAPP_ENDED) {
     ICoreWebView2ProcessFailedEventArgs *e = details;
     int32_t which = 0;
     e->v->get_ProcessFailedKind(e, &which);
@@ -390,9 +390,9 @@ static HRESULT win_web_event(void *self, void *sender, void *details) {
   return S_OK;
 }
 
-// While WIN_REQUEST is told: answers with the file at `path`, or that there's
+// While ZAPP_REQUEST is told: answers with the file at `path`, or that there's
 // none.
-static inline void win_answer(const char *path, const char *type) {
+static inline void zapp_answer(const char *path, const char *type) {
   ICoreWebView2WebResourceRequestedEventArgs *e = win_asked;
   if (!e) return;
   win_asked = NULL;
@@ -455,7 +455,7 @@ static void win_web_add(win_window *w, int32_t view) {
   p->handle = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 0, 0, w->handle, NULL, GetModuleHandleW(NULL), NULL);
   w->views[view].web = p;
 }
-static inline void win_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, const char *store, int32_t alone, uint32_t background, int32_t tools, int32_t pinch) {
+static inline void zapp_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, const char *store, int32_t alone, uint32_t background, int32_t tools, int32_t pinch) {
   win_web *p = win_web_of(window, view);
   if (!p) return;
   p->address = win_wide(address);
@@ -477,14 +477,14 @@ static inline void win_page(int32_t window, int32_t view, const char *address, c
   win_browser_start();
   win_web_open(win_find(window), view);
 }
-static inline void win_page_start(int32_t window, int32_t view, const char *start) {
+static inline void zapp_page_start(int32_t window, int32_t view, const char *start) {
   win_web *p = win_web_of(window, view);
   if (!p) return;
   free(p->start);
   p->start = win_wide(start);
   win_web_start(p, window, view);
 }
-static inline void win_page_zoom(int32_t window, int32_t view, double zoom) {
+static inline void zapp_page_zoom(int32_t window, int32_t view, double zoom) {
   win_web *p = win_web_of(window, view);
   if (!p) return;
   p->zoom = zoom;
@@ -509,17 +509,17 @@ static void win_web_again(win_window *w, int32_t view) {
   win_browser_start();
   win_web_open(w, view);
 }
-static inline void win_page_act(int32_t window, int32_t view, int32_t action) {
+static inline void zapp_page_act(int32_t window, int32_t view, int32_t action) {
   win_web *p = win_web_of(window, view);
-  if (p && p->over && action == WIN_RELOADS) win_web_again(win_find(window), view);
+  if (p && p->over && action == ZAPP_RELOADS) win_web_again(win_find(window), view);
   if (!p || !p->web) return;
   ICoreWebView2 *web = p->web;
-  if (action == WIN_RELOADS) web->v->Reload(web);
-  if (action == WIN_GOES_BACK) web->v->GoBack(web);
-  if (action == WIN_GOES_ON) web->v->GoForward(web);
+  if (action == ZAPP_RELOADS) web->v->Reload(web);
+  if (action == ZAPP_GOES_BACK) web->v->GoBack(web);
+  if (action == ZAPP_GOES_ON) web->v->GoForward(web);
 }
 // ExecuteScript doesn't wait for a promise; the debugger's own call does.
-static inline int32_t win_page_ask(int32_t window, int32_t view, int32_t number, const char *what) {
+static inline int32_t zapp_page_ask(int32_t window, int32_t view, int32_t number, const char *what) {
   win_web *p = win_web_of(window, view);
   if (!p || !p->web) return 0;
   ICoreWebView2 *web = p->web;
@@ -531,7 +531,7 @@ static inline int32_t win_page_ask(int32_t window, int32_t view, int32_t number,
   win_handler_drop(answered);
   return SUCCEEDED(asked);
 }
-static inline void win_page_script(int32_t window, int32_t view, const char *script) {
+static inline void zapp_page_script(int32_t window, int32_t view, const char *script) {
   win_web *p = win_web_of(window, view);
   if (!p || !p->web) return;
   ICoreWebView2 *web = p->web;
@@ -551,7 +551,7 @@ static void win_webs_place(win_window *w, bool changed) {
     for (int32_t at = w->web_views[i]; at >= 0; at = w->views[at].parent) {
       win_view *by = &w->views[at];
       y -= by->down; top -= by->down; bottom -= by->down;
-      if (by->kind == WIN_SCROLL || by->cuts || by->clipped) {   // shortcut: square corners, until a page fills a rounded box
+      if (by->kind == ZAPP_SCROLL || by->cuts || by->clipped) {   // shortcut: square corners, until a page fills a rounded box
         float edge = by->cuts ? by->edge : 0;
         left = fmaxf(left, edge); top = fmaxf(top, edge);
         right = fmaxf(left, fminf(right, by->width - edge)); bottom = fmaxf(top, fminf(bottom, by->height - edge));

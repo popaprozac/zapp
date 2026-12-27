@@ -206,7 +206,7 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
   win_handler *h = self;
   win_window *w = win_find(h->window);
   if (!w) return S_OK;
-  if (h->kind == WIN_CHANGED) {   // focus moved: tell once the move is over
+  if (h->kind == ZAPP_CHANGED) {   // focus moved: tell once the move is over
     int32_t in = win_island_focus(w);
     if (in >= 0) w->acting = in;
     if (in >= 0 && w->wants >= 0 && !win_waits(&w->views[w->wants])) w->wants = -1;   // the user moved on
@@ -214,7 +214,7 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
     return S_OK;
   }
   if (h->kind == WIN_LOADED) {
-    if (w->wants == h->view) win_focus(w->number, h->view, 1);
+    if (w->wants == h->view) zapp_focus(w->number, h->view, 1);
     return S_OK;
   }
   if (h->kind == WIN_LEFT) {   // Tab went past the last control, or Shift+Tab the first
@@ -236,10 +236,10 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
     ((IPointerPointProperties *)properties)->v->get_PointerUpdateKind(properties, &change);
     win_release(properties);
     win_release(point);
-    if (change == 8 /* XButton1Released */ && win_sheet_front(w) < 0) win_tell(WIN_SCREEN_BACK, h->window, 0, NULL);
+    if (change == 8 /* XButton1Released */ && win_sheet_front(w) < 0) win_tell(ZAPP_SCREEN_BACK, h->window, 0, NULL);
     return S_OK;
   }
-  if (h->kind == WIN_EDITED) {
+  if (h->kind == ZAPP_EDITED) {
     ITextBox *field = WIN_AS(ITextBox, sender);
     HSTRING text = NULL;
     field->v->get_Text(field, &text);
@@ -251,13 +251,13 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
     free(lines);
     return S_OK;
   }
-  if (h->kind == WIN_SUBMITTED || h->kind == WIN_DEFAULT) {
+  if (h->kind == ZAPP_SUBMITTED || h->kind == ZAPP_DEFAULT) {
     IKeyRoutedEventArgs *key = details;
     int32_t code = 0;
     key->v->get_Key(key, &code);
-    if (code == VK_ESCAPE && h->kind == WIN_DEFAULT) win_panel_leave(w, false);
+    if (code == VK_ESCAPE && h->kind == ZAPP_DEFAULT) win_panel_leave(w, false);
     if (code != VK_RETURN) return S_OK;
-    if (h->kind == WIN_SUBMITTED) {
+    if (h->kind == ZAPP_SUBMITTED) {
       win_view *v = win_at(w, h->view);
       if (!v || !v->submits) return S_OK;   // the root hears it next
     }
@@ -364,14 +364,14 @@ static void win_island_open(win_window *w) {
   content = win_as(w->root, &ID_IUIElement);
   Windows_Foundation_EventRegistrationToken token;
   IUIElement *root = content;
-  win_handler *moved = win_handler_make(&win_control_table, &ID_RoutedEventHandler, WIN_CHANGED, w->number, -1);
+  win_handler *moved = win_handler_make(&win_control_table, &ID_RoutedEventHandler, ZAPP_CHANGED, w->number, -1);
   root->v->add_GotFocus(root, moved, &token);
   root->v->add_LostFocus(root, moved, &token);
   win_handler_drop(moved);
   win_handler *left = win_handler_make(&win_control_table, &win_left_id, WIN_LEFT, w->number, -1);
   island->v->add_TakeFocusRequested(island, left, &token);
   win_handler_drop(left);
-  win_handler *key = win_handler_make(&win_control_table, &ID_KeyEventHandler, WIN_DEFAULT, w->number, -1);
+  win_handler *key = win_handler_make(&win_control_table, &ID_KeyEventHandler, ZAPP_DEFAULT, w->number, -1);
   root->v->add_KeyDown(root, key, &token);
   win_handler_drop(key);
   win_release(content);
@@ -385,7 +385,7 @@ static void win_island_open(win_window *w) {
   win_release(bridge);
   win_island_size(w);
   ((IDesktopSiteBridge *)w->bridge)->v->Show(w->bridge);
-  for (int32_t i = 0; i < w->count; i++) if (w->views[i].kind == WIN_CONTAINER) win_element_add(w, i);
+  for (int32_t i = 0; i < w->count; i++) if (w->views[i].kind == ZAPP_CONTAINER) win_element_add(w, i);
 }
 // Keyboard focus into the first control, or the last. False: none takes it.
 // WinUI's own window, inside this one.
@@ -431,20 +431,20 @@ static void win_island_close(win_window *w) {
 static void win_element_add(win_window *w, int32_t view) {
   int32_t kind = w->views[view].kind;
   if (!w->island) {
-    if (kind == WIN_CONTAINER) return;
+    if (kind == ZAPP_CONTAINER) return;
     win_island_open(w);
   }
   if (w->views[view].element) return;
   void *element = NULL;
   Windows_Foundation_EventRegistrationToken token;
-  if (kind == WIN_CONTAINER) element = win_new_canvas();
-  if (kind == WIN_TEXT) {
+  if (kind == ZAPP_CONTAINER) element = win_new_canvas();
+  if (kind == ZAPP_TEXT) {
     element = win_new(L"Microsoft.UI.Xaml.Controls.TextBlock");
     ITextBlock *text = WIN_AS(ITextBlock, element);
     text->v->put_TextWrapping(text, 2 /* Wrap */);
     win_release(text);
   }
-  if (kind == WIN_BUTTON) {
+  if (kind == ZAPP_BUTTON) {
     element = win_new_open(L"Microsoft.UI.Xaml.Controls.Button", &ID_IButtonFactory);
     // Its title is a text of its own: one WinUI makes from a string has no
     // width until the window shows.
@@ -454,25 +454,25 @@ static void win_element_add(win_window *w, int32_t view) {
     win_release(title);
     win_release(holder);
     IButtonBase *button = WIN_AS(IButtonBase, element);
-    win_handler *pressed = win_handler_make(&win_control_table, &ID_RoutedEventHandler, WIN_PRESSED, w->number, view);
+    win_handler *pressed = win_handler_make(&win_control_table, &ID_RoutedEventHandler, ZAPP_PRESSED, w->number, view);
     button->v->add_Click(button, pressed, &token);
     win_handler_drop(pressed);
     win_release(button);
   }
-  if (kind == WIN_FIELD) element = win_new_open(L"Microsoft.UI.Xaml.Controls.TextBox", &ID_ITextBoxFactory);
+  if (kind == ZAPP_FIELD) element = win_new_open(L"Microsoft.UI.Xaml.Controls.TextBox", &ID_ITextBoxFactory);
   if (!element) element = win_control_make(w, view, kind);
   if (!element && win_presents(kind)) element = win_present_make(w, view, kind);
   if (!element) element = win_view_make(w, view, kind);
-  if (kind == WIN_FIELD || kind == WIN_AREA) {
+  if (kind == ZAPP_FIELD || kind == ZAPP_AREA) {
     ITextBox *field = WIN_AS(ITextBox, element);
-    win_handler *edited = win_handler_make(&win_control_table, &ID_TextChangedEventHandler, WIN_EDITED, w->number, view);
+    win_handler *edited = win_handler_make(&win_control_table, &ID_TextChangedEventHandler, ZAPP_EDITED, w->number, view);
     field->v->add_TextChanged(field, edited, &token);
     win_handler_drop(edited);
     win_release(field);
   }
-  if (kind == WIN_FIELD) {
+  if (kind == ZAPP_FIELD) {
     IUIElement *item = WIN_AS(IUIElement, element);
-    win_handler *key = win_handler_make(&win_control_table, &ID_KeyEventHandler, WIN_SUBMITTED, w->number, view);
+    win_handler *key = win_handler_make(&win_control_table, &ID_KeyEventHandler, ZAPP_SUBMITTED, w->number, view);
     item->v->add_KeyDown(item, key, &token);
     win_handler_drop(key);
     win_release(item);
@@ -509,22 +509,22 @@ static void win_element_hide(win_view *v, bool hidden) {
 static void win_element_place(win_view *v) {
   if (!v->element) return;
   win_size(v->element, v->x, v->y, v->width, v->height);
-  if (v->kind == WIN_CONTAINER) win_box_size(v);
-  if (v->kind == WIN_IMAGE) win_image_size(v);
+  if (v->kind == ZAPP_CONTAINER) win_box_size(v);
+  if (v->kind == ZAPP_IMAGE) win_image_size(v);
 }
 static void win_element_set(win_view *v, int32_t what, int32_t value) {
   if (!v->element) return;
-  if (what == WIN_ENABLED && v->kind == WIN_DIVIDER) {
+  if (what == ZAPP_ENABLED && v->kind == ZAPP_DIVIDER) {
     IUIElement *line = WIN_AS(IUIElement, v->element);
     line->v->put_IsHitTestVisible(line, value != 0);
     win_release(line);
     return;
   }
-  if (v->kind == WIN_LIST && (what == WIN_SELECTABLE || what == WIN_DRAGS)) {
+  if (v->kind == ZAPP_LIST && (what == ZAPP_SELECTABLE || what == ZAPP_DRAGS)) {
     IListViewBase *list = WIN_AS(IListViewBase, v->element);
     IUIElement *e = WIN_AS(IUIElement, v->element);
-    if (what == WIN_SELECTABLE) list->v->put_SelectionMode(list, value ? 1 /* Single */ : 0);
-    if (what == WIN_DRAGS) {
+    if (what == ZAPP_SELECTABLE) list->v->put_SelectionMode(list, value ? 1 /* Single */ : 0);
+    if (what == ZAPP_DRAGS) {
       list->v->put_CanDragItems(list, value != 0);
       list->v->put_CanReorderItems(list, value != 0);
       e->v->put_AllowDrop(e, value != 0);
@@ -533,7 +533,7 @@ static void win_element_set(win_view *v, int32_t what, int32_t value) {
     win_release(list);
     return;
   }
-  if (what == WIN_ENABLED) {
+  if (what == ZAPP_ENABLED) {
     IControl *control = WIN_AS(IControl, v->element);
     void *parts = control ? NULL : win_children(v->element);   // a stepper's arrows, a choice's segments
     if (control) control->v->put_IsEnabled(control, value != 0);
@@ -548,12 +548,12 @@ static void win_element_set(win_view *v, int32_t what, int32_t value) {
     win_release(control);
     return;
   }
-  if (what == WIN_CLIPPED) {
+  if (what == ZAPP_CLIPPED) {
     v->clipped = value;
     win_cut(v->element, v->clipped, 0, 0, v->width, v->height);
     return;
   }
-  if (what == WIN_FILLS) {
+  if (what == ZAPP_FILLS) {
     IImage *image = WIN_AS(IImage, v->element);
     v->fills = value;
     if (image) image->v->put_Stretch(image, value == 2 ? 2 : 1);   // win_image_size keeps the shape of the others
@@ -562,9 +562,9 @@ static void win_element_set(win_view *v, int32_t what, int32_t value) {
   }
   ITextBlock *text = WIN_AS(ITextBlock, v->element);
   if (!text) return;
-  if (what == WIN_ALIGN) text->v->put_TextAlignment(text, value);
-  if (what == WIN_SELECTABLE) text->v->put_IsTextSelectionEnabled(text, value != 0);
-  if (what == WIN_LINES) {
+  if (what == ZAPP_ALIGN) text->v->put_TextAlignment(text, value);
+  if (what == ZAPP_SELECTABLE) text->v->put_IsTextSelectionEnabled(text, value != 0);
+  if (what == ZAPP_LINES) {
     text->v->put_MaxLines(text, value);
     text->v->put_TextTrimming(text, value > 0 ? 1 : 0);   // an ellipsis, or none
   }
@@ -597,7 +597,7 @@ static int32_t win_island_focus(win_window *w) {
   while (at && found < 0) {
     void *same = win_as(at, &IID_IUnknown), *around = NULL;
     for (int32_t i = 0; i < w->count && found < 0; i++) {
-      if (!w->views[i].element || w->views[i].kind == WIN_CONTAINER || win_presents(w->views[i].kind)) continue;
+      if (!w->views[i].element || w->views[i].kind == ZAPP_CONTAINER || win_presents(w->views[i].kind)) continue;
       void *one = win_as(w->views[i].element, &IID_IUnknown);
       if (one == same) found = i;
       win_release(one);
@@ -648,11 +648,11 @@ static bool win_element_focus(win_view *v) {
 }
 
 // A text's or a field's text, or a button's title.
-static inline void win_text(int32_t window, int32_t view, const char *text) {
+static inline void zapp_text(int32_t window, int32_t view, const char *text) {
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
   HSTRING value = win_string_utf8(text);
-  if (v->kind == WIN_FIELD || v->kind == WIN_AREA) {
+  if (v->kind == ZAPP_FIELD || v->kind == ZAPP_AREA) {
     ITextBox *field = WIN_AS(ITextBox, v->element);
     field->v->put_Text(field, value);
     win_release(field);
@@ -668,7 +668,7 @@ static inline void win_text(int32_t window, int32_t view, const char *text) {
   }
   win_ro.drop(value);
 }
-static inline void win_placeholder(int32_t window, int32_t view, const char *text) {
+static inline void zapp_placeholder(int32_t window, int32_t view, const char *text) {
   win_view *v = win_at(win_find(window), view);
   ITextBox *field = v ? WIN_AS(ITextBox, v->element) : NULL;
   if (!field) return;
@@ -678,12 +678,12 @@ static inline void win_placeholder(int32_t window, int32_t view, const char *tex
   win_release(field);
 }
 // The size it wants when `available` wide; 0 for any width.
-static inline void win_measure(int32_t window, int32_t view, float available, float *width, float *height) {
+static inline void zapp_measure(int32_t window, int32_t view, float available, float *width, float *height) {
   *width = 0;
   *height = 0;
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
-  if (v->kind == WIN_IMAGE) {
+  if (v->kind == ZAPP_IMAGE) {
     *width = v->own_width;
     *height = v->own_height;
     return;
@@ -697,22 +697,22 @@ static inline void win_measure(int32_t window, int32_t view, float available, fl
   e->v->Measure(e, size);
   e->v->get_DesiredSize(e, &size);
   win_release(e);
-  if (v->kind == WIN_COMBO) size.Width = win_widest(v);
-  if (v->kind == WIN_RING || v->kind == WIN_BUSY_RING) size = (Windows_Foundation_Size){ 32, 32 };   // WinUI says 0 until it shows
+  if (v->kind == ZAPP_COMBO) size.Width = win_widest(v);
+  if (v->kind == ZAPP_RING || v->kind == ZAPP_BUSY_RING) size = (Windows_Foundation_Size){ 32, 32 };   // WinUI says 0 until it shows
   win_element_place(v);   // it may keep that frame
   // Whole pixels, so layout can't round one off and cut the text: at 125% a
   // whole point isn't one. The little less is for a size that already was.
-  float scale = win_scale(window), wide = ceilf(size.Width * scale - 0.01f);
+  float scale = zapp_scale(window), wide = ceilf(size.Width * scale - 0.01f);
   // At such a scale WinUI itself can lose one, between a control and its text.
   if (scale != floorf(scale) && (available <= 0 || wide + 1 <= available * scale)) wide++;
   *width = wide / scale;
   *height = ceilf(size.Height * scale - 0.01f) / scale;
 }
-// `xaml` is a <Style>, so what it names follows light, dark and contrast. A
+// `look` is a <Style>, so what it names follows light, dark and contrast. A
 // list's is its items'.
-static inline void win_style(int32_t window, int32_t view, const char *xaml) {
+static inline void zapp_style(int32_t window, int32_t view, const char *look) {
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
-  if (v->kind == WIN_LIST) win_items_style(v->element, xaml);
-  else win_use_style(v->element, xaml);
+  if (v->kind == ZAPP_LIST) win_items_style(v->element, look);
+  else win_use_style(v->element, look);
 }

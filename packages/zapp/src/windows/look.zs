@@ -1,13 +1,13 @@
-// How a text and a button look on Windows, as the WinUI <Style> win_style
+// How a text and a button look on Windows, as the WinUI <Style> zapp_style
 // takes. A style names Windows' own fonts and colors, so what it draws
 // follows light, dark and contrast themes by itself. Plain text, no Windows
 // calls.
 
-import math from "std/math";
 import { Box, ButtonKind, Color, ControlSize, Font, FontWeight, Rgb, Shadow, SystemFont, TextStyle } from "../host.zs";
+import { byteOf } from "../shared/color.zs";
 
 // `dark` picks an adaptive color's side: make the style again when it changes.
-export function textXaml(in font: Font, in color: Color, dark: boolean): String {
+export function textLook(in font: Font, in color: Color, dark: boolean): String {
   let base = "BodyTextBlockStyle";
   let setters = "";
   match (in font) {
@@ -19,7 +19,7 @@ export function textXaml(in font: Font, in color: Color, dark: boolean): String 
   return style("TextBlock", base, `${setters}${setter("Foreground", brush(in color, dark))}`);
 }
 
-export function buttonXaml(kind: ButtonKind, size: ControlSize): String {
+export function buttonLook(kind: ButtonKind, size: ControlSize): String {
   const sized = sizeSetters(size);
   match (kind) {
     standard => return style("Button", "DefaultButtonStyle", sized);
@@ -34,14 +34,19 @@ export function buttonXaml(kind: ButtonKind, size: ControlSize): String {
   }
 }
 
-// A button that shows one of Windows' icons, by its character.
-export function iconXaml(): String {
+// Letters of Windows' icon font: U+E72B Back, U+E90C DockLeft, U+E90D DockRight.
+export const backIcon: String = "";
+export const sidebarIcon: String = "";
+export const inspectorIcon: String = "";
+
+// A button that shows one of those.
+export function iconLook(): String {
   return style("Button", "DefaultButtonStyle", `${setter("FontFamily", "Segoe Fluent Icons, Segoe MDL2 Assets")}${setter("FontSize", "16")}${setter("Background", "Transparent")}${setter("BorderBrush", "Transparent")}`);
 }
 
 // The colors WinUI's button templates look up, in place of its own: a plain
 // button's title, or another's background and what's on it.
-export function tintXaml(kind: ButtonKind, in color: Color, dark: boolean): String {
+export function buttonTint(kind: ButtonKind, in color: Color, dark: boolean): String {
   const tint = paint(in color, dark);
   const ink = onTint(in color, dark);
   match (kind) {
@@ -52,7 +57,7 @@ export function tintXaml(kind: ButtonKind, in color: Color, dark: boolean): Stri
 }
 
 // A plain button's: no box when it's off either.
-export function plainXaml(): String {
+export function plainTint(): String {
   return dictionary(unboxed());
 }
 
@@ -95,7 +100,19 @@ function isLight(color: Rgb): boolean {
   return color.red * 0.299 + color.green * 0.587 + color.blue * 0.114 > 0.6;
 }
 
-export function controlXaml(control: String, size: ControlSize): String {
+export function fieldLook(size: ControlSize): String {
+  return controlLook("TextBox", size);
+}
+
+export function choiceLook(size: ControlSize): String {
+  return controlLook("ComboBox", size);
+}
+
+export function checkboxLook(size: ControlSize): String {
+  return controlLook("CheckBox", size);
+}
+
+function controlLook(control: String, size: ControlSize): String {
   const base = `Default${control}Style`;
   return style(control, base, sizeSetters(size));
 }
@@ -110,7 +127,7 @@ function sizeSetters(size: ControlSize): String {
 }
 
 // What a container paints: a Border's style, or "" when it paints nothing.
-export function boxXaml(in box: Box, dark: boolean): String {
+export function boxLook(in box: Box, dark: boolean): String {
   if (isClear(in box.background) && box.border.width <= 0 && shadowRise(box.shadow) == 0) return "";
   const shadow = shadowRise(box.shadow) == 0 ? "" : `<Setter Property="Shadow"><Setter.Value><ThemeShadow/></Setter.Value></Setter>`;
   const border = box.border.width <= 0 ? "" : `${setter("BorderThickness", `${f64(box.border.width)}`)}${setter("BorderBrush", paint(in box.border.color, dark))}`;
@@ -143,16 +160,9 @@ function paint(in color: Color, dark: boolean): String {
 }
 
 // A list's rows. WinUI's own are at least 40 points tall.
-export function rowXaml(height: f32): String {
+export function rowLook(height: f32): String {
   const tall = `${f64(height)}`;
   return `<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">${setter("MinHeight", copy tall)}${setter("Height", tall)}${setter("HorizontalContentAlignment", "Stretch")}${setter("VerticalContentAlignment", "Stretch")}</Style>`;
-}
-
-export function isAdaptive(in color: Color): boolean {
-  match (in color) {
-    adaptive(value) => return true;
-    _ => return false;
-  }
 }
 
 function style(target: String, base: String, setters: String): String {
@@ -215,11 +225,6 @@ function theme(name: String): String {
 // #AARRGGBB.
 function hex(color: Rgb): String {
   return `#${hexByte(color.alpha)}${hexByte(color.red)}${hexByte(color.green)}${hexByte(color.blue)}`;
-}
-
-// A color's part from 0 to 1, as one from 0 to 255.
-export function byteOf(part: f64): u32 {
-  return part <= 0 ? 0 : part >= 1 ? 255 : u32(math.floor(part * 255 + 0.5));
 }
 
 function hexByte(part: f64): String {

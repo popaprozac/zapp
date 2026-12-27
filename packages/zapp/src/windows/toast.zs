@@ -7,7 +7,7 @@ import { Notification, NotificationClick } from "../platform.zs";
 // notification with more; the first five show.
 const most: usize = 5;
 
-export function toastXml(in notification: Notification): String {
+export function noticeOf(in notification: Notification): String {
   let fields = "";
   let buttons = "";
   let count: usize = 0;

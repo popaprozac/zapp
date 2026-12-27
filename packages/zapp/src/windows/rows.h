@@ -19,7 +19,7 @@ static void win_row_put(void *items, uint32_t row, int32_t number) {
   win_release(item);
 }
 
-static inline void win_rows_add(int32_t window, int32_t view, int32_t at, int32_t count) {
+static inline void zapp_rows_add(int32_t window, int32_t view, int32_t at, int32_t count) {
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
   v->rows = realloc(v->rows, (size_t)(v->row_count + count) * sizeof *v->rows);
@@ -33,7 +33,7 @@ static inline void win_rows_add(int32_t window, int32_t view, int32_t at, int32_
   win_quiet--;
   win_release(items);
 }
-static inline void win_rows_drop(int32_t window, int32_t view, int32_t at, int32_t count) {
+static inline void zapp_rows_drop(int32_t window, int32_t view, int32_t at, int32_t count) {
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
   memmove(v->rows + at, v->rows + at + count, (size_t)(v->row_count - at - count) * sizeof *v->rows);
@@ -45,7 +45,7 @@ static inline void win_rows_drop(int32_t window, int32_t view, int32_t at, int32
   win_quiet--;
   win_release(items);
 }
-static inline void win_rows_move(int32_t window, int32_t view, int32_t row, int32_t to) {
+static inline void zapp_rows_move(int32_t window, int32_t view, int32_t row, int32_t to) {
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
   int32_t number = v->rows[row];
@@ -79,13 +79,13 @@ static void win_rows_settle(win_view *v) {
     win_list(items)->remove_at(items, (uint32_t)v->row_count);
     changed = true;
   }
-  if (changed) win_control_put(v, WIN_VALUE, v->chosen);
+  if (changed) win_control_put(v, ZAPP_VALUE, v->chosen);
   win_quiet--;
   win_release(items);
 }
 
 static double win_place_told;
-static inline double win_event_place(void) { return win_place_told; }
+static inline double zapp_event_place(void) { return win_place_told; }
 static HRESULT win_row_moved(void *self, void *sender, void *details) {
   (void)sender; (void)details;
   win_handler *h = self;
@@ -104,7 +104,7 @@ static HRESULT win_row_moved(void *self, void *sender, void *details) {
     }
     v->dragged = true;
     win_place_told = to;
-    win_tell_number(WIN_ROW_MOVED, h->window, h->view, row);
+    win_tell_number(ZAPP_ROW_MOVED, h->window, h->view, row);
     v = win_at(win_find(h->window), h->view);   // Z can have made or dropped views
     if (v && v->element && v->dragged) {
       v->dragged = false;
@@ -146,7 +146,7 @@ static HRESULT win_row_changes(void *self, void *sender, void *details) {
   row->v->get_ItemContainer(row, &made);
   void *item = win_as(made, &IID_IUnknown);
   int32_t before = win_row_in(w, item);
-  if (before >= 0) win_tell(WIN_ROW_GONE, h->window, before, NULL);
+  if (before >= 0) win_tell(ZAPP_ROW_GONE, h->window, before, NULL);
   IContentControl *holder = gone ? NULL : WIN_AS(IContentControl, made);
   if (holder) holder->v->get_ContentTemplateRoot(holder, &slot);
   if (slot && index >= 0) {
@@ -155,7 +155,7 @@ static HRESULT win_row_changes(void *self, void *sender, void *details) {
     win_new_item = item;
     double number = win_number_told;
     win_number_told = index;
-    win_tell(WIN_ROW, h->window, h->view, NULL);
+    win_tell(ZAPP_ROW, h->window, h->view, NULL);
     win_number_told = number;
     win_new_slot = slot_before;
     win_new_item = item_before;
@@ -172,10 +172,10 @@ static const win_event_table win_row_moved_table = { win_handler_query, win_hand
 static void win_rows_hear(win_window *w, int32_t view, void *element) {
   Windows_Foundation_EventRegistrationToken token;
   IListViewBase *list = WIN_AS(IListViewBase, element);
-  win_handler *changing = win_handler_make(&win_row_table, &win_row_changing, WIN_ROW, w->number, view);
+  win_handler *changing = win_handler_make(&win_row_table, &win_row_changing, ZAPP_ROW, w->number, view);
   list->v->add_ContainerContentChanging(list, changing, &token);
   win_handler_drop(changing);
-  win_handler *moved = win_handler_make(&win_row_moved_table, &win_rows_dragged, WIN_ROW_MOVED, w->number, view);
+  win_handler *moved = win_handler_make(&win_row_moved_table, &win_rows_dragged, ZAPP_ROW_MOVED, w->number, view);
   list->v->add_DragItemsCompleted(list, moved, &token);
   win_handler_drop(moved);
   win_release(list);

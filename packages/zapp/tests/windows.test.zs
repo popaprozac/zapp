@@ -6,10 +6,12 @@ import { Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, Rgb, Tex
 import { Key, Shortcut } from "../src/menu.zs";
 import { NavigationTarget } from "../src/navigation.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
-import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, schemeOf } from "../src/windows/files.zs";
-import { keyCode, keysText, modifiersOf } from "../src/windows/keys.zs";
-import { boxXaml, buttonXaml, byteOf, onTint, rowXaml, textXaml } from "../src/windows/look.zs";
-import { clickOn, partName, toastXml } from "../src/windows/toast.zs";
+import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, schemeOf } from "../src/shared/files.zs";
+import { keysText, modifiersOf } from "../src/shared/keys.zs";
+import { byteOf } from "../src/shared/color.zs";
+import { boxLook, buttonLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
+import { clickOn, noticeOf, partName } from "../src/windows/toast.zs";
+import { keyCode } from "../src/windows/words.zs";
 
 function file(address: String): String {
   match (pageFile(in address)) {
@@ -72,17 +74,17 @@ const opening = "<Style xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/pre
 test "a text's style names Windows' own font and color" {
   const font = Font.text(TextStyle.headline);
   const color = Color.secondaryLabel;
-  expect(textXaml(in font, in color, false)).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>`);
+  expect(textLook(in font, in color, false)).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>`);
 }
 
 test "an exact color is written out, and an app's font name can't break the style" {
   const font = Font.custom(CustomFont({ family: "A\" & <B>", size: 12.5 }));
   const color = Color.rgb(Rgb({ red: 1, green: 0.5, blue: 0, alpha: 2 }));
-  expect(textXaml(in font, in color, false)).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"><Setter Property="FontFamily" Value="{}A&quot; &amp; &lt;B>"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FFFF8000"/></Style>`);
+  expect(textLook(in font, in color, false)).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"><Setter Property="FontFamily" Value="{}A&quot; &amp; &lt;B>"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FFFF8000"/></Style>`);
 }
 
 test "a standard button is WinUI's own" {
-  expect(buttonXaml(ButtonKind.standard, ControlSize.regular)).toEqual(`${opening}"Button" BasedOn="{StaticResource DefaultButtonStyle}"></Style>`);
+  expect(buttonLook(ButtonKind.standard, ControlSize.regular)).toEqual(`${opening}"Button" BasedOn="{StaticResource DefaultButtonStyle}"></Style>`);
 }
 
 test "a color's part between two whole ones rounds" {
@@ -95,13 +97,13 @@ test "a color's part between two whole ones rounds" {
 
 test "a box that paints nothing has no style, and a border alone has one" {
   const bare = Box({ radius: 8 });
-  expect(boxXaml(in bare, false)).toEqual("");
+  expect(boxLook(in bare, false)).toEqual("");
   const edged = Box({ border: Border({ width: 1.5, color: Color.rgb(Rgb({ red: 0.8, green: 0, blue: 0 })) }) });
-  expect(boxXaml(in edged, false)).toEqual(`${opening}"Border"><Setter Property="Background" Value="Transparent"/><Setter Property="CornerRadius" Value="0"/><Setter Property="BorderThickness" Value="1.5"/><Setter Property="BorderBrush" Value="#FFCC0000"/></Style>`);
+  expect(boxLook(in edged, false)).toEqual(`${opening}"Border"><Setter Property="Background" Value="Transparent"/><Setter Property="CornerRadius" Value="0"/><Setter Property="BorderThickness" Value="1.5"/><Setter Property="BorderBrush" Value="#FFCC0000"/></Style>`);
 }
 
 test "a list's rows are as tall as the app says" {
-  expect(rowXaml(28)).toEqual(`${opening}"ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}"><Setter Property="MinHeight" Value="28"/><Setter Property="Height" Value="28"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Stretch"/></Style>`);
+  expect(rowLook(28)).toEqual(`${opening}"ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}"><Setter Property="MinHeight" Value="28"/><Setter Property="Height" Value="28"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Stretch"/></Style>`);
 }
 
 test "a tinted button's title is black or white, whichever reads on its tint" {
@@ -142,12 +144,12 @@ test "a file filter's pattern, and the paths a dialog answers" {
 
 test "a notification is XML Windows can read, whatever text is in it" {
   const plain = Notification({ id: "a", title: "Tom & \"Jo\" <3", body: "one\ntwo" });
-  expect(toastXml(in plain)).toEqual(`<toast launch="1:a" useButtonStyle="true"><visual><binding template="ToastGeneric"><text>Tom &#38; &#34;Jo&#34; &#60;3</text><text>one&#10;two</text></binding></visual></toast>`);
+  expect(noticeOf(in plain)).toEqual(`<toast launch="1:a" useButtonStyle="true"><visual><binding template="ToastGeneric"><text>Tom &#38; &#34;Jo&#34; &#60;3</text><text>one&#10;two</text></binding></visual></toast>`);
   let actions = Array<NotificationAction>();
   actions.push(NotificationAction({ id: "reply", title: "Reply", textField: true, placeholder: "Message" }));
   actions.push(NotificationAction({ id: "drop", title: "Delete", destructive: true }));
   const asks = Notification({ id: "a", title: "Hi", actions: actions });
-  expect(toastXml(in asks).endsWith(`<actions><input id="1:areply" type="text" placeHolderContent="Message"/><action content="Reply" arguments="1:areply" hint-inputId="1:areply"/><action content="Delete" arguments="1:adrop" hint-buttonStyle="Critical"/></actions></toast>`)).toEqual(true);
+  expect(noticeOf(in asks).endsWith(`<actions><input id="1:areply" type="text" placeHolderContent="Message"/><action content="Reply" arguments="1:areply" hint-inputId="1:areply"/><action content="Delete" arguments="1:adrop" hint-buttonStyle="Critical"/></actions></toast>`)).toEqual(true);
 }
 
 test "a notification shows its first five buttons, all Windows takes" {
@@ -156,7 +158,7 @@ test "a notification shows its first five buttons, all Windows takes" {
     actions.push(NotificationAction({ id: copy id, title: `Button ${id}` }));
   }
   const many = Notification({ id: "a", title: "Hi", actions: actions });
-  const xml = toastXml(in many);
+  const xml = noticeOf(in many);
   expect(xml.endsWith(`<action content="Button 5" arguments="1:a5"/></actions></toast>`)).toEqual(true);
 }
 

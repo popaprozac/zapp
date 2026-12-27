@@ -3,7 +3,7 @@
 
 enum { WIN_ESCAPED = 400, WIN_SHUT, WIN_DRAWN };
 
-static bool win_presents(int32_t kind) { return kind == WIN_POPOVER || kind == WIN_SHEET; }
+static bool win_presents(int32_t kind) { return kind == ZAPP_POPOVER || kind == ZAPP_SHEET; }
 
 static HRESULT win_present_event(void *self, void *sender, void *details) {
   (void)sender;
@@ -14,7 +14,7 @@ static HRESULT win_present_event(void *self, void *sender, void *details) {
     LARGE_INTEGER now, second;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&second);
-    win_tell_number(WIN_TICK, h->window, 0, (double)now.QuadPart / (double)second.QuadPart);
+    win_tell_number(ZAPP_TICK, h->window, 0, (double)now.QuadPart / (double)second.QuadPart);
     return S_OK;
   }
   win_view *v = win_at(w, h->view);
@@ -40,14 +40,14 @@ static void *win_present_make(win_window *w, int32_t view, int32_t kind) {
   void *content = win_new_canvas();
   Windows_Foundation_EventRegistrationToken token;
   IUIElement *e = WIN_AS(IUIElement, content);
-  win_handler *h = win_handler_make(&win_control_table, &ID_RoutedEventHandler, WIN_CHANGED, w->number, view);
+  win_handler *h = win_handler_make(&win_control_table, &ID_RoutedEventHandler, ZAPP_CHANGED, w->number, view);
   e->v->add_GotFocus(e, h, &token);
   e->v->add_LostFocus(e, h, &token);
   win_handler_drop(h);
-  h = win_handler_make(&win_control_table, &ID_KeyEventHandler, WIN_DEFAULT, w->number, view);
+  h = win_handler_make(&win_control_table, &ID_KeyEventHandler, ZAPP_DEFAULT, w->number, view);
   e->v->add_KeyDown(e, h, &token);
   win_handler_drop(h);
-  if (kind == WIN_POPOVER) {
+  if (kind == ZAPP_POPOVER) {
     v->host = win_load(L"<Flyout ShouldConstrainToRootBounds=\"False\"><Flyout.FlyoutPresenterStyle><Style TargetType=\"FlyoutPresenter\" BasedOn=\"{StaticResource DefaultFlyoutPresenterStyle}\">"
       L"<Setter Property=\"Padding\" Value=\"0\"/><Setter Property=\"MinWidth\" Value=\"0\"/><Setter Property=\"MinHeight\" Value=\"0\"/><Setter Property=\"MaxWidth\" Value=\"Infinity\"/><Setter Property=\"MaxHeight\" Value=\"Infinity\"/>"
       L"<Setter Property=\"ScrollViewer.HorizontalScrollBarVisibility\" Value=\"Disabled\"/><Setter Property=\"ScrollViewer.VerticalScrollBarVisibility\" Value=\"Disabled\"/></Style></Flyout.FlyoutPresenterStyle></Flyout>");
@@ -83,12 +83,12 @@ static void *win_present_make(win_window *w, int32_t view, int32_t kind) {
 
 // The sheet that `view` is in, or -1.
 static int32_t win_sheet_around(win_window *w, int32_t view) {
-  while (view >= 0 && w->views[view].kind != WIN_SHEET) view = w->views[view].parent;
+  while (view >= 0 && w->views[view].kind != ZAPP_SHEET) view = w->views[view].parent;
   return view;
 }
 // The one open sheet that takes clicks and keys, or -1.
 static int32_t win_sheet_front(win_window *w) {
-  for (int32_t i = w->count - 1; i >= 0; i--) if (w->views[i].kind == WIN_SHEET && w->views[i].open) return i;
+  for (int32_t i = w->count - 1; i >= 0; i--) if (w->views[i].kind == ZAPP_SHEET && w->views[i].open) return i;
   return -1;
 }
 
@@ -96,10 +96,10 @@ static int32_t win_sheet_front(win_window *w) {
 // clicked.
 static void win_sheets_place(win_window *w) {
   if (!w->island) return;
-  float width = win_width(w->number), height = win_height(w->number) + w->top;
+  float width = zapp_width(w->number), height = zapp_height(w->number) + w->top;
   for (int32_t i = 0; i < w->count; i++) {
     win_view *v = &w->views[i];
-    if (v->kind != WIN_SHEET || !v->open) continue;
+    if (v->kind != ZAPP_SHEET || !v->open) continue;
     IPopup *popup = WIN_AS(IPopup, v->host);
     popup->v->put_HorizontalOffset(popup, floor((width - v->width) / 2) - 1);
     popup->v->put_VerticalOffset(popup, floor((height - v->height) / 2) - 1);
@@ -117,9 +117,9 @@ static void win_present_open(win_window *w, int32_t view) {
   // `acting` hears of a control's focus later than this.
   v->before = win_island_focus(w);
   for (int32_t i = 0; i < w->webs; i++) if (win_web_focused(&w->views[w->web_views[i]])) v->before = w->web_views[i];
-  if (v->kind == WIN_POPOVER) {
+  if (v->kind == ZAPP_POPOVER) {
     int32_t at = v->parent;
-    while (at >= 0 && w->views[at].kind == WIN_LAYER) at = w->views[at].parent;
+    while (at >= 0 && w->views[at].kind == ZAPP_LAYER) at = w->views[at].parent;
     IFlyoutBase *base = WIN_AS(IFlyoutBase, v->host);
     void *anchor = win_as(at < 0 ? w->root : w->views[at].element, &ID_IFrameworkElement);
     base->v->put_Placement(base, v->edge_side);
@@ -172,7 +172,7 @@ static void win_present_close(win_window *w, int32_t view) {
   bool open = v->open;
   v->open = false;
   if (!v->host) return;
-  if (v->kind == WIN_POPOVER) {
+  if (v->kind == ZAPP_POPOVER) {
     IFlyoutBase *base = WIN_AS(IFlyoutBase, v->host);
     if (open) base->v->Hide(base);
     win_release(base);
@@ -189,12 +189,12 @@ static void win_present_close(win_window *w, int32_t view) {
   win_release(v->host);
   v->shade = v->host = NULL;
   // A popover's goes back by itself.
-  if (open && v->kind == WIN_SHEET && win_at(w, v->before) && w->views[v->before].kind) win_focus(w->number, v->before, 1);
+  if (open && v->kind == ZAPP_SHEET && win_at(w, v->before) && w->views[v->before].kind) zapp_focus(w->number, v->before, 1);
 }
 
-// Tells WIN_TICK before each frame WinUI draws, until it's off. 0: the window
+// Tells ZAPP_TICK before each frame WinUI draws, until it's off. 0: the window
 // can't tick now, or the user has turned animations off.
-static inline int32_t win_tick(int32_t window, int32_t on) {
+static inline int32_t zapp_tick(int32_t window, int32_t on) {
   static ICompositionTargetStatics *frames;
   win_window *w = win_find(window);
   if (!w || !w->island) return 0;
@@ -214,15 +214,15 @@ static inline int32_t win_tick(int32_t window, int32_t on) {
 
 // A button's colors in place of WinUI's: a ResourceDictionary its template
 // looks in first.
-static inline void win_tint(int32_t window, int32_t view, const char *xaml) {
+static inline void zapp_tint(int32_t window, int32_t view, const char *look) {
   win_view *v = win_at(win_find(window), view);
   IFrameworkElement *e = v ? WIN_AS(IFrameworkElement, v->element) : NULL;
   if (!e) return;
-  void *colors = win_read_style(xaml);
+  void *colors = win_read_style(look);
   if (colors) {
     e->v->put_Resources(e, colors);
     // It looks again only when its theme changes.
-    e->v->put_RequestedTheme(e, win_dark() ? 1 : 2);
+    e->v->put_RequestedTheme(e, zapp_dark() ? 1 : 2);
     e->v->put_RequestedTheme(e, 0 /* the app's */);
   }
   win_release(colors);

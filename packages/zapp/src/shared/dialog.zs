@@ -1,4 +1,4 @@
-// The Windows file and message dialogs. Each calls `done` once, when the
+// The file and message dialogs. Each calls `done` once, when the
 // user answers: with none when they cancel, when its window closes, or when
 // that was already gone.
 
@@ -36,7 +36,7 @@ internal class Dialogs {
 
   // Opens the dialog native.h was told about.
   internal function show(critical: boolean, done: @thread(main) (button: i32, in paths: String) => void): void {
-    const number = native.win_ask_show(critical ? 1 : 0);
+    const number = native.zapp_ask_show(critical ? 1 : 0);
     if (number == 0) {
       done(-1, "");
       return;
@@ -62,7 +62,7 @@ internal function publishDialogs(link: Dialogs): OnceLifetime<Dialogs> {
 // `kind` is native.h's; a dialog that takes several files answers with all.
 @thread(main)
 internal function open(kind: i32, in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<Array<String>>) => void): void {
-  native.win_ask(kind, i32(window), options.title, options.defaultPath, "");
+  native.zapp_ask(kind, i32(window), options.title, options.defaultPath, "");
   addFilters(in options.filters);
   const shown = dialogs.get();
   shown.show(false, move (button: i32, in paths: String): void => done(linesOf(in paths)));
@@ -70,22 +70,22 @@ internal function open(kind: i32, in options: OpenDialogOptions, window: isize, 
 
 @thread(main)
 internal function save(in options: SaveDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void {
-  native.win_ask(native.WIN_SAVE_FILE, i32(window), options.title, options.defaultPath, options.defaultName);
+  native.zapp_ask(native.ZAPP_SAVE_FILE, i32(window), options.title, options.defaultPath, options.defaultName);
   addFilters(in options.filters);
   // Windows shows an empty "Save as type" for none.
-  if (options.filters.length == 0) native.win_ask_add("All files", "*.*");
+  if (options.filters.length == 0) native.zapp_ask_add("All files", "*.*");
   const shown = dialogs.get();
   shown.show(false, move (button: i32, in paths: String): void => done(firstOf(linesOf(in paths))));
 }
 
 @thread(main)
 internal function message(in options: MessageOptions, window: isize, done: @thread(main) (answer: Option<usize>) => void): void {
-  native.win_ask(native.WIN_ASK, i32(window), options.message, options.detail, "");
+  native.zapp_ask(native.ZAPP_ASK, i32(window), options.message, options.detail, "");
   for (const title of options.buttons) {
-    native.win_ask_add(title, "");
+    native.zapp_ask_add(title, "");
   }
   // Windows shows an OK of its own for none, which done() couldn't count.
-  if (options.buttons.length == 0) native.win_ask_add("OK", "");
+  if (options.buttons.length == 0) native.zapp_ask_add("OK", "");
   const shown = dialogs.get();
   shown.show(options.critical, move (button: i32, in paths: String): void => done(button < 0 ? Option<usize>.none : Option.some(usize(button))));
 }
@@ -95,6 +95,6 @@ function addFilters(in filters: Array<FileFilter>): void {
   for (const filter of filters) {
     const pattern = patternOf(in filter.extensions);
     const name = filter.name == "" ? copy pattern : copy filter.name;
-    if (pattern != "") native.win_ask_add(name, pattern);
+    if (pattern != "") native.zapp_ask_add(name, pattern);
   }
 }

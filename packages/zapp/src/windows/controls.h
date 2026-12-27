@@ -16,22 +16,22 @@ static const GUID win_tab_changed = { 0x058bfd44, 0xae51, 0x5b80, { 0xb2, 0x28, 
 // say how big they are.
 #define WIN_STYLED(name) L" Style=\"{StaticResource Default" name L"Style}\""
 static const wchar_t *const win_made_of[] = {
-  [WIN_AREA] = L"<TextBox" WIN_STYLED(L"TextBox") L" AcceptsReturn=\"True\" TextWrapping=\"Wrap\" ScrollViewer.VerticalScrollBarVisibility=\"Auto\"/>",
-  [WIN_CHECKBOX] = L"<CheckBox" WIN_STYLED(L"CheckBox") L" MinWidth=\"0\"><TextBlock/></CheckBox>",
-  [WIN_SWITCH] = L"<ToggleSwitch" WIN_STYLED(L"ToggleSwitch") L" MinWidth=\"0\" OnContent=\"\" OffContent=\"\"/>",
-  [WIN_SLIDER] = L"<Slider" WIN_STYLED(L"Slider") L" IsThumbToolTipEnabled=\"False\"/>",
-  [WIN_STEPPER] = L"<StackPanel Orientation=\"Horizontal\" Spacing=\"4\">"
+  [ZAPP_AREA] = L"<TextBox" WIN_STYLED(L"TextBox") L" AcceptsReturn=\"True\" TextWrapping=\"Wrap\" ScrollViewer.VerticalScrollBarVisibility=\"Auto\"/>",
+  [ZAPP_CHECKBOX] = L"<CheckBox" WIN_STYLED(L"CheckBox") L" MinWidth=\"0\"><TextBlock/></CheckBox>",
+  [ZAPP_SWITCH] = L"<ToggleSwitch" WIN_STYLED(L"ToggleSwitch") L" MinWidth=\"0\" OnContent=\"\" OffContent=\"\"/>",
+  [ZAPP_SLIDER] = L"<Slider" WIN_STYLED(L"Slider") L" IsThumbToolTipEnabled=\"False\"/>",
+  [ZAPP_STEPPER] = L"<StackPanel Orientation=\"Horizontal\" Spacing=\"4\">"
     L"<RepeatButton" WIN_STYLED(L"RepeatButton") L" Padding=\"8\" AutomationProperties.Name=\"Increase\"><FontIcon Glyph=\"&#xE70E;\" FontSize=\"12\"/></RepeatButton>"
     L"<RepeatButton" WIN_STYLED(L"RepeatButton") L" Padding=\"8\" AutomationProperties.Name=\"Decrease\"><FontIcon Glyph=\"&#xE70D;\" FontSize=\"12\"/></RepeatButton></StackPanel>",
-  [WIN_DATE] = L"<CalendarDatePicker MinWidth=\"136\" MinHeight=\"32\"/>",
-  [WIN_CALENDAR] = L"<CalendarView" WIN_STYLED(L"CalendarView") L" MinWidth=\"328\" MinHeight=\"360\"/>",
-  [WIN_COMBO] = L"<ComboBox" WIN_STYLED(L"ComboBox") L"/>",
-  [WIN_SEGMENTS] = L"<StackPanel Orientation=\"Horizontal\" Spacing=\"2\"/>",
-  [WIN_BAR] = L"<ProgressBar" WIN_STYLED(L"ProgressBar") L" Maximum=\"1\"/>",
-  [WIN_BUSY_BAR] = L"<ProgressBar" WIN_STYLED(L"ProgressBar") L" IsIndeterminate=\"True\"/>",
-  [WIN_RING] = L"<ProgressRing MinWidth=\"32\" MinHeight=\"32\" Maximum=\"1\" IsIndeterminate=\"False\"/>",
-  [WIN_BUSY_RING] = L"<ProgressRing MinWidth=\"32\" MinHeight=\"32\"/>",
-  [WIN_TABS] = L"<SelectorBar/>",
+  [ZAPP_DATE] = L"<CalendarDatePicker MinWidth=\"136\" MinHeight=\"32\"/>",
+  [ZAPP_CALENDAR] = L"<CalendarView" WIN_STYLED(L"CalendarView") L" MinWidth=\"328\" MinHeight=\"360\"/>",
+  [ZAPP_COMBO] = L"<ComboBox" WIN_STYLED(L"ComboBox") L"/>",
+  [ZAPP_SEGMENTS] = L"<StackPanel Orientation=\"Horizontal\" Spacing=\"2\"/>",
+  [ZAPP_BAR] = L"<ProgressBar" WIN_STYLED(L"ProgressBar") L" Maximum=\"1\"/>",
+  [ZAPP_BUSY_BAR] = L"<ProgressBar" WIN_STYLED(L"ProgressBar") L" IsIndeterminate=\"True\"/>",
+  [ZAPP_RING] = L"<ProgressRing MinWidth=\"32\" MinHeight=\"32\" Maximum=\"1\" IsIndeterminate=\"False\"/>",
+  [ZAPP_BUSY_RING] = L"<ProgressRing MinWidth=\"32\" MinHeight=\"32\"/>",
+  [ZAPP_TABS] = L"<SelectorBar/>",
 };
 
 // Makes what a line of XAML says.
@@ -107,7 +107,7 @@ static void *win_nth(void *list, uint32_t index) { void *item = NULL; win_list(l
 // A ComboBox's, a ListView's or a SelectorBar's items.
 static void *win_items(win_view *v) {
   void *items = NULL;
-  if (v->kind == WIN_TABS) {
+  if (v->kind == ZAPP_TABS) {
     ISelectorBar *bar = WIN_AS(ISelectorBar, v->element);
     bar->v->get_Items(bar, &items);
     win_release(bar);
@@ -124,7 +124,7 @@ static void *win_items(win_view *v) {
 
 static int win_quiet;             // above 0 while Z sets a value: only the user's changes are told
 static double win_number_told;    // what the current event is about
-static inline double win_event_number(void) { return win_number_told; }
+static inline double zapp_event_number(void) { return win_number_told; }
 static int32_t win_tell_with(int32_t kind, int32_t window, int32_t view, double number, const wchar_t *text) {
   double before = win_number_told;
   win_number_told = number;
@@ -161,8 +161,8 @@ static void win_check(void *element, bool on) {
 static bool win_control_value(win_view *v, double *value) {
   *value = -1;
   switch (v->kind) {
-    case WIN_CHECKBOX: *value = win_checked(v->element); return true;
-    case WIN_SWITCH: {
+    case ZAPP_CHECKBOX: *value = win_checked(v->element); return true;
+    case ZAPP_SWITCH: {
       uint8_t on = 0;
       IToggleSwitch *control = WIN_AS(IToggleSwitch, v->element);
       control->v->get_IsOn(control, &on);
@@ -170,13 +170,13 @@ static bool win_control_value(win_view *v, double *value) {
       *value = on;
       return true;
     }
-    case WIN_SLIDER: {
+    case ZAPP_SLIDER: {
       IRangeBase *range = WIN_AS(IRangeBase, v->element);
       range->v->get_Value(range, value);
       win_release(range);
       return true;
     }
-    case WIN_DATE: {
+    case ZAPP_DATE: {
       void *held = NULL;
       Windows_Foundation_DateTime at;
       ICalendarDatePicker *picker = WIN_AS(ICalendarDatePicker, v->element);
@@ -186,7 +186,7 @@ static bool win_control_value(win_view *v, double *value) {
       *value = win_day(at);
       return true;
     }
-    case WIN_CALENDAR: {
+    case ZAPP_CALENDAR: {
       void *dates = win_calendar_dates(v);
       Windows_Foundation_DateTime at;
       bool any = win_count_of(dates) > 0;
@@ -195,8 +195,8 @@ static bool win_control_value(win_view *v, double *value) {
       if (any) *value = win_day(at);
       return any;
     }
-    case WIN_COMBO:
-    case WIN_LIST: {
+    case ZAPP_COMBO:
+    case ZAPP_LIST: {
       int32_t index = -1;
       ISelector *selector = WIN_AS(ISelector, v->element);
       selector->v->get_SelectedIndex(selector, &index);
@@ -204,7 +204,7 @@ static bool win_control_value(win_view *v, double *value) {
       *value = index;
       return true;
     }
-    case WIN_SEGMENTS: {
+    case ZAPP_SEGMENTS: {
       void *buttons = win_children(v->element);
       for (uint32_t i = 0; i < win_count_of(buttons); i++) {
         void *button = win_nth(buttons, i);
@@ -214,7 +214,7 @@ static bool win_control_value(win_view *v, double *value) {
       win_release(buttons);
       return true;
     }
-    case WIN_TABS: {
+    case ZAPP_TABS: {
       void *item = NULL, *items = win_items(v);
       uint32_t index = 0;
       uint8_t found = 0;
@@ -237,33 +237,33 @@ static void win_control_put(win_view *v, int32_t what, double value) {
   IProgressRing *ring = WIN_AS(IProgressRing, v->element);
   if (range) {
     double least = 0, most = 0;
-    if (what == WIN_VALUE) range->v->put_Value(range, value);
-    if (what == WIN_LEAST) range->v->put_Minimum(range, value);
-    if (what == WIN_MOST) range->v->put_Maximum(range, value);
+    if (what == ZAPP_VALUE) range->v->put_Value(range, value);
+    if (what == ZAPP_LEAST) range->v->put_Minimum(range, value);
+    if (what == ZAPP_MOST) range->v->put_Maximum(range, value);
     range->v->get_Minimum(range, &least);
     range->v->get_Maximum(range, &most);
-    ISlider *slider = what == WIN_VALUE ? NULL : WIN_AS(ISlider, v->element);
+    ISlider *slider = what == ZAPP_VALUE ? NULL : WIN_AS(ISlider, v->element);
     if (slider && most > least) {   // else it stops at whole numbers only
       slider->v->put_StepFrequency(slider, (most - least) / 1000);
       range->v->put_SmallChange(range, (most - least) / 100);
       range->v->put_LargeChange(range, (most - least) / 10);
     }
     win_release(slider);
-  } else if (ring && what == WIN_VALUE) {
+  } else if (ring && what == ZAPP_VALUE) {
     ring->v->put_Value(ring, value);
   }
   win_release(ring);
   win_release(range);
-  if (what != WIN_VALUE) return;
+  if (what != ZAPP_VALUE) return;
   switch (v->kind) {
-    case WIN_CHECKBOX: win_check(v->element, value != 0); break;
-    case WIN_SWITCH: {
+    case ZAPP_CHECKBOX: win_check(v->element, value != 0); break;
+    case ZAPP_SWITCH: {
       IToggleSwitch *control = WIN_AS(IToggleSwitch, v->element);
       control->v->put_IsOn(control, value != 0);
       win_release(control);
       break;
     }
-    case WIN_DATE: {
+    case ZAPP_DATE: {
       void *made = NULL;
       win_values()->v->CreateDateTime(win_values(), win_noon((int32_t)value), &made);
       void *held = win_as(made, &win_ref_date);
@@ -274,7 +274,7 @@ static void win_control_put(win_view *v, int32_t what, double value) {
       win_release(made);
       break;
     }
-    case WIN_CALENDAR: {
+    case ZAPP_CALENDAR: {
       void *dates = win_calendar_dates(v);
       Windows_Foundation_DateTime at = win_noon((int32_t)value);
       ICalendarView *calendar = WIN_AS(ICalendarView, v->element);
@@ -286,15 +286,15 @@ static void win_control_put(win_view *v, int32_t what, double value) {
       win_release(calendar);
       break;
     }
-    case WIN_COMBO:
-    case WIN_LIST: {
+    case ZAPP_COMBO:
+    case ZAPP_LIST: {
       ISelector *selector = WIN_AS(ISelector, v->element);
       v->chosen = (int32_t)value;
       selector->v->put_SelectedIndex(selector, (int32_t)value);
       win_release(selector);
       break;
     }
-    case WIN_SEGMENTS: {
+    case ZAPP_SEGMENTS: {
       void *buttons = win_children(v->element);
       for (uint32_t i = 0; i < win_count_of(buttons); i++) {
         void *button = win_nth(buttons, i);
@@ -304,7 +304,7 @@ static void win_control_put(win_view *v, int32_t what, double value) {
       win_release(buttons);
       break;
     }
-    case WIN_TABS: {
+    case ZAPP_TABS: {
       void *items = win_items(v);
       if (value >= 0 && value < win_count_of(items)) {
         void *item = win_nth(items, (uint32_t)value);
@@ -318,7 +318,7 @@ static void win_control_put(win_view *v, int32_t what, double value) {
     }
   }
 }
-static inline void win_number(int32_t window, int32_t view, int32_t what, double value) {
+static inline void zapp_number(int32_t window, int32_t view, int32_t what, double value) {
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
   win_quiet++;
@@ -333,7 +333,7 @@ static HRESULT win_picked_event(void *self, void *sender, void *details) {
   win_view *v = win_at(win_find(h->window), h->view);
   if (!v || !v->element || win_quiet) return S_OK;
   double value = 0;
-  if (v->kind == WIN_STEPPER) {
+  if (v->kind == ZAPP_STEPPER) {
     void *arrows = win_children(v->element), *up = win_nth(arrows, 0), *one = win_as(up, &IID_IUnknown), *other = win_as(sender, &IID_IUnknown);
     value = one == other ? 1 : -1;
     win_release(other);
@@ -343,7 +343,7 @@ static HRESULT win_picked_event(void *self, void *sender, void *details) {
   } else if (!win_control_value(v, &value)) {
     value = -1;
   }
-  win_tell_number(WIN_PICKED, h->window, h->view, value);
+  win_tell_number(ZAPP_PICKED, h->window, h->view, value);
   return S_OK;
 }
 static const win_event_table win_picked_table = { win_handler_query, win_handler_keep, win_handler_drop, win_picked_event };
@@ -351,21 +351,21 @@ static const win_event_table win_picked_table = { win_handler_query, win_handler
 static void win_picked_by(void *element, win_window *w, int32_t view, int32_t kind) {
   Windows_Foundation_EventRegistrationToken token;
   const GUID *id = &ID_RoutedEventHandler;
-  if (kind == WIN_SLIDER) id = &ID_RangeBaseValueChangedEventHandler;
-  if (kind == WIN_DATE) id = &win_date_changed;
-  if (kind == WIN_CALENDAR) id = &win_dates_changed;
-  if (kind == WIN_COMBO || kind == WIN_LIST) id = &ID_SelectionChangedEventHandler;
-  if (kind == WIN_TABS) id = &win_tab_changed;
-  win_handler *picked = win_handler_make(&win_picked_table, id, WIN_PICKED, w->number, view);
+  if (kind == ZAPP_SLIDER) id = &ID_RangeBaseValueChangedEventHandler;
+  if (kind == ZAPP_DATE) id = &win_date_changed;
+  if (kind == ZAPP_CALENDAR) id = &win_dates_changed;
+  if (kind == ZAPP_COMBO || kind == ZAPP_LIST) id = &ID_SelectionChangedEventHandler;
+  if (kind == ZAPP_TABS) id = &win_tab_changed;
+  win_handler *picked = win_handler_make(&win_picked_table, id, ZAPP_PICKED, w->number, view);
 #define WIN_HEARS(T, event) { T *from = WIN_AS(T, element); from->v->add_##event(from, picked, &token); win_release(from); }
-  if (kind == WIN_CHECKBOX || kind == WIN_STEPPER) WIN_HEARS(IButtonBase, Click)
-  if (kind == WIN_SEGMENTS) WIN_HEARS(IToggleButton, Checked)
-  if (kind == WIN_SWITCH) WIN_HEARS(IToggleSwitch, Toggled)
-  if (kind == WIN_SLIDER) WIN_HEARS(IRangeBase, ValueChanged)
-  if (kind == WIN_DATE) WIN_HEARS(ICalendarDatePicker, DateChanged)
-  if (kind == WIN_CALENDAR) WIN_HEARS(ICalendarView, SelectedDatesChanged)
-  if (kind == WIN_COMBO || kind == WIN_LIST) WIN_HEARS(ISelector, SelectionChanged)
-  if (kind == WIN_TABS) WIN_HEARS(ISelectorBar, SelectionChanged)
+  if (kind == ZAPP_CHECKBOX || kind == ZAPP_STEPPER) WIN_HEARS(IButtonBase, Click)
+  if (kind == ZAPP_SEGMENTS) WIN_HEARS(IToggleButton, Checked)
+  if (kind == ZAPP_SWITCH) WIN_HEARS(IToggleSwitch, Toggled)
+  if (kind == ZAPP_SLIDER) WIN_HEARS(IRangeBase, ValueChanged)
+  if (kind == ZAPP_DATE) WIN_HEARS(ICalendarDatePicker, DateChanged)
+  if (kind == ZAPP_CALENDAR) WIN_HEARS(ICalendarView, SelectedDatesChanged)
+  if (kind == ZAPP_COMBO || kind == ZAPP_LIST) WIN_HEARS(ISelector, SelectionChanged)
+  if (kind == ZAPP_TABS) WIN_HEARS(ISelectorBar, SelectionChanged)
   win_handler_drop(picked);
 }
 
@@ -374,7 +374,7 @@ static void *win_control_make(win_window *w, int32_t view, int32_t kind) {
   if (kind >= (int32_t)(sizeof win_made_of / sizeof *win_made_of) || !win_made_of[kind]) return NULL;
   void *element = win_load(win_made_of[kind]);
   if (!element) return NULL;
-  if (kind == WIN_STEPPER) {
+  if (kind == ZAPP_STEPPER) {
     void *arrows = win_children(element);
     for (uint32_t i = 0; i < 2; i++) {
       void *arrow = win_nth(arrows, i);
@@ -382,7 +382,7 @@ static void *win_control_make(win_window *w, int32_t view, int32_t kind) {
       win_release(arrow);
     }
     win_release(arrows);
-  } else if (kind == WIN_DATE || kind == WIN_CALENDAR) {
+  } else if (kind == ZAPP_DATE || kind == ZAPP_CALENDAR) {
     // WinUI's own limits are a hundred years either way.
     Windows_Foundation_DateTime first = win_noon(17000101), last = win_noon(22991231);
     ICalendarDatePicker *picker = WIN_AS(ICalendarDatePicker, element);
@@ -392,30 +392,30 @@ static void *win_control_make(win_window *w, int32_t view, int32_t kind) {
     win_release(calendar);
     win_release(picker);
     win_picked_by(element, w, view, kind);
-  } else if (kind != WIN_AREA && kind != WIN_SEGMENTS) {   // a segment tells of itself
+  } else if (kind != ZAPP_AREA && kind != ZAPP_SEGMENTS) {   // a segment tells of itself
     win_picked_by(element, w, view, kind);
   }
   return element;
 }
 
 // Puts `text` on the option or tab at `index`, a new one if it's the last yet.
-static inline void win_option(int32_t window, int32_t view, int32_t index, const char *text) {
+static inline void zapp_option(int32_t window, int32_t view, int32_t index, const char *text) {
   win_window *w = win_find(window);
   win_view *v = win_at(w, view);
   if (!v || !v->element) return;
   HSTRING value = win_string_utf8(text);
   win_quiet++;
-  void *items = v->kind == WIN_SEGMENTS ? win_children(v->element) : win_items(v);
+  void *items = v->kind == ZAPP_SEGMENTS ? win_children(v->element) : win_items(v);
   bool added = index >= (int32_t)win_count_of(items);
-  if (v->kind == WIN_COMBO) {
+  if (v->kind == ZAPP_COMBO) {
     void *item = NULL;
     win_values()->v->CreateString(win_values(), value, &item);
     if (added) win_list(items)->append(items, item);
     win_release(item);
     v->widest = 0;
   } else {
-    void *item = added ? win_load(v->kind == WIN_TABS ? L"<SelectorBarItem/>" : L"<RadioButton" WIN_STYLED(L"ToggleButton") L" MinWidth=\"0\" HorizontalContentAlignment=\"Center\"><TextBlock/></RadioButton>") : win_nth(items, index);
-    if (v->kind == WIN_TABS) {
+    void *item = added ? win_load(v->kind == ZAPP_TABS ? L"<SelectorBarItem/>" : L"<RadioButton" WIN_STYLED(L"ToggleButton") L" MinWidth=\"0\" HorizontalContentAlignment=\"Center\"><TextBlock/></RadioButton>") : win_nth(items, index);
+    if (v->kind == ZAPP_TABS) {
       ISelectorBarItem *tab = WIN_AS(ISelectorBarItem, item);
       tab->v->put_Text(tab, value);
       if (added) win_list(items)->append(items, tab);
@@ -433,7 +433,7 @@ static inline void win_option(int32_t window, int32_t view, int32_t index, const
         void *button = win_as(item, &ID_IUIElement);
         win_list(items)->append(items, button);
         win_release(button);
-        win_picked_by(item, w, view, WIN_SEGMENTS);
+        win_picked_by(item, w, view, ZAPP_SEGMENTS);
       }
     }
     win_release(item);
@@ -442,10 +442,10 @@ static inline void win_option(int32_t window, int32_t view, int32_t index, const
   win_quiet--;
   win_ro.drop(value);
 }
-static inline void win_options_drop(int32_t window, int32_t view) {
+static inline void zapp_options_drop(int32_t window, int32_t view) {
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
-  void *items = v->kind == WIN_SEGMENTS ? win_children(v->element) : win_items(v);
+  void *items = v->kind == ZAPP_SEGMENTS ? win_children(v->element) : win_items(v);
   win_quiet++;
   if (items) win_list(items)->clear(items);
   win_quiet--;
@@ -462,20 +462,20 @@ static float win_widest(win_view *v) {
   win_quiet++;
   for (uint32_t i = 0; i < win_count_of(items); i++) {
     Windows_Foundation_Size size = { INFINITY, INFINITY };
-    win_control_put(v, WIN_VALUE, i);
+    win_control_put(v, ZAPP_VALUE, i);
     e->v->InvalidateMeasure(e);
     e->v->Measure(e, size);
     e->v->get_DesiredSize(e, &size);
     if (size.Width > v->widest) v->widest = size.Width;
   }
-  win_control_put(v, WIN_VALUE, chosen);
+  win_control_put(v, ZAPP_VALUE, chosen);
   win_quiet--;
   win_release(e);
   win_release(items);
   return v->widest;
 }
 // What a screen reader calls the view.
-static inline void win_label(int32_t window, int32_t view, const char *text) {
+static inline void zapp_label(int32_t window, int32_t view, const char *text) {
   static IAutomationPropertiesStatics *properties;
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
