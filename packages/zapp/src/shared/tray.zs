@@ -1,25 +1,25 @@
-// The app's icon in the taskbar's corner, with its menu and its panel. tray.h
-// shows them.
+// The app's icon in the taskbar's corner, with its menu and its panel.
 
 import console from "std/console";
 import { thread } from "std/thread";
 import { ImageSource, NativeTray, TrayPanelHost, WindowSpec } from "../host.zs";
 import { Menu } from "../menu.zs";
-import { WindowsMenu } from "./menu.zs";
+import { SharedMenu } from "./menu.zs";
 import native from "./native.h";
-import { WindowsWindow } from "./window.zs";
+import { systemName } from "./system.zs";
+import { SharedWindow } from "./window.zs";
 
 @thread(main)
-export class WindowsTray implements NativeTray {
+export class SharedTray implements NativeTray {
   private clicked: Option<@thread(main) (secondary: boolean) => void>;
-  private opened: @thread(main) (window: WindowsWindow) => void;   // hears of the panel's window
+  private opened: @thread(main) (window: SharedWindow) => void;   // hears of the panel's window
   private title: String;
   private tooltip: String;
-  private menu: Option<WindowsMenu>;
+  private menu: Option<SharedMenu>;
   private onAnyClick: boolean;
   private window: i32;   // the panel's, or 0
 
-  constructor(clicked: @thread(main) (secondary: boolean) => void, opened: @thread(main) (window: WindowsWindow) => void) {
+  constructor(clicked: @thread(main) (secondary: boolean) => void, opened: @thread(main) (window: SharedWindow) => void) {
     this.clicked = Option.some(clicked);
     this.opened = opened;
     this.title = "";
@@ -27,7 +27,7 @@ export class WindowsTray implements NativeTray {
     this.menu = Option.none;
     this.onAnyClick = false;
     this.window = 0;
-    native.win_tray_show(1);
+    native.zapp_tray_show(1);
   }
 
   // The user clicked the icon.
@@ -44,7 +44,7 @@ export class WindowsTray implements NativeTray {
   }
 
   // The menu native.h knows by `number`, if it's this one.
-  internal function menuAt(number: i32): Option<WindowsMenu> {
+  internal function menuAt(number: i32): Option<SharedMenu> {
     const menu = this.menu;
     match (menu) {
       some(made) => {
@@ -58,19 +58,19 @@ export class WindowsTray implements NativeTray {
   function setIcon(in icon: ImageSource): void {
     match (in icon) {
       file(path) => {
-        const beside = native.win_folder();
+        const beside = native.zapp_folder();
         const base: String = String.from(beside);
         const file = `${base}/${path}`;
-        if (native.win_tray_icon(file) == 0) console.log(`No image Zapp can read at ${file}, so the tray shows the app's icon`);
+        if (native.zapp_tray_icon(file) == 0) console.log(`No image Zapp can read at ${file}, so the tray shows the app's icon`);
       }
       symbol(name) => {
-        native.win_tray_icon("");
-        console.log(`"${name}" is one of Apple's symbols, which Windows doesn't have, so the tray shows the app's icon`);
+        native.zapp_tray_icon("");
+        console.log(`"${name}" is one of Apple's symbols, which ${systemName} doesn't have, so the tray shows the app's icon`);
       }
     }
   }
 
-  // Windows shows no text beside an icon, so it's in the tooltip.
+  // No text shows beside an icon here, so it's in the tooltip.
   function setTitle(in title: String): void {
     let tray = this;
     tray.title = copy title;
@@ -85,22 +85,22 @@ export class WindowsTray implements NativeTray {
 
   private function tip(): void {
     const between = this.title == "" || this.tooltip == "" ? "" : "\n";
-    native.win_tray_tip(`${this.tooltip}${between}${this.title}`);
+    native.zapp_tray_tip(`${this.tooltip}${between}${this.title}`);
   }
 
   function setVisible(visible: boolean): void {
-    native.win_tray_show(visible ? 1 : 0);
+    native.zapp_tray_show(visible ? 1 : 0);
   }
 
   function setMenu(inout this, in menu: Menu, onAnyClick: boolean, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
-    this.menu = Option.some(new WindowsMenu(in menu.items, settle, quit));
+    this.menu = Option.some(new SharedMenu(in menu.items, settle, quit));
     this.onAnyClick = onAnyClick;
   }
 
   function openMenu(): void {
     const menu = this.menu;
     match (menu) {
-      some(made) => native.win_tray_menu(made.number);
+      some(made) => native.zapp_tray_menu(made.number);
       none => {}
     }
   }
@@ -108,7 +108,7 @@ export class WindowsTray implements NativeTray {
   // Core code asks once per tray.
   function panel(inout this): TrayPanelHost {
     const spec = WindowSpec({ width: 0, height: 0, minWidth: 0, minHeight: 0, resizable: false, hiddenTitleBar: false });
-    const window = new WindowsWindow(in spec, true);
+    const window = new SharedWindow(in spec, true);
     this.window = window.window;
     const opened = this.opened;
     opened(window);
@@ -117,8 +117,8 @@ export class WindowsTray implements NativeTray {
   }
 
   function remove(inout this): void {
-    native.win_tray_show(0);
-    if (this.window != 0) native.win_close(this.window);
+    native.zapp_tray_show(0);
+    if (this.window != 0) native.zapp_close(this.window);
     this.window = 0;
     this.clicked = Option.none;
     match (this.menu) {

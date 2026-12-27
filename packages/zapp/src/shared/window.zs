@@ -1,4 +1,4 @@
-// A Windows window and the views in it. native.h draws them; what they look
+// A window and the views in it. native.h draws them; what they look
 // like, where the panes go and what an event means is here. Views this
 // backend doesn't draw yet are empty containers, so the rest of the window
 // still lays out.
@@ -12,13 +12,14 @@ import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFon
 import { MenuItem, Shortcut } from "../menu.zs";
 import { NavigationTarget } from "../navigation.zs";
 import { dragPane, paneWidths } from "../split.zs";
+import { isAdaptive } from "./color.zs";
 import { linesOf } from "./files.zs";
-import { keyCode, modifiersOf } from "./keys.zs";
-import { boxXaml, buttonXaml, controlXaml, iconXaml, isAdaptive, plainXaml, rowXaml, shadowRise, textXaml, tintXaml } from "./look.zs";
-import { ContextMenu, WindowsMenu } from "./menu.zs";
+import { modifiersOf } from "./keys.zs";
+import { ContextMenu, SharedMenu } from "./menu.zs";
 import { missing } from "./missing.zs";
 import native from "./native.h";
-import { WindowsPage } from "./page.zs";
+import { SharedPage } from "./page.zs";
+import { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, fieldLook, iconLook, inspectorIcon, keyCode, plainTint, rowLook, shadowRise, sidebarIcon, systemName, textLook } from "./system.zs";
 
 // One view, by its ViewId.
 @thread(main)
@@ -31,7 +32,7 @@ class View {
   color: Color;
   button: ButtonKind;
   tint: Option<Color>;  // a button's
-  icon: boolean;        // a button's title is one of Windows' icons
+  icon: boolean;        // a button's title is one of system.zs's icons
   size: ControlSize;
   value: f64;           // a control's, as native.h gives it
   least: f64;           // a stepper's limits, and how far an arrow takes it
@@ -160,11 +161,11 @@ const searchWidth: f32 = 220;
 const leastSearch: f32 = 80;
 
 @thread(main)
-export class WindowsWindow implements NativeWindow {
+export class SharedWindow implements NativeWindow {
   window: i32;
   private tray: boolean;    // it's the tray panel's: what opens at its content is the panel, and fills it
   private views: Array<View>;
-  private pages: Array<WindowsPage>;
+  private pages: Array<SharedPage>;
   private panes: Array<Pane>;
   private sidebarWidth: f32;
   private inspectorWidth: f32;
@@ -179,10 +180,10 @@ export class WindowsWindow implements NativeWindow {
   private closing: Option<@thread(main) () => boolean>;
 
   constructor(in spec: WindowSpec, tray: boolean) {
-    this.window = native.win_open(spec.width, spec.height, spec.resizable ? 1 : 0, tray ? 1 : 0);
+    this.window = native.zapp_open(spec.width, spec.height, spec.resizable ? 1 : 0, tray ? 1 : 0);
     this.tray = tray;
     this.views = Array<View>();
-    this.pages = Array<WindowsPage>();
+    this.pages = Array<SharedPage>();
     this.panes = Array<Pane>();
     this.sidebarWidth = spec.sidebarWidth;
     this.inspectorWidth = spec.inspectorWidth;
@@ -195,19 +196,19 @@ export class WindowsWindow implements NativeWindow {
     this.closed = Option.none;
     this.changed = Option.none;
     this.closing = Option.none;
-    native.win_limit(this.window, spec.minWidth, spec.minHeight, spec.maxWidth, spec.maxHeight);
+    native.zapp_limit(this.window, spec.minWidth, spec.minHeight, spec.maxWidth, spec.maxHeight);
     match (in spec.position) {
-      some(at) => native.win_move(this.window, at.x, at.y);
+      some(at) => native.zapp_move(this.window, at.x, at.y);
       none => {}
     }
     if (spec.hiddenTitleBar) missing("A window without its title bar");
-    const content = this.add(-1, native.WIN_CONTAINER);
+    const content = this.add(-1, native.ZAPP_CONTAINER);
     this.arrange();
   }
 
   // What native.h tells about this window. 1 refuses it.
   internal function heard(inout this, kind: i32, view: i32): i32 {
-    if (kind == native.WIN_RESIZED) {
+    if (kind == native.ZAPP_RESIZED) {
       this.arrange();
       const panes = copy this.panes;
       for (const pane of panes) {
@@ -216,57 +217,57 @@ export class WindowsWindow implements NativeWindow {
       run(this.resized);
       return 0;
     }
-    if (kind == native.WIN_CHANGED) {
+    if (kind == native.ZAPP_CHANGED) {
       run(this.changed);
       return 0;
     }
-    if (kind == native.WIN_CLOSING) {
+    if (kind == native.ZAPP_CLOSING) {
       const closing = this.closing;
       match (closing) {
         some(agrees) => return agrees() ? 0 : 1;
         none => return 0;
       }
     }
-    if (kind == native.WIN_CLOSED) {
+    if (kind == native.ZAPP_CLOSED) {
       run(this.closed);
       return 0;
     }
-    if (kind == native.WIN_DEFAULT) {
+    if (kind == native.ZAPP_DEFAULT) {
       this.pressDefault(view);
       return 0;
     }
-    if (kind == native.WIN_SHORTCUT) {
+    if (kind == native.ZAPP_SHORTCUT) {
       const shortcut = this.shortcut;
       match (shortcut) {
         some(pressed) => return pressed(usize(view)) ? 1 : 0;
         none => return 0;
       }
     }
-    if (kind == native.WIN_SCREEN_BACK) return this.goBack() ? 1 : 0;
-    if (kind == native.WIN_TICK) {
-      this.tick(native.win_event_number());
+    if (kind == native.ZAPP_SCREEN_BACK) return this.goBack() ? 1 : 0;
+    if (kind == native.ZAPP_TICK) {
+      this.tick(native.zapp_event_number());
       return 0;
     }
     const index = usize(view);
-    if (kind == native.WIN_PRESSED || kind == native.WIN_SUBMITTED || kind == native.WIN_DISMISSED) {
+    if (kind == native.ZAPP_PRESSED || kind == native.ZAPP_SUBMITTED || kind == native.ZAPP_DISMISSED) {
       run(this.views[index].run);
       return 0;
     }
-    if (kind == native.WIN_ROW) {
-      this.showRow(index, usize(native.win_event_number()));
+    if (kind == native.ZAPP_ROW) {
+      this.showRow(index, usize(native.zapp_event_number()));
       return 0;
     }
-    if (kind == native.WIN_ROW_GONE) {
+    if (kind == native.ZAPP_ROW_GONE) {
       this.dropRow(index);
       return 0;
     }
-    if (kind == native.WIN_ROW_MOVED) {
+    if (kind == native.ZAPP_ROW_MOVED) {
       const list = this.views[index].list;
       match (list) {
         some(rows) => {
           const moved = rows.moved;
           match (moved) {
-            some(tell) => tell(usize(native.win_event_number()), usize(native.win_event_place()));
+            some(tell) => tell(usize(native.zapp_event_number()), usize(native.zapp_event_place()));
             none => {}
           }
         }
@@ -274,24 +275,24 @@ export class WindowsWindow implements NativeWindow {
       }
       return 0;
     }
-    if (kind == native.WIN_PICKED) {
-      this.picks(index, native.win_event_number());
+    if (kind == native.ZAPP_PICKED) {
+      this.picks(index, native.zapp_event_number());
       return 0;
     }
-    if (kind == native.WIN_MENU) {
+    if (kind == native.ZAPP_MENU) {
       const menu = this.views[index].menu;
       match (menu) {
         some(context) => return context.build();
         none => return 0;
       }
     }
-    const told = native.win_event_text();
+    const told = native.zapp_event_text();
     const text: String = String.from(told);
-    if (kind == native.WIN_EDITED) {
+    if (kind == native.ZAPP_EDITED) {
       this.fieldSays(index, text);
       return 0;
     }
-    if (kind == native.WIN_FILES) {
+    if (kind == native.ZAPP_FILES) {
       const dropped = this.views[index].dropped;
       const paths = linesOf(in text);
       match (dropped) {
@@ -307,7 +308,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   // The context menu native.h knows by `number`, if one of these views has it.
-  internal function menuAt(number: i32): Option<WindowsMenu> {
+  internal function menuAt(number: i32): Option<SharedMenu> {
     const views = copy this.views;
     for (const view of views) {
       const context = view.menu;
@@ -328,7 +329,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   // Tints, and colors that differ in light and dark, follow the system's
-  // change. The rest of WinUI's own colors follow it by themselves.
+  // change. The platform's own colors follow it by themselves.
   internal function restyle(): void {
     let index: usize = 0;
     while (index < this.views.length) {
@@ -350,7 +351,7 @@ export class WindowsWindow implements NativeWindow {
     }
   }
 
-  // WinUI says so later, also of a text the app set.
+  // The control says so later, also of a text the app set.
   private function fieldSays(index: usize, text: String): void {
     let field = this.views[index];
     if (field.text == text) return;
@@ -366,23 +367,23 @@ export class WindowsWindow implements NativeWindow {
   private function picks(index: usize, number: f64): void {
     let control = this.views[index];
     let value = number;
-    if (control.kind == native.WIN_DIVIDER) {
+    if (control.kind == native.ZAPP_DIVIDER) {
       this.slide(index, math.toF32(number));
       return;
     }
-    if (control.kind == native.WIN_STEPPER) {
+    if (control.kind == native.ZAPP_STEPPER) {
       value = control.value + number * control.step;
       if (value > control.most) value = control.most;
       if (value < control.least) value = control.least;
     }
-    if (value == control.value && control.kind != native.WIN_LIST) return;
+    if (value == control.value && control.kind != native.ZAPP_LIST) return;
     // A day the user picked again is no day to WinUI: it stays.
-    if (value < 0 && (control.kind == native.WIN_DATE || control.kind == native.WIN_CALENDAR)) {
-      native.win_number(this.window, i32(index), native.WIN_VALUE, control.value);
+    if (value < 0 && (control.kind == native.ZAPP_DATE || control.kind == native.ZAPP_CALENDAR)) {
+      native.zapp_number(this.window, i32(index), native.ZAPP_VALUE, control.value);
       return;
     }
     control.value = value;
-    if (control.kind == native.WIN_TABS) this.showTab(usize(control.parent));
+    if (control.kind == native.ZAPP_TABS) this.showTab(usize(control.parent));
     const picked = control.picked;
     match (picked) {
       some(tell) => tell(value);
@@ -394,15 +395,15 @@ export class WindowsWindow implements NativeWindow {
     const pages = copy this.pages;
     for (const page of pages) {
       if (page.view != index) continue;
-      if (kind == native.WIN_MESSAGE) page.receive(in text);
-      if (kind == native.WIN_REQUEST) page.answer(in text);
-      if (kind == native.WIN_ENDED) page.endedItself();
-      if (kind == native.WIN_RETURNED) {
+      if (kind == native.ZAPP_MESSAGE) page.receive(in text);
+      if (kind == native.ZAPP_REQUEST) page.answer(in text);
+      if (kind == native.ZAPP_ENDED) page.endedItself();
+      if (kind == native.ZAPP_RETURNED) {
         let asker = page;
-        asker.answered(i32(math.floor(native.win_event_number())), in text);
+        asker.answered(i32(math.floor(native.zapp_event_number())), in text);
       }
-      if (kind == native.WIN_NAVIGATE) return page.navigates(in text, NavigationTarget.mainFrame) ? 0 : 1;
-      if (kind == native.WIN_POPUP) page.navigates(in text, NavigationTarget.newWindow);
+      if (kind == native.ZAPP_NAVIGATE) return page.navigates(in text, NavigationTarget.mainFrame) ? 0 : 1;
+      if (kind == native.ZAPP_POPUP) page.navigates(in text, NavigationTarget.newWindow);
     }
     return 0;
   }
@@ -413,7 +414,7 @@ export class WindowsWindow implements NativeWindow {
     let index: usize = 0;
     while (index < this.views.length) {
       const view = this.views[index];
-      if (view.kind == native.WIN_BUTTON && view.enabled && isPrimary(view.button) && !this.covered(index) && this.presenter(index) == around) {
+      if (view.kind == native.ZAPP_BUTTON && view.enabled && isPrimary(view.button) && !this.covered(index) && this.presenter(index) == around) {
         run(view.run);
         return;
       }
@@ -426,7 +427,7 @@ export class WindowsWindow implements NativeWindow {
     let at = this.views[index].parent;
     while (at >= 0) {
       const around = this.views[usize(at)];
-      if (around.kind == native.WIN_POPOVER || around.kind == native.WIN_SHEET) return at;
+      if (around.kind == native.ZAPP_POPOVER || around.kind == native.ZAPP_SHEET) return at;
       at = around.parent;
     }
     return -1;
@@ -445,8 +446,8 @@ export class WindowsWindow implements NativeWindow {
 
   // The sidebar on the left, the inspector on the right, the content between.
   private function arrange(): void {
-    const width = native.win_width(this.window);
-    const height = native.win_height(this.window);
+    const width = native.zapp_width(this.window);
+    const height = native.zapp_height(this.window);
     let left: f32 = 0;
     let right: f32 = 0;
     for (const pane of this.panes) {
@@ -498,7 +499,7 @@ export class WindowsWindow implements NativeWindow {
 
   private function toolWidth(toolbar: Toolbar, index: usize): f32 {
     match (toolbar.slots[index].kind) {
-      button => return measured(this.window, toolbar.views[index], native.WIN_BUTTON, Option.none).width;
+      button => return measured(this.window, toolbar.views[index], native.ZAPP_BUTTON, Option.none).width;
       search => return searchWidth;
       space => return iconWidth - toolGap;
       flexibleSpace => return 0;
@@ -540,7 +541,7 @@ export class WindowsWindow implements NativeWindow {
   private function place(index: usize, frame: Frame): void {
     let view = this.views[index];
     view.frame = frame;
-    native.win_frame(this.window, i32(index), frame.x, frame.y, frame.width, frame.height);
+    native.zapp_frame(this.window, i32(index), frame.x, frame.y, frame.width, frame.height);
     if (view.filled >= 0) this.place(usize(view.filled), Frame({ x: 0, y: 0, width: frame.width, height: frame.height }));
     const split = view.split;
     match (split) {
@@ -617,7 +618,7 @@ export class WindowsWindow implements NativeWindow {
 
   // The user drags divider `index` to `x`.
   private function slide(index: usize, x: f32): void {
-    const all = native.win_width(this.window);
+    const all = native.zapp_width(this.window);
     for (const kept of this.panes) {
       if (kept.divider != index) continue;
       let pane = kept;
@@ -656,7 +657,7 @@ export class WindowsWindow implements NativeWindow {
     match (found) {
       some(shown) => {
         let rows = shown;
-        const container = this.add(i32(list), native.WIN_CONTAINER);
+        const container = this.add(i32(list), native.ZAPP_CONTAINER);
         rows.shown.push(container.index);
         this.placeRow(rows, container.index, this.views[list].frame.width);
         const row = rows.row;
@@ -703,7 +704,7 @@ export class WindowsWindow implements NativeWindow {
     let layer = this.views[index];
     if (layer.hidden == hidden) return;
     layer.hidden = hidden;
-    this.set(ViewId({ index: index }), native.WIN_HIDDEN, hidden ? 1 : 0);
+    this.set(ViewId({ index: index }), native.ZAPP_HIDDEN, hidden ? 1 : 0);
   }
 
   private function add(inout this, parent: i32, kind: i32): ViewId {
@@ -738,8 +739,8 @@ export class WindowsWindow implements NativeWindow {
       stack: Option.none,
       list: Option.none,
     }));
-    native.win_add(this.window, i32(index), parent, kind);
-    if (kind != native.WIN_CONTAINER && kind != native.WIN_LAYER) this.style(index);
+    native.zapp_add(this.window, i32(index), parent, kind);
+    if (kind != native.ZAPP_CONTAINER && kind != native.ZAPP_LAYER) this.style(index);
     return ViewId({ index: index });
   }
 
@@ -747,39 +748,39 @@ export class WindowsWindow implements NativeWindow {
     const view = this.views[index];
     const font = copy view.font;
     const color = copy view.color;
-    let xaml = "";
-    if (view.kind == native.WIN_TEXT) {
+    let look = "";
+    if (view.kind == native.ZAPP_TEXT) {
       const shipped = withFiles(in font);
-      xaml = textXaml(in shipped, in color, native.win_dark() != 0);
+      look = textLook(in shipped, in color, native.zapp_dark() != 0);
     }
-    if (view.kind == native.WIN_BUTTON) xaml = view.icon ? iconXaml() : buttonXaml(view.button, view.size);
+    if (view.kind == native.ZAPP_BUTTON) look = view.icon ? iconLook() : buttonLook(view.button, view.size);
     const tint = copy view.tint;
     match (tint) {
       some(shade) => {
-        const colors = tintXaml(view.button, in shade, native.win_dark() != 0);
-        native.win_tint(this.window, i32(index), colors);
+        const colors = buttonTint(view.button, in shade, native.zapp_dark() != 0);
+        native.zapp_tint(this.window, i32(index), colors);
       }
       none => {
-        if (view.kind == native.WIN_BUTTON && isPlain(view.button)) {
-          const colors = plainXaml();
-          native.win_tint(this.window, i32(index), colors);
+        if (view.kind == native.ZAPP_BUTTON && isPlain(view.button)) {
+          const colors = plainTint();
+          native.zapp_tint(this.window, i32(index), colors);
         }
       }
     }
-    if (view.kind == native.WIN_FIELD || view.kind == native.WIN_AREA) xaml = controlXaml("TextBox", view.size);
-    if (view.kind == native.WIN_COMBO) xaml = controlXaml("ComboBox", view.size);
-    if (view.kind == native.WIN_CHECKBOX) xaml = controlXaml("CheckBox", view.size);
-    if (xaml != "") native.win_style(this.window, i32(index), xaml);
+    if (view.kind == native.ZAPP_FIELD || view.kind == native.ZAPP_AREA) look = fieldLook(view.size);
+    if (view.kind == native.ZAPP_COMBO) look = choiceLook(view.size);
+    if (view.kind == native.ZAPP_CHECKBOX) look = checkboxLook(view.size);
+    if (look != "") native.zapp_style(this.window, i32(index), look);
   }
 
   private function paint(index: usize): void {
     const box = copy this.views[index].box;
-    const xaml = boxXaml(in box, native.win_dark() != 0);
-    native.win_box(this.window, i32(index), xaml, shadowRise(box.shadow), box.radius, box.border.width, box.clip ? 1 : 0);
+    const look = boxLook(in box, native.zapp_dark() != 0);
+    native.zapp_box(this.window, i32(index), look, shadowRise(box.shadow), box.radius, box.border.width, box.clip ? 1 : 0);
   }
 
   private function set(view: ViewId, what: i32, value: i32): void {
-    native.win_set(this.window, i32(view.index), what, value);
+    native.zapp_set(this.window, i32(view.index), what, value);
   }
 
   function listen(inout this, resized: @thread(main) () => void, closed: @thread(main) () => void, changed: @thread(main) () => void, closing: @thread(main) () => boolean): void {
@@ -790,7 +791,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function destroy(): void {
-    native.win_close(this.window);
+    native.zapp_close(this.window);
   }
 
   function number(): isize {
@@ -798,7 +799,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function scale(): f32 {
-    return native.win_scale(this.window);
+    return native.zapp_scale(this.window);
   }
 
   function setTitle(in title: String): void {
@@ -808,16 +809,16 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function show(): void {
-    native.win_show(this.window);
+    native.zapp_show(this.window);
   }
 
   function state(): WindowState {
-    const bits = native.win_state(this.window);
+    const bits = native.zapp_state(this.window);
     let state = WindowState({
-      fullscreen: (bits & native.WIN_FULL) != 0,
-      minimized: (bits & native.WIN_MINIMIZED) != 0,
-      zoomed: (bits & native.WIN_ZOOMED) != 0,
-      focused: (bits & native.WIN_FOCUSED) != 0,
+      fullscreen: (bits & native.ZAPP_FULL) != 0,
+      minimized: (bits & native.ZAPP_MINIMIZED) != 0,
+      zoomed: (bits & native.ZAPP_ZOOMED) != 0,
+      focused: (bits & native.ZAPP_FOCUSED) != 0,
     });
     for (const pane of this.panes) {
       if (pane.sidebar) state.sidebarShown = pane.shown;
@@ -827,43 +828,43 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function setFullscreen(value: boolean): void {
-    native.win_fill(this.window, value ? 1 : 0);
+    native.zapp_fill(this.window, value ? 1 : 0);
   }
 
   function setMinimized(value: boolean): void {
-    native.win_minimize(this.window, value ? 1 : 0);
+    native.zapp_minimize(this.window, value ? 1 : 0);
   }
 
   function setZoomed(value: boolean): void {
-    native.win_zoom(this.window, value ? 1 : 0);
+    native.zapp_zoom(this.window, value ? 1 : 0);
   }
 
   function contentSize(): Size {
-    return Size({ width: native.win_width(this.window), height: native.win_height(this.window) });
+    return Size({ width: native.zapp_width(this.window), height: native.zapp_height(this.window) });
   }
 
   function setContentSize(size: Size): void {
-    native.win_resize(this.window, size.width, size.height);
+    native.zapp_resize(this.window, size.width, size.height);
   }
 
   function position(): Position {
-    return Position({ x: native.win_x(this.window), y: native.win_y(this.window) });
+    return Position({ x: native.zapp_x(this.window), y: native.zapp_y(this.window) });
   }
 
   function setPosition(position: Position): void {
-    native.win_move(this.window, position.x, position.y);
+    native.zapp_move(this.window, position.x, position.y);
   }
 
   function screen(): u32 {
-    return u32(native.win_screen(this.window));
+    return u32(native.zapp_screen(this.window));
   }
 
   function isFocused(view: ViewId): boolean {
-    return native.win_focused(this.window, i32(view.index)) != 0;
+    return native.zapp_focused(this.window, i32(view.index)) != 0;
   }
 
   function setFocus(view: ViewId, focused: boolean): void {
-    native.win_focus(this.window, i32(view.index), focused ? 1 : 0);
+    native.zapp_focus(this.window, i32(view.index), focused ? 1 : 0);
   }
 
   function content(): ViewId {
@@ -872,11 +873,11 @@ export class WindowsWindow implements NativeWindow {
 
   function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId {
     const sidebar = isSidebar(pane);
-    const layer = this.add(-1, native.WIN_LAYER);
-    const view = this.add(i32(layer.index), native.WIN_CONTAINER);
+    const layer = this.add(-1, native.ZAPP_LAYER);
+    const view = this.add(i32(layer.index), native.ZAPP_CONTAINER);
     let kept = this.views[view.index];
     kept.run = Option.some(resized);
-    const divider = this.add(i32(layer.index), native.WIN_DIVIDER);
+    const divider = this.add(i32(layer.index), native.ZAPP_DIVIDER);
     this.panes.push(new Pane({ sidebar: sidebar, layer: layer.index, view: view.index, divider: divider.index, width: sidebar ? this.sidebarWidth : this.inspectorWidth, least: leastPane, most: 0, shown: true, hides: true }));
     this.arrange();
     return view;
@@ -888,7 +889,7 @@ export class WindowsWindow implements NativeWindow {
       let changed = kept;
       changed.shown = shown;
       this.hideLayer(changed.layer, !shown);
-      native.win_again(this.window);
+      native.zapp_again(this.window);
     }
   }
 
@@ -900,29 +901,29 @@ export class WindowsWindow implements NativeWindow {
       changed.most = limits.maxWidth;
       changed.hides = limits.collapsible;
       changed.width = paneWidth(changed, changed.width);
-      this.set(ViewId({ index: changed.divider }), native.WIN_ENABLED, limits.resizable ? 1 : 0);
+      this.set(ViewId({ index: changed.divider }), native.ZAPP_ENABLED, limits.resizable ? 1 : 0);
       this.enableToggles();
-      native.win_again(this.window);
+      native.zapp_again(this.window);
     }
   }
 
   function setButtonEnabled(button: WindowButton, enabled: boolean): void {
     const which = match (button) {
-      close => native.WIN_CLOSES;
-      minimize => native.WIN_MINIMIZES;
-      zoom => native.WIN_ZOOMS;
+      close => native.ZAPP_CLOSES;
+      minimize => native.ZAPP_MINIMIZES;
+      zoom => native.ZAPP_ZOOMS;
     };
-    native.win_button(this.window, which, enabled ? 1 : 0);
+    native.zapp_button(this.window, which, enabled ? 1 : 0);
   }
 
   function setAlwaysOnTop(on: boolean): void {
-    native.win_above(this.window, on ? 1 : 0);
+    native.zapp_above(this.window, on ? 1 : 0);
   }
 
   function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {
     this.shortcut = Option.some(pressed);
     for (const shortcut of shortcuts) {
-      native.win_shortcut(this.window, keyCode(shortcut.key), modifiersOf(in shortcut));
+      native.zapp_shortcut(this.window, keyCode(shortcut.key), modifiersOf(in shortcut));
     }
   }
 
@@ -932,7 +933,7 @@ export class WindowsWindow implements NativeWindow {
       some(old) => this.removeView(ViewId({ index: old.bar }));
       none => {}
     }
-    const bar = this.add(-1, native.WIN_CONTAINER);
+    const bar = this.add(-1, native.ZAPP_CONTAINER);
     let views = Array<i32>();
     let index: usize = 0;
     while (index < items.length) {
@@ -949,7 +950,7 @@ export class WindowsWindow implements NativeWindow {
     }
     const back = this.stacks.length > 0 ? this.addBack(bar) : -1;
     this.toolbar = Option.some(new Toolbar({ bar: bar.index, back: back, slots: copy items, views: views }));
-    native.win_tools(this.window, items.length > 0 || back >= 0 ? toolbarHeight : 0);
+    native.zapp_tools(this.window, items.length > 0 || back >= 0 ? toolbarHeight : 0);
     this.enableToggles();
     this.followStack();
     this.arrange();
@@ -961,8 +962,8 @@ export class WindowsWindow implements NativeWindow {
     return i32(button.index);
   }
 
-  // `shown` is a letter of Windows' icon font.
-  private function addIcon(inout this, bar: ViewId, in shown: String, in name: String, pressed: @thread(main) (window: WindowsWindow) => void): i32 {
+  // `shown` is one of system.zs's icons.
+  private function addIcon(inout this, bar: ViewId, in shown: String, in name: String, pressed: @thread(main) (window: SharedWindow) => void): i32 {
     const link = weak this;
     const button = this.addButton(bar, move (): void => {
       const upgraded = attempt link.upgrade();
@@ -981,15 +982,13 @@ export class WindowsWindow implements NativeWindow {
   }
 
   private function addPaneToggle(inout this, bar: ViewId, pane: WindowPane): i32 {
-    // U+E90C DockLeft and U+E90D DockRight.
-    const shown = isSidebar(pane) ? "" : "";
+    const shown = isSidebar(pane) ? sidebarIcon : inspectorIcon;
     const name = isSidebar(pane) ? "Sidebar" : "Inspector";
-    return this.addIcon(bar, in shown, in name, move (window: WindowsWindow): void => window.togglePane(pane));
+    return this.addIcon(bar, in shown, in name, move (window: SharedWindow): void => window.togglePane(pane));
   }
 
   private function addBack(inout this, bar: ViewId): i32 {
-    // U+E72B Back.
-    return this.addIcon(bar, "", "Back", (window: WindowsWindow): void => {
+    return this.addIcon(bar, backIcon, "Back", (window: SharedWindow): void => {
       window.goBack();
     });
   }
@@ -1046,7 +1045,7 @@ export class WindowsWindow implements NativeWindow {
   function setToolbarLabel(index: usize, in label: String): void {
     match (this.tool(index)) {
       some(view) => {
-        if (this.views[view.index].kind == native.WIN_FIELD) {
+        if (this.views[view.index].kind == native.ZAPP_FIELD) {
           this.setPlaceholder(view, in label);
           this.setAccessibilityLabel(view, in label);
         } else {
@@ -1057,7 +1056,7 @@ export class WindowsWindow implements NativeWindow {
       none => {}
     }
   }
-  // Its label shows in its place: Windows has none of Apple's symbols.
+  // Its label shows in its place: only Apple's systems have its symbols.
   function setToolbarIcon(index: usize, in icon: ImageSource): void {
     match (in icon) {
       file(path) => missing("An image in a toolbar button, which shows its label:");
@@ -1067,46 +1066,46 @@ export class WindowsWindow implements NativeWindow {
 
   function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId {
     if (this.tray && anchor.index == 0) {
-      const panel = this.add(0, native.WIN_CONTAINER);
+      const panel = this.add(0, native.ZAPP_CONTAINER);
       let shown = this.views[panel.index];
       shown.run = Option.some(closed);
       return panel;
     }
-    const popover = this.add(i32(anchor.index), native.WIN_POPOVER);
+    const popover = this.add(i32(anchor.index), native.ZAPP_POPOVER);
     const side = match (edge) {
       top => 0;
       bottom => 1;
       leading => 2;
       trailing => 3;
     };
-    this.set(popover, native.WIN_EDGE, side);
+    this.set(popover, native.ZAPP_EDGE, side);
     return this.presented(popover, closed);
   }
 
   function openSheet(inout this, over: ViewId, closed: @thread(main) () => void): ViewId {
-    return this.presented(this.add(i32(over.index), native.WIN_SHEET), closed);
+    return this.presented(this.add(i32(over.index), native.ZAPP_SHEET), closed);
   }
 
   private function presented(inout this, view: ViewId, closed: @thread(main) () => void): ViewId {
     let shown = this.views[view.index];
     shown.run = Option.some(closed);
-    return this.add(i32(view.index), native.WIN_CONTAINER);
+    return this.add(i32(view.index), native.ZAPP_CONTAINER);
   }
 
   // removeView then takes its views, and it, out.
   function closePresented(inout this, content: ViewId): void {
     if (this.isPanel(content)) {
-      native.win_panel_close(this.window);
+      native.zapp_panel_close(this.window);
       return;
     }
-    this.set(ViewId({ index: usize(this.views[content.index].parent) }), native.WIN_HIDDEN, 1);
+    this.set(ViewId({ index: usize(this.views[content.index].parent) }), native.ZAPP_HIDDEN, 1);
   }
 
   function setPresentedSize(content: ViewId, size: Size): void {
     const frame = Frame({ x: 0, y: 0, width: size.width, height: size.height });
     this.place(content.index, frame);
     if (this.isPanel(content)) {
-      native.win_panel(this.window, i32(content.index));
+      native.zapp_panel(this.window, i32(content.index));
       return;
     }
     this.place(usize(this.views[content.index].parent), frame);   // which opens it
@@ -1121,7 +1120,7 @@ export class WindowsWindow implements NativeWindow {
       let open = page;
       open.dispose();
     }
-    this.pages = Array<WindowsPage>();
+    this.pages = Array<SharedPage>();
     this.ticks.run = Option.none;
     this.shortcut = Option.none;
     this.resized = Option.none;
@@ -1146,8 +1145,8 @@ export class WindowsWindow implements NativeWindow {
       index = index - 1;
       let gone = this.views[index];
       if (gone.kind == 0 || !this.within(index, outer)) continue;
-      if (gone.kind == native.WIN_WEB) this.dropPage(index);
-      native.win_remove(this.window, i32(index));
+      if (gone.kind == native.ZAPP_WEB) this.dropPage(index);
+      native.zapp_remove(this.window, i32(index));
       removed.push(ViewId({ index: index }));
     }
     for (const id of removed) {
@@ -1168,7 +1167,7 @@ export class WindowsWindow implements NativeWindow {
   // Whether the view is a stack's screen, whose layer goes with it.
   private function isScreen(index: usize): boolean {
     const layer = this.views[index].parent;
-    if (layer < 0 || this.views[usize(layer)].kind != native.WIN_LAYER || this.views[usize(layer)].parent < 0) return false;
+    if (layer < 0 || this.views[usize(layer)].kind != native.ZAPP_LAYER || this.views[usize(layer)].parent < 0) return false;
     const stack = this.views[usize(this.views[usize(layer)].parent)].stack;
     return match (stack) {
       some(screens) => true;
@@ -1186,7 +1185,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   private function dropPage(inout this, index: usize): void {
-    let kept = Array<WindowsPage>();
+    let kept = Array<SharedPage>();
     for (const page of this.pages) {
       if (page.view == index) {
         let gone = page;
@@ -1199,33 +1198,33 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addContainer(inout this, parent: ViewId): ViewId {
-    const id = this.add(i32(parent.index), native.WIN_CONTAINER);
+    const id = this.add(i32(parent.index), native.ZAPP_CONTAINER);
     let around = this.views[parent.index];
-    if (around.kind == native.WIN_PRESSABLE || around.kind == native.WIN_DROP) around.filled = i32(id.index);
+    if (around.kind == native.ZAPP_PRESSABLE || around.kind == native.ZAPP_DROP) around.filled = i32(id.index);
     return id;
   }
 
   function addLayer(inout this, parent: ViewId): ViewId {
-    return this.add(i32(parent.index), native.WIN_LAYER);
+    return this.add(i32(parent.index), native.ZAPP_LAYER);
   }
 
   function addText(inout this, parent: ViewId): ViewId {
-    return this.add(i32(parent.index), native.WIN_TEXT);
+    return this.add(i32(parent.index), native.ZAPP_TEXT);
   }
 
   function addButton(inout this, parent: ViewId, pressed: @thread(main) () => void): ViewId {
-    const id = this.add(i32(parent.index), native.WIN_BUTTON);
+    const id = this.add(i32(parent.index), native.ZAPP_BUTTON);
     let button = this.views[id.index];
     button.run = Option.some(pressed);
     return id;
   }
 
   function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
-    const id = this.add(i32(parent.index), native.WIN_FIELD);
+    const id = this.add(i32(parent.index), native.ZAPP_FIELD);
     let field = this.views[id.index];
     field.edited = Option.some(edited);
     match (in submitted) {
-      some(run) => this.set(id, native.WIN_SUBMITS, 1);
+      some(run) => this.set(id, native.ZAPP_SUBMITS, 1);
       none => {}
     }
     field.run = submitted;
@@ -1233,15 +1232,15 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addWebView(inout this, parent: ViewId, in spec: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): ViewId {
-    const id = this.add(i32(parent.index), native.WIN_WEB);
-    const page = new WindowsPage(this.window, id.index, in spec.entry, session, settle);
+    const id = this.add(i32(parent.index), native.ZAPP_WEB);
+    const page = new SharedPage(this.window, id.index, in spec.entry, session, settle);
     this.pages.push(page);
     page.load(in spec);
     return id;
   }
 
   function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: @thread(main) (checked: boolean) => void): ViewId {
-    const id = this.control(parent, isSwitch ? native.WIN_SWITCH : native.WIN_CHECKBOX, move (value: f64): void => toggled(value != 0));
+    const id = this.control(parent, isSwitch ? native.ZAPP_SWITCH : native.ZAPP_CHECKBOX, move (value: f64): void => toggled(value != 0));
     let toggle = this.views[id.index];
     toggle.value = 0;
     return id;
@@ -1256,27 +1255,27 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addSlider(inout this, parent: ViewId, slid: @thread(main) (value: f64) => void): ViewId {
-    const id = this.control(parent, native.WIN_SLIDER, slid);
+    const id = this.control(parent, native.ZAPP_SLIDER, slid);
     this.setRange(id, 0, 1);
     return id;
   }
 
   function addTextArea(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void): ViewId {
-    const id = this.add(i32(parent.index), native.WIN_AREA);
+    const id = this.add(i32(parent.index), native.ZAPP_AREA);
     let area = this.views[id.index];
     area.edited = Option.some(edited);
     return id;
   }
 
   function addStepper(inout this, parent: ViewId, stepped: @thread(main) (value: f64) => void): ViewId {
-    const id = this.control(parent, native.WIN_STEPPER, stepped);
+    const id = this.control(parent, native.ZAPP_STEPPER, stepped);
     let stepper = this.views[id.index];
     stepper.value = 0;
     return id;
   }
 
   function addDatePicker(inout this, parent: ViewId, calendar: boolean, picked: @thread(main) (in date: CalendarDate) => void): ViewId {
-    return this.control(parent, calendar ? native.WIN_CALENDAR : native.WIN_DATE, move (value: f64): void => {
+    return this.control(parent, calendar ? native.ZAPP_CALENDAR : native.ZAPP_DATE, move (value: f64): void => {
       const day = i32(value);
       const date = CalendarDate({ year: day / 10000, month: day / 100 % 100, day: day % 100 });
       picked(in date);
@@ -1284,20 +1283,20 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: @thread(main) (index: usize) => void): ViewId {
-    return this.control(parent, segmented ? native.WIN_SEGMENTS : native.WIN_COMBO, move (value: f64): void => {
+    return this.control(parent, segmented ? native.ZAPP_SEGMENTS : native.ZAPP_COMBO, move (value: f64): void => {
       if (value >= 0) chosen(usize(value));
     });
   }
 
   function addProgress(inout this, parent: ViewId, spinner: boolean, indeterminate: boolean): ViewId {
-    const bar = indeterminate ? native.WIN_BUSY_BAR : native.WIN_BAR;
-    const ring = indeterminate ? native.WIN_BUSY_RING : native.WIN_RING;
+    const bar = indeterminate ? native.ZAPP_BUSY_BAR : native.ZAPP_BAR;
+    const ring = indeterminate ? native.ZAPP_BUSY_RING : native.ZAPP_RING;
     return this.add(i32(parent.index), spinner ? ring : bar);
   }
 
   function addImage(inout this, parent: ViewId, scaling: ImageScaling): ViewId {
-    const id = this.add(i32(parent.index), native.WIN_IMAGE);
-    this.set(id, native.WIN_FILLS, match (scaling) {
+    const id = this.add(i32(parent.index), native.ZAPP_IMAGE);
+    this.set(id, native.ZAPP_FILLS, match (scaling) {
       none => 0;
       stretch => 1;
       fit => 2;
@@ -1307,7 +1306,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean, minPaneWidth: f32): ViewId {
-    const id = this.add(i32(parent.index), native.WIN_CONTAINER);
+    const id = this.add(i32(parent.index), native.ZAPP_CONTAINER);
     let split = this.views[id.index];
     split.split = Option.some(new SplitPanes({ holdsFirst: holdsFirst, least: f64(minPaneWidth), panes: Array<usize>(), dividers: Array<usize>(), widths: Array<f64>() }));
     return id;
@@ -1318,15 +1317,15 @@ export class WindowsWindow implements NativeWindow {
     match (around) {
       some(found) => {
         let panes = found;
-        if (panes.panes.length > 0) panes.dividers.push(this.add(i32(split.index), native.WIN_DIVIDER).index);
-        const id = this.add(i32(split.index), native.WIN_CONTAINER);
+        if (panes.panes.length > 0) panes.dividers.push(this.add(i32(split.index), native.ZAPP_DIVIDER).index);
+        const id = this.add(i32(split.index), native.ZAPP_CONTAINER);
         let pane = this.views[id.index];
         pane.run = Option.some(resized);
         panes.panes.push(id.index);
         panes.widths.push(f64(width));
         return id;
       }
-      none => return this.add(i32(split.index), native.WIN_CONTAINER);
+      none => return this.add(i32(split.index), native.ZAPP_CONTAINER);
     }
   }
 
@@ -1340,7 +1339,7 @@ export class WindowsWindow implements NativeWindow {
       some(shown) => {
         let tools = shown;
         if (tools.back < 0) tools.back = this.addBack(ViewId({ index: tools.bar }));
-        native.win_tools(this.window, toolbarHeight);
+        native.zapp_tools(this.window, toolbarHeight);
         this.followStack();
         this.arrange();
       }
@@ -1353,9 +1352,9 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addStackScreen(inout this, stack: ViewId, resized: @thread(main) () => void): ViewId {
-    const layer = this.add(i32(stack.index), native.WIN_LAYER);
+    const layer = this.add(i32(stack.index), native.ZAPP_LAYER);
     this.hideLayer(layer.index, true);
-    const id = this.add(i32(layer.index), native.WIN_CONTAINER);
+    const id = this.add(i32(layer.index), native.ZAPP_CONTAINER);
     let screen = this.views[id.index];
     screen.run = Option.some(resized);
     return id;
@@ -1415,7 +1414,7 @@ export class WindowsWindow implements NativeWindow {
         none => {}
       }
     }
-    native.win_title(this.window, title);
+    native.zapp_title(this.window, title);
     const toolbar = this.toolbar;
     match (toolbar) {
       some(shown) => {
@@ -1426,8 +1425,8 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addTabs(inout this, parent: ViewId, selected: @thread(main) (index: usize) => void): ViewId {
-    const id = this.add(i32(parent.index), native.WIN_CONTAINER);
-    const bar = this.control(id, native.WIN_TABS, move (value: f64): void => selected(usize(value)));
+    const id = this.add(i32(parent.index), native.ZAPP_CONTAINER);
+    const bar = this.control(id, native.ZAPP_TABS, move (value: f64): void => selected(usize(value)));
     let tabs = this.views[id.index];
     tabs.tabs = Option.some(new TabPages({ bar: bar.index, layers: Array<usize>(), views: Array<usize>() }));
     return id;
@@ -1435,14 +1434,14 @@ export class WindowsWindow implements NativeWindow {
 
   // The first one is selected.
   function addTab(inout this, tabs: ViewId): ViewId {
-    const layer = this.add(i32(tabs.index), native.WIN_LAYER);
-    const id = this.add(i32(layer.index), native.WIN_CONTAINER);
+    const layer = this.add(i32(tabs.index), native.ZAPP_LAYER);
+    const id = this.add(i32(layer.index), native.ZAPP_CONTAINER);
     const around = this.views[tabs.index].tabs;
     match (around) {
       some(found) => {
         let pages = found;
         const bar = ViewId({ index: pages.bar });
-        native.win_option(this.window, i32(pages.bar), i32(pages.layers.length), "");
+        native.zapp_option(this.window, i32(pages.bar), i32(pages.layers.length), "");
         pages.layers.push(layer.index);
         pages.views.push(id.index);
         if (pages.layers.length == 1) this.setValue(bar, 0);
@@ -1454,7 +1453,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addScroll(inout this, parent: ViewId): ViewId {
-    return this.add(i32(parent.index), native.WIN_SCROLL);
+    return this.add(i32(parent.index), native.ZAPP_SCROLL);
   }
 
   function addScrollContent(inout this, scroll: ViewId): ViewId {
@@ -1463,21 +1462,21 @@ export class WindowsWindow implements NativeWindow {
 
   function visibleRect(scroll: ViewId): Frame {
     const frame = this.views[scroll.index].frame;
-    return Frame({ x: 0, y: native.win_scroll(this.window, i32(scroll.index)), width: frame.width, height: frame.height });
+    return Frame({ x: 0, y: native.zapp_scroll(this.window, i32(scroll.index)), width: frame.width, height: frame.height });
   }
 
   function scrollTo(scroll: ViewId, y: f32): void {
-    native.win_scroll_to(this.window, i32(scroll.index), y);
+    native.zapp_scroll_to(this.window, i32(scroll.index), y);
   }
 
   function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
-    const id = this.control(parent, native.WIN_LIST, move (value: f64): void => selected(value >= 0 ? Option.some(usize(value)) : Option.none));
+    const id = this.control(parent, native.ZAPP_LIST, move (value: f64): void => selected(value >= 0 ? Option.some(usize(value)) : Option.none));
     let list = this.views[id.index];
     list.list = Option.some(new ListRows({ height: rowHeight, count: 0, shown: Array<usize>(), row: row, resized: resized, removed: removed, moved: moved }));
-    native.win_style(this.window, i32(id.index), rowXaml(rowHeight));
-    if (selectable) this.set(id, native.WIN_SELECTABLE, 1);
+    native.zapp_style(this.window, i32(id.index), rowLook(rowHeight));
+    if (selectable) this.set(id, native.ZAPP_SELECTABLE, 1);
     match (in moved) {
-      some(tell) => this.set(id, native.WIN_DRAGS, 1);
+      some(tell) => this.set(id, native.ZAPP_DRAGS, 1);
       none => {}
     }
     return id;
@@ -1492,14 +1491,14 @@ export class WindowsWindow implements NativeWindow {
         for (const change of changes) {
           match (in change) {
             inserted(span) => {
-              native.win_rows_add(this.window, view, i32(span.at), i32(span.count));
+              native.zapp_rows_add(this.window, view, i32(span.at), i32(span.count));
               rows.count = rows.count + span.count;
             }
             removed(span) => {
-              native.win_rows_drop(this.window, view, i32(span.at), i32(span.count));
+              native.zapp_rows_drop(this.window, view, i32(span.at), i32(span.count));
               rows.count = rows.count - span.count;
             }
-            moved(step) => native.win_rows_move(this.window, view, i32(step.row), i32(step.to));
+            moved(step) => native.zapp_rows_move(this.window, view, i32(step.row), i32(step.to));
           }
         }
       }
@@ -1508,12 +1507,12 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
-    const id = this.control(parent, native.WIN_PRESSABLE, move (value: f64): void => {
+    const id = this.control(parent, native.ZAPP_PRESSABLE, move (value: f64): void => {
       const bits = i32(value);
       changed(Interaction({
-        hovered: (bits & native.WIN_OVER) != 0,
-        pressed: (bits & native.WIN_DOWN) != 0,
-        focused: (bits & native.WIN_FOCUS) != 0,
+        hovered: (bits & native.ZAPP_OVER) != 0,
+        pressed: (bits & native.ZAPP_DOWN) != 0,
+        focused: (bits & native.ZAPP_FOCUS) != 0,
       }));
     });
     let made = this.views[id.index];
@@ -1523,7 +1522,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId {
-    const id = this.control(parent, native.WIN_DROP, move (value: f64): void => over(value != 0));
+    const id = this.control(parent, native.ZAPP_DROP, move (value: f64): void => over(value != 0));
     let target = this.views[id.index];
     target.dropped = Option.some(dropped);
     target.value = 0;
@@ -1533,14 +1532,14 @@ export class WindowsWindow implements NativeWindow {
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     let shown = this.views[view.index];
     shown.menu = Option.some(new ContextMenu({ items: items, settle: settle, quit: quit, shown: Option.none }));
-    native.win_menu_of(this.window, i32(view.index));
+    native.zapp_menu_of(this.window, i32(view.index));
   }
 
   function setText(view: ViewId, in text: String): boolean {
     let shown = this.views[view.index];
     if (shown.text == text) return false;
     shown.text = copy text;
-    native.win_text(this.window, i32(view.index), text);
+    native.zapp_text(this.window, i32(view.index), text);
     return true;
   }
 
@@ -1551,17 +1550,17 @@ export class WindowsWindow implements NativeWindow {
   function setEnabled(view: ViewId, enabled: boolean): void {
     let control = this.views[view.index];
     control.enabled = enabled;
-    this.set(view, native.WIN_ENABLED, enabled ? 1 : 0);
+    this.set(view, native.ZAPP_ENABLED, enabled ? 1 : 0);
   }
 
   function setLayerHidden(inout this, layer: ViewId, hidden: boolean): void {
     let changed = this.views[layer.index];
     changed.hidden = hidden;
-    this.set(layer, native.WIN_HIDDEN, hidden ? 1 : 0);
+    this.set(layer, native.ZAPP_HIDDEN, hidden ? 1 : 0);
   }
 
   function setPlaceholder(view: ViewId, in placeholder: String): void {
-    native.win_placeholder(this.window, i32(view.index), placeholder);
+    native.zapp_placeholder(this.window, i32(view.index), placeholder);
   }
 
   function setFont(view: ViewId, in font: Font): void {
@@ -1577,7 +1576,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function setTextAlign(view: ViewId, align: TextAlign): void {
-    this.set(view, native.WIN_ALIGN, match (align) {
+    this.set(view, native.ZAPP_ALIGN, match (align) {
       center => 0;
       leading => 1;
       trailing => 2;
@@ -1585,11 +1584,11 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function setSelectable(view: ViewId, selectable: boolean): void {
-    this.set(view, native.WIN_SELECTABLE, selectable ? 1 : 0);
+    this.set(view, native.ZAPP_SELECTABLE, selectable ? 1 : 0);
   }
 
   function setLines(view: ViewId, lines: u32): void {
-    this.set(view, native.WIN_LINES, i32(lines));
+    this.set(view, native.ZAPP_LINES, i32(lines));
   }
 
   function setButtonKind(view: ViewId, kind: ButtonKind): void {
@@ -1608,7 +1607,7 @@ export class WindowsWindow implements NativeWindow {
       some(how) => how.duration;
       none => 0.0;
     };
-    native.win_fade(this.window, i32(view.index), f64(box.opacity), seconds);
+    native.zapp_fade(this.window, i32(view.index), f64(box.opacity), seconds);
   }
 
   function setControlSize(view: ViewId, size: ControlSize): void {
@@ -1619,13 +1618,13 @@ export class WindowsWindow implements NativeWindow {
 
   function setTint(view: ViewId, in color: Color): void {
     let button = this.views[view.index];
-    if (button.kind != native.WIN_BUTTON) return;   // an image's is for Apple's symbols
+    if (button.kind != native.ZAPP_BUTTON) return;   // an image's is for Apple's symbols
     button.tint = Option.some(copy color);
     this.style(view.index);
   }
 
   function setAccessibilityLabel(view: ViewId, in label: String): void {
-    native.win_label(this.window, i32(view.index), label);
+    native.zapp_label(this.window, i32(view.index), label);
   }
 
   function setOn(view: ViewId, checked: boolean): void {
@@ -1636,8 +1635,8 @@ export class WindowsWindow implements NativeWindow {
     let control = this.views[view.index];
     control.least = min;
     control.most = max;
-    native.win_number(this.window, i32(view.index), native.WIN_LEAST, min);
-    native.win_number(this.window, i32(view.index), native.WIN_MOST, max);
+    native.zapp_number(this.window, i32(view.index), native.ZAPP_LEAST, min);
+    native.zapp_number(this.window, i32(view.index), native.ZAPP_MOST, max);
   }
 
   function setStep(view: ViewId, step: f64): void {
@@ -1649,7 +1648,7 @@ export class WindowsWindow implements NativeWindow {
     let control = this.views[view.index];
     if (control.value == value) return;
     control.value = value;
-    native.win_number(this.window, i32(view.index), native.WIN_VALUE, value);
+    native.zapp_number(this.window, i32(view.index), native.ZAPP_VALUE, value);
   }
 
   function setDate(view: ViewId, in date: CalendarDate): void {
@@ -1662,11 +1661,11 @@ export class WindowsWindow implements NativeWindow {
     if (sameTexts(in shown, in options)) return false;
     choice.options = copy options;
     choice.value = -1;
-    native.win_options_drop(this.window, i32(view.index));
+    native.zapp_options_drop(this.window, i32(view.index));
     let index: usize = 0;
     while (index < options.length) {
       const option = copy options[index];
-      native.win_option(this.window, i32(view.index), i32(index), option);
+      native.zapp_option(this.window, i32(view.index), i32(index), option);
       index = index + 1;
     }
     return true;
@@ -1690,7 +1689,7 @@ export class WindowsWindow implements NativeWindow {
         const row = index < rows.count ? f64(index) : -1.0;
         let shown = this.views[view.index];
         shown.value = row;
-        native.win_number(this.window, i32(view.index), native.WIN_VALUE, row);
+        native.zapp_number(this.window, i32(view.index), native.ZAPP_VALUE, row);
         return;
       }
       none => {}
@@ -1705,7 +1704,7 @@ export class WindowsWindow implements NativeWindow {
       some(pages) => {
         let index: usize = 0;
         while (index < pages.views.length) {
-          if (pages.views[index] == tab.index) native.win_option(this.window, i32(pages.bar), i32(index), label);
+          if (pages.views[index] == tab.index) native.zapp_option(this.window, i32(pages.bar), i32(index), label);
           index = index + 1;
         }
       }
@@ -1716,20 +1715,20 @@ export class WindowsWindow implements NativeWindow {
   function setImage(view: ViewId, in source: ImageSource): void {
     match (in source) {
       file(path) => {
-        const beside = native.win_folder();
+        const beside = native.zapp_folder();
         const base: String = String.from(beside);
         const file = `${base}/${path}`;
-        if (native.win_image(this.window, i32(view.index), file) == 0) console.log(`No image Zapp can read at ${file}, so it shows nothing`);
+        if (native.zapp_image(this.window, i32(view.index), file) == 0) console.log(`No image Zapp can read at ${file}, so it shows nothing`);
       }
       symbol(name) => {
-        native.win_image(this.window, i32(view.index), "");
-        console.log(`"${name}" is one of Apple's symbols, which Windows doesn't have, so it shows nothing`);
+        native.zapp_image(this.window, i32(view.index), "");
+        console.log(`"${name}" is one of Apple's symbols, which ${systemName} doesn't have, so it shows nothing`);
       }
     }
   }
 
   function setPageZoom(view: ViewId, zoom: f64): void {
-    native.win_page_zoom(this.window, i32(view.index), zoom);
+    native.zapp_page_zoom(this.window, i32(view.index), zoom);
   }
 
   function pageAction(view: ViewId, action: PageAction): void {
@@ -1765,7 +1764,7 @@ export class WindowsWindow implements NativeWindow {
   }
 
   function startTicks(tick: @thread(main) (time: f64) => boolean): boolean {
-    if (native.win_tick(this.window, 1) == 0) return false;
+    if (native.zapp_tick(this.window, 1) == 0) return false;
     let ticks = this.ticks;
     ticks.run = Option.some(tick);
     return true;
@@ -1781,11 +1780,11 @@ export class WindowsWindow implements NativeWindow {
       }
       none => {}
     }
-    native.win_tick(this.window, 0);
+    native.zapp_tick(this.window, 0);
   }
 
   function setClipped(view: ViewId, clipped: boolean): void {
-    this.set(view, native.WIN_CLIPPED, clipped ? 1 : 0);
+    this.set(view, native.ZAPP_CLIPPED, clipped ? 1 : 0);
   }
 
   function measure(view: ViewId): Measure {
@@ -1836,21 +1835,21 @@ function paneWidth(pane: Pane, width: f32): f32 {
   return pane.most > 0 && width > pane.most ? pane.most : width;
 }
 
-// How big WinUI wants the view.
+// How big the platform wants the view.
 function measured(window: i32, view: i32, kind: i32, offered: Option<f32>): Size {
   let available: f32 = 0;   // any width
   match (offered) {
     some(width) => {
-      if (kind == native.WIN_TEXT) available = width > 1 ? width : 1;
+      if (kind == native.ZAPP_TEXT) available = width > 1 ? width : 1;
     }
     none => {}
   }
   let width: f32;
   let height: f32;
-  native.win_measure(window, view, available, out width, out height);
-  if (kind == native.WIN_AREA) return Size({ width: 0, height: 0 });   // it scrolls
-  if (kind == native.WIN_FIELD) return Size({ width: 0, height: height });   // as wide as its row lets it be
-  if (kind != native.WIN_TEXT) return Size({ width: width, height: height });
+  native.zapp_measure(window, view, available, out width, out height);
+  if (kind == native.ZAPP_AREA) return Size({ width: 0, height: 0 });   // it scrolls
+  if (kind == native.ZAPP_FIELD) return Size({ width: 0, height: height });   // as wide as its row lets it be
+  if (kind != native.ZAPP_TEXT) return Size({ width: width, height: height });
   // A text exactly as wide as its line can wrap once it's drawn.
   const roomy = width + 1;
   return Size({ width: available > 0 && roomy > available ? available : roomy, height: height });
@@ -1878,7 +1877,7 @@ function run(callback: Option<@thread(main) () => void>): void {
 function withFiles(in font: Font): Font {
   match (in font) {
     custom(face) => {
-      const names = native.win_font_family(face.family);
+      const names = native.zapp_font_family(face.family);
       const family: String = String.from(names);
       return Font.custom(CustomFont({ family: family, size: face.size }));
     }

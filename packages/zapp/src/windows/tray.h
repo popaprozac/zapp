@@ -76,7 +76,7 @@ static bool win_tray_draw(void) {
   return read;
 }
 // The image at `path`, or for "" the app's own icon.
-static inline int32_t win_tray_icon(const char *path) {
+static inline int32_t zapp_tray_icon(const char *path) {
   if (!win_tray_again) win_tray_again = RegisterWindowMessageW(L"TaskbarCreated");
   win_tray.cbSize = sizeof win_tray;
   win_tray.hWnd = win_app;
@@ -88,13 +88,13 @@ static inline int32_t win_tray_icon(const char *path) {
   win_tray_path = *path ? win_wide(path) : NULL;
   return win_tray_draw();
 }
-static inline void win_tray_tip(const char *text) {
+static inline void zapp_tray_tip(const char *text) {
   wchar_t *wide = win_wide(text);
   lstrcpynW(win_tray.szTip, wide, sizeof win_tray.szTip / sizeof *wide);
   free(wide);
   win_tray_put();
 }
-static inline void win_tray_show(int32_t on) {
+static inline void zapp_tray_show(int32_t on) {
   win_tray_wanted = on;
   win_tray_put();
 }
@@ -134,7 +134,7 @@ static void win_panel_place(win_window *w) {
 }
 // Opens the window at the size of `view`, which is what's in it, or follows
 // that size.
-static inline void win_panel(int32_t window, int32_t view) {
+static inline void zapp_panel(int32_t window, int32_t view) {
   win_window *w = win_find(window);
   win_view *v = win_at(w, view);
   if (!v || v->width <= 0) return;
@@ -146,7 +146,7 @@ static inline void win_panel(int32_t window, int32_t view) {
   ShowWindow(w->handle, SW_SHOW);
   SetForegroundWindow(w->handle);
 }
-static inline void win_panel_close(int32_t window) {
+static inline void zapp_panel_close(int32_t window) {
   win_window *w = win_find(window);
   if (!w) return;
   w->panel = -1;
@@ -161,9 +161,9 @@ static void win_panel_leave(win_window *w, bool clicked) {
 }
 
 // Shows a menu over the icon.
-static inline void win_tray_menu(int32_t menu) {
+static inline void zapp_tray_menu(int32_t menu) {
   if (!win_menu_at(menu) || win_tray_flyout) return;
-  if (!win_tray_host) win_tray_host = win_open(0, 0, 0, 1);
+  if (!win_tray_host) win_tray_host = zapp_open(0, 0, 0, 1);
   win_window *w = win_find(win_tray_host);
   RECT icon = win_tray_rect();
   // It covers the icon, so a click there closes the menu.
@@ -187,7 +187,7 @@ static inline void win_tray_menu(int32_t menu) {
   SetFocus(win_island_handle(w));   // for the menu's keys
   win_tray_flyout->v->put_Placement(win_tray_flyout, 0 /* Top, or where there's room */);
   if (win_failed("show the tray's menu", win_tray_flyout->v->ShowAt(win_tray_flyout, anchor))) win_tray_shut();
-  PostMessageW(win_app, WM_APP, WIN_MENU, 0);   // the arrow, as after a view's menu
+  PostMessageW(win_app, WM_APP, ZAPP_MENU, 0);   // the arrow, as after a view's menu
   win_release(list);
   win_release(anchor);
   win_release(flyout);
@@ -214,15 +214,15 @@ static bool win_tray_heard(UINT message, LPARAM what) {
   if (message != WIN_TRAY_SAYS) return false;
   ULONGLONG now = GetTickCount64();
   int32_t says = LOWORD(what);
-  if (says == WM_CONTEXTMENU) win_tell(WIN_ICON, 0, 1, NULL);
+  if (says == WM_CONTEXTMENU) win_tell(ZAPP_ICON, 0, 1, NULL);
   if (says == NIN_KEYSELECT) {
-    if (now - win_tray_keyed > 200) win_tell(WIN_ICON, 0, 0, NULL);   // Return says it twice
+    if (now - win_tray_keyed > 200) win_tell(ZAPP_ICON, 0, 0, NULL);   // Return says it twice
     win_tray_keyed = now;
   }
   if (says == NIN_SELECT) {
     bool closed = now - win_tray_left < 1000;
     win_tray_left = 0;
-    if (!closed) win_tell(WIN_ICON, 0, 0, NULL);
+    if (!closed) win_tell(ZAPP_ICON, 0, 0, NULL);
   }
   return true;
 }

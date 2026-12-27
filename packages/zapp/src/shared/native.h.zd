@@ -1,0 +1,68 @@
+// What native.h's C can't say: which texts are borrowed, and how the
+// listener is kept.
+declare module "native.h" {
+  export function zapp_listen(move listener: _, context: _, drop: _): _ {
+    callback listener {
+      context context;
+      deinit drop;
+      invoked repeatedly;
+      thread caller;
+    }
+  }
+  export function zapp_event_text(): _ {
+    borrowed;
+  }
+  export function zapp_folder(): _ {
+    borrowed;
+  }
+  export function zapp_dev_url(): _ {
+    borrowed;
+  }
+  export function zapp_screen_name(screen: _): _ {
+    borrowed;
+  }
+  export function zapp_title(window: _, in title: _): _;
+  export function zapp_text(window: _, view: _, in text: _): _;
+  export function zapp_placeholder(window: _, view: _, in text: _): _;
+  export function zapp_option(window: _, view: _, index: _, in text: _): _;
+  export function zapp_label(window: _, view: _, in text: _): _;
+  export function zapp_box(window: _, view: _, in look: _, rise: _, radius: _, edge: _, cuts: _): _;
+  export function zapp_image(window: _, view: _, in path: _): _;
+  export function zapp_style(window: _, view: _, in look: _): _;
+  export function zapp_tint(window: _, view: _, in look: _): _;
+  export function zapp_measure(window: _, view: _, available: _, out width: _, out height: _): _;
+  export function zapp_page(window: _, view: _, in address: _, in start: _, in agent: _, in suffix: _, in store: _, alone: _, background: _, tools: _, pinch: _): _;
+  export function zapp_page_start(window: _, view: _, in start: _): _;
+  export function zapp_page_script(window: _, view: _, in script: _): _;
+  export function zapp_page_ask(window: _, view: _, number: _, in what: _): _;
+  export function zapp_answer(in path: _, in type: _): _;
+  export function zapp_forward(in address: _): _;
+  export function zapp_font_add(in path: _): _;
+  export function zapp_font_family(in family: _): _ {
+    borrowed;
+  }
+  export function zapp_outside(in address: _): _;
+  export function zapp_missing(in what: _): _;
+  export function zapp_tray_icon(in path: _): _;
+  export function zapp_tray_tip(in text: _): _;
+  export function zapp_menu_add(menu: _, parent: _, kind: _, in title: _, flags: _): _;
+  export function zapp_menu_keys(menu: _, item: _, in shown: _, key: _, modifiers: _): _;
+  export function zapp_menu_item(in title: _, flags: _): _;
+  export function zapp_got(): _ {
+    borrowed;
+  }
+  export function zapp_app_name(): _ {
+    borrowed;
+  }
+  export function zapp_clipboard_write(in text: _): _;
+  export function zapp_exists(in path: _): _;
+  export function zapp_open_path(in path: _): _;
+  export function zapp_reveal(in path: _): _;
+  export function zapp_trash(in path: _): _;
+  export function zapp_ask(kind: _, window: _, in title: _, in detail: _, in name: _): _;
+  export function zapp_ask_add(in name: _, in pattern: _): _;
+  export function zapp_notice_show(in id: _, in notice: _): _ {
+    borrowed;
+  }
+  export function zapp_notice_remove(in id: _): _;
+}

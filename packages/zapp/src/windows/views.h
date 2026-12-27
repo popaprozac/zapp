@@ -13,7 +13,7 @@ static void *win_inside(win_view *v) { return v->inside ? v->inside : v->element
 // The view `view`'s element is in, or -1: the window itself.
 static int32_t win_around(win_window *w, int32_t view) {
   int32_t at = w->views[view].parent;
-  while (at >= 0 && w->views[at].kind == WIN_LAYER) at = w->views[at].parent;
+  while (at >= 0 && w->views[at].kind == ZAPP_LAYER) at = w->views[at].parent;
   return at;
 }
 static void *win_new_slot, *win_new_item;   // a list's, where the row Z is making a view for goes
@@ -22,7 +22,7 @@ static void *win_new_slot, *win_new_item;   // a list's, where the row Z is maki
 static void win_put_in(win_window *w, int32_t view, bool in) {
   int32_t at = win_around(w, view);
   win_view *v = &w->views[view];
-  bool row = at >= 0 && w->views[at].kind == WIN_LIST;
+  bool row = at >= 0 && w->views[at].kind == ZAPP_LIST;
   if (win_presents(v->kind)) {
     if (!in) win_present_close(w, view);
     return;   // it's in a window of its own
@@ -114,18 +114,18 @@ static void win_use_style(void *element, const char *xaml) {
   win_release(style);
 }
 
-// What a container paints under its views: `xaml` is a Border's <Style>, or
+// What a container paints under its views: `look` is a Border's <Style>, or
 // "" for nothing. `rise` is how high it sits over its shadow. `cuts` keeps
 // its views to its shape, inside a border `edge` wide, with round corners.
-static inline void win_box(int32_t window, int32_t view, const char *xaml, float rise, float radius, float edge, int32_t cuts) {
+static inline void zapp_box(int32_t window, int32_t view, const char *look, float rise, float radius, float edge, int32_t cuts) {
   win_window *w = win_find(window);
   win_view *v = win_at(w, view);
   if (!v) return;
   if (!w->island) {
-    if (!*xaml && !cuts) return;   // nothing WinUI has to load for
+    if (!*look && !cuts) return;   // nothing WinUI has to load for
     win_island_open(w);
   }
-  if (*xaml && !v->paint) {
+  if (*look && !v->paint) {
     v->paint = win_load(L"<Border/>");
     void *children = win_children(v->element), *item = win_as(v->paint, &ID_IUIElement);
     win_list(children)->insert_at(children, 0, item);
@@ -133,7 +133,7 @@ static inline void win_box(int32_t window, int32_t view, const char *xaml, float
     win_release(children);
   }
   if (v->paint) {
-    win_use_style(v->paint, *xaml ? xaml : "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Border'/>");
+    win_use_style(v->paint, *look ? look : "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Border'/>");
     IUIElement *e = WIN_AS(IUIElement, v->paint);
     Windows_Foundation_Numerics_Vector3 up = { 0, 0, rise };
     e->v->put_Translation(e, up);
@@ -173,7 +173,7 @@ static inline void win_box(int32_t window, int32_t view, const char *xaml, float
   win_box_size(v);
 }
 // How much of the view shows, from 0 to 1, over `seconds`.
-static inline void win_fade(int32_t window, int32_t view, double opacity, double seconds) {
+static inline void zapp_fade(int32_t window, int32_t view, double opacity, double seconds) {
   win_view *v = win_at(win_find(window), view);
   IUIElement *e = v ? WIN_AS(IUIElement, v->element) : NULL;
   if (!e) return;
@@ -195,9 +195,9 @@ static inline void win_fade(int32_t window, int32_t view, double opacity, double
 // is elsewhere, each file is copied there first.
 static char *win_fonts[32];   // shortcut: 32 files; grow it if an app ships more
 static int32_t win_font_count;
-static inline int32_t win_font_add(const char *path) {
-  char *whole = malloc(strlen(win_folder()) + strlen(path) + 2), *name = malloc(strlen(path) * 3 + 1), *at = name;
-  sprintf(whole, "%s/%s", win_folder(), path);
+static inline int32_t zapp_font_add(const char *path) {
+  char *whole = malloc(strlen(zapp_folder()) + strlen(path) + 2), *name = malloc(strlen(path) * 3 + 1), *at = name;
+  sprintf(whole, "%s/%s", zapp_folder(), path);
   wchar_t *from = win_wide(whole);
   bool there = PathFileExistsW(from) && win_font_count < 32;
 #ifndef NDEBUG
@@ -223,7 +223,7 @@ static inline int32_t win_font_add(const char *path) {
   return there;
 }
 // The names a text asks for: the family in each file, then on the PC.
-static inline const char *win_font_family(const char *family) {
+static inline const char *zapp_font_family(const char *family) {
   static char *names;
   size_t size = strlen(family) + 1;
   for (int32_t i = 0; i < win_font_count; i++) size += strlen(win_fonts[i]) + strlen(family) + 14;
@@ -235,7 +235,7 @@ static inline const char *win_font_family(const char *family) {
 }
 
 // Shows the image file at `path`, or nothing for "". 0: it can't be read.
-static inline int32_t win_image(int32_t window, int32_t view, const char *path) {
+static inline int32_t zapp_image(int32_t window, int32_t view, const char *path) {
   win_view *v = win_at(win_find(window), view);
   IImage *shown = v ? WIN_AS(IImage, v->element) : NULL;
   if (!shown) return 0;
@@ -288,11 +288,11 @@ static inline int32_t win_image(int32_t window, int32_t view, const char *path) 
 }
 
 // How far down a scroll is.
-static inline float win_scroll(int32_t window, int32_t view) {
+static inline float zapp_scroll(int32_t window, int32_t view) {
   win_view *v = win_at(win_find(window), view);
   return v ? v->down : 0;
 }
-static inline void win_scroll_to(int32_t window, int32_t view, float down) {
+static inline void zapp_scroll_to(int32_t window, int32_t view, float down) {
   win_view *v = win_at(win_find(window), view);
   IScrollViewer *scroll = v ? WIN_AS(IScrollViewer, v->element) : NULL;
   if (!scroll) return;
@@ -310,7 +310,7 @@ static inline void win_scroll_to(int32_t window, int32_t view, float down) {
   win_release(scroll);
 }
 
-// What a pressable reports: win_event_number's bits.
+// What a pressable reports: zapp_event_number's bits.
 static double win_touched(win_view *v) {
   uint8_t over = 0, down = 0;
   int32_t focus = 0;
@@ -321,7 +321,7 @@ static double win_touched(win_view *v) {
   e->v->get_FocusState(e, &focus);
   win_release(e);
   win_release(button);
-  return (over ? WIN_OVER : 0) | (down ? WIN_DOWN : 0) | (focus ? WIN_FOCUS : 0);
+  return (over ? ZAPP_OVER : 0) | (down ? ZAPP_DOWN : 0) | (focus ? ZAPP_FOCUS : 0);
 }
 
 // The files of a drop, once Windows has them. That is told on another thread.
@@ -332,7 +332,7 @@ static HRESULT win_files_result(void *self, void *files, void *status) {
   *note = (win_drop_note){ h->window, h->view, files };
   (*(IPanel **)&files)->v->AddRef(files);
   (void)status;
-  PostMessageW(win_app, WM_APP, WIN_FILES, (LPARAM)note);
+  PostMessageW(win_app, WM_APP, ZAPP_FILES, (LPARAM)note);
   return S_OK;
 }
 // Tells Z their paths, a line for each.
@@ -372,7 +372,7 @@ static void win_dropped(win_drop_note *note) {
     win_release(wait);
     v->wait = NULL;
   }
-  if (v && *text) win_tell(WIN_FILES, note->window, note->view, text);
+  if (v && *text) win_tell(ZAPP_FILES, note->window, note->view, text);
   free(text);
   free(note);
 }
@@ -385,8 +385,8 @@ static HRESULT win_view_event(void *self, void *sender, void *details) {
   win_window *w = win_find(h->window);
   win_view *v = win_at(w, h->view);
   if (!v || !v->element) return S_OK;
-  if (h->kind == WIN_PRESSED) win_tell(WIN_PRESSED, h->window, h->view, NULL);
-  if (h->kind == WIN_PICKED) win_tell_number(WIN_PICKED, h->window, h->view, win_touched(v));
+  if (h->kind == ZAPP_PRESSED) win_tell(ZAPP_PRESSED, h->window, h->view, NULL);
+  if (h->kind == ZAPP_PICKED) win_tell_number(ZAPP_PICKED, h->window, h->view, win_touched(v));
   if (h->kind == WIN_MOVED) {   // a scroll
     double down = 0;
     IScrollViewer *scroll = WIN_AS(IScrollViewer, v->element);
@@ -401,7 +401,7 @@ static HRESULT win_view_event(void *self, void *sender, void *details) {
     IDragDeltaEventArgs *slid = details;
     slid->v->get_HorizontalChange(slid, &change);
     v->grabbed += (float)change;
-    win_tell_number(WIN_PICKED, h->window, h->view, v->grabbed);
+    win_tell_number(ZAPP_PICKED, h->window, h->view, v->grabbed);
   }
   if (h->kind < WIN_DRAGGED || h->kind > WIN_LET_GO) return S_OK;
   static HSTRING files;
@@ -424,29 +424,29 @@ static HRESULT win_view_event(void *self, void *sender, void *details) {
     void *asked = NULL;
     drag->v->GetDeferral(drag, &v->wait);   // the files are gone once this event is over
     carried->v->GetStorageItemsAsync(carried, &asked);
-    win_handler *ready = win_handler_make(&win_files_table, &win_files_ready, WIN_FILES, h->window, h->view);
+    win_handler *ready = win_handler_make(&win_files_table, &win_files_ready, ZAPP_FILES, h->window, h->view);
     if (asked) (*(HRESULT (***)(void *, void *))asked)[6](asked, ready);   // IAsyncOperation's put_Completed
     win_handler_drop(ready);
     win_release(asked);
   }
   win_release(carried);
   win_release(data);
-  win_tell_number(WIN_PICKED, h->window, h->view, any && h->kind == WIN_DRAGGED);
+  win_tell_number(ZAPP_PICKED, h->window, h->view, any && h->kind == WIN_DRAGGED);
   return S_OK;
 }
 static const win_event_table win_view_table = { win_handler_query, win_handler_keep, win_handler_drop, win_view_event };
 
 static const wchar_t *win_view_xaml(int32_t kind) {
   switch (kind) {
-    case WIN_IMAGE: return L"<Image AutomationProperties.AccessibilityView=\"Raw\"/>";
-    case WIN_SCROLL: return L"<ScrollViewer HorizontalScrollMode=\"Disabled\" HorizontalScrollBarVisibility=\"Disabled\" VerticalScrollBarVisibility=\"Auto\" VerticalContentAlignment=\"Top\"/>";
-    case WIN_LIST: return L"<ListView SelectionMode=\"None\"><ListView.ItemTemplate><DataTemplate><Canvas/></DataTemplate></ListView.ItemTemplate></ListView>";
+    case ZAPP_IMAGE: return L"<Image AutomationProperties.AccessibilityView=\"Raw\"/>";
+    case ZAPP_SCROLL: return L"<ScrollViewer HorizontalScrollMode=\"Disabled\" HorizontalScrollBarVisibility=\"Disabled\" VerticalScrollBarVisibility=\"Auto\" VerticalContentAlignment=\"Top\"/>";
+    case ZAPP_LIST: return L"<ListView SelectionMode=\"None\"><ListView.ItemTemplate><DataTemplate><Canvas/></DataTemplate></ListView.ItemTemplate></ListView>";
     // A line in the middle of what can be dragged.
-    case WIN_DIVIDER: return L"<Thumb><Thumb.Template><ControlTemplate TargetType=\"Thumb\"><Grid Background=\"Transparent\"><Border Width=\"1\" HorizontalAlignment=\"Center\" Background=\"{ThemeResource DividerStrokeColorDefaultBrush}\"/></Grid></ControlTemplate></Thumb.Template></Thumb>";
-    case WIN_DROP: return L"<Canvas AllowDrop=\"True\" Background=\"Transparent\"/>";
+    case ZAPP_DIVIDER: return L"<Thumb><Thumb.Template><ControlTemplate TargetType=\"Thumb\"><Grid Background=\"Transparent\"><Border Width=\"1\" HorizontalAlignment=\"Center\" Background=\"{ThemeResource DividerStrokeColorDefaultBrush}\"/></Grid></ControlTemplate></Thumb.Template></Thumb>";
+    case ZAPP_DROP: return L"<Canvas AllowDrop=\"True\" Background=\"Transparent\"/>";
     // A button that draws nothing of its own but the ring around it when the
     // keyboard is on it.
-    case WIN_PRESSABLE: return L"<Button UseSystemFocusVisuals=\"True\"><Button.Template><ControlTemplate TargetType=\"Button\"><Grid Background=\"Transparent\"><ContentPresenter/></Grid></ControlTemplate></Button.Template></Button>";
+    case ZAPP_PRESSABLE: return L"<Button UseSystemFocusVisuals=\"True\"><Button.Template><ControlTemplate TargetType=\"Button\"><Grid Background=\"Transparent\"><ContentPresenter/></Grid></ControlTemplate></Button.Template></Button>";
   }
   return NULL;
 }
@@ -457,18 +457,18 @@ static void *win_view_make(win_window *w, int32_t view, int32_t kind) {
   if (!element) return NULL;
   Windows_Foundation_EventRegistrationToken token;
   IUIElement *e = WIN_AS(IUIElement, element);
-  if (kind == WIN_SCROLL) {
+  if (kind == ZAPP_SCROLL) {
     IScrollViewer *scroll = WIN_AS(IScrollViewer, element);
     win_handler *moved = win_handler_make(&win_view_table, &win_scrolled_id, WIN_MOVED, w->number, view);
     scroll->v->add_ViewChanged(scroll, moved, &token);
     win_handler_drop(moved);
     win_release(scroll);
   }
-  if (kind == WIN_LIST) {
+  if (kind == ZAPP_LIST) {
     win_picked_by(element, w, view, kind);
     win_rows_hear(w, view, element);
   }
-  if (kind == WIN_DIVIDER) {
+  if (kind == ZAPP_DIVIDER) {
     IThumb *thumb = WIN_AS(IThumb, element);
     win_handler *drag = win_handler_make(&win_view_table, &ID_DragStartedEventHandler, WIN_GRABBED, w->number, view);
     thumb->v->add_DragStarted(thumb, drag, &token);
@@ -487,7 +487,7 @@ static void *win_view_make(win_window *w, int32_t view, int32_t kind) {
     win_release(shown);
     win_release(cursors);
   }
-  if (kind == WIN_DROP) {
+  if (kind == ZAPP_DROP) {
     win_handler *drag = win_handler_make(&win_view_table, &ID_DragEventHandler, WIN_DRAGGED, w->number, view);
     e->v->add_DragEnter(e, drag, &token);
     e->v->add_DragOver(e, drag, &token);
@@ -499,18 +499,18 @@ static void *win_view_make(win_window *w, int32_t view, int32_t kind) {
     e->v->add_Drop(e, drag, &token);
     win_handler_drop(drag);
   }
-  if (kind == WIN_PRESSABLE) {
+  if (kind == ZAPP_PRESSABLE) {
     IButtonBase *button = WIN_AS(IButtonBase, element);
     IDependencyObject *object = WIN_AS(IDependencyObject, element);
     IButtonBaseStatics *parts = win_factory(L"Microsoft.UI.Xaml.Controls.Primitives.ButtonBase", &ID_IButtonBaseStatics);
-    win_handler *pressed = win_handler_make(&win_view_table, &ID_RoutedEventHandler, WIN_PRESSED, w->number, view);
+    win_handler *pressed = win_handler_make(&win_view_table, &ID_RoutedEventHandler, ZAPP_PRESSED, w->number, view);
     button->v->add_Click(button, pressed, &token);
     win_handler_drop(pressed);
-    win_handler *focus = win_handler_make(&win_view_table, &ID_RoutedEventHandler, WIN_PICKED, w->number, view);
+    win_handler *focus = win_handler_make(&win_view_table, &ID_RoutedEventHandler, ZAPP_PICKED, w->number, view);
     e->v->add_GotFocus(e, focus, &token);
     e->v->add_LostFocus(e, focus, &token);
     win_handler_drop(focus);
-    win_handler *touched = win_handler_make(&win_view_table, &ID_DependencyPropertyChangedCallback, WIN_PICKED, w->number, view);
+    win_handler *touched = win_handler_make(&win_view_table, &ID_DependencyPropertyChangedCallback, ZAPP_PICKED, w->number, view);
     void *over = NULL, *down = NULL;
     int64_t number;
     parts->v->get_IsPointerOverProperty(parts, &over);

@@ -102,5 +102,5 @@ for t in native hybrid web; do (cd templates/$t && bun ../../packages/js/zx/src/
 z check examples/minimal/main.zs
 (cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs
 for e in window menu dialog notification tray shortcuts split sidebar-inspector hybrid web pages; do (cd examples/$e && bun ../../packages/js/zx/src/cli.ts) && z check examples/$e/main.zs; done
-bun scripts/check-platform.ts     # platform code only in src/macos/, src/windows/ and target.zs
+bun scripts/check-platform.ts     # platform code only in src/macos/, src/shared/, src/windows/ and target.zs
 ```

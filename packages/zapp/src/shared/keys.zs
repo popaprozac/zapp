@@ -1,10 +1,10 @@
-// Keys as Windows names them: the number and modifiers a menu item's key
-// press has, and the text beside the item. Plain values, no Windows calls.
+// A key press's modifiers, and the text a menu shows beside its item. The
+// key's number is the platform's: system.zs has it. Plain values.
 
 import { Key, Shortcut } from "../menu.zs";
 
-// native.h's WIN_CONTROL, WIN_SHIFT and WIN_ALT, added up. Command is Ctrl
-// here, the key Windows uses for what the Mac uses Command for.
+// native.h's ZAPP_CONTROL, ZAPP_SHIFT and ZAPP_ALT, added up. Command is Ctrl
+// here, the key other systems use for what the Mac uses Command for.
 export function modifiersOf(in shortcut: Shortcut): i32 {
   return (shortcut.command || shortcut.control ? 1 : 0) + (shortcut.shift ? 2 : 0) + (shortcut.option ? 4 : 0);
 }
@@ -13,28 +13,6 @@ export function modifiersOf(in shortcut: Shortcut): i32 {
 export function keysText(in shortcut: Shortcut): String {
   const control = shortcut.command || shortcut.control ? "Ctrl+" : "";
   return `${control}${shortcut.option ? "Alt+" : ""}${shortcut.shift ? "Shift+" : ""}${keyName(shortcut.key)}`;
-}
-
-// Windows' virtual-key code. The signs are where a US keyboard has them.
-export function keyCode(key: Key): i32 {
-  return match (key) {
-    a => 65; b => 66; c => 67; d => 68; e => 69; f => 70; g => 71;
-    h => 72; i => 73; j => 74; k => 75; l => 76; m => 77;
-    n => 78; o => 79; p => 80; q => 81; r => 82; s => 83; t => 84;
-    u => 85; v => 86; w => 87; x => 88; y => 89; z => 90;
-    digit0 => 48; digit1 => 49; digit2 => 50; digit3 => 51; digit4 => 52;
-    digit5 => 53; digit6 => 54; digit7 => 55; digit8 => 56; digit9 => 57;
-    minus => 0xBD; equal => 0xBB; bracketLeft => 0xDB; bracketRight => 0xDD;
-    backslash => 0xDC; semicolon => 0xBA; quote => 0xDE;
-    comma => 0xBC; period => 0xBE; slash => 0xBF; backquote => 0xC0;
-    enter => 0x0D; tab => 0x09; space => 0x20; escape => 0x1B;
-    delete => 0x08; forwardDelete => 0x2E;
-    up => 0x26; down => 0x28; left => 0x25; right => 0x27;
-    home => 0x24; end => 0x23; pageUp => 0x21; pageDown => 0x22;
-    f1 => 0x70; f2 => 0x71; f3 => 0x72; f4 => 0x73;
-    f5 => 0x74; f6 => 0x75; f7 => 0x76; f8 => 0x77;
-    f9 => 0x78; f10 => 0x79; f11 => 0x7A; f12 => 0x7B;
-  };
 }
 
 function keyName(key: Key): String {

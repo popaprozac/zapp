@@ -18,7 +18,7 @@ static const GUID win_toast_heard_id = { 0x53e31837, 0x6600, 0x4a81, { 0x93, 0x9
 struct win_click { wchar_t *part, *text; };
 static void win_clicked(win_click *click) {
   win_reads(click->text);
-  win_tell(WIN_CLICKED, 0, 0, click->part);
+  win_tell(ZAPP_CLICKED, 0, 0, click->part);
   free(click->part);
   free(click->text);
   free(click);
@@ -30,7 +30,7 @@ static HRESULT win_toast_heard(void *self, const wchar_t *app, const wchar_t *pa
   for (ULONG i = 0; i < count; i++) if (typed[i].part && typed[i].text && !wcscmp(typed[i].part, part)) text = typed[i].text;
   win_click *click = malloc(sizeof *click);
   *click = (win_click){ _wcsdup(part), _wcsdup(text) };
-  PostMessageW(win_app, WM_APP, WIN_CLICKED, (LPARAM)click);
+  PostMessageW(win_app, WM_APP, ZAPP_CLICKED, (LPARAM)click);
   return S_OK;
 }
 
@@ -121,7 +121,7 @@ static bool win_toast_open(void) {
 }
 // Hears clicks when the app has shown a notification before, in this run or
 // an earlier one. An app that never does writes nothing about itself.
-static inline void win_toast_listen(void) {
+static inline void zapp_notice_listen(void) {
   wchar_t key[1200];
   win_toast_key(key);
   if (*win_app_id() && !RegGetValueW(HKEY_CURRENT_USER, key, L"CustomActivator", RRF_RT_REG_SZ, NULL, NULL, NULL)) win_toast_open();
@@ -140,12 +140,12 @@ static IToastNotifier *win_toaster(void) {
   win_release(manager);
   return made;
 }
-static inline int32_t win_toast_allowed(void) {
-  if (!*win_app_id()) return WIN_NAMELESS;
+static inline int32_t zapp_notice_allowed(void) {
+  if (!*win_app_id()) return ZAPP_NAMELESS;
   IToastNotifier *toaster = win_toaster();
   int32_t setting = 0;
-  if (!toaster) return WIN_REFUSED;
-  return SUCCEEDED(toaster->v->get_Setting(toaster, &setting)) && setting != 0 /* Enabled */ ? WIN_REFUSED : WIN_ALLOWED;
+  if (!toaster) return ZAPP_REFUSED;
+  return SUCCEEDED(toaster->v->get_Setting(toaster, &setting)) && setting != 0 /* Enabled */ ? ZAPP_REFUSED : ZAPP_ALLOWED;
 }
 
 // The name Windows keeps a notification under, of at most 64 characters. It
@@ -162,13 +162,13 @@ static HSTRING win_toast_name(const char *id) {
 }
 // Shows it, in place of the one with that id if there is one. "", or why
 // Windows wouldn't, as when it's too long.
-static inline const char *win_toast_show(const char *id, const char *xml) {
+static inline const char *zapp_notice_show(const char *id, const char *notice) {
   IToastNotifier *toaster = win_toaster();
   void *page = win_new(L"Windows.Data.Xml.Dom.XmlDocument"), *made = NULL;
   IXmlDocumentIO *reads = WIN_AS(IXmlDocumentIO, page);
   IToastNotificationFactory *toasts = win_factory(L"Windows.UI.Notifications.ToastNotification", &ID_IToastNotificationFactory);
   HRESULT result = toaster && reads && toasts ? S_OK : E_FAIL;
-  HSTRING text = win_string_utf8(xml), name = win_toast_name(id), group = win_string(win_toast_group);
+  HSTRING text = win_string_utf8(notice), name = win_toast_name(id), group = win_string(win_toast_group);
   if (SUCCEEDED(result)) result = reads->v->LoadXml(reads, text);
   if (SUCCEEDED(result)) result = toasts->v->CreateToastNotification(toasts, page, &made);
   IToastNotification2 *named = WIN_AS(IToastNotification2, made);
@@ -187,9 +187,9 @@ static inline const char *win_toast_show(const char *id, const char *xml) {
   if (FAILED(result) && !FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, (DWORD)result, 0, why, 512, NULL)) swprintf(why, 512, L"Windows refused the notification (0x%08lx)", (unsigned long)result);
   why[wcscspn(why, L"\r\n")] = 0;
   win_reads(why);
-  return win_got();
+  return zapp_got();
 }
-static inline void win_toast_remove(const char *id) {
+static inline void zapp_notice_remove(const char *id) {
   if (!win_toaster()) return;
   IToastNotificationManagerStatics2 *manager = win_factory(L"Windows.UI.Notifications.ToastNotificationManager", &ID_IToastNotificationManagerStatics2);
   void *history = NULL;

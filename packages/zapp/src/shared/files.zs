@@ -1,6 +1,6 @@
 // What a page's address names: the parts of a URL, and the file under the
 // page's folder that zapp://app/<path> means. And the text a file dialog takes
-// and answers. Plain text, no Windows calls.
+// and answers. Plain text.
 
 import { NavigationRequest, NavigationTarget } from "../navigation.zs";
 
@@ -120,7 +120,7 @@ function lower(text: String): String {
   }
 }
 
-// A file filter as Windows takes it, "*.png;*.jpg".
+// A file filter as native.h takes it, "*.png;*.jpg".
 export function patternOf(in extensions: Array<String>): String {
   let pattern = "";
   for (const extension of extensions) {

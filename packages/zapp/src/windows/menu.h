@@ -12,10 +12,10 @@ static int32_t win_menu_count;
 // click opens the next before WinUI says that the last has closed.
 static struct { int32_t menu, picked; IFlyoutBase *base; } win_pops[8];
 static int32_t win_pop_count;
-static void *win_showing;      // the control WIN_SHOWS is about
+static void *win_showing;      // the control ZAPP_SHOWS is about
 
 static win_menu *win_menu_at(int32_t menu) { return menu > 0 && menu < win_menu_count ? win_menus[menu] : NULL; }
-static inline int32_t win_menu_new(void) {
+static inline int32_t zapp_menu_new(void) {
   int32_t menu = 1;   // 0 is no menu
   while (menu < win_menu_count && win_menus[menu]) menu++;
   if (menu >= win_menu_count) {
@@ -25,14 +25,14 @@ static inline int32_t win_menu_new(void) {
   win_menus[menu] = calloc(1, sizeof **win_menus);
   return menu;
 }
-static inline int32_t win_menu_add(int32_t menu, int32_t parent, int32_t kind, const char *title, int32_t flags) {
+static inline int32_t zapp_menu_add(int32_t menu, int32_t parent, int32_t kind, const char *title, int32_t flags) {
   win_menu *m = win_menu_at(menu);
   if (!m) return -1;
   m->items = realloc(m->items, (size_t)(m->count + 1) * sizeof *m->items);
   m->items[m->count] = (win_item){ .kind = kind, .parent = parent, .flags = flags, .title = _strdup(title) };
   return m->count++;
 }
-static inline void win_menu_keys(int32_t menu, int32_t item, const char *shown, int32_t key, int32_t modifiers) {
+static inline void zapp_menu_keys(int32_t menu, int32_t item, const char *shown, int32_t key, int32_t modifiers) {
   win_menu *m = win_menu_at(menu);
   if (!m || item < 0 || item >= m->count) return;
   free(m->items[item].keys);
@@ -40,7 +40,7 @@ static inline void win_menu_keys(int32_t menu, int32_t item, const char *shown, 
   m->items[item].key = key;
   m->items[item].modifiers = modifiers;
 }
-static inline void win_menu_drop(int32_t menu) {
+static inline void zapp_menu_drop(int32_t menu) {
   win_menu *m = win_menu_at(menu);
   if (!m) return;
   for (int32_t i = 0; i < m->count; i++) {
@@ -59,31 +59,31 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list);
 static HRESULT win_menu_event(void *self, void *sender, void *details) {
   (void)details;
   win_handler *h = self;
-  if (h->kind == WIN_SHOWS) {
+  if (h->kind == ZAPP_SHOWS) {
     void *before = win_showing;
     win_showing = sender;
-    win_tell(WIN_SHOWS, h->window, h->view, NULL);
+    win_tell(ZAPP_SHOWS, h->window, h->view, NULL);
     win_showing = before;
-  } else if (h->kind == WIN_CHOSEN) {
+  } else if (h->kind == ZAPP_CHOSEN) {
     for (int32_t i = 0; i < win_pop_count; i++) {
       if (win_pops[i].menu != h->window) continue;
       win_pops[i].picked = h->view;
       return S_OK;
     }
-    PostMessageW(win_app, WM_APP, WIN_CHOSEN, MAKELPARAM(h->window, h->view));   // once the menu has closed
+    PostMessageW(win_app, WM_APP, ZAPP_CHOSEN, MAKELPARAM(h->window, h->view));   // once the menu has closed
   } else if (h->kind == WIN_POPPED) {
     win_pops[h->view].menu = 0;
   } else if (h->kind == WIN_TRAY_SHUT) {
-    PostMessageW(win_app, WM_APP, WIN_TRAY_SHUT, 0);   // after WIN_CHOSEN's
-  } else if (h->kind == WIN_MENU) {
+    PostMessageW(win_app, WM_APP, WIN_TRAY_SHUT, 0);   // after ZAPP_CHOSEN's
+  } else if (h->kind == ZAPP_MENU) {
     IMenuFlyout *flyout = WIN_AS(IMenuFlyout, sender);
     void *list = NULL;
     flyout->v->get_Items(flyout, &list);
     win_list(list)->clear(list);
-    win_menu_fill(win_tell(WIN_MENU, h->window, h->view, NULL), -1, list);
+    win_menu_fill(win_tell(ZAPP_MENU, h->window, h->view, NULL), -1, list);
     win_release(list);
     win_release(flyout);
-    PostMessageW(win_app, WM_APP, WIN_MENU, 0);   // under a still mouse, WinUI's menu keeps the busy cursor
+    PostMessageW(win_app, WM_APP, ZAPP_MENU, 0);   // under a still mouse, WinUI's menu keeps the busy cursor
   }
   return S_OK;
 }
@@ -98,16 +98,16 @@ static void win_item_put(void *element, const char *title, int32_t flags) {
   win_ro.drop(text);
   win_release(item);
   IControl *control = WIN_AS(IControl, element);
-  control->v->put_IsEnabled(control, (flags & WIN_ITEM_ON) != 0);
+  control->v->put_IsEnabled(control, (flags & ZAPP_ITEM_ON) != 0);
   win_release(control);
   IUIElement *shown = WIN_AS(IUIElement, element);
-  shown->v->put_Visibility(shown, (flags & WIN_ITEM_HIDDEN) != 0);
+  shown->v->put_Visibility(shown, (flags & ZAPP_ITEM_HIDDEN) != 0);
   win_release(shown);
   IToggleMenuFlyoutItem *toggle = WIN_AS(IToggleMenuFlyoutItem, element);
-  if (toggle) toggle->v->put_IsChecked(toggle, (flags & WIN_ITEM_CHECKED) != 0);
+  if (toggle) toggle->v->put_IsChecked(toggle, (flags & ZAPP_ITEM_CHECKED) != 0);
   win_release(toggle);
 }
-static inline void win_menu_item(const char *title, int32_t flags) { if (win_showing) win_item_put(win_showing, title, flags); }
+static inline void zapp_menu_item(const char *title, int32_t flags) { if (win_showing) win_item_put(win_showing, title, flags); }
 
 // Puts controls for the items in `parent` into a WinUI list. A line shows
 // only between two of them.
@@ -117,7 +117,7 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
   for (int32_t i = 0; m && i < m->count; i++) {
     win_item *item = &m->items[i];
     if (item->parent != parent) continue;
-    if (item->kind == WIN_SEPARATOR) {
+    if (item->kind == ZAPP_SEPARATOR) {
       line = any;
       continue;
     }
@@ -125,7 +125,7 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
       void *element = NULL;
       if (pass == 0) {
         element = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyoutSeparator", &ID_IMenuFlyoutSeparatorFactory);
-      } else if (item->kind == WIN_SUBMENU) {
+      } else if (item->kind == ZAPP_SUBMENU) {
         element = win_new(L"Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem");
         IMenuFlyoutSubItem *sub = WIN_AS(IMenuFlyoutSubItem, element);
         HSTRING text = win_string_utf8(item->title);
@@ -137,11 +137,11 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
         win_release(inner);
         win_release(sub);
       } else {
-        element = item->flags & WIN_ITEM_CHECKS ? win_new_open(L"Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem", &ID_IToggleMenuFlyoutItemFactory) : win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyoutItem", &ID_IMenuFlyoutItemFactory);
+        element = item->flags & ZAPP_ITEM_CHECKS ? win_new_open(L"Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem", &ID_IToggleMenuFlyoutItemFactory) : win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyoutItem", &ID_IMenuFlyoutItemFactory);
         win_item_put(element, item->title, item->flags);
         IMenuFlyoutItem *made = WIN_AS(IMenuFlyoutItem, element);
         Windows_Foundation_EventRegistrationToken token;
-        win_handler *chosen = win_handler_make(&win_menu_table, &ID_RoutedEventHandler, WIN_CHOSEN, menu, i);
+        win_handler *chosen = win_handler_make(&win_menu_table, &ID_RoutedEventHandler, ZAPP_CHOSEN, menu, i);
         made->v->add_Click(made, chosen, &token);
         win_handler_drop(chosen);
         if (item->keys) {
@@ -151,7 +151,7 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
         }
         win_release(made);
         IFrameworkElement *placed = WIN_AS(IFrameworkElement, element);
-        win_handler *shows = win_handler_make(&win_menu_table, &ID_RoutedEventHandler, WIN_SHOWS, menu, i);
+        win_handler *shows = win_handler_make(&win_menu_table, &ID_RoutedEventHandler, ZAPP_SHOWS, menu, i);
         placed->v->add_Loaded(placed, shows, &token);
         win_handler_drop(shows);
         win_release(placed);
@@ -170,7 +170,7 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
 // keeps its size: the window grows or shrinks by the bar.
 static void win_bar_open(win_window *w) {
   if (w->tray) return;
-  float width = win_width(w->number), height = win_height(w->number), top = (win_bar ? WIN_BAR_HEIGHT : 0) + w->tools;
+  float width = zapp_width(w->number), height = zapp_height(w->number), top = (win_bar ? WIN_BAR_HEIGHT : 0) + w->tools;
   if (win_bar) win_island_open(w);
   if (!w->island) return;
   IPanel *whole = WIN_AS(IPanel, w->whole);
@@ -187,7 +187,7 @@ static void win_bar_open(win_window *w) {
     bar->v->get_Items(bar, &titles);
     win_menu *m = win_menu_at(win_bar);
     for (int32_t i = 0; m && i < m->count; i++) {
-      if (m->items[i].parent != -1 || m->items[i].kind != WIN_SUBMENU) continue;
+      if (m->items[i].parent != -1 || m->items[i].kind != ZAPP_SUBMENU) continue;
       void *made = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuBarItem", &ID_IMenuBarItemFactory), *list = NULL;
       IMenuBarItem *title = WIN_AS(IMenuBarItem, made);
       HSTRING text = win_string_utf8(m->items[i].title);
@@ -208,7 +208,7 @@ static void win_bar_open(win_window *w) {
   win_release(children);
   if (top != w->top) {
     w->top = top;
-    if (!IsZoomed(w->handle)) win_resize(w->number, width, height);
+    if (!IsZoomed(w->handle)) zapp_resize(w->number, width, height);
   }
   IUIElement *root = WIN_AS(IUIElement, w->root);
   win_canvas->v->SetTop(win_canvas, root, w->top);
@@ -237,22 +237,22 @@ static bool win_bar_leave(win_window *w) {
   }
   win_release(titles);
   win_release(bar);
-  if (had && w->acting >= 0) win_focus(w->number, w->acting, 1);
+  if (had && w->acting >= 0) zapp_focus(w->number, w->acting, 1);
   return had;
 }
 // Makes room for a toolbar this high, above the window's views. Its content
 // keeps its size.
-static inline void win_tools(int32_t window, float height) {
+static inline void zapp_tools(int32_t window, float height) {
   win_window *w = win_find(window);
   if (!w || w->tools == height) return;
   w->tools = height;
   win_bar_open(w);
 }
-static inline void win_menu_bar(int32_t menu) {
+static inline void zapp_menu_bar(int32_t menu) {
   win_bar = menu;
   for (int32_t i = 1; i < win_count; i++) if (win_all[i]) {
     win_bar_open(win_all[i]);
-    win_again(i);
+    zapp_again(i);
   }
 }
 
@@ -262,13 +262,13 @@ static inline void win_menu_bar(int32_t menu) {
 static bool win_menu_ran(win_window *w, int32_t key) {
   win_menu *m = win_menu_at(win_bar);
   if (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0 || win_sheet_front(w) >= 0) return false;
-  int32_t held = (GetKeyState(VK_CONTROL) < 0 ? WIN_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? WIN_SHIFT : 0) | (GetKeyState(VK_MENU) < 0 ? WIN_ALT : 0);
+  int32_t held = (GetKeyState(VK_CONTROL) < 0 ? ZAPP_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? ZAPP_SHIFT : 0) | (GetKeyState(VK_MENU) < 0 ? ZAPP_ALT : 0);
   for (int32_t i = 0; i < w->key_count; i++) {
-    if (w->keys[i].key == key && w->keys[i].modifiers == held && win_tell(WIN_SHORTCUT, w->number, i, NULL)) return true;
+    if (w->keys[i].key == key && w->keys[i].modifiers == held && win_tell(ZAPP_SHORTCUT, w->number, i, NULL)) return true;
   }
-  if (key == VK_LEFT && held == WIN_ALT && win_tell(WIN_SCREEN_BACK, w->number, 0, NULL)) return true;
+  if (key == VK_LEFT && held == ZAPP_ALT && win_tell(ZAPP_SCREEN_BACK, w->number, 0, NULL)) return true;
   for (int32_t i = 0; m && i < m->count; i++) {
-    if (m->items[i].key == key && m->items[i].modifiers == held) return win_tell(WIN_KEY, win_bar, i, NULL) != 0;
+    if (m->items[i].key == key && m->items[i].modifiers == held) return win_tell(ZAPP_KEY, win_bar, i, NULL) != 0;
   }
   return false;
 }
@@ -301,7 +301,7 @@ static void win_element_menu(win_window *w, int32_t view) {
   void *flyout = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyout", &ID_IMenuFlyoutFactory);
   base = WIN_AS(IFlyoutBase, flyout);
   Windows_Foundation_EventRegistrationToken token;
-  win_handler *opens = win_handler_make(&win_menu_table, &win_object_event, WIN_MENU, w->number, view);
+  win_handler *opens = win_handler_make(&win_menu_table, &win_object_event, ZAPP_MENU, w->number, view);
   base->v->add_Opening(base, opens, &token);
   win_handler_drop(opens);
   IUIElement *element = WIN_AS(IUIElement, v->element);
@@ -310,9 +310,9 @@ static void win_element_menu(win_window *w, int32_t view) {
   win_release(base);
   win_release(flyout);
   // WinUI passes clicks through a container that paints nothing.
-  if (v->kind == WIN_CONTAINER) win_style(w->number, view, "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Canvas'><Setter Property='Background' Value='Transparent'/></Style>");
+  if (v->kind == ZAPP_CONTAINER) zapp_style(w->number, view, "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Canvas'><Setter Property='Background' Value='Transparent'/></Style>");
 }
-static inline void win_menu_of(int32_t window, int32_t view) {
+static inline void zapp_menu_of(int32_t window, int32_t view) {
   win_window *w = win_find(window);
   win_view *v = win_at(w, view);
   if (!v) return;
@@ -332,7 +332,7 @@ static bool win_loaded(win_window *w) {
 }
 // Shows `menu` in the window until it closes: the chosen item, or -1. It
 // opens at the mouse, or at (x, y) in the page the mouse is over.
-static inline int32_t win_menu_pop(int32_t menu, int32_t window, int32_t placed, float x, float y) {
+static inline int32_t zapp_menu_pop(int32_t menu, int32_t window, int32_t placed, float x, float y) {
   win_window *w = win_find(window);
   int32_t depth = win_pop_count;
   if (!w || !win_menu_at(menu) || depth == 8) return -1;
@@ -382,16 +382,16 @@ static inline int32_t win_menu_pop(int32_t menu, int32_t window, int32_t placed,
 
 // Undo to Select all, for the field or the page the user was last in: the
 // menu has the focus while it's open.
-static inline int32_t win_edits(int32_t window) {
+static inline int32_t zapp_edits(int32_t window) {
   win_window *w = win_find(window);
   win_view *v = w ? win_at(w, w->acting) : NULL;
-  return v && (v->kind == WIN_FIELD || v->kind == WIN_WEB);
+  return v && (v->kind == ZAPP_FIELD || v->kind == ZAPP_WEB);
 }
-static inline void win_edit(int32_t window, int32_t what) {
-  if (!win_edits(window)) return;
+static inline void zapp_edit(int32_t window, int32_t what) {
+  if (!zapp_edits(window)) return;
   win_window *w = win_find(window);
   win_view *v = win_at(w, w->acting);
-  if (v->kind == WIN_WEB) {
+  if (v->kind == ZAPP_WEB) {
     static const struct { char key; const wchar_t *command; } edits[] = { { 0, L"" }, { 'Z', L"undo" }, { 'Y', L"redo" }, { 'X', L"cut" }, { 'C', L"copy" }, { 'V', L"paste" }, { 'A', L"selectAll" } };
     ICoreWebView2 *web = v->web->web;
     if (!web) return;
@@ -406,11 +406,11 @@ static inline void win_edit(int32_t window, int32_t what) {
   }
   win_element_focus(v);
   ITextBox *field = WIN_AS(ITextBox, v->element);
-  if (what == WIN_UNDO) field->v->Undo(field);
-  if (what == WIN_REDO) field->v->Redo(field);
-  if (what == WIN_CUT) field->v->CutSelectionToClipboard(field);
-  if (what == WIN_COPY) field->v->CopySelectionToClipboard(field);
-  if (what == WIN_PASTE) field->v->PasteFromClipboard(field);
-  if (what == WIN_SELECT_ALL) field->v->SelectAll(field);
+  if (what == ZAPP_UNDO) field->v->Undo(field);
+  if (what == ZAPP_REDO) field->v->Redo(field);
+  if (what == ZAPP_CUT) field->v->CutSelectionToClipboard(field);
+  if (what == ZAPP_COPY) field->v->CopySelectionToClipboard(field);
+  if (what == ZAPP_PASTE) field->v->PasteFromClipboard(field);
+  if (what == ZAPP_SELECT_ALL) field->v->SelectAll(field);
   win_release(field);
 }

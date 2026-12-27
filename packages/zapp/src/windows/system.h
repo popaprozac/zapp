@@ -2,7 +2,7 @@
 
 // What the last call here that reads a text found.
 static char *win_read;
-static inline const char *win_got(void) { return win_read ? win_read : ""; }
+static inline const char *zapp_got(void) { return win_read ? win_read : ""; }
 static void win_reads(const wchar_t *text) { free(win_read); win_read = win_narrow(text); }
 
 // Another app can have the clipboard open for a moment.
@@ -13,8 +13,8 @@ static bool win_clipboard_open(void) {
   }
   return false;
 }
-// Whether it holds a text, which is then win_got's.
-static inline int32_t win_clipboard_read(void) {
+// Whether it holds a text, which is then zapp_got's.
+static inline int32_t zapp_clipboard_read(void) {
   if (!win_clipboard_open()) return 0;
   HANDLE held = GetClipboardData(CF_UNICODETEXT);
   const wchar_t *text = held ? GlobalLock(held) : NULL;
@@ -25,7 +25,7 @@ static inline int32_t win_clipboard_read(void) {
   CloseClipboard();
   return text != NULL;
 }
-static inline int32_t win_clipboard_write(const char *text) {
+static inline int32_t zapp_clipboard_write(const char *text) {
   wchar_t *wide = win_wide(text);
   size_t size = (wcslen(wide) + 1) * sizeof *wide;
   HGLOBAL held = GlobalAlloc(GMEM_MOVEABLE, size);
@@ -41,7 +41,7 @@ static inline int32_t win_clipboard_write(const char *text) {
   free(wide);
   return wrote;
 }
-static inline void win_clipboard_clear(void) {
+static inline void zapp_clipboard_clear(void) {
   if (!win_clipboard_open()) return;
   EmptyClipboard();
   CloseClipboard();
@@ -56,19 +56,19 @@ static wchar_t *win_path(const char *path) {
   free(wide);
   return full;
 }
-static inline int32_t win_exists(const char *path) {
+static inline int32_t zapp_exists(const char *path) {
   wchar_t *full = win_path(path);
   DWORD found = GetFileAttributesW(full);
   free(full);
   return found != INVALID_FILE_ATTRIBUTES;
 }
-static inline int32_t win_open_path(const char *path) {
+static inline int32_t zapp_open_path(const char *path) {
   wchar_t *full = win_path(path);
   bool opened = (INT_PTR)ShellExecuteW(NULL, NULL, full, NULL, NULL, SW_SHOWNORMAL) > 32;
   free(full);
   return opened;
 }
-static inline int32_t win_reveal(const char *path) {
+static inline int32_t zapp_reveal(const char *path) {
   wchar_t *full = win_path(path);
   LPITEMIDLIST item = ILCreateFromPathW(full);
   bool shown = item && SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, NULL, 0));
@@ -78,7 +78,7 @@ static inline int32_t win_reveal(const char *path) {
 }
 // Into the Recycle Bin. A file that can't go there, as on a network drive,
 // would be deleted for good, so Windows asks the user first.
-static inline int32_t win_trash(const char *path) {
+static inline int32_t zapp_trash(const char *path) {
   wchar_t *full = win_path(path);
   SHFILEOPSTRUCTW move = { .hwnd = GetForegroundWindow(), .wFunc = FO_DELETE, .pFrom = full, .fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_NOERRORUI | FOF_SILENT };
   bool moved = SHFileOperationW(&move) == 0 && !move.fAnyOperationsAborted;
@@ -123,7 +123,7 @@ static void win_data_folder(wchar_t *path) {
   wcscat(path, *win_app_id() ? win_app_id() : win_app_title());
   CreateDirectoryW(path, NULL);
 }
-static inline const char *win_app_name(void) { win_reads(win_app_title()); return win_read; }
+static inline const char *zapp_app_name(void) { win_reads(win_app_title()); return win_read; }
 
 static void win_dialog_path(win_dialog *d, IShellItem *item) {
   wchar_t *path = NULL;
@@ -134,19 +134,19 @@ static void win_dialog_path(win_dialog *d, IShellItem *item) {
   CoTaskMemFree(path);
 }
 static void win_dialog_files(win_dialog *d) {
-  bool save = d->kind == WIN_SAVE_FILE;
+  bool save = d->kind == ZAPP_SAVE_FILE;
   IFileDialog *dialog = NULL;
   if (win_failed("make a file dialog", CoCreateInstance(save ? &CLSID_FileSaveDialog : &CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileDialog, (void **)&dialog))) return;
   const IFileDialogVtbl *v = dialog->lpVtbl;
   DWORD options = 0;
   v->GetOptions(dialog, &options);
   options |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR;
-  if (d->kind == WIN_OPEN_FILES) options |= FOS_ALLOWMULTISELECT;
-  if (d->kind == WIN_OPEN_FOLDER) options |= FOS_PICKFOLDERS;
+  if (d->kind == ZAPP_OPEN_FILES) options |= FOS_ALLOWMULTISELECT;
+  if (d->kind == ZAPP_OPEN_FOLDER) options |= FOS_PICKFOLDERS;
   v->SetOptions(dialog, options);
   if (*d->title) v->SetTitle(dialog, d->title);
   if (*d->name) v->SetFileName(dialog, d->name);
-  if (d->count > 0 && d->kind != WIN_OPEN_FOLDER) {
+  if (d->count > 0 && d->kind != ZAPP_OPEN_FOLDER) {
     v->SetFileTypes(dialog, (UINT)d->count, d->parts);
     wchar_t first[32] = L"";   // of "*.png;*.jpg": a name typed without one gets the chosen filter's
     swscanf(d->parts[0].pszSpec, L"*.%31l[^;]", first);
@@ -271,16 +271,16 @@ static DWORD WINAPI win_dialog_run(void *data) {
   win_dialog *d = data;
   CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
   if (d->page && d->asks == WIN_PROMPT) win_dialog_prompt(d);
-  else if (d->kind == WIN_ASK) win_dialog_message(d);
+  else if (d->kind == ZAPP_ASK) win_dialog_message(d);
   else win_dialog_files(d);
   CoUninitialize();
-  PostMessageW(win_app, WM_APP, WIN_ANSWERED, (LPARAM)d);
+  PostMessageW(win_app, WM_APP, ZAPP_ANSWERED, (LPARAM)d);
   return 0;
 }
 
-// Describes a dialog, which win_ask_show then opens. `title` is a message's
+// Describes a dialog, which zapp_ask_show then opens. `title` is a message's
 // text; `detail` its second text, or the folder a file dialog shows first.
-static inline void win_ask(int32_t kind, int32_t window, const char *title, const char *detail, const char *name) {
+static inline void zapp_ask(int32_t kind, int32_t window, const char *title, const char *detail, const char *name) {
   static int32_t last;
   win_window *w = win_find(window);
   win_dialog *d = calloc(1, sizeof *d);
@@ -289,17 +289,17 @@ static inline void win_ask(int32_t kind, int32_t window, const char *title, cons
   d->button = -1;
   d->owner = w ? w->handle : NULL;
   d->title = win_wide(title);
-  d->detail = kind == WIN_ASK || !*detail ? win_wide(detail) : win_path(detail);
+  d->detail = kind == ZAPP_ASK || !*detail ? win_wide(detail) : win_path(detail);
   d->name = win_wide(name);
   win_app_title();   // found before a thread asks for it
   win_asking = d;
 }
 // A filter, as "Images" and "*.png;*.jpg", or a button.
-static inline void win_ask_add(const char *name, const char *pattern) {
+static inline void zapp_ask_add(const char *name, const char *pattern) {
   win_dialog *d = win_asking;
   wchar_t *wide = win_wide(name), *shown = calloc(wcslen(wide) * 2 + 1, sizeof *shown);
   for (wchar_t *from = wide, *to = shown; *from; from++) {
-    if (*from == '&' && d->kind == WIN_ASK) *to++ = '&';   // one alone would underline the next letter
+    if (*from == '&' && d->kind == ZAPP_ASK) *to++ = '&';   // one alone would underline the next letter
     *to++ = *from;
   }
   free(wide);
@@ -321,8 +321,8 @@ static void win_dialog_drop(win_dialog *d) {
   free(d->paths);
   free(d);
 }
-// The dialog's number, which WIN_ANSWERED names; 0 when its window is gone.
-static inline int32_t win_ask_show(int32_t critical) {
+// The dialog's number, which ZAPP_ANSWERED names; 0 when its window is gone.
+static inline int32_t zapp_ask_show(int32_t critical) {
   win_dialog *d = win_asking;
   int32_t number = d->number;
   win_asking = NULL;
@@ -345,7 +345,7 @@ static void win_dialog_answered(win_dialog *d) {
     break;
   }
   ICoreWebView2ScriptDialogOpeningEventArgs *page = d->page;
-  if (!page) win_tell(WIN_ANSWERED, d->number, d->button, d->paths);
+  if (!page) win_tell(ZAPP_ANSWERED, d->number, d->button, d->paths);
   if (page && d->button == 0) {
     if (d->asks == WIN_PROMPT) page->v->put_ResultText(page, d->name);
     page->v->Accept(page);
@@ -366,7 +366,7 @@ static void win_page_asks(int32_t window, void *details) {
   wchar_t *from = NULL, *said = NULL, *start = NULL;
   e->v->get_Uri(e, &from);
   if (win_find(window) && from && !wcsncmp(from, L"zapp://app/", 11)) {
-    win_ask(WIN_ASK, window, "", "", "");
+    zapp_ask(ZAPP_ASK, window, "", "", "");
     win_dialog *d = win_asking;
     e->v->get_Message(e, &said);
     e->v->get_DefaultText(e, &start);
@@ -378,7 +378,7 @@ static void win_page_asks(int32_t window, void *details) {
     d->page = e;
     e->v->AddRef(e);
     e->v->GetDeferral(e, &d->waits);
-    win_ask_show(0);
+    zapp_ask_show(0);
   }
   CoTaskMemFree(from);
   CoTaskMemFree(said);

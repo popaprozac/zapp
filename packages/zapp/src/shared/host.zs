@@ -1,4 +1,4 @@
-// The Windows app: its event loop, its windows, its look and its displays.
+// The app: its event loop, its windows, its look and its displays.
 
 import console from "std/console";
 import { OnceLifetime } from "std/sync";
@@ -8,36 +8,36 @@ import { Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "
 import { Menu, Shortcut } from "../menu.zs";
 import { NotificationClick } from "../platform.zs";
 import { Dialogs, publishDialogs } from "./dialog.zs";
-import { keyCode, modifiersOf } from "./keys.zs";
-import { WindowsMenu, isStandard } from "./menu.zs";
+import { modifiersOf } from "./keys.zs";
+import { SharedMenu, isStandard } from "./menu.zs";
 import { missing } from "./missing.zs";
 import native from "./native.h";
-import { clickOn } from "./toast.zs";
-import { WindowsTray } from "./tray.zs";
-import { WindowsWindow } from "./window.zs";
+import { clickOn, keyCode } from "./system.zs";
+import { SharedTray } from "./tray.zs";
+import { SharedWindow } from "./window.zs";
 
 @thread(main)
-export class WindowsHost implements Host {
+export class SharedHost implements Host {
   private events: Events;
   private dialogs: OnceLifetime<Dialogs>;
 
   constructor() {
-    native.win_start();
+    native.zapp_start();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<WindowsWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none });
+    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
-    native.win_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
+    native.zapp_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
   }
 
   function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     let events = this.events;
     const before = events.bar;
-    events.bar = isStandard(in menu) ? Option<WindowsMenu>.none : Option.some(new WindowsMenu(in menu.items, settle, quit));
+    events.bar = isStandard(in menu) ? Option<SharedMenu>.none : Option.some(new SharedMenu(in menu.items, settle, quit));
     const bar = events.bar;
     match (bar) {
-      some(shown) => native.win_menu_bar(shown.number);
-      none => native.win_menu_bar(0);
+      some(shown) => native.zapp_menu_bar(shown.number);
+      none => native.zapp_menu_bar(0);
     }
     match (before) {
       some(old) => old.dispose();
@@ -46,28 +46,28 @@ export class WindowsHost implements Host {
   }
 
   function openWindow(inout this, in spec: WindowSpec): NativeWindow {
-    const window = new WindowsWindow(in spec, false);
+    const window = new SharedWindow(in spec, false);
     let events = this.events;
     events.windows.push(window);
     return window;
   }
 
   function addFont(in path: String): void {
-    if (native.win_font_add(path) == 0) console.log(`No font file at ${path}, so text in its family uses the system font`);
+    if (native.zapp_font_add(path) == 0) console.log(`No font file at ${path}, so text in its family uses the system font`);
   }
 
   function run(): void {
-    native.win_run();
+    native.zapp_run();
   }
 
   function stop(): void {
-    native.win_stop();
+    native.zapp_stop();
   }
 
   function later(run: @thread(main) () => void): void {
     let events = this.events;
     events.queue.push(run);
-    native.win_wake();
+    native.zapp_wake();
   }
 
   function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
@@ -76,12 +76,12 @@ export class WindowsHost implements Host {
     events.reopened = Option.some(reopened);
     events.clicked = Option.some(clicked);
     events.quitting = Option.some(quitting);
-    native.win_toast_listen();
+    native.zapp_notice_listen();
   }
 
   function addTray(inout this, clicked: @thread(main) (secondary: boolean) => void): NativeTray {
     const windows = this.events;
-    const tray = new WindowsTray(clicked, move (window: WindowsWindow): void => {
+    const tray = new SharedTray(clicked, move (window: SharedWindow): void => {
       let events = windows;
       events.windows.push(window);
     });
@@ -90,7 +90,7 @@ export class WindowsHost implements Host {
     return tray;
   }
 
-  function setDockShown(shown: boolean): void {}   // Windows has no Dock
+  function setDockShown(shown: boolean): void {}   // only macOS has a Dock
 
   function setDockBadge(in label: String): void {
     missing("A badge on the app's icon");
@@ -100,15 +100,15 @@ export class WindowsHost implements Host {
     missing("A menu on the app's icon");
   }
 
-  // Windows gives a key to one app only, and refuses the others.
+  // The system gives a key to one app only, and refuses the others.
   function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize> {
     let events = this.events;
     events.pressed = Option.some(pressed);
-    native.win_globals_drop();
+    native.zapp_globals_drop();
     let refused = Array<usize>();
     let index: usize = 0;
     while (index < shortcuts.length) {
-      if (native.win_global(i32(index), keyCode(shortcuts[index].key), modifiersOf(in shortcuts[index])) == 0) refused.push(index);
+      if (native.zapp_global(i32(index), keyCode(shortcuts[index].key), modifiersOf(in shortcuts[index])) == 0) refused.push(index);
       index = index + 1;
     }
     return refused;
@@ -120,25 +120,25 @@ export class WindowsHost implements Host {
   }
 
   function isActive(): boolean {
-    return native.win_active() != 0;
+    return native.zapp_active() != 0;
   }
 
   function appearance(): Appearance {
-    return native.win_dark() != 0 ? Appearance.dark : Appearance.light;
+    return native.zapp_dark() != 0 ? Appearance.dark : Appearance.light;
   }
 
   function screens(): Array<Screen> {
     let found = Array<Screen>();
-    const count = native.win_screens();
+    const count = native.zapp_screens();
     let index: i32 = 0;
     while (index < count) {
-      const name = native.win_screen_name(index);
+      const name = native.zapp_screen_name(index);
       found.push(Screen({
-        id: u32(native.win_screen_id(index)),
+        id: u32(native.zapp_screen_id(index)),
         name: String.from(name),
         frame: screenFrame(index, 0),
         visibleFrame: screenFrame(index, 4),
-        scale: native.win_screen_part(index, 8),
+        scale: native.zapp_screen_part(index, 8),
         primary: index == 0,
       }));
       index = index + 1;
@@ -150,22 +150,22 @@ export class WindowsHost implements Host {
 @thread(main)
 function screenFrame(screen: i32, first: i32): Frame {
   return Frame({
-    x: native.win_screen_part(screen, first),
-    y: native.win_screen_part(screen, first + 1),
-    width: native.win_screen_part(screen, first + 2),
-    height: native.win_screen_part(screen, first + 3),
+    x: native.zapp_screen_part(screen, first),
+    y: native.zapp_screen_part(screen, first + 1),
+    width: native.zapp_screen_part(screen, first + 2),
+    height: native.zapp_screen_part(screen, first + 3),
   });
 }
 
 // Hears everything native.h tells, and passes it to its window.
 @thread(main)
 internal class Events {
-  windows: Array<WindowsWindow>;                // the open ones, and the tray panel's
+  windows: Array<SharedWindow>;                // the open ones, and the tray panel's
   queue: Array<@thread(main) () => void>;       // later()'s
   changed: Option<@thread(main) () => void>;    // listenSystem's
-  bar: Option<WindowsMenu>;                     // the menu bar, when the app has one
+  bar: Option<SharedMenu>;                     // the menu bar, when the app has one
   dialogs: Dialogs;
-  tray: Option<WindowsTray>;                    // the last one, if any
+  tray: Option<SharedTray>;                    // the last one, if any
   opened: Option<@thread(main) (in url: String) => void>;                 // listenApp's, as the next three
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
   clicked: Option<@thread(main) (in click: NotificationClick) => void>;
@@ -174,15 +174,15 @@ internal class Events {
 
   // 1 to refuse what's about to happen.
   function heard(kind: i32, number: i32, view: i32): i32 {
-    if (kind == native.WIN_LATER) {
+    if (kind == native.ZAPP_LATER) {
       this.runQueue();
       return 0;
     }
-    if (kind == native.WIN_SYSTEM) {
+    if (kind == native.ZAPP_SYSTEM) {
       this.systemChanged();
       return 0;
     }
-    if (kind == native.WIN_ICON) {
+    if (kind == native.ZAPP_ICON) {
       const tray = this.tray;
       match (tray) {
         some(icon) => icon.heard(view != 0);
@@ -190,7 +190,7 @@ internal class Events {
       }
       return 0;
     }
-    if (kind == native.WIN_GLOBAL) {
+    if (kind == native.ZAPP_GLOBAL) {
       const pressed = this.pressed;
       match (pressed) {
         some(run) => run(usize(view));
@@ -198,29 +198,29 @@ internal class Events {
       }
       return 0;
     }
-    if (kind == native.WIN_CLICKED) {
+    if (kind == native.ZAPP_CLICKED) {
       this.notificationClicked();
       return 0;
     }
-    if (kind == native.WIN_OPENED) {
+    if (kind == native.ZAPP_OPENED) {
       this.appOpened(view != 0);
       return 0;
     }
-    if (kind == native.WIN_QUITTING) {
+    if (kind == native.ZAPP_QUITTING) {
       const quitting = this.quitting;
       match (quitting) {
-        some(ask) => ask((agreed: boolean): void => native.win_quits(agreed ? 1 : 0));
-        none => native.win_quits(1);
+        some(ask) => ask((agreed: boolean): void => native.zapp_quits(agreed ? 1 : 0));
+        none => native.zapp_quits(1);
       }
       return 0;
     }
-    if (kind == native.WIN_ANSWERED) {
-      const told = native.win_event_text();
+    if (kind == native.ZAPP_ANSWERED) {
+      const told = native.zapp_event_text();
       const paths: String = String.from(told);
       this.dialogs.answered(number, view, in paths);
       return 0;
     }
-    if (kind == native.WIN_SHOWS || kind == native.WIN_CHOSEN || kind == native.WIN_KEY) {
+    if (kind == native.ZAPP_SHOWS || kind == native.ZAPP_CHOSEN || kind == native.ZAPP_KEY) {
       const menu = this.menuAt(number);
       match (menu) {
         some(found) => return found.heard(kind, view);
@@ -231,12 +231,12 @@ internal class Events {
     if (at == this.windows.length) return 0;
     const window = this.windows[at];
     const answer = window.heard(kind, view);
-    if (kind == native.WIN_CLOSED) this.drop(number);
+    if (kind == native.ZAPP_CLOSED) this.drop(number);
     return answer;
   }
 
   private function appOpened(visibleWindows: boolean): void {
-    const told = native.win_event_text();
+    const told = native.zapp_event_text();
     const link: String = String.from(told);
     if (link == "") {
       const reopened = this.reopened;
@@ -254,14 +254,14 @@ internal class Events {
   }
 
   private function notificationClicked(): void {
-    const part = native.win_event_text();
+    const part = native.zapp_event_text();
     const name: String = String.from(part);
-    const typed = native.win_got();
+    const typed = native.zapp_got();
     const click = clickOn(in name, String.from(typed));
     const clicked = this.clicked;
     match (click) {
       some(made) => {
-        if (made.action == "") native.win_come_forward();   // as macOS does, though not for a button
+        if (made.action == "") native.zapp_come_forward();   // as macOS does, though not for a button
         match (clicked) {
           some(run) => run(in made);
           none => {}
@@ -297,7 +297,7 @@ internal class Events {
     }
   }
 
-  private function menuAt(number: i32): Option<WindowsMenu> {
+  private function menuAt(number: i32): Option<SharedMenu> {
     const bar = this.bar;
     match (bar) {
       some(menu) => {
@@ -339,7 +339,7 @@ internal class Events {
   // Its close may have opened or closed others, so look it up again.
   private function drop(number: i32): void {
     let events = this;
-    let kept = Array<WindowsWindow>();
+    let kept = Array<SharedWindow>();
     for (const window of events.windows) {
       if (window.window != number) kept.push(window);
     }
