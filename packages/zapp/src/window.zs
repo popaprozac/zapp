@@ -209,8 +209,9 @@ export class WindowRef {
 export enum TitleBar {
   standard,
   // No title text: the content runs under the window's buttons, at the left
-  // on a Mac and at the right elsewhere. A page has their size in
-  // --zapp-titlebar-left, --zapp-titlebar-right and --zapp-titlebar-height.
+  // on a Mac and at the right elsewhere. A page has the title bar's height in
+  // --zapp-titlebar-height, and how far in the buttons reach in
+  // --zapp-titlebar-left and --zapp-titlebar-right.
   hidden,
   // No title bar or buttons: the content fills the window. Dragging the
   // content's background, or a page's data-zapp-drag region, moves it.

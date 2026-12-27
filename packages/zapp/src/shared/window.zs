@@ -1826,7 +1826,7 @@ export class SharedWindow implements NativeWindow {
     }
   }
 
-  // What the window's buttons are over of the view.
+  // What the strip with the window's buttons is over of the view.
   private function coveredOf(view: usize): Covered {
     const shown = this.views[view].frame;
     let x = shown.x;

@@ -1,8 +1,9 @@
-// What a page under a window's own buttons is told, as with TitleBar.hidden.
+// What a page under a window's title bar is told, as with TitleBar.hidden.
 
 import { Frame } from "layout";
 
-// How much of a page's top corners the window's buttons are over.
+// How much of a page's top the title bar is over: its height wherever the page
+// is along it, and from either side what the window's buttons are over.
 export struct Covered {
   left: f32 = 0;
   right: f32 = 0;
@@ -13,10 +14,11 @@ export struct Covered {
 export function coveredPart(page: Frame, buttons: Frame): Covered {
   const end = buttons.x + buttons.width;
   const bottom = buttons.y + buttons.height;
-  const apart = end <= page.x || buttons.x >= page.x + page.width || bottom <= page.y || buttons.y >= page.y + page.height;
-  if (apart || buttons.width <= 0) return Covered();
+  if (buttons.width <= 0 || bottom <= page.y || buttons.y >= page.y + page.height) return Covered();
+  const height = bottom - page.y;
+  if (end <= page.x || buttons.x >= page.x + page.width) return Covered({ height: height });
   const atStart = buttons.x + buttons.width / 2 < page.x + page.width / 2;
-  return Covered({ left: atStart ? end - page.x : 0, right: atStart ? 0 : page.x + page.width - buttons.x, height: bottom - page.y });
+  return Covered({ left: atStart ? end - page.x : 0, right: atStart ? 0 : page.x + page.width - buttons.x, height: height });
 }
 
 export function sameCovered(a: Covered, b: Covered): boolean {
