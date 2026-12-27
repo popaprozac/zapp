@@ -9,6 +9,7 @@ import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
 import { Color, PageAction, PageSpec, Rgb, scriptAnswer, ScriptAnswer, scriptBody, WebStorage } from "../host.zs";
 import { NavigationPolicy, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { storeId } from "../storage.zs";
+import { Covered, coveredScript, sameCovered } from "../titlebar.zs";
 import { byteOf } from "./color.zs";
 import { contentType, navigationTo, pageFile } from "./files.zs";
 import { missing } from "./missing.zs";
@@ -50,6 +51,7 @@ internal class SharedPage {
   private settle: @thread(main) () => void;
   private asked: Array<Asked>;
   private asks: i32;
+  private covered: Covered;   // by the window's buttons, as the page was told
   ended: Option<@thread(main) () => void>;   // in place of loading it again
 
   constructor(window: i32, view: usize, in entry: String, session: Option<BridgeSession>, settle: @thread(main) () => void) {
@@ -59,6 +61,7 @@ internal class SharedPage {
     this.settle = settle;
     this.asked = Array<Asked>();
     this.asks = 0;
+    this.covered = Covered();
     this.ended = Option.none;
     const base = resourceFolder();
     const cut = nameStart(in entry);
@@ -81,10 +84,22 @@ internal class SharedPage {
       some(server) => devPageScript(in server);
       none => "";
     };
+    const room = sameCovered(this.covered, Covered()) ? "" : coveredScript(this.covered);
     match (in this.session) {
-      some(session) => return `${dev}${postScript}${session.snapshot()}`;
-      none => return dev;
+      some(session) => return `${dev}${room}${postScript}${session.snapshot()}`;
+      none => return `${dev}${room}`;
     }
+  }
+
+  // Tells the page, and the next one it loads, what the window's buttons are
+  // over.
+  function cover(inout this, covered: Covered): void {
+    if (sameCovered(covered, this.covered)) return;
+    this.covered = covered;
+    const script = coveredScript(covered);
+    const start = this.start();
+    native.zapp_page_start(this.window, i32(this.view), start);
+    native.zapp_page_script(this.window, i32(this.view), script);
   }
 
   function receive(in text: String): void {

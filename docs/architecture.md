@@ -128,10 +128,10 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 
 | Works | Not yet (a dev build logs each one an app uses, once) |
 |---|---|
-| Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, close requests, shortcuts, displays | A window without its title bar |
+| Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | An `Image` of one of Apple's symbols, an animation's curve (each moves evenly) |
 | Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
-| `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
+| `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's taskbar button (`app.dock`) |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | Updates |
@@ -451,7 +451,22 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   TitleBar.hidden` hides the title and makes the title bar transparent, so the
   content runs under the traffic lights. The content must leave room for
   them. A page draws its own title bar by marking elements `data-zapp-drag`
-  (see window grants below). Dragging such a window by its top strip makes
+  (see window grants below), and learns what the window's buttons are over
+  from CSS variables Zapp sets on its `<html>`: `--zapp-titlebar-left` and
+  `--zapp-titlebar-right`, how far they reach in from that side, and
+  `--zapp-titlebar-height`. They change with the page's place, and are 0px
+  in full screen. A page no button has been over doesn't have them, so give
+  each a fallback: `var(--zapp-titlebar-left, 0px)`.
+  On Windows and Linux the buttons float over the content's top right
+  corner, after a button for the menu bar's menus if the app has one (F10 or
+  Alt opens them too on Windows). The strip they're in moves the window
+  where the content is native, and a sidebar's or an inspector's content
+  starts below it. A toolbar puts the title bar back.
+  On Windows Zapp draws the buttons in a small window over the content,
+  which answers Windows as its own would, so pointing at maximize offers the
+  snap layouts. That takes the manifest `zapp build` gives an app: with
+  `z run` the window keeps its title bar, and says so once.
+  On macOS, dragging such a window by its top strip makes
   AppKit print "Warning: Window move completed without beginning" when the
   drag ends. AppKit prints it for any window whose title bar is transparent
   and whose title is hidden, without Zapp, and Zapp leaves it as is.
@@ -2079,8 +2094,11 @@ only through grants (below).
   title bars (`AppleActionOnDoubleClick`): `Minimize` minimizes, `Fill`
   slides the window to the screen's area outside the menu bar and Dock (Fill
   has no public API; this copies it), `None` does nothing, and `Maximize`,
-  unset, or any other value zooms, as in Chromium and Zed. A call whose
-  window is gone does nothing.
+  unset, or any other value zooms, as in Chromium and Zed. On Windows it
+  maximizes or restores, and on Linux it does what GNOME's setting says. On
+  both, the drag begins once the mouse has moved a few pixels: the system
+  keeps the mouse from the page after that, and a double click would be lost.
+  A call whose window is gone does nothing.
 - `menuPopup()` shows a native menu the page describes in the calling page's
   window: titles, separators, submenus, checkmarks, and disabled items. It
   opens at the mouse, or at a point in the page under the mouse, and answers

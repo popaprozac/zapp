@@ -567,7 +567,8 @@ static void win_webs_place(win_window *w, bool changed) {
     p->shows = shows;
     changed = true;
     bool hidden = win_covered(w, w->web_views[i], false);
-    SetWindowPos(p->handle, HWND_TOP, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
+    HWND after = w->caption ? w->caption : HWND_TOP;   // the window's own buttons stay over it
+    SetWindowPos(p->handle, after, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     bool shaded = win_sheet_front(w) >= 0;
     EnableWindow(p->handle, !shaded);
     // Windows makes one of these only for an app whose manifest names Windows
@@ -584,7 +585,7 @@ static void win_webs_place(win_window *w, bool changed) {
     OffsetRect(&shows, -place.left, -place.top);
     SetWindowRgn(p->handle, EqualRect(&place, &p->shows) ? NULL : CreateRectRgnIndirect(&shows), TRUE);
     if (p->shade) SetWindowRgn(p->shade, EqualRect(&place, &p->shows) ? NULL : CreateRectRgnIndirect(&shows), TRUE);
-    if (p->shade) SetWindowPos(p->shade, HWND_TOP, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
+    if (p->shade) SetWindowPos(p->shade, after, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     ICoreWebView2Controller *c = p->controller;
     if (!c) continue;
     RECT inside = { 0, 0, place.right - place.left, place.bottom - place.top };

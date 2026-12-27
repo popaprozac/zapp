@@ -198,7 +198,7 @@ static void *win_new_canvas(void) { return win_new_open(L"Microsoft.UI.Xaml.Cont
 
 // Tab leaving the island. The id is of TypedEventHandler with its two types,
 // which Windows works out from their names.
-enum { WIN_LEFT = 200, WIN_LOADED, WIN_RELEASED, WIN_FIRST = 3, WIN_LAST = 4 };   // WinUI's reasons: into the first or the last control
+enum { WIN_LEFT = 200, WIN_LOADED, WIN_RELEASED, WIN_PRESSED, WIN_FIRST = 3, WIN_LAST = 4 };   // WinUI's reasons: into the first or the last control
 static const GUID win_left_id = { 0xa16513ab, 0xcc2e, 0x57a0, { 0x9b, 0x6a, 0x0c, 0xe9, 0xf4, 0x83, 0x72, 0x85 } };
 
 // What happened to a control, or to the island's root (view -1).
@@ -237,6 +237,20 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
     win_release(properties);
     win_release(point);
     if (change == 8 /* XButton1Released */ && win_sheet_front(w) < 0) win_tell(ZAPP_SCREEN_BACK, h->window, 0, NULL);
+    return S_OK;
+  }
+  if (h->kind == WIN_PRESSED) {   // and no control has it
+    IPointerRoutedEventArgs *pointer = details;
+    void *point = NULL, *properties = NULL;
+    uint8_t left = 0;
+    Windows_Foundation_Point at = {0};
+    pointer->v->GetCurrentPoint(pointer, NULL, &point);
+    ((IPointerPoint *)point)->v->get_Position(point, &at);
+    ((IPointerPoint *)point)->v->get_Properties(point, &properties);
+    ((IPointerPointProperties *)properties)->v->get_IsLeftButtonPressed(properties, &left);
+    win_release(properties);
+    win_release(point);
+    if (left && win_sheet_front(w) < 0) win_title_pressed(w, at.Y);
     return S_OK;
   }
   if (h->kind == ZAPP_EDITED) {
@@ -300,8 +314,9 @@ static const struct {
   HRESULT (*value)(void *, void **);
 } win_boxed_table = { win_boxed_query, win_boxed_keep, win_boxed_drop, win_boxed_ids, win_boxed_name, win_boxed_trust, win_boxed_value };
 
-// Hears the mouse's buttons all over the window, those a control has kept for
-// itself too: a text field keeps every one.
+// Hears the mouse's buttons let go all over the window, those a control has
+// kept for itself too, as a text field does every one; and pressed, where none
+// has.
 static void win_hear_mouse(win_window *w) {
   IUIElementStatics *events = win_factory(L"Microsoft.UI.Xaml.UIElement", &ID_IUIElementStatics);
   IUIElement *whole = win_as(w->whole, &ID_IUIElement);
@@ -311,6 +326,10 @@ static void win_hear_mouse(win_window *w) {
   events->v->get_PointerReleasedEvent(events, &released);
   win_failed("hear the mouse", whole->v->AddHandler(whole, released, boxed, 1));
   win_boxed_drop(boxed);
+  Windows_Foundation_EventRegistrationToken token;
+  win_handler *pressed = win_handler_make(&win_control_table, &ID_PointerEventHandler, WIN_PRESSED, w->number, -1);
+  whole->v->add_PointerPressed(whole, pressed, &token);
+  win_handler_drop(pressed);
   win_release(released);
   win_release(whole);
   win_release(events);
@@ -384,6 +403,7 @@ static void win_island_open(win_window *w) {
   w->bridge = WIN_AS(IDesktopSiteBridge, bridge);
   win_release(bridge);
   win_island_size(w);
+  win_caption_place(w);   // over it
   ((IDesktopSiteBridge *)w->bridge)->v->Show(w->bridge);
   for (int32_t i = 0; i < w->count; i++) if (w->views[i].kind == ZAPP_CONTAINER) win_element_add(w, i);
 }

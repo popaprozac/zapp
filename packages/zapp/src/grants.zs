@@ -108,7 +108,7 @@ export function windowStartDragging(): BridgeCommand {
   return BridgeCommand.withCaller("zapp.window.startDragging", pageStartDragging);
 }
 
-// Does what double-clicking the title bar does, as set in System Settings:
+// Does what double-clicking the title bar does, as the system is set:
 // zoom, fill, minimize, or nothing. data-zapp-drag regions call it.
 @thread(main)
 export function windowDoubleClickTitleBar(): BridgeCommand {

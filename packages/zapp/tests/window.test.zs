@@ -16,7 +16,7 @@ import { imageView, measureImage, nsImage } from "../src/macos/image.zs";
 import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
 import { addFontFile, appFile, nsFont, symbolConfiguration } from "../src/macos/font.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
-import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer } from "../src/macos/views.zs";
+import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer, underButtons } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
 import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
 import { TitleBarAction, allowing, centeredFrame, titleBarAction } from "../src/macos/window.zs";
@@ -24,6 +24,7 @@ import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
 import { Adaptive, App, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, FontWeight, ImageScaling, Rgb, Shadow, Spacer, SystemFont, Text, TextAlign, TextStyle, View, WebStorage, WebView, specOf } from "../src/zapp.zs";
+import { Covered, sameCovered } from "../src/titlebar.zs";
 import { TitleBar, Window, WindowRef } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { Log, RecordingHost } from "./recording.zs";
@@ -120,6 +121,28 @@ test "no title bar hides the buttons and lets the content's background move the 
   expect(close != null && close.hidden).toEqual(true);
   expect(zoom != null && zoom.hidden).toEqual(true);
   expect(native.movableByWindowBackground).toEqual(true);
+}
+
+// What the window's buttons are over of a view as large as its content.
+@thread(main)
+function overContent(in options: Window): Covered {
+  const spec = specOf(in options);
+  const window = makeWindow(in spec);
+  const content = window.contentView;
+  return content == null ? Covered() : underButtons(content);
+}
+
+@thread(main)
+test "the traffic lights are over the start of what's under a hidden title bar, and over nothing under another" {
+  const hidden = Window({ title: () => "", titleBar: TitleBar.hidden, content: Spacer() });
+  const covered = overContent(in hidden);
+  expect(covered.left > 50 && covered.left < 120).toEqual(true);
+  expect(covered.right).toEqual(0);
+  expect(covered.height > 20 && covered.height < 60).toEqual(true);
+  const standard = Window({ title: () => "", content: Spacer() });
+  expect(sameCovered(overContent(in standard), Covered())).toEqual(true);
+  const none = Window({ title: () => "", titleBar: TitleBar.none, content: Spacer() });
+  expect(sameCovered(overContent(in none), Covered())).toEqual(true);
 }
 
 @thread(main)

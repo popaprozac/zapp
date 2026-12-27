@@ -11,6 +11,7 @@ import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
 import { PageSpec, WebStorage } from "../host.zs";
 import { NavigationPolicy, NavigationRequest, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { storeId } from "../storage.zs";
+import { Covered, coveredScript, sameCovered } from "../titlebar.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
 import { PageUI, openOutside } from "./pageui.zs";
 import { nsColor } from "./color.zs";
@@ -54,6 +55,7 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
     navigation: Option.none,
     ui: Option.none,
     ended: Option.none,
+    covered: Covered(),
   });
   match (session) {
     some(bridged) => page.connect(bridged, settle);
@@ -148,6 +150,7 @@ internal class Page {
   navigation: Option<objc.Adapter<WebKit.WKNavigationDelegate>>;
   ui: Option<objc.Adapter<WebKit.WKUIDelegate>>;
   ended: Option<@thread(main) () => void>;   // the app's onProcessEnded, in place of loading again
+  covered: Covered;   // by the window's buttons, as the page was told
 
   // Gives the page its bridge session and the message handler.
   function connect(inout this, session: BridgeSession, settle: @thread(main) () => void): void {
@@ -176,6 +179,7 @@ internal class Page {
   // newer.
   function refresh(): void {
     this.controller.removeAllUserScripts();
+    if (!sameCovered(this.covered, Covered())) this.controller.addUserScript(documentStart(coveredScript(this.covered)));
     match (in this.devScript) {
       some(source) => this.controller.addUserScript(documentStart(copy source));
       none => {}
@@ -184,6 +188,14 @@ internal class Page {
       some(session) => this.controller.addUserScript(documentStart(session.snapshot()));
       none => {}
     }
+  }
+
+  // Tells the page what the window's buttons are over, when that changed.
+  function cover(inout this, covered: Covered): void {
+    if (sameCovered(covered, this.covered)) return;
+    this.covered = covered;
+    this.refresh();
+    this.view.evaluateJavaScript(coveredScript(covered), completionHandler: (result, error): void => {});
   }
 
   function send(): void {

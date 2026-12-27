@@ -49,6 +49,11 @@ void zapp_front(int32_t window);
 void zapp_fill(int32_t window, int32_t on);
 void zapp_above(int32_t window, int32_t on);
 void zapp_button(int32_t window, int32_t button, int32_t on);
+void zapp_title_bar(int32_t window, int32_t kind);
+float zapp_buttons_width(int32_t window);    // what ZAPP_FLOATING's buttons are over, in the content's top right corner
+float zapp_buttons_height(int32_t window);
+void zapp_drag(int32_t window);              // moves it with the mouse, while its button is down
+void zapp_title_press(int32_t window);       // what a double click on a title bar does
 void zapp_tools(int32_t window, float height);   // the row above the content the toolbar gets, on a platform that has it there
 void zapp_tool(int32_t window, int32_t view, int32_t place);   // or the toolbar's item goes in the title bar, on one that has it there
 void zapp_shortcut(int32_t window, int32_t key, int32_t modifiers);

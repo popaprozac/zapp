@@ -94,5 +94,9 @@ enum { ZAPP_LEADS = 1, ZAPP_STARTS, ZAPP_ENDS };
 // What zapp_page_act does.
 enum { ZAPP_RELOADS = 1, ZAPP_GOES_BACK, ZAPP_GOES_ON };
 
+// What a window has at its top, for zapp_title_bar: a title bar, its buttons
+// over the content, or nothing.
+enum { ZAPP_TITLED = 0, ZAPP_FLOATING, ZAPP_BARE };
+
 // The title bar's buttons, for zapp_button.
 enum { ZAPP_CLOSES = 1, ZAPP_MINIMIZES, ZAPP_ZOOMS };

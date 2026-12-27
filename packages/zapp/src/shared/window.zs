@@ -12,6 +12,7 @@ import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFon
 import { MenuItem, Shortcut } from "../menu.zs";
 import { NavigationTarget } from "../navigation.zs";
 import { dragPane, paneWidths } from "../split.zs";
+import { Covered, coveredPart } from "../titlebar.zs";
 import { isAdaptive } from "./color.zs";
 import { linesOf } from "./files.zs";
 import { modifiersOf } from "./keys.zs";
@@ -171,6 +172,7 @@ export class SharedWindow implements NativeWindow {
   private sidebarWidth: f32;
   private inspectorWidth: f32;
   private toolbar: Option<Toolbar>;
+  private floats: boolean;         // it has no title bar: the content is up to its top edge
   private stacks: Array<usize>;    // the last added has the window's Back and titles
   private title: String;           // setTitle's, shown while no stack's is
   private ticks: Ticks;
@@ -202,7 +204,8 @@ export class SharedWindow implements NativeWindow {
       some(at) => native.zapp_move(this.window, at.x, at.y);
       none => {}
     }
-    if (spec.hiddenTitleBar) missing("A window without its title bar");
+    this.floats = spec.hiddenTitleBar;
+    if (spec.hiddenTitleBar) native.zapp_title_bar(this.window, spec.noTitleBar ? names.ZAPP_BARE : names.ZAPP_FLOATING);
     const content = this.add(-1, names.ZAPP_CONTAINER);
     this.arrange();
   }
@@ -445,14 +448,16 @@ export class SharedWindow implements NativeWindow {
   }
 
   // The sidebar on the left, the inspector on the right, the content between.
+  // Only the content goes up beside the buttons of a window with no title bar.
   private function arrange(): void {
     const width = native.zapp_width(this.window);
     const height = native.zapp_height(this.window);
     let left: f32 = 0;
     let right: f32 = 0;
+    const top: f32 = this.floats ? native.zapp_buttons_height(this.window) : 0;
     for (const pane of this.panes) {
       if (!pane.shown) continue;
-      this.place(pane.view, Frame({ x: pane.sidebar ? 0 : width - pane.width, y: 0, width: pane.width, height: height }));
+      this.place(pane.view, Frame({ x: pane.sidebar ? 0 : width - pane.width, y: top, width: pane.width, height: height > top ? height - top : 0 }));
       this.place(pane.divider, Frame({ x: pane.sidebar ? pane.width - edgeWidth : width - pane.width, y: 0, width: edgeWidth, height: height }));
       if (pane.sidebar) left = pane.width;
       else right = pane.width;
@@ -957,6 +962,9 @@ export class SharedWindow implements NativeWindow {
       if (views[index] >= 0) native.zapp_tool(this.window, views[index], ends ? names.ZAPP_ENDS : names.ZAPP_STARTS);
       index = index + 1;
     }
+    // A toolbar goes in or under a title bar.
+    if (this.floats) native.zapp_title_bar(this.window, names.ZAPP_TITLED);
+    this.floats = false;
     const back = this.stacks.length > 0 ? this.addBack(bar) : -1;
     this.toolbar = Option.some(new Toolbar({ bar: bar.index, back: back, slots: copy items, views: views }));
     native.zapp_tools(this.window, items.length > 0 || back >= 0 ? toolbarHeight : 0);
@@ -1806,9 +1814,29 @@ export class SharedWindow implements NativeWindow {
   }
 
   function sendPages(): void {
-    for (const page of this.pages) {
+    const pages = copy this.pages;
+    for (const each of pages) {
+      let page = each;
+      if (this.floats) page.cover(this.coveredOf(page.view));
       page.send();
     }
+  }
+
+  // What the window's buttons are over of the view.
+  private function coveredOf(view: usize): Covered {
+    const shown = this.views[view].frame;
+    let x = shown.x;
+    let y = shown.y;
+    let at = this.views[view].parent;
+    while (at >= 0) {
+      const around = this.views[usize(at)];
+      x = x + around.frame.x;
+      y = y + around.frame.y;
+      at = around.parent;
+    }
+    const width = native.zapp_buttons_width(this.window);
+    const buttons = Frame({ x: native.zapp_width(this.window) - width, y: 0, width: width, height: native.zapp_buttons_height(this.window) });
+    return coveredPart(Frame({ x: x, y: y, width: shown.width, height: shown.height }), buttons);
   }
 }
 

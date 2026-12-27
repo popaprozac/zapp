@@ -95,11 +95,11 @@ export struct SharedPlatform implements Platform {
   }
 
   function startDraggingWindow(window: isize): void {
-    missing("Dragging a window by its page");
+    native.zapp_drag(i32(window));
   }
 
   function doubleClickTitleBar(window: isize): void {
-    missing("Dragging a window by its page");
+    native.zapp_title_press(i32(window));
   }
 
   function popUpMenu(window: isize, in popup: PagePopup): Option<i32> {

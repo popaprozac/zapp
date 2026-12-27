@@ -20,6 +20,7 @@ import { nsFont, symbolConfiguration } from "./font.zs";
 import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
 import { paneFloor, paneWidths } from "../split.zs";
+import { Covered, coveredPart } from "../titlebar.zs";
 import { ShortcutMenu, attachContextMenu, shortcutMenu, shortcutRan } from "./menu.zs";
 import { Page, openPage } from "./page.zs";
 import { NativePopover, makePopover } from "./popover.zs";
@@ -1389,7 +1390,9 @@ export class MacWindow implements NativeWindow {
   function sendPages(): void {
     let index: usize = 0;
     while (index < this.pages.length) {
-      this.pages[index].item.send();
+      let page = this.pages[index].item;
+      page.cover(underButtons(page.view));
+      page.send();
       index = index + 1;
     }
   }
@@ -1683,6 +1686,28 @@ function setStyleBit(window: WebKit.NSWindow, bit: WebKit.NSWindowStyleMask, on:
 function hideButton(window: WebKit.NSWindow, kind: WebKit.NSWindowButton): void {
   const button = window.standardWindowButton(kind);
   if (button != null) button.hidden = true;
+}
+
+// What the window's traffic lights are over of the view: nothing in full
+// screen, which hides them, or below a title bar.
+@thread(main)
+internal function underButtons(view: WebKit.NSView): Covered {
+  const window = view.window;
+  if (window == null || isFullscreen(in window)) return Covered();
+  const close = window.standardWindowButton(WebKit.NSWindowCloseButton);
+  const zoom = window.standardWindowButton(WebKit.NSWindowZoomButton);
+  if (close == null || zoom == null || zoom.hidden) return Covered();
+  const shown = view.convertRect(view.bounds, toView: null);
+  const first = close.convertRect(close.bounds, toView: null);
+  const last = zoom.convertRect(zoom.bounds, toView: null);
+  const top = window.frame.size.height;
+  const clear = window.contentLayoutRect;
+  const mirrored = last.origin.x < first.origin.x;   // as in a right-to-left language
+  const start = mirrored ? last.origin.x : first.origin.x;
+  const end = mirrored ? first.origin.x + first.size.width : last.origin.x + last.size.width;
+  const buttons = Frame({ x: math.toF32(start), y: 0, width: math.toF32(end - start), height: math.toF32(top - clear.origin.y - clear.size.height) });
+  const page = Frame({ x: math.toF32(shown.origin.x), y: math.toF32(top - shown.origin.y - shown.size.height), width: math.toF32(shown.size.width), height: math.toF32(shown.size.height) });
+  return coveredPart(page, buttons);
 }
 
 @thread(main)
