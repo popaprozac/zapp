@@ -551,12 +551,17 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   TitleBar.hidden` hides the title and makes the title bar transparent, so the
   content runs under the traffic lights. The content must leave room for
   them. A page draws its own title bar by marking elements `data-zapp-drag`
-  (see window grants below), and learns what the window's buttons are over
-  from CSS variables Zapp sets on its `<html>`: `--zapp-titlebar-left` and
-  `--zapp-titlebar-right`, how far they reach in from that side, and
-  `--zapp-titlebar-height`. They change with the page's place, and are 0px
-  in full screen. A page no button has been over doesn't have them, so give
-  each a fallback: `var(--zapp-titlebar-left, 0px)`.
+  (see window grants below), and learns its size from CSS variables Zapp sets
+  on its `<html>`. `--zapp-titlebar-height` is how far the title bar, with a
+  Mac's toolbar, reaches down into the page. The window's buttons are in the
+  middle of a title bar without a toolbar, so a header that high, with its
+  items centered, lines up with them. `--zapp-titlebar-left` and
+  `--zapp-titlebar-right` are how far the buttons reach in from that side. A
+  page beside a sidebar has the height, but 0px at the left on a Mac, where
+  the traffic lights are over the sidebar. All three change with the page's
+  place, and are 0px while the window shows no buttons, as in full screen on
+  a Mac and Windows. A page the title bar has never been over doesn't have
+  them, so give each a fallback: `var(--zapp-titlebar-left, 0px)`.
   On Windows and Linux the buttons float over the content's top right
   corner, after a button for the menu bar's menus if the app has one (F10 or
   Alt opens them too on Windows). The strip they're in moves the window

@@ -1755,6 +1755,14 @@ test "beside a sidebar the content runs to the top under a hidden title bar, and
   const under = new MacWindow(specOf(in hidden));
   expect(paneGap(in under, 0) > 0.0).toEqual(true);
   expect(paneGap(in under, 1)).toEqual(0.0);
+  // The traffic lights are over the sidebar, but the title bar is over both.
+  const content = paneItem(in under, 1);
+  if (content != null) {
+    const covered = underButtons(content.viewController.view);
+    expect(covered.left).toEqual(0);
+    expect(covered.height > 20).toEqual(true);
+  }
+  expect(content != null).toEqual(true);
   const standard = Window({ title: () => "", width: 900, height: 500, sidebar: Sidebar(), content: Spacer() });
   const below = new MacWindow(specOf(in standard));
   expect(paneGap(in below, 1) > 0.0).toEqual(true);

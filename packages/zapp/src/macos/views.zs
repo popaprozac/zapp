@@ -1688,8 +1688,8 @@ function hideButton(window: WebKit.NSWindow, kind: WebKit.NSWindowButton): void 
   if (button != null) button.hidden = true;
 }
 
-// What the window's traffic lights are over of the view: nothing in full
-// screen, which hides them, or below a title bar.
+// What the title bar and its traffic lights are over of the view: nothing in
+// full screen, which hides them, or below a title bar.
 @thread(main)
 internal function underButtons(view: WebKit.NSView): Covered {
   const window = view.window;

@@ -14,8 +14,8 @@ test "a page that fills the window is covered on the side the buttons are on" {
   expect(sameCovered(coveredPart(page, left), Covered({ left: 78, height: 28 }))).toEqual(true);
 }
 
-test "a page beside or below the buttons isn't covered" {
-  expect(sameCovered(coveredPart(Frame({ x: 0, y: 0, width: 580, height: 560 }), corner()), Covered())).toEqual(true);
+test "a page beside the buttons has the title bar's height, and one below them isn't covered" {
+  expect(sameCovered(coveredPart(Frame({ x: 0, y: 0, width: 580, height: 560 }), corner()), Covered({ height: 40 }))).toEqual(true);
   expect(sameCovered(coveredPart(Frame({ x: 0, y: 40, width: 720, height: 520 }), corner()), Covered())).toEqual(true);
 }
 
