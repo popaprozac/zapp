@@ -124,22 +124,23 @@ function layout(served: LinuxServed, item: i32): String {
 function looks(served: LinuxServed, item: i32): String {
   if (item == 0) return "{'children-display': <'submenu'>}";
   if (item == LINE) return "{'type': <'separator'>}";
-  if (item == OPEN) return `{'label': <${label(`Open ${zapp_app_name()}`)}>}`;
+  if (item == OPEN) return `{'label': <${label(served, `Open ${zapp_app_name()}`)}>}`;
   match (menuAt(served.menu)) {
     some(menu) => {
       if (item < 0 || usize(item) > menu.items.length) return "@a{sv} {}";
       const own = menu.items[usize(item - 1)];
       if (own.kind == names.ZAPP_SEPARATOR) return "{'type': <'separator'>}";
-      if (own.kind == names.ZAPP_SUBMENU) return `{'label': <${label(copy own.title)}>, 'children-display': <'submenu'>}`;
+      if (own.kind == names.ZAPP_SUBMENU) return `{'label': <${label(served, copy own.title)}>, 'children-display': <'submenu'>}`;
       const checks = (own.flags & names.ZAPP_ITEM_CHECKS) != 0;
-      return `{'label': <${label(copy own.title)}>, 'enabled': <${(own.flags & names.ZAPP_ITEM_ON) != 0}>, 'visible': <${(own.flags & names.ZAPP_ITEM_HIDDEN) == 0}>, 'toggle-type': <'${checks ? "checkmark" : ""}'>, 'toggle-state': <${(own.flags & names.ZAPP_ITEM_CHECKED) != 0 ? 1 : 0}>}`;
+      return `{'label': <${label(served, copy own.title)}>, 'enabled': <${(own.flags & names.ZAPP_ITEM_ON) != 0}>, 'visible': <${(own.flags & names.ZAPP_ITEM_HIDDEN) == 0}>, 'toggle-type': <'${checks ? "checkmark" : ""}'>, 'toggle-state': <${(own.flags & names.ZAPP_ITEM_CHECKED) != 0 ? 1 : 0}>}`;
     }
     none => return "@a{sv} {}";
   }
 }
 
-// A menu's text: one "_" there underlines the next letter.
-function label(title: String): String {
+// An item's title, with each "_" doubled where one underlines the next letter.
+function label(served: LinuxServed, title: String): String {
+  if (!served.marks) return quoted(in title);
   let text = "";
   let start: usize = 0;
   let index: usize = 0;
