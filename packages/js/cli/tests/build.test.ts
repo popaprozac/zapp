@@ -146,9 +146,24 @@ test("on Windows, the .exe has the app's resources and its pages are beside it",
   expect(made).toBe(join(folder, "build", "Notes"));
   expect(readdirSync(made).sort()).toEqual(["Notes.exe", "web"]);
   expect(readFileSync(join(made, "web", "index.html"), "utf8")).toBe("hi\n");
-  const resources = join(folder, "build", ".windows", "app.res.o");
-  expect(readFileSync(join(made, "Notes.exe"), "utf8")).toBe(`build ${folder} --release -- -Xlinker ${resources} -Wl,--subsystem,windows\n`);
-  expect(readFileSync(resources, "utf8")).toContain('1 ICON "app.ico"');
+  const linked = () => {
+    const [name, ...others] = readdirSync(join(folder, "build", ".windows")).filter((name) => name.endsWith(".res.o"));
+    expect(others).toEqual([]);
+    const resources = join(folder, "build", ".windows", name!);
+    expect(readFileSync(join(made, "Notes.exe"), "utf8")).toBe(`build ${folder} --release -- -Xlinker ${resources} -Wl,--subsystem,windows\n`);
+    return resources;
+  };
+  const first = linked();
+  expect(readFileSync(first, "utf8")).toContain('1 ICON "app.ico"');
+
+  // z builds again only when its arguments change, so they do with the version.
+  await build(folder, { platform: "win32", log: () => {} });
+  expect(linked()).toBe(first);
+  const settings = JSON.parse(readFileSync(join(folder, "zapp.json"), "utf8"));
+  settings.app.version = "1.2.1";
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify(settings));
+  await build(folder, { platform: "win32", log: () => {} });
+  expect(linked()).not.toBe(first);
 });
 
 test("on Windows, a z.json for macOS stops the build and says what to take out", async () => {

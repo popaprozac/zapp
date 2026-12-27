@@ -2231,7 +2231,9 @@ only through grants (below).
   `build/.windows` and compiled by `windres`, have the icon at the sizes
   Windows shows, `app.name` and `app.version` for Explorer, the names and URL
   schemes the backend reads, and a manifest that asks for the common controls dialogs need
-  and for Windows 10. They reach the linker through `z build`'s own arguments.
+  and for Windows 10. They reach the linker through `z build`'s own arguments,
+  in a file named for its contents: z reuses its last build while its arguments
+  and the code are the same, without looking in what's only linked.
   `app.name` may have characters a Windows file name can't; they're hyphens
   there. `z.json` names one platform, so an app whose target says
   `"platform": "macos"` stops with an error there; `zapp create` on Windows

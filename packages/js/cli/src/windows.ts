@@ -3,7 +3,8 @@
 // PC it runs on, with llvm-mingw's clang; windres, from the same toolchain,
 // compiles the resources.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BuildError, iconSource, run } from "./build.ts";
 import type { AppSettings } from "./settings.ts";
@@ -15,11 +16,19 @@ export type WindowsApp = Pick<AppSettings, "id" | "version" | "icon" | "urlSchem
 // that can't be made throws a BuildError.
 export async function linkArguments(folder: string, app: WindowsApp, log: (line: string) => void): Promise<string[]> {
   const made = join(folder, "build", ".windows");
+  rmSync(made, { recursive: true, force: true });
   mkdirSync(made, { recursive: true });
-  if (app.icon !== undefined) writeFileSync(join(made, "app.ico"), await makeIco(folder, app.icon, made, log));
-  writeFileSync(join(made, "app.manifest"), manifest);
-  writeFileSync(join(made, "app.rc"), resourceScript(app));
-  const resources = join(made, "app.res.o");
+  const hash = createHash("sha256");
+  const write = (name: string, contents: string | Buffer) => {
+    hash.update(contents);
+    writeFileSync(join(made, name), contents);
+  };
+  if (app.icon !== undefined) write("app.ico", await makeIco(folder, app.icon, made, log));
+  write("app.manifest", manifest);
+  write("app.rc", resourceScript(app));
+  // Named for what's in it: z reuses its last build when its arguments and the
+  // code are the same, and doesn't look in a file that's only linked.
+  const resources = join(made, `app-${hash.digest("hex").slice(0, 16)}.res.o`);
   await run("windres", "windres", ["-c", "65001", "app.rc", "-O", "coff", "-o", resources], made, (line) => log(`[icon] ${line}`));
   // Straight to the linker: z compiles every file it names itself as C.
   return ["--", "-Xlinker", resources, "-Wl,--subsystem,windows"];
