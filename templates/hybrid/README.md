@@ -34,7 +34,7 @@ page; release builds turn that off.
 
 `zapp build` makes `build/Hybrid.app`, and
 [`zapp package`](https://github.com/popaprozac/zapp/tree/main/packages/js/cli#zapp-package)
-a `.dmg` to give to others.
+a `.dmg`, a Windows setup or a `.deb` to give to others.
 
 ## The bridge
 

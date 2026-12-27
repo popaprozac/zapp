@@ -170,8 +170,9 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
 // keeps its size: the window grows or shrinks by the bar.
 static void win_bar_open(win_window *w) {
   if (w->tray) return;
-  float width = zapp_width(w->number), height = zapp_height(w->number), top = (win_bar ? WIN_BAR_HEIGHT : 0) + w->tools;
-  if (win_bar) win_island_open(w);
+  bool shows = win_bar && !w->title;   // else its button has it (caption.h)
+  float width = zapp_width(w->number), height = zapp_height(w->number), top = (shows ? WIN_BAR_HEIGHT : 0) + w->tools;
+  if (shows) win_island_open(w);
   if (!w->island) return;
   IPanel *whole = WIN_AS(IPanel, w->whole);
   void *children = NULL;
@@ -180,7 +181,7 @@ static void win_bar_open(win_window *w) {
   if (w->bar) win_list(children)->remove_at(children, 0);
   win_release(w->bar);
   w->bar = NULL;
-  if (win_bar) {
+  if (shows) {
     w->bar = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuBar", &ID_IMenuBarFactory);
     IMenuBar *bar = WIN_AS(IMenuBar, w->bar);
     void *titles = NULL, *element = WIN_AS(IUIElement, w->bar);
@@ -242,6 +243,7 @@ static bool win_bar_leave(win_window *w) {
 }
 // Makes room for a toolbar this high, above the window's views. Its content
 // keeps its size.
+static inline void zapp_tool(int32_t window, int32_t view, int32_t place) { (void)window; (void)view; (void)place; }   // zapp_tools has them under the title bar
 static inline void zapp_tools(int32_t window, float height) {
   win_window *w = win_find(window);
   if (!w || w->tools == height) return;
@@ -252,6 +254,7 @@ static inline void zapp_menu_bar(int32_t menu) {
   win_bar = menu;
   for (int32_t i = 1; i < win_count; i++) if (win_all[i]) {
     win_bar_open(win_all[i]);
+    win_caption_draw(win_all[i]);
     zapp_again(i);
   }
 }
@@ -276,6 +279,7 @@ static bool win_menu_ran(win_window *w, int32_t key) {
 static bool win_bar_key(win_window *w, int32_t key, bool down) {
   bool go = down ? key == VK_F10 && GetKeyState(VK_SHIFT) >= 0 : key == VK_MENU && win_alt;
   win_alt = down && key == VK_MENU && GetKeyState(VK_CONTROL) >= 0;   // with Ctrl it's AltGr
+  if (go && w->title == ZAPP_FLOATING && win_bar) return PostMessageW(w->caption, WM_APP, 0, 0);
   if (!go || !w->bar) return false;
   if (!win_bar_leave(w)) win_island_enter(w, false);
   return true;
@@ -330,28 +334,16 @@ static bool win_loaded(win_window *w) {
   win_release(root);
   return win_find(window) && loaded;
 }
-// Shows `menu` in the window until it closes: the chosen item, or -1. It
-// opens at the mouse, or at (x, y) in the page the mouse is over.
-static inline int32_t zapp_menu_pop(int32_t menu, int32_t window, int32_t placed, float x, float y) {
-  win_window *w = win_find(window);
-  int32_t depth = win_pop_count;
-  if (!w || !win_menu_at(menu) || depth == 8) return -1;
+// Shows `menu` at a point of the window's views until it closes: the chosen
+// item, or -1.
+static int32_t win_menu_show(win_window *w, int32_t menu, Windows_Foundation_Point at) {
+  int32_t depth = win_pop_count, window = w->number;
+  if (!win_menu_at(menu) || depth == 8) return -1;
   if (depth && win_pops[depth - 1].menu) win_pops[depth - 1].base->v->Hide(win_pops[depth - 1].base);
   int32_t page = -1;
   for (int32_t i = 0; i < w->webs; i++) if (win_web_focused(&w->views[w->web_views[i]])) page = w->web_views[i];
   win_island_open(w);
   if (!win_loaded(w)) return -1;
-  POINT mouse;
-  GetCursorPos(&mouse);
-  ScreenToClient(w->handle, &mouse);
-  Windows_Foundation_Point at = { mouse.x / w->scale, mouse.y / w->scale - w->top };
-  for (int32_t i = 0; placed && i < w->webs; i++) {
-    win_web *p = w->views[w->web_views[i]].web;
-    if (!p->controller || win_covered(w, w->web_views[i], false) || (w->webs > 1 && !PtInRect(&p->shows, mouse))) continue;
-    double zoom = 1;
-    ((ICoreWebView2Controller *)p->controller)->v->get_ZoomFactor(p->controller, &zoom);
-    at = (Windows_Foundation_Point){ p->place.left / w->scale + x * (float)zoom, p->place.top / w->scale - w->top + y * (float)zoom };
-  }
   void *made = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyout", &ID_IMenuFlyoutFactory), *list = NULL;
   IMenuFlyout *flyout = WIN_AS(IMenuFlyout, made);
   IFlyoutBase *base = WIN_AS(IFlyoutBase, made);
@@ -378,6 +370,23 @@ static inline int32_t zapp_menu_pop(int32_t menu, int32_t window, int32_t placed
   // Unless a click in the page closed the menu, and moved the focus already.
   if (page >= 0 && !depth && win_find(window) && !win_web_focused(&w->views[page])) win_web_focus(&w->views[page]);
   return win_pops[depth].picked;
+}
+// At the mouse, or at (x, y) in the page the mouse is over.
+static inline int32_t zapp_menu_pop(int32_t menu, int32_t window, int32_t placed, float x, float y) {
+  win_window *w = win_find(window);
+  if (!w) return -1;
+  POINT mouse;
+  GetCursorPos(&mouse);
+  ScreenToClient(w->handle, &mouse);
+  Windows_Foundation_Point at = { mouse.x / w->scale, mouse.y / w->scale - w->top };
+  for (int32_t i = 0; placed && i < w->webs; i++) {
+    win_web *p = w->views[w->web_views[i]].web;
+    if (!p->controller || win_covered(w, w->web_views[i], false) || (w->webs > 1 && !PtInRect(&p->shows, mouse))) continue;
+    double zoom = 1;
+    ((ICoreWebView2Controller *)p->controller)->v->get_ZoomFactor(p->controller, &zoom);
+    at = (Windows_Foundation_Point){ p->place.left / w->scale + x * (float)zoom, p->place.top / w->scale - w->top + y * (float)zoom };
+  }
+  return win_menu_show(w, menu, at);
 }
 
 // Undo to Select all, for the field or the page the user was last in: the

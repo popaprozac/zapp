@@ -190,7 +190,7 @@ export class MacHost implements Host {
     }
   }
 
-  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize> {
+  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, in titles: Array<String>, pressed: @thread(main) (index: usize) => void): Array<usize> {
     let keys = this.hotKeys;
     return keys.set(in shortcuts, pressed);
   }

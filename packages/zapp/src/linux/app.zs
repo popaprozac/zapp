@@ -1,0 +1,51 @@
+// Which app this is: its folder, its name and its id.
+
+import { build } from "std/build";
+import fs from "std/fs";
+import gnome from "./gnome.h";
+
+function executable(): String {
+  const path = gnome.g_file_read_link("/proc/self/exe", null);
+  return path == null ? "./App" : String.from(path);
+}
+
+// Where the app's files are: beside the executable, or in `zapp dev`, whose
+// executable is under build/, in the app's own folder.
+export function zapp_folder(): String {
+  if comptime (!build.release) {
+    const app = gnome.g_getenv("ZAPP_DEV_FOLDER");
+    if (app != null) return String.from(app);
+  }
+  return beside();
+}
+
+function beside(): String {
+  const path = executable();
+  const folder = gnome.g_path_get_dirname(path);
+  return String.from(folder);
+}
+
+export function zapp_app_name(): String {   // the executable's
+  const path = executable();
+  const name = gnome.g_path_get_basename(path);
+  return String.from(name);
+}
+
+// Its .desktop file's name too, by which the desktop knows it, or "". It's in
+// the file app-id beside the executable.
+internal function appId(): String {
+  return said("app-id");
+}
+
+// zapp.json's app.urlSchemes, one on each line of the file url-schemes there.
+internal function appSchemes(): String {
+  return said("url-schemes");
+}
+
+// What zapp wrote in a file beside the executable, or "".
+function said(in file: String): String {
+  match (attempt fs.readText(`${beside()}/${file}`)) {
+    success(text) => return copy text;
+    failure(problem) => return "";
+  }
+}

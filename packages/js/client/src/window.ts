@@ -24,7 +24,7 @@ export interface ZWindow {
   // Moves the window with the mouse while the user holds the button. Call it
   // on mousedown; data-zapp-drag does this for you.
   startDragging(): Promise<void>;
-  // Does what double-clicking the title bar does, as set in System Settings:
+  // Does what double-clicking the title bar does, as the system is set:
   // zoom, fill, minimize, or nothing. data-zapp-drag does this for you.
   doubleClickTitleBar(): Promise<void>;
 }
@@ -42,8 +42,8 @@ export function currentWindow(): ZWindow {
 }
 
 // An element marked data-zapp-drag acts like a title bar: pressing moves the
-// window, double-clicking does what System Settings says, and its text can't
-// be selected. Controls inside it stay clickable, and text fields editable.
+// window, double-clicking does what the system is set to do, and its text
+// can't be selected. Controls inside it stay clickable, and text fields editable.
 const controls = "button, input, select, textarea, a, [contenteditable]";
 
 export function inDragRegion(event: Pick<MouseEvent, "button" | "target">): boolean {

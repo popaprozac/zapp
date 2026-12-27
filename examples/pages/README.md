@@ -46,4 +46,4 @@ change to a `.zx` file restarts the app.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Not yet | Not yet |
+| Works | Works, with Ctrl for ⌘ | Works, with Ctrl for ⌘ |

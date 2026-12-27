@@ -43,11 +43,15 @@ function run(): i32 {
       <Column style={{ padding: Insets.all(16), gap: 10 }}>
         <Text font={Font.text(TextStyle.title)}>{folder}</Text>
         <Text>{`${notes.get()} notes. New Note in the toolbar adds one.`}</Text>
-        <Row style={{ gap: 8, alignY: Align.center }}>
-          <Text>Sidebar</Text>
-          <Switch value={sidebarOpen} label="Sidebar" />
-          <Text>Inspector</Text>
-          <Switch value={inspectorOpen} label="Inspector" />
+        <Row style={{ gap: 16, wrap: true }}>
+          <Row style={{ gap: 8, alignY: Align.center }}>
+            <Text>Sidebar</Text>
+            <Switch value={sidebarOpen} label="Sidebar" />
+          </Row>
+          <Row style={{ gap: 8, alignY: Align.center }}>
+            <Text>Inspector</Text>
+            <Switch value={inspectorOpen} label="Inspector" />
+          </Row>
         </Row>
       </Column>
       <Inspector open={inspectorOpen} minWidth={240} maxWidth={420} style={{ padding: Insets.all(12), gap: 6 }}>

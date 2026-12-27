@@ -3,7 +3,10 @@
 An app whose UI is a web page, as in Tauri or Wails: one window filled by a
 WebView, with Z behind it. The title bar is hidden, so the page draws the
 top of the window, and its header, marked `data-zapp-drag`, moves it: that
-takes importing `@zapp/client/window`, which `app.js` does.
+takes importing `@zapp/client/window`, which `app.js` does. `style.css` keeps
+the header clear of the window's buttons, at the left on a Mac and at the
+right on Windows and Linux, with the variables Zapp gives the page,
+`--zapp-titlebar-left` and `--zapp-titlebar-right`.
 
 - **Commands**: the page awaits what Z returns. `greet` answers at once;
   `count` is a task that waits 3 seconds while the window keeps running,
@@ -47,4 +50,4 @@ and channel.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Not yet | Not yet |
+| Works | Works; the menus are behind a button beside the window's own | Works; the menus are behind a button beside the window's own |

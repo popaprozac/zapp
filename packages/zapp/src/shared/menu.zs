@@ -1,14 +1,19 @@
 // The menus: the bar at the top of each window, views' context menus
-// and pages' menus, from zapp/menu's values. menu.h shows them.
+// and pages' menus, from zapp/menu's values. The platform shows them.
 
 import math from "std/math";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Key, Submenu } from "../menu.zs";
 import { MessageOptions, PageMenuItem, PagePopup } from "../platform.zs";
 import { message } from "./dialog.zs";
 import { keysText, modifiersOf } from "./keys.zs";
+import names from "./names.h";
+@if(!target.linux)
 import native from "./native.h";
-import { keyCode, quitTitle, roleKeys } from "./system.zs";
+@if(target.linux)
+import native from "../linux/native.zs";
+import { appName, keyCode, quitTitle, roleKeys } from "./system.zs";
 
 // What an item native.h numbered does; neither for a submenu or a line.
 @thread(main)
@@ -42,12 +47,12 @@ internal class SharedMenu {
     match (in item.entry) {
       some(own) => {
         const flags = flagsOf(in own);
-        if (kind == native.ZAPP_SHOWS) {
+        if (kind == names.ZAPP_SHOWS) {
           const title = own.title();
           native.zapp_menu_item(title, flags);
           return 0;
         }
-        if ((flags & native.ZAPP_ITEM_ON) == 0 || (flags & native.ZAPP_ITEM_HIDDEN) != 0) return 0;
+        if ((flags & names.ZAPP_ITEM_ON) == 0 || (flags & names.ZAPP_ITEM_HIDDEN) != 0) return 0;
         const run = own.onSelect;
         run();
         this.settle();
@@ -58,8 +63,12 @@ internal class SharedMenu {
     const role = item.role;
     match (role) {
       some(standard) => {
-        if (kind == native.ZAPP_SHOWS) native.zapp_menu_item(roleTitle(standard), roleReady(standard) ? native.ZAPP_ITEM_ON : 0);
-        else this.act(standard);
+        if (kind == names.ZAPP_SHOWS) {
+          const title = roleTitle(standard);
+          native.zapp_menu_item(title, roleReady(standard) ? names.ZAPP_ITEM_ON : 0);
+        } else {
+          this.act(standard);
+        }
       }
       none => {}
     }
@@ -74,15 +83,15 @@ internal class SharedMenu {
         message(in about, isize(window), (answer: Option<usize>): void => {});
       }
       quit => this.quit();
-      undo => native.zapp_edit(window, native.ZAPP_UNDO);
-      redo => native.zapp_edit(window, native.ZAPP_REDO);
-      cut => native.zapp_edit(window, native.ZAPP_CUT);
-      copy => native.zapp_edit(window, native.ZAPP_COPY);
-      paste => native.zapp_edit(window, native.ZAPP_PASTE);
-      selectAll => native.zapp_edit(window, native.ZAPP_SELECT_ALL);
+      undo => native.zapp_edit(window, names.ZAPP_UNDO);
+      redo => native.zapp_edit(window, names.ZAPP_REDO);
+      cut => native.zapp_edit(window, names.ZAPP_CUT);
+      copy => native.zapp_edit(window, names.ZAPP_COPY);
+      paste => native.zapp_edit(window, names.ZAPP_PASTE);
+      selectAll => native.zapp_edit(window, names.ZAPP_SELECT_ALL);
       close => native.zapp_ask_close(window, 1);
       minimize => native.zapp_minimize(window, 1);
-      zoom => native.zapp_zoom(window, (native.zapp_state(window) & native.ZAPP_ZOOMED) != 0 ? 0 : 1);
+      zoom => native.zapp_zoom(window, (native.zapp_state(window) & names.ZAPP_ZOOMED) != 0 ? 0 : 1);
       _ => {}
     }
   }
@@ -99,15 +108,18 @@ internal class SharedMenu {
     match (in item) {
       item(entry) => {
         const title = entry.title();
-        const at = this.put(parent, native.ZAPP_ITEM, in title, flagsOf(in entry), new Item({ entry: Option.some(copy entry), role: Option.none }));
+        const at = this.put(parent, names.ZAPP_ITEM, in title, flagsOf(in entry), new Item({ entry: Option.some(copy entry), role: Option.none }));
         match (in entry.shortcut) {
-          some(shortcut) => native.zapp_menu_keys(this.number, at, keysText(in shortcut), keyCode(shortcut.key), modifiersOf(in shortcut));
+          some(shortcut) => {
+            const shown = keysText(in shortcut);
+            native.zapp_menu_keys(this.number, at, shown, keyCode(shortcut.key), modifiersOf(in shortcut));
+          }
           none => {}
         }
       }
       submenu(submenu) => this.addSubmenu(in submenu.title, in submenu.items, parent);
       separator => {
-        const at = this.put(parent, native.ZAPP_SEPARATOR, "", 0, new Item({ entry: Option.none, role: Option.none }));
+        const at = this.put(parent, names.ZAPP_SEPARATOR, "", 0, new Item({ entry: Option.none, role: Option.none }));
       }
       role(role) => this.addRole(role, parent);
       app => {
@@ -135,7 +147,7 @@ internal class SharedMenu {
   }
 
   private function addSubmenu(inout this, in title: String, in items: Array<MenuItem>, parent: i32): void {
-    const at = this.put(parent, native.ZAPP_SUBMENU, in title, 0, new Item({ entry: Option.none, role: Option.none }));
+    const at = this.put(parent, names.ZAPP_SUBMENU, in title, 0, new Item({ entry: Option.none, role: Option.none }));
     this.add(in items, at);
   }
 
@@ -143,7 +155,7 @@ internal class SharedMenu {
   private function addRole(inout this, role: MenuRole, parent: i32): void {
     const title = roleTitle(role);
     if (title == "") return;
-    const at = this.put(parent, native.ZAPP_ITEM, in title, native.ZAPP_ITEM_ON, new Item({ entry: Option.none, role: Option.some(role) }));
+    const at = this.put(parent, names.ZAPP_ITEM, in title, names.ZAPP_ITEM_ON, new Item({ entry: Option.none, role: Option.some(role) }));
     const keys = roleKeys(role);
     if (keys != "") native.zapp_menu_keys(this.number, at, keys, 0, 0);
   }
@@ -172,7 +184,7 @@ internal function isStandard(in menu: Menu): boolean {
 
 @thread(main)
 function flagsOf(in entry: MenuEntry): i32 {
-  let flags: i32 = native.ZAPP_ITEM_ON;
+  let flags: i32 = names.ZAPP_ITEM_ON;
   match (in entry.enabled) {
     some(read) => {
       if (!read()) flags = 0;
@@ -180,12 +192,12 @@ function flagsOf(in entry: MenuEntry): i32 {
     none => {}
   }
   match (in entry.checked) {
-    some(read) => flags = flags | native.ZAPP_ITEM_CHECKS | (read() ? native.ZAPP_ITEM_CHECKED : 0);
+    some(read) => flags = flags | names.ZAPP_ITEM_CHECKS | (read() ? names.ZAPP_ITEM_CHECKED : 0);
     none => {}
   }
   match (in entry.visible) {
     some(read) => {
-      if (!read()) flags = flags | native.ZAPP_ITEM_HIDDEN;
+      if (!read()) flags = flags | names.ZAPP_ITEM_HIDDEN;
     }
     none => {}
   }
@@ -206,7 +218,7 @@ function roleTitle(role: MenuRole): String {
     selectAll => "Select All";
     close => "Close";
     minimize => "Minimize";
-    zoom => (native.zapp_state(native.zapp_in_front()) & native.ZAPP_ZOOMED) != 0 ? "Restore" : "Maximize";
+    zoom => (native.zapp_state(native.zapp_in_front()) & names.ZAPP_ZOOMED) != 0 ? "Restore" : "Maximize";
     _ => "";
   };
 }
@@ -224,12 +236,6 @@ function roleReady(role: MenuRole): boolean {
     selectAll => edits;
     _ => true;
   };
-}
-
-@thread(main)
-function appName(): String {
-  const name = native.zapp_app_name();
-  return String.from(name);
 }
 
 // A view's context menu, made from `items` each time it opens.
@@ -286,8 +292,8 @@ function addPageItems(menu: i32, parent: i32, in items: Array<PageMenuItem>, ino
 
 @thread(main)
 function addPageItem(menu: i32, parent: i32, in item: PageMenuItem, inout ids: Array<i32>): void {
-  const kind = item.separator ? native.ZAPP_SEPARATOR : item.items.length > 0 ? native.ZAPP_SUBMENU : native.ZAPP_ITEM;
-  const flags = (item.enabled ? native.ZAPP_ITEM_ON : 0) | (item.checked ? native.ZAPP_ITEM_CHECKS | native.ZAPP_ITEM_CHECKED : 0);
+  const kind = item.separator ? names.ZAPP_SEPARATOR : item.items.length > 0 ? names.ZAPP_SUBMENU : names.ZAPP_ITEM;
+  const flags = (item.enabled ? names.ZAPP_ITEM_ON : 0) | (item.checked ? names.ZAPP_ITEM_CHECKS | names.ZAPP_ITEM_CHECKED : 0);
   const at = native.zapp_menu_add(menu, parent, kind, item.title, flags);
   ids.push(item.id);
   addPageItems(menu, at, in item.items, inout ids);

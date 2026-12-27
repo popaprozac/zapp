@@ -24,7 +24,8 @@ packages/
     src/mount.zs       the View trait and WindowTree, a window's mounted views
     src/navigation.zs  where a page may go: navigationPolicy
     src/macos/         the macOS backend
-    src/shared/        the Z half of a backend made of plain C functions; Windows uses it
+    src/shared/        what the Windows and Linux backends have in common
+    src/linux/         the Linux backend's own part, not complete yet
     src/windows/       the Windows backend's C half and its looks, not complete yet
   js/
     client/            @zapp/client: bridge client and the ZSignal contract
@@ -32,6 +33,7 @@ packages/
     zx/                @zapp/zx: compiles .zx files (Z with markup) to Z
 scripts/
   check-platform.ts    fails on platform code outside a backend
+  linux-headers.ts     writes the Linux backend's generated GTK declarations
   windows-headers.ts   writes the Windows backend's generated headers
 templates/
   native/              a window of native views, in .zx (app.zx, zapp.json)
@@ -52,9 +54,10 @@ is added beside it.
 
 ## Platform backends
 
-Code outside `packages/zapp/src/macos/`, `src/shared/` and `src/windows/`
-reaches the operating system only through the traits in `src/platform.zs` and
-`src/host.zs`. `src/target.zs` is the one other file that names a backend.
+Code outside `packages/zapp/src/linux/`, `src/macos/`, `src/shared/` and
+`src/windows/` reaches the operating system only through the traits in
+`src/platform.zs` and `src/host.zs`. `src/target.zs` is the one other file that
+names a backend.
 Each backend's `backend.zs` exports `platform()` and `platformHost()`, and
 `target.zs` re-exports each pair marked with its platform, as in
 `@if(target.macos)`, over `std/target`. Z drops re-exports marked for other
@@ -96,28 +99,29 @@ doesn't compile, so a new platform's work list is the traits, its
   the effect that mounted it re-runs. The backend gets a page's options as a
   `PageSpec`, as it gets a window's as a `WindowSpec`.
 - `bun scripts/check-platform.ts` fails when a package source file outside
-  `src/macos/`, `src/shared/`, `src/windows/` and `target.zs` imports a native
-  header or `std/objc`, has a `@raw` native body, or imports or re-exports a
-  backend's folder. In `src/shared/` only `system.zs` may name a platform's
-  folder.
+  `src/linux/`, `src/macos/`, `src/shared/`, `src/windows/` and `target.zs`
+  imports a native header or `std/objc`, has a `@raw` native body, or imports
+  or re-exports a backend's folder. In `src/shared/` only `system.zs` may name
+  a platform's folder, but for the imports of Linux's `native.zs`.
 
 ### The shared half
 
-`src/shared/` implements the traits for a platform whose calls are plain C
-functions. Windows is the one that uses it. macOS doesn't: Z calls AppKit
-directly.
+`src/shared/` implements the traits over a list of plain functions a platform
+provides. Windows and Linux use it. macOS doesn't: it implements the traits
+itself.
 
-- `native.h` declares those functions, all named `zapp_`, and what each must do.
-  A platform defines them in headers of its own, which `native.h` includes when
-  compiled for it; elsewhere it has only the declarations, so the Z half can be
-  checked on any computer. A window and a view are numbers there: Z never holds
-  a platform's object. Events come to one listener, `Events` in `host.zs`, and
-  what they mean is decided in Z.
+- `native.h` declares those functions, all named `zapp_`, and what each must do;
+  `names.h` has their numbers. Windows defines them in C headers of its own,
+  which `native.h` includes when compiled for it. Linux defines them in Z, and
+  `src/linux/native.zs` exports them, so each shared file that calls them has an
+  `@if` import of one or the other. A window and a view are numbers there: the
+  shared code never holds a platform's object. Events come to one listener,
+  `Events` in `host.zs`, and what they mean is decided there.
 - `system.zs` re-exports what else a platform has its own of, under the same
   names for each: how text, buttons, boxes and rows look, its icons, its key
   codes and words ("Exit"), how a page posts a message and answers a script,
-  and how a notification is written.
-- A new platform needs the C functions, those Z files, an `@if` line for each of
+  how a notification is written, and the functions that answer with text.
+- A new platform needs the functions, those Z files, an `@if` line for each of
   them in `system.zs`, and one in `target.zs`.
 
 ### The Windows backend
@@ -128,10 +132,10 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 
 | Works | Not yet (a dev build logs each one an app uses, once) |
 |---|---|
-| Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, close requests, shortcuts, displays | A window without its title bar |
+| Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | An `Image` of one of Apple's symbols, an animation's curve (each moves evenly) |
 | Toolbars. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
-| `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, and web and mail links in the browser | Dragging the window by its page, a right-click menu without Back and Reload, a page inside a popover or sheet |
+| `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's taskbar button (`app.dock`) |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | Updates |
@@ -142,8 +146,8 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   `page.h` WebView2's part, `devserver.h` pages from a dev server, `menu.h`
   the menus, `tray.h` the tray, `system.h` the dialogs, clipboard and files,
   `toast.h` the notifications, `opened.h` links and the app's one copy, and
-  `setup.h` installing the app. `look.zs`, `page.zs`, `toast.zs` and
-  `words.zs` are Windows' part of `src/shared/system.zs`.
+  `setup.h` installing the app. `look.zs`, `page.zs`, `texts.zs`, `toast.zs`
+  and `words.zs` are Windows' part of `src/shared/system.zs`.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
   and WebView2 interfaces those files call. To call another interface, add its
   name to `scripts/windows-headers.ts` and run that with Microsoft's files,
@@ -238,6 +242,88 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   only Windows 7's by default, and `z.json` links `uuid` for the ids of the
   shell's interfaces.
 
+### The Linux backend
+
+`src/linux/` runs an app's windows with GTK 4 and libadwaita controls and
+WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
+
+| Works | Not yet |
+|---|---|
+| Windows: size and smallest size, title, state, full screen, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | Placing or centering a window, and a largest size: Wayland and GTK have neither |
+| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | An `Image` of one of Apple's symbols |
+| Toolbars, in the title bar. A button shows its label, since Apple's symbols are only on Apple's systems | An app's own image in a toolbar button |
+| `WebView` with its bridge, storage, zoom, scripts, reload, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
+| The menu bar, behind a button in the title bar; context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's icon (`app.dock`) |
+| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | |
+| `zapp dev`, `zapp build`, `zapp package` | Updates |
+
+- It is all Z. `desk.zs` keeps the windows and their views by number,
+  `windows.zs` has the windows and the event loop, `views.zs` the views and
+  controls, `rows.zs` a list's rows, `pages.zs` WebKitGTK, `menus.zs` the menus,
+  `system.zs` the dialogs, clipboard, files and displays, `bus.zs` calls to
+  other programs over D-Bus, `tray.zs` the tray, `notices.zs` the notifications,
+  `globals.zs` the global shortcuts, `opened.zs` links and the app's one copy,
+  `session.zs` logging out,
+  `answers.zs` what a page's requests get, from the app's files or a dev server,
+  and `app.zs` the app's id, link schemes, name and folder.
+  `native.zs` exports what `src/shared/native.h` lists. `look.zs`, `notice.zs`,
+  `page.zs` and `words.zs` are Linux's part of `src/shared/system.zs`.
+- `gnome.h` and `gnome.h.zd` are generated: the functions those files call, with
+  who owns each argument and result, from GNOME's own `.gir` files. After using
+  another `gnome.<name>`, run `scripts/linux-headers.ts`; it says where the files
+  come from and what names it adds. GTK's own headers aren't used.
+- An app's id is the text of a file `app-id` beside its executable. The desktop
+  finds the app's name and icon by it, in the `.desktop` file of that name in
+  `~/.local/share/applications` or `/usr/share/applications`. `zapp dev` and
+  `zapp build` make both. `zapp dev` puts the second one in the first folder, and
+  the `.deb` from `zapp package` in the other. Without them the app runs, with no global
+  shortcuts, no links and its file name as its name.
+- One copy of an app runs, by its id: the first owns that name on D-Bus (with
+  `.Dev` after it in a debug build, so `zapp dev` runs beside the installed app).
+  A second copy, which is what the desktop starts for a link too, calls the
+  first one's `org.freedesktop.Application.Open` with the link, if it has one,
+  and ends. It passes on the desktop's activation token as well, without which
+  Wayland keeps the first one's window behind. A first copy that doesn't answer
+  for 10 seconds is left alone, and the second runs. An app without an `app-id`
+  runs as many copies as are started.
+- The `.deb` also has a D-Bus service file, by which the desktop starts the app
+  for a click on a notification: it calls `ActivateAction`, beside `Open`. D-Bus
+  has no names with a digit first in a part, so an app with such an id, like
+  `com.3m.notes`, has no service file.
+- GNOME's session manager asks the app when the user logs out, and gives it a
+  second. The app answers for its windows (see `onCloseRequest`), and says no
+  while one still asks the user something. A desktop without that session manager
+  doesn't ask, and closes the app.
+- `app.urlSchemes` are in the `.desktop` file, for the desktop, and in a file
+  `url-schemes` beside `app-id`, one on each line: any program can call `Open`,
+  so the app takes only links with those.
+- An app links GTK, libadwaita and WebKitGTK through `pkg-config`, so building
+  one needs `libadwaita-1-dev` and `libwebkitgtk-6.0-dev`. Running one needs only
+  the libraries, which Ubuntu's desktop has.
+- A dev server's answers come through libsoup, which WebKitGTK itself uses, and
+  its stream goes to WebKit as it is, so a page gets a long answer piece by
+  piece. WebKitGTK 2.52 crashes the app when it's asked for a request's body and
+  that has a `Blob` in it, as a form with a file does
+  ([WebKit bug 205685](https://bugs.webkit.org/show_bug.cgi?id=205685) is the
+  same one, reported for iOS). So with a dev server, a script at the page's start
+  has `fetch` and `XMLHttpRequest` send the `Blob`'s bytes in its place.
+- A signal's closure holds a window's and a view's number, never the object, and
+  looks them up in the `Desk` when it runs. So an object is freed when its
+  window closes, and a late signal finds nothing.
+- Layout stays Zapp's, as on Windows: a view's children sit in a canvas at the
+  frames the tree gives them. `look.zs` writes a control's look as GNOME's
+  style classes and a little CSS, so it follows light, dark and the user's
+  accent color.
+- GTK's loop doesn't know about Z's own: `Host.run` gives it the descriptor Z's
+  main thread is woken by, and each time it can be read the listener runs what
+  Z has waiting.
+- Wayland lets no app keep a window above every other. `alwaysOnTop` keeps one
+  above the app's window that was in front when it was set.
+- The bridge's message handler is registered in a script world of its own, where
+  a script in the top page alone passes on the page's messages. A frame can't
+  see that world, so a site in one can't reach the bridge.
+
 ## Application model
 
 - Zapp is a library, not a runtime that owns the process. The application's
@@ -268,7 +354,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   => ...)` hears the user ask for the running app again: its Dock icon, or a
   second launch, which goes to the running copy rather than starting another
   (so an app is one instance without more code). macOS does that itself; on
-  Windows the second copy tells the first and ends.
+  Windows and Linux the second copy tells the first and ends.
   `app.onNotificationClick((click) => ...)` gets a `NotificationClick
   { id, action, text }` for each of the app's notifications the user clicks
   or answers with a button (`zapp/notification`, below); a click on one
@@ -296,6 +382,14 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   the app's own icon. Windows shows no text beside an icon, so `title` is a line
   in the tooltip. The panel is a window of its own by the icon, not a WinUI
   flyout, so it can hold a page.
+  The Linux backend answers over D-Bus as a `StatusNotifierItem`, which KDE
+  shows and GNOME needs an extension for; Ubuntu has it. The desktop draws the
+  icon and the menu. On Ubuntu a click opens the menu and a double click does
+  what a click does elsewhere, so for a tray with a panel or `onClick` the menu
+  starts with "Open" and the app's name, which does the same. An image file is
+  drawn in the top bar's color, and `title` shows beside it. Ubuntu shows no
+  tooltip. The panel is a small window the desktop places, since Wayland lets no
+  app put one by its icon; Esc or a click elsewhere closes it.
 - `app.dock(Dock({ shown, badge, menu }))` sets the Dock icon, and the last
   call wins: `shown` shows or hides it (and with it the app's menu bar),
   `badge` is the label on it (`""` for none), and `menu` adds items above
@@ -311,7 +405,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   show, since macOS doesn't for an app with no Dock icon; `run()` doesn't,
   so an app that starts with only a tray stays behind the app in front.
 - `app.globalShortcuts(Array<GlobalShortcut>(GlobalShortcut({ shortcut,
-  onPress })))` registers keys that run `onPress` whichever app is in
+  title, onPress })))` registers keys that run `onPress` whichever app is in
   front, then settle; the last call wins and an empty array removes them.
   Only native code can register them: no page grant reaches this. A key
   the system refuses throws `GlobalShortcutError` naming it, and the rest
@@ -320,8 +414,14 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   same key, so Zapp can't either; when two Zapp apps hold one, a press runs
   both. Windows gives a key to one app only, so it refuses one another app has.
   Command is Ctrl there, as in menus, and a key held down counts once
-  (`RegisterHotKey`). The
-  macOS backend registers each with Carbon's
+  (`RegisterHotKey`). On Linux the desktop asks the user the first time an app
+  registers a key, and the user can change it or say no, then or later in
+  Settings (`org.freedesktop.portal.GlobalShortcuts`). It shows the shortcut's
+  `title`, or without one the keys again; nothing else uses `title`. GNOME
+  keeps the title the user agreed to, so a later change doesn't show. The answer
+  comes after the call, so a no is a line in the log, not a
+  `GlobalShortcutError`; the error comes when the app has no id or the desktop
+  has no such portal. The macOS backend registers each with Carbon's
   `RegisterEventHotKey`, which needs no Accessibility permission, from
   `src/macos/Carbon.h.zd`. AppKit hands each press to the app as a
   system-defined event (subtype 6) whose `data1` is the hot key's address,
@@ -451,7 +551,22 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   TitleBar.hidden` hides the title and makes the title bar transparent, so the
   content runs under the traffic lights. The content must leave room for
   them. A page draws its own title bar by marking elements `data-zapp-drag`
-  (see window grants below). Dragging such a window by its top strip makes
+  (see window grants below), and learns what the window's buttons are over
+  from CSS variables Zapp sets on its `<html>`: `--zapp-titlebar-left` and
+  `--zapp-titlebar-right`, how far they reach in from that side, and
+  `--zapp-titlebar-height`. They change with the page's place, and are 0px
+  in full screen. A page no button has been over doesn't have them, so give
+  each a fallback: `var(--zapp-titlebar-left, 0px)`.
+  On Windows and Linux the buttons float over the content's top right
+  corner, after a button for the menu bar's menus if the app has one (F10 or
+  Alt opens them too on Windows). The strip they're in moves the window
+  where the content is native, and a sidebar's or an inspector's content
+  starts below it. A toolbar puts the title bar back.
+  On Windows Zapp draws the buttons in a small window over the content,
+  which answers Windows as its own would, so pointing at maximize offers the
+  snap layouts. That takes the manifest `zapp build` gives an app: with
+  `z run` the window keeps its title bar, and says so once.
+  On macOS, dragging such a window by its top strip makes
   AppKit print "Warning: Window move completed without beginning" when the
   drag ends. AppKit prints it for any window whose title bar is transparent
   and whose title is hidden, without Zapp, and Zapp leaves it as is.
@@ -598,7 +713,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   AppKit waits, running main's work and sheets meanwhile; a no stops a
   logout, and macOS says this app stopped it. On Windows, a window still
   asking after 5 seconds is on the page Windows shows, where the user logs out
-  anyway or goes back; an answer after going back leaves the app open.
+  anyway or goes back; an answer after going back leaves the app open. On
+  Linux, GNOME lists an app whose window says no, or asks something, on its
+  log-out dialog, with the same two choices.
   `onClosed` runs once the
   window has closed, however it closed, but not when the app quits. Writes
   in either settle after the current event.
@@ -1087,9 +1204,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   title is the window's; the window's own `title` is back when the stack
   goes. The window gets a Back button, first over the content in its
   toolbar, and a toolbar if it has none. Back is disabled at the root. ⌘[ on
-  macOS and Alt+Left on Windows do the same, unless the window has its own
-  shortcut for the key. So does the mouse's back button on Windows, except over
-  a page, which goes back in its own history. Screens change without a slide.
+  macOS and Alt+Left on Windows and Linux do the same, unless the window has its own
+  shortcut for the key. So does the mouse's back button on Windows and Linux,
+  except over a page, which on Windows goes back in its own history. Screens change without a slide.
 
 - `Async` shows one of three builders for a `status: () => Status`, like a
   match on it: `loading` until it's ready, then `ready`, and `failed(reason)`
@@ -1313,7 +1430,8 @@ for the PC they're on (see [Web tooling](#web-tooling)).
     with the same name shares it. On macOS it is WebKit's store for a version
     8 UUID made from the name (`storeId` in `src/storage.zs`), under
     `~/Library/WebKit/<bundle id>/WebsiteDataStore/`; on Windows it is the
-    WebView2 profile of that id. That function never changes, so a name finds
+    WebView2 profile of that id, and on Linux a folder of that id in the app's
+    own data folder. That function never changes, so a name finds
     the same data after an update.
 
   ```z
@@ -1725,7 +1843,8 @@ const placed = search.frame();
   parent.
 - A parent proposes a size per axis, or none to ask for the ideal size, and
   the child answers. A leaf answers through its `Measure`, which must not
-  change the tree. `layout` proposes the available size to the root the same
+  change the tree. A `Measure` and everything that runs one are
+  `@thread(main)`, since a leaf is usually a platform's view. `layout` proposes the available size to the root the same
   way, so a `fit` root takes its content size.
 - `minWidth`, `maxWidth`, `minHeight`, and `maxHeight` clamp a node's size. A
   growing child they clamp keeps that size and the rest of the space is shared
@@ -2013,12 +2132,24 @@ only through grants (below).
     the user's registry, under `Software\Classes\AppUserModelId\<id>` and
     `Software\Classes\CLSID`, and the icon to `%LOCALAPPDATA%\<id>`. Nothing
     removes them yet.
-  - A click starts the `.exe` that wrote them last. For one `zapp dev` built,
-    that is without the app's folder, so its pages don't load once `zapp dev`
-    has stopped.
+  - A click starts the `.exe` that wrote them last, unless it's running. One that
+    `zapp dev` built ends right away when Windows starts it, for a click or a
+    link: `zapp dev` may be building the next one, and this would be in its way.
   - Windows calls the app through COM (`INotificationActivationCallback` in
     `toast.h`). A click on the notification itself brings the app's last window
     forward, as on macOS; a button doesn't.
+  On Linux:
+  - There is nothing to ask: `permission()` is `granted`, and the desktop
+    doesn't tell an app the user has turned off.
+  - GNOME shows a notification's buttons when the pointer is over it. It has no
+    text fields, so a button with one is left out, with a line in the log.
+  - For an app the desktop can start, one its `.deb` installed, they go through
+    the desktop's portal (`org.freedesktop.portal.Notification`). They stay when
+    the app quits, and a click or a button then starts it.
+  - Any other app's, as in `zapp dev` or an AppImage, go through
+    `org.freedesktop.Notifications`, and GNOME takes them away when it quits.
+  - A click on the notification itself brings the app's last window forward; a
+    button does so only when it starts the app.
 - `zapp/updates`: async `checkForUpdate()` returns the version it got ready,
   or none; `updateReady()` is the tracked version that waits; async
   `installUpdate()` puts it in this app's place. The files and the format come
@@ -2078,8 +2209,11 @@ only through grants (below).
   title bars (`AppleActionOnDoubleClick`): `Minimize` minimizes, `Fill`
   slides the window to the screen's area outside the menu bar and Dock (Fill
   has no public API; this copies it), `None` does nothing, and `Maximize`,
-  unset, or any other value zooms, as in Chromium and Zed. A call whose
-  window is gone does nothing.
+  unset, or any other value zooms, as in Chromium and Zed. On Windows it
+  maximizes or restores, and on Linux it does what GNOME's setting says. On
+  both, the drag begins once the mouse has moved a few pixels: the system
+  keeps the mouse from the page after that, and a double click would be lost.
+  A call whose window is gone does nothing.
 - `menuPopup()` shows a native menu the page describes in the calling page's
   window: titles, separators, submenus, checkmarks, and disabled items. It
   opens at the mouse, or at a point in the page under the mouse, and answers
@@ -2208,7 +2342,14 @@ only through grants (below).
   a copy, so the next build can replace its own while the app runs, with
   `ZAPP_DEV_FOLDER` set to the app's folder for the files it loads. When
   `zapp dev` stops, it deletes the registry keys that have the app's links open
-  that copy, and leaves one that opens another by then. The relay passes requests and answers through as they are, and
+  that copy, and leaves one that opens another by then. On Linux it runs from
+  `build/dev/<name>`, a copy too, with `ZAPP_DEV_FOLDER`, and with `app-id`
+  and `url-schemes` beside it. A copy the desktop starts has no `ZAPP_DEV_FOLDER`,
+  and never stays: it hands its link to the running one, or drops it while
+  `zapp dev` builds. While `zapp dev` runs, `<app.id>.desktop` is in the user's
+  `~/.local/share/applications`, marked `NoDisplay` so the app list leaves it out
+  and `X-Zapp-Dev` so `zapp dev` knows its own: a file without that mark, such as
+  an installed copy's, stays as it is and is what the desktop goes by. The relay passes requests and answers through as they are, and
   opens each WebSocket to the dev server with the dev server's own origin:
   a dev server can refuse a live-reload socket from `zapp://app` (Bun's
   answers 403). It answers only requests for `127.0.0.1` at its own port,
@@ -2269,6 +2410,13 @@ only through grants (below).
   there. `z.json` names one platform, so an app whose target says
   `"platform": "macos"` stops with an error there; `zapp create` on Windows
   leaves it out. `app.dock` and `app.updates` do nothing on Windows yet.
+- On Linux, `zapp build` makes a folder, `build/linux/<name>`, since z's own
+  executable can be `build/<name>`. It has the executable, `app-id`,
+  `url-schemes` if the app has any, each `build.resources` folder, `app.icon` as `<app.id>.png`, and `<app.id>.desktop`,
+  which has the folder's full path and so is for this computer. It isn't put
+  where the desktop looks: that would be installing the app. `z.json` leaves out
+  `"platform"` and `"minimumVersion"`, as for Windows, and `app.dock` and
+  `app.updates` do nothing yet.
 - On macOS, `zapp package` makes `build/<name> <version>.dmg`, with the app and a link
   to `/Applications`, for other Macs to download. It takes `app.version`, the
   keychain's Developer ID Application certificate (`ZAPP_SIGN_IDENTITY` picks
@@ -2299,9 +2447,20 @@ only through grants (below).
   version with known hashes, and keeps it in `%LOCALAPPDATA%\zapp`; it isn't in
   this repository, since the license has each app's maker ship it.
   `app.windows.winui: "shared"` leaves it out.
-- `app` holds what every platform can use, and `app.macos` and `app.windows`
-  what only those can; there is no `app.linux` until that backend has a setting
-  to read, and naming it is an error like any unknown field.
+- On Linux, `zapp package` makes `build/<name> <version>.deb`. `src/deb.ts` puts
+  the folder `zapp build` made in `/opt/<app.id>`, with a `.desktop` file for that
+  place. `dpkg-shlibdeps` reads the executable and names the packages it needs,
+  each with the oldest version that has every function the app calls, so using a
+  newer GTK function than before leaves out the systems without it. An app needs
+  glibc 2.34, GTK 4.14, libadwaita 1.7 and WebKitGTK 2.40.
+  `app.linux.appImage: true` makes `build/<name> <version>.AppImage` too:
+  `src/appimage.ts` joins the AppImage project's runtime, at one version with
+  known hashes, and the app's folder in a squashfs. It has no copy of GTK or
+  WebKitGTK: those made on Ubuntu 26.04 need its glibc 2.43, WebKitGTK finds its
+  helper programs by fixed paths, and its security fixes wouldn't come. `AppRun`
+  asks `ldd` whether the system has them, and otherwise says what to install.
+- `app` holds what every platform can use, and `app.macos`, `app.windows` and
+  `app.linux` what only those can. An unknown field is an error.
   `app.icon` is a square PNG of at least 1024 pixels. `app.macos.icon`
   replaces it on macOS, and is a PNG or a `.icon` (Icon Composer's layered
   format). A PNG becomes `AppIcon.icns` with `sips` and `iconutil`, which

@@ -21,12 +21,12 @@ body {
   margin: 0;
 }
 
-/* The window's top, under the traffic lights. */
+/* The window's top. Zapp says how much of it the window's buttons are over. */
 header {
   display: flex;
   align-items: baseline;
   gap: 12px;
-  padding: 14px 20px 10px 88px;
+  padding: 14px calc(20px + var(--zapp-titlebar-right, 0px)) 10px calc(20px + var(--zapp-titlebar-left, 0px));
   border-bottom: 1px solid var(--border);
 }
 

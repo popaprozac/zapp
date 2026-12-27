@@ -9,8 +9,9 @@ import { Notification, NotificationAction } from "../src/platform.zs";
 import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, schemeOf } from "../src/shared/files.zs";
 import { keysText, modifiersOf } from "../src/shared/keys.zs";
 import { byteOf } from "../src/shared/color.zs";
+import { clickOn, partName } from "../src/shared/notice.zs";
 import { boxLook, buttonLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
-import { clickOn, noticeOf, partName } from "../src/windows/toast.zs";
+import { noticeOf } from "../src/windows/toast.zs";
 import { keyCode } from "../src/windows/words.zs";
 
 function file(address: String): String {

@@ -6,7 +6,9 @@
 // Contents/Resources, and an Info.plist. Signed ad hoc, so the signature seals
 // Resources. An app run from the bundle serves its pages from Resources. On
 // Windows, in a folder, build/<name>: <name>.exe, with the icon in it, and each
-// build.resources folder beside it, where the app serves its pages from.
+// build.resources folder beside it, where the app serves its pages from. On
+// Linux the same, in build/linux/<name>, as build/<name> can be z's own
+// executable there, with the app's id, icon and .desktop file (see linux.ts).
 
 import { type SpawnOptions, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,6 +16,7 @@ import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
+import { desktopEntry, writeFacts } from "./linux.ts";
 import { type AppSettings, SettingsError, readManifest, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
 import { checkTarget, exeName, linkArguments } from "./windows.ts";
@@ -28,17 +31,18 @@ export type BuildOptions = {
   platform?: NodeJS.Platform; // the system to build as; tests pass the other one
 };
 
-// Returns the path of the app bundle, or of the app's folder on Windows.
+// Returns the path of the app bundle, or of the app's folder on Windows and Linux.
 export async function build(folder: string, options: BuildOptions = {}): Promise<string> {
   const log = options.log ?? ((line: string) => console.log(line));
   const platform = options.platform ?? process.platform;
   const windows = platform === "win32";
-  if (!windows && platform !== "darwin") throw new BuildError("zapp build makes macOS and Windows apps, for now");
+  const linux = platform === "linux";
+  if (!windows && !linux && platform !== "darwin") throw new BuildError("zapp build makes macOS, Windows and Linux apps");
   const settings = await readSettings(folder);
   if (settings.app === undefined) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
-  if (windows) checkTarget(folder, await readManifest(folder));
+  if (windows || linux) checkTarget(folder, await readManifest(folder), platform);
   const target = await readTarget(folder);
   const name = settings.app.name ?? target.name;
 
@@ -53,20 +57,29 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   const executable = join(folder, "build", windows ? `${target.name}.exe` : target.name);
   if (!existsSync(executable)) throw new BuildError(`z build made no ${executable}`);
 
-  const app = join(folder, "build", windows ? exeName(name).slice(0, -4) : `${name}.app`);
+  const app = join(folder, "build", linux ? join("linux", name) : windows ? exeName(name).slice(0, -4) : `${name}.app`);
   const contents = join(app, "Contents");
-  const resources = windows ? app : join(contents, "Resources");
+  const resources = windows || linux ? app : join(contents, "Resources");
   rmSync(app, { recursive: true, force: true });
   mkdirSync(resources, { recursive: true });
-  if (!windows) mkdirSync(join(contents, "MacOS"));
-  cpSync(executable, windows ? join(app, exeName(name)) : join(contents, "MacOS", target.name));
+  if (!windows && !linux) mkdirSync(join(contents, "MacOS"));
+  cpSync(executable, linux ? join(app, name) : windows ? join(app, exeName(name)) : join(contents, "MacOS", target.name));
   if (options.winui) cpSync(options.winui.files, app, { recursive: true });
   for (const [to, from] of Object.entries(settings.build?.resources ?? {})) {
     const source = join(folder, from);
     if (!existsSync(source)) throw new BuildError(`build.resources: ${from} doesn't exist; did the build command make it?`);
+    if (linux && to.split("/")[0] === name) throw new BuildError(`build.resources: ${to} has the name of the app's executable, which is beside it; change one of them`);
     cpSync(source, join(resources, to), { recursive: true });
   }
   if (windows) return app;
+  if (linux) {
+    const { id, icon, urlSchemes } = settings.app;
+    const inside = (file: string) => join(resolve(app), file);
+    if (icon !== undefined) cpSync(iconSource(folder, icon), inside(`${id}.png`));
+    writeFacts(app, settings.app);
+    writeFileSync(inside(`${id}.desktop`), desktopEntry({ id, name, program: inside(name), icon: icon && inside(`${id}.png`), urlSchemes }));
+    return app;
+  }
   const icon = await makeIcon(folder, settings.app, target, resources, log);
   writeFileSync(join(contents, "Info.plist"), infoPlist({ ...settings.app, updates: options.updates ? settings.app.updates : undefined, executable: target.name, name, minimumVersion: target.minimumVersion, icon }));
   await run("codesign", "codesign", ["--force", "--sign", "-", app], folder, (line) => log(`[sign] ${line}`));

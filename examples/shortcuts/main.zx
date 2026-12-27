@@ -4,22 +4,28 @@
 // global shortcut, which runs whichever app is in front. Another app's global
 // shortcut on the same key wins over a window's.
 import console from "std/console";
+import { target } from "std/target";
 import { Insets, Style } from "layout";
 import { App, Column, GlobalShortcut, Text, TextArea, View, signal } from "zapp";
 import { Window, WindowRef, WindowShortcut } from "zapp/window";
 import { Key, Shortcut } from "zapp/menu";
 
+// A key as this platform's keyboards name it.
+function keys(mac: String, other: String): String {
+  return target.macos ? mac : other;
+}
+
 function run(): i32 {
   let app = App.create();
-  const text = signal("Edit this, then press ⌘S.");
-  const saved = signal("Edit this, then press ⌘S.");
+  const text = signal(`Edit this, then press ${keys("⌘S", "Ctrl+S")}.`);
+  const saved = signal(text.get());
   const presses = signal(i32(0));
   const window = new WindowRef();
   // ⌃⌥⌘J from any app brings the window forward. Another app can hold the
   // same key: one press can run both. macOS refuses only a key this app already
   // registered.
   const registered = attempt app.globalShortcuts(Array<GlobalShortcut>(
-    GlobalShortcut({ shortcut: Shortcut({ key: Key.j, control: true, option: true }), onPress: move () => {
+    GlobalShortcut({ shortcut: Shortcut({ key: Key.j, control: true, option: true }), title: "Bring Shortcuts forward", onPress: move () => {
       presses.set(presses.get() + 1);
       window.focus();
     } })
@@ -38,9 +44,9 @@ function run(): i32 {
       )}>
       <Column style={{ padding: Insets.all(20), gap: 10 }}>
         <TextArea value={text} />
-        <Text>{text.get() == saved.get() ? "Saved" : "Edited: ⌘S saves"}</Text>
-        <Text>⌥⌘K clears the text.</Text>
-        <Text>{`⌃⌥⌘J from any app brings this window forward (pressed ${presses.get()} times).`}</Text>
+        <Text>{text.get() == saved.get() ? "Saved" : `Edited: ${keys("⌘S", "Ctrl+S")} saves`}</Text>
+        <Text>{`${keys("⌥⌘K", "Ctrl+Alt+K")} clears the text.`}</Text>
+        <Text>{`${keys("⌃⌥⌘J", "Ctrl+Alt+J")} from any app brings this window forward (pressed ${presses.get()} times).`}</Text>
       </Column>
     </Window>
   );

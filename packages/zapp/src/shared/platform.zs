@@ -2,21 +2,25 @@
 // so and answers as if the user cancelled or the system refused.
 
 import { OneshotSender } from "std/channel";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { ClipboardError, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
 import { message, open, save } from "./dialog.zs";
 import { firstOf, schemeOf } from "./files.zs";
 import { popUpPageMenu } from "./menu.zs";
 import { missing } from "./missing.zs";
+import names from "./names.h";
+@if(!target.linux)
 import native from "./native.h";
-import { noticeOf, systemName, trashName } from "./system.zs";
+@if(target.linux)
+import native from "../linux/native.zs";
+import { answerText, noticeOf, showNotice, systemName, trashName } from "./system.zs";
 
 @thread(main)
 export struct SharedPlatform implements Platform {
   function readClipboardText(): Option<String> {
     if (native.zapp_clipboard_read() == 0) return Option.none;
-    const text = native.zapp_got();
-    return Option.some(String.from(text));
+    return Option.some(answerText());
   }
 
   function writeClipboardText(in text: String): void throws ClipboardError {
@@ -54,15 +58,15 @@ export struct SharedPlatform implements Platform {
   }
 
   function openFile(in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void {
-    open(native.ZAPP_OPEN_FILE, in options, window, move (paths: Option<Array<String>>): void => done(firstOf(paths)));
+    open(names.ZAPP_OPEN_FILE, in options, window, move (paths: Option<Array<String>>): void => done(firstOf(paths)));
   }
 
   function openFiles(in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<Array<String>>) => void): void {
-    open(native.ZAPP_OPEN_FILES, in options, window, done);
+    open(names.ZAPP_OPEN_FILES, in options, window, done);
   }
 
   function openDirectory(in options: OpenDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void {
-    open(native.ZAPP_OPEN_FOLDER, in options, window, move (paths: Option<Array<String>>): void => done(firstOf(paths)));
+    open(names.ZAPP_OPEN_FOLDER, in options, window, move (paths: Option<Array<String>>): void => done(firstOf(paths)));
   }
 
   function saveFile(in options: SaveDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void {
@@ -78,7 +82,7 @@ export struct SharedPlatform implements Platform {
   }
 
   function zoomWindow(window: isize): void {
-    const zoomed = (native.zapp_state(i32(window)) & native.ZAPP_ZOOMED) != 0;
+    const zoomed = (native.zapp_state(i32(window)) & names.ZAPP_ZOOMED) != 0;
     native.zapp_zoom(i32(window), zoomed ? 0 : 1);
   }
 
@@ -95,11 +99,11 @@ export struct SharedPlatform implements Platform {
   }
 
   function startDraggingWindow(window: isize): void {
-    missing("Dragging a window by its page");
+    native.zapp_drag(i32(window));
   }
 
   function doubleClickTitleBar(window: isize): void {
-    missing("Dragging a window by its page");
+    native.zapp_title_press(i32(window));
   }
 
   function popUpMenu(window: isize, in popup: PagePopup): Option<i32> {
@@ -107,7 +111,7 @@ export struct SharedPlatform implements Platform {
   }
 
   function notificationPermission(answer: OneshotSender<NotificationPermission>): void {
-    const sent = attempt answer.send(native.zapp_notice_allowed() == native.ZAPP_ALLOWED ? NotificationPermission.granted : NotificationPermission.denied);
+    const sent = attempt answer.send(native.zapp_notice_allowed() == names.ZAPP_ALLOWED ? NotificationPermission.granted : NotificationPermission.denied);
   }
 
   // Nothing asks: an app may, until the user turns it off in the system's settings.
@@ -118,14 +122,13 @@ export struct SharedPlatform implements Platform {
   function postNotification(in notification: Notification, answer: OneshotSender<String>): void {
     const allowed = native.zapp_notice_allowed();
     let problem = "";
-    if (allowed == native.ZAPP_NAMELESS) {
+    if (allowed == names.ZAPP_NAMELESS) {
       problem = "notifications need the app's id, which zapp dev and zapp build put in the app";
-    } else if (allowed == native.ZAPP_REFUSED) {
+    } else if (allowed == names.ZAPP_REFUSED) {
       problem = "the system's settings don't let this app show notifications";
     } else {
       const notice = noticeOf(in notification);
-      const refusal = native.zapp_notice_show(notification.id, notice);
-      problem = String.from(refusal);
+      problem = showNotice(in notification.id, in notice);
     }
     const sent = attempt answer.send(move problem);
   }

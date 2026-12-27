@@ -13,6 +13,7 @@ export type AppSettings = {
   icon?: string; // a square .png here, at least 1024 pixels wide, that any platform can use
   macos?: MacOSSettings;
   windows?: WindowsSettings;
+  linux?: LinuxSettings;
   urlSchemes?: string[]; // links like notes://open/1 open the app and reach app.onOpenURL
   dock?: boolean; // false: the app starts with no Dock icon or menu bar, as a menu bar app does
   updates?: string; // the web folder that serves what zapp package puts in build/updates
@@ -25,6 +26,10 @@ export type MacOSSettings = {
 
 export type WindowsSettings = {
   winui?: "shared"; // the app uses the PC's copy of WinUI, and zapp package puts none in the setup
+};
+
+export type LinuxSettings = {
+  appImage?: boolean; // true: zapp package makes an AppImage beside the .deb
 };
 
 export type BuildSettings = {
@@ -73,7 +78,7 @@ export const bundleID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 export const urlScheme = /^[a-z][a-z0-9+.-]*$/;
 
 function parseApp(app: Record<string, unknown>): AppSettings {
-  only(app, ["id", "name", "version", "icon", "macos", "windows", "urlSchemes", "dock", "updates"], "app.");
+  only(app, ["id", "name", "version", "icon", "macos", "windows", "linux", "urlSchemes", "dock", "updates"], "app.");
   if (typeof app.id !== "string" || !bundleID.test(app.id)) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
@@ -98,6 +103,7 @@ function parseApp(app: Record<string, unknown>): AppSettings {
   }
   if (app.macos !== undefined) parsed.macos = parseMacOS(record(app.macos, "app.macos"));
   if (app.windows !== undefined) parsed.windows = parseWindows(record(app.windows, "app.windows"));
+  if (app.linux !== undefined) parsed.linux = parseLinux(record(app.linux, "app.linux"));
   if (app.urlSchemes !== undefined) {
     const schemes = app.urlSchemes;
     if (!Array.isArray(schemes) || !schemes.every((scheme) => typeof scheme === "string" && urlScheme.test(scheme))) {
@@ -134,6 +140,13 @@ function parseWindows(windows: Record<string, unknown>): WindowsSettings {
     throw new SettingsError(`zapp.json: "app.windows.winui" can only be "shared", for a small setup that uses the PC's WinUI; leave it out to put WinUI in the setup`);
   }
   return { winui: "shared" };
+}
+
+function parseLinux(linux: Record<string, unknown>): LinuxSettings {
+  only(linux, ["appImage"], "app.linux.");
+  if (linux.appImage === undefined) return {};
+  if (typeof linux.appImage !== "boolean") throw new SettingsError(`zapp.json: "app.linux.appImage" must be true or false`);
+  return { appImage: linux.appImage };
 }
 
 function parseBuild(build: Record<string, unknown>): BuildSettings {

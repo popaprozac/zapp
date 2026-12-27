@@ -49,7 +49,9 @@ test("a bad version or icon is an error, and so is a platform Zapp has no settin
   expect(app({ macos: { dock: false } })).toThrow(`unknown field "app.macos.dock"`);
   expect(app({ windows: { winui: "none" } })).toThrow(`"app.windows.winui" can only be "shared"`);
   expect(app({ windows: { icon: "icon.png" } })).toThrow(`unknown field "app.windows.icon"`);
-  expect(app({ linux: {} })).toThrow(`unknown field "app.linux"`);
+  expect(app({ linux: { appImage: "yes" } })).toThrow(`"app.linux.appImage" must be true or false`);
+  expect(app({ linux: { icon: "icon.png" } })).toThrow(`unknown field "app.linux.icon"`);
+  expect(app({ ios: {} })).toThrow(`unknown field "app.ios"`);
 });
 
 test("a bad bundle identifier, name, or resource path is an error", () => {

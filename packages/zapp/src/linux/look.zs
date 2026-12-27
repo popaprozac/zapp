@@ -1,0 +1,182 @@
+// How a text, a button and a box look on Linux, as zapp_style takes it:
+// "<style classes>|<CSS declarations>". GNOME's own classes and named colors
+// follow light, dark and the user's accent by themselves. Plain text, no GTK
+// calls.
+
+import { Box, ButtonKind, Color, ControlSize, Font, FontWeight, Rgb, Shadow, SystemFont, TextStyle } from "../host.zs";
+import { byteOf } from "../shared/color.zs";
+
+// `dark` picks an adaptive color's side: make the style again when it changes.
+export function textLook(in font: Font, in color: Color, dark: boolean): String {
+  let classes = "body";
+  let css = "";
+  match (in font) {
+    text(style) => classes = styleName(style);
+    system(face) => css = faceCss(face);
+    monospaced(face) => css = `font-family: monospace; ${faceCss(face)}`;
+    custom(face) => css = `font-family: "${face.family}"; font-size: ${f64(face.size)}px; `;
+  }
+  return `${classes}|${css}color: ${brush(in color, dark)};`;
+}
+
+export function buttonLook(kind: ButtonKind, size: ControlSize): String {
+  const name = match (kind) {
+    standard => "";
+    primary => "suggested-action";
+    destructive => "destructive-action";
+    plain => "flat";
+  };
+  return `${name}|${sizeCss(size)}`;
+}
+
+// Names in GNOME's icon theme, but for the last two, which views.zs draws.
+export const backIcon: String = "go-previous-symbolic";
+export const sidebarIcon: String = "sidebar";
+export const inspectorIcon: String = "inspector";
+
+export function iconLook(): String {
+  return "flat image-button|";
+}
+
+// GNOME's buttons mark hover and press over whatever color they have.
+export function buttonTint(kind: ButtonKind, in color: Color, dark: boolean): String {
+  const tint = paint(in color, dark);
+  match (kind) {
+    plain => return `color: ${tint};`;
+    _ => return `background-color: ${tint}; color: ${onTint(in color, dark)};`;
+  }
+}
+
+export function plainTint(): String {
+  return "";
+}
+
+function onTint(in color: Color, dark: boolean): String {
+  match (in color) {
+    rgb(value) => return isLight(value) ? "black" : "white";
+    adaptive(pair) => return isLight(dark ? pair.dark : pair.light) ? "black" : "white";
+    accent => return "@accent_fg_color";
+    danger => return "@error_fg_color";
+    success => return "@success_fg_color";
+    warning => return "@warning_fg_color";
+    label => return "@window_bg_color";
+    secondaryLabel => return "@window_bg_color";
+    _ => return "@window_fg_color";
+  }
+}
+
+function isLight(color: Rgb): boolean {
+  return color.red * 0.299 + color.green * 0.587 + color.blue * 0.114 > 0.6;
+}
+
+export function fieldLook(size: ControlSize): String {
+  return `|${sizeCss(size)}`;
+}
+
+export function choiceLook(size: ControlSize): String {
+  return `|${sizeCss(size)}`;
+}
+
+export function checkboxLook(size: ControlSize): String {
+  return `|${sizeCss(size)}`;
+}
+
+function sizeCss(size: ControlSize): String {
+  match (size) {
+    small => return "font-size: 12px; min-height: 20px; padding: 2px 8px;";
+    regular => return "";
+    large => return "font-size: 16px; min-height: 32px; padding: 6px 16px;";
+  }
+}
+
+// What a container paints, or "" when it paints nothing.
+export function boxLook(in box: Box, dark: boolean): String {
+  if (isClear(in box.background) && box.border.width <= 0 && shadowRise(box.shadow) == 0) return "";
+  const shadow = match (box.shadow) {
+    none => "";
+    small => " box-shadow: 0 1px 3px rgba(0,0,0,0.18);";
+    medium => " box-shadow: 0 2px 10px rgba(0,0,0,0.22);";
+    large => " box-shadow: 0 8px 28px rgba(0,0,0,0.30);";
+  };
+  const border = box.border.width <= 0 ? "" : ` border: ${f64(box.border.width)}px solid ${paint(in box.border.color, dark)};`;
+  return `background-color: ${paint(in box.background, dark)}; border-radius: ${f64(box.radius)}px;${border}${shadow}`;
+}
+
+// Only whether it has a shadow: boxLook's CSS draws it.
+export function shadowRise(shadow: Shadow): f32 {
+  match (shadow) {
+    none => return 0;
+    _ => return 1;
+  }
+}
+
+function isClear(in color: Color): boolean {
+  match (in color) {
+    clear => return true;
+    _ => return false;
+  }
+}
+
+// A color an area is filled with: the accent has another shade for text.
+function paint(in color: Color, dark: boolean): String {
+  match (in color) {
+    accent => return "@accent_bg_color";
+    danger => return "@error_bg_color";
+    success => return "@success_bg_color";
+    warning => return "@warning_bg_color";
+    _ => return brush(in color, dark);
+  }
+}
+
+// A list's rows are as high as Zapp asks; views.zs reads the number.
+export function rowLook(height: f32): String {
+  return `${f64(height)}`;
+}
+
+function styleName(style: TextStyle): String {
+  match (style) {
+    largeTitle => return "title-1";
+    title => return "title-2";
+    subtitle => return "title-4";
+    headline => return "heading";
+    body => return "body";
+    callout => return "body";
+    caption => return "caption";
+  }
+}
+
+function faceCss(face: SystemFont): String {
+  const weight = match (face.weight) {
+    regular => "400";
+    medium => "500";
+    semibold => "600";
+    bold => "700";
+  };
+  return `font-size: ${f64(face.size)}px; font-weight: ${weight}; `;
+}
+
+function brush(in color: Color, dark: boolean): String {
+  match (in color) {
+    label => return "@window_fg_color";
+    secondaryLabel => return "alpha(@window_fg_color,0.65)";
+    tertiaryLabel => return "alpha(@window_fg_color,0.4)";
+    accent => return "@accent_color";
+    onAccent => return "@accent_fg_color";
+    background => return "@window_bg_color";
+    surface => return "@card_bg_color";
+    selection => return "alpha(@window_fg_color,0.08)";
+    separator => return "alpha(@window_fg_color,0.15)";
+    fill => return "alpha(@window_fg_color,0.10)";
+    danger => return "@error_color";
+    success => return "@success_color";
+    warning => return "@warning_color";
+    link => return "@accent_color";
+    clear => return "transparent";
+    rgb(value) => return rgba(value);
+    adaptive(pair) => return rgba(dark ? pair.dark : pair.light);
+  }
+}
+
+function rgba(color: Rgb): String {
+  return `rgba(${byteOf(color.red)},${byteOf(color.green)},${byteOf(color.blue)},${f64(color.alpha)})`;
+}

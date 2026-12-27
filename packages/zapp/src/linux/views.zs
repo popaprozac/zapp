@@ -1,0 +1,915 @@
+// The views: each kind is GTK's or libadwaita's own control.
+@thread(main);
+
+import math from "std/math";
+import names from "../shared/names.h";
+import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, picked, presenterOf, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
+import gnome from "./gnome.h";
+import { askMenu, modifiersFrom } from "./menus.zs";
+import { dropPage } from "./pages.zs";
+import { changeRows, fillRow, leaveRow, makeList, selectRows } from "./rows.zs";
+import { pathOf } from "./system.zs";
+import { canvas, measure, whole } from "./windows.zs";
+
+function pressed(window: i32, view: i32): void {
+  tell(names.ZAPP_PRESSED, window, view, "");
+}
+
+function edited(window: i32, view: i32, text: String): void {
+  if (desk().quiet == 0) tell(names.ZAPP_EDITED, window, view, text);
+}
+
+// Return in a field.
+function done(window: i32, view: i32): void {
+  match (windowAt(window)) {
+    some(found) => {
+      match (viewIn(in found, view)) {
+        some(field) => {
+          if (field.submits) tell(names.ZAPP_SUBMITTED, window, view, "");
+          else tell(names.ZAPP_DEFAULT, window, presenterOf(in found, view), "");
+        }
+        none => {}
+      }
+    }
+    none => {}
+  }
+}
+
+function chosen(window: i32, view: i32, at: u32): void {
+  picked(window, view, at == gnome.GTK_INVALID_LIST_POSITION() ? -1 : f64(at));
+}
+
+function button(window: i32, view: i32): gnome.GObject {
+  const made = gnome.gtk_button_new();
+  gnome.gtk_button_on_clicked(made, move (self) => pressed(window, view));
+  return made;
+}
+
+function label(): gnome.GObject {
+  const made = gnome.gtk_label_new("");
+  gnome.gtk_label_set_wrap(made, 1);
+  gnome.gtk_label_set_wrap_mode(made, gnome.PANGO_WRAP_WORD_CHAR);
+  gnome.gtk_label_set_xalign(made, 0);
+  gnome.gtk_label_set_yalign(made, 0);
+  const plain = gnome.pango_attr_list_from_string("0 -1 insert-hyphens false");
+  gnome.gtk_label_set_attributes(made, plain);
+  return made;
+}
+
+function field(window: i32, view: i32): gnome.GObject {
+  const made = gnome.gtk_entry_new();
+  gnome.gtk_editable_on_changed(made, move (self) => {
+    const text = gnome.gtk_editable_get_text(self);
+    edited(window, view, String.from(text));
+  });
+  gnome.gtk_entry_on_activate(made, move (self) => done(window, view));
+  return made;
+}
+
+function area(window: i32, view: i32): gnome.GObject {
+  const made = gnome.gtk_text_view_new();
+  gnome.gtk_text_view_set_wrap_mode(made, gnome.GTK_WRAP_WORD_CHAR);
+  gnome.gtk_text_view_set_left_margin(made, 8);
+  gnome.gtk_text_view_set_top_margin(made, 8);
+  const buffer = gnome.gtk_text_view_get_buffer(made);
+  gnome.gtk_text_buffer_on_changed(buffer, move (self) => {
+    const text = gnome.gtk_text_buffer_get_all_text(self);
+    edited(window, view, String.from(text));
+  });
+  return made;
+}
+
+function stepper(window: i32, view: i32): gnome.GObject {
+  const made = gnome.gtk_box_new(gnome.GTK_ORIENTATION_HORIZONTAL, 0);
+  gnome.gtk_widget_add_css_class(made, "linked");
+  const less = gnome.gtk_button_new_from_icon_name("list-remove-symbolic");
+  const more = gnome.gtk_button_new_from_icon_name("list-add-symbolic");
+  gnome.gtk_button_on_clicked(less, move (self) => picked(window, view, -1));
+  gnome.gtk_button_on_clicked(more, move (self) => picked(window, view, 1));
+  gnome.gtk_box_append(made, less);
+  gnome.gtk_box_append(made, more);
+  return made;
+}
+
+function calendar(window: i32, view: i32): gnome.GObject {
+  const made = gnome.gtk_calendar_new();
+  gnome.gtk_calendar_on_day_selected(made, move (self) => {
+    const date = gnome.gtk_calendar_get_date(self);
+    showDay(window, view, date);
+    const year = gnome.g_date_time_get_year(date);
+    const month = gnome.g_date_time_get_month(date);
+    picked(window, view, f64(year * 10000 + month * 100 + gnome.g_date_time_get_day_of_month(date)));
+  });
+  return made;
+}
+
+// The day on a field that opens a calendar.
+function showDay(window: i32, view: i32, date: gnome.GDateTime): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      if (own.kind != names.ZAPP_DATE) return;
+      const text = gnome.g_date_time_format(date, "%x");
+      if (text == null) return;
+      const day = String.from(text);
+      gnome.gtk_menu_button_set_label(own.outer, day);
+    }
+    none => {}
+  }
+}
+
+function busyBar(window: i32, view: i32): gnome.GObject {
+  const made = gnome.gtk_progress_bar_new();
+  gnome.g_timeout_add_full(0, 100, move () => {
+    match (viewAt(window, view)) {
+      some(own) => {
+        if (gnome.gtk_widget_get_mapped(own.outer) != 0) gnome.gtk_progress_bar_pulse(own.outer);
+        return 1;
+      }
+      none => return 0;
+    }
+  });
+  return made;
+}
+
+function ring(window: i32, view: i32): gnome.GObject {
+  const made = gnome.gtk_drawing_area_new();
+  gnome.gtk_widget_set_size_request(made, 24, 24);
+  gnome.gtk_drawing_area_set_draw_func(made, move (self, cairo, width, height) => {
+    match (viewAt(window, view)) {
+      some(own) => {
+        let accent;
+        gnome.adw_accent_color_to_rgba(gnome.adw_style_manager_get_accent_color(gnome.adw_style_manager_get_default()), out accent);
+        const x = f64(width) / 2;
+        const y = f64(height) / 2;
+        const radius = (x < y ? x : y) - 2;
+        const turn = 6.283185307179586;
+        const part = own.most > own.least ? (own.value - own.least) / (own.most - own.least) : f64(0);
+        gnome.cairo_set_line_width(cairo, 3);
+        gnome.cairo_set_source_rgba(cairo, 0.5, 0.5, 0.5, 0.3);
+        gnome.cairo_arc(cairo, x, y, radius, 0, turn);
+        gnome.cairo_stroke(cairo);
+        gnome.gdk_cairo_set_source_rgba(cairo, accent);
+        gnome.cairo_arc(cairo, x, y, radius, -turn / 4, turn * part - turn / 4);
+        gnome.cairo_stroke(cairo);
+      }
+      none => {}
+    }
+  });
+  return made;
+}
+
+// The icon of a side pane's button, which not every icon theme has. `right` is
+// the side the pane is on.
+function paneIcon(right: boolean): gnome.GObject {
+  const icon = gnome.gtk_drawing_area_new();
+  gnome.gtk_widget_set_size_request(icon, 16, 16);
+  gnome.gtk_drawing_area_set_draw_func(icon, move (self, cairo, width, height) => {
+    const x = f64(width) / 2 - 7;
+    const y = f64(height) / 2 - 6;
+    let color;
+    gnome.gtk_widget_get_color(self, out color);
+    gnome.gdk_cairo_set_source_rgba(cairo, color);
+    gnome.cairo_set_line_width(cairo, 2);
+    gnome.cairo_rectangle(cairo, x + 1, y + 1, 12, 10);
+    gnome.cairo_stroke(cairo);
+    gnome.cairo_rectangle(cairo, right ? x + 9 : x + 1, y + 1, 4, 10);
+    gnome.cairo_fill(cairo);
+  });
+  return icon;
+}
+
+// A pressable: a container the user can click, focus and press by key.
+function pressable(window: i32, view: i32): gnome.GObject {
+  const made = canvas(window, view, gnome.GTK_ACCESSIBLE_ROLE_BUTTON);
+  gnome.gtk_widget_set_focusable(made, 1);
+  gnome.gtk_widget_add_css_class(made, "zapp-focus");
+  const over = gnome.gtk_event_controller_motion_new();
+  gnome.gtk_event_controller_motion_on_enter(over, move (self, x, y) => mark(window, view, names.ZAPP_OVER, true));
+  gnome.gtk_event_controller_motion_on_leave(over, move (self) => mark(window, view, names.ZAPP_OVER, false));
+  gnome.gtk_widget_add_controller(made, move over);
+  const click = gnome.gtk_gesture_click_new();
+  gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => mark(window, view, names.ZAPP_DOWN, true));
+  gnome.gtk_gesture_click_on_released(click, move (self, times, x, y) => {
+    match (viewAt(window, view)) {
+      some(own) => {
+        const inside = gnome.gtk_widget_contains(own.outer, x, y) != 0;
+        mark(window, view, names.ZAPP_DOWN, false);
+        if (inside) pressed(window, view);
+      }
+      none => {}
+    }
+  });
+  gnome.gtk_gesture_click_on_stopped(click, move (self) => mark(window, view, names.ZAPP_DOWN, false));
+  gnome.gtk_widget_add_controller(made, move click);
+  const focus = gnome.gtk_event_controller_focus_new();
+  gnome.gtk_event_controller_focus_on_enter(focus, move (self) => mark(window, view, names.ZAPP_FOCUS, true));
+  gnome.gtk_event_controller_focus_on_leave(focus, move (self) => mark(window, view, names.ZAPP_FOCUS, false));
+  gnome.gtk_widget_add_controller(made, move focus);
+  const keys = gnome.gtk_event_controller_key_new();
+  gnome.gtk_event_controller_key_on_key_pressed(keys, move (self, value, code, state) => {
+    const key = i32(value);
+    if (modifiersFrom(state) != 0 || (key != gnome.GDK_KEY_Return && key != gnome.GDK_KEY_KP_Enter && key != gnome.GDK_KEY_space)) return 0;
+    pressed(window, view);
+    return 1;
+  });
+  gnome.gtk_widget_add_controller(made, move keys);
+  return made;
+}
+
+function mark(window: i32, view: i32, bit: i32, on: boolean): void {
+  match (viewAt(window, view)) {
+    some(found) => {
+      let own = found;
+      const before = own.side;
+      const marked = (before & bit) != 0;
+      if (marked == on) return;
+      own.side = on ? before + bit : before - bit;
+      tellNumber(names.ZAPP_PICKED, window, view, f64(own.side));
+    }
+    none => {}
+  }
+}
+
+// A container that takes files.
+function drop(window: i32, view: i32): gnome.GObject {
+  const made = canvas(window, view, gnome.GTK_ACCESSIBLE_ROLE_GENERIC);
+  const target = gnome.gtk_drop_target_new(gnome.gdk_file_list_get_type(), gnome.GDK_ACTION_COPY);
+  gnome.gtk_drop_target_on_enter(target, move (self, x, y) => {
+    picked(window, view, 1);
+    return gnome.GDK_ACTION_COPY;
+  });
+  gnome.gtk_drop_target_on_leave(target, move (self) => picked(window, view, 0));
+  gnome.gtk_drop_target_on_drop(target, move (self, value, x, y) => {
+    picked(window, view, 0);
+    const dropped = gnome.g_value_get_boxed(value);
+    if (dropped == null) return 0;
+    const files = gnome.gdk_file_list_get_files(dropped);
+    let lines = "";
+    let index: u32 = 0;
+    while (true) {
+      const file = gnome.g_slist_nth_data(files, index);
+      if (file == null) break;
+      const path = pathOf(file);
+      if (path != "") lines = lines == "" ? path : `${lines}\n${path}`;
+      index = index + 1;
+    }
+    if (lines != "") tell(names.ZAPP_FILES, window, view, lines);
+    return 1;
+  });
+  gnome.gtk_widget_add_controller(made, move target);
+  return made;
+}
+
+// A line the user drags sideways.
+function divider(window: i32, view: i32): gnome.GObject {
+  const made = canvas(window, view, gnome.GTK_ACCESSIBLE_ROLE_GENERIC);
+  gnome.gtk_widget_add_css_class(made, "zapp-line");
+  gnome.gtk_widget_set_cursor_from_name_or_null(made, "col-resize");
+  const drag = gnome.gtk_gesture_drag_new();
+  gnome.gtk_gesture_drag_on_drag_begin(drag, move (self, x, y) => {
+    match (viewAt(window, view)) {
+      some(found) => {
+        let own = found;
+        own.grabbed = math.toF32(x);
+      }
+      none => {}
+    }
+  });
+  gnome.gtk_gesture_drag_on_drag_update(drag, move (self, dx, dy) => {
+    let x: f64;
+    let y: f64;
+    gnome.gtk_gesture_drag_get_start_point(self, out x, out y);
+    match (viewAt(window, view)) {
+      some(own) => tellNumber(names.ZAPP_PICKED, window, view, f64(own.x) + x + dx - f64(own.grabbed));
+      none => {}
+    }
+  });
+  gnome.gtk_widget_add_controller(made, move drag);
+  return made;
+}
+
+function popover(window: i32, view: i32): gnome.GObject {
+  const made = gnome.gtk_popover_new();
+  gnome.gtk_popover_on_closed(made, move (self) => {
+    match (viewAt(window, view)) {
+      some(found) => {
+        if (!found.open) return;
+        let own = found;
+        own.open = false;
+        tell(names.ZAPP_DISMISSED, window, view, "");
+      }
+      none => {}
+    }
+  });
+  return made;
+}
+
+function sheet(window: i32, view: i32): gnome.GObject {
+  const made = gnome.adw_dialog_new();
+  gnome.adw_dialog_set_can_close(made, 0);   // Z closes it
+  gnome.adw_dialog_on_close_attempt(made, move (self) => { tell(names.ZAPP_DISMISSED, window, view, ""); });
+  return made;
+}
+
+function scroller(inner: gnome.GObject): gnome.GObject {
+  const made = gnome.gtk_scrolled_window_new();
+  gnome.gtk_scrolled_window_set_child(made, inner);
+  return made;
+}
+
+function newView(kind: i32, parent: i32, outer: gnome.GObject, inner: gnome.GObject): LinuxView {
+  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0 });
+}
+
+function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
+  if (kind == names.ZAPP_AREA) {
+    const inner = area(window, view);
+    const outer = scroller(inner);
+    gnome.gtk_widget_add_css_class(outer, "card");
+    return newView(kind, parent, outer, inner);
+  }
+  if (kind == names.ZAPP_DATE) {
+    const inner = calendar(window, view);
+    const opens = gnome.gtk_popover_new();
+    gnome.gtk_popover_set_child(opens, inner);
+    const outer = gnome.gtk_menu_button_new();
+    gnome.gtk_menu_button_set_popover(outer, opens);
+    return newView(kind, parent, outer, inner);
+  }
+  if (kind == names.ZAPP_COMBO) {
+    const model = gnome.gtk_string_list_new(null);
+    const outer = gnome.gtk_drop_down_new(copy model, null);
+    gnome.gtk_drop_down_on_notify_selected(outer, move (self, what) => chosen(window, view, gnome.gtk_drop_down_get_selected(self)));
+    let made = newView(kind, parent, outer, outer);
+    made.model = Option.some(model);
+    return made;
+  }
+  if (kind == names.ZAPP_LIST) {
+    const model = gnome.gtk_string_list_new(null);
+    const inner = makeList(window, view, model);
+    let made = newView(kind, parent, scroller(inner), inner);
+    made.model = Option.some(model);
+    return made;
+  }
+  const outer = control(window, view, kind);
+  return newView(kind, parent, outer, outer);
+}
+
+function control(window: i32, view: i32, kind: i32): gnome.GObject {
+  if (kind == names.ZAPP_TEXT) return label();
+  if (kind == names.ZAPP_BUTTON) return button(window, view);
+  if (kind == names.ZAPP_FIELD) return field(window, view);
+  if (kind == names.ZAPP_CHECKBOX) {
+    const made = gnome.gtk_check_button_new();
+    gnome.gtk_check_button_on_toggled(made, move (self) => picked(window, view, f64(gnome.gtk_check_button_get_active(self))));
+    return made;
+  }
+  if (kind == names.ZAPP_SWITCH) {
+    const made = gnome.gtk_switch_new();
+    gnome.gtk_switch_on_notify_active(made, move (self, what) => picked(window, view, f64(gnome.gtk_switch_get_active(self))));
+    return made;
+  }
+  if (kind == names.ZAPP_SLIDER) {
+    const made = gnome.gtk_scale_new_with_range(gnome.GTK_ORIENTATION_HORIZONTAL, 0, 1, 0.01);
+    gnome.gtk_range_on_value_changed(made, move (self) => picked(window, view, gnome.gtk_range_get_value(self)));
+    return made;
+  }
+  if (kind == names.ZAPP_STEPPER) return stepper(window, view);
+  if (kind == names.ZAPP_CALENDAR) return calendar(window, view);
+  if (kind == names.ZAPP_SEGMENTS || kind == names.ZAPP_TABS) {
+    const made = gnome.adw_toggle_group_new();
+    gnome.adw_toggle_group_on_notify_active(made, move (self, what) => chosen(window, view, gnome.adw_toggle_group_get_active(self)));
+    return made;
+  }
+  if (kind == names.ZAPP_BAR) return gnome.gtk_progress_bar_new();
+  if (kind == names.ZAPP_BUSY_BAR) return busyBar(window, view);
+  if (kind == names.ZAPP_BUSY_RING) return gnome.adw_spinner_new();
+  if (kind == names.ZAPP_RING) return ring(window, view);
+  if (kind == names.ZAPP_IMAGE) return gnome.gtk_picture_new();
+  if (kind == names.ZAPP_SCROLL) {
+    const made = gnome.gtk_scrolled_window_new();
+    gnome.gtk_scrolled_window_set_policy(made, gnome.GTK_POLICY_NEVER, gnome.GTK_POLICY_AUTOMATIC);
+    return made;
+  }
+  if (kind == names.ZAPP_WEB) return gnome.adw_bin_new();   // zapp_page fills it
+  if (kind == names.ZAPP_POPOVER) return popover(window, view);
+  if (kind == names.ZAPP_SHEET) return sheet(window, view);
+  if (kind == names.ZAPP_PRESSABLE) return pressable(window, view);
+  if (kind == names.ZAPP_DROP) return drop(window, view);
+  if (kind == names.ZAPP_DIVIDER) return divider(window, view);
+  return canvas(window, view, gnome.GTK_ACCESSIBLE_ROLE_GENERIC);
+}
+
+export function zapp_add(number: i32, view: i32, parent: i32, kind: i32): void {
+  match (windowAt(number)) {
+    some(found) => {
+      let window = found;
+      while (window.views.length <= usize(view)) {
+        window.views.push(Option.none);
+      }
+      const made = makeView(number, view, parent, kind);
+      window.views[usize(view)] = Option.some(made);
+      gnome.g_object_set_data(made.outer, VIEW, isize(view) + 1);
+      put(in window, made, view);
+    }
+    none => {}
+  }
+}
+
+function put(in window: LinuxWindow, view: LinuxView, number: i32): void {
+  if (view.kind == names.ZAPP_SHEET) return;   // zapp_frame shows it over the window
+  if (view.kind == names.ZAPP_POPOVER) {
+    gnome.gtk_widget_set_parent(view.outer, window.root);
+    return;
+  }
+  match (viewIn(in window, view.parent)) {
+    some(around) => {
+      if (around.kind == names.ZAPP_LIST) fillRow(view, number);
+      else if (around.kind == names.ZAPP_SCROLL) gnome.gtk_scrolled_window_set_child(around.outer, view.outer);
+      else if (around.kind == names.ZAPP_POPOVER) gnome.gtk_popover_set_child(around.outer, view.outer);
+      else if (around.kind == names.ZAPP_SHEET) gnome.adw_dialog_set_child(around.outer, view.outer);
+      else gnome.gtk_widget_set_parent(view.outer, around.inner);
+    }
+    none => gnome.gtk_widget_set_parent(view.outer, window.root);
+  }
+}
+
+export function zapp_remove(number: i32, view: i32): void {
+  match (windowAt(number)) {
+    some(found) => {
+      match (viewIn(in found, view)) {
+        some(own) => {
+          takeOut(in found, own, view);
+          dropPage(own);
+          let window = found;
+          window.views[usize(view)] = Option.none;
+        }
+        none => {}
+      }
+    }
+    none => {}
+  }
+}
+
+function takeOut(in window: LinuxWindow, view: LinuxView, number: i32): void {
+  if (view.row >= 0) leaveRow(view, number);
+  if (view.kind == names.ZAPP_SHEET) {
+    closeSheet(view);
+    return;
+  }
+  if (view.tool) {
+    const box = gnome.gtk_widget_get_parent(view.outer);
+    if (box != null) gnome.gtk_box_remove(box, view.outer);
+    return;
+  }
+  match (viewIn(in window, view.parent)) {
+    some(around) => {
+      if (around.kind == names.ZAPP_SCROLL) gnome.gtk_scrolled_window_set_child(around.outer, null);
+      else if (around.kind == names.ZAPP_POPOVER) gnome.gtk_popover_set_child(around.outer, null);
+      else if (around.kind == names.ZAPP_SHEET) gnome.adw_dialog_set_child(around.outer, null);
+      else gnome.gtk_widget_unparent(view.outer);
+    }
+    none => gnome.gtk_widget_unparent(view.outer);
+  }
+}
+
+function closeSheet(view: LinuxView): void {
+  if (!view.open) return;
+  let sheet = view;
+  sheet.open = false;
+  gnome.adw_dialog_force_close(sheet.outer);
+}
+
+// Moves an item of the toolbar into the title bar, where GNOME's apps have
+// theirs. It keeps its own size there.
+export function zapp_tool(number: i32, view: i32, place: i32): void {
+  match (windowAt(number)) {
+    some(window) => {
+      match (viewIn(in window, view)) {
+        some(own) => {
+          if (own.tool) return;
+          let item = own;
+          item.tool = true;
+          gnome.gtk_widget_unparent(item.outer);
+          gnome.gtk_widget_set_valign(item.outer, gnome.GTK_ALIGN_CENTER);
+          if (item.kind == names.ZAPP_FIELD) {
+            gnome.gtk_editable_set_width_chars(item.outer, 8);
+            gnome.gtk_editable_set_max_width_chars(item.outer, 24);
+          }
+          if (place == names.ZAPP_LEADS) gnome.gtk_box_prepend(window.starts, item.outer);
+          else if (place == names.ZAPP_ENDS) gnome.gtk_box_append(window.ends, item.outer);
+          else gnome.gtk_box_append(window.starts, item.outer);
+        }
+        none => {}
+      }
+    }
+    none => {}
+  }
+}
+
+export function zapp_text(window: i32, view: i32, in text: String): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      hush(1);
+      setText(in own, in text);
+      hush(-1);
+    }
+    none => {}
+  }
+}
+
+function setText(in view: LinuxView, in text: String): void {
+  if (view.kind == names.ZAPP_TEXT) gnome.gtk_label_set_text(view.outer, text);
+  if (view.kind == names.ZAPP_BUTTON) {
+    if (text == "sidebar" || text == "inspector") gnome.gtk_button_set_child(view.outer, paneIcon(text == "inspector"));   // look.zs's
+    else if (isIcon(in view)) gnome.gtk_button_set_icon_name(view.outer, text);
+    else gnome.gtk_button_set_label(view.outer, text);
+  }
+  if (view.kind == names.ZAPP_CHECKBOX) gnome.gtk_check_button_set_label_or_null(view.outer, text);
+  if (view.kind == names.ZAPP_FIELD) {
+    gnome.gtk_editable_set_text(view.outer, text);
+    gnome.gtk_editable_set_position(view.outer, -1);
+  }
+  if (view.kind == names.ZAPP_AREA) {
+    const buffer = gnome.gtk_text_view_get_buffer(view.inner);
+    gnome.gtk_text_buffer_set_text(buffer, text, -1);
+  }
+}
+
+function isIcon(in view: LinuxView): boolean {
+  return gnome.gtk_widget_has_css_class(view.outer, "image-button") != 0;
+}
+
+export function zapp_placeholder(window: i32, view: i32, in text: String): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      if (own.kind == names.ZAPP_FIELD) gnome.gtk_entry_set_placeholder_text_or_null(own.outer, text);
+    }
+    none => {}
+  }
+}
+
+export function zapp_style(window: i32, view: i32, in look: String): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      let styled = own;
+      if (own.kind == names.ZAPP_LIST) {
+        const height = gnome.g_ascii_strtod(look, null);   // its rows'
+        styled.grabbed = math.toF32(height);
+      } else {
+        const text = own.kind == names.ZAPP_AREA ? copy own.inner : copy own.outer;
+        styled.style = dress(text, copy own.style, in look);
+      }
+    }
+    none => {}
+  }
+}
+
+export function zapp_tint(window: i32, view: i32, in look: String): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      let tinted = own;
+      tinted.tint = dress(own.outer, copy own.tint, in look);
+    }
+    none => {}
+  }
+}
+
+export function zapp_box(window: i32, view: i32, in look: String, rise: f32, radius: f32, edge: f32, cuts: i32): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      let boxed = own;
+      boxed.box = dress(own.outer, copy own.box, in look);
+      boxed.edge = edge;
+      clip(in own, cuts);
+    }
+    none => {}
+  }
+}
+
+function clip(in view: LinuxView, on: i32): void {
+  gnome.gtk_widget_set_overflow(view.outer, on != 0 ? gnome.GTK_OVERFLOW_HIDDEN : gnome.GTK_OVERFLOW_VISIBLE);
+}
+
+export function zapp_fade(window: i32, view: i32, opacity: f64, seconds: f64): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      let faded = own;
+      const moves = seconds > 0 ? `transition:all ${seconds}s ease-in-out;` : "";
+      const look = seconds > 0 || opacity < 1 ? `opacity:${opacity};${moves}` : "";
+      faded.fade = dress(own.outer, copy own.fade, in look);
+    }
+    none => {}
+  }
+}
+
+export function zapp_set(window: i32, view: i32, what: i32, value: i32): void {
+  match (viewAt(window, view)) {
+    some(own) => setPart(window, view, own, what, value);
+    none => {}
+  }
+}
+
+function setPart(window: i32, number: i32, view: LinuxView, what: i32, value: i32): void {
+  let own = view;
+  const outer = own.outer;
+  if (what == names.ZAPP_ENABLED) gnome.gtk_widget_set_sensitive(outer, value);
+  if (what == names.ZAPP_HIDDEN) {
+    if (own.kind == names.ZAPP_POPOVER) {
+      own.open = false;
+      gnome.gtk_popover_popdown(outer);
+    } else if (own.kind == names.ZAPP_SHEET) {
+      closeSheet(own);
+    } else {
+      gnome.gtk_widget_set_visible(outer, value != 0 ? 0 : 1);
+    }
+  }
+  if (what == names.ZAPP_ALIGN) {
+    const at: f32 = value == 0 ? 0.5 : value == 1 ? 0 : 1;
+    if (own.kind == names.ZAPP_TEXT) {
+      gnome.gtk_label_set_xalign(outer, at);
+      gnome.gtk_label_set_justify(outer, value == 0 ? gnome.GTK_JUSTIFY_CENTER : value == 1 ? gnome.GTK_JUSTIFY_LEFT : gnome.GTK_JUSTIFY_RIGHT);
+    }
+    if (own.kind == names.ZAPP_FIELD) gnome.gtk_editable_set_alignment(outer, at);
+  }
+  if (what == names.ZAPP_LINES) {
+    gnome.gtk_label_set_wrap(outer, value != 1 ? 1 : 0);
+    gnome.gtk_label_set_lines(outer, value > 0 ? value : -1);
+    gnome.gtk_label_set_ellipsize(outer, value > 0 ? gnome.PANGO_ELLIPSIZE_END : gnome.PANGO_ELLIPSIZE_NONE);
+  }
+  if (what == names.ZAPP_SELECTABLE) {
+    if (own.kind == names.ZAPP_TEXT) gnome.gtk_label_set_selectable(outer, value);
+    if (own.kind == names.ZAPP_LIST && value != 0) selectRows(window, number, own);
+  }
+  if (what == names.ZAPP_SUBMITS) own.submits = value != 0;
+  if (what == names.ZAPP_DRAGS) own.drags = value != 0;
+  if (what == names.ZAPP_CLIPPED) clip(in own, value);
+  if (what == names.ZAPP_EDGE) own.side = value;
+  if (what == names.ZAPP_FILLS) gnome.gtk_picture_set_content_fit(outer, value == 1 ? gnome.GTK_CONTENT_FIT_FILL : value == 2 ? gnome.GTK_CONTENT_FIT_CONTAIN : value == 3 ? gnome.GTK_CONTENT_FIT_COVER : gnome.GTK_CONTENT_FIT_SCALE_DOWN);
+}
+
+export function zapp_number(window: i32, view: i32, what: i32, value: f64): void {
+  match (viewAt(window, view)) {
+    some(found) => {
+      let own = found;
+      if (what == names.ZAPP_VALUE) own.value = value;
+      if (what == names.ZAPP_LEAST) own.least = value;
+      if (what == names.ZAPP_MOST) own.most = value;
+      hush(1);
+      showNumber(window, view, in own, what);
+      hush(-1);
+    }
+    none => {}
+  }
+}
+
+function showNumber(window: i32, number: i32, in view: LinuxView, what: i32): void {
+  const outer = view.outer;
+  const kind = view.kind;
+  const range = view.most - view.least;
+  const known = range > 0 && view.value >= view.least;
+  const at = view.value < 0 ? gnome.GTK_INVALID_LIST_POSITION() : u32(math.floor(view.value));
+  if (kind == names.ZAPP_CHECKBOX) gnome.gtk_check_button_set_active(outer, view.value != 0 ? 1 : 0);
+  if (kind == names.ZAPP_SWITCH) gnome.gtk_switch_set_active(outer, view.value != 0 ? 1 : 0);
+  if (kind == names.ZAPP_SLIDER) {
+    if (what != names.ZAPP_VALUE && range > 0) {
+      gnome.gtk_range_set_range(outer, view.least, view.most);
+      gnome.gtk_range_set_increments(outer, range / 100, range / 10);
+    }
+    if (view.value >= view.least) gnome.gtk_range_set_value(outer, view.value);
+  }
+  if (kind == names.ZAPP_COMBO) gnome.gtk_drop_down_set_selected(outer, at);
+  if (kind == names.ZAPP_BAR && known) gnome.gtk_progress_bar_set_fraction(outer, (view.value - view.least) / range);
+  if (kind == names.ZAPP_RING) gnome.gtk_widget_queue_draw(outer);
+  if (what != names.ZAPP_VALUE) return;
+  if (kind == names.ZAPP_SEGMENTS || kind == names.ZAPP_TABS) gnome.adw_toggle_group_set_active(outer, at);
+  if (kind == names.ZAPP_LIST && view.selects) {
+    const selection = gnome.gtk_list_view_get_model(view.inner);
+    if (selection != null) gnome.gtk_single_selection_set_selected(selection, at);
+  }
+  if ((kind == names.ZAPP_DATE || kind == names.ZAPP_CALENDAR) && view.value > 0) {
+    const day = whole(math.toF32(view.value));
+    const date = gnome.g_date_time_new_local(day / 10000, day / 100 % 100, day % 100, 0, 0, 0);
+    if (date == null) return;
+    gnome.gtk_calendar_select_day(view.inner, date);
+    showDay(window, number, date);
+  }
+}
+
+export function zapp_option(window: i32, view: i32, index: i32, in text: String): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      hush(1);
+      const at = u32(index);
+      const model = copy own.model;
+      match (model) {
+        some(rows) => gnome.gtk_string_list_splice_same(rows, at, at < gnome.g_list_model_get_n_items(rows) ? 1 : 0, text, 1);
+        none => setToggle(own.outer, at, in text);
+      }
+      hush(-1);
+    }
+    none => {}
+  }
+}
+
+function setToggle(in group: gnome.GObject, at: u32, in text: String): void {
+  if (at < gnome.adw_toggle_group_get_n_toggles(group)) {
+    const toggle = gnome.adw_toggle_group_get_toggle(group, at);
+    if (toggle != null) gnome.adw_toggle_set_label_or_null(toggle, text);
+    return;
+  }
+  const toggle = gnome.adw_toggle_new();
+  gnome.adw_toggle_set_label_or_null(toggle, text);
+  gnome.adw_toggle_group_add(group, move toggle);
+}
+
+export function zapp_options_drop(window: i32, view: i32): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      hush(1);
+      const model = copy own.model;
+      match (model) {
+        some(rows) => gnome.gtk_string_list_splice_same(rows, 0, gnome.g_list_model_get_n_items(rows), "", 0);
+        none => gnome.adw_toggle_group_remove_all(own.outer);
+      }
+      hush(-1);
+    }
+    none => {}
+  }
+}
+
+export function zapp_label(window: i32, view: i32, in text: String): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      gnome.gtk_accessible_update_text(own.inner, gnome.GTK_ACCESSIBLE_PROPERTY_LABEL, text);
+      if (own.kind != names.ZAPP_BUTTON) return;
+      const tip = isIcon(in own) ? copy text : "";
+      gnome.gtk_widget_set_tooltip_text_or_null(own.outer, tip);
+    }
+    none => {}
+  }
+}
+
+export function zapp_image(window: i32, view: i32, in path: String): i32 {
+  match (viewAt(window, view)) {
+    some(own) => {
+      gnome.gtk_picture_set_filename_or_null(own.outer, path);
+      return gnome.gtk_picture_get_paintable(own.outer) != null ? 1 : 0;
+    }
+    none => return 0;
+  }
+}
+
+function scrollOf(in view: LinuxView): gnome.GObject {
+  const adjustment = gnome.gtk_scrolled_window_get_vadjustment(view.outer);
+  return adjustment;
+}
+
+export function zapp_scroll(window: i32, view: i32): f32 {
+  match (viewAt(window, view)) {
+    some(own) => {
+      const down = gnome.gtk_adjustment_get_value(scrollOf(in own));
+      return math.toF32(down);
+    }
+    none => return 0;
+  }
+}
+
+export function zapp_scroll_to(window: i32, view: i32, down: f32): void {
+  match (viewAt(window, view)) {
+    some(own) => gnome.gtk_adjustment_set_value(scrollOf(in own), f64(down));
+    none => {}
+  }
+}
+
+export function zapp_rows_add(window: i32, view: i32, at: i32, count: i32): void {
+  changeRows(window, view, at, 0, count);
+}
+
+export function zapp_rows_drop(window: i32, view: i32, at: i32, count: i32): void {
+  changeRows(window, view, at, count, 0);
+}
+
+export function zapp_rows_move(window: i32, view: i32, row: i32, to: i32): void {
+  const first = row < to ? row : to;
+  const count = (row < to ? to : row) - first + 1;
+  changeRows(window, view, first, count, count);   // in one step, or GTK scrolls after the row
+}
+
+// Opens a popover or a sheet, or gives an open one its new size and place.
+function present(in window: LinuxWindow, view: LinuxView): void {
+  let own = view;
+  const outer = own.outer;
+  if (own.kind == names.ZAPP_SHEET) {
+    gnome.adw_dialog_set_content_width(outer, whole(own.width));
+    gnome.adw_dialog_set_content_height(outer, whole(own.height));
+    if (!own.open) gnome.adw_dialog_present(outer, window.handle);
+  } else {
+    match (viewIn(in window, own.parent)) {
+      some(anchor) => {
+        let at;
+        if (gnome.gtk_widget_compute_bounds(anchor.outer, window.root, out at) != 0) {
+          gnome.gtk_popover_set_pointing_to(outer, gnome.GdkRectangle({ x: whole(at.origin.x), y: whole(at.origin.y), width: whole(at.size.width), height: whole(at.size.height) }));
+        }
+      }
+      none => {}
+    }
+    gnome.gtk_popover_set_position(outer, own.side == 0 ? gnome.GTK_POS_TOP : own.side == 1 ? gnome.GTK_POS_BOTTOM : own.side == 2 ? gnome.GTK_POS_LEFT : gnome.GTK_POS_RIGHT);
+    if (!own.open) gnome.gtk_popover_popup(outer);
+  }
+  own.open = true;
+}
+
+export function zapp_frame(number: i32, view: i32, x: f32, y: f32, width: f32, height: f32): void {
+  match (windowAt(number)) {
+    some(window) => {
+      match (viewIn(in window, view)) {
+        some(found) => {
+          let own = found;
+          const sized = own.width != width || own.height != height;
+          const presents = own.kind == names.ZAPP_POPOVER || own.kind == names.ZAPP_SHEET;
+          if (!sized && own.x == x && own.y == y && !presents) return;
+          own.x = x;
+          own.y = y;
+          own.width = width;
+          own.height = height;
+          if (presents) {
+            present(in window, own);
+            return;
+          }
+          if (sized) resizeAround(in window, in own);
+          const canvas = gnome.gtk_widget_get_parent(own.outer);
+          if (canvas != null) gnome.gtk_widget_queue_allocate(canvas);
+        }
+        none => {}
+      }
+    }
+    none => {}
+  }
+}
+
+// What sizes itself by its content has to hear of the content's new size.
+function resizeAround(in window: LinuxWindow, in view: LinuxView): void {
+  match (viewIn(in window, view.parent)) {
+    some(around) => {
+      const scrolls = around.kind == names.ZAPP_SCROLL;
+      if (scrolls || around.kind == names.ZAPP_POPOVER || around.kind == names.ZAPP_SHEET) gnome.gtk_widget_queue_resize(view.outer);
+      // GTK learns this at its next layout, and until then keeps a scroll within the old height.
+      if (scrolls) gnome.gtk_adjustment_set_upper(scrollOf(in around), f64(-math.floor(-view.height)));
+    }
+    none => {}
+  }
+}
+
+export function zapp_measure(window: i32, view: i32, available: f32, out width: f32, out height: f32): void {
+  width = 0;
+  height = 0;
+  match (viewAt(window, view)) {
+    some(own) => {
+      const across = measure(own.outer, gnome.GTK_ORIENTATION_HORIZONTAL, -1);
+      const isText = own.kind == names.ZAPP_TEXT;
+      let wide = across.size;
+      if (isText && available > 0 && f32(wide) > available) wide = whole(available) > across.least ? whole(available) : across.least;
+      const down = measure(own.outer, gnome.GTK_ORIENTATION_VERTICAL, isText ? wide : -1);
+      width = f32(wide);
+      height = f32(down.size);
+    }
+    none => {}
+  }
+}
+
+export function zapp_focus(number: i32, view: i32, on: i32): void {
+  match (windowAt(number)) {
+    some(window) => {
+      match (viewIn(in window, view)) {
+        some(own) => {
+          if (on != 0) gnome.gtk_widget_grab_focus(own.inner);
+          else if (viewOf(number) == view) gnome.gtk_window_set_focus(window.handle, null);
+        }
+        none => {}
+      }
+    }
+    none => {}
+  }
+}
+
+export function zapp_focused(window: i32, view: i32): i32 {
+  return viewOf(window) == view ? 1 : 0;
+}
+
+export function zapp_menu_of(window: i32, view: i32): void {
+  match (viewAt(window, view)) {
+    some(found) => {
+      if (found.menu) return;
+      let own = found;
+      own.menu = true;
+      const click = gnome.gtk_gesture_click_new();
+      gnome.gtk_gesture_single_set_button(click, 3);
+      gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => {
+        if (askMenu(window, view, x, y)) gnome.gtk_gesture_set_state(self, gnome.GTK_EVENT_SEQUENCE_CLAIMED);
+      });
+      gnome.gtk_widget_add_controller(own.outer, move click);
+    }
+    none => {}
+  }
+}

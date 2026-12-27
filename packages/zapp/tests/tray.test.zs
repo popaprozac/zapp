@@ -151,11 +151,11 @@ test "global shortcuts run and settle, the last call wins, and a key named twice
   const toJ = pressed;
   const toSpace = pressed;
   const first = attempt app.globalShortcuts(Array<GlobalShortcut>(
-    GlobalShortcut({ shortcut: Shortcut({ key: Key.j, control: true, option: true }), onPress: move () => toJ.set("J") }),
+    GlobalShortcut({ shortcut: Shortcut({ key: Key.j, control: true, option: true }), title: "Jump to it", onPress: move () => toJ.set("J") }),
     GlobalShortcut({ shortcut: Shortcut({ key: Key.space, command: false, option: true }), onPress: move () => toSpace.set("Space") }),
   ));
   expect(refusal(first)).toEqual("registered");
-  expect(log.take()).toEqual("global shortcuts [⌃⌥⌘ Key.j, ⌥ Key.space]");
+  expect(log.take()).toEqual("global shortcuts [⌃⌥⌘ Key.j \"Jump to it\", ⌥ Key.space]");
   host.pressGlobal(1);
   expect(log.take()).toEqual("text 1 = Space");
   const toK = pressed;
@@ -164,7 +164,7 @@ test "global shortcuts run and settle, the last call wins, and a key named twice
     GlobalShortcut({ shortcut: Shortcut({ key: Key.k }), onPress: move () => toK.set("K") }),
     GlobalShortcut({ shortcut: Shortcut({ key: Key.k }), onPress: move () => again.set("K again") }),
   ));
-  expect(refusal(second)).toEqual("The system refused the global shortcut ⌘ Key.k. This app already registered it, as when the array names it twice, or on Windows another app has it. The rest work.");
+  expect(refusal(second)).toEqual("The system refused the global shortcut ⌘ Key.k. This app already registered it, as when the array names it twice, another app has it on Windows, or a Linux desktop has no global shortcuts for this app. The rest work.");
   expect(log.take()).toEqual("global shortcuts [⌘ Key.k, ⌘ Key.k]");
   host.pressGlobal(0);
   expect(log.take()).toEqual("text 1 = K");

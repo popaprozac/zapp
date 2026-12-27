@@ -45,4 +45,4 @@ shows without a restart; a change to a `.zx` or `.zs` file restarts the app.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Not yet | Not yet |
+| Works | Works | Works |

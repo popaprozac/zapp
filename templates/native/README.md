@@ -23,7 +23,7 @@ zapp dev
 It compiles `app.zx`, opens the window, and restarts the app when a `.zx` or
 `.zs` file changes. `zapp build` makes `build/Native.app`, and
 [`zapp package`](https://github.com/popaprozac/zapp/tree/main/packages/js/cli#zapp-package)
-a `.dmg` to give to others.
+a `.dmg`, a Windows setup or a `.deb` to give to others.
 
 ## How it updates
 

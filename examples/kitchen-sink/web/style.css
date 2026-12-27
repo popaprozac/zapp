@@ -42,8 +42,9 @@ body {
 header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 22px 20px 14px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 22px calc(20px + var(--zapp-titlebar-right, 0px)) 14px 20px;
 }
 
 h1 {

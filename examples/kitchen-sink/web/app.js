@@ -72,7 +72,7 @@ $("slow").onclick = async () => {
 };
 $("copy").onclick = call("clipboard.writeText", async () => {
   await writeText($("clip").value);
-  $("clip-result").textContent = "Copied. ⌘V now pastes it in any app.";
+  $("clip-result").textContent = "Copied. Now paste it in any app.";
 });
 $("paste").onclick = call("clipboard.readText", async () => {
   const text = await readText();

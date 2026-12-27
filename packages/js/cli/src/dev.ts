@@ -6,7 +6,8 @@
 // keys to a bundle (notifications, links); its Resources is a link to the
 // app's folder, so files load from there as they would without one. On Windows
 // it runs from build/dev/<name>.exe, with ZAPP_DEV_FOLDER set to the app's
-// folder for the same reason. A change
+// folder for the same reason, and on Linux from build/dev/<name>, with that and
+// a .desktop file that gives it its id, name and icon (see linux.ts). A change
 // to a .zs or .zx file or z.json, in the app's folder or a path dependency,
 // restarts the app while the dev server keeps running; an app that fails to
 // build or exits with an error starts again at the next change. Ctrl-C, or the
@@ -20,8 +21,9 @@ import { constants } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, projectFolders, sourceLocations } from "../../zx/src/zx.ts";
-import { BuildError, type Icon, type Target, infoPlist, makeIcon, readTarget, shell } from "./build.ts";
+import { BuildError, type Icon, type Target, iconSource, infoPlist, makeIcon, readTarget, shell } from "./build.ts";
 import { findLocalURL } from "./detect.ts";
+import { introduce, writeFacts } from "./linux.ts";
 import { type Relay, relay } from "./relay.ts";
 import { type Settings, readManifest, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
@@ -47,8 +49,8 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   const log = options.log ?? ((line: string) => console.log(line));
   const deadline = Date.now() + (options.timeout ?? 30_000);
   const settings = await readSettings(folder);
-  const windows = (options.platform ?? process.platform) === "win32";
-  if (windows) checkTarget(folder, await readManifest(folder));
+  const platform = options.platform ?? process.platform;
+  if (platform === "win32" || platform === "linux") checkTarget(folder, await readManifest(folder), platform);
   const target = await readTarget(folder);
   // Every build runs z, so no edit can fix its absence: stop instead of waiting.
   if (!Bun.which("z", { PATH: process.env.PATH ?? "" })) throw new DevError("zapp dev runs z, and z isn't on PATH");
@@ -59,7 +61,7 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
     throw new DevError(`something already serves ${fixed}; stop it, or change "dev.url" in zapp.json`);
   }
 
-  const built = await (windows ? windowsApp : macApp)(folder, settings, target, log, options);
+  const built = await (platform === "win32" ? windowsApp : platform === "linux" ? linuxApp : macApp)(folder, settings, target, log, options);
   // An app with no "dev" in zapp.json, such as one with no page, runs with no
   // dev server and no relay.
   const server = settings.dev && start(...shell(settings.dev.command), folder, process.env);
@@ -194,6 +196,30 @@ async function windowsApp(folder: string, settings: Settings, target: Target, lo
         if (reg("query", `${key}\\shell\\open\\command`, "/f", exe, "/d")) reg("delete", key, "/f");
       }
     },
+  };
+}
+
+async function linuxApp(folder: string, settings: Settings, target: Target, log: (line: string) => void): Promise<App> {
+  const id = settings.app?.id ?? devID(target);
+  const name = settings.app?.name ?? target.name;
+  const dev = resolve(folder, "build", "dev");
+  mkdirSync(dev, { recursive: true });
+  const urlSchemes = settings.app?.urlSchemes;
+  writeFacts(dev, { id, urlSchemes });
+  let icon: string | undefined;
+  try {
+    icon = settings.app?.icon && iconSource(folder, settings.app.icon);
+  } catch (error) {
+    if (!(error instanceof BuildError)) throw error;
+    log(`[icon] ${error.message}; the app runs without its icon`);
+  }
+  const program = join(dev, name);
+  // A fresh file: Linux doesn't write over a program that still runs.
+  const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && exec "$3"`;
+  const args = [folder, join(folder, "build", target.name), program];
+  return {
+    start: (env) => start("sh", ["-c", run, "sh", ...args], folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
+    finish: introduce({ id, name, program, icon, urlSchemes }),
   };
 }
 

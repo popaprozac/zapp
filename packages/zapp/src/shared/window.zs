@@ -5,6 +5,7 @@
 
 import console from "std/console";
 import math from "std/math";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
@@ -12,14 +13,19 @@ import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFon
 import { MenuItem, Shortcut } from "../menu.zs";
 import { NavigationTarget } from "../navigation.zs";
 import { dragPane, paneWidths } from "../split.zs";
+import { Covered, coveredPart } from "../titlebar.zs";
 import { isAdaptive } from "./color.zs";
 import { linesOf } from "./files.zs";
 import { modifiersOf } from "./keys.zs";
 import { ContextMenu, SharedMenu } from "./menu.zs";
 import { missing } from "./missing.zs";
+import names from "./names.h";
+@if(!target.linux)
 import native from "./native.h";
+@if(target.linux)
+import native from "../linux/native.zs";
 import { SharedPage } from "./page.zs";
-import { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, fieldLook, iconLook, inspectorIcon, keyCode, plainTint, rowLook, shadowRise, sidebarIcon, systemName, textLook } from "./system.zs";
+import { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconLook, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, shadowRise, sidebarIcon, systemName, textLook } from "./system.zs";
 
 // One view, by its ViewId.
 @thread(main)
@@ -170,6 +176,7 @@ export class SharedWindow implements NativeWindow {
   private sidebarWidth: f32;
   private inspectorWidth: f32;
   private toolbar: Option<Toolbar>;
+  private floats: boolean;         // it has no title bar: the content is up to its top edge
   private stacks: Array<usize>;    // the last added has the window's Back and titles
   private title: String;           // setTitle's, shown while no stack's is
   private ticks: Ticks;
@@ -201,14 +208,15 @@ export class SharedWindow implements NativeWindow {
       some(at) => native.zapp_move(this.window, at.x, at.y);
       none => {}
     }
-    if (spec.hiddenTitleBar) missing("A window without its title bar");
-    const content = this.add(-1, native.ZAPP_CONTAINER);
+    this.floats = spec.hiddenTitleBar;
+    if (spec.hiddenTitleBar) native.zapp_title_bar(this.window, spec.noTitleBar ? names.ZAPP_BARE : names.ZAPP_FLOATING);
+    const content = this.add(-1, names.ZAPP_CONTAINER);
     this.arrange();
   }
 
   // What native.h tells about this window. 1 refuses it.
   internal function heard(inout this, kind: i32, view: i32): i32 {
-    if (kind == native.ZAPP_RESIZED) {
+    if (kind == names.ZAPP_RESIZED) {
       this.arrange();
       const panes = copy this.panes;
       for (const pane of panes) {
@@ -217,51 +225,51 @@ export class SharedWindow implements NativeWindow {
       run(this.resized);
       return 0;
     }
-    if (kind == native.ZAPP_CHANGED) {
+    if (kind == names.ZAPP_CHANGED) {
       run(this.changed);
       return 0;
     }
-    if (kind == native.ZAPP_CLOSING) {
+    if (kind == names.ZAPP_CLOSING) {
       const closing = this.closing;
       match (closing) {
         some(agrees) => return agrees() ? 0 : 1;
         none => return 0;
       }
     }
-    if (kind == native.ZAPP_CLOSED) {
+    if (kind == names.ZAPP_CLOSED) {
       run(this.closed);
       return 0;
     }
-    if (kind == native.ZAPP_DEFAULT) {
+    if (kind == names.ZAPP_DEFAULT) {
       this.pressDefault(view);
       return 0;
     }
-    if (kind == native.ZAPP_SHORTCUT) {
+    if (kind == names.ZAPP_SHORTCUT) {
       const shortcut = this.shortcut;
       match (shortcut) {
         some(pressed) => return pressed(usize(view)) ? 1 : 0;
         none => return 0;
       }
     }
-    if (kind == native.ZAPP_SCREEN_BACK) return this.goBack() ? 1 : 0;
-    if (kind == native.ZAPP_TICK) {
+    if (kind == names.ZAPP_SCREEN_BACK) return this.goBack() ? 1 : 0;
+    if (kind == names.ZAPP_TICK) {
       this.tick(native.zapp_event_number());
       return 0;
     }
     const index = usize(view);
-    if (kind == native.ZAPP_PRESSED || kind == native.ZAPP_SUBMITTED || kind == native.ZAPP_DISMISSED) {
+    if (kind == names.ZAPP_PRESSED || kind == names.ZAPP_SUBMITTED || kind == names.ZAPP_DISMISSED) {
       run(this.views[index].run);
       return 0;
     }
-    if (kind == native.ZAPP_ROW) {
+    if (kind == names.ZAPP_ROW) {
       this.showRow(index, usize(native.zapp_event_number()));
       return 0;
     }
-    if (kind == native.ZAPP_ROW_GONE) {
+    if (kind == names.ZAPP_ROW_GONE) {
       this.dropRow(index);
       return 0;
     }
-    if (kind == native.ZAPP_ROW_MOVED) {
+    if (kind == names.ZAPP_ROW_MOVED) {
       const list = this.views[index].list;
       match (list) {
         some(rows) => {
@@ -275,24 +283,23 @@ export class SharedWindow implements NativeWindow {
       }
       return 0;
     }
-    if (kind == native.ZAPP_PICKED) {
+    if (kind == names.ZAPP_PICKED) {
       this.picks(index, native.zapp_event_number());
       return 0;
     }
-    if (kind == native.ZAPP_MENU) {
+    if (kind == names.ZAPP_MENU) {
       const menu = this.views[index].menu;
       match (menu) {
         some(context) => return context.build();
         none => return 0;
       }
     }
-    const told = native.zapp_event_text();
-    const text: String = String.from(told);
-    if (kind == native.ZAPP_EDITED) {
+    const text = eventText();
+    if (kind == names.ZAPP_EDITED) {
       this.fieldSays(index, text);
       return 0;
     }
-    if (kind == native.ZAPP_FILES) {
+    if (kind == names.ZAPP_FILES) {
       const dropped = this.views[index].dropped;
       const paths = linesOf(in text);
       match (dropped) {
@@ -367,23 +374,23 @@ export class SharedWindow implements NativeWindow {
   private function picks(index: usize, number: f64): void {
     let control = this.views[index];
     let value = number;
-    if (control.kind == native.ZAPP_DIVIDER) {
+    if (control.kind == names.ZAPP_DIVIDER) {
       this.slide(index, math.toF32(number));
       return;
     }
-    if (control.kind == native.ZAPP_STEPPER) {
+    if (control.kind == names.ZAPP_STEPPER) {
       value = control.value + number * control.step;
       if (value > control.most) value = control.most;
       if (value < control.least) value = control.least;
     }
-    if (value == control.value && control.kind != native.ZAPP_LIST) return;
+    if (value == control.value && control.kind != names.ZAPP_LIST) return;
     // A day the user picked again is no day to WinUI: it stays.
-    if (value < 0 && (control.kind == native.ZAPP_DATE || control.kind == native.ZAPP_CALENDAR)) {
-      native.zapp_number(this.window, i32(index), native.ZAPP_VALUE, control.value);
+    if (value < 0 && (control.kind == names.ZAPP_DATE || control.kind == names.ZAPP_CALENDAR)) {
+      native.zapp_number(this.window, i32(index), names.ZAPP_VALUE, control.value);
       return;
     }
     control.value = value;
-    if (control.kind == native.ZAPP_TABS) this.showTab(usize(control.parent));
+    if (control.kind == names.ZAPP_TABS) this.showTab(usize(control.parent));
     const picked = control.picked;
     match (picked) {
       some(tell) => tell(value);
@@ -395,15 +402,15 @@ export class SharedWindow implements NativeWindow {
     const pages = copy this.pages;
     for (const page of pages) {
       if (page.view != index) continue;
-      if (kind == native.ZAPP_MESSAGE) page.receive(in text);
-      if (kind == native.ZAPP_REQUEST) page.answer(in text);
-      if (kind == native.ZAPP_ENDED) page.endedItself();
-      if (kind == native.ZAPP_RETURNED) {
+      if (kind == names.ZAPP_MESSAGE) page.receive(in text);
+      if (kind == names.ZAPP_REQUEST) page.answer(in text);
+      if (kind == names.ZAPP_ENDED) page.endedItself();
+      if (kind == names.ZAPP_RETURNED) {
         let asker = page;
         asker.answered(i32(math.floor(native.zapp_event_number())), in text);
       }
-      if (kind == native.ZAPP_NAVIGATE) return page.navigates(in text, NavigationTarget.mainFrame) ? 0 : 1;
-      if (kind == native.ZAPP_POPUP) page.navigates(in text, NavigationTarget.newWindow);
+      if (kind == names.ZAPP_NAVIGATE) return page.navigates(in text, NavigationTarget.mainFrame) ? 0 : 1;
+      if (kind == names.ZAPP_POPUP) page.navigates(in text, NavigationTarget.newWindow);
     }
     return 0;
   }
@@ -414,7 +421,7 @@ export class SharedWindow implements NativeWindow {
     let index: usize = 0;
     while (index < this.views.length) {
       const view = this.views[index];
-      if (view.kind == native.ZAPP_BUTTON && view.enabled && isPrimary(view.button) && !this.covered(index) && this.presenter(index) == around) {
+      if (view.kind == names.ZAPP_BUTTON && view.enabled && isPrimary(view.button) && !this.covered(index) && this.presenter(index) == around) {
         run(view.run);
         return;
       }
@@ -427,7 +434,7 @@ export class SharedWindow implements NativeWindow {
     let at = this.views[index].parent;
     while (at >= 0) {
       const around = this.views[usize(at)];
-      if (around.kind == native.ZAPP_POPOVER || around.kind == native.ZAPP_SHEET) return at;
+      if (around.kind == names.ZAPP_POPOVER || around.kind == names.ZAPP_SHEET) return at;
       at = around.parent;
     }
     return -1;
@@ -445,14 +452,16 @@ export class SharedWindow implements NativeWindow {
   }
 
   // The sidebar on the left, the inspector on the right, the content between.
+  // Only the content goes up beside the buttons of a window with no title bar.
   private function arrange(): void {
     const width = native.zapp_width(this.window);
     const height = native.zapp_height(this.window);
     let left: f32 = 0;
     let right: f32 = 0;
+    const top: f32 = this.floats ? native.zapp_buttons_height(this.window) : 0;
     for (const pane of this.panes) {
       if (!pane.shown) continue;
-      this.place(pane.view, Frame({ x: pane.sidebar ? 0 : width - pane.width, y: 0, width: pane.width, height: height }));
+      this.place(pane.view, Frame({ x: pane.sidebar ? 0 : width - pane.width, y: top, width: pane.width, height: height > top ? height - top : 0 }));
       this.place(pane.divider, Frame({ x: pane.sidebar ? pane.width - edgeWidth : width - pane.width, y: 0, width: edgeWidth, height: height }));
       if (pane.sidebar) left = pane.width;
       else right = pane.width;
@@ -499,7 +508,7 @@ export class SharedWindow implements NativeWindow {
 
   private function toolWidth(toolbar: Toolbar, index: usize): f32 {
     match (toolbar.slots[index].kind) {
-      button => return measured(this.window, toolbar.views[index], native.ZAPP_BUTTON, Option.none).width;
+      button => return measured(this.window, toolbar.views[index], names.ZAPP_BUTTON, Option.none).width;
       search => return searchWidth;
       space => return iconWidth - toolGap;
       flexibleSpace => return 0;
@@ -657,7 +666,7 @@ export class SharedWindow implements NativeWindow {
     match (found) {
       some(shown) => {
         let rows = shown;
-        const container = this.add(i32(list), native.ZAPP_CONTAINER);
+        const container = this.add(i32(list), names.ZAPP_CONTAINER);
         rows.shown.push(container.index);
         this.placeRow(rows, container.index, this.views[list].frame.width);
         const row = rows.row;
@@ -704,7 +713,7 @@ export class SharedWindow implements NativeWindow {
     let layer = this.views[index];
     if (layer.hidden == hidden) return;
     layer.hidden = hidden;
-    this.set(ViewId({ index: index }), native.ZAPP_HIDDEN, hidden ? 1 : 0);
+    this.set(ViewId({ index: index }), names.ZAPP_HIDDEN, hidden ? 1 : 0);
   }
 
   private function add(inout this, parent: i32, kind: i32): ViewId {
@@ -740,7 +749,7 @@ export class SharedWindow implements NativeWindow {
       list: Option.none,
     }));
     native.zapp_add(this.window, i32(index), parent, kind);
-    if (kind != native.ZAPP_CONTAINER && kind != native.ZAPP_LAYER) this.style(index);
+    if (kind != names.ZAPP_CONTAINER && kind != names.ZAPP_LAYER) this.style(index);
     return ViewId({ index: index });
   }
 
@@ -749,11 +758,11 @@ export class SharedWindow implements NativeWindow {
     const font = copy view.font;
     const color = copy view.color;
     let look = "";
-    if (view.kind == native.ZAPP_TEXT) {
+    if (view.kind == names.ZAPP_TEXT) {
       const shipped = withFiles(in font);
       look = textLook(in shipped, in color, native.zapp_dark() != 0);
     }
-    if (view.kind == native.ZAPP_BUTTON) look = view.icon ? iconLook() : buttonLook(view.button, view.size);
+    if (view.kind == names.ZAPP_BUTTON) look = view.icon ? iconLook() : buttonLook(view.button, view.size);
     const tint = copy view.tint;
     match (tint) {
       some(shade) => {
@@ -761,15 +770,15 @@ export class SharedWindow implements NativeWindow {
         native.zapp_tint(this.window, i32(index), colors);
       }
       none => {
-        if (view.kind == native.ZAPP_BUTTON && isPlain(view.button)) {
+        if (view.kind == names.ZAPP_BUTTON && isPlain(view.button)) {
           const colors = plainTint();
           native.zapp_tint(this.window, i32(index), colors);
         }
       }
     }
-    if (view.kind == native.ZAPP_FIELD || view.kind == native.ZAPP_AREA) look = fieldLook(view.size);
-    if (view.kind == native.ZAPP_COMBO) look = choiceLook(view.size);
-    if (view.kind == native.ZAPP_CHECKBOX) look = checkboxLook(view.size);
+    if (view.kind == names.ZAPP_FIELD || view.kind == names.ZAPP_AREA) look = fieldLook(view.size);
+    if (view.kind == names.ZAPP_COMBO) look = choiceLook(view.size);
+    if (view.kind == names.ZAPP_CHECKBOX) look = checkboxLook(view.size);
     if (look != "") native.zapp_style(this.window, i32(index), look);
   }
 
@@ -815,10 +824,10 @@ export class SharedWindow implements NativeWindow {
   function state(): WindowState {
     const bits = native.zapp_state(this.window);
     let state = WindowState({
-      fullscreen: (bits & native.ZAPP_FULL) != 0,
-      minimized: (bits & native.ZAPP_MINIMIZED) != 0,
-      zoomed: (bits & native.ZAPP_ZOOMED) != 0,
-      focused: (bits & native.ZAPP_FOCUSED) != 0,
+      fullscreen: (bits & names.ZAPP_FULL) != 0,
+      minimized: (bits & names.ZAPP_MINIMIZED) != 0,
+      zoomed: (bits & names.ZAPP_ZOOMED) != 0,
+      focused: (bits & names.ZAPP_FOCUSED) != 0,
     });
     for (const pane of this.panes) {
       if (pane.sidebar) state.sidebarShown = pane.shown;
@@ -873,11 +882,11 @@ export class SharedWindow implements NativeWindow {
 
   function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId {
     const sidebar = isSidebar(pane);
-    const layer = this.add(-1, native.ZAPP_LAYER);
-    const view = this.add(i32(layer.index), native.ZAPP_CONTAINER);
+    const layer = this.add(-1, names.ZAPP_LAYER);
+    const view = this.add(i32(layer.index), names.ZAPP_CONTAINER);
     let kept = this.views[view.index];
     kept.run = Option.some(resized);
-    const divider = this.add(i32(layer.index), native.ZAPP_DIVIDER);
+    const divider = this.add(i32(layer.index), names.ZAPP_DIVIDER);
     this.panes.push(new Pane({ sidebar: sidebar, layer: layer.index, view: view.index, divider: divider.index, width: sidebar ? this.sidebarWidth : this.inspectorWidth, least: leastPane, most: 0, shown: true, hides: true }));
     this.arrange();
     return view;
@@ -901,7 +910,7 @@ export class SharedWindow implements NativeWindow {
       changed.most = limits.maxWidth;
       changed.hides = limits.collapsible;
       changed.width = paneWidth(changed, changed.width);
-      this.set(ViewId({ index: changed.divider }), native.ZAPP_ENABLED, limits.resizable ? 1 : 0);
+      this.set(ViewId({ index: changed.divider }), names.ZAPP_ENABLED, limits.resizable ? 1 : 0);
       this.enableToggles();
       native.zapp_again(this.window);
     }
@@ -909,9 +918,9 @@ export class SharedWindow implements NativeWindow {
 
   function setButtonEnabled(button: WindowButton, enabled: boolean): void {
     const which = match (button) {
-      close => native.ZAPP_CLOSES;
-      minimize => native.ZAPP_MINIMIZES;
-      zoom => native.ZAPP_ZOOMS;
+      close => names.ZAPP_CLOSES;
+      minimize => names.ZAPP_MINIMIZES;
+      zoom => names.ZAPP_ZOOMS;
     };
     native.zapp_button(this.window, which, enabled ? 1 : 0);
   }
@@ -933,7 +942,7 @@ export class SharedWindow implements NativeWindow {
       some(old) => this.removeView(ViewId({ index: old.bar }));
       none => {}
     }
-    const bar = this.add(-1, native.ZAPP_CONTAINER);
+    const bar = this.add(-1, names.ZAPP_CONTAINER);
     let views = Array<i32>();
     let index: usize = 0;
     while (index < items.length) {
@@ -948,6 +957,18 @@ export class SharedWindow implements NativeWindow {
       views.push(view);
       index = index + 1;
     }
+    // In a title bar: the sidebar's and the content's items at its start, up to
+    // a space that grows, and the rest at its end.
+    let ends = false;
+    index = 0;
+    while (index < items.length) {
+      if (items[index].group == ToolbarGroup.inspector || isFlexible(items[index].kind) && items[index].group == ToolbarGroup.content) ends = true;
+      if (views[index] >= 0) native.zapp_tool(this.window, views[index], ends ? names.ZAPP_ENDS : names.ZAPP_STARTS);
+      index = index + 1;
+    }
+    // A toolbar goes in or under a title bar.
+    if (this.floats) native.zapp_title_bar(this.window, names.ZAPP_TITLED);
+    this.floats = false;
     const back = this.stacks.length > 0 ? this.addBack(bar) : -1;
     this.toolbar = Option.some(new Toolbar({ bar: bar.index, back: back, slots: copy items, views: views }));
     native.zapp_tools(this.window, items.length > 0 || back >= 0 ? toolbarHeight : 0);
@@ -988,9 +1009,11 @@ export class SharedWindow implements NativeWindow {
   }
 
   private function addBack(inout this, bar: ViewId): i32 {
-    return this.addIcon(bar, backIcon, "Back", (window: SharedWindow): void => {
+    const back = this.addIcon(bar, backIcon, "Back", (window: SharedWindow): void => {
       window.goBack();
     });
+    native.zapp_tool(this.window, back, names.ZAPP_LEADS);
+    return back;
   }
 
   // Turns off the toggle of a pane the user can't hide.
@@ -1045,7 +1068,7 @@ export class SharedWindow implements NativeWindow {
   function setToolbarLabel(index: usize, in label: String): void {
     match (this.tool(index)) {
       some(view) => {
-        if (this.views[view.index].kind == native.ZAPP_FIELD) {
+        if (this.views[view.index].kind == names.ZAPP_FIELD) {
           this.setPlaceholder(view, in label);
           this.setAccessibilityLabel(view, in label);
         } else {
@@ -1066,30 +1089,30 @@ export class SharedWindow implements NativeWindow {
 
   function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId {
     if (this.tray && anchor.index == 0) {
-      const panel = this.add(0, native.ZAPP_CONTAINER);
+      const panel = this.add(0, names.ZAPP_CONTAINER);
       let shown = this.views[panel.index];
       shown.run = Option.some(closed);
       return panel;
     }
-    const popover = this.add(i32(anchor.index), native.ZAPP_POPOVER);
+    const popover = this.add(i32(anchor.index), names.ZAPP_POPOVER);
     const side = match (edge) {
       top => 0;
       bottom => 1;
       leading => 2;
       trailing => 3;
     };
-    this.set(popover, native.ZAPP_EDGE, side);
+    this.set(popover, names.ZAPP_EDGE, side);
     return this.presented(popover, closed);
   }
 
   function openSheet(inout this, over: ViewId, closed: @thread(main) () => void): ViewId {
-    return this.presented(this.add(i32(over.index), native.ZAPP_SHEET), closed);
+    return this.presented(this.add(i32(over.index), names.ZAPP_SHEET), closed);
   }
 
   private function presented(inout this, view: ViewId, closed: @thread(main) () => void): ViewId {
     let shown = this.views[view.index];
     shown.run = Option.some(closed);
-    return this.add(i32(view.index), native.ZAPP_CONTAINER);
+    return this.add(i32(view.index), names.ZAPP_CONTAINER);
   }
 
   // removeView then takes its views, and it, out.
@@ -1098,7 +1121,7 @@ export class SharedWindow implements NativeWindow {
       native.zapp_panel_close(this.window);
       return;
     }
-    this.set(ViewId({ index: usize(this.views[content.index].parent) }), native.ZAPP_HIDDEN, 1);
+    this.set(ViewId({ index: usize(this.views[content.index].parent) }), names.ZAPP_HIDDEN, 1);
   }
 
   function setPresentedSize(content: ViewId, size: Size): void {
@@ -1145,7 +1168,7 @@ export class SharedWindow implements NativeWindow {
       index = index - 1;
       let gone = this.views[index];
       if (gone.kind == 0 || !this.within(index, outer)) continue;
-      if (gone.kind == native.ZAPP_WEB) this.dropPage(index);
+      if (gone.kind == names.ZAPP_WEB) this.dropPage(index);
       native.zapp_remove(this.window, i32(index));
       removed.push(ViewId({ index: index }));
     }
@@ -1167,7 +1190,7 @@ export class SharedWindow implements NativeWindow {
   // Whether the view is a stack's screen, whose layer goes with it.
   private function isScreen(index: usize): boolean {
     const layer = this.views[index].parent;
-    if (layer < 0 || this.views[usize(layer)].kind != native.ZAPP_LAYER || this.views[usize(layer)].parent < 0) return false;
+    if (layer < 0 || this.views[usize(layer)].kind != names.ZAPP_LAYER || this.views[usize(layer)].parent < 0) return false;
     const stack = this.views[usize(this.views[usize(layer)].parent)].stack;
     return match (stack) {
       some(screens) => true;
@@ -1198,33 +1221,33 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addContainer(inout this, parent: ViewId): ViewId {
-    const id = this.add(i32(parent.index), native.ZAPP_CONTAINER);
+    const id = this.add(i32(parent.index), names.ZAPP_CONTAINER);
     let around = this.views[parent.index];
-    if (around.kind == native.ZAPP_PRESSABLE || around.kind == native.ZAPP_DROP) around.filled = i32(id.index);
+    if (around.kind == names.ZAPP_PRESSABLE || around.kind == names.ZAPP_DROP) around.filled = i32(id.index);
     return id;
   }
 
   function addLayer(inout this, parent: ViewId): ViewId {
-    return this.add(i32(parent.index), native.ZAPP_LAYER);
+    return this.add(i32(parent.index), names.ZAPP_LAYER);
   }
 
   function addText(inout this, parent: ViewId): ViewId {
-    return this.add(i32(parent.index), native.ZAPP_TEXT);
+    return this.add(i32(parent.index), names.ZAPP_TEXT);
   }
 
   function addButton(inout this, parent: ViewId, pressed: @thread(main) () => void): ViewId {
-    const id = this.add(i32(parent.index), native.ZAPP_BUTTON);
+    const id = this.add(i32(parent.index), names.ZAPP_BUTTON);
     let button = this.views[id.index];
     button.run = Option.some(pressed);
     return id;
   }
 
   function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
-    const id = this.add(i32(parent.index), native.ZAPP_FIELD);
+    const id = this.add(i32(parent.index), names.ZAPP_FIELD);
     let field = this.views[id.index];
     field.edited = Option.some(edited);
     match (in submitted) {
-      some(run) => this.set(id, native.ZAPP_SUBMITS, 1);
+      some(run) => this.set(id, names.ZAPP_SUBMITS, 1);
       none => {}
     }
     field.run = submitted;
@@ -1232,7 +1255,7 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addWebView(inout this, parent: ViewId, in spec: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): ViewId {
-    const id = this.add(i32(parent.index), native.ZAPP_WEB);
+    const id = this.add(i32(parent.index), names.ZAPP_WEB);
     const page = new SharedPage(this.window, id.index, in spec.entry, session, settle);
     this.pages.push(page);
     page.load(in spec);
@@ -1240,7 +1263,7 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: @thread(main) (checked: boolean) => void): ViewId {
-    const id = this.control(parent, isSwitch ? native.ZAPP_SWITCH : native.ZAPP_CHECKBOX, move (value: f64): void => toggled(value != 0));
+    const id = this.control(parent, isSwitch ? names.ZAPP_SWITCH : names.ZAPP_CHECKBOX, move (value: f64): void => toggled(value != 0));
     let toggle = this.views[id.index];
     toggle.value = 0;
     return id;
@@ -1255,27 +1278,27 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addSlider(inout this, parent: ViewId, slid: @thread(main) (value: f64) => void): ViewId {
-    const id = this.control(parent, native.ZAPP_SLIDER, slid);
+    const id = this.control(parent, names.ZAPP_SLIDER, slid);
     this.setRange(id, 0, 1);
     return id;
   }
 
   function addTextArea(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void): ViewId {
-    const id = this.add(i32(parent.index), native.ZAPP_AREA);
+    const id = this.add(i32(parent.index), names.ZAPP_AREA);
     let area = this.views[id.index];
     area.edited = Option.some(edited);
     return id;
   }
 
   function addStepper(inout this, parent: ViewId, stepped: @thread(main) (value: f64) => void): ViewId {
-    const id = this.control(parent, native.ZAPP_STEPPER, stepped);
+    const id = this.control(parent, names.ZAPP_STEPPER, stepped);
     let stepper = this.views[id.index];
     stepper.value = 0;
     return id;
   }
 
   function addDatePicker(inout this, parent: ViewId, calendar: boolean, picked: @thread(main) (in date: CalendarDate) => void): ViewId {
-    return this.control(parent, calendar ? native.ZAPP_CALENDAR : native.ZAPP_DATE, move (value: f64): void => {
+    return this.control(parent, calendar ? names.ZAPP_CALENDAR : names.ZAPP_DATE, move (value: f64): void => {
       const day = i32(value);
       const date = CalendarDate({ year: day / 10000, month: day / 100 % 100, day: day % 100 });
       picked(in date);
@@ -1283,20 +1306,20 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addChoice(inout this, parent: ViewId, segmented: boolean, chosen: @thread(main) (index: usize) => void): ViewId {
-    return this.control(parent, segmented ? native.ZAPP_SEGMENTS : native.ZAPP_COMBO, move (value: f64): void => {
+    return this.control(parent, segmented ? names.ZAPP_SEGMENTS : names.ZAPP_COMBO, move (value: f64): void => {
       if (value >= 0) chosen(usize(value));
     });
   }
 
   function addProgress(inout this, parent: ViewId, spinner: boolean, indeterminate: boolean): ViewId {
-    const bar = indeterminate ? native.ZAPP_BUSY_BAR : native.ZAPP_BAR;
-    const ring = indeterminate ? native.ZAPP_BUSY_RING : native.ZAPP_RING;
+    const bar = indeterminate ? names.ZAPP_BUSY_BAR : names.ZAPP_BAR;
+    const ring = indeterminate ? names.ZAPP_BUSY_RING : names.ZAPP_RING;
     return this.add(i32(parent.index), spinner ? ring : bar);
   }
 
   function addImage(inout this, parent: ViewId, scaling: ImageScaling): ViewId {
-    const id = this.add(i32(parent.index), native.ZAPP_IMAGE);
-    this.set(id, native.ZAPP_FILLS, match (scaling) {
+    const id = this.add(i32(parent.index), names.ZAPP_IMAGE);
+    this.set(id, names.ZAPP_FILLS, match (scaling) {
       none => 0;
       stretch => 1;
       fit => 2;
@@ -1306,7 +1329,7 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean, minPaneWidth: f32): ViewId {
-    const id = this.add(i32(parent.index), native.ZAPP_CONTAINER);
+    const id = this.add(i32(parent.index), names.ZAPP_CONTAINER);
     let split = this.views[id.index];
     split.split = Option.some(new SplitPanes({ holdsFirst: holdsFirst, least: f64(minPaneWidth), panes: Array<usize>(), dividers: Array<usize>(), widths: Array<f64>() }));
     return id;
@@ -1317,15 +1340,15 @@ export class SharedWindow implements NativeWindow {
     match (around) {
       some(found) => {
         let panes = found;
-        if (panes.panes.length > 0) panes.dividers.push(this.add(i32(split.index), native.ZAPP_DIVIDER).index);
-        const id = this.add(i32(split.index), native.ZAPP_CONTAINER);
+        if (panes.panes.length > 0) panes.dividers.push(this.add(i32(split.index), names.ZAPP_DIVIDER).index);
+        const id = this.add(i32(split.index), names.ZAPP_CONTAINER);
         let pane = this.views[id.index];
         pane.run = Option.some(resized);
         panes.panes.push(id.index);
         panes.widths.push(f64(width));
         return id;
       }
-      none => return this.add(i32(split.index), native.ZAPP_CONTAINER);
+      none => return this.add(i32(split.index), names.ZAPP_CONTAINER);
     }
   }
 
@@ -1352,9 +1375,9 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addStackScreen(inout this, stack: ViewId, resized: @thread(main) () => void): ViewId {
-    const layer = this.add(i32(stack.index), native.ZAPP_LAYER);
+    const layer = this.add(i32(stack.index), names.ZAPP_LAYER);
     this.hideLayer(layer.index, true);
-    const id = this.add(i32(layer.index), native.ZAPP_CONTAINER);
+    const id = this.add(i32(layer.index), names.ZAPP_CONTAINER);
     let screen = this.views[id.index];
     screen.run = Option.some(resized);
     return id;
@@ -1425,8 +1448,8 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addTabs(inout this, parent: ViewId, selected: @thread(main) (index: usize) => void): ViewId {
-    const id = this.add(i32(parent.index), native.ZAPP_CONTAINER);
-    const bar = this.control(id, native.ZAPP_TABS, move (value: f64): void => selected(usize(value)));
+    const id = this.add(i32(parent.index), names.ZAPP_CONTAINER);
+    const bar = this.control(id, names.ZAPP_TABS, move (value: f64): void => selected(usize(value)));
     let tabs = this.views[id.index];
     tabs.tabs = Option.some(new TabPages({ bar: bar.index, layers: Array<usize>(), views: Array<usize>() }));
     return id;
@@ -1434,8 +1457,8 @@ export class SharedWindow implements NativeWindow {
 
   // The first one is selected.
   function addTab(inout this, tabs: ViewId): ViewId {
-    const layer = this.add(i32(tabs.index), native.ZAPP_LAYER);
-    const id = this.add(i32(layer.index), native.ZAPP_CONTAINER);
+    const layer = this.add(i32(tabs.index), names.ZAPP_LAYER);
+    const id = this.add(i32(layer.index), names.ZAPP_CONTAINER);
     const around = this.views[tabs.index].tabs;
     match (around) {
       some(found) => {
@@ -1453,7 +1476,7 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addScroll(inout this, parent: ViewId): ViewId {
-    return this.add(i32(parent.index), native.ZAPP_SCROLL);
+    return this.add(i32(parent.index), names.ZAPP_SCROLL);
   }
 
   function addScrollContent(inout this, scroll: ViewId): ViewId {
@@ -1470,13 +1493,14 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
-    const id = this.control(parent, native.ZAPP_LIST, move (value: f64): void => selected(value >= 0 ? Option.some(usize(value)) : Option.none));
+    const id = this.control(parent, names.ZAPP_LIST, move (value: f64): void => selected(value >= 0 ? Option.some(usize(value)) : Option.none));
     let list = this.views[id.index];
     list.list = Option.some(new ListRows({ height: rowHeight, count: 0, shown: Array<usize>(), row: row, resized: resized, removed: removed, moved: moved }));
-    native.zapp_style(this.window, i32(id.index), rowLook(rowHeight));
-    if (selectable) this.set(id, native.ZAPP_SELECTABLE, 1);
+    const look = rowLook(rowHeight);
+    native.zapp_style(this.window, i32(id.index), look);
+    if (selectable) this.set(id, names.ZAPP_SELECTABLE, 1);
     match (in moved) {
-      some(tell) => this.set(id, native.ZAPP_DRAGS, 1);
+      some(tell) => this.set(id, names.ZAPP_DRAGS, 1);
       none => {}
     }
     return id;
@@ -1507,12 +1531,12 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
-    const id = this.control(parent, native.ZAPP_PRESSABLE, move (value: f64): void => {
+    const id = this.control(parent, names.ZAPP_PRESSABLE, move (value: f64): void => {
       const bits = i32(value);
       changed(Interaction({
-        hovered: (bits & native.ZAPP_OVER) != 0,
-        pressed: (bits & native.ZAPP_DOWN) != 0,
-        focused: (bits & native.ZAPP_FOCUS) != 0,
+        hovered: (bits & names.ZAPP_OVER) != 0,
+        pressed: (bits & names.ZAPP_DOWN) != 0,
+        focused: (bits & names.ZAPP_FOCUS) != 0,
       }));
     });
     let made = this.views[id.index];
@@ -1522,7 +1546,7 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId {
-    const id = this.control(parent, native.ZAPP_DROP, move (value: f64): void => over(value != 0));
+    const id = this.control(parent, names.ZAPP_DROP, move (value: f64): void => over(value != 0));
     let target = this.views[id.index];
     target.dropped = Option.some(dropped);
     target.value = 0;
@@ -1550,13 +1574,13 @@ export class SharedWindow implements NativeWindow {
   function setEnabled(view: ViewId, enabled: boolean): void {
     let control = this.views[view.index];
     control.enabled = enabled;
-    this.set(view, native.ZAPP_ENABLED, enabled ? 1 : 0);
+    this.set(view, names.ZAPP_ENABLED, enabled ? 1 : 0);
   }
 
   function setLayerHidden(inout this, layer: ViewId, hidden: boolean): void {
     let changed = this.views[layer.index];
     changed.hidden = hidden;
-    this.set(layer, native.ZAPP_HIDDEN, hidden ? 1 : 0);
+    this.set(layer, names.ZAPP_HIDDEN, hidden ? 1 : 0);
   }
 
   function setPlaceholder(view: ViewId, in placeholder: String): void {
@@ -1576,7 +1600,7 @@ export class SharedWindow implements NativeWindow {
   }
 
   function setTextAlign(view: ViewId, align: TextAlign): void {
-    this.set(view, native.ZAPP_ALIGN, match (align) {
+    this.set(view, names.ZAPP_ALIGN, match (align) {
       center => 0;
       leading => 1;
       trailing => 2;
@@ -1584,11 +1608,11 @@ export class SharedWindow implements NativeWindow {
   }
 
   function setSelectable(view: ViewId, selectable: boolean): void {
-    this.set(view, native.ZAPP_SELECTABLE, selectable ? 1 : 0);
+    this.set(view, names.ZAPP_SELECTABLE, selectable ? 1 : 0);
   }
 
   function setLines(view: ViewId, lines: u32): void {
-    this.set(view, native.ZAPP_LINES, i32(lines));
+    this.set(view, names.ZAPP_LINES, i32(lines));
   }
 
   function setButtonKind(view: ViewId, kind: ButtonKind): void {
@@ -1618,7 +1642,7 @@ export class SharedWindow implements NativeWindow {
 
   function setTint(view: ViewId, in color: Color): void {
     let button = this.views[view.index];
-    if (button.kind != native.ZAPP_BUTTON) return;   // an image's is for Apple's symbols
+    if (button.kind != names.ZAPP_BUTTON) return;   // an image's is for Apple's symbols
     button.tint = Option.some(copy color);
     this.style(view.index);
   }
@@ -1635,8 +1659,8 @@ export class SharedWindow implements NativeWindow {
     let control = this.views[view.index];
     control.least = min;
     control.most = max;
-    native.zapp_number(this.window, i32(view.index), native.ZAPP_LEAST, min);
-    native.zapp_number(this.window, i32(view.index), native.ZAPP_MOST, max);
+    native.zapp_number(this.window, i32(view.index), names.ZAPP_LEAST, min);
+    native.zapp_number(this.window, i32(view.index), names.ZAPP_MOST, max);
   }
 
   function setStep(view: ViewId, step: f64): void {
@@ -1648,7 +1672,7 @@ export class SharedWindow implements NativeWindow {
     let control = this.views[view.index];
     if (control.value == value) return;
     control.value = value;
-    native.zapp_number(this.window, i32(view.index), native.ZAPP_VALUE, value);
+    native.zapp_number(this.window, i32(view.index), names.ZAPP_VALUE, value);
   }
 
   function setDate(view: ViewId, in date: CalendarDate): void {
@@ -1689,7 +1713,7 @@ export class SharedWindow implements NativeWindow {
         const row = index < rows.count ? f64(index) : -1.0;
         let shown = this.views[view.index];
         shown.value = row;
-        native.zapp_number(this.window, i32(view.index), native.ZAPP_VALUE, row);
+        native.zapp_number(this.window, i32(view.index), names.ZAPP_VALUE, row);
         return;
       }
       none => {}
@@ -1715,8 +1739,7 @@ export class SharedWindow implements NativeWindow {
   function setImage(view: ViewId, in source: ImageSource): void {
     match (in source) {
       file(path) => {
-        const beside = native.zapp_folder();
-        const base: String = String.from(beside);
+        const base = resourceFolder();
         const file = `${base}/${path}`;
         if (native.zapp_image(this.window, i32(view.index), file) == 0) console.log(`No image Zapp can read at ${file}, so it shows nothing`);
       }
@@ -1784,7 +1807,7 @@ export class SharedWindow implements NativeWindow {
   }
 
   function setClipped(view: ViewId, clipped: boolean): void {
-    this.set(view, native.ZAPP_CLIPPED, clipped ? 1 : 0);
+    this.set(view, names.ZAPP_CLIPPED, clipped ? 1 : 0);
   }
 
   function measure(view: ViewId): Measure {
@@ -1795,9 +1818,29 @@ export class SharedWindow implements NativeWindow {
   }
 
   function sendPages(): void {
-    for (const page of this.pages) {
+    const pages = copy this.pages;
+    for (const each of pages) {
+      let page = each;
+      if (this.floats) page.cover(this.coveredOf(page.view));
       page.send();
     }
+  }
+
+  // What the window's buttons are over of the view.
+  private function coveredOf(view: usize): Covered {
+    const shown = this.views[view].frame;
+    let x = shown.x;
+    let y = shown.y;
+    let at = this.views[view].parent;
+    while (at >= 0) {
+      const around = this.views[usize(at)];
+      x = x + around.frame.x;
+      y = y + around.frame.y;
+      at = around.parent;
+    }
+    const width = native.zapp_buttons_width(this.window);
+    const buttons = Frame({ x: native.zapp_width(this.window) - width, y: 0, width: width, height: native.zapp_buttons_height(this.window) });
+    return coveredPart(Frame({ x: x, y: y, width: shown.width, height: shown.height }), buttons);
   }
 }
 
@@ -1836,20 +1879,21 @@ function paneWidth(pane: Pane, width: f32): f32 {
 }
 
 // How big the platform wants the view.
+@thread(main)
 function measured(window: i32, view: i32, kind: i32, offered: Option<f32>): Size {
   let available: f32 = 0;   // any width
   match (offered) {
     some(width) => {
-      if (kind == native.ZAPP_TEXT) available = width > 1 ? width : 1;
+      if (kind == names.ZAPP_TEXT) available = width > 1 ? width : 1;
     }
     none => {}
   }
   let width: f32;
   let height: f32;
   native.zapp_measure(window, view, available, out width, out height);
-  if (kind == native.ZAPP_AREA) return Size({ width: 0, height: 0 });   // it scrolls
-  if (kind == native.ZAPP_FIELD) return Size({ width: 0, height: height });   // as wide as its row lets it be
-  if (kind != native.ZAPP_TEXT) return Size({ width: width, height: height });
+  if (kind == names.ZAPP_AREA) return Size({ width: 0, height: 0 });   // it scrolls
+  if (kind == names.ZAPP_FIELD) return Size({ width: 0, height: height });   // as wide as its row lets it be
+  if (kind != names.ZAPP_TEXT) return Size({ width: width, height: height });
   // A text exactly as wide as its line can wrap once it's drawn.
   const roomy = width + 1;
   return Size({ width: available > 0 && roomy > available ? available : roomy, height: height });
@@ -1874,12 +1918,11 @@ function run(callback: Option<@thread(main) () => void>): void {
 }
 
 // The font, with a family's name that also finds it in the app's own files.
+@thread(main)
 function withFiles(in font: Font): Font {
   match (in font) {
     custom(face) => {
-      const names = native.zapp_font_family(face.family);
-      const family: String = String.from(names);
-      return Font.custom(CustomFont({ family: family, size: face.size }));
+      return Font.custom(CustomFont({ family: fontFamily(in face.family), size: face.size }));
     }
     _ => return copy font;
   }

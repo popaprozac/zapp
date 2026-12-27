@@ -1,17 +1,37 @@
 // What each platform has its own of: its looks, its words and keys, and how
-// its pages and notifications talk. The one file here that names a platform;
-// each exports the same names. As in target.zs, only the target's is opened.
+// its pages and notifications talk; also native.h's functions that answer with
+// text, as Strings. The one file here that names a platform, but for the
+// imports of Linux's native.zs; each exports the same names. As in target.zs,
+// only the target's is opened.
 
 import { target } from "std/target";
 
 @if(target.windows)
 export { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, fieldLook, iconLook, inspectorIcon, plainTint, rowLook, shadowRise, sidebarIcon, textLook } from "../windows/look.zs";
 
+@if(target.linux)
+export { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, fieldLook, iconLook, inspectorIcon, plainTint, rowLook, shadowRise, sidebarIcon, textLook } from "../linux/look.zs";
+
 @if(target.windows)
 export { answerOf, askOf, postScript } from "../windows/page.zs";
 
+@if(target.linux)
+export { answerOf, askOf, postScript } from "../linux/page.zs";
+
 @if(target.windows)
-export { clickOn, noticeOf } from "../windows/toast.zs";
+export { noticeOf } from "../windows/toast.zs";
+
+@if(target.linux)
+export { noticeOf } from "../linux/notice.zs";
 
 @if(target.windows)
 export { keyCode, quitTitle, roleKeys, systemName, trashName } from "../windows/words.zs";
+
+@if(target.linux)
+export { keyCode, quitTitle, roleKeys, systemName, trashName } from "../linux/words.zs";
+
+@if(target.windows)
+export { answerText, appName, eventText, fontFamily, resourceFolder, screenName, serverUrl, showNotice } from "../windows/texts.zs";
+
+@if(target.linux)
+export { zapp_got as answerText, zapp_app_name as appName, zapp_event_text as eventText, zapp_font_family as fontFamily, zapp_folder as resourceFolder, zapp_screen_name as screenName, zapp_dev_url as serverUrl, zapp_notice_show as showNotice } from "../linux/native.zs";

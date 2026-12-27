@@ -29,4 +29,4 @@ changes.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Works, without the badge and the Dock menu; the count is in the icon's tooltip | Not yet |
+| Works | Works, without the badge and the Dock menu; it shows the app's icon, with the count in its tooltip | Works, without the badge and the Dock menu; it shows the app's icon, and the panel opens in the middle of the screen, as Wayland lets no app place a window |

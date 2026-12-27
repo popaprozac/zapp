@@ -60,6 +60,10 @@ typedef struct {
   bool tray;               // by the tray's icon: no frame, and nothing above its content
   int32_t panel;           // what it's open for, or -1
   float top, tools;        // the height of what's above the content, and the toolbar's part of it
+  int32_t title;           // ZAPP_TITLED, ZAPP_FLOATING or ZAPP_BARE
+  HWND caption;            // without a title bar, what's in place of it (caption.h)
+  int over, held;          // the button of that the mouse is over, and the one it holds
+  POINT pulled;            // where the mouse began to move it
   bool full;               // full screen; what it was before is in these
   LONG style;
   WINDOWPLACEMENT place;
@@ -131,6 +135,10 @@ enum { WIN_BAR_HEIGHT = 40 };   // WinUI's own
 static int32_t win_bar;   // the menu bar's menu, or 0
 static bool win_alt;      // Alt went down, and no other key since
 static void win_bar_open(win_window *w);
+static void win_caption_draw(win_window *w);
+static void win_caption_place(win_window *w);
+static bool win_title_holds(win_window *w, float y);
+static void win_title_pressed(win_window *w, float y);
 static bool win_menu_key(MSG *message);
 static bool win_bar_leave(win_window *w);
 static bool win_focus_on(win_window *w, int32_t from, bool back);
@@ -174,6 +182,7 @@ static inline int32_t zapp_tick(int32_t window, int32_t on);
 static RECT win_outer(win_window *w, float width, float height) {
   RECT outer = { 0, 0, (LONG)lroundf(width * w->scale), (LONG)lroundf((height + w->top) * w->scale) };
   AdjustWindowRectExForDpi(&outer, (DWORD)GetWindowLongPtrW(w->handle, GWL_STYLE), FALSE, 0, GetDpiForWindow(w->handle));
+  if (w->title) outer.top = 0;
   return outer;
 }
 
@@ -181,9 +190,25 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
   win_window *w = (win_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
   if (!w) return DefWindowProcW(handle, message, wide, long_);
   switch (message) {
+    case WM_NCCALCSIZE: {   // without a title bar the content takes its place
+      RECT *own = (RECT *)long_;
+      LONG top = own->top;
+      if (!w->title || w->full || !wide) break;
+      DefWindowProcW(handle, message, wide, long_);
+      UINT dpi = GetDpiForWindow(handle);
+      own->top = top + (IsZoomed(handle) ? GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) : 0);   // that much of a zoomed window is off the screen
+      return 0;
+    }
+    case WM_NCHITTEST: {   // where no control and no page is
+      LRESULT hit = DefWindowProcW(handle, message, wide, long_);
+      POINT at = { (short)LOWORD(long_), (short)HIWORD(long_) };
+      ScreenToClient(handle, &at);
+      return hit == HTCLIENT && win_title_holds(w, at.y / w->scale) ? HTCAPTION : hit;
+    }
     case WM_SIZE:
       if (wide != SIZE_MINIMIZED) {
         win_island_size(w);
+        win_caption_place(w);
         win_sheets_place(w);
         win_tell(ZAPP_RESIZED, w->number, 0, NULL);
       }
@@ -199,6 +224,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
     case WM_MOVE:
     case WM_ACTIVATE:
       win_alt = false;   // Alt+Tab
+      if (message == WM_ACTIVATE) win_caption_draw(w);
       if (message == WM_ACTIVATE && LOWORD(wide) == WA_INACTIVE && GetWindow((HWND)long_, GW_OWNER) != handle) win_panel_leave(w, true);   // a dialog of its own leaves it open
       win_tell(ZAPP_CHANGED, w->number, 0, NULL);
       break;
@@ -264,6 +290,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       win_tell(ZAPP_CLOSED, w->number, 0, NULL);
       win_all[w->number] = NULL;   // nothing finds it from here on
       SetWindowLongPtrW(handle, GWLP_USERDATA, 0);
+      if (w->caption) SetWindowLongPtrW(w->caption, GWLP_USERDATA, 0);
       for (int32_t i = 0; i < w->webs; i++) win_web_close(&w->views[w->web_views[i]]);
       win_island_close(w);
       free(w->web_views);
@@ -329,6 +356,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       for (int32_t i = 1; i < win_count; i++) {
         if (!win_all[i]) continue;
         win_paint_title(win_all[i]->handle);
+        win_caption_draw(win_all[i]);
         InvalidateRect(win_all[i]->handle, NULL, TRUE);
       }
       win_tell(ZAPP_SYSTEM, 0, 0, NULL);
@@ -405,6 +433,7 @@ static BOOL win_quit_ask(void) {
 }
 static inline void zapp_quits(int32_t agreed) { win_quit_answer = agreed; }
 static inline void zapp_wake(void) { PostMessageW(win_app, WM_APP, 0, 0); }
+static inline void zapp_watch(int32_t descriptor) { (void)descriptor; }   // Z wakes Windows' loop itself
 static inline int32_t zapp_active(void) {
   DWORD process = 0;
   GetWindowThreadProcessId(GetForegroundWindow(), &process);
@@ -414,7 +443,8 @@ static inline int32_t zapp_active(void) {
 // A key that works whichever app is in front. 0 when Windows refused it: this
 // app or another has it already.
 static int32_t win_globals;   // one more than the last number
-static inline int32_t zapp_global(int32_t number, int32_t key, int32_t modifiers) {
+static inline int32_t zapp_global(int32_t number, int32_t key, int32_t modifiers, const char *title) {
+  (void)title;   // Windows doesn't ask the user
   if (number >= win_globals) win_globals = number + 1;
   UINT held = (modifiers & ZAPP_CONTROL ? MOD_CONTROL : 0) | (modifiers & ZAPP_SHIFT ? MOD_SHIFT : 0) | (modifiers & ZAPP_ALT ? MOD_ALT : 0);
   return RegisterHotKey(win_app, number, held | MOD_NOREPEAT, (UINT)key);
@@ -484,7 +514,6 @@ static inline int32_t zapp_open(float width, float height, int32_t resizable, in
   SetWindowPos(w->handle, NULL, 0, 0, outer.right - outer.left, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
   win_paint_title(w->handle);
   SetWindowLongPtrW(w->handle, GWLP_USERDATA, (LONG_PTR)w);   // it reports from here on
-  if (win_bar) win_bar_open(w);
   return w->number;
 }
 static inline void zapp_limit(int32_t window, float min_width, float min_height, float max_width, float max_height) {
@@ -531,6 +560,7 @@ static inline void zapp_front(int32_t window) {
 static inline void zapp_show(int32_t window) {
   win_window *w = win_find(window);
   if (!w) return;
+  if (win_bar && !w->bar && !w->title) win_bar_open(w);   // not before: until now it may lose its title bar, and the bar with it
   if (!w->placed && !IsWindowVisible(w->handle)) zapp_center(window);
   ShowWindow(w->handle, IsIconic(w->handle) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(w->handle);
@@ -582,6 +612,8 @@ static inline void zapp_button(int32_t window, int32_t button, int32_t on) {
   if (w->full) return;
   SetWindowLongW(w->handle, GWL_STYLE, style);
   SetWindowPos(w->handle, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  win_caption_draw(w);
+  if (w->title) zapp_again(window);   // its buttons are over more of the content, or less
 }
 static inline void zapp_shortcut(int32_t window, int32_t key, int32_t modifiers) {
   win_window *w = win_find(window);
@@ -720,6 +752,7 @@ static win_handler *win_handler_make(const void *table, const GUID *id, int32_t 
 #include "page.h"
 #include "devserver.h"
 #include "menu.h"
+#include "caption.h"
 #include "present.h"
 #include "tray.h"
 #include "system.h"

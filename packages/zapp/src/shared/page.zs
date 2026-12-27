@@ -3,26 +3,32 @@
 
 import { build } from "std/build";
 import console from "std/console";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { BridgeSession } from "../bridge.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
 import { Color, PageAction, PageSpec, Rgb, scriptAnswer, ScriptAnswer, scriptBody, WebStorage } from "../host.zs";
 import { NavigationPolicy, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { storeId } from "../storage.zs";
+import { Covered, coveredScript, sameCovered } from "../titlebar.zs";
 import { byteOf } from "./color.zs";
 import { contentType, navigationTo, pageFile } from "./files.zs";
 import { missing } from "./missing.zs";
+import names from "./names.h";
+@if(!target.linux)
 import native from "./native.h";
-import { answerOf, askOf, postScript } from "./system.zs";
+@if(target.linux)
+import native from "../linux/native.zs";
+import { answerOf, askOf, postScript, resourceFolder, serverUrl } from "./system.zs";
 
 const DEV = !build.release;
 
 // The dev server `zapp dev` names in ZAPP_DEV_URL, when it is plain http on
 // this machine.
+@thread(main)
 function upstreamServer(): Option<String> {
   if comptime (DEV) {
-    const borrowed = native.zapp_dev_url();
-    const text: String = String.from(borrowed);
+    const text = serverUrl();
     if (text != "") {
       match (devServer(in text)) {
         some(server) => return Option.some(server);
@@ -49,6 +55,7 @@ internal class SharedPage {
   private settle: @thread(main) () => void;
   private asked: Array<Asked>;
   private asks: i32;
+  private covered: Covered;   // by the window's buttons, as the page was told
   ended: Option<@thread(main) () => void>;   // in place of loading it again
 
   constructor(window: i32, view: usize, in entry: String, session: Option<BridgeSession>, settle: @thread(main) () => void) {
@@ -58,9 +65,9 @@ internal class SharedPage {
     this.settle = settle;
     this.asked = Array<Asked>();
     this.asks = 0;
+    this.covered = Covered();
     this.ended = Option.none;
-    const beside = native.zapp_folder();
-    const base: String = String.from(beside);
+    const base = resourceFolder();
     const cut = nameStart(in entry);
     this.folder = cut == 0 ? base : `${base}/${entry.copyBytes(0, cut - 1)}`;
     this.upstream = upstreamServer();
@@ -71,7 +78,8 @@ internal class SharedPage {
     const start = this.start();
     const agent = textOf(in spec.userAgent);
     const suffix = textOf(in spec.userAgentSuffix);
-    native.zapp_page(this.window, i32(this.view), address, start, agent, suffix, storeOf(in spec.storage), isAlone(in spec.storage) ? 1 : 0, backgroundOf(in spec.underPageColor), spec.inspectable || DEV ? 1 : 0, spec.pinchToZoom ? 1 : 0);
+    const store = storeOf(in spec.storage);
+    native.zapp_page(this.window, i32(this.view), address, start, agent, suffix, store, isAlone(in spec.storage) ? 1 : 0, backgroundOf(in spec.underPageColor), spec.inspectable || DEV ? 1 : 0, spec.pinchToZoom ? 1 : 0);
   }
 
   // What runs in each document before the page's own scripts.
@@ -80,10 +88,22 @@ internal class SharedPage {
       some(server) => devPageScript(in server);
       none => "";
     };
+    const room = sameCovered(this.covered, Covered()) ? "" : coveredScript(this.covered);
     match (in this.session) {
-      some(session) => return `${dev}${postScript}${session.snapshot()}`;
-      none => return dev;
+      some(session) => return `${dev}${room}${postScript}${session.snapshot()}`;
+      none => return `${dev}${room}`;
     }
+  }
+
+  // Tells the page, and the next one it loads, what the window's buttons are
+  // over.
+  function cover(inout this, covered: Covered): void {
+    if (sameCovered(covered, this.covered)) return;
+    this.covered = covered;
+    const script = coveredScript(covered);
+    const start = this.start();
+    native.zapp_page_start(this.window, i32(this.view), start);
+    native.zapp_page_script(this.window, i32(this.view), script);
   }
 
   function receive(in text: String): void {
@@ -152,9 +172,9 @@ internal class SharedPage {
 
   function act(action: PageAction): void {
     const what = match (action) {
-      reload => native.ZAPP_RELOADS;
-      back => native.ZAPP_GOES_BACK;
-      forward => native.ZAPP_GOES_ON;
+      reload => names.ZAPP_RELOADS;
+      back => names.ZAPP_GOES_BACK;
+      forward => names.ZAPP_GOES_ON;
     };
     native.zapp_page_act(this.window, i32(this.view), what);
   }
@@ -247,6 +267,7 @@ function textOf(in text: Option<String>): String {
 }
 
 // 0xRRGGBBAA; 0 for the window's own color.
+@thread(main)
 function backgroundOf(in color: Option<Color>): u32 {
   match (in color) {
     some(value) => {

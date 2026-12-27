@@ -32,7 +32,7 @@ native app a web page later. See [the CLI's README](packages/js/cli/README.md).
 - [`packages/layout`](packages/layout): the stack layout engine
 - [`packages/zapp`](packages/zapp): apps, windows, views, menus, and the WebView bridge
 - [`packages/js/client`](packages/js/client): `@zapp/client`, what a page imports to reach native code
-- [`packages/js/cli`](packages/js/cli): the `zapp` command: `zapp create` starts an app, `zapp add web` gives it a page, `zapp dev` runs it against a dev server, `zapp build` makes the `.app`, `zapp package` a `.dmg`
+- [`packages/js/cli`](packages/js/cli): the `zapp` command: `zapp create` starts an app, `zapp add web` gives it a page, `zapp dev` runs it against a dev server, `zapp build` makes the app, `zapp package` a `.dmg`, a Windows setup or a `.deb`
 - [`packages/js/zx`](packages/js/zx): `@zapp/zx`, compiles `.zx` files (Z with markup) to Z for `zapp dev` and `zapp build`
 
 ## Examples
@@ -102,5 +102,5 @@ for t in native hybrid web; do (cd templates/$t && bun ../../packages/js/zx/src/
 z check examples/minimal/main.zs
 (cd examples/kitchen-sink && bun ../../packages/js/zx/src/cli.ts) && z check examples/kitchen-sink/main.zs
 for e in window menu dialog notification tray shortcuts split sidebar-inspector hybrid web pages; do (cd examples/$e && bun ../../packages/js/zx/src/cli.ts) && z check examples/$e/main.zs; done
-bun scripts/check-platform.ts     # platform code only in src/macos/, src/shared/, src/windows/ and target.zs
+bun scripts/check-platform.ts     # platform code only in src/linux/, src/macos/, src/shared/, src/windows/ and target.zs
 ```
