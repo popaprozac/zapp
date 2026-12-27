@@ -253,16 +253,17 @@ export function zapp_tray_title(in title: String): void {
   changed(ITEM_PLACE, ITEM, "XAyatanaNewLabel", `(${quoted(in title)}, '')`);
 }
 
-export function zapp_tray_icon(in path: String): i32 {
+export function zapp_tray_icon(in shown: String, icon: i32): i32 {
   let tray = desk().tray;
-  const before = copy tray.icon;
-  tray.icon = path == "" ? "" : drawn(in path);
+  const before = tray.drawn ? copy tray.icon : "";
+  tray.icon = shown == "" || icon != 0 ? copy shown : drawn(in shown);
+  tray.drawn = icon == 0 && tray.icon != "";
   if (before != "") {
     const old = gnome.g_file_new_for_path(before);
     const gone = gnome.g_file_delete(old, null, null);
   }
   changed(ITEM_PLACE, ITEM, "NewIcon", "()");
-  return path == "" || tray.icon != "" ? 1 : 0;
+  return shown == "" || tray.icon != "" ? 1 : 0;
 }
 
 // Where the image is in the panel's color, or "" when it can't be read. GNOME's

@@ -51,8 +51,8 @@ const winrtTypes: Record<string, string> = {
     IMenuFlyout IMenuFlyoutFactory IMenuFlyoutItem IMenuFlyoutItemBase IMenuFlyoutItemFactory
     IMenuFlyoutSeparatorFactory IMenuFlyoutSubItem IPanel IProgressRing IScrollViewer ISelectorBar
     ISelectorBarItem ISlider ISliderFactory ITextBlock ITextBox ITextBoxFactory IToggleMenuFlyoutItem
-    IToggleMenuFlyoutItemFactory IToggleSwitch IXamlControlsResources SelectionChangedEventHandler
-    TextChangedEventHandler`,
+    IToggleMenuFlyoutItemFactory IToggleSwitch IToolTipServiceStatics IXamlControlsResources
+    SelectionChangedEventHandler TextChangedEventHandler`,
   "Microsoft.UI.Xaml.Controls.Primitives": `
     DragDeltaEventHandler DragStartedEventHandler IButtonBase IButtonBaseStatics IDragDeltaEventArgs
     IFlyoutBase IPopup IRangeBase IRangeBaseValueChangedEventArgs ISelector IThumb IToggleButton

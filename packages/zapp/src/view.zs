@@ -1126,15 +1126,15 @@ export struct Text implements View {
   }
 }
 
-// A picture from a file the app ships, or a system symbol. A file shows at its
-// own size in points and a symbol at its font's size, unless the style sizes
-// it.
+// A picture from a file the app ships, or one of the system's icons. A file
+// shows at its own size in points and an icon at its font's size, unless the
+// style sizes it.
 @thread(main)
 export struct Image implements View {
   source: @thread(main) () => ImageSource throws NotReady;
   scaling: ImageScaling = ImageScaling.fit;
-  font?: @thread(main) () => Font throws NotReady;      // a symbol's size and weight; body text when unset
-  color?: @thread(main) () => Color throws NotReady;    // a symbol's color; Color.label when unset
+  font?: @thread(main) () => Font throws NotReady;      // an icon's size, and its weight on Apple's systems; body text when unset
+  color?: @thread(main) () => Color throws NotReady;    // an icon's color; Color.label when unset
   label?: @thread(main) () => String throws NotReady;   // what a screen reader says; unset, it skips the image
   style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;

@@ -18,14 +18,13 @@ import { isAdaptive } from "./color.zs";
 import { linesOf } from "./files.zs";
 import { modifiersOf } from "./keys.zs";
 import { ContextMenu, SharedMenu } from "./menu.zs";
-import { missing } from "./missing.zs";
 import names from "./names.h";
 @if(!target.linux)
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { SharedPage } from "./page.zs";
-import { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconLook, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, shadowRise, sidebarIcon, systemName, textLook } from "./system.zs";
+import { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, shadowRise, sidebarIcon, textLook } from "./system.zs";
 
 // One view, by its ViewId.
 @thread(main)
@@ -38,7 +37,11 @@ class View {
   color: Color;
   button: ButtonKind;
   tint: Option<Color>;  // a button's
-  icon: boolean;        // a button's title is one of system.zs's icons
+  icon: boolean;        // a button shows an icon or an image, not a title
+  label: String;        // a toolbar button's or an image's, which a screen reader says
+  scaling: Option<ImageScaling>;   // an image's
+  own: f32;             // an icon's side at its font's size
+  side: f32;            // an icon's side when its frame sets it, or 0
   size: ControlSize;
   value: f64;           // a control's, as native.h gives it
   least: f64;           // a stepper's limits, and how far an arrow takes it
@@ -46,7 +49,7 @@ class View {
   step: f64;
   options: Array<String>;   // a choice's, or a Tabs' labels
   box: Box;             // a container's paint
-  filled: i32;          // the container that fills a pressable or a drop target; -1: none yet
+  filled: i32;          // the view that fills a pressable, a drop target or an image; -1: none yet
   enabled: boolean;
   hidden: boolean;      // a layer's
   run: Option<@thread(main) () => void>;                 // a button's pressed, a field's submitted, or a pane's resized
@@ -550,6 +553,10 @@ export class SharedWindow implements NativeWindow {
   private function place(index: usize, frame: Frame): void {
     let view = this.views[index];
     view.frame = frame;
+    if (view.kind == names.ZAPP_GLYPH) {
+      this.placeIcon(index, frame);
+      return;
+    }
     native.zapp_frame(this.window, i32(index), frame.x, frame.y, frame.width, frame.height);
     if (view.filled >= 0) this.place(usize(view.filled), Frame({ x: 0, y: 0, width: frame.width, height: frame.height }));
     const split = view.split;
@@ -586,6 +593,31 @@ export class SharedWindow implements NativeWindow {
       }
       none => {}
     }
+  }
+
+  // An icon in the middle of its image's frame, as big as the image's scaling
+  // makes it. It's never drawn out of shape.
+  private function placeIcon(index: usize, frame: Frame): void {
+    let icon = this.views[index];
+    const least = frame.width < frame.height ? frame.width : frame.height;
+    const most = frame.width < frame.height ? frame.height : frame.width;
+    const scaling = copy icon.scaling;
+    let side = icon.own;
+    match (scaling) {
+      some(how) => side = match (how) {
+        none => icon.own;
+        fill => most;
+        _ => least;
+      };
+      none => {}
+    }
+    if (side > icon.own - 1 && side < icon.own + 1) side = icon.own;   // layout's rounding
+    const sized: f32 = side == icon.own ? 0 : side;
+    if (icon.side != sized) {
+      icon.side = sized;
+      this.style(index);
+    }
+    native.zapp_frame(this.window, i32(index), (frame.width - side) / 2, (frame.height - side) / 2, side, side);
   }
 
   // The panes beside each other, on whole pixels, and those whose size
@@ -728,6 +760,10 @@ export class SharedWindow implements NativeWindow {
       button: ButtonKind.standard,
       tint: Option.none,
       icon: false,
+      label: "",
+      scaling: Option.none,
+      own: 0,
+      side: 0,
       size: ControlSize.regular,
       value: -1,
       least: 0,
@@ -762,7 +798,8 @@ export class SharedWindow implements NativeWindow {
       const shipped = withFiles(in font);
       look = textLook(in shipped, in color, native.zapp_dark() != 0);
     }
-    if (view.kind == names.ZAPP_BUTTON) look = view.icon ? iconLook() : buttonLook(view.button, view.size);
+    if (view.kind == names.ZAPP_GLYPH) look = iconLook(in font, in color, native.zapp_dark() != 0, view.side);
+    if (view.kind == names.ZAPP_BUTTON) look = view.icon ? iconButtonLook() : buttonLook(view.button, view.size);
     const tint = copy view.tint;
     match (tint) {
       some(shade) => {
@@ -1068,22 +1105,50 @@ export class SharedWindow implements NativeWindow {
   function setToolbarLabel(index: usize, in label: String): void {
     match (this.tool(index)) {
       some(view) => {
-        if (this.views[view.index].kind == names.ZAPP_FIELD) {
+        const item = this.views[view.index];
+        if (item.kind == names.ZAPP_FIELD) {
           this.setPlaceholder(view, in label);
-          this.setAccessibilityLabel(view, in label);
         } else {
-          this.setText(view, in label);
+          if (!item.icon) this.setText(view, in label);
           this.arrange();
         }
+        this.setAccessibilityLabel(view, in label);
       }
       none => {}
     }
   }
-  // Its label shows in its place: only Apple's systems have its symbols.
+  // A button without an icon it can show has its label in its place.
   function setToolbarIcon(index: usize, in icon: ImageSource): void {
-    match (in icon) {
-      file(path) => missing("An image in a toolbar button, which shows its label:");
-      symbol(name) => {}
+    match (this.tool(index)) {
+      some(view) => {
+        let button = this.views[view.index];
+        const label = copy button.label;
+        const found = iconText(in icon);
+        const shown = found == "" ? copy label : copy found;
+        const pictured = this.readImage(view, in icon);
+        button.icon = pictured || found != "";
+        this.style(view.index);
+        if (!pictured) this.setText(view, in shown);
+        this.setAccessibilityLabel(view, in label);
+        this.arrange();
+      }
+      none => {}
+    }
+  }
+
+  // Shows the source's file, if it is one, in an image or a button.
+  private function readImage(view: ViewId, in source: ImageSource): boolean {
+    match (in source) {
+      file(path) => {
+        const base = resourceFolder();
+        const file = `${base}/${path}`;
+        let shown = this.views[view.index];
+        shown.text = "";   // a button's title, which the image replaces
+        if (native.zapp_image(this.window, i32(view.index), file) != 0) return true;
+        console.log(`No image Zapp can read at ${file}, so it shows nothing`);
+        return false;
+      }
+      _ => return false;
     }
   }
 
@@ -1318,12 +1383,13 @@ export class SharedWindow implements NativeWindow {
   }
 
   function addImage(inout this, parent: ViewId, scaling: ImageScaling): ViewId {
-    const id = this.add(i32(parent.index), names.ZAPP_IMAGE);
-    this.set(id, names.ZAPP_FILLS, match (scaling) {
-      none => 0;
-      stretch => 1;
-      fit => 2;
-      fill => 3;
+    const id = this.add(i32(parent.index), names.ZAPP_CONTAINER);
+    let image = this.views[id.index];
+    image.scaling = Option.some(scaling);
+    this.setClipped(id, match (scaling) {   // an icon can be larger than its frame
+      none => true;
+      fill => true;
+      _ => false;
     });
     return id;
   }
@@ -1590,13 +1656,20 @@ export class SharedWindow implements NativeWindow {
   function setFont(view: ViewId, in font: Font): void {
     let shown = this.views[view.index];
     shown.font = copy font;
-    this.style(view.index);
+    if (!this.isImage(view.index)) {
+      this.style(view.index);
+    } else if (shown.filled >= 0) {
+      const inside = ViewId({ index: usize(shown.filled) });
+      this.setFont(inside, in font);
+      if (this.views[inside.index].kind == names.ZAPP_GLYPH) this.sizeIcon(inside.index);
+    }
   }
 
   function setTextColor(view: ViewId, in color: Color): void {
     let shown = this.views[view.index];
     shown.color = copy color;
-    this.style(view.index);
+    if (!this.isImage(view.index)) this.style(view.index);
+    else if (shown.filled >= 0) this.setTextColor(ViewId({ index: usize(shown.filled) }), in color);
   }
 
   function setTextAlign(view: ViewId, align: TextAlign): void {
@@ -1641,14 +1714,20 @@ export class SharedWindow implements NativeWindow {
   }
 
   function setTint(view: ViewId, in color: Color): void {
-    let button = this.views[view.index];
-    if (button.kind != names.ZAPP_BUTTON) return;   // an image's is for Apple's symbols
-    button.tint = Option.some(copy color);
+    let tinted = this.views[view.index];
+    if (tinted.kind != names.ZAPP_BUTTON) {
+      this.setTextColor(view, in color);   // an icon's
+      return;
+    }
+    tinted.tint = Option.some(copy color);
     this.style(view.index);
   }
 
   function setAccessibilityLabel(view: ViewId, in label: String): void {
-    native.zapp_label(this.window, i32(view.index), label);
+    let named = this.views[view.index];
+    named.label = copy label;
+    if (!this.isImage(view.index)) native.zapp_label(this.window, i32(view.index), label);
+    else if (named.filled >= 0) native.zapp_label(this.window, named.filled, label);
   }
 
   function setOn(view: ViewId, checked: boolean): void {
@@ -1736,18 +1815,71 @@ export class SharedWindow implements NativeWindow {
     }
   }
 
+  // An image is a container of what draws its source: a picture or an icon.
   function setImage(view: ViewId, in source: ImageSource): void {
     match (in source) {
       file(path) => {
-        const base = resourceFolder();
-        const file = `${base}/${path}`;
-        if (native.zapp_image(this.window, i32(view.index), file) == 0) console.log(`No image Zapp can read at ${file}, so it shows nothing`);
+        const read = this.readImage(this.drawing(view, names.ZAPP_IMAGE), in source);
       }
-      symbol(name) => {
-        native.zapp_image(this.window, i32(view.index), "");
-        console.log(`"${name}" is one of Apple's symbols, which ${systemName} doesn't have, so it shows nothing`);
+      _ => {
+        const icon = this.drawing(view, names.ZAPP_GLYPH);
+        const shown = iconText(in source);
+        this.setText(icon, in shown);
+        this.sizeIcon(icon.index);
       }
     }
+  }
+
+  // The view of that kind that fills the image, made when it has another.
+  private function drawing(view: ViewId, kind: i32): ViewId {
+    let window = this;
+    let image = this.views[view.index];
+    if (image.filled >= 0) {
+      const last = ViewId({ index: usize(image.filled) });
+      if (this.views[last.index].kind == kind) return last;
+      const gone = window.removeView(last);
+    }
+    const id = window.add(i32(view.index), kind);
+    image.filled = i32(id.index);
+    let made = this.views[id.index];
+    made.scaling = copy image.scaling;
+    made.font = copy image.font;
+    made.color = copy image.color;
+    const scaling = copy image.scaling;
+    match (scaling) {
+      some(how) => {
+        if (kind == names.ZAPP_IMAGE) this.set(id, names.ZAPP_FILLS, match (how) {
+          none => 0;
+          stretch => 1;
+          fit => 2;
+          fill => 3;
+        });
+      }
+      none => {}
+    }
+    this.place(id.index, Frame({ x: 0, y: 0, width: image.frame.width, height: image.frame.height }));
+    const label = copy image.label;
+    if (label != "") native.zapp_label(this.window, i32(id.index), label);
+    return id;
+  }
+
+  // Measures an icon at its font's size, then puts it back in its frame.
+  private function sizeIcon(index: usize): void {
+    let icon = this.views[index];
+    icon.side = 0;
+    this.style(index);
+    icon.own = icon.text == "" ? 0 : measured(this.window, i32(index), names.ZAPP_GLYPH, Option.none).width;
+    const around = copy this.views[usize(icon.parent)].frame;
+    this.placeIcon(index, Frame({ x: 0, y: 0, width: around.width, height: around.height }));
+  }
+
+  private function isImage(index: usize): boolean {
+    const view = this.views[index];
+    const scaling = copy view.scaling;
+    return match (scaling) {
+      some(how) => view.kind == names.ZAPP_CONTAINER;
+      none => false;
+    };
   }
 
   function setPageZoom(view: ViewId, zoom: f64): void {
@@ -1813,8 +1945,27 @@ export class SharedWindow implements NativeWindow {
   function measure(view: ViewId): Measure {
     const window = this.window;
     const index = i32(view.index);
+    if (this.isImage(view.index)) {
+      const link = weak this;
+      return Measure.create(move (proposal: Proposal): Size => {
+        const upgraded = attempt link.upgrade();
+        return match (upgraded) {
+          success(shown) => shown.imageSize(view.index);
+          failure(error) => Size({ width: 0, height: 0 });
+        };
+      });
+    }
     const kind = this.views[view.index].kind;
     return Measure.create(move (proposal: Proposal): Size => measured(window, index, kind, proposal.width));
+  }
+
+  // An image's own size: its file's in points, or its icon's.
+  private function imageSize(index: usize): Size {
+    const inside = this.views[index].filled;
+    if (inside < 0) return Size({ width: 0, height: 0 });
+    const drawn = this.views[usize(inside)];
+    if (drawn.kind == names.ZAPP_GLYPH) return Size({ width: drawn.own, height: drawn.own });
+    return measured(this.window, inside, drawn.kind, Option.none);
   }
 
   function sendPages(): void {

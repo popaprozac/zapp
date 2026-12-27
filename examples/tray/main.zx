@@ -6,7 +6,7 @@
 // Run it with zapp dev: macOS asks about notifications only for an app
 // running from its bundle.
 import { Insets, Style } from "layout";
-import { App, AppOptions, Button, Column, ControlSize, Dock, Font, ImageSource, Row, Text, TextStyle, Tray, View, signal, spawn } from "zapp";
+import { App, AppOptions, Button, Column, ControlSize, Dock, Font, Icon, ImageSource, Row, Text, TextStyle, Tray, View, signal, spawn } from "zapp";
 import { requestPermission } from "zapp/notification";
 import { Menu, MenuItem, MenuRole } from "zapp/menu";
 import { Signal } from "signals";
@@ -37,7 +37,7 @@ function run(): i32 {
   });
   // A click opens the panel; a right-click opens the menu.
   app.tray(Tray({
-    icon: () => ImageSource.symbol("star.fill"),
+    icon: () => ImageSource.icon(Icon.starFill),
     title: move () => count.get() > 0 ? `${count.get()}` : "",
     tooltip: () => "Tray example",
     panel: move () => panel(count),

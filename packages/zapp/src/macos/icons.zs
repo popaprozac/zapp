@@ -1,0 +1,78 @@
+// The SF Symbol each of Zapp's icons is.
+
+import { Icon } from "../icon.zs";
+
+export function iconName(icon: Icon): String {
+  return match (icon) {
+    add => "plus";
+    remove => "minus";
+    close => "xmark";
+    check => "checkmark";
+    search => "magnifyingglass";
+    settings => "gearshape";
+    edit => "pencil";
+    trash => "trash";
+    copy => "doc.on.doc";
+    cut => "scissors";
+    paste => "doc.on.clipboard";
+    undo => "arrow.uturn.backward";
+    redo => "arrow.uturn.forward";
+    refresh => "arrow.clockwise";
+    save => "square.and.arrow.down";
+    print => "printer";
+    share => "square.and.arrow.up";
+    send => "paperplane";
+    link => "link";
+    attach => "paperclip";
+    more => "ellipsis";
+    menu => "line.3.horizontal";
+    back => "chevron.backward";
+    forward => "chevron.forward";
+    up => "chevron.up";
+    down => "chevron.down";
+    home => "house";
+    sidebar => "sidebar.left";
+    fullScreen => "arrow.up.left.and.arrow.down.right";
+    zoomIn => "plus.magnifyingglass";
+    zoomOut => "minus.magnifyingglass";
+    list => "list.bullet";
+    grid => "square.grid.2x2";
+    star => "star";
+    starFill => "star.fill";
+    heart => "heart.fill";
+    pin => "pin";
+    document => "doc";
+    newDocument => "doc.badge.plus";
+    folder => "folder";
+    openFolder => "folder";
+    picture => "photo";
+    camera => "camera";
+    video => "video";
+    microphone => "mic";
+    play => "play.fill";
+    pause => "pause.fill";
+    stop => "stop.fill";
+    volume => "speaker.wave.2";
+    mute => "speaker.slash";
+    mail => "envelope";
+    chat => "bubble.left";
+    phone => "phone";
+    person => "person";
+    people => "person.2";
+    calendar => "calendar";
+    clock => "clock";
+    location => "mappin";
+    bell => "bell";
+    info => "info.circle";
+    warning => "exclamationmark.triangle";
+    error => "xmark.octagon";
+    help => "questionmark.circle";
+    lock => "lock";
+    unlock => "lock.open";
+    show => "eye";
+    hide => "eye.slash";
+    download => "arrow.down.circle";
+    bolt => "bolt";
+    computer => "desktopcomputer";
+  };
+}

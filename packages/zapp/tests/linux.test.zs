@@ -2,7 +2,9 @@
 // anywhere: nothing here calls GNOME.
 
 import { expect } from "std/test";
+import { Color, Font, TextStyle } from "../src/host.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
+import { iconLook, textLook } from "../src/linux/look.zs";
 import { actionIn, busName, noticeOf, objectPath, plain, portalNotice, quoted, quotedList } from "../src/linux/notice.zs";
 
 test "a notification's text keeps what the app wrote" {
@@ -44,4 +46,11 @@ test "a text can't end its own quotes" {
 test "an id with a digit first in a part still makes a D-Bus name" {
   expect(busName("com.3m.notes-2")).toEqual("com._3m.notes-2");
   expect(busName("7.example")).toEqual("_7.example");
+}
+
+test "an icon is as tall as its text, or as the room it fills" {
+  const font = Font.text(TextStyle.body);
+  const text = textLook(in font, Color.label, false);
+  expect(iconLook(in font, Color.label, false, 0)).toEqual(`${text} -gtk-icon-size: 1.1em;`);
+  expect(iconLook(in font, Color.label, false, 48)).toEqual(`${text} -gtk-icon-size: 48px;`);
 }

@@ -7,6 +7,7 @@ import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { Measure, Proposal, Size } from "layout";
 import { ImageScaling, ImageSource } from "../host.zs";
+import { iconName } from "./icons.zs";
 import { appFile } from "./font.zs";
 import { bundleResources } from "./page.zs";
 
@@ -79,12 +80,17 @@ export function nsImage(in source: ImageSource): WebKit.NSImage | null {
       if (image == null) console.log(`No image Zapp can read at ${file}, so it shows nothing`);
       return image;
     }
-    symbol(name) => {
-      const image = WebKit.NSImage.imageWithSystemSymbolName(copy name, accessibilityDescription: null);
-      if (image == null) console.log(`No system symbol named "${name}", so it shows nothing`);
-      return image;
-    }
+    icon(which) => return symbolImage(iconName(which));
+    symbol(own) => return symbolImage(copy own.apple);
   }
+}
+
+@thread(main)
+function symbolImage(name: String): WebKit.NSImage | null {
+  if (name == "") return null;   // it's for other platforms
+  const image = WebKit.NSImage.imageWithSystemSymbolName(copy name, accessibilityDescription: null);
+  if (image == null) console.log(`No system symbol named "${name}", so it shows nothing`);
+  return image;
 }
 
 // An image's own size in points: its file's, or its symbol's at its font.

@@ -272,6 +272,14 @@ function keep(node: Node): string {
     return "GParamSpec";
   }
   if (isObject(node)) {
+    // An event, a render node and an expression aren't GObjects: each has a count of its own.
+    let root = node;
+    while (root.attributes.parent) root = types.get(root.attributes.parent.includes(".") ? root.attributes.parent : `${root.space}.${root.attributes.parent}`)!;
+    const { "c:type": own, "glib:ref-func": share, "glib:unref-func": release } = root.attributes;
+    if (own && release) {
+      kept.set(own, [`typedef struct ${own} ${own};`, `export type ${own} { share ${share}; deinit ${release}; }`]);
+      return own;
+    }
     kept.set("GObject", ["typedef struct GObject GObject;", "export type GObject { share g_object_ref; claim g_object_ref_sink; deinit g_object_unref; }"]);
     return "GObject";
   }

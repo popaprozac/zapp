@@ -9,6 +9,7 @@ import { View } from "../src/mount.zs";
 import { Button, Column, Each, Row, Show, Spacer, Text } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Appearance, Box, Curve, ImageSource, Screen, WindowState } from "../src/host.zs";
+import { Icon } from "../src/icon.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, signal, spawn } from "../src/zapp.zs";
 import { NamedWindow, OpenWindow, TitleBar, Window, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
@@ -853,7 +854,7 @@ test "a toolbar's buttons press and settle, follow their label, icon and enabled
       content: Array<ToolbarItem>(
         ToolbarItem.button(ToolbarButton({
           label: move () => count.get() < 2 ? "Add" : "Full",
-          icon: move () => ImageSource.symbol(count.get() < 2 ? "plus" : "checkmark"),
+          icon: move () => ImageSource.icon(count.get() < 2 ? Icon.add : Icon.check),
           enabled: move () => count.get() < 2,
           onPress: move (): void => count.set(count.get() + 1),
         })),

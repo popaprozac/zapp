@@ -92,6 +92,7 @@ export {
   TextStyle,
   WebStorage,
 } from "./host.zs";
+export { Icon, Symbol } from "./icon.zs";
 export { Dock, Tray } from "./tray.zs";
 export { Position, Size } from "layout";
 export { read } from "signals";   // what zx wraps a prop's value in

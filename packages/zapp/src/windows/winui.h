@@ -1252,6 +1252,22 @@ typedef struct IToggleSwitchTable {
 } IToggleSwitchTable;
 typedef struct IToggleSwitch { const IToggleSwitchTable *v; } IToggleSwitch;
 
+static const GUID ID_IToolTipServiceStatics = {0x5aa38adc, 0x9874, 0x5e0a, {0x8d, 0x8e, 0x15, 0x74, 0xef, 0xc0, 0xb8, 0x8f}};
+typedef struct IToolTipServiceStaticsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_PlacementProperty)(void *, void * *);
+  HRESULT (*GetPlacement)(void *, void *, int32_t *);
+  HRESULT (*SetPlacement)(void *, void *, int32_t);
+  HRESULT (*get_PlacementTargetProperty)(void *, void * *);
+  HRESULT (*GetPlacementTarget)(void *, void *, void * *);
+  HRESULT (*SetPlacementTarget)(void *, void *, void *);
+  HRESULT (*get_ToolTipProperty)(void *, void * *);
+  HRESULT (*GetToolTip)(void *, void *, void * *);
+  HRESULT (*SetToolTip)(void *, void *, void *);
+} IToolTipServiceStaticsTable;
+typedef struct IToolTipServiceStatics { const IToolTipServiceStaticsTable *v; } IToolTipServiceStatics;
+
 static const GUID ID_IXamlControlsResources = {0x918ca043, 0xf42c, 0x5805, {0x86, 0x1b, 0x62, 0xd6, 0xd1, 0xd0, 0xc1, 0x62}};
 typedef struct IXamlControlsResourcesTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);

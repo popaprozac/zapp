@@ -4,7 +4,7 @@ import { Align, Insets, Length, Style } from "layout";
 import { target } from "std/target";
 @if(target.macos)
 import Foundation from "Foundation/Foundation.h";
-import { Box, Color, Column, Font, Image, ImageSource, List, Row, Show, Split, SystemFont, Text, TextStyle, View, WebView } from "zapp";
+import { Box, Color, Column, Font, Icon, Image, ImageSource, List, Row, Show, Split, Symbol, SystemFont, Text, TextStyle, View, WebView } from "zapp";
 import { Bridge } from "zapp/bridge";
 import { MenuItem } from "zapp/menu";
 import { Sidebar, TitleBar, Window } from "zapp/window";
@@ -22,7 +22,7 @@ import { windowsTopic } from "../topics/windows.zs";
 
 export struct TopicRow {
   name: String;     // the page's sections go by it too
-  symbol: String;
+  icon: ImageSource;
 }
 
 // The main window: topics in a sidebar, and beside it the picked topic twice,
@@ -76,7 +76,7 @@ export function mainWindow(bridge: Bridge): Window {
         </Split>
         <Row style={{ width: Length.grow(1), height: Length.fixed(1) }} box={Box({ background: hairline() })} />
         <Row style={{ width: Length.grow(1), height: Length.fixed(32), padding: Insets.axes(16, 0), gap: 8, alignY: Align.center }}>
-          <Image source={ImageSource.symbol("waveform.path.ecg")} font={Font.system(SystemFont({ size: 12 }))} color={Color.secondaryLabel} label="Last from the page" />
+          <Image source={ImageSource.symbol(Symbol({ apple: "waveform.path.ecg", windows: 0xE9D9, linux: "power-profile-performance-symbolic" }))} font={Font.system(SystemFont({ size: 12 }))} color={Color.secondaryLabel} label="Last from the page" />
           <Text font={Font.text(TextStyle.callout)} color={Color.secondaryLabel} lines={1} style={{ width: Length.grow(1) }}>{last}</Text>
         </Row>
       </Column>
@@ -86,24 +86,24 @@ export function mainWindow(bridge: Bridge): Window {
 
 function topicRows(): Array<TopicRow> {
   return Array<TopicRow>(
-    TopicRow({ name: "Overview", symbol: "house" }),
-    TopicRow({ name: "Views", symbol: "square.on.square" }),
-    TopicRow({ name: "Windows", symbol: "macwindow" }),
-    TopicRow({ name: "Dialogs and Files", symbol: "doc" }),
-    TopicRow({ name: "Notifications", symbol: "bell" }),
-    TopicRow({ name: "Commands", symbol: "bolt" }),
-    TopicRow({ name: "System", symbol: "desktopcomputer" }),
-    TopicRow({ name: "Web View", symbol: "globe" }),
-    TopicRow({ name: "Updates", symbol: "arrow.triangle.2.circlepath" }),
+    TopicRow({ name: "Overview", icon: ImageSource.icon(Icon.home) }),
+    TopicRow({ name: "Views", icon: ImageSource.icon(Icon.grid) }),
+    TopicRow({ name: "Windows", icon: ImageSource.symbol(Symbol({ apple: "macwindow", windows: 0xE737, linux: "window-new-symbolic" })) }),
+    TopicRow({ name: "Dialogs and Files", icon: ImageSource.icon(Icon.document) }),
+    TopicRow({ name: "Notifications", icon: ImageSource.icon(Icon.bell) }),
+    TopicRow({ name: "Commands", icon: ImageSource.icon(Icon.bolt) }),
+    TopicRow({ name: "System", icon: ImageSource.icon(Icon.computer) }),
+    TopicRow({ name: "Web View", icon: ImageSource.symbol(Symbol({ apple: "globe", windows: 0xE774, linux: "web-browser-symbolic" })) }),
+    TopicRow({ name: "Updates", icon: ImageSource.icon(Icon.refresh) }),
   );
 }
 
 function topicRow(row: @thread(main) () => TopicRow): View {
-  const { name, symbol } = row();   // the rows never change
+  const { name, icon } = row();   // the rows never change
   return (
     <Row style={{ padding: Insets.axes(6, 0), gap: 8, alignY: Align.center }}>
       <Row style={{ width: Length.fixed(20), alignX: Align.center }}>
-        <Image source={ImageSource.symbol(copy symbol)} font={Font.system(SystemFont({ size: 14 }))} color={Color.accent} />
+        <Image source={copy icon} font={Font.system(SystemFont({ size: 14 }))} color={Color.accent} />
       </Row>
       <Text>{name}</Text>
     </Row>

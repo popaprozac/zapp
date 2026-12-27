@@ -12,7 +12,7 @@ import console from "std/console";
 import { target } from "std/target";
 import { delay } from "std/time";
 import { Insets, Style } from "layout";
-import { App, AppOptions, Button, ControlSize, Column, Dock, Font, GlobalShortcut, ImageSource, Row, Text, TextStyle, Tray, View, WebStorage, signal } from "zapp";
+import { App, AppOptions, Button, Column, ControlSize, Dock, Font, GlobalShortcut, ImageSource, Row, Symbol, Text, TextStyle, Tray, View, WebStorage, signal } from "zapp";
 import { NamedWindow, Window, openWindow } from "zapp/window";
 import { NotificationClick } from "zapp/notification";
 import { Signal } from "signals";
@@ -124,7 +124,8 @@ function run(): i32 {
   const inDock = signal(true);
   const trayOpen = signal(false);
   app.tray(Tray({
-    icon: () => ImageSource.symbol("square.stack.3d.up.fill"),
+    // Not one of Zapp's icons, so by each platform's name for one like it.
+    icon: () => ImageSource.symbol(Symbol({ apple: "square.stack.3d.up.fill", windows: 0xE81E, linux: "view-paged-symbolic" })),
     title: move () => count.get() > 0 ? `${count.get()}` : "",
     tooltip: () => "Kitchen Sink",
     panel: move () => trayPanel(trayOpen),

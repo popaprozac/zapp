@@ -386,6 +386,7 @@ function control(window: i32, view: i32, kind: i32): gnome.GObject {
   if (kind == names.ZAPP_BUSY_RING) return gnome.adw_spinner_new();
   if (kind == names.ZAPP_RING) return ring(window, view);
   if (kind == names.ZAPP_IMAGE) return gnome.gtk_picture_new();
+  if (kind == names.ZAPP_GLYPH) return gnome.gtk_image_new();
   if (kind == names.ZAPP_SCROLL) {
     const made = gnome.gtk_scrolled_window_new();
     gnome.gtk_scrolled_window_set_policy(made, gnome.GTK_POLICY_NEVER, gnome.GTK_POLICY_AUTOMATIC);
@@ -520,9 +521,14 @@ export function zapp_text(window: i32, view: i32, in text: String): void {
 
 function setText(in view: LinuxView, in text: String): void {
   if (view.kind == names.ZAPP_TEXT) gnome.gtk_label_set_text(view.outer, text);
+  if (view.kind == names.ZAPP_GLYPH) setIcon(view.outer, in text);
   if (view.kind == names.ZAPP_BUTTON) {
     if (text == "sidebar" || text == "inspector") gnome.gtk_button_set_child(view.outer, paneIcon(text == "inspector"));   // look.zs's
-    else if (isIcon(in view)) gnome.gtk_button_set_icon_name(view.outer, text);
+    else if (isIcon(in view)) {
+      const image = gnome.gtk_image_new();
+      setIcon(image, in text);
+      gnome.gtk_button_set_child(view.outer, image);
+    }
     else gnome.gtk_button_set_label(view.outer, text);
   }
   if (view.kind == names.ZAPP_CHECKBOX) gnome.gtk_check_button_set_label_or_null(view.outer, text);
@@ -534,6 +540,17 @@ function setText(in view: LinuxView, in text: String): void {
     const buffer = gnome.gtk_text_view_get_buffer(view.inner);
     gnome.gtk_text_buffer_set_text(buffer, text, -1);
   }
+}
+
+// `text` is icons.zs's: a name in the desktop's theme, or a file's path.
+function setIcon(image: gnome.GObject, in text: String): void {
+  if (!text.startsWith("/")) {
+    gnome.gtk_image_set_from_icon_name_or_null(image, text);
+    return;
+  }
+  const file = gnome.g_file_new_for_path(text);
+  const icon = gnome.g_file_icon_new(file);
+  gnome.gtk_image_set_from_gicon(image, icon);
 }
 
 function isIcon(in view: LinuxView): boolean {
@@ -559,6 +576,7 @@ export function zapp_style(window: i32, view: i32, in look: String): void {
       } else {
         const text = own.kind == names.ZAPP_AREA ? copy own.inner : copy own.outer;
         styled.style = dress(text, copy own.style, in look);
+        if (own.kind == names.ZAPP_GLYPH) gnome.gtk_widget_queue_resize(own.outer);   // or it measures as it was until the next frame
       }
     }
     none => {}
@@ -753,6 +771,13 @@ export function zapp_label(window: i32, view: i32, in text: String): void {
 export function zapp_image(window: i32, view: i32, in path: String): i32 {
   match (viewAt(window, view)) {
     some(own) => {
+      if (own.kind == names.ZAPP_BUTTON) {   // in place of its title
+        const image = gnome.gdk_texture_new_from_filename(path, null);
+        if (image == null) return 0;
+        const picture = gnome.gtk_image_new_from_paintable(image);
+        gnome.gtk_button_set_child(own.outer, picture);
+        return 1;
+      }
       gnome.gtk_picture_set_filename_or_null(own.outer, path);
       return gnome.gtk_picture_get_paintable(own.outer) != null ? 1 : 0;
     }

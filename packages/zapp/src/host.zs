@@ -5,6 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Position, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
+import { Icon, Symbol } from "./icon.zs";
 import { Menu, MenuItem, Shortcut } from "./menu.zs";
 import { NotificationClick } from "./platform.zs";
 
@@ -348,9 +349,10 @@ export enum ImageSource {
   // A file the app ships, found like a font file: from the working folder, or
   // the app's Resources once bundled.
   file String,
-  // A system symbol by name, as "star.fill". The names are Apple's SF
-  // Symbols; another platform shows nothing.
-  symbol String,
+  // One of the system's everyday icons, as Icon.trash.
+  icon Icon,
+  // Any other icon of the system's, by each platform's own name for it.
+  symbol Symbol,
 }
 
 // How an image fills its frame.

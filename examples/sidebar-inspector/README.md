@@ -28,4 +28,4 @@ changes.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Works; **New Note** shows its title, as only Apple has its symbol | Works; **New Note** shows its title, as only Apple has its symbol |
+| Works | Works | Works |

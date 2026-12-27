@@ -1,7 +1,7 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Button, ButtonKind, Color, Column, Font, ImageSource, Popover, Row, Segmented, Sheet, Spacer, Switch, Text, TextField, TextStyle, View, signal } from "zapp";
+import { Button, ButtonKind, Color, Column, Font, Icon, ImageSource, Popover, Row, Segmented, Sheet, Spacer, Switch, Symbol, Text, TextField, TextStyle, View, signal } from "zapp";
 import { Inspector, Sidebar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, Window } from "zapp/window";
 
 // A window in AppKit's shape: a sidebar the window's full height, the
@@ -33,12 +33,12 @@ export function libraryWindow(): Window {
       toolbar={Toolbar({
         sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
         content: Array<ToolbarItem>(
-          ToolbarItem.button(ToolbarButton({ label: () => "New Note", icon: () => ImageSource.symbol("square.and.pencil"), onPress: move (): void => notes.set(notes.get() + 1) })),
-          ToolbarItem.button(ToolbarButton({ label: () => "Delete", icon: () => ImageSource.symbol("trash"), enabled: move () => notes.get() > 0, onPress: move (): void => notes.set(notes.get() - 1) })),
+          ToolbarItem.button(ToolbarButton({ label: () => "New Note", icon: () => ImageSource.icon(Icon.edit), onPress: move (): void => notes.set(notes.get() + 1) })),
+          ToolbarItem.button(ToolbarButton({ label: () => "Delete", icon: () => ImageSource.icon(Icon.trash), enabled: move () => notes.get() > 0, onPress: move (): void => notes.set(notes.get() - 1) })),
           // Its label and icon follow the signal.
           ToolbarItem.button(ToolbarButton({
             label: move () => pinned.get() ? "Unpin" : "Pin",
-            icon: move () => ImageSource.symbol(pinned.get() ? "pin.slash" : "pin"),
+            icon: move () => pinned.get() ? ImageSource.symbol(Symbol({ apple: "pin.slash", windows: 0xE77A })) : ImageSource.icon(Icon.pin),
             onPress: move (): void => pinned.set(!pinned.get()),
           })),
           ToolbarItem.flexibleSpace,

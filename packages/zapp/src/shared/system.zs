@@ -7,10 +7,16 @@
 import { target } from "std/target";
 
 @if(target.windows)
-export { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, fieldLook, iconLook, inspectorIcon, plainTint, rowLook, shadowRise, sidebarIcon, textLook } from "../windows/look.zs";
+export { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, fieldLook, iconButtonLook, iconLook, inspectorIcon, plainTint, rowLook, shadowRise, sidebarIcon, textLook } from "../windows/look.zs";
 
 @if(target.linux)
-export { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, fieldLook, iconLook, inspectorIcon, plainTint, rowLook, shadowRise, sidebarIcon, textLook } from "../linux/look.zs";
+export { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, fieldLook, iconButtonLook, iconLook, inspectorIcon, plainTint, rowLook, shadowRise, sidebarIcon, textLook } from "../linux/look.zs";
+
+@if(target.windows)
+export { iconText } from "../windows/icons.zs";
+
+@if(target.linux)
+export { iconText } from "../linux/icons.zs";
 
 @if(target.windows)
 export { answerOf, askOf, postScript } from "../windows/page.zs";

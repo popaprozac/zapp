@@ -39,9 +39,27 @@ export const backIcon: String = "";
 export const sidebarIcon: String = "";
 export const inspectorIcon: String = "";
 
-// A button that shows one of those.
-export function iconLook(): String {
-  return style("Button", "DefaultButtonStyle", `${setter("FontFamily", "Segoe Fluent Icons, Segoe MDL2 Assets")}${setter("FontSize", "16")}${setter("Background", "Transparent")}${setter("BorderBrush", "Transparent")}`);
+// Windows 11's, then Windows 10's.
+const iconFont: String = "Segoe Fluent Icons, Segoe MDL2 Assets";
+
+// A button that shows one of those, or an icon of icons.zs's.
+export function iconButtonLook(): String {
+  return style("Button", "DefaultButtonStyle", `${setter("FontFamily", iconFont)}${setter("FontSize", "16")}${setter("Background", "Transparent")}${setter("BorderBrush", "Transparent")}`);
+}
+
+// An icon beside text in `font`, or `side` wide when that isn't 0. The icon
+// font has one weight.
+export function iconLook(in font: Font, in color: Color, dark: boolean, side: f32): String {
+  const size = match (in font) {
+    text(style) => textSize(style);
+    system(face) => face.size;
+    monospaced(face) => face.size;
+    custom(face) => face.size;
+  };
+  // Windows draws a 16 pixel icon beside its 14 pixel text.
+  const own = f64(size) * 8 / 7;
+  const sized = side == 0 ? setter("FontSize", `${own}`) : `${setter("FontSize", `${f64(side)}`)}${setter("IsTextScaleFactorEnabled", "False")}`;
+  return style("TextBlock", "BodyTextBlockStyle", `${setter("FontFamily", iconFont)}${sized}${setter("Foreground", brush(in color, dark))}`);
 }
 
 // The colors WinUI's button templates look up, in place of its own: a plain
@@ -184,6 +202,17 @@ function styleName(style: TextStyle): String {
     callout => return "BodyTextBlockStyle";
     caption => return "CaptionTextBlockStyle";
   }
+}
+
+// What those styles' sizes are.
+function textSize(style: TextStyle): f32 {
+  return match (style) {
+    largeTitle => 40;
+    title => 28;
+    subtitle => 20;
+    caption => 12;
+    _ => 14;
+  };
 }
 
 function faceSetters(face: SystemFont): String {

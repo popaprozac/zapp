@@ -6,6 +6,7 @@ import { thread } from "std/thread";
 import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
 import { Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
+import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
 
@@ -358,7 +359,7 @@ export class RecordingTray implements NativeTray {
     let log = this.log;
     match (in icon) {
       file(path) => log.add(`tray icon file ${path}`);
-      symbol(name) => log.add(`tray icon symbol ${name}`);
+      _ => log.add(`tray icon ${iconShown(in icon)}`);
     }
   }
 
@@ -1056,7 +1057,7 @@ export class RecordingWindow implements NativeWindow {
   function setToolbarIcon(index: usize, in icon: ImageSource): void {
     match (in icon) {
       file(path) => this.record(`toolbar icon ${index} = file ${path}`);
-      symbol(name) => this.record(`toolbar icon ${index} = symbol ${name}`);
+      _ => this.record(`toolbar icon ${index} = ${iconShown(in icon)}`);
     }
   }
 
@@ -1175,7 +1176,7 @@ export class RecordingWindow implements NativeWindow {
   function setImage(view: ViewId, in source: ImageSource): void {
     match (in source) {
       file(path) => this.record(`image ${view.index} = file ${path}`);
-      symbol(name) => this.record(`image ${view.index} = symbol ${name}`);
+      _ => this.record(`image ${view.index} = ${iconShown(in source)}`);
     }
   }
 
@@ -1610,6 +1611,15 @@ function toolbarKindName(kind: ToolbarKind): String {
     toggleSidebar => return "toggleSidebar";
     toggleInspector => return "toggleInspector";
   }
+}
+
+// By Apple's names, as on macOS.
+function iconShown(in source: ImageSource): String {
+  return match (in source) {
+    icon(which) => `symbol ${iconName(which)}`;
+    symbol(own) => `symbol ${own.apple}`;
+    file(path) => "";
+  };
 }
 
 function scalingName(scaling: ImageScaling): String {

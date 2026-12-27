@@ -92,8 +92,8 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   screen. Remove, To top and Rename change the selected track, and a row
   drags to a new place.
 - **Images**: a picture the app ships (`images/dunes.png`) scaled to fit,
-  fill, and stretch a square, and system symbols at a font's size and in a
-  color. Star switches one symbol for another.
+  fill, and stretch a square, and system icons at a font's size and in a
+  color. Star switches one icon for another.
 - **Notes and Dates**: a `Stepper`, a `DatePicker` as a field and as a
   calendar sharing one day, and a `TextArea` that fills the rest of the
   window, each with a text that reads its signal back. Edit gives the notes

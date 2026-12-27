@@ -19,6 +19,7 @@ import { Inspector, Sidebar } from "../src/panes.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer, underButtons } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
 import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
+import { Icon } from "../src/icon.zs";
 import { TitleBarAction, allowing, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
@@ -672,7 +673,7 @@ test "a font is AppKit's for its text style, the system font at its size, or its
 @thread(main)
 test "a symbol's own size holds all it draws, so its frame doesn't shrink it" {
   const shown = imageView(ImageScaling.fit);
-  const symbol = ImageSource.symbol("house");
+  const symbol = ImageSource.icon(Icon.home);
   const image = nsImage(in symbol);
   const font = Font.system(SystemFont({ size: 14 }));
   const how = symbolConfiguration(in font);
@@ -1646,7 +1647,7 @@ test "a toolbar button's label and icon, and a search field's placeholder, chang
   );
   window.setToolbar(in slots, (index: usize): void => {}, (index: usize, in text: String): void => {}, (index: usize): void => {});
   window.setToolbarLabel(0, "Play");
-  const icon = ImageSource.symbol("play.fill");
+  const icon = ImageSource.icon(Icon.play);
   window.setToolbarIcon(0, in icon);
   window.setToolbarLabel(1, "Search 3 notes");
   window.setToolbarLabel(0, "Pause");

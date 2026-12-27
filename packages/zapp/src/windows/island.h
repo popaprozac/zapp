@@ -469,7 +469,7 @@ static void win_element_add(win_window *w, int32_t view) {
   void *element = NULL;
   Windows_Foundation_EventRegistrationToken token;
   if (kind == ZAPP_CONTAINER) element = win_new_canvas();
-  if (kind == ZAPP_TEXT) {
+  if (kind == ZAPP_TEXT || kind == ZAPP_GLYPH) {
     element = win_new(L"Microsoft.UI.Xaml.Controls.TextBlock");
     ITextBlock *text = WIN_AS(ITextBlock, element);
     text->v->put_TextWrapping(text, 2 /* Wrap */);
@@ -678,7 +678,7 @@ static bool win_element_focus(win_view *v) {
   return took;
 }
 
-// A text's or a field's text, or a button's title.
+// A text's or a field's text, a button's title, or an icon.
 static inline void zapp_text(int32_t window, int32_t view, const char *text) {
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
@@ -692,6 +692,12 @@ static inline void zapp_text(int32_t window, int32_t view, const char *text) {
     IContentControl *button = WIN_AS(IContentControl, v->element);
     if (button) button->v->get_Content(button, &title);
     ITextBlock *shown = WIN_AS(ITextBlock, button ? title : v->element);
+    if (button && !shown) {   // zapp_image took its place
+      win_release(title);
+      title = win_new(L"Microsoft.UI.Xaml.Controls.TextBlock");
+      button->v->put_Content(button, title);
+      shown = WIN_AS(ITextBlock, title);
+    }
     if (shown) shown->v->put_Text(shown, value);
     win_release(shown);
     win_release(title);

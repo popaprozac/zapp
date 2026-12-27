@@ -3,14 +3,63 @@
 // takes the last away before it adds another.
 static NOTIFYICONDATAW win_tray;   // as Windows last had it
 static bool win_tray_wanted, win_tray_added;
-static wchar_t *win_tray_path;     // the icon's image, or NULL for the app's own icon
+static wchar_t *win_tray_shown;    // the icon's image file, or a character of Windows' icon font; NULL for the app's own icon
+static bool win_tray_letter;       // it's a character
 static UINT win_tray_again;        // Explorer started again, or the taskbar has another scale
 static ULONGLONG win_tray_left, win_tray_keyed;   // when a click on the icon closed the panel, and a key pressed it
 static RECT win_panel_by;          // the icon when the panel opened: Windows then hides it among the others again
 static IFlyoutBase *win_tray_flyout;
 
-// The image, as an icon this big. Only its shape shows, in the taskbar's
-// color, as macOS draws one in the menu bar's.
+// An icon of the pixels' shapes, in the taskbar's color, as macOS draws one in
+// the menu bar's.
+static HICON win_tray_make(DWORD *pixels, UINT size) {
+  DWORD light = 0, length = sizeof light;
+  RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"SystemUsesLightTheme", RRF_RT_REG_DWORD, NULL, &light, &length);
+  for (size_t i = 0; i < (size_t)size * size; i++) pixels[i] = (pixels[i] & 0xff000000) | (light ? 0 : 0xffffff);
+  ICONINFO parts = { .fIcon = TRUE, .hbmMask = CreateBitmap((int)size, (int)size, 1, 1, NULL), .hbmColor = CreateBitmap((int)size, (int)size, 1, 32, pixels) };
+  HICON made = CreateIconIndirect(&parts);
+  DeleteObject(parts.hbmMask);
+  DeleteObject(parts.hbmColor);
+  return made;
+}
+// The character of Windows' icon font, Windows 10's where there's no Windows
+// 11's, as an icon this big. GDI draws it, so an app without WinUI has it too.
+static HICON win_tray_write(const wchar_t *letter, UINT size) {
+  BITMAPINFO about = { .bmiHeader = { .biSize = sizeof about.bmiHeader, .biWidth = (LONG)size, .biHeight = -(LONG)size, .biPlanes = 1, .biBitCount = 32 } };
+  DWORD *pixels = NULL;
+  HDC to = CreateCompatibleDC(NULL);
+  HBITMAP bitmap = CreateDIBSection(to, &about, DIB_RGB_COLORS, (void **)&pixels, NULL, 0);
+  if (!bitmap) {
+    DeleteDC(to);
+    return NULL;
+  }
+  HGDIOBJ blank = SelectObject(to, bitmap), plain = GetCurrentObject(to, OBJ_FONT);
+  HFONT font = NULL;
+  static const wchar_t *const fonts[] = { L"Segoe Fluent Icons", L"Segoe MDL2 Assets" };
+  wchar_t found[LF_FACESIZE] = L"";
+  for (int i = 0; i < 2; i++) {
+    font = CreateFontW(-(int)size, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, fonts[i]);
+    SelectObject(to, font);
+    GetTextFaceW(to, LF_FACESIZE, found);   // another font's when the PC lacks it
+    if (i || !lstrcmpiW(found, fonts[i])) break;
+    SelectObject(to, plain);
+    DeleteObject(font);
+  }
+  SetBkMode(to, TRANSPARENT);
+  SetTextColor(to, 0xffffff);
+  RECT whole = { 0, 0, (LONG)size, (LONG)size };
+  DrawTextW(to, letter, -1, &whole, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+  GdiFlush();
+  for (size_t i = 0; i < (size_t)size * size; i++) pixels[i] = pixels[i] << 24;   // as bright as it covers
+  HICON made = win_tray_make(pixels, size);
+  SelectObject(to, plain);
+  SelectObject(to, blank);
+  DeleteObject(font);
+  DeleteObject(bitmap);
+  DeleteDC(to);
+  return made;
+}
+// The image, as an icon this big.
 static HICON win_tray_read(const wchar_t *path, UINT size) {
   IWICImagingFactory *images = NULL;
   IWICBitmapDecoder *file = NULL;
@@ -26,21 +75,14 @@ static HICON win_tray_read(const wchar_t *path, UINT size) {
   if (frame) frame->lpVtbl->GetSize(frame, &width, &height);
   if (width && height) {
     UINT most = max(width, height), across = max(1, width * size / most), down = max(1, height * size / most);
-    DWORD *pixels = calloc((size_t)size * size, sizeof *pixels), light = 0, length = sizeof light;
+    DWORD *pixels = calloc((size_t)size * size, sizeof *pixels);
     images->lpVtbl->CreateBitmapScaler(images, &scaled);
     images->lpVtbl->CreateFormatConverter(images, &colors);
     HRESULT read = scaled->lpVtbl->Initialize(scaled, (IWICBitmapSource *)frame, across, down, WICBitmapInterpolationModeFant);
     if (SUCCEEDED(read)) read = colors->lpVtbl->Initialize(colors, (IWICBitmapSource *)scaled, &bgra, WICBitmapDitherTypeNone, NULL, 0, WICBitmapPaletteTypeCustom);
     DWORD *first = pixels + (size - down) / 2 * size + (size - across) / 2;
     if (SUCCEEDED(read)) read = colors->lpVtbl->CopyPixels(colors, NULL, size * 4, (UINT)((BYTE *)(pixels + (size_t)size * size) - (BYTE *)first), (BYTE *)first);
-    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"SystemUsesLightTheme", RRF_RT_REG_DWORD, NULL, &light, &length);
-    for (size_t i = 0; i < (size_t)size * size; i++) pixels[i] = (pixels[i] & 0xff000000) | (light ? 0 : 0xffffff);
-    if (SUCCEEDED(read)) {
-      ICONINFO parts = { .fIcon = TRUE, .hbmMask = CreateBitmap((int)size, (int)size, 1, 1, NULL), .hbmColor = CreateBitmap((int)size, (int)size, 1, 32, pixels) };
-      made = CreateIconIndirect(&parts);
-      DeleteObject(parts.hbmMask);
-      DeleteObject(parts.hbmColor);
-    }
+    if (SUCCEEDED(read)) made = win_tray_make(pixels, size);
     free(pixels);
   }
   win_release(colors);
@@ -66,8 +108,8 @@ static void win_tray_put(void) {
 // Draws it for the taskbar's scale and color. False: its image can't be read.
 static bool win_tray_draw(void) {
   UINT size = (UINT)GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(FindWindowW(L"Shell_TrayWnd", NULL)));
-  HICON before = win_tray.hIcon, made = win_tray_path ? win_tray_read(win_tray_path, size) : NULL;
-  bool read = made || !win_tray_path;
+  HICON before = win_tray.hIcon, made = !win_tray_shown ? NULL : win_tray_letter ? win_tray_write(win_tray_shown, size) : win_tray_read(win_tray_shown, size);
+  bool read = made || !win_tray_shown;
   if (!made) made = LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON, (int)size, (int)size, 0);
   if (!made) made = CopyIcon(LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION));
   win_tray.hIcon = made;
@@ -75,8 +117,9 @@ static bool win_tray_draw(void) {
   if (before) DestroyIcon(before);
   return read;
 }
-// The image at `path`, or for "" the app's own icon.
-static inline int32_t zapp_tray_icon(const char *path) {
+// Shows one of the system's icons, or the image at the path `shown`; for ""
+// the app's own icon.
+static inline int32_t zapp_tray_icon(const char *shown, int32_t icon) {
   if (!win_tray_again) win_tray_again = RegisterWindowMessageW(L"TaskbarCreated");
   win_tray.cbSize = sizeof win_tray;
   win_tray.hWnd = win_app;
@@ -84,8 +127,9 @@ static inline int32_t zapp_tray_icon(const char *path) {
   win_tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
   win_tray.uCallbackMessage = WIN_TRAY_SAYS;
   win_tray.uVersion = NOTIFYICON_VERSION_4;
-  free(win_tray_path);
-  win_tray_path = *path ? win_wide(path) : NULL;
+  free(win_tray_shown);
+  win_tray_shown = *shown ? win_wide(shown) : NULL;
+  win_tray_letter = icon;
   return win_tray_draw();
 }
 static inline void zapp_tray_tip(const char *text) {
@@ -217,7 +261,7 @@ static void win_tray_shut(void) {
 
 // What Windows says about the icon, and what changes how it looks.
 static bool win_tray_heard(UINT message, LPARAM what) {
-  if (message == WM_SETTINGCHANGE && win_tray_path && what && !wcscmp((const wchar_t *)what, L"ImmersiveColorSet")) win_tray_draw();
+  if (message == WM_SETTINGCHANGE && win_tray_shown && what && !wcscmp((const wchar_t *)what, L"ImmersiveColorSet")) win_tray_draw();
   if (win_tray_again && message == win_tray_again) {
     if (win_tray_added) Shell_NotifyIconW(NIM_DELETE, &win_tray);
     win_tray_added = false;

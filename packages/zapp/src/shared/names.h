@@ -53,6 +53,7 @@ enum {
   ZAPP_TABS,                    // the row of tabs alone
   ZAPP_LIST,
   ZAPP_IMAGE, ZAPP_SCROLL, ZAPP_PRESSABLE,
+  ZAPP_GLYPH,                   // one of the system's icons: zapp_text says which
   ZAPP_DROP,                    // a container that takes files
   ZAPP_POPOVER, ZAPP_SHEET,      // it opens once it has a size, by its parent or over it
   ZAPP_DIVIDER,                 // a line the user drags sideways: ZAPP_PICKED with its new x
