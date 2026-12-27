@@ -6,6 +6,7 @@ import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions } from "../platform.zs";
 import { firstOf, linesOf, patternOf } from "./files.zs";
+import names from "./names.h";
 import native from "./native.h";
 
 // The open dialogs, which the app's Host keeps for the Platform's calls.
@@ -70,7 +71,7 @@ internal function open(kind: i32, in options: OpenDialogOptions, window: isize, 
 
 @thread(main)
 internal function save(in options: SaveDialogOptions, window: isize, done: @thread(main) (answer: Option<String>) => void): void {
-  native.zapp_ask(native.ZAPP_SAVE_FILE, i32(window), options.title, options.defaultPath, options.defaultName);
+  native.zapp_ask(names.ZAPP_SAVE_FILE, i32(window), options.title, options.defaultPath, options.defaultName);
   addFilters(in options.filters);
   // Windows shows an empty "Save as type" for none.
   if (options.filters.length == 0) native.zapp_ask_add("All files", "*.*");
@@ -80,7 +81,7 @@ internal function save(in options: SaveDialogOptions, window: isize, done: @thre
 
 @thread(main)
 internal function message(in options: MessageOptions, window: isize, done: @thread(main) (answer: Option<usize>) => void): void {
-  native.zapp_ask(native.ZAPP_ASK, i32(window), options.message, options.detail, "");
+  native.zapp_ask(names.ZAPP_ASK, i32(window), options.message, options.detail, "");
   for (const title of options.buttons) {
     native.zapp_ask_add(title, "");
   }

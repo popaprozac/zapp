@@ -11,8 +11,10 @@ import { Dialogs, publishDialogs } from "./dialog.zs";
 import { modifiersOf } from "./keys.zs";
 import { SharedMenu, isStandard } from "./menu.zs";
 import { missing } from "./missing.zs";
+import names from "./names.h";
 import native from "./native.h";
-import { clickOn, keyCode } from "./system.zs";
+import { clickOn } from "./notice.zs";
+import { answerText, eventText, keyCode, screenName } from "./system.zs";
 import { SharedTray } from "./tray.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -57,6 +59,12 @@ export class SharedHost implements Host {
   }
 
   function run(): void {
+    // On Linux Z's own work doesn't wake the platform's loop by itself.
+    const wake = thread.mainWakeDescriptor();
+    match (wake) {
+      some(descriptor) => native.zapp_watch(descriptor);
+      none => {}
+    }
     native.zapp_run();
   }
 
@@ -132,10 +140,9 @@ export class SharedHost implements Host {
     const count = native.zapp_screens();
     let index: i32 = 0;
     while (index < count) {
-      const name = native.zapp_screen_name(index);
       found.push(Screen({
         id: u32(native.zapp_screen_id(index)),
-        name: String.from(name),
+        name: screenName(index),
         frame: screenFrame(index, 0),
         visibleFrame: screenFrame(index, 4),
         scale: native.zapp_screen_part(index, 8),
@@ -174,15 +181,19 @@ internal class Events {
 
   // 1 to refuse what's about to happen.
   function heard(kind: i32, number: i32, view: i32): i32 {
-    if (kind == native.ZAPP_LATER) {
+    if (kind == names.ZAPP_LATER) {
       this.runQueue();
       return 0;
     }
-    if (kind == native.ZAPP_SYSTEM) {
+    if (kind == names.ZAPP_AWAKE) {
+      const next = thread.drainMain();   // the descriptor tells its timers too
+      return 0;
+    }
+    if (kind == names.ZAPP_SYSTEM) {
       this.systemChanged();
       return 0;
     }
-    if (kind == native.ZAPP_ICON) {
+    if (kind == names.ZAPP_ICON) {
       const tray = this.tray;
       match (tray) {
         some(icon) => icon.heard(view != 0);
@@ -190,7 +201,7 @@ internal class Events {
       }
       return 0;
     }
-    if (kind == native.ZAPP_GLOBAL) {
+    if (kind == names.ZAPP_GLOBAL) {
       const pressed = this.pressed;
       match (pressed) {
         some(run) => run(usize(view));
@@ -198,15 +209,15 @@ internal class Events {
       }
       return 0;
     }
-    if (kind == native.ZAPP_CLICKED) {
+    if (kind == names.ZAPP_CLICKED) {
       this.notificationClicked();
       return 0;
     }
-    if (kind == native.ZAPP_OPENED) {
+    if (kind == names.ZAPP_OPENED) {
       this.appOpened(view != 0);
       return 0;
     }
-    if (kind == native.ZAPP_QUITTING) {
+    if (kind == names.ZAPP_QUITTING) {
       const quitting = this.quitting;
       match (quitting) {
         some(ask) => ask((agreed: boolean): void => native.zapp_quits(agreed ? 1 : 0));
@@ -214,13 +225,12 @@ internal class Events {
       }
       return 0;
     }
-    if (kind == native.ZAPP_ANSWERED) {
-      const told = native.zapp_event_text();
-      const paths: String = String.from(told);
+    if (kind == names.ZAPP_ANSWERED) {
+      const paths = eventText();
       this.dialogs.answered(number, view, in paths);
       return 0;
     }
-    if (kind == native.ZAPP_SHOWS || kind == native.ZAPP_CHOSEN || kind == native.ZAPP_KEY) {
+    if (kind == names.ZAPP_SHOWS || kind == names.ZAPP_CHOSEN || kind == names.ZAPP_KEY) {
       const menu = this.menuAt(number);
       match (menu) {
         some(found) => return found.heard(kind, view);
@@ -231,13 +241,12 @@ internal class Events {
     if (at == this.windows.length) return 0;
     const window = this.windows[at];
     const answer = window.heard(kind, view);
-    if (kind == native.ZAPP_CLOSED) this.drop(number);
+    if (kind == names.ZAPP_CLOSED) this.drop(number);
     return answer;
   }
 
   private function appOpened(visibleWindows: boolean): void {
-    const told = native.zapp_event_text();
-    const link: String = String.from(told);
+    const link = eventText();
     if (link == "") {
       const reopened = this.reopened;
       match (reopened) {
@@ -254,10 +263,8 @@ internal class Events {
   }
 
   private function notificationClicked(): void {
-    const part = native.zapp_event_text();
-    const name: String = String.from(part);
-    const typed = native.zapp_got();
-    const click = clickOn(in name, String.from(typed));
+    const name = eventText();
+    const click = clickOn(in name, answerText());
     const clicked = this.clicked;
     match (click) {
       some(made) => {

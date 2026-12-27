@@ -94,6 +94,8 @@ static inline void zapp_tray_tip(const char *text) {
   free(wide);
   win_tray_put();
 }
+static inline void zapp_tray_title(const char *title) { (void)title; }   // the tooltip has it
+static inline void zapp_tray_holds(int32_t menu, int32_t clicks) { (void)menu; (void)clicks; }   // zapp_tray_menu opens it
 static inline void zapp_tray_show(int32_t on) {
   win_tray_wanted = on;
   win_tray_put();

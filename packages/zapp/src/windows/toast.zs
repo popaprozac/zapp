@@ -1,7 +1,7 @@
-// A notification as Windows takes one, in XML, and a click on it as Windows
-// tells it. Plain values, no Windows calls.
+// A notification as Windows takes one, in XML. Plain values, no Windows calls.
 
-import { Notification, NotificationClick } from "../platform.zs";
+import { Notification } from "../platform.zs";
+import { partName } from "../shared/notice.zs";
 
 // Windows shows five buttons and five text fields at most, and refuses a
 // notification with more; the first five show.
@@ -27,31 +27,6 @@ export function noticeOf(in notification: Notification): String {
   const texts = `${line(in notification.title)}${line(in notification.subtitle)}${line(in notification.body)}`;
   const parts = buttons == "" ? "" : `<actions>${fields}${buttons}</actions>`;
   return `<toast launch=${quoted(partName(in notification.id, ""))} useButtonStyle="true"><visual><binding template="ToastGeneric">${texts}</binding></visual>${parts}</toast>`;
-}
-
-// What Windows hands back for a click on the notification `id`, or on its
-// button `action`: the id's length first, so any text can be in either.
-export function partName(in id: String, in action: String): String {
-  return `${id.byteLength}:${id}${action}`;
-}
-
-// The click on the part `name`, or none when no notification of Zapp's made it.
-export function clickOn(in name: String, text: String): Option<NotificationClick> {
-  let length: usize = 0;
-  let index: usize = 0;
-  while (index < name.byteLength && name.byteAt(index) != 58) {   // ":"
-    const byte = name.byteAt(index);
-    if (byte < 48 || byte > 57 || index > 8) return Option.none;
-    length = length * 10 + usize(byte - 48);
-    index = index + 1;
-  }
-  const start = index + 1;
-  if (index == 0 || start + length > name.byteLength) return Option.none;
-  return Option.some(NotificationClick({
-    id: name.copyBytes(start, start + length),
-    action: name.copyBytes(start + length, name.byteLength),
-    text: text,
-  }));
 }
 
 function line(in text: String): String {

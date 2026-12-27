@@ -242,6 +242,7 @@ static bool win_bar_leave(win_window *w) {
 }
 // Makes room for a toolbar this high, above the window's views. Its content
 // keeps its size.
+static inline void zapp_tool(int32_t window, int32_t view, int32_t place) { (void)window; (void)view; (void)place; }   // zapp_tools has them under the title bar
 static inline void zapp_tools(int32_t window, float height) {
   win_window *w = win_find(window);
   if (!w || w->tools == height) return;

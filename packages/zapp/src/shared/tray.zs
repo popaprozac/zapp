@@ -6,7 +6,7 @@ import { ImageSource, NativeTray, TrayPanelHost, WindowSpec } from "../host.zs";
 import { Menu } from "../menu.zs";
 import { SharedMenu } from "./menu.zs";
 import native from "./native.h";
-import { systemName } from "./system.zs";
+import { resourceFolder, systemName } from "./system.zs";
 import { SharedWindow } from "./window.zs";
 
 @thread(main)
@@ -27,6 +27,7 @@ export class SharedTray implements NativeTray {
     this.menu = Option.none;
     this.onAnyClick = false;
     this.window = 0;
+    native.zapp_tray_holds(0, 1);
     native.zapp_tray_show(1);
   }
 
@@ -58,8 +59,7 @@ export class SharedTray implements NativeTray {
   function setIcon(in icon: ImageSource): void {
     match (in icon) {
       file(path) => {
-        const beside = native.zapp_folder();
-        const base: String = String.from(beside);
+        const base = resourceFolder();
         const file = `${base}/${path}`;
         if (native.zapp_tray_icon(file) == 0) console.log(`No image Zapp can read at ${file}, so the tray shows the app's icon`);
       }
@@ -70,10 +70,11 @@ export class SharedTray implements NativeTray {
     }
   }
 
-  // No text shows beside an icon here, so it's in the tooltip.
+  // Few systems show it beside the icon, so it's in the tooltip too.
   function setTitle(in title: String): void {
     let tray = this;
     tray.title = copy title;
+    native.zapp_tray_title(title);
     tray.tip();
   }
 
@@ -93,8 +94,10 @@ export class SharedTray implements NativeTray {
   }
 
   function setMenu(inout this, in menu: Menu, onAnyClick: boolean, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
-    this.menu = Option.some(new SharedMenu(in menu.items, settle, quit));
+    const made = new SharedMenu(in menu.items, settle, quit);
+    this.menu = Option.some(made);
     this.onAnyClick = onAnyClick;
+    native.zapp_tray_holds(made.number, onAnyClick ? 0 : 1);
   }
 
   function openMenu(): void {

@@ -405,6 +405,7 @@ static BOOL win_quit_ask(void) {
 }
 static inline void zapp_quits(int32_t agreed) { win_quit_answer = agreed; }
 static inline void zapp_wake(void) { PostMessageW(win_app, WM_APP, 0, 0); }
+static inline void zapp_watch(int32_t descriptor) { (void)descriptor; }   // Z wakes Windows' loop itself
 static inline int32_t zapp_active(void) {
   DWORD process = 0;
   GetWindowThreadProcessId(GetForegroundWindow(), &process);
