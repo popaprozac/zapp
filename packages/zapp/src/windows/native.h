@@ -366,6 +366,7 @@ static void win_dialog_answered(win_dialog *d);
 typedef struct win_click win_click;
 static void win_clicked(win_click *click);
 static void win_one_copy(wchar_t name[40]);
+static void win_setup(void);
 static void win_links_register(void);
 static const wchar_t *win_link(void);
 static void win_open_later(const wchar_t *link);
@@ -525,6 +526,13 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       } else win_tell(WIN_LATER, 0, 0, NULL);
       return 0;
     case WM_COPYDATA: return win_opened_again((const COPYDATASTRUCT *)long_);
+    case WM_CLOSE:   // the app's own setup (setup.h), which hears whether it quits
+      if (win_quit_ask()) {
+        PostQuitMessage(0);
+        return 1;
+      }
+      AllowSetForegroundWindow((DWORD)wide);   // the setup asks what to do, in front of the window the user just answered in
+      return 0;
     case WM_QUERYENDSESSION:
       win_leaving = true;
       return long_ & ENDSESSION_CRITICAL || win_quit_ask();   // critical: Windows won't wait
@@ -553,6 +561,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
 
 static inline void win_start(void) {
   if (win_app) return;
+  win_setup();
   wchar_t name[40];
   win_one_copy(name);
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -936,6 +945,7 @@ static win_handler *win_handler_make(const void *table, const GUID *id, int32_t 
 #include "system.h"
 #include "toast.h"
 #include "opened.h"
+#include "setup.h"
 
 static inline void win_add(int32_t window, int32_t view, int32_t parent, int32_t kind) {
   win_window *w = win_find(window);

@@ -13,8 +13,9 @@ export type WindowsApp = Pick<AppSettings, "id" | "version" | "icon" | "urlSchem
 
 // What `z build` takes after the folder to put the app's resources in the .exe
 // and open no console window with it. Makes them in build/.windows; an icon
-// that can't be made throws a BuildError.
-export async function linkArguments(folder: string, app: WindowsApp, log: (line: string) => void): Promise<string[]> {
+// that can't be made throws a BuildError. `files` is what the manifest says about
+// the files beside the .exe.
+export async function linkArguments(folder: string, app: WindowsApp, log: (line: string) => void, files = ""): Promise<string[]> {
   const made = join(folder, "build", ".windows");
   rmSync(made, { recursive: true, force: true });
   mkdirSync(made, { recursive: true });
@@ -24,7 +25,7 @@ export async function linkArguments(folder: string, app: WindowsApp, log: (line:
     writeFileSync(join(made, name), contents);
   };
   if (app.icon !== undefined) write("app.ico", await makeIco(folder, app.icon, made, log));
-  write("app.manifest", manifest);
+  write("app.manifest", manifest(files));
   write("app.rc", resourceScript(app));
   // Named for what's in it: z reuses its last build when its arguments and the
   // code are the same, and doesn't look in a file that's only linked.
@@ -40,13 +41,16 @@ export function exeName(name: string): string {
   return `${name.replace(/[<>:"/\\|?*]/g, "-").replace(/[. ]+$/, "")}.exe`;
 }
 
-// Common controls 6, which message dialogs need, and Windows 10, without which
-// Windows leaves out what older versions didn't have.
-const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+// Common controls 6, which message dialogs need; that the app runs as the user,
+// or Windows asks for an administrator when the file's name has "Setup" in it;
+// and Windows 10, without which Windows leaves out what older versions didn't
+// have.
+const manifest = (files: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility>
-</assembly>
+${files}</assembly>
 `;
 
 // Text 1 is the app's id, 2 its name and 3 its URL schemes, which the app reads

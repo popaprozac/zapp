@@ -12,6 +12,7 @@ export type AppSettings = {
   version?: string; // like "1.2.0"
   icon?: string; // a square .png here, at least 1024 pixels wide, that any platform can use
   macos?: MacOSSettings;
+  windows?: WindowsSettings;
   urlSchemes?: string[]; // links like notes://open/1 open the app and reach app.onOpenURL
   dock?: boolean; // false: the app starts with no Dock icon or menu bar, as a menu bar app does
   updates?: string; // the web folder that serves what zapp package puts in build/updates
@@ -20,6 +21,10 @@ export type AppSettings = {
 // What macOS takes in place of the fields above, or beside them.
 export type MacOSSettings = {
   icon?: string; // a .png, or a .icon made with Apple's Icon Composer
+};
+
+export type WindowsSettings = {
+  winui?: "shared"; // the app uses the PC's copy of WinUI, and zapp package puts none in the setup
 };
 
 export type BuildSettings = {
@@ -68,7 +73,7 @@ export const bundleID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 export const urlScheme = /^[a-z][a-z0-9+.-]*$/;
 
 function parseApp(app: Record<string, unknown>): AppSettings {
-  only(app, ["id", "name", "version", "icon", "macos", "urlSchemes", "dock", "updates"], "app.");
+  only(app, ["id", "name", "version", "icon", "macos", "windows", "urlSchemes", "dock", "updates"], "app.");
   if (typeof app.id !== "string" || !bundleID.test(app.id)) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
@@ -92,6 +97,7 @@ function parseApp(app: Record<string, unknown>): AppSettings {
     parsed.icon = app.icon;
   }
   if (app.macos !== undefined) parsed.macos = parseMacOS(record(app.macos, "app.macos"));
+  if (app.windows !== undefined) parsed.windows = parseWindows(record(app.windows, "app.windows"));
   if (app.urlSchemes !== undefined) {
     const schemes = app.urlSchemes;
     if (!Array.isArray(schemes) || !schemes.every((scheme) => typeof scheme === "string" && urlScheme.test(scheme))) {
@@ -119,6 +125,15 @@ function parseMacOS(macos: Record<string, unknown>): MacOSSettings {
     throw new SettingsError(`zapp.json: "app.macos.icon" must be a .png or .icon in the app's folder, like "Notes.icon"`);
   }
   return { icon: macos.icon };
+}
+
+function parseWindows(windows: Record<string, unknown>): WindowsSettings {
+  only(windows, ["winui"], "app.windows.");
+  if (windows.winui === undefined) return {};
+  if (windows.winui !== "shared") {
+    throw new SettingsError(`zapp.json: "app.windows.winui" can only be "shared", for a small setup that uses the PC's WinUI; leave it out to put WinUI in the setup`);
+  }
+  return { winui: "shared" };
 }
 
 function parseBuild(build: Record<string, unknown>): BuildSettings {

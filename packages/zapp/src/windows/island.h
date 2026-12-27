@@ -133,9 +133,17 @@ static void *win_load(const wchar_t *xaml);
 static ICanvasStatics *win_canvas;
 static IXamlReaderStatics *win_reader;
 static BOOL (WINAPI *win_translate)(const MSG *);
+typedef struct { const wchar_t *name, *address; } win_part;   // of Windows, and where Microsoft has it
+static DWORD WINAPI win_lacks(void *part);
 
-// Loads WinUI from the Windows App Runtime the PC has, the newest first.
+// Lets Windows find WinUI: beside the app's .exe, where zapp package puts it
+// and names it in the .exe's manifest, or else in the Windows App Runtime the
+// PC has, the newest first.
 static bool win_runtime(void) {
+  wchar_t own[2100];
+  GetModuleFileNameW(NULL, own, 2048);
+  wcscpy(wcsrchr(own, L'\\') + 1, L"Microsoft.UI.Xaml.dll");
+  if (GetFileAttributesW(own) != INVALID_FILE_ATTRIBUTES) return true;
   HMODULE base = GetModuleHandleW(L"kernelbase.dll");
   HRESULT (WINAPI *look)(void *, const wchar_t *, UINT64, int, int, const wchar_t *, int, wchar_t **) = (void *)GetProcAddress(base, "TryCreatePackageDependency");
   HRESULT (WINAPI *use)(const wchar_t *, INT32, int, void **, wchar_t **) = (void *)GetProcAddress(base, "AddPackageDependency");
@@ -153,7 +161,12 @@ static void win_xaml_start(void) {
   if (started) return;
   started = true;
   if (!win_runtime()) {
-    MessageBoxW(NULL, L"This app needs Microsoft's Windows App Runtime, version 2 or 1.8, which this PC doesn't have.", L"Windows App Runtime", MB_ICONERROR);
+#if defined(__aarch64__)
+    static const win_part runtime = { L"Microsoft's Windows App Runtime", L"https://aka.ms/windowsappsdk/2.7/latest/windowsappruntimeinstall-arm64.exe" };
+#else
+    static const win_part runtime = { L"Microsoft's Windows App Runtime", L"https://aka.ms/windowsappsdk/2.7/latest/windowsappruntimeinstall-x64.exe" };
+#endif
+    win_lacks((void *)&runtime);
     ExitProcess(1);
   }
   win_ro_load();

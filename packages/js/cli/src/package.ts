@@ -1,8 +1,9 @@
-// zapp package: builds the app with zapp build, signs it with the keychain's
-// Developer ID, and puts it in a disk image, build/<name> <version>.dmg, beside
-// a link to the Applications folder to drag it to. Apple notarizes the image,
-// so a Mac that downloads it opens the app. With `unsigned`, the app keeps zapp
-// build's ad hoc signature, the image has none, and Apple isn't asked.
+// zapp package on macOS; setup.ts has the Windows half. Builds the app with zapp
+// build, signs it with the keychain's Developer ID, and puts it in a disk image,
+// build/<name> <version>.dmg, beside a link to the Applications folder to drag
+// it to. Apple notarizes the image, so a Mac that downloads it opens the app.
+// With `unsigned`, the app keeps zapp build's ad hoc signature, the image has
+// none, and Apple isn't asked.
 //
 // With app.updates, a signed app gets newer versions from that address, and
 // build/updates/ has the files to put there.
@@ -11,6 +12,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync 
 import { basename, join } from "node:path";
 import { BuildError, type BuildOptions, build, readTarget, run } from "./build.ts";
 import { SettingsError, readSettings } from "./settings.ts";
+import { packageSetup } from "./setup.ts";
 import { makeUpdate, unpackApp } from "./update.ts";
 
 export type PackageOptions = BuildOptions & { unsigned?: boolean };
@@ -19,10 +21,12 @@ export type PackageOptions = BuildOptions & { unsigned?: boolean };
 // login in, so zapp never sees a password.
 const login = ["--keychain-profile", "zapp"];
 
-// Returns the disk image's path. Logs what build does, and [sign], [dmg] and
-// [notarize] lines.
+// Returns the path of the disk image, or on Windows of the setup. Logs what
+// build does, and [sign], [dmg] and [notarize] lines.
 export async function packageApp(folder: string, options: PackageOptions = {}): Promise<string> {
-  if (process.platform !== "darwin") throw new BuildError("zapp package makes macOS disk images only, for now; zapp build makes the app");
+  const platform = options.platform ?? process.platform;
+  if (platform === "win32") return packageSetup(folder, options);
+  if (platform !== "darwin") throw new BuildError("zapp package makes macOS and Windows apps, for now");
   const log = options.log ?? ((line: string) => console.log(line));
   const { app: settings } = await readSettings(folder);
   if (settings && !settings.version) throw new SettingsError(`zapp.json: "app.version" is missing, and the .dmg is named for it; set it, like "1.2.0"`);

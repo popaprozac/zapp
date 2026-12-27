@@ -8,7 +8,7 @@
 // Windows, in a folder, build/<name>: <name>.exe, with the icon in it, and each
 // build.resources folder beside it, where the app serves its pages from.
 
-import { spawn } from "node:child_process";
+import { type SpawnOptions, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
@@ -17,12 +17,14 @@ import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
 import { type AppSettings, SettingsError, readManifest, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
 import { checkTarget, exeName, linkArguments } from "./windows.ts";
+import type { WinUI } from "./winui.ts";
 
 export class BuildError extends Error {}
 
 export type BuildOptions = {
   log?: (line: string) => void; // each output line, labeled [build], [zx], [z], [types], [icon], or [sign]
   updates?: boolean; // the app looks for updates at app.updates; a copy that isn't signed by its developer can't install one
+  winui?: WinUI; // goes beside the .exe, which then doesn't need the PC's
   platform?: NodeJS.Platform; // the system to build as; tests pass the other one
 };
 
@@ -43,7 +45,7 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   const command = settings.build?.command;
   if (command) await run("the build command", ...shell(command), folder, (line) => log(`[build] ${line}`));
   const markup = await zx(folder, log);
-  const link = windows ? await linkArguments(folder, { ...settings.app, name }, log) : [];
+  const link = windows ? await linkArguments(folder, { ...settings.app, name }, log, options.winui?.manifest) : [];
   await Promise.all([
     run("z build", "z", ["build", folder, "--release", ...link], folder, (line) => log(`[z] ${sourceLocations(line, markup, folder)}`)),
     logTypes(folder, log),
@@ -58,6 +60,7 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   mkdirSync(resources, { recursive: true });
   if (!windows) mkdirSync(join(contents, "MacOS"));
   cpSync(executable, windows ? join(app, exeName(name)) : join(contents, "MacOS", target.name));
+  if (options.winui) cpSync(options.winui.files, app, { recursive: true });
   for (const [to, from] of Object.entries(settings.build?.resources ?? {})) {
     const source = join(folder, from);
     if (!existsSync(source)) throw new BuildError(`build.resources: ${from} doesn't exist; did the build command make it?`);
@@ -229,9 +232,9 @@ export function shell(command: string): [string, string[]] {
 }
 
 // In this process group, so Ctrl-C stops it too.
-export function run(name: string, command: string, args: string[], folder: string, line: (text: string) => void): Promise<void> {
+export function run(name: string, command: string, args: string[], folder: string, line: (text: string) => void, options: SpawnOptions = {}): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: folder, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, { ...options, cwd: folder, stdio: ["ignore", "pipe", "pipe"] });
     if (child.stdout) createInterface({ input: child.stdout }).on("line", line);
     if (child.stderr) createInterface({ input: child.stderr }).on("line", line);
     child.once("error", (error) => reject(new BuildError(`couldn't start ${name}: ${error.message}`)));

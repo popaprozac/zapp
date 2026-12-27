@@ -2,6 +2,7 @@
 // "builds" a copy of /usr/bin/true, so the real codesign can sign the bundle,
 // and its `z metadata` prints the app folder's metadata.json.
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import { BuildError, build } from "../src/build.ts";
 import { packageApp } from "../src/package.ts";
 import { SettingsError } from "../src/settings.ts";
 import { exeName, ico, resourceScript } from "../src/windows.ts";
+import { readWinUI } from "../src/winui.ts";
 import { png } from "./png.ts";
 
 const path = process.env.PATH;
@@ -17,6 +19,8 @@ let folder = "";
 afterEach(() => {
   process.env.PATH = path;
   delete process.env.ZAPP_SIGN_IDENTITY;
+  delete process.env.ZAPP_SIGN_COMMAND;
+  delete process.env.LOCALAPPDATA;
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -164,6 +168,119 @@ test("on Windows, the .exe has the app's resources and its pages are beside it",
   writeFileSync(join(folder, "zapp.json"), JSON.stringify(settings));
   await build(folder, { platform: "win32", log: () => {} });
   expect(linked()).not.toBe(first);
+});
+
+// Serves stand-ins for two of Microsoft's packages, for a cache in the app's
+// folder. Gives what readWinUI takes, and counts what it asks for.
+async function packages() {
+  process.env.LOCALAPPDATA = join(folder, "local");
+  const native = `runtimes-framework/win-${process.arch}/native`;
+  const listed = (file: string, name: string) => `<InProcessServer>\n<Path>${file}</Path>\n<ActivatableClass ActivatableClassId="${name}" ThreadingModel="both" />\n</InProcessServer>\n`;
+  const contents: Record<string, Record<string, string>> = {
+    winui: {
+      [`${native}/Microsoft.UI.Xaml.dll`]: "xaml",
+      [`${native}/Microsoft.UI.Xaml.Controls.pri`]: "resources",
+      [`${native}/fr-FR/Microsoft.UI.Xaml.dll.mui`]: "texte",
+      [`${native}/RestartAgent.exe`]: "helper",
+      "runtimes-framework/win-other/native/Microsoft.UI.Xaml.dll": "other",
+      "runtimes-framework/package.appxfragment": `<ProxyStub ClassId="7"><Path>DWriteCore.dll</Path></ProxyStub>` + listed("Microsoft.UI.Xaml.dll", "Microsoft.UI.Xaml.Window") + listed("Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Core.CoreWebView2"),
+    },
+    dwrite: { [`${native}/DWriteCore.dll`]: "text" },
+  };
+  const [files, hashes, asked] = [new Map<string, Uint8Array>(), {} as Record<string, string>, [] as string[]];
+  for (const [name, inside] of Object.entries(contents)) {
+    const at = join(folder, "packages", name);
+    for (const [path, text] of Object.entries(inside)) await Bun.write(join(at, path), text);
+    expect(Bun.spawnSync(["tar", "-a", "-cf", `${at}.zip`, "-C", at, "runtimes-framework"]).exitCode).toBe(0);
+    const bytes = readFileSync(`${at}.zip`);
+    files.set(`/microsoft.windowsappsdk.${name}/2.7.2/microsoft.windowsappsdk.${name}.2.7.2.nupkg`, bytes);
+    hashes[name] = createHash("sha256").update(bytes).digest("hex");
+  }
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      const { pathname } = new URL(request.url);
+      asked.push(pathname);
+      return files.has(pathname) ? new Response(files.get(pathname)) : new Response(null, { status: 404 });
+    },
+  });
+  return { from: server.url.origin, hashes, asked, [Symbol.dispose]: () => void server.stop(true) };
+}
+
+test("WinUI comes from Microsoft's packages once, and only as Zapp knows them", async () => {
+  app({});
+  using served = await packages();
+  const { from, hashes, asked } = served;
+  const lines: string[] = [];
+  const read = (known: Record<string, string>) => readWinUI((line) => lines.push(line), from, known);
+  await expect(read({ ...hashes, dwrite: "0" })).rejects.toThrow("isn't the file Zapp knows");
+  await expect(read({ ...hashes, other: "0" })).rejects.toThrow(/couldn't get .*other.*: 404/);
+
+  asked.length = lines.length = 0;
+  const { files, manifest } = await read(hashes); // a cache left half done isn't used
+  expect(asked.length).toBe(2);
+  expect(lines.length).toBe(1);
+  expect(lines[0]).toContain("Microsoft's license");
+  expect(readdirSync(files, { recursive: true }).sort()).toEqual(["DWriteCore.dll", "Microsoft.UI.Xaml.dll", "fr-FR", "fr-FR/Microsoft.UI.Xaml.dll.mui", "resources.pri"]);
+  expect(readFileSync(join(files, "Microsoft.UI.Xaml.dll"), "utf8")).toBe("xaml");
+  expect(manifest).toBe(`  <file name="Microsoft.UI.Xaml.dll">
+    <activatableClass name="Microsoft.UI.Xaml.Window" threadingModel="both" xmlns="urn:schemas-microsoft-com:winrt.v1"/>
+  </file>
+`);
+  expect(await read(hashes)).toEqual({ files, manifest });
+  expect(asked.length).toBe(2);
+});
+
+// What a setup installs, by path, read as setup.h does.
+function installed(packed: Buffer): [string, string][] {
+  const files: [string, string][] = [];
+  for (let at = 0; at < packed.length; ) {
+    const [path, size] = [packed.readUInt32LE(at), packed.readUInt32LE(at + 4)];
+    files.push([packed.toString("utf8", at + 8, at + 8 + path), packed.toString("utf8", at + 8 + path, at + 8 + path + size)]);
+    at += 8 + path + size;
+  }
+  return files;
+}
+
+test("on Windows, zapp package signs the .exe and a setup with the app in it", async () => {
+  app({ app: { id: "dev.zapp.notes", name: "Notes", version: "1.2.0" }, build: { command: "mkdir -p dist/a && echo hi > dist/a/index.html", resources: { web: "dist" } } }, "mkdir -p build && printf exe > build/notes.exe");
+  using served = await packages();
+  await readWinUI(() => {}, served.from, served.hashes); // in the cache, so packaging asks nuget.org for nothing
+  writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs" } }));
+  tool("windres", "");
+  tool("powershell", "printf '|' >> setup.exe; cat files >> setup.exe");
+  // Signs as `sign.exe "<file>"` would: adds to the file.
+  tool("cmd", '[ "$1 $2 $3" = "/d /s /c" ] || exit 9; file=${4#*exe \\"}; file=${file%\\"\\"}; [ "$4" = "\\"sign.exe \\"$file\\"\\"" ] || exit 9; printf " signed" >> "$file"');
+  const setup = join(folder, "build", "Notes 1.2.0 Setup.exe");
+  const make = (unsigned: boolean) => packageApp(folder, { platform: "win32", unsigned, log: () => {} });
+
+  expect(await make(true)).toBe(setup);
+  expect(readFileSync(setup, "utf8")).toStartWith("exe|");
+  const winui = [["DWriteCore.dll", "text"], ["Microsoft.UI.Xaml.dll", "xaml"], ["fr-FR/Microsoft.UI.Xaml.dll.mui", "texte"], ["resources.pri", "resources"]];
+  const manifest = () => readFileSync(join(folder, "build", ".windows", "app.manifest"), "utf8");
+  expect(installed(readFileSync(setup).subarray(4))).toEqual([["Notes.exe", "exe"], ...winui, ["web/a/index.html", "hi\n"]] as [string, string][]);
+  expect(manifest()).toContain(`<file name="Microsoft.UI.Xaml.dll">`);
+
+  // With the PC's WinUI, neither the files nor their classes.
+  const settings = JSON.parse(readFileSync(join(folder, "zapp.json"), "utf8"));
+  settings.app.windows = { winui: "shared" };
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify(settings));
+  await make(true);
+  expect(installed(readFileSync(setup).subarray(4))).toEqual([["Notes.exe", "exe"], ["web/a/index.html", "hi\n"]]);
+  expect(manifest()).not.toContain("<file");
+
+  await expect(make(false)).rejects.toThrow("set ZAPP_SIGN_COMMAND to the command that signs a file");
+  process.env.ZAPP_SIGN_COMMAND = "sign.exe";
+  await make(false);
+  const bytes = readFileSync(setup);
+  expect(bytes.toString("utf8")).toStartWith("exe|"); // made from the .exe before it was signed
+  expect(bytes.toString("utf8")).toEndWith(" signed");
+  expect(installed(bytes.subarray(4, -" signed".length))).toEqual([["Notes.exe", "exe signed"], ["web/a/index.html", "hi\n"]]);
+
+  // A failed run leaves no setup, not even the last one.
+  tool("cmd", "exit 3");
+  await expect(make(false)).rejects.toThrow(new BuildError("ZAPP_SIGN_COMMAND failed (3)"));
+  expect(readdirSync(join(folder, "build")).filter((name) => name.includes("Setup") || name.startsWith(".package"))).toEqual([]);
 });
 
 test("on Windows, a z.json for macOS stops the build and says what to take out", async () => {
