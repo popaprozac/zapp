@@ -326,6 +326,7 @@ static inline void zapp_number(int32_t window, int32_t view, int32_t what, doubl
   win_quiet--;
 }
 
+static int32_t win_row_of(win_view *v, int32_t index);
 // The user changed a control, or pressed one of a stepper's arrows.
 static HRESULT win_picked_event(void *self, void *sender, void *details) {
   (void)details;
@@ -343,6 +344,7 @@ static HRESULT win_picked_event(void *self, void *sender, void *details) {
   } else if (!win_control_value(v, &value)) {
     value = -1;
   }
+  if (v->kind == ZAPP_LIST) value = win_row_of(v, (int32_t)value);
   win_tell_number(ZAPP_PICKED, h->window, h->view, value);
   return S_OK;
 }
