@@ -25,4 +25,4 @@ changes.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Not yet | Not yet |
+| Works | Works, with Ctrl for ⌘; each window shows the menu bar | Works, with Ctrl for ⌘; the menus are behind a button in the title bar |

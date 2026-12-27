@@ -44,7 +44,7 @@ export function datesWindow(): Window {
           <FormRow label="">
             <DatePicker value={due} kind={DatePickerKind.calendar} />
           </FormRow>
-          <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
+          <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center, wrap: true }}>
             <Checkbox value={editable} title="Notes editable" />
             <Spacer />
             <Text color={Color.secondaryLabel}>{`${bytesOf(notes.get())}${notesFocused.get() ? ", focused" : ""}${notes.get() == saved.get() ? "" : ", unsaved"}`}</Text>

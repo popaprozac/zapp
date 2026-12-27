@@ -26,7 +26,7 @@ export function dialogsTopic(): View {
           <Button onPress={openOnItsOwn(answered)}>Open File…</Button>
         </Row>
       </Card>
-      <Card title="Drop files" detail="A native view that takes files from Finder and lights up while one is over it.">
+      <Card title="Drop files" detail="A native view that takes files dragged from other apps and lights up while one is over it.">
         {dropZone()}
       </Card>
     </Topic>

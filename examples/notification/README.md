@@ -28,4 +28,4 @@ changes.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Works, without asking first; the reply field shows from the start | Not yet |
+| Works | Works, without asking first; the reply field shows from the start | Works, without asking first and without **Reply**, which GNOME has no field for |

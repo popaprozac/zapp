@@ -26,4 +26,4 @@ changes.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Works, with Ctrl for ⌘ and Alt for ⌥, so ⌃⌥⌘J is Ctrl+Alt+J; only one app can hold a global shortcut, and a second one is told so | Not yet |
+| Works | Works, with Ctrl for ⌘ and Alt for ⌥, so ⌃⌥⌘J is Ctrl+Alt+J; only one app can hold a global shortcut, and a second one is told so | Works, with the same keys as Windows; GNOME first asks the user to allow the global shortcut, and only for an app run with `zapp dev` or installed |

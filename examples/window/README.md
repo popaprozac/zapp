@@ -30,4 +30,4 @@ changes.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Not yet | Not yet |
+| Works | Works | Works, except that Wayland lets no app place its windows, so **Center** does nothing, and the palette floats only over this app's windows |

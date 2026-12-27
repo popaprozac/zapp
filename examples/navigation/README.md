@@ -6,7 +6,7 @@ and the note's title in a web page.
 
 - **Open a folder, then a note.** The window's title is the screen's, and Back
   in the toolbar goes back one. So does ⌘[ on macOS, and Alt+Left or the
-  mouse's back button on Windows.
+  mouse's back button on Windows and Linux.
 - **Change a note's title.** The window's title follows as you type, and so
   does the folder's list when you go back.
 - **Edit in a Page** opens a web page as the next screen. It edits the same
@@ -45,4 +45,4 @@ shows without a restart; a change to a `.zx` or `.zs` file restarts the app.
 
 | macOS | Windows | Linux |
 |---|---|---|
-| Works | Works | Not yet |
+| Works | Works | Works |

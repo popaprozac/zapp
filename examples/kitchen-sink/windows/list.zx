@@ -125,7 +125,14 @@ export function listWindow(): Window {
             }}
           />
           <Spacer />
-          <Button onPress={all.set(without(all.get(), picked.get()))}>Remove</Button>
+          <Button
+            onPress={() => {
+              all.set(without(all.get(), picked.get()));
+              picked.set(Option<String>.none);
+            }}
+          >
+            Remove
+          </Button>
           <Button onPress={all.set(toTop(all.get(), picked.get()))}>To top</Button>
           <Button onPress={all.set(renaming(all.get(), picked.get()))}>Rename</Button>
         </Row>
