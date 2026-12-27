@@ -484,11 +484,13 @@ declare module "gnome.h" {
   export function gtk_widget_allocate(in widget: _, width: _, height: _, baseline: _, move transform: _ | null): _;
   export function gtk_widget_compute_bounds(in widget: _, in target: _, out out_bounds: _): _;
   export function gtk_widget_contains(in widget: _, x: _, y: _): _;
+  export function gtk_widget_create_pango_context(in widget: _): _ { owned; }
   export function gtk_widget_get_color(in widget: _, out color: _): _;
   export function gtk_widget_get_default_direction(): _;
   export function gtk_widget_get_first_child(in widget: _): _ | null { borrowed; }
   export function gtk_widget_get_mapped(in widget: _): _;
   export function gtk_widget_get_next_sibling(in widget: _): _ | null { borrowed; }
+  export function gtk_widget_get_pango_context(in widget: _): _ { borrowed; }
   export function gtk_widget_get_parent(in widget: _): _ | null { borrowed; }
   export function gtk_widget_get_scale_factor(in widget: _): _;
   export function gtk_widget_grab_focus(in widget: _): _;
@@ -557,6 +559,8 @@ declare module "gnome.h" {
   export function jsc_value_to_string(in value: _): _ { deinit g_free; }
   export function pango_attr_list_from_string(in text: _): _ | null { owned; }
   export function pango_cairo_font_map_get_default(): _ { borrowed; }
+  export function pango_context_get_font_description(in context: _): _ | null { borrowed; }
+  export function pango_context_set_font_description(in context: _, in desc: _ | null): _;
   export function pango_font_map_add_font_file(in fontmap: _, in filename: _, error: null): _;
   export function soup_message_get_request_headers(in msg: _): _ { borrowed; }
   export function soup_message_get_response_headers(in msg: _): _ { borrowed; }
