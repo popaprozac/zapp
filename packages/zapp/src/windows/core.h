@@ -414,7 +414,8 @@ static inline int32_t zapp_active(void) {
 // A key that works whichever app is in front. 0 when Windows refused it: this
 // app or another has it already.
 static int32_t win_globals;   // one more than the last number
-static inline int32_t zapp_global(int32_t number, int32_t key, int32_t modifiers) {
+static inline int32_t zapp_global(int32_t number, int32_t key, int32_t modifiers, const char *title) {
+  (void)title;   // Windows doesn't ask the user
   if (number >= win_globals) win_globals = number + 1;
   UINT held = (modifiers & ZAPP_CONTROL ? MOD_CONTROL : 0) | (modifiers & ZAPP_SHIFT ? MOD_SHIFT : 0) | (modifiers & ZAPP_ALT ? MOD_ALT : 0);
   return RegisterHotKey(win_app, number, held | MOD_NOREPEAT, (UINT)key);

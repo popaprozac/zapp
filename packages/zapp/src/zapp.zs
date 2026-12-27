@@ -380,9 +380,12 @@ export struct AppOptions {
 }
 
 // A key that runs onPress whichever app is in front, given to
-// App.globalShortcuts; then Zapp settles.
+// App.globalShortcuts; then Zapp settles. `title` says what it does, as
+// "Bring Notes forward": Linux's desktops show it when they ask the user to
+// allow the key, and show the key alone without one. macOS and Windows don't ask.
 export struct GlobalShortcut {
   shortcut: Shortcut;
+  title: String = "";
   onPress: @thread(main) () => void;
 }
 
@@ -692,18 +695,21 @@ export class App {
   // brings the app forward from anywhere. The last call wins; an empty array
   // removes them. Only native code can register them: no page grant reaches
   // this. The system refuses a key this app already registered, as when the
-  // array names one twice, and Windows one another app has: the rest still
-  // work, and this throws naming it.
+  // array names one twice, Windows one another app has, and a Linux desktop
+  // without global shortcuts all of them: the rest still work, and this throws
+  // naming the first.
   function globalShortcuts(inout this, shortcuts: Array<GlobalShortcut>): void throws GlobalShortcutError {
     let keys = Array<Shortcut>();
+    let titles = Array<String>();
     for (const each of shortcuts) {
       keys.push(copy each.shortcut);
+      titles.push(copy each.title);
     }
     this.globals = shortcuts;
     const presses = weak this;
-    const refused = this.host.setGlobalShortcuts(in keys, move (index: usize): void => globalPressedApp(in presses, index));
+    const refused = this.host.setGlobalShortcuts(in keys, in titles, move (index: usize): void => globalPressedApp(in presses, index));
     if (refused.length > 0) {
-      throw GlobalShortcutError({ message: `The system refused the global shortcut ${shortcutText(in keys[refused[0]])}. This app already registered it, as when the array names it twice, or on Windows another app has it. The rest work.` });
+      throw GlobalShortcutError({ message: `The system refused the global shortcut ${shortcutText(in keys[refused[0]])}. This app already registered it, as when the array names it twice, another app has it on Windows, or a Linux desktop has no global shortcuts for this app. The rest work.` });
     }
   }
 

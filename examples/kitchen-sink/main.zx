@@ -147,7 +147,7 @@ function run(): i32 {
   // ⌃⌥⌘K, from any app, brings the main window forward or opens it again.
   // Only native code can register a global shortcut.
   const registered = attempt app.globalShortcuts(Array<GlobalShortcut>(
-    GlobalShortcut({ shortcut: Shortcut({ key: Key.k, control: true, option: true }), onPress: () => openWindow("main") })
+    GlobalShortcut({ shortcut: Shortcut({ key: Key.k, control: true, option: true }), title: "Bring Kitchen Sink forward", onPress: () => openWindow("main") })
   ));
   match (registered) {
     success => {}

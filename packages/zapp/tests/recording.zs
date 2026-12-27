@@ -303,7 +303,7 @@ export class RecordingHost implements Host {
     return copy this.system.displays;
   }
 
-  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize> {
+  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, in titles: Array<String>, pressed: @thread(main) (index: usize) => void): Array<usize> {
     let hooks = this.app;
     hooks.globalPressed = Option.some(pressed);
     let names = Array<String>();
@@ -319,7 +319,8 @@ export class RecordingHost implements Host {
         }
       }
       names.push(copy name);
-      line = line == "" ? name : `${line}, ${name}`;
+      const shown = titles[index] == "" ? name : `${name} "${titles[index]}"`;
+      line = line == "" ? shown : `${line}, ${shown}`;
       index = index + 1;
     }
     this.log.add(`global shortcuts [${line}]`);

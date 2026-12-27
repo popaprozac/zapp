@@ -101,14 +101,14 @@ export class SharedHost implements Host {
   }
 
   // The system gives a key to one app only, and refuses the others.
-  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize> {
+  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, in titles: Array<String>, pressed: @thread(main) (index: usize) => void): Array<usize> {
     let events = this.events;
     events.pressed = Option.some(pressed);
     native.zapp_globals_drop();
     let refused = Array<usize>();
     let index: usize = 0;
     while (index < shortcuts.length) {
-      if (native.zapp_global(i32(index), keyCode(shortcuts[index].key), modifiersOf(in shortcuts[index])) == 0) refused.push(index);
+      if (native.zapp_global(i32(index), keyCode(shortcuts[index].key), modifiersOf(in shortcuts[index]), titles[index]) == 0) refused.push(index);
       index = index + 1;
     }
     return refused;

@@ -19,7 +19,7 @@ function run(): i32 {
   // same key: one press can run both. macOS refuses only a key this app already
   // registered.
   const registered = attempt app.globalShortcuts(Array<GlobalShortcut>(
-    GlobalShortcut({ shortcut: Shortcut({ key: Key.j, control: true, option: true }), onPress: move () => {
+    GlobalShortcut({ shortcut: Shortcut({ key: Key.j, control: true, option: true }), title: "Bring Shortcuts forward", onPress: move () => {
       presses.set(presses.get() + 1);
       window.focus();
     } })

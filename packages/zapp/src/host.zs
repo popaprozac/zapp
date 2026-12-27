@@ -48,9 +48,10 @@ export trait Host {
   function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
   // Registers each of `shortcuts` system-wide, in place of any before, and
   // calls `pressed` with a shortcut's index when the user presses it, in
-  // whatever app is in front. Answers the index of each one the system
+  // whatever app is in front. `titles` says what each does, "" for none, for
+  // a system that asks the user. Answers the index of each one the system
   // refused; the others work.
-  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => void): Array<usize>;
+  function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, in titles: Array<String>, pressed: @thread(main) (index: usize) => void): Array<usize>;
   // Before run(), after listenApp: calls `changed` when the app comes to the
   // front or leaves it, the system's appearance changes, or a display is
   // added, removed, rearranged or rescaled; `sleeping` before the computer

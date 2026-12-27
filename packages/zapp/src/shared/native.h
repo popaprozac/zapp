@@ -120,7 +120,7 @@ int32_t zapp_screens(void);
 int32_t zapp_screen_id(int32_t screen);
 float zapp_screen_part(int32_t screen, int32_t part);
 const char *zapp_screen_name(int32_t screen);
-int32_t zapp_global(int32_t number, int32_t key, int32_t modifiers);
+int32_t zapp_global(int32_t number, int32_t key, int32_t modifiers, const char *title);   // title: what it does, or ""
 void zapp_globals_drop(void);
 
 int32_t zapp_open(float width, float height, int32_t resizable, int32_t tray);
