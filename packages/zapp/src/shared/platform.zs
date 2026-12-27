@@ -2,6 +2,7 @@
 // so and answers as if the user cancelled or the system refused.
 
 import { OneshotSender } from "std/channel";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { ClipboardError, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
 import { message, open, save } from "./dialog.zs";
@@ -9,7 +10,10 @@ import { firstOf, schemeOf } from "./files.zs";
 import { popUpPageMenu } from "./menu.zs";
 import { missing } from "./missing.zs";
 import names from "./names.h";
+@if(!target.linux)
 import native from "./native.h";
+@if(target.linux)
+import native from "../linux/native.zs";
 import { answerText, noticeOf, showNotice, systemName, trashName } from "./system.zs";
 
 @thread(main)

@@ -3,11 +3,15 @@
 // that was already gone.
 
 import { Once, OnceLifetime } from "std/sync";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions } from "../platform.zs";
 import { firstOf, linesOf, patternOf } from "./files.zs";
 import names from "./names.h";
+@if(!target.linux)
 import native from "./native.h";
+@if(target.linux)
+import native from "../linux/native.zs";
 
 // The open dialogs, which the app's Host keeps for the Platform's calls.
 @thread(main)

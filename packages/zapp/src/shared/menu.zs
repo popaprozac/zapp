@@ -2,13 +2,17 @@
 // and pages' menus, from zapp/menu's values. The platform shows them.
 
 import math from "std/math";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Key, Submenu } from "../menu.zs";
 import { MessageOptions, PageMenuItem, PagePopup } from "../platform.zs";
 import { message } from "./dialog.zs";
 import { keysText, modifiersOf } from "./keys.zs";
 import names from "./names.h";
+@if(!target.linux)
 import native from "./native.h";
+@if(target.linux)
+import native from "../linux/native.zs";
 import { appName, keyCode, quitTitle, roleKeys } from "./system.zs";
 
 // What an item native.h numbered does; neither for a submenu or a line.

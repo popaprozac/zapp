@@ -1,0 +1,47 @@
+// What the Linux backend makes of a notification, as plain values. This runs
+// anywhere: nothing here calls GNOME.
+
+import { expect } from "std/test";
+import { Notification, NotificationAction } from "../src/platform.zs";
+import { actionIn, busName, noticeOf, objectPath, plain, portalNotice, quoted, quotedList } from "../src/linux/notice.zs";
+
+test "a notification's text keeps what the app wrote" {
+  const both = Notification({ id: "a", title: "Tom & 'Jo' <3", subtitle: "one", body: "<b>two</b> \\ é" });
+  expect(noticeOf(in both)).toEqual("'Tom & \\'Jo\\' <3', 'one\n<b>two</b> \\\\ é', ['default', '']");
+  expect(plain("<b>two</b> & é")).toEqual("&lt;b&gt;two&lt;/b&gt; &amp; é");   // where the desktop reads HTML
+  const empty = Notification({ id: "a", title: "" });
+  expect(noticeOf(in empty)).toEqual("'', '', ['default', '']");
+}
+
+test "a notification's buttons can't pass for a click on it" {
+  const asks = Notification({ id: "a", title: "T", actions: Array<NotificationAction>(
+    NotificationAction({ id: "default", title: "It's done" }),
+    NotificationAction({ id: "reply", title: "Reply", textField: true }),
+  ) });
+  // GNOME has no text fields, so a button with one is left out.
+  expect(noticeOf(in asks)).toEqual("'T', '', ['default', '', '=default', 'It\\'s done']");
+}
+
+test "the portal hands back the part that was clicked" {
+  const none = Array<String>("default", "");
+  expect(portalNotice("a", "T", "", in none)).toEqual("('a', {'title': <'T'>, 'body': <''>, 'default-action': <'app.notification'>, 'default-action-target': <'1:a'>})");
+  const one = Array<String>("default", "", "=done", "It's done");
+  expect(portalNotice("a", "T", "", in one)).toEqual("('a', {'title': <'T'>, 'body': <''>, 'default-action': <'app.notification'>, 'default-action-target': <'1:a'>, 'buttons': <[{'label': <'It\\'s done'>, 'action': <'app.notification'>, 'target': <'1:adone'>}]>})");
+  expect(quotedList(in one)).toEqual("['default', '', '=done', 'It\\'s done']");
+  expect(actionIn("default")).toEqual("");
+  expect(actionIn("=default")).toEqual("default");
+}
+
+test "an app's place on D-Bus is where the desktop looks for it" {
+  expect(objectPath("dev.zapp.kitchen-sink")).toEqual("/dev/zapp/kitchen_sink");
+}
+
+test "a text can't end its own quotes" {
+  const text = "\\', 'x";
+  expect(quoted(in text)).toEqual("'\\\\\\', \\'x'");
+}
+
+test "an id with a digit first in a part still makes a D-Bus name" {
+  expect(busName("com.3m.notes-2")).toEqual("com._3m.notes-2");
+  expect(busName("7.example")).toEqual("_7.example");
+}

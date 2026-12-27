@@ -2,6 +2,7 @@
 
 import console from "std/console";
 import { OnceLifetime } from "std/sync";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame } from "layout";
 import { Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
@@ -12,7 +13,10 @@ import { modifiersOf } from "./keys.zs";
 import { SharedMenu, isStandard } from "./menu.zs";
 import { missing } from "./missing.zs";
 import names from "./names.h";
+@if(!target.linux)
 import native from "./native.h";
+@if(target.linux)
+import native from "../linux/native.zs";
 import { clickOn } from "./notice.zs";
 import { answerText, eventText, keyCode, screenName } from "./system.zs";
 import { SharedTray } from "./tray.zs";

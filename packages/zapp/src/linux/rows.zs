@@ -1,0 +1,241 @@
+// A list's rows. GTK makes and drops them while it lays out, or while Z
+// changes them, so Z is told once that's over.
+@thread(main);
+
+import math from "std/math";
+import names from "../shared/names.h";
+import { LinuxRow, LinuxView, desk, hush, picked, tell, tellNumber, viewAt } from "./desk.zs";
+import gnome from "./gnome.h";
+import { canvas, whole } from "./windows.zs";
+
+const ROW: String = "zapp-row";   // on a row's canvas: its number and 1
+const NO_VIEW: i32 = 1073741824;  // what a row's canvas has as its view
+
+function rowAt(number: i32): Option<LinuxRow> {
+  const all = desk();
+  if (number < 0 || usize(number) >= all.rows.length) return Option.none;
+  return all.rows[usize(number)];
+}
+
+function rowOf(item: gnome.GObject): i32 {
+  const holder = gnome.gtk_list_item_get_child(item);
+  if (holder == null) return -1;
+  return i32(gnome.g_object_get_data(holder, ROW)) - 1;
+}
+
+internal function makeList(window: i32, list: i32, model: gnome.GObject): gnome.GObject {
+  const factory = gnome.gtk_signal_list_item_factory_new();
+  gnome.gtk_signal_list_item_factory_on_setup(factory, move (self, item) => setUp(window, list, copy item));
+  gnome.gtk_signal_list_item_factory_on_bind(factory, move (self, item) => show(rowOf(copy item), Option.some(copy item)));
+  gnome.gtk_signal_list_item_factory_on_unbind(factory, move (self, item) => show(rowOf(copy item), Option.none));
+  gnome.gtk_signal_list_item_factory_on_teardown(factory, move (self, item) => tearDown(rowOf(copy item)));
+  const made = gnome.gtk_list_view_new(gnome.gtk_no_selection_new(move model), move factory);
+  gnome.gtk_widget_add_css_class(made, "zapp-list");
+  return made;
+}
+
+function setUp(window: i32, list: i32, item: gnome.GObject): void {
+  let all = desk();
+  let number: usize = 0;
+  while (number < all.rows.length && isUsed(i32(number))) {
+    number = number + 1;
+  }
+  const holder = canvas(window, NO_VIEW, gnome.GTK_ACCESSIBLE_ROLE_GENERIC);
+  const row = new LinuxRow({ window: window, list: list, holder: holder, item: Option.none, view: -1, waits: false });
+  if (number == all.rows.length) all.rows.push(Option.some(row));
+  else all.rows[number] = Option.some(row);
+  gnome.g_object_set_data(holder, ROW, isize(number) + 1);
+  gnome.gtk_list_item_set_child(item, holder);
+  match (viewAt(window, list)) {
+    some(own) => {
+      gnome.gtk_widget_set_size_request(holder, -1, whole(own.grabbed));
+      if (own.drags) makeDraggable(holder, i32(number));
+    }
+    none => {}
+  }
+}
+
+function isUsed(number: i32): boolean {
+  match (rowAt(number)) {
+    some(row) => return true;
+    none => return false;
+  }
+}
+
+function tearDown(number: i32): void {
+  let all = desk();
+  if (isUsed(number)) all.rows[usize(number)] = Option.none;
+}
+
+function show(number: i32, item: Option<gnome.GObject>): void {
+  match (rowAt(number)) {
+    some(found) => {
+      let row = found;
+      row.item = item;
+      if (row.waits) return;
+      row.waits = true;
+      let all = desk();
+      all.waiting.push(number);
+      if (all.waiting.length == 1) gnome.g_idle_add_full(gnome.G_PRIORITY_HIGH, move () => {   // before the next frame
+        tellRows();
+        return 0;
+      });
+    }
+    none => {}
+  }
+}
+
+function tellRows(): void {
+  let all = desk();
+  const waiting = copy all.waiting;
+  all.waiting = Array<i32>();
+  for (const number of waiting) {
+    match (rowAt(number)) {
+      some(row) => tellRow(number, row);
+      none => {}
+    }
+  }
+}
+
+function tellRow(number: i32, found: LinuxRow): void {
+  let row = found;
+  row.waits = false;
+  match (viewAt(row.window, row.list)) {
+    some(list) => {
+      const before = row.view;
+      row.view = -1;
+      if (before >= 0) tell(names.ZAPP_ROW_GONE, row.window, before, "");
+      const place = placeOf(in row);
+      if (place < 0) return;
+      let all = desk();
+      all.filling = number;
+      tellNumber(names.ZAPP_ROW, row.window, row.list, f64(place));
+      all.filling = -1;
+    }
+    none => {}
+  }
+}
+
+// Which of the list's rows it shows, or -1.
+function placeOf(in row: LinuxRow): i32 {
+  match (row.item) {
+    some(item) => {
+      const place = gnome.gtk_list_item_get_position(item);
+      return place == gnome.GTK_INVALID_LIST_POSITION() ? -1 : i32(place);
+    }
+    none => return -1;
+  }
+}
+
+// Puts a view Z made for a row in it, and takes it out.
+internal function fillRow(view: LinuxView, number: i32): void {
+  const filling = desk().filling;
+  match (rowAt(filling)) {
+    some(found) => {
+      let row = found;
+      let own = view;
+      own.row = filling;
+      row.view = number;
+      gnome.gtk_widget_set_parent(own.outer, row.holder);
+    }
+    none => {}
+  }
+}
+
+internal function leaveRow(in view: LinuxView, number: i32): void {
+  match (rowAt(view.row)) {
+    some(found) => {
+      let row = found;
+      if (row.view == number) row.view = -1;
+    }
+    none => {}
+  }
+  gnome.gtk_widget_unparent(view.outer);
+}
+
+// The user moves a row by dragging it over another of the same list.
+function makeDraggable(in holder: gnome.GObject, number: i32): void {
+  const source = gnome.gtk_drag_source_new();
+  gnome.gtk_drag_source_set_actions(source, gnome.GDK_ACTION_MOVE);
+  const content = gnome.gdk_content_provider_new_int(number);
+  gnome.gtk_drag_source_set_content(source, content);
+  gnome.gtk_drag_source_on_drag_begin(source, move (self, drag) => {
+    let all = desk();
+    all.dragged = number;
+    const widget = gnome.gtk_event_controller_get_widget(self);
+    const shown = gnome.gtk_widget_paintable_new(widget);
+    let x: f64;
+    let y: f64;
+    if (gnome.gtk_gesture_get_point(self, null, out x, out y) == 0) return;
+    gnome.gtk_drag_source_set_icon(self, shown, whole(math.toF32(x)), whole(math.toF32(y)));
+  });
+  gnome.gtk_widget_add_controller(holder, move source);
+  const target = gnome.gtk_drop_target_new(gnome.G_TYPE_INT(), gnome.GDK_ACTION_MOVE);
+  gnome.gtk_drop_target_on_drop(target, move (self, value, x, y) => dropOn(number) ? 1 : 0);
+  gnome.gtk_widget_add_controller(holder, move target);
+}
+
+function dropOn(number: i32): boolean {
+  let all = desk();
+  match (rowAt(all.dragged)) {
+    some(dragged) => {
+      match (rowAt(number)) {
+        some(under) => {
+          const row = placeOf(in dragged);
+          const to = placeOf(in under);
+          if (under.window != dragged.window || under.list != dragged.list || row < 0 || to < 0 || row == to) return false;
+          all.place = f64(to);
+          tellNumber(names.ZAPP_ROW_MOVED, under.window, under.list, f64(row));
+          return true;
+        }
+        none => return false;
+      }
+    }
+    none => return false;
+  }
+}
+
+internal function selectRows(window: i32, number: i32, view: LinuxView): void {
+  let list = view;
+  const rows = copy list.model;
+  match (rows) {
+    some(model) => {
+      const selection = gnome.gtk_single_selection_new(copy model);
+      gnome.gtk_single_selection_set_autoselect(selection, 0);
+      gnome.gtk_single_selection_set_can_unselect(selection, 1);
+      gnome.gtk_single_selection_set_selected(selection, gnome.GTK_INVALID_LIST_POSITION());
+      gnome.gtk_single_selection_on_notify_selected(selection, move (self, what) => {
+        const at = gnome.gtk_single_selection_get_selected(self);
+        picked(window, number, at == gnome.GTK_INVALID_LIST_POSITION() ? -1 : f64(at));
+      });
+      gnome.gtk_list_view_set_model(list.inner, selection);
+      list.selects = true;
+    }
+    none => {}
+  }
+}
+
+function isAtTop(in list: LinuxView): boolean {
+  const adjustment = gnome.gtk_scrolled_window_get_vadjustment(list.outer);
+  return gnome.gtk_adjustment_get_value(adjustment) <= 0;
+}
+
+// `added` new rows in place of `removed`. GTK keeps the first row it shows
+// where it is, which hides a new one above it.
+internal function changeRows(window: i32, view: i32, at: i32, removed: i32, added: i32): void {
+  match (viewAt(window, view)) {
+    some(list) => {
+      const rows = copy list.model;
+      match (rows) {
+        some(model) => {
+          hush(1);
+          gnome.gtk_string_list_splice_same(model, u32(at), u32(removed), "", u32(added));
+          if (at == 0 && added > 0 && isAtTop(in list)) gnome.gtk_list_view_scroll_to(list.inner, 0, gnome.GTK_LIST_SCROLL_NONE, null);
+          hush(-1);
+        }
+        none => {}
+      }
+    }
+    none => {}
+  }
+}

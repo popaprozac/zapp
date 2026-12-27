@@ -5,6 +5,7 @@
 
 import console from "std/console";
 import math from "std/math";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
@@ -19,7 +20,10 @@ import { modifiersOf } from "./keys.zs";
 import { ContextMenu, SharedMenu } from "./menu.zs";
 import { missing } from "./missing.zs";
 import names from "./names.h";
+@if(!target.linux)
 import native from "./native.h";
+@if(target.linux)
+import native from "../linux/native.zs";
 import { SharedPage } from "./page.zs";
 import { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconLook, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, shadowRise, sidebarIcon, systemName, textLook } from "./system.zs";
 

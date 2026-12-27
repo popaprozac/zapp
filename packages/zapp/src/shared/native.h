@@ -4,8 +4,9 @@
 // points; positions on screen are too, by the main display's scale. A look is
 // text only the platform reads: system.zs's makes it.
 //
-// Each platform's C defines these. Elsewhere there are only the declarations,
-// so Z can read this anywhere.
+// Windows' C defines these. Linux's are Z, by the same names, in
+// linux/native.zs. Elsewhere there are only the declarations, so Z can read
+// this anywhere.
 #pragma once
 #include <stdint.h>
 

@@ -3,6 +3,7 @@
 
 import { build } from "std/build";
 import console from "std/console";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { BridgeSession } from "../bridge.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
@@ -14,7 +15,10 @@ import { byteOf } from "./color.zs";
 import { contentType, navigationTo, pageFile } from "./files.zs";
 import { missing } from "./missing.zs";
 import names from "./names.h";
+@if(!target.linux)
 import native from "./native.h";
+@if(target.linux)
+import native from "../linux/native.zs";
 import { answerOf, askOf, postScript, resourceFolder, serverUrl } from "./system.zs";
 
 const DEV = !build.release;

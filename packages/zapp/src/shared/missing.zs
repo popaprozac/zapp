@@ -2,7 +2,11 @@
 // app runs on without it.
 
 import { build } from "std/build";
+import { target } from "std/target";
+@if(!target.linux)
 import native from "./native.h";
+@if(target.linux)
+import native from "../linux/native.zs";
 
 @thread(main)
 export function missing(what: String): void {

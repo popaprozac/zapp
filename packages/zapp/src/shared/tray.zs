@@ -1,11 +1,15 @@
 // The app's icon in the taskbar's corner, with its menu and its panel.
 
 import console from "std/console";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { ImageSource, NativeTray, TrayPanelHost, WindowSpec } from "../host.zs";
 import { Menu } from "../menu.zs";
 import { SharedMenu } from "./menu.zs";
+@if(!target.linux)
 import native from "./native.h";
+@if(target.linux)
+import native from "../linux/native.zs";
 import { resourceFolder, systemName } from "./system.zs";
 import { SharedWindow } from "./window.zs";
 
