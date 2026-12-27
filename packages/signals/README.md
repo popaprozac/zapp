@@ -23,10 +23,10 @@ Writes are applied at `rt.flush()`, and the runtime never decides when to
 flush: the caller does, or the `Scheduler` in its options. Everything runs on
 the main thread (`@thread(main)`), so effects may touch main-only state; work
 on another thread writes back by awaiting a `@thread(main)` function.
-`rt.signalFrom(compute)` is a signal that resets to its compute's value when
+`rt.signal(compute)` is a signal that resets to its compute's value when
 what the compute read changes. `rt.asyncValue<T>()` holds a value that arrives
 later; an effect that reads it before it's ready waits and runs again when it
-resolves, and `rt.asyncMemo` derives from it the same way. `rt.load(source,
+resolves, and `rt.asyncMemo` derives from it the same way. `rt.memo(source,
 load)` is a memo that an async function loads, again each time what `source`
 read changes. Under `rt.boundaryRoot`, such an effect also reports what it
 waits for, or why its read failed, to the `Boundary` it's given, as a view's

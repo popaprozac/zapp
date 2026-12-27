@@ -11,7 +11,7 @@ import AppKit from "AppKit/AppKit.h";
 import Security from "Security/Security.h";
 import compression from "compression.h";
 import stat from "sys/stat.h";
-import stdio from "stdio.h";
+import stdio from "sys/stdio.h";
 import xattr from "sys/xattr.h";
 import { applyPatch } from "../patch.zs";
 import { UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
@@ -280,12 +280,10 @@ function showApp(inDock: boolean): void {
   application.unhide(null);
 }
 
-// Each app takes the other's place, in one step. Z doesn't import the name
-// RENAME_SWAP, a macro.
+// Each app takes the other's place, in one step.
 @thread(main)
 function swap(in a: String, in b: String): boolean {
-  const renameSwap: u32 = 2;
-  return stdio.renamex_np(a, b, renameSwap) == 0;
+  return stdio.renamex_np(a, b, u32(stdio.RENAME_SWAP)) == 0;
 }
 
 // Starts the app at `path` as a new copy: its process id once macOS says it

@@ -341,10 +341,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 - `App.create()` sets up the AppKit application and a signals `Runtime`,
   and publishes that runtime for as long as the App lives: `zapp`'s free
   `signal`, `asyncValue`, `memo`, `asyncMemo`, and `effect` make state in it,
-  so window-building functions need no runtime parameter. `signal` and `memo`
-  take an `equals` too, in place of `rt.signalWith` and `rt.memoWith`;
-  `signal` takes a compute, in place of `rt.signalFrom`, and `memo` a source
-  and a load, in place of `rt.load`.
+  so window-building functions need no runtime parameter. Each takes what the
+  `Runtime` method of its name takes.
   `app.runtime()` gives the runtime itself, for `root`, `onCleanup`, and
   `untrack`. The runtime is held in a `Once` from `std/sync`, which can't be
   reset: call `App.create()` once per process (a second call stops the
@@ -1693,10 +1691,10 @@ view.dispose();  // disposes the effect and runs its cleanups
   at the next flush, then at each flush after a dependency changed. Memos are
   brought up to date before an effect reads them, so an effect sees one
   consistent set of values and runs at most once per flush round.
-- Every write notifies. `rt.signalWith` and `rt.memoWith` take an `equals`
+- Every write notifies. `rt.signal` and `rt.memo` also take an `equals`
   function; a write or recompute equal to the previous value notifies
   nothing. Z structs have no implicit `==`, so equality is opt-in.
-- `rt.signalFrom(compute)` makes a signal that starts at `compute`'s value and
+- `rt.signal(compute)` makes a signal that starts at `compute`'s value and
   takes it again when what `compute` read changes, such as a pick that resets
   with its list. It follows Solid 2.0's `createSignal(fn)`. A write lands as in
   any signal and never runs `compute`. When a write and such a change come
@@ -1796,11 +1794,11 @@ rt.effect(move (): void => title.set(try greeting.get()));
 
 ### Async loads
 
-`rt.load(source, load)` makes an `AsyncMemo` that does its own loading, so
-nothing has to call `resolve`. Zapp's `memo` takes the same two functions.
+`rt.memo(source, load)` makes an `AsyncMemo` that does its own loading, so
+nothing has to call `resolve`.
 
 ```z
-const cities = rt.load(
+const cities = rt.memo(
   move () => place.get(),                          // watched
   async move (name) => try await fetchCities(name) // does the work
 );
@@ -1825,8 +1823,7 @@ const cities = rt.load(
   effect or view reading it, a change loads nothing.
 - The `Runtime` holds its loads in one `TaskScope`. A program that ends
   doesn't wait for them.
-- `load` isn't an overload of `rt.memo` because Z overloads module functions
-  only, and `asyncMemo` keeps its name because Z can't choose between a
+- `asyncMemo` isn't an overload of `memo` because Z can't choose between a
   compute that throws and one that doesn't.
 
 ## Layout (`packages/layout`)

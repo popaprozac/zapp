@@ -223,7 +223,7 @@ class AsyncMemoCell<T> {
   }
 }
 
-// One run of a Runtime.load memo: what it loads, and the run it's for.
+// One run of a memo that loads: what it loads, and the run it's for.
 @thread(main)
 class Load<S, T> {
   runtime: Runtime;
@@ -328,12 +328,12 @@ export class Runtime {
     });
   }
 
-  // Every write notifies. Use signalWith to skip writes of an equal value.
-  function signal<T>(value: T): Signal<T> {
-    return this.signalWith(value, (in previous: T, in next: T): boolean => false);
+  // Every write notifies. Give `equals` to skip writes of an equal value.
+  overload function signal<T>(value: T): Signal<T> {
+    return this.signal(value, (in previous: T, in next: T): boolean => false);
   }
 
-  function signalWith<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
+  overload function signal<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
     const cell = new Cell<T>({ value: value, pending: Option<T>.none, equals: equals });
     return new Signal<T>(this, Node.create(NodeState.clean, false), cell);
   }
@@ -343,7 +343,7 @@ export class Runtime {
   // A set or update lands as in any signal and never runs `compute`; one made
   // before the same flush as such a change becomes `compute`'s `previous`,
   // which is none the first time. Once its owner goes it only takes writes.
-  function signalFrom<T>(compute: @thread(main) (in previous: Option<T>) => T): Signal<T> {
+  overload function signal<T>(compute: @thread(main) (in previous: Option<T>) => T): Signal<T> {
     const node = Node.create(NodeState.clean, false);
     const owner = this.state.owner;
     owner.addOwned(node);
@@ -356,17 +356,22 @@ export class Runtime {
     return new Signal<T>(this, node, cell);
   }
 
+  // The same, for a compute that doesn't need the value until now.
+  overload function signal<T>(compute: @thread(main) () => T): Signal<T> {
+    return this.signal<T>(move (in previous: Option<T>): T => compute());
+  }
+
   // Starts loading; resolve or fail it when the work finishes.
   function asyncValue<T>(): AsyncValue<T> {
     return new AsyncValue<T>(this.signal(Status.loading), this.signal(Option<T>.none));
   }
 
-  // Every recompute notifies. Use memoWith to stop at an equal value.
-  function memo<T>(compute: @thread(main) () => T): Memo<T> {
-    return this.memoWith(compute, (in previous: T, in next: T): boolean => false);
+  // Every recompute notifies. Give `equals` to stop at an equal value.
+  overload function memo<T>(compute: @thread(main) () => T): Memo<T> {
+    return this.memo(compute, (in previous: T, in next: T): boolean => false);
   }
 
-  function memoWith<T>(compute: @thread(main) () => T, equals: @thread(main) (in previous: T, in next: T) => boolean): Memo<T> {
+  overload function memo<T>(compute: @thread(main) () => T, equals: @thread(main) (in previous: T, in next: T) => boolean): Memo<T> {
     const node = Node.create(NodeState.clean, false);
     const owner = this.state.owner;
     owner.addOwned(node);
@@ -401,7 +406,7 @@ export class Runtime {
   // `source` changes, or the memo's owner goes, the load still running is
   // cancelled where it waits. A `source` that throws NotReady loads nothing
   // and the memo takes on its status, so one load can wait on another.
-  function load<S, T>(source: @thread(main) () => S throws NotReady, load: @thread(main) async (value: S) => T throws NotReady): AsyncMemo<T> {
+  overload function memo<S, T>(source: @thread(main) () => S throws NotReady, load: @thread(main) async (value: S) => T throws NotReady): AsyncMemo<T> {
     const node = Node.create(NodeState.clean, false);
     const owner = this.state.owner;
     owner.addOwned(node);
@@ -733,7 +738,7 @@ export class Signal<T> {
   function set(value: T): void {
     const cell = this.cell;
     const runtime = this.runtime;
-    // A signalFrom recompute nothing has read yet comes before this write.
+    // A signal's own recompute nothing has read yet comes before this write.
     runtime.refresh(this.node);
     if (cell.stage(value)) {
       runtime.queueWrite(this.node, move (): boolean => cell.commit());
@@ -1027,7 +1032,7 @@ export class Owner {
 }
 
 // A memo that may not be ready: one over async values (Runtime.asyncMemo), or
-// one that loads its own (Runtime.load). Read it like an AsyncValue.
+// one that loads its own (Runtime.memo with a source and a load). Read it like an AsyncValue.
 @thread(main)
 export class AsyncMemo<T> {
   internal runtime: Runtime;

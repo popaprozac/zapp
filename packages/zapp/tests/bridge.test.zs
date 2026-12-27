@@ -384,7 +384,7 @@ async function lookUp(who: String): Array<Note> throws NotReady {
 test "a value that loads reaches the page as loading, then ready or why it failed" {
   const rt = new Runtime(RuntimeOptions());
   const who = rt.signal("Ada");
-  const notes = rt.load(move () => who.get(), async move (name: String) => try await lookUp(name));
+  const notes = rt.memo(move () => who.get(), async move (name: String) => try await lookUp(name));
   const greeting = rt.asyncValue<String>();
   let session = BridgeSession.create(Bridge({
     name: "editor",

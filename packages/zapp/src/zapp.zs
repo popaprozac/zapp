@@ -101,9 +101,8 @@ export { read } from "signals";   // what zx wraps a prop's value in
 const published = Once<Runtime>();
 
 // signal, asyncValue, memo, asyncMemo, and effect make state in the runtime
-// App.create() published, like the Runtime methods they are named for; given
-// `equals`, signal and memo are its signalWith and memoWith. Calling one
-// before App.create() or after the App is gone stops the program.
+// App.create() published, like the Runtime methods they are named for. Calling
+// one before App.create() or after the App is gone stops the program.
 @thread(main)
 export overload function signal<T>(value: T): Signal<T> {
   const rt = published.get();
@@ -113,22 +112,21 @@ export overload function signal<T>(value: T): Signal<T> {
 @thread(main)
 export overload function signal<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
   const rt = published.get();
-  return rt.signalWith(value, equals);
+  return rt.signal(value, equals);
 }
 
-// A signal that resets to `compute`'s value when what it read changes
-// (Runtime.signalFrom).
+// A signal that resets to `compute`'s value when what it read changes.
 @thread(main)
 export overload function signal<T>(compute: @thread(main) () => T): Signal<T> {
   const rt = published.get();
-  return rt.signalFrom<T>(move (in previous: Option<T>): T => compute());
+  return rt.signal<T>(compute);
 }
 
 // The same, where `compute` may keep `previous`, the value until now.
 @thread(main)
 export overload function signal<T>(compute: @thread(main) (in previous: Option<T>) => T): Signal<T> {
   const rt = published.get();
-  return rt.signalFrom<T>(compute);
+  return rt.signal<T>(compute);
 }
 
 @thread(main)
@@ -143,18 +141,18 @@ export overload function memo<T>(compute: @thread(main) () => T): Memo<T> {
   return rt.memo(compute);
 }
 
-// A memo an async function loads (Runtime.load): `source` is what it watches,
-// and `load` gets its value and does the work.
+// A memo an async function loads: `source` is what it watches, and `load`
+// gets its value and does the work.
 @thread(main)
 export overload function memo<S, T>(source: @thread(main) () => S throws NotReady, load: @thread(main) async (value: S) => T throws NotReady): AsyncMemo<T> {
   const rt = published.get();
-  return rt.load<S, T>(source, load);
+  return rt.memo<S, T>(source, load);
 }
 
 @thread(main)
 export overload function memo<T>(compute: @thread(main) () => T, equals: @thread(main) (in previous: T, in next: T) => boolean): Memo<T> {
   const rt = published.get();
-  return rt.memoWith(compute, equals);
+  return rt.memo(compute, equals);
 }
 
 @thread(main)
