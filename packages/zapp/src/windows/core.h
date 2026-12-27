@@ -170,6 +170,7 @@ static void win_one_copy(wchar_t name[40]);
 static void win_setup(void);
 static void win_links_register(void);
 static const wchar_t *win_link(void);
+static const wchar_t *win_item_line(void);
 static void win_open_later(const wchar_t *link);
 static void win_opened(wchar_t *link);
 static LRESULT win_opened_again(const COPYDATASTRUCT *sent);
@@ -182,6 +183,8 @@ static void win_dialogs_close(HWND owner);
 enum { WIN_TRAY_SAYS = WM_APP + 1, WIN_TRAY_SHUT = 500, WIN_TRAY_CLASSIC };   // Windows about the tray's icon, its menu closed, and a classic one opens
 static int32_t win_tray_host;   // the window the tray's menu is in, which nobody sees
 static bool win_tray_heard(UINT message, LPARAM what);
+static void win_badge_heard(win_window *w, UINT message);
+static void win_badge_again(void);
 static inline void zapp_tray_show(int32_t on);
 static void win_tray_shut(void);
 static void win_tray_classic(int32_t menu);
@@ -204,6 +207,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
   win_window *w = (win_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
   if (!w) return DefWindowProcW(handle, message, wide, long_);
   if (win_plain() && win_classic_heard(w, message, wide, long_)) return 0;
+  win_badge_heard(w, message);
   switch (message) {
     case WM_NCCALCSIZE: {   // without a title bar the content takes its place
       RECT *own = (RECT *)long_;
@@ -344,6 +348,10 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       else if (wide == WIN_FETCHED) win_fetched((win_fetch *)long_);
       else if (wide == ZAPP_CLICKED) win_clicked((win_click *)long_);
       else if (wide == ZAPP_OPENED) win_opened((wchar_t *)long_);
+      else if (wide == ZAPP_LISTED) {
+        win_tell(ZAPP_LISTED, 0, 0, (wchar_t *)long_);
+        free((wchar_t *)long_);
+      }
       else if (wide == ZAPP_MESSAGE) {
         win_note *note = (win_note *)long_;
         win_tell(ZAPP_MESSAGE, note->window, note->view, note->text);
@@ -379,6 +387,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
         if (win_plain()) win_bar_open(win_all[i]);
         InvalidateRect(win_all[i]->handle, NULL, TRUE);
       }
+      win_badge_again();
       win_tell(ZAPP_SYSTEM, 0, 0, NULL);
       return 0;
     case WM_ACTIVATEAPP:
@@ -405,6 +414,7 @@ static inline void zapp_start(void) {
   RegisterClassW(&kind);
   win_links_register();
   if (*win_link()) win_open_later(win_link());
+  if (*win_item_line()) PostMessageW(win_app, WM_APP, ZAPP_LISTED, (LPARAM)_wcsdup(win_item_line()));   // once Z has the menu
 }
 static inline void zapp_listen(zapp_listener listener, void *context, zapp_drop drop) {
   (void)drop;   // it listens until the process ends
@@ -779,6 +789,7 @@ static win_handler *win_handler_make(const void *table, const GUID *id, int32_t 
 #include "system.h"
 #include "toast.h"
 #include "opened.h"
+#include "taskbar.h"
 #include "setup.h"
 
 static inline void zapp_add(int32_t window, int32_t view, int32_t parent, int32_t kind) {

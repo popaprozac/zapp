@@ -6,6 +6,7 @@ export { zapp_edit, zapp_edits, zapp_menu_add, zapp_menu_bar, zapp_menu_drop, za
 export { zapp_ask, zapp_ask_add, zapp_ask_show, zapp_clipboard_clear, zapp_clipboard_read, zapp_clipboard_write, zapp_exists, zapp_font_add, zapp_font_family, zapp_got, zapp_missing, zapp_open_path, zapp_outside, zapp_reveal, zapp_screen_id, zapp_screen_name, zapp_screen_part, zapp_screens, zapp_trash } from "./system.zs";
 export { zapp_page, zapp_page_act, zapp_page_ask, zapp_page_script, zapp_page_start, zapp_page_zoom } from "./pages.zs";
 export { zapp_answer, zapp_dev_url, zapp_forward } from "./answers.zs";
+export { zapp_badge, zapp_icon_menu } from "./dock.zs";
 export { zapp_global, zapp_globals_drop } from "./globals.zs";
 export { zapp_notice_allowed, zapp_notice_listen, zapp_notice_remove, zapp_notice_show } from "./notices.zs";
 export { zapp_panel, zapp_panel_close, zapp_tray_holds, zapp_tray_icon, zapp_tray_menu, zapp_tray_show, zapp_tray_tip, zapp_tray_title } from "./tray.zs";

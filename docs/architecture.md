@@ -136,7 +136,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | An animation's curve (each moves evenly) |
 | Toolbars | |
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
-| The menu bar, context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's taskbar button (`app.dock`) |
+| The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | Updates |
 
@@ -145,8 +145,8 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   and scrolling, `rows.h` a list's rows, `present.h` popovers and sheets,
   `page.h` WebView2's part, `devserver.h` pages from a dev server, `menu.h`
   the menus, `classic.h` the menus of an app without WinUI, `tray.h` the tray, `system.h` the dialogs, clipboard and files,
-  `toast.h` the notifications, `opened.h` links and the app's one copy, and
-  `setup.h` installing the app. `look.zs`, `page.zs`, `texts.zs`, `toast.zs`
+  `toast.h` the notifications, `opened.h` links and the app's one copy, `taskbar.h` the
+  taskbar button's badge and menu, and `setup.h` installing the app. `look.zs`, `page.zs`, `texts.zs`, `toast.zs`
   and `words.zs` are Windows' part of `src/shared/system.zs`.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
   and WebView2 interfaces those files call. To call another interface, add its
@@ -263,7 +263,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars, in the title bar | |
 | `WebView` with its bridge, storage, zoom, scripts, reload, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
-| The menu bar, behind a button in the title bar; context menus, menus a page shows, and the tray with its menu and panel | A badge and a menu on the app's icon (`app.dock`) |
+| The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | |
 | `zapp dev`, `zapp build`, `zapp package` | Updates |
@@ -272,7 +272,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `windows.zs` has the windows and the event loop, `views.zs` the views and
   controls, `rows.zs` a list's rows, `pages.zs` WebKitGTK, `menus.zs` the menus,
   `system.zs` the dialogs, clipboard, files and displays, `bus.zs` calls to
-  other programs over D-Bus, `tray.zs` the tray, `notices.zs` the notifications,
+  other programs over D-Bus, `tray.zs` the tray, `dock.zs` the
+  dock's badge and menu, `dbusmenu.zs` the menus both hand the desktop, `notices.zs` the notifications,
   `globals.zs` the global shortcuts, `opened.zs` links and the app's one copy,
   `session.zs` logging out,
   `answers.zs` what a page's requests get, from the app's files or a dev server,
@@ -412,6 +413,24 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   badges: `requestPermission` from `zapp/notification` asks. Windows bring the app forward when they
   show, since macOS doesn't for an app with no Dock icon; `run()` doesn't,
   so an app that starts with only a tray stays behind the app in front.
+  `shown` is macOS's alone: a taskbar and GNOME's docks have a button for an app
+  with a window, and none without. The rest works there too:
+  - The menu's titles and states are read again when a signal they read
+    changes (`Host.refreshDockMenu`, in an effect), since neither desktop asks
+    the app as the menu opens. macOS does, so there they may follow anything.
+  - On Windows the badge is a small icon the app draws over the button, in the
+    user's accent color: two characters, "99+" for a number over 99, and a plain
+    dot for a longer text. Windows' own badges are only for apps with a package
+    identity. The items are the "Tasks" of the button's jump list. Windows keeps
+    them, for a pinned app that isn't running too, and one starts the app's .exe
+    with `--item`, the item's place and its title; that copy hands them to the
+    one that runs, or becomes it. An item whose title changed since does
+    nothing. A list has no submenus, off items or checkmarks of its own: a
+    submenu's items stand between two lines, an off one is left out, and a
+    checked one's title starts with ✓. Uninstalling leaves the list to Windows.
+  - On Linux Ubuntu's dock takes both over D-Bus, as Unity's launcher did, for
+    an app with a `.desktop` file: `zapp dev` and an installed `.deb` have one.
+    The badge is a whole number; another text shows none and is logged.
 - `app.globalShortcuts(Array<GlobalShortcut>(GlobalShortcut({ shortcut,
   title, onPress })))` registers keys that run `onPress` whichever app is in
   front, then settle; the last call wins and an empty array removes them.
@@ -2441,15 +2460,15 @@ only through grants (below).
   `app.name` may have characters a Windows file name can't; they're hyphens
   there. `z.json` names one platform, so an app whose target says
   `"platform": "macos"` stops with an error there; `zapp create` on Windows
-  leaves it out. `app.dock` does nothing on Windows yet, and apps there take no
-  updates.
+  leaves it out. `app.dock` in `zapp.json` does nothing on Windows, and apps
+  there take no updates.
 - On Linux, `zapp build` makes a folder, `build/linux/<name>`, since z's own
   executable can be `build/<name>`. It has the executable, `app-id`,
   `url-schemes` if the app has any, each `build.resources` folder, `app.icon` as `<app.id>.png`, and `<app.id>.desktop`,
   which has the folder's full path and so is for this computer. It isn't put
   where the desktop looks: that would be installing the app. `z.json` leaves out
-  `"platform"` and `"minimumVersion"`, as for Windows, and `app.dock` and
-  `app.updates` do nothing yet.
+  `"platform"` and `"minimumVersion"`, as for Windows. `app.dock` in
+  `zapp.json` does nothing there, and `app.updates` nothing yet.
 - On macOS, `zapp package` makes `build/<name> <version>.dmg`, with the app and a link
   to `/Applications`, for other Macs to download. It takes `app.version`, the
   keychain's Developer ID Application certificate (`ZAPP_SIGN_IDENTITY` picks

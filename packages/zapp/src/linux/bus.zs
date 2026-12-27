@@ -1,5 +1,5 @@
 // The desktop's services, which answer over D-Bus: notifications, global
-// shortcuts and the tray. What they're given is GVariant's text, as in
+// shortcuts, the tray and the dock. What they're given is GVariant's text, as in
 // ('Zapp', uint32 1).
 @thread(main);
 
@@ -56,6 +56,26 @@ internal function variant(in text: String): gnome.GVariant {
 internal function call(in connection: gnome.GObject, in service: String, in path: String, in group: String, in method: String, in given: String): gnome.GVariant | null {
   const values = variant(in given);
   return gnome.g_dbus_connection_call_sync_or_null(connection, service, path, group, method, values, null, gnome.G_DBUS_CALL_FLAGS_NONE, 5000, null, null);
+}
+
+// Tells whoever listens to one of the app's own objects.
+internal function emit(in connection: gnome.GObject, in path: String, in group: String, in signal: String, in values: String): void {
+  const given = variant(in values);
+  const sent = gnome.g_dbus_connection_emit_signal_or_null(connection, "", path, group, signal, given, null);
+}
+
+// Answers Get and GetAll from all the values there are.
+internal function property(to: gnome.GObject, in method: String, in given: gnome.GVariant, in values: String): void {
+  if (method != "Get") {
+    reply(move to, `(${values},)`);
+    return;
+  }
+  const all = variant(in values);
+  const name = textIn(in given, 1);
+  const value = gnome.g_variant_lookup_value(all, name, null);
+  if (value == null) return;   // GIO asks only for what the interface has
+  const text = gnome.g_variant_print(value, 1);
+  reply(move to, `(<${String.from(text)}>,)`);
 }
 
 // Answers a call to one of the app's own objects.

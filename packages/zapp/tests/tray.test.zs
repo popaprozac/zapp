@@ -117,7 +117,7 @@ test "the Dock's badge and icon follow their signals, the badge is set again aft
     badge: move () => counted.get() > 0 ? `${counted.get()}` : "",
     menu: oneItem(),
   }));
-  expect(log.take()).toEqual("dock menu, 1 items\ndock shown false\ndock badge \"2\"");
+  expect(log.take()).toEqual("dock menu, 1 items\ndock shown false\ndock badge \"2\"\ndock item \"Open\"");
   // macOS clears the badge when the icon comes back: it's set again after.
   settingsOpen.set(true);
   host.runLater();
@@ -129,6 +129,26 @@ test "the Dock's badge and icon follow their signals, the badge is set again aft
   unread.set(5);
   host.runLater();
   expect(log.take()).toEqual("dock menu, none\ndock badge \"\"");
+}
+
+@thread(main)
+test "a Dock menu is read again when a signal its titles read changes, and not once another Dock replaced it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const playing = rt.signal(false);
+  const read = playing;
+  app.dock(Dock({ menu: Menu({ items: Array<MenuItem>(MenuItem.item(MenuEntry({ title: move () => read.get() ? "Pause" : "Play", onSelect: () => {} }))) }) }));
+  log.clear();
+  playing.set(true);
+  host.runLater();
+  expect(log.take()).toEqual("dock item \"Pause\"");
+  app.dock(Dock({}));
+  log.clear();
+  playing.set(false);
+  host.runLater();
+  expect(log.take()).toEqual("");
 }
 
 @thread(main)

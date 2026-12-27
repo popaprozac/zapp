@@ -77,6 +77,7 @@ export class RecordingHost implements Host {
   app: AppHooks;   // what listenApp gave it
   trays: Array<RecordingTray>;       // in the order added
   system: SystemHooks;               // what listenSystem gave it, and what it answers
+  private dockTitles: Array<@thread(main) () => String>;
 
   constructor(log: Log) {
     this.log = log;
@@ -84,6 +85,7 @@ export class RecordingHost implements Host {
     this.queued = new Later({ runs: Array<@thread(main) () => void>() });
     this.app = new AppHooks({ opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, globalPressed: Option.none });
     this.trays = Array<RecordingTray>();
+    this.dockTitles = Array<@thread(main) () => String>();
     this.system = new SystemHooks({
       changed: Option.none,
       sleeping: Option.none,
@@ -277,9 +279,30 @@ export class RecordingHost implements Host {
   }
 
   function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    let titles = Array<@thread(main) () => String>();
     match (in menu) {
-      some(items) => this.log.add(`dock menu, ${items.items.length} items`);
+      some(items) => {
+        this.log.add(`dock menu, ${items.items.length} items`);
+        for (const item of items.items) {
+          match (in item) {
+            item(entry) => titles.push(entry.title);
+            _ => {}
+          }
+        }
+      }
       none => this.log.add("dock menu, none");
+    }
+    this.dockTitles = titles;
+  }
+
+  // Reads the titles, as a system that keeps the menu does.
+  function refreshDockMenu(): void {
+    let log = this.log;
+    let index: usize = 0;
+    while (index < this.dockTitles.length) {
+      const title = this.dockTitles[index];
+      log.add(`dock item "${title()}"`);
+      index = index + 1;
     }
   }
 

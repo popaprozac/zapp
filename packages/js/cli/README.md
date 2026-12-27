@@ -237,7 +237,7 @@ the pages, [for this computer](#on-linux).
 | `app.icon` | The app's icon: a square `.png`, at least 1024 by 1024 pixels, for any platform. On macOS it becomes an `.icns`. macOS 26 and later round its corners; for older ones, draw the rounded shape in the image. Optional. |
 | `app.macos.icon` | The icon on macOS, in place of `app.icon`: a `.png`, or a `.icon` from Apple's Icon Composer, whose layers macOS 26 and later draw as glass and in the user's light, dark or tinted style. A `.icon` takes Xcode 26 or later to build; older macOS gets a flat `.icns` made from it. Optional. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
-| `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. Optional; the Dock icon shows by default. |
+| `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. macOS only: elsewhere an app without a window has no icon to hide. Optional; the Dock icon shows by default. |
 | `app.windows.winui` | `"none"`, for an app whose windows hold only pages, or `"shared"`, to use the PC's, keeps WinUI out of the setup `zapp package` makes; see [On Windows](#on-windows). Optional. |
 | `app.linux.appImage` | `true` has `zapp package` make an AppImage beside the `.deb`; see [On Linux](#on-linux-1). Optional. |
 | `app.updates` | The `https` address of the folder an app gets its updates from; see [Updates](#updates). Optional. |
@@ -250,8 +250,8 @@ It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
 runs from anywhere on this Mac, or on Windows and Linux from beside the
 executable. To give it to others, use `zapp package`.
 
-On Windows, links go to the copy of the app that started last, and `app.dock`
-and `app.updates` do nothing yet. An
+On Windows, links go to the copy of the app that started last, and
+`app.updates` does nothing yet. An
 app whose `z.json` has `"platform": "macos"` can't build there: take
 `"platform"` and `"minimumVersion"` out of its `"target"`. `zapp create` leaves
 them out when it runs on Windows. All of that is so on Linux too, except for

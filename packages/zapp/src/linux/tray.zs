@@ -8,23 +8,17 @@
 
 import names from "../shared/names.h";
 import { appId, zapp_app_name } from "./app.zs";
-import { call, connect, countIn, reply, textIn, variant } from "./bus.zs";
-import { LinuxItem, LinuxMenu, desk, later, say, tell, viewAt, windowAt } from "./desk.zs";
+import { call, connect, emit, property, reply, textIn } from "./bus.zs";
+import { menuChanged, serveMenu } from "./dbusmenu.zs";
+import { desk, later, say, tell, viewAt, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
-import { asked, chosen, menuAt } from "./menus.zs";
 import { quoted } from "./notice.zs";
 import { present, zapp_resize } from "./windows.zs";
 
 const ITEM: String = "org.kde.StatusNotifierItem";
 const ITEM_PLACE: String = "/StatusNotifierItem";
-const MENU: String = "com.canonical.dbusmenu";
 const MENU_PLACE: String = "/Menu";
 const WATCHER: String = "org.kde.StatusNotifierWatcher";
-
-// The menu's item that does what a click does, and the line after it. The
-// app's own are their places and 1, since 0 is the menu itself.
-const OPEN: i32 = 1000000;
-const LINE: i32 = 1000001;
 
 export function zapp_tray_show(on: i32): void {
   let tray = desk().tray;
@@ -53,11 +47,10 @@ function appear(): void {
   const connection = connect();
   if (connection == null) return;
   // Without Activate, GNOME opens the menu at once: it has no double click to wait for.
-  const activates = tray.clicks ? `<method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="ProvideXdgActivationToken"><arg type="s" direction="in"/></method>` : "";
+  const activates = tray.menu.opens ? `<method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="ProvideXdgActivationToken"><arg type="s" direction="in"/></method>` : "";
   const item = `<node><interface name="${ITEM}">${activates}<property name="Category" type="s" access="read"/><property name="Id" type="s" access="read"/><property name="Title" type="s" access="read"/><property name="Status" type="s" access="read"/><property name="IconName" type="s" access="read"/><property name="ToolTip" type="(sa(iiay)ss)" access="read"/><property name="Menu" type="o" access="read"/><property name="ItemIsMenu" type="b" access="read"/><property name="XAyatanaLabel" type="s" access="read"/></interface></node>`;
-  const menu = `<node><interface name="${MENU}"><method name="GetLayout"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="as" direction="in"/><arg type="u" direction="out"/><arg type="(ia{sv}av)" direction="out"/></method><method name="GetGroupProperties"><arg type="ai" direction="in"/><arg type="as" direction="in"/><arg type="a(ia{sv})" direction="out"/></method><method name="Event"><arg type="i" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/><arg type="u" direction="in"/></method><method name="AboutToShow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method><property name="Version" type="u" access="read"/><property name="TextDirection" type="s" access="read"/><property name="Status" type="s" access="read"/><property name="IconThemePath" type="as" access="read"/></interface></node>`;
   gnome.g_dbus_connection_register_called(connection, ITEM_PLACE, item, move (method, given, reply) => itemAsked(String.from(method), copy given, copy reply));
-  gnome.g_dbus_connection_register_called(connection, MENU_PLACE, menu, move (method, given, reply) => menuAsked(String.from(method), copy given, copy reply));
+  serveMenu(in connection, MENU_PLACE, tray.menu);
   // The desktop's part may start after the app, or again.
   const number = gnome.g_dbus_connection_signal_subscribe_or_null(connection, "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus", WATCHER, gnome.G_DBUS_SIGNAL_FLAGS_NONE, move (source, sender, path, group, signal, values) => {
     const change = copy values;
@@ -80,30 +73,13 @@ function announce(): void {
   }
 }
 
-// Tells the desktop that something changed.
-function changed(in path: String, in group: String, in signal: String, in values: String): void {
+// Tells the desktop that something of the icon's changed.
+function changed(in signal: String, in values: String): void {
   const known = copy desk().tray.connection;
   match (known) {
-    some(connection) => {
-      const given = variant(in values);
-      const sent = gnome.g_dbus_connection_emit_signal_or_null(connection, "", path, group, signal, given, null);
-    }
+    some(connection) => emit(in connection, ITEM_PLACE, ITEM, in signal, in values);
     none => {}
   }
-}
-
-// Answers Get and GetAll from all the values there are.
-function property(to: gnome.GObject, in method: String, in given: gnome.GVariant, in values: String): void {
-  if (method != "Get") {
-    reply(move to, `(${values},)`);
-    return;
-  }
-  const all = variant(in values);
-  const name = textIn(in given, 1);
-  const value = gnome.g_variant_lookup_value(all, name, null);
-  if (value == null) return;   // GIO asks only for what the interface has
-  const text = gnome.g_variant_print(value, 1);
-  reply(move to, `(<${String.from(text)}>,)`);
 }
 
 function itemAsked(method: String, given: gnome.GVariant, to: gnome.GObject): void {
@@ -115,7 +91,7 @@ function itemAsked(method: String, given: gnome.GVariant, to: gnome.GObject): vo
     const icon = tray.icon == "" ? ownIcon(in app) : copy tray.icon;
     const tip = copy tray.tip;
     const beside = copy tray.title;
-    property(move to, in method, in given, `{'Category': <'ApplicationStatus'>, 'Id': <${quoted(in name)}>, 'Title': <${quoted(in name)}>, 'Status': <'Active'>, 'IconName': <${quoted(in icon)}>, 'ToolTip': <('', @a(iiay) [], ${quoted(in tip)}, '')>, 'Menu': <objectpath '${MENU_PLACE}'>, 'ItemIsMenu': <${!tray.clicks}>, 'XAyatanaLabel': <${quoted(in beside)}>}`);
+    property(move to, in method, in given, `{'Category': <'ApplicationStatus'>, 'Id': <${quoted(in name)}>, 'Title': <${quoted(in name)}>, 'Status': <'Active'>, 'IconName': <${quoted(in icon)}>, 'ToolTip': <('', @a(iiay) [], ${quoted(in tip)}, '')>, 'Menu': <objectpath '${MENU_PLACE}'>, 'ItemIsMenu': <${!tray.menu.opens}>, 'XAyatanaLabel': <${quoted(in beside)}>}`);
     return;
   }
   if (method == "ProvideXdgActivationToken") all.token = textIn(in given, 0);
@@ -130,113 +106,16 @@ function ownIcon(in app: String): String {
   return gnome.gtk_icon_theme_has_icon(theme, app) != 0 ? copy app : "application-x-executable-symbolic";
 }
 
-function menuAsked(method: String, given: gnome.GVariant, to: gnome.GObject): void {
-  let tray = desk().tray;
-  if (method == "Get" || method == "GetAll") {
-    property(move to, in method, in given, "{'Version': <uint32 3>, 'TextDirection': <'ltr'>, 'Status': <'normal'>, 'IconThemePath': <@as []>}");
-    return;
-  }
-  if (method == "GetLayout") {
-    reply(move to, `(uint32 ${tray.changes}, ${layout(numberIn(in given, 0))})`);
-    return;
-  }
-  if (method == "GetGroupProperties") {
-    const wanted = gnome.g_variant_get_child_value(given, 0);
-    const count = gnome.g_variant_n_children(wanted);
-    let list = "";
-    let index: usize = 0;
-    while (index < count) {
-      const item = numberIn(in wanted, index);
-      list = `${list}${index == 0 ? "" : ", "}(${item}, ${looks(item)})`;
-      index = index + 1;
-    }
-    reply(move to, `(@a(ia{sv}) [${list}],)`);
-    return;
-  }
-  if (method == "AboutToShow") {   // the titles may be others by now
-    tray.changes = tray.changes + 1;
-    reply(move to, "(true,)");
-    return;
-  }
-  reply(move to, "()");
-  if (textIn(in given, 1) != "clicked") return;
-  const item = numberIn(in given, 0);
-  if (item == OPEN) tell(names.ZAPP_ICON, 0, 0, "");
-  else chosen(tray.menu, item - 1);
-}
-
-function numberIn(in values: gnome.GVariant, place: usize): i32 {
-  const value = gnome.g_variant_get_child_value(values, place);
-  return gnome.g_variant_get_int32(value);
-}
-
-// An item and what's under it: its number, its looks, and those.
-function layout(item: i32): String {
-  const tray = desk().tray;
-  let under = "";
-  if (item == 0 && tray.clicks) {
-    under = `<${layout(OPEN)}>`;
-    match (menuAt(tray.menu)) {
-      some(menu) => under = `${under}, <${layout(LINE)}>`;
-      none => {}
-    }
-  }
-  match (menuAt(tray.menu)) {
-    some(menu) => {
-      let index: usize = 0;
-      while (index < menu.items.length) {
-        const own = menu.items[index];
-        const place = i32(index);
-        if (own.parent == item - 1) {
-          if (own.kind == names.ZAPP_ITEM) asked(tray.menu, place, own);
-          under = `${under}${under == "" ? "" : ", "}<${layout(place + 1)}>`;
-        }
-        index = index + 1;
-      }
-    }
-    none => {}
-  }
-  return `(${item}, ${looks(item)}, @av [${under}])`;
-}
-
-function looks(item: i32): String {
-  if (item == 0) return "{'children-display': <'submenu'>}";
-  if (item == LINE) return "{'type': <'separator'>}";
-  if (item == OPEN) return `{'label': <${label(`Open ${zapp_app_name()}`)}>}`;
-  match (menuAt(desk().tray.menu)) {
-    some(menu) => {
-      if (item < 0 || usize(item) > menu.items.length) return "@a{sv} {}";
-      const own = menu.items[usize(item - 1)];
-      if (own.kind == names.ZAPP_SEPARATOR) return "{'type': <'separator'>}";
-      if (own.kind == names.ZAPP_SUBMENU) return `{'label': <${label(copy own.title)}>, 'children-display': <'submenu'>}`;
-      const checks = (own.flags & names.ZAPP_ITEM_CHECKS) != 0;
-      return `{'label': <${label(copy own.title)}>, 'enabled': <${(own.flags & names.ZAPP_ITEM_ON) != 0}>, 'visible': <${(own.flags & names.ZAPP_ITEM_HIDDEN) == 0}>, 'toggle-type': <'${checks ? "checkmark" : ""}'>, 'toggle-state': <${(own.flags & names.ZAPP_ITEM_CHECKED) != 0 ? 1 : 0}>}`;
-    }
-    none => return "@a{sv} {}";
-  }
-}
-
-// A menu's text: one "_" there underlines the next letter.
-function label(title: String): String {
-  let text = "";
-  let start: usize = 0;
-  let index: usize = 0;
-  while (index < title.byteLength) {
-    if (title.byteAt(index) == 95) {
-      text = `${text}${title.copyBytes(start, index)}__`;
-      start = index + 1;
-    }
-    index = index + 1;
-  }
-  return quoted(`${text}${title.copyBytes(start, title.byteLength)}`);
-}
-
 export function zapp_tray_holds(menu: i32, clicks: i32): void {
   let tray = desk().tray;
-  tray.menu = menu;
-  tray.clicks = clicks != 0;
-  tray.changes = tray.changes + 1;
-  changed(MENU_PLACE, MENU, "LayoutUpdated", `(uint32 ${tray.changes}, 0)`);
+  let served = tray.menu;
+  served.menu = menu;
+  served.opens = clicks != 0;
+  const known = copy tray.connection;
+  match (known) {
+    some(connection) => menuChanged(in connection, MENU_PLACE, served);
+    none => {}
+  }
 }
 
 export function zapp_tray_menu(menu: i32): void {}   // the desktop opens it
@@ -244,13 +123,13 @@ export function zapp_tray_menu(menu: i32): void {}   // the desktop opens it
 export function zapp_tray_tip(in text: String): void {
   let tray = desk().tray;
   tray.tip = copy text;
-  changed(ITEM_PLACE, ITEM, "NewToolTip", "()");
+  changed("NewToolTip", "()");
 }
 
 export function zapp_tray_title(in title: String): void {
   let tray = desk().tray;
   tray.title = copy title;
-  changed(ITEM_PLACE, ITEM, "XAyatanaNewLabel", `(${quoted(in title)}, '')`);
+  changed("XAyatanaNewLabel", `(${quoted(in title)}, '')`);
 }
 
 export function zapp_tray_icon(in shown: String, icon: i32): i32 {
@@ -262,7 +141,7 @@ export function zapp_tray_icon(in shown: String, icon: i32): i32 {
     const old = gnome.g_file_new_for_path(before);
     const gone = gnome.g_file_delete(old, null, null);
   }
-  changed(ITEM_PLACE, ITEM, "NewIcon", "()");
+  changed("NewIcon", "()");
   return shown == "" || tray.icon != "" ? 1 : 0;
 }
 

@@ -6,6 +6,17 @@ export const systemName: String = "Linux";
 export const quitTitle: String = "Quit";
 export const trashName: String = "the Trash";
 
+// What a dock shows as a badge: whole numbers, so "" for any other text.
+export function badgeText(in label: String): String {
+  if (label.byteLength > 18 || (label.byteLength > 1 && label.byteAt(0) == 48)) return "";
+  let index: usize = 0;
+  while (index < label.byteLength) {
+    if (label.byteAt(index) < 48 || label.byteAt(index) > 57) return "";
+    index = index + 1;
+  }
+  return copy label;
+}
+
 // The keys a standard item has, as GTK writes them; "" for none.
 export function roleKeys(role: MenuRole): String {
   return match (role) {

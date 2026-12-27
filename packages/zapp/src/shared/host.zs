@@ -18,7 +18,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { clickOn } from "./notice.zs";
-import { answerText, eventText, keyCode, screenName } from "./system.zs";
+import { answerText, badgeText, eventText, keyCode, screenName } from "./system.zs";
 import { SharedTray } from "./tray.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -30,7 +30,7 @@ export class SharedHost implements Host {
   constructor() {
     native.zapp_start();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none });
+    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
     native.zapp_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
@@ -102,14 +102,40 @@ export class SharedHost implements Host {
     return tray;
   }
 
-  function setDockShown(shown: boolean): void {}   // only macOS has a Dock
+  function setDockShown(shown: boolean): void {}   // only macOS hides it
 
   function setDockBadge(in label: String): void {
-    missing("A badge on the app's icon");
+    const shown = badgeText(in label);
+    if (shown == "" && label != "") missing("A badge that isn't a whole number");
+    native.zapp_badge(shown, label);
   }
 
+  // refreshDockMenu shows it.
   function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
-    missing("A menu on the app's icon");
+    let events = this.events;
+    const before = events.icon;
+    match (in menu) {
+      some(given) => events.icon = Option.some(new SharedMenu(in given.items, settle, quit));
+      none => {
+        events.icon = Option.none;
+        native.zapp_icon_menu(0, "");
+      }
+    }
+    match (before) {
+      some(old) => old.dispose();
+      none => {}
+    }
+  }
+
+  function refreshDockMenu(): void {
+    const menu = this.events.icon;
+    match (menu) {
+      some(shown) => {
+        const list = shown.list();
+        native.zapp_icon_menu(shown.number, list);
+      }
+      none => {}
+    }
   }
 
   // The system gives a key to one app only, and refuses the others.
@@ -177,6 +203,7 @@ internal class Events {
   bar: Option<SharedMenu>;                     // the menu bar, when the app has one
   dialogs: Dialogs;
   tray: Option<SharedTray>;                    // the last one, if any
+  icon: Option<SharedMenu>;                    // the menu of the app's icon in the taskbar or dock
   opened: Option<@thread(main) (in url: String) => void>;                 // listenApp's, as the next three
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
   clicked: Option<@thread(main) (in click: NotificationClick) => void>;
@@ -219,6 +246,15 @@ internal class Events {
     }
     if (kind == names.ZAPP_OPENED) {
       this.appOpened(view != 0);
+      return 0;
+    }
+    if (kind == names.ZAPP_LISTED) {
+      const line = eventText();
+      const icon = this.icon;
+      match (icon) {
+        some(menu) => menu.choose(in line);
+        none => {}
+      }
       return 0;
     }
     if (kind == names.ZAPP_QUITTING) {
@@ -316,10 +352,17 @@ internal class Events {
       }
       none => {}
     }
+    const icon = this.icon;
+    match (icon) {
+      some(menu) => {
+        if (menu.number == number) return Option.some(menu);
+      }
+      none => {}
+    }
     const tray = this.tray;
     match (tray) {
-      some(icon) => {
-        const menu = icon.menuAt(number);
+      some(shown) => {
+        const menu = shown.menuAt(number);
         match (menu) {
           some(found) => return Option.some(found);
           none => {}
