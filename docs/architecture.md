@@ -144,7 +144,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
   and scrolling, `rows.h` a list's rows, `present.h` popovers and sheets,
   `page.h` WebView2's part, `devserver.h` pages from a dev server, `menu.h`
-  the menus, `tray.h` the tray, `system.h` the dialogs, clipboard and files,
+  the menus, `classic.h` the menus of an app without WinUI, `tray.h` the tray, `system.h` the dialogs, clipboard and files,
   `toast.h` the notifications, `opened.h` links and the app's one copy, and
   `setup.h` installing the app. `look.zs`, `page.zs`, `texts.zs`, `toast.zs`
   and `words.zs` are Windows' part of `src/shared/system.zs`.
@@ -170,6 +170,14 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   quits. Beside the .exe, WinUI isn't registered with Windows, so the .exe's
   manifest says which file each of its classes is in. WebView2 only ever comes
   from the PC; without it the app offers the download and its pages stay empty.
+- With `app.windows.winui: "none"` an app never loads WinUI, and ends with a
+  message at its first native view, whatever the PC has. Its menus are Win32's,
+  in `classic.h`, filled each time one opens. The bar is part of the window's
+  frame. Zapp draws the bar's titles, since Windows draws them light in dark
+  mode; what drops down follows dark mode through a function of `uxtheme.dll`
+  that Microsoft doesn't document, and stays light on a Windows without it. A
+  page is in another process, so the window takes the keyboard while a menu is
+  open, then gives it back.
 - Layout stays Zapp's: every control sits in a `Canvas` at the frame the tree
   gives it. A control has its whole style from the moment it's made, since
   WinUI measures one without a style as empty until its window shows.
@@ -2460,7 +2468,7 @@ only through grants (below).
   `src/winui.ts` gets WinUI from Microsoft's packages on nuget.org, at one
   version with known hashes, and keeps it in `%LOCALAPPDATA%\zapp`; it isn't in
   this repository, since the license has each app's maker ship it.
-  `app.windows.winui: "shared"` leaves it out.
+  `app.windows.winui` leaves it out, as `"shared"` or `"none"`.
   With `app.updates` and `app.updateKey`, it also fills `build/updates`: the
   setup, which is the whole app, a patch in the same format as on macOS but
   compressed by Windows, and a listing for that kind of PC. An app needs no

@@ -26,7 +26,9 @@ export type MacOSSettings = {
 };
 
 export type WindowsSettings = {
-  winui?: "shared"; // the app uses the PC's copy of WinUI, and zapp package puts none in the setup
+  // Not in the setup zapp package makes: the app uses the PC's copy ("shared"),
+  // or shows only pages, with Windows' classic menus ("none").
+  winui?: "shared" | "none";
 };
 
 export type LinuxSettings = {
@@ -143,10 +145,10 @@ function parseMacOS(macos: Record<string, unknown>): MacOSSettings {
 function parseWindows(windows: Record<string, unknown>): WindowsSettings {
   only(windows, ["winui"], "app.windows.");
   if (windows.winui === undefined) return {};
-  if (windows.winui !== "shared") {
-    throw new SettingsError(`zapp.json: "app.windows.winui" can only be "shared", for a small setup that uses the PC's WinUI; leave it out to put WinUI in the setup`);
+  if (windows.winui !== "shared" && windows.winui !== "none") {
+    throw new SettingsError(`zapp.json: "app.windows.winui" can only be "none", for an app whose windows hold only pages, or "shared", to use the PC's WinUI; leave it out to put WinUI in the setup`);
   }
-  return { winui: "shared" };
+  return { winui: windows.winui };
 }
 
 function parseLinux(linux: Record<string, unknown>): LinuxSettings {

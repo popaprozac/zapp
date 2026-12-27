@@ -2,7 +2,7 @@
 // developer's own command, and makes build/<name> <version> Setup.exe. That's
 // the app's .exe with the app's folder in it, compressed. Opened, it installs
 // the app; packages/zapp/src/windows/setup.h does that, and reads what's packed
-// here. WinUI goes in too, unless zapp.json has the app use the PC's.
+// here. WinUI goes in too, unless zapp.json has the app use the PC's or none.
 //
 // With app.updates and app.updateKey, build/updates/ gets what to put at that
 // address: the setup, which is also the whole app for a copy that updates
@@ -43,7 +43,7 @@ export async function packageSetup(folder: string, options: PackageOptions): Pro
   const last = key && (await lastRelease(settings!, key));
   if (settings?.updates && !key) log(`[updates] zapp.json has no app.updateKey, so there are no update files for Windows; zapp update-key makes one`);
 
-  const winui = settings?.windows?.winui === "shared" ? undefined : await readWinUI(log);
+  const winui = settings?.windows?.winui ? undefined : await readWinUI(log);
   const app = await build(folder, { ...options, winui, updates: key !== undefined });
   const exe = `${basename(app)}.exe`;
   const setup = join(folder, "build", `${basename(app)} ${settings?.version} Setup.exe`);

@@ -166,6 +166,10 @@ static void win_panel_leave(win_window *w, bool clicked) {
 static inline void zapp_tray_menu(int32_t menu) {
   if (!win_menu_at(menu) || win_tray_flyout) return;
   if (!win_tray_host) win_tray_host = zapp_open(0, 0, 0, 1);
+  if (win_plain()) {
+    PostMessageW(win_app, WM_APP, WIN_TRAY_CLASSIC, menu);   // it returns only once the menu closes
+    return;
+  }
   win_window *w = win_find(win_tray_host);
   RECT icon = win_tray_rect();
   // It covers the icon, so a click there closes the menu.
@@ -194,6 +198,13 @@ static inline void zapp_tray_menu(int32_t menu) {
   win_release(anchor);
   win_release(flyout);
   win_release(made);
+}
+static void win_tray_classic(int32_t menu) {
+  win_window *w = win_find(win_tray_host);
+  RECT icon = win_tray_rect();
+  SetForegroundWindow(w->handle);   // or a click elsewhere doesn't close the menu
+  int32_t picked = win_classic_show(w, menu, (POINT){ (icon.left + icon.right) / 2, icon.top }, TPM_CENTERALIGN | TPM_BOTTOMALIGN | TPM_VERTICAL, &icon);
+  if (picked >= 0) PostMessageW(win_app, WM_APP, ZAPP_CHOSEN, MAKELPARAM(menu, picked));
 }
 // Its menu closed. What was chosen in it has run, and could still open a
 // window in front.

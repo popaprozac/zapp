@@ -167,10 +167,10 @@ static inline void zapp_title_bar(int32_t window, int32_t kind) {
   }
   float width = zapp_width(window), height = zapp_height(window);
   w->title = kind;
-  w->top = (win_bar && !kind ? WIN_BAR_HEIGHT : 0) + w->tools;
+  w->top = (win_bar && !kind ? win_bar_height() : 0) + w->tools;
   RECT outer = win_outer(w, width, height);
   SetWindowPos(w->handle, NULL, 0, 0, outer.right - outer.left, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-  if (w->island) win_bar_open(w);
+  if (w->island || win_plain()) win_bar_open(w);
   win_caption_place(w);
 }
 static inline float zapp_buttons_width(int32_t window) {

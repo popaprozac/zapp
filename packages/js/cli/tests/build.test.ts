@@ -269,13 +269,15 @@ test("on Windows, zapp package signs the .exe and a setup with the app in it", a
   expect(installed(readFileSync(setup).subarray(4))).toEqual([["Notes.exe", "exe"], ...winui, ["web/a/index.html", "hi\n"]] as [string, string][]);
   expect(manifest()).toContain(`<file name="Microsoft.UI.Xaml.dll">`);
 
-  // With the PC's WinUI, neither the files nor their classes.
+  // With the PC's WinUI, or none, neither the files nor their classes.
   const settings = JSON.parse(readFileSync(join(folder, "zapp.json"), "utf8"));
-  settings.app.windows = { winui: "shared" };
-  writeFileSync(join(folder, "zapp.json"), JSON.stringify(settings));
-  await make(true);
-  expect(installed(readFileSync(setup).subarray(4))).toEqual([["Notes.exe", "exe"], ["web/a/index.html", "hi\n"]]);
-  expect(manifest()).not.toContain("<file");
+  for (const winui of ["shared", "none"]) {
+    settings.app.windows = { winui };
+    writeFileSync(join(folder, "zapp.json"), JSON.stringify(settings));
+    await make(true);
+    expect(installed(readFileSync(setup).subarray(4))).toEqual([["Notes.exe", "exe"], ["web/a/index.html", "hi\n"]]);
+    expect(manifest()).not.toContain("<file");
+  }
 
   await expect(make(false)).rejects.toThrow("set ZAPP_SIGN_COMMAND to the command that signs a file");
   process.env.ZAPP_SIGN_COMMAND = "sign.exe";
@@ -538,6 +540,9 @@ test("a Windows app's resources quote its name, and its file name leaves out wha
   expect(script).not.toContain("ICON");
   expect(script).not.toContain("  3, ");
   expect(resourceScript({ id: "dev.zapp.notes", name: "Notes", urlSchemes: ["notes", "memo"] })).toContain('  2, "Notes"\n  3, "notes memo"\nEND');
+  // The app reads 6 to know that it has no WinUI.
+  expect(resourceScript({ id: "dev.zapp.notes", name: "Notes", windows: { winui: "none" } })).toContain('  2, "Notes"\n  6, "none"\nEND');
+  expect(resourceScript({ id: "dev.zapp.notes", name: "Notes", windows: { winui: "shared" } })).toContain('  2, "Notes"\nEND');
   expect(resourceScript({ id: "dev.zapp.notes", version: undefined, name: "Notes" })).toContain("FILEVERSION 0,0,0,0\n");
   expect(exeName('What? 50: "Notes". ')).toBe("What- 50- -Notes-.exe");
 });
