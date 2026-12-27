@@ -101,7 +101,7 @@ static void win_one_copy(wchar_t name[40]) {
   // while. One that hangs, or runs as administrator, leaves this copy to run.
   for (ULONGLONG until = GetTickCount64() + 10000; GetTickCount64() < until; Sleep(50)) {
     HANDLE only = CreateMutexW(NULL, FALSE, name);   // open until the process ends
-    if (!only || GetLastError() != ERROR_ALREADY_EXISTS) return;
+    if (!only || GetLastError() != ERROR_ALREADY_EXISTS) break;
     CloseHandle(only);
     HWND first = FindWindowW(L"ZappApp", name);
     if (!first) continue;
@@ -111,4 +111,10 @@ static void win_one_copy(wchar_t name[40]) {
     AllowSetForegroundWindow(process);   // only the copy the user started may give this on
     if (SendMessageTimeoutW(first, WM_COPYDATA, 0, (LPARAM)&sent, SMTO_NORMAL, 5000, &took) && took) ExitProcess(0);
   }
+#ifndef NDEBUG
+  // A link, or a click on a notification, can come while `zapp dev` builds the
+  // app. Windows starts the last build for it, with the link or -Embedding,
+  // and that would then be in the new one's way.
+  if (!_wgetenv(L"ZAPP_DEV_FOLDER") && (*link || wcsstr(GetCommandLineW(), L" -Embedding"))) ExitProcess(0);
+#endif
 }

@@ -2014,9 +2014,9 @@ only through grants (below).
     the user's registry, under `Software\Classes\AppUserModelId\<id>` and
     `Software\Classes\CLSID`, and the icon to `%LOCALAPPDATA%\<id>`. Nothing
     removes them yet.
-  - A click starts the `.exe` that wrote them last. For one `zapp dev` built,
-    that is without the app's folder, so its pages don't load once `zapp dev`
-    has stopped.
+  - A click starts the `.exe` that wrote them last, unless it's running. One that
+    `zapp dev` built ends right away when Windows starts it, for a click or a
+    link: `zapp dev` may be building the next one, and this would be in its way.
   - Windows calls the app through COM (`INotificationActivationCallback` in
     `toast.h`). A click on the notification itself brings the app's last window
     forward, as on macOS; a button doesn't.
