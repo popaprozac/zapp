@@ -63,7 +63,8 @@ export class BridgeSignal {
   }
 
   // The page may get and subscribe to a promise of the value: a new one each
-  // time it loads again. Two names, as Z can't overload a static method.
+  // time it loads again. Not overloads of memo: `zapp types` tells what a page
+  // gets by these names.
   static function asyncMemo<T>(name: String, memo: AsyncMemo<T>): BridgeSignal {
     return BridgeSignal.loading<T>(name, move (): T throws NotReady => try memo.peek(), move (): void => {
       const seen = attempt memo.get();

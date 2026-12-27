@@ -162,10 +162,10 @@ test "a diamond runs its effect once with consistent values" {
 }
 
 @thread(main)
-test "signalWith skips a write of an equal value" {
+test "a signal with equals skips a write of an equal value" {
   const rt = manual();
   const log = Log.create();
-  const count = rt.signalWith(1, (in previous: i32, in next: i32): boolean => previous == next);
+  const count = rt.signal(1, (in previous: i32, in next: i32): boolean => previous == next);
   const view = rt.root(move (): void => {
     rt.effect(move (): void => log.add(count.get()));
   });
@@ -177,11 +177,11 @@ test "signalWith skips a write of an equal value" {
 }
 
 @thread(main)
-test "memoWith stops propagation at an equal value" {
+test "a memo with equals stops propagation at an equal value" {
   const rt = manual();
   const log = Log.create();
   const count = rt.signal(1);
-  const parity = rt.memoWith(
+  const parity = rt.memo(
     move (): i32 => count.get() % 2,
     (in previous: i32, in next: i32): boolean => previous == next
   );
@@ -200,11 +200,11 @@ test "memoWith stops propagation at an equal value" {
 }
 
 @thread(main)
-test "signalFrom keeps a write, which doesn't run its compute, until what the compute read changes" {
+test "a computed signal keeps a write, which doesn't run its compute, until what the compute read changes" {
   const rt = manual();
   const runs = Log.create();
   const list = rt.signal(1);
-  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => {
+  const pick = rt.signal(move (in previous: Option<i32>): i32 => {
     runs.add(1);
     list.get();
     return 0;
@@ -222,12 +222,25 @@ test "signalFrom keeps a write, which doesn't run its compute, until what the co
 }
 
 @thread(main)
-test "signalFrom's compute wins over a write in the same flush, whichever came first, and an effect sees only that" {
+test "a computed signal's compute needs no previous value" {
+  const rt = manual();
+  const list = rt.signal(1);
+  const pick = rt.signal(move (): i32 => list.get() * 10);
+  pick.set(5);
+  rt.flush();
+  expect(pick.get()).toEqual(5);
+  list.set(2);
+  rt.flush();
+  expect(pick.get()).toEqual(20);
+}
+
+@thread(main)
+test "a computed signal's compute wins over a write in the same flush, whichever came first, and an effect sees only that" {
   const rt = manual();
   const log = Log.create();
   const list = rt.signal(1);
   const tens = rt.memo(move (): i32 => list.get() * 10);
-  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => tens.get());
+  const pick = rt.signal(move (in previous: Option<i32>): i32 => tens.get());
   const view = rt.root(move (): void => {
     rt.effect(move (): void => log.add(pick.get()));
   });
@@ -245,10 +258,10 @@ test "signalFrom's compute wins over a write in the same flush, whichever came f
 }
 
 @thread(main)
-test "signalFrom's compute can keep the previous value, a write from the same flush included" {
+test "a computed signal's compute can keep the previous value, a write from the same flush included" {
   const rt = manual();
   const last = rt.signal(3);
-  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => {
+  const pick = rt.signal(move (in previous: Option<i32>): i32 => {
     const kept = previous ?? 1;
     return kept <= last.get() ? kept : 0;
   });
@@ -268,10 +281,10 @@ test "signalFrom's compute can keep the previous value, a write from the same fl
 }
 
 @thread(main)
-test "a write or update after a signalFrom reset that nothing has read yet applies to the reset value" {
+test "a write or update after a computed signal's reset that nothing has read yet applies to the reset value" {
   const rt = manual();
   const list = rt.signal(1);
-  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => list.get());
+  const pick = rt.signal(move (in previous: Option<i32>): i32 => list.get());
   list.set(2);
   rt.flush();
   pick.set(7);
@@ -285,10 +298,10 @@ test "a write or update after a signalFrom reset that nothing has read yet appli
 }
 
 @thread(main)
-test "an effect that writes a signalFrom when what it reads changes has the last word" {
+test "an effect that writes a computed signal when what it reads changes has the last word" {
   const rt = manual();
   const list = rt.signal(1);
-  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => list.get());
+  const pick = rt.signal(move (in previous: Option<i32>): i32 => list.get());
   const view = rt.root(move (): void => {
     rt.effect(move (): void => {
       if (list.get() == 2) pick.set(50);
@@ -302,12 +315,12 @@ test "an effect that writes a signalFrom when what it reads changes has the last
 }
 
 @thread(main)
-test "one signalFrom over another resets in the same flush, and an effect never sees a mix" {
+test "one computed signal over another resets in the same flush, and an effect never sees a mix" {
   const rt = manual();
   const log = Log.create();
   const country = rt.signal(1);
-  const state = rt.signalFrom(move (in previous: Option<i32>): i32 => country.get() * 10);
-  const city = rt.signalFrom(move (in previous: Option<i32>): i32 => state.get() * 10);
+  const state = rt.signal(move (in previous: Option<i32>): i32 => country.get() * 10);
+  const city = rt.signal(move (in previous: Option<i32>): i32 => state.get() * 10);
   const view = rt.root(move (): void => {
     rt.effect(move (): void => log.add(state.get() * 1000 + city.get()));
   });
@@ -327,10 +340,10 @@ test "one signalFrom over another resets in the same flush, and an effect never 
 }
 
 @thread(main)
-test "signalFrom over an async value resets when it resolves, and its compute keeps the pick when it fails" {
+test "a computed signal over an async value resets when it resolves, and its compute keeps the pick when it fails" {
   const rt = manual();
   const list = rt.asyncValue<i32>();
-  const pick = rt.signalFrom(move (in previous: Option<i32>): i32 => {
+  const pick = rt.signal(move (in previous: Option<i32>): i32 => {
     const loaded = attempt list.get();
     match (loaded) {
       success(first) => return first;
@@ -349,13 +362,13 @@ test "signalFrom over an async value resets when it resolves, and its compute ke
 }
 
 @thread(main)
-test "a signalFrom stops resetting when its owner goes, and still takes writes" {
+test "a computed signal stops resetting when its owner goes, and still takes writes" {
   const rt = manual();
   const list = rt.signal(1);
   const reach = new Reach({ signals: Array<Signal<i32>>() });
   const view = rt.root(move (): void => {
     let kept = reach;
-    kept.signals.push(rt.signalFrom(move (in previous: Option<i32>): i32 => list.get()));
+    kept.signals.push(rt.signal(move (in previous: Option<i32>): i32 => list.get()));
   });
   const pick = reach.signals[0];
   view.dispose();
@@ -490,7 +503,7 @@ test "the scheduler is asked once per batch of writes" {
 @thread(main)
 test "struct values with owned fields copy out and replace on flush" {
   const rt = manual();
-  const note = rt.signalWith(
+  const note = rt.signal(
     Note({ title: "Draft", pinned: false }),
     (in previous: Note, in next: Note): boolean => previous.title == next.title && previous.pinned == next.pinned
   );
@@ -686,7 +699,7 @@ class Server {
     const next = this.answered;
     this.answered = next + 1;
     const sent = attempt this.waiting[next].send(move text);
-    const turn = rt.load((): i32 => 0, async move (none: i32): i32 throws NotReady => {
+    const turn = rt.memo((): i32 => 0, async move (none: i32): i32 throws NotReady => {
       if (none == 0) throw NotReady.loading;
       return none;
     });
@@ -728,7 +741,7 @@ test "a load gets its source's value, and shows what it returns at the next flus
   const rt = manual();
   const server = Server.create();
   const place = rt.signal("Ohio");
-  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  const cities = rt.memo(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
   expect(shown(cities)).toEqual("loading");
   expect(server.answer(rt, "Columbus")).toEqual(true);
   expect(shown(cities)).toEqual("loading");   // queued, like any write
@@ -745,8 +758,8 @@ async function greet(name: String): String {
 test "a load that can't fail needs no throws, whether it awaits or not" {
   const rt = manual();
   const name = rt.signal("Ada");
-  const greeting = rt.load(move () => name.get(), async move (who) => await greet(who));
-  const shout = rt.load(move () => name.get(), async move (who: String): String => `${who}!`);
+  const greeting = rt.memo(move () => name.get(), async move (who) => await greet(who));
+  const shout = rt.memo(move () => name.get(), async move (who: String): String => `${who}!`);
   rt.flush();
   expect(shown(greeting)).toEqual("Hi Ada");
   expect(shown(shout)).toEqual("Ada!");
@@ -764,7 +777,7 @@ test "a load's source and result can be different types" {
   const rt = manual();
   const server = Server.create();
   const person = rt.signal(usize(2));
-  const name = rt.load(move () => person.get(), async move (index: usize): String throws NotReady => try await ask(server, `room ${index}`));
+  const name = rt.memo(move () => person.get(), async move (index: usize): String throws NotReady => try await ask(server, `room ${index}`));
   expect(server.answer(rt, "Ada")).toEqual(true);
   rt.flush();
   expect(shown(name)).toEqual("Ada in room 2");
@@ -775,7 +788,7 @@ test "a changed source cancels the load still running and starts another" {
   const rt = manual();
   const server = Server.create();
   const place = rt.signal("Ohio");
-  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  const cities = rt.memo(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
   const seen = Log.create();
   rt.effect(move (): void => {
     const text = try cities.get();
@@ -800,7 +813,7 @@ test "an answer queued before its source changes isn't shown after" {
   const rt = manual();
   const server = Server.create();
   const place = rt.signal("Ohio");
-  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  const cities = rt.memo(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
   expect(server.answer(rt, "Columbus")).toEqual(true);   // queued first
   place.set("Iowa");
   rt.flush();
@@ -817,7 +830,7 @@ test "an answer still queued when its load is replaced is dropped" {
   const rt = manual();
   const server = Server.create();
   const place = rt.signal("Ohio");
-  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  const cities = rt.memo(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
   place.set("Iowa");
   rt.flush();   // nothing reads the memo, so Ohio's load goes on
   expect(server.asked).toEqual(1);
@@ -833,7 +846,7 @@ test "a load that throws has failed with its reason, until its source changes" {
   const rt = manual();
   const server = Server.create();
   const place = rt.signal("Mars");
-  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  const cities = rt.memo(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
   expect(server.answer(rt, "")).toEqual(true);
   rt.flush();
   expect(shown(cities)).toEqual("failed: no answer for Mars");
@@ -850,8 +863,8 @@ test "a load whose source waits on another starts once that one is ready" {
   const rt = manual();
   const server = Server.create();
   const place = rt.signal("Ohio");
-  const city = rt.load(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
-  const weather = rt.load(move () => try city.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  const city = rt.memo(move () => place.get(), async move (name: String): String throws NotReady => try await ask(server, name));
+  const weather = rt.memo(move () => try city.get(), async move (name: String): String throws NotReady => try await ask(server, name));
   rt.effect(move (): void => {
     const text = try weather.get();
   });
@@ -878,7 +891,7 @@ test "what a load reads isn't tracked" {
   const server = Server.create();
   const place = rt.signal("Ohio");
   const metric = rt.signal(true);
-  const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => {
+  const cities = rt.memo(move () => place.get(), async move (name: String): String throws NotReady => {
     const unit = metric.get() ? "C" : "F";
     const text = try await ask(server, name);
     return `${text}, ${unit}`;
@@ -902,7 +915,7 @@ test "disposing a load's owner cancels it" {
   const place = rt.signal("Ohio");
   const finished = Log.create();
   const view = rt.root(move (): void => {
-    const cities = rt.load(move () => place.get(), async move (name: String): String throws NotReady => {
+    const cities = rt.memo(move () => place.get(), async move (name: String): String throws NotReady => {
       const text = try await ask(server, name);
       finished.add(1);
       return text;
@@ -934,7 +947,7 @@ test "an effect's owner runs before it, so a child never runs with what removes 
   const log = Log.create();
   const sel = rt.signal(0);
   const mode = rt.signal(1);
-  const ok = rt.memoWith(move (): boolean => sel.get() >= 0 && mode.get() > 0, move (in previous: boolean, in next: boolean): boolean => previous == next);
+  const ok = rt.memo(move (): boolean => sel.get() >= 0 && mode.get() > 0, move (in previous: boolean, in next: boolean): boolean => previous == next);
   const view = rt.root(move (): void => {
     rt.effect(move (): void => {
       if (ok.get()) rt.effect(move (): void => log.add(sel.get()));

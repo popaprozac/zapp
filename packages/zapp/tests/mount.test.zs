@@ -1234,7 +1234,7 @@ test "a picker's selection resets when the option it's on goes, and the picker s
   const window = new RecordingWindow(log, 400, 300);
   const rt = new Runtime(RuntimeOptions());
   const more = rt.signal(true);
-  const chosen = rt.signalFrom(move (in previous: Option<usize>): usize => {
+  const chosen = rt.signal(move (in previous: Option<usize>): usize => {
     const count: usize = more.get() ? 3 : 2;
     const kept = previous ?? 1;
     return kept < count ? kept : 1;
