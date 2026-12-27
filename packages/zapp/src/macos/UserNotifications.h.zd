@@ -1,4 +1,7 @@
 declare module "UserNotifications/UserNotifications.h" {
+  export type UNNotificationRequest { thread { share; } }
+  export type UNNotificationCategory { thread { share; } }
+
   export function UNUserNotificationCenter.getNotificationSettingsWithCompletionHandler(move completionHandler: _): _ {
     callback completionHandler {
       thread any;

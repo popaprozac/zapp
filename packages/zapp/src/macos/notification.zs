@@ -58,16 +58,11 @@ export function post(in notification: Notification, answer: OneshotSender<String
   // Buttons show only when the center has the notification's category, and
   // it takes a new one in a while: post once it lists it.
   const made = category(in key, in notification.actions);
-  const name: AppKit.NSString = copy key;
   UN.UNUserNotificationCenter.currentNotificationCenter().getNotificationCategoriesWithCompletionHandler(move (known: AppKit.NSSet): void => {
+    const name: AppKit.NSString = copy key;
     const names = known.valueForKey("identifier");
     if (names instanceof AppKit.NSSet) {
-      // shortcut: in a closure Z returns from `return add(...)` without
-      // calling add; go back to that form once Z calls it.
-      if (names.containsObject(name)) {
-        add(request, answer);
-        return;
-      }
+      if (names.containsObject(name)) return add(request, answer);
     }
     let all = AppKit.NSMutableSet.setWithSet(known);
     all.addObject(made);
