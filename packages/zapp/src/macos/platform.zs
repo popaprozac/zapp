@@ -1,6 +1,7 @@
 // The macOS backend's stateless calls.
 
 import { OneshotSender } from "std/channel";
+import fs from "std/fs";
 import { thread } from "std/thread";
 import { ClipboardError, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
 import { popUpPageMenu } from "./menu.zs";
@@ -125,15 +126,23 @@ export struct MacPlatform implements Platform {
     deleteFolder(in path);
   }
 
-  async function download(move this, address: String, path: String): void throws UpdateError {
-    try await downloadFile(address, path);
+  async function download(move this, address: String, path: String, progress: @thread(main) (got: u64) => void): void throws UpdateError {
+    try await downloadFile(address, path, progress);
+  }
+
+  // Not signed: prepareUpdate checks the app itself.
+  function readListing(path: String): String throws UpdateError {
+    match (attempt fs.readText(path)) {
+      success(text) => return text;
+      failure(problem) => throw UpdateError({ message: problem });
+    }
   }
 
   async function prepareUpdate(move this, update: UpdateFile): void throws UpdateError {
     try await prepare(update);
   }
 
-  async function replaceApp(move this, app: String, version: String): void throws UpdateError {
+  async function replaceApp(move this, app: String, version: String, exe: String): void throws UpdateError {
     try await replace(app, version);
   }
 }

@@ -2157,15 +2157,21 @@ only through grants (below).
     `org.freedesktop.Notifications`, and GNOME takes them away when it quits.
   - A click on the notification itself brings the app's last window forward; a
     button does so only when it starts the app.
-- `zapp/updates`: async `checkForUpdate()` returns the version it got ready,
-  or none; `updateReady()` is the tracked version that waits; async
-  `installUpdate()` puts it in this app's place. The files and the format come
+- `zapp/updates`: async `checkForUpdate()` gets the listing and returns the
+  newer version it names and the size of its download, or none; async
+  `downloadUpdate()` gets that one and makes it ready; async `installUpdate()`
+  puts it in this app's place. `updateProgress()` is the tracked part of a
+  download that has come, 0 to 1, and `updateReady()` the tracked version that
+  waits. A patch that doesn't work starts the progress again for the whole app.
+  One call at a time; one that comes during another throws. The files and the
+  format come
   from `zapp package` (below); `src/patch.zs` rebuilds an app from one,
   checking every length and path, since the bytes are untrusted until the
   signature says otherwise. On macOS:
-  - A check downloads with an ephemeral `NSURLSession` to an item replacement
-    folder, which is on the app's disk, so the swap is a rename. It throws
-    first when the app or the folder it's in can't be written to.
+  - A check and a download use an ephemeral `NSURLSession` and an item
+    replacement folder, which is on the app's disk, so the swap is a rename.
+    Both throw first when the app or the folder it's in can't be written to.
+    The progress is the task's byte count, read ten times a second.
   - On a thread of its own, a patch is applied to a clone of the running app
     (`NSFileManager` clones on APFS), and a whole app to an empty folder. Then
     `SecStaticCodeCheckValidity` holds the result to the running app's own
@@ -2455,12 +2461,6 @@ only through grants (below).
   version with known hashes, and keeps it in `%LOCALAPPDATA%\zapp`; it isn't in
   this repository, since the license has each app's maker ship it.
   `app.windows.winui: "shared"` leaves it out.
-- On Linux, `zapp package` makes `build/<name> <version>.deb`. `src/deb.ts` puts
-  the folder `zapp build` made in `/opt/<app.id>`, with a `.desktop` file for that
-  place. `dpkg-shlibdeps` reads the executable and names the packages it needs,
-  each with the oldest version that has every function the app calls, so using a
-  newer GTK function than before leaves out the systems without it. An app needs
-  glibc 2.34, GTK 4.14, libadwaita 1.7 and WebKitGTK 2.40.
   With `app.updates` and `app.updateKey`, it also fills `build/updates`: the
   setup, which is the whole app, a patch in the same format as on macOS but
   compressed by Windows, and a listing for that kind of PC. An app needs no
@@ -2470,6 +2470,12 @@ only through grants (below).
   key's public half. `setup.h` can put an update in the app's place, and the old
   version back if the new one doesn't start, but nothing in an app downloads one
   or calls that yet.
+- On Linux, `zapp package` makes `build/<name> <version>.deb`. `src/deb.ts` puts
+  the folder `zapp build` made in `/opt/<app.id>`, with a `.desktop` file for that
+  place. `dpkg-shlibdeps` reads the executable and names the packages it needs,
+  each with the oldest version that has every function the app calls, so using a
+  newer GTK function than before leaves out the systems without it. An app needs
+  glibc 2.34, GTK 4.14, libadwaita 1.7 and WebKitGTK 2.40.
   `app.linux.appImage: true` makes `build/<name> <version>.AppImage` too:
   `src/appimage.ts` joins the AppImage project's runtime, at one version with
   known hashes, and the app's folder in a squashfs. It has no copy of GTK or

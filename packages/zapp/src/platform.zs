@@ -85,7 +85,8 @@ export struct UpdateError {
 
 // This copy of the app, and where its updates come from.
 internal struct UpdateSource {
-  address: String;   // the folder of update-macos.json, without a trailing slash
+  address: String;   // the folder its files are in, without a trailing slash
+  listing: String;   // the one that names the others
   version: String;
   system: String;    // the system's version
   failed: String;    // the last update that didn't start; "" for none
@@ -97,6 +98,8 @@ internal struct UpdateFile {
   app: String;
   patch: boolean;    // it changes a copy of this app, rather than holding all of the new one
   version: String;
+  hash: String;      // the file's SHA-256 and the app's, from a listing that's signed; "" from one that isn't
+  appHash: String;
 }
 
 // What a page sends to show a native menu (@zapp/client/menu). Items nest for
@@ -186,13 +189,18 @@ export trait Platform {
   // app can't be replaced where it is, as in a disk image.
   function updateFolder(): String throws UpdateError;
   function deleteUpdateFolder(path: String): void;
-  // Saves what `address` serves in the file `path`.
-  async function download(move this, address: String, path: String): void throws UpdateError;
-  // Makes the new app, off the main thread, and throws unless it's whole,
-  // signed as this one is, and the version it should be.
+  // Saves what `address` serves in the file `path`, and tells `progress` how many
+  // bytes have come, a few times a second.
+  async function download(move this, address: String, path: String, progress: @thread(main) (got: u64) => void): void throws UpdateError;
+  // The JSON in a listing that came. Throws when it isn't the developer's, on a
+  // system that tells by the listing and not by the app.
+  function readListing(path: String): String throws UpdateError;
+  // Makes the new app, off the main thread, and throws unless it's whole, from
+  // this one's developer, and the version it should be.
   async function prepareUpdate(move this, update: UpdateFile): void throws UpdateError;
-  // Puts the new app in this one's place and starts it, with this one hidden.
+  // Puts the new app, whose program is `exe` on Windows, in this one's place and
+  // starts it, with this one hidden.
   // Returns once it runs. When it doesn't start, this app goes back in its
   // place and shows again, and this throws.
-  async function replaceApp(move this, app: String, version: String): void throws UpdateError;
+  async function replaceApp(move this, app: String, version: String, exe: String): void throws UpdateError;
 }

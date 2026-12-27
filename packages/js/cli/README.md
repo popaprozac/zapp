@@ -453,17 +453,37 @@ it, and apps can still get the old one for a few minutes. Keep the whole app of
 the last release in place until the next `zapp package`, which makes its patch
 from it. Raise `app.version` for each release; an app only takes a higher one.
 
-The app says when to look and when to install, with `zapp/updates`:
+The app says when to look, when to download and when to install, with
+`zapp/updates`:
 
 ```ts
-import { checkForUpdate, installUpdate, updateReady } from "zapp/updates";
+import { checkForUpdate, downloadUpdate, installUpdate, updateProgress, updateReady } from "zapp/updates";
 
-app.spawn(async (): void => {
-  const found = attempt await checkForUpdate();   // downloads it and checks it
-});
-// in a view: updateReady() is the version that waits, or none
-<Button onPress={spawn(async (): void => { const installed = attempt await installUpdate(); })}>Restart to update</Button>
+async function update(): void throws UpdateError {
+  const found = try await checkForUpdate();
+  match (found) {
+    some(newer) => try await downloadUpdate();   // newer.version, and newer.size in bytes
+    none => {}
+  }
+}
 ```
+
+`downloadUpdate()` also checks what came and gets it ready. In a view,
+`updateProgress()` is how much has come, from 0 to 1, and none when nothing is
+downloading; `updateReady()` is the version that waits for `installUpdate()`:
+
+```tsx
+<Show when={(updateProgress() ?? -1) >= 0}>
+  <Progress value={updateProgress() ?? 0} />
+</Show>
+<Show when={(updateReady() ?? "") != ""}>
+  <Button onPress={restart()}>Restart to update</Button>
+</Show>
+```
+
+To download without asking, call both from `app.spawn` at the start and show
+only the second. To ask first, show the version and size `checkForUpdate()`
+found and call `downloadUpdate()` from a button.
 
 A copy gets the patch when it has the version the patch starts from, and the
 whole app when it's older or the patch doesn't work. It installs only an app

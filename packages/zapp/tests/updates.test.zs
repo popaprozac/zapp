@@ -72,7 +72,7 @@ function updated(patch: boolean): String throws String {
     try writeEmbedded(in file, wholeUpdate);
   }
   const app = `${folder}/2.app`;
-  const update = UpdateFile({ file: copy file, app: copy app, patch: patch, version: "2" });
+  const update = UpdateFile({ file: copy file, app: copy app, patch: patch, version: "2", hash: "", appHash: "" });
   try unpack(in update, in here);
   const differs = try difference(in app);
   const runs = AppKit.NSFileManager.defaultManager.isExecutableFileAtPath(`${app}/Contents/MacOS/notes`);

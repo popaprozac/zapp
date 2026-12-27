@@ -33,6 +33,7 @@ export function source(): Option<UpdateSource> {
   }
   return Option.some(UpdateSource({
     address: address,
+    listing: "update-macos.json",
     version: info("CFBundleShortVersionString"),
     system: system,
     failed: failed,
@@ -93,8 +94,15 @@ function removeItem(in path: AppKit.NSString): void {
   [NSFileManager.defaultManager removeItemAtPath:path error:nil];
 }
 
+// Lets the timer below reach the download: a closure for another task can't
+// take an Objective-C object by itself.
 @thread(main)
-export async function download(address: String, path: String): void throws UpdateError {
+class Download {
+  job: AppKit.NSURLSessionDataTask;
+}
+
+@thread(main)
+export async function download(address: String, path: String, progress: @thread(main) (got: u64) => void): void throws UpdateError {
   const url = AppKit.NSURL.URLWithString(copy address);
   if (url == null) throw UpdateError({ message: `not a URL: ${address}` });
   const { sender, receiver } = Channel<String>.oneshot();
@@ -106,7 +114,17 @@ export async function download(address: String, path: String): void throws Updat
   });
   job.resume();
   session.finishTasksAndInvalidate();
+  const runs = new Download({ job: job });
+  const timer = new TaskScope();
+  timer.schedule(thread.main, async move (): void => {
+    while (true) {
+      await delay(100);
+      const got = runs.job.countOfBytesReceived;
+      if (got > 0) progress(u64(got));
+    }
+  });
   const problem = (await receiver.receive()) ?? "the download was dropped";
+  await timer.cancel();
   if (problem != "") throw UpdateError({ message: `couldn't download ${address}: ${problem}` });
 }
 

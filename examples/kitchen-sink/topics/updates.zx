@@ -1,50 +1,79 @@
 @thread(main);
 
 import { Style } from "layout";
-import { Signal } from "signals";
-import { Button, ButtonKind, Row, Show, View, spawn } from "zapp";
-import { checkForUpdate, installUpdate, updateReady } from "zapp/updates";
+import { Button, ButtonKind, Progress, Row, Show, View, spawn } from "zapp";
+import { checkForUpdate, downloadUpdate, installUpdate, updateProgress, updateReady } from "zapp/updates";
 import { Card } from "../components/card.zs";
 import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";
 
 export function updatesTopic(): View {
-  const { updates } = state.get();
+  const { updates, newer } = state.get();
   return (
     <Topic title="Updates">
       <Card title="Look for a newer version" detail={updates}>
         <Row style={{ gap: 8 }}>
-          <Button onPress={lookForUpdate(updates)}>Check</Button>
-          <Show when={(updateReady() ?? "") != ""}>
-            <Button kind={ButtonKind.primary} onPress={install(updates)}>Install and Restart</Button>
+          <Button onPress={look()} enabled={!downloading()}>Check</Button>
+          <Show when={newer.get() != "" && newer.get() != ready()}>
+            <Button onPress={download()} enabled={!downloading()}>Download</Button>
+          </Show>
+          <Show when={ready() != ""}>
+            <Button kind={ButtonKind.primary} onPress={install()} enabled={!downloading()}>Install and Restart</Button>
           </Show>
         </Row>
+        <Show when={downloading()}>
+          <Progress value={updateProgress() ?? 0} />
+        </Show>
       </Card>
     </Topic>
   );
 }
 
-// Only a signed `zapp package` with zapp.json's app.updates takes updates.
-function lookForUpdate(answer: Signal<String>): void {
-  answer.set("Looking…");
+function ready(): String {
+  return updateReady() ?? "";
+}
+
+function downloading(): boolean {
+  return (updateProgress() ?? -1) >= 0;
+}
+
+// Only what `zapp package` makes with zapp.json's app.updates takes updates.
+function look(): void {
+  const { updates, newer } = state.get();
+  updates.set("Looking…");
   spawn(async move (): void => {
     const found = attempt await checkForUpdate();
     match (found) {
-      success(version) => match (version) {
-        some(number) => answer.set(`${number} is ready`);
-        none => answer.set("Nothing newer");
+      success(update) => match (update) {
+        some(offered) => {
+          newer.set(copy offered.version);
+          updates.set(`${offered.version} is out, ${offered.size / 1024 + 1} KB to download`);
+        }
+        none => updates.set("Nothing newer");
       }
-      failure(error) => answer.set(copy error.message);
+      failure(error) => updates.set(copy error.message);
     }
   });
 }
 
-function install(answer: Signal<String>): void {
+function download(): void {
+  const { updates, newer } = state.get();
+  spawn(async move (): void => {
+    const downloaded = attempt await downloadUpdate();
+    match (downloaded) {
+      success => updates.set(`${newer.get()} is ready`);
+      failure(error) => updates.set(copy error.message);
+    }
+  });
+}
+
+function install(): void {
+  const { updates } = state.get();
   spawn(async move (): void => {
     const installed = attempt await installUpdate();
     match (installed) {
       success => {}
-      failure(error) => answer.set(copy error.message);
+      failure(error) => updates.set(copy error.message);
     }
   });
 }

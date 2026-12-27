@@ -148,7 +148,11 @@ export struct SharedPlatform implements Platform {
 
   function deleteUpdateFolder(path: String): void {}
 
-  async function download(move this, address: String, path: String): void throws UpdateError {
+  async function download(move this, address: String, path: String, progress: @thread(main) (got: u64) => void): void throws UpdateError {
+    throw UpdateError({ message: noUpdates() });
+  }
+
+  function readListing(path: String): String throws UpdateError {
     throw UpdateError({ message: noUpdates() });
   }
 
@@ -156,7 +160,7 @@ export struct SharedPlatform implements Platform {
     throw UpdateError({ message: noUpdates() });
   }
 
-  async function replaceApp(move this, app: String, version: String): void throws UpdateError {
+  async function replaceApp(move this, app: String, version: String, exe: String): void throws UpdateError {
     throw UpdateError({ message: noUpdates() });
   }
 }
