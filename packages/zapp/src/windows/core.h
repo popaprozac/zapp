@@ -162,6 +162,7 @@ static bool win_menu_key(MSG *message);
 static bool win_bar_leave(win_window *w);
 static bool win_focus_on(win_window *w, int32_t from, bool back);
 static bool win_waits(win_view *v);
+static bool win_web_focused(win_view *v);
 static bool win_web_made(win_view *v);
 static void win_web_focus(win_view *v);
 static void win_hear_loaded(win_window *w, int32_t view);
