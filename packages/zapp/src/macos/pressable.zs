@@ -16,6 +16,7 @@ class Pressing {
   state: Interaction;     // what it last reported
   tracking: boolean;      // the mouse went down on it and isn't up yet
   enabled: boolean;
+  primary: boolean;       // Return presses it, as the window's default button
 }
 
 @thread(main)
@@ -30,12 +31,21 @@ internal class PressListener {
       view: view,
       pressed: pressed,
       changed: changed,
-      now: new Pressing({ state: Interaction({ hovered: false, pressed: false, focused: false }), tracking: false, enabled: true }),
+      now: new Pressing({ state: Interaction({ hovered: false, pressed: false, focused: false }), tracking: false, enabled: true, primary: false }),
     });
   }
 
   function enabled(): boolean {
     return this.now.enabled;
+  }
+
+  function setPrimary(primary: boolean): void {
+    let now = this.now;
+    now.primary = primary;
+  }
+
+  function primary(): boolean {
+    return this.now.primary;
   }
 
   function enter(): void {
@@ -207,6 +217,20 @@ internal class PressableView extends WebKit.NSView {
     super.keyDown(event);
   }
 
+  // Return presses a primary one, as it does AppKit's default button.
+  override function performKeyEquivalent(in event: WebKit.NSEvent): boolean as "performKeyEquivalent:" {
+    match (this.listener()) {
+      some(listener) => {
+        if (listener.primary() && listener.enabled() && !this.hiddenOrHasHiddenAncestor && isReturn(event)) {
+          listener.press();
+          return true;
+        }
+      }
+      none => {}
+    }
+    return super.performKeyEquivalent(event);
+  }
+
   override function accessibilityPerformPress(): boolean as "accessibilityPerformPress" {
     match (this.listener()) {
       some(listener) => listener.press();
@@ -264,6 +288,14 @@ internal class PressableView extends WebKit.NSView {
     }
     return 0;
   }
+}
+
+// Return, or Enter on the number pad, by itself.
+@thread(main)
+internal function isReturn(event: WebKit.NSEvent): boolean {
+  if (event.type != WebKit.NSEventTypeKeyDown) return false;
+  const held = event.modifierFlags & (WebKit.NSEventModifierFlagCommand | WebKit.NSEventModifierFlagOption | WebKit.NSEventModifierFlagControl | WebKit.NSEventModifierFlagShift);
+  return held == 0 && (event.keyCode == 36 || event.keyCode == 76);
 }
 
 // A pressable for `listener`: hovered across its visible part while the app

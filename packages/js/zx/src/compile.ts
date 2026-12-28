@@ -304,7 +304,11 @@ class Compiler {
     if (!field) this.fail(a.at, `<${tag}> has no field ${a.name}${component.own ? this.outOfDate() : ""}`);
     const made = field.braces && a.kind === "expr" && a.source.trimStart().startsWith("{") ? `${field.braces}(${a.out})` : undefined;
     if (field.kind === "struct") return made ?? a.out;
-    return made ? `move () => ${made}` : this.closure(field, a.out, a.at);
+    if (!made) return this.closure(field, a.out, a.at);
+    // What the closure takes, like a button's state, goes unread, under names
+    // that hide none of the file's.
+    const takes = field.kind === "closure" ? field.params.map((_, i) => `zx${i + 1}`).join(", ") : "";
+    return `move (${takes}) => ${made}`;
   }
 
   // The field the children fill and its value; undefined for no children.

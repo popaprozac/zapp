@@ -12,7 +12,7 @@ import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
-import { Theming } from "./theme.zs";
+import { ControlLook, Theming } from "./theme.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
 
 // What an app describes a window's content with. A kind makes its native
@@ -194,7 +194,8 @@ export class WindowTree {
   asking: boolean;                                      // closeRequest is running
   requests: TaskScope;                                  // runs it for the close button
   onClosed: Option<@thread(main) () => void>;          // Window.onClosed
-  theming: Option<Theming>;                            // App.theme's, set before the content mounts
+  theming: Option<Theming>;                            // App.theme's; wear sets it before the content mounts
+  look: ControlLook;                                   // what the buttons follow
   inRow: boolean;                                      // mounting a selectable List's row
 
   static function create(native: NativeWindow, rt: Runtime, settle: @thread(main) () => void, quit: @thread(main) () => void): WindowTree {
@@ -231,8 +232,14 @@ export class WindowTree {
       requests: new TaskScope(),
       onClosed: Option.none,
       theming: Option.none,
+      look: new ControlLook({ theming: Option.none, contrast: rt.signal(false), corner: 0 }),
       inRow: false,
     });
+  }
+
+  function wear(inout this, look: ControlLook): void {
+    this.look = look;
+    this.theming = look.theming;
   }
 
   // Before any text is made.
@@ -1291,8 +1298,12 @@ export class WindowTree {
     const painted = new Painted({ yet: false });
     this.bindProp(this.themedBox(box), move (tree: WindowTree, paint: Box): void => {
       let marked = painted;
-      if (marked.yet) tree.native.setBox(view, in paint, tree.animation);
-      else tree.native.setBox(view, in paint, Option.none);
+      const animated = copy tree.animation;
+      const how = match (animated) {
+        some(running) => Option.some(running);
+        none => copy paint.transition;
+      };
+      tree.native.setBox(view, in paint, marked.yet ? how : Option.none);
       marked.yet = true;
     });
   }
@@ -1495,6 +1506,23 @@ export class WindowTree {
       position = position + 1;
     }
     return top;
+  }
+
+  // The view to point at for `node`: its own, or for a fragment its child's.
+  function anchorOf(node: Node): Option<ViewId> {
+    match (this.viewOf(node)) {
+      some(view) => return Option.some(view);
+      none => {}
+    }
+    for (const place of this.placed) {
+      match (place.node.owner()) {
+        some(owner) => {
+          if (owner == node) return Option.some(place.view);
+        }
+        none => {}
+      }
+    }
+    return Option.none;
   }
 
   // Stops what `mounted` runs, then takes it out of its fragment and its

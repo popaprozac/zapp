@@ -976,9 +976,14 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `style`. `clip: true` cuts the children to the box's shape inside its
   border, like CSS's `overflow: hidden`; the shadow isn't cut. `opacity`
   (0 to 1) fades the container, its shadow, and its children as one, like
-  CSS's `opacity`; at 0 it still takes clicks. Without a box, a container
-  paints nothing and gets no effect. Native controls take no box: they keep
-  the platform's own drawing, in the accent of the app's theme if it has one.
+  CSS's `opacity`; at 0 it still takes clicks. `scale` draws all of it bigger
+  or smaller around its middle, like CSS's `transform: scale()`. A `radius`
+  over half the box's smaller side is that half, so 99 is a pill.
+  `transition: Animation({ ... })` is how the next background, opacity and
+  scale come in when they change outside `animate()`; unset, at once. Without
+  a box, a container paints nothing and gets no effect. A `Button` takes a box
+  too, below; the other native controls keep the platform's own drawing, in
+  the accent of the app's theme if it has one.
 
   ```z
   const card = Box({ background: Color.surface, border: Border({ width: 1 }), radius: 10, shadow: Shadow.small, clip: true });
@@ -1000,14 +1005,16 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   corner radius; the NSBox and its shadow stay outside it. A child mounted
   later, by a `Show`, an `Async` or an `Each`, goes into that view too.
   Opacity is the container's `alphaValue`, which a layer-backed view applies
-  to its subviews as one group.
+  to its subviews as one group, and scale its layer's `sublayerTransform`. An
+  NSBox's colors don't animate, so a transition crossfades its layer.
 - `app.theme(() => Theme({ ... }))` gives an app its own look: a color for any
   of the roles above (but `clear`), a `cornerRadius`, and a `font` family.
   Whatever Zapp paints by a role, a box, a text or an icon, then takes the
   theme's color, a text without a color is the theme's `label`, and
   `background` is also behind each window's content. What a theme leaves unset
   stays the platform's, and so do title bars, menus, dialogs, side panes, and
-  the shape of every control. It's read like any prop, so a signal in it
+  the shape of every control, unless `controls: Controls.themed` has Zapp draw
+  the buttons in the theme's look (see `Button`). It's read like any prop, so a signal in it
   changes open windows, but for the font, which a window keeps from when it
   opened. Call it before opening the windows and the tray it's for; a second
   call only reaches the ones opened after it.
@@ -1026,9 +1033,10 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   Windows and Linux. AppKit takes an app's accent only from its bundle, so on
   macOS it colors primary buttons, sliders and segmented controls, and the rest
   keep the user's. Without an `onAccent`, what's drawn on it is black or white,
-  whichever reads better; on macOS AppKit always draws white on these controls,
-  so a light accent reads poorly there. Give a color both sides with `Color.adaptive`: controls follow the
-  system's light and dark mode whatever the theme does. While the user has the
+  whichever reads better; on macOS AppKit always draws white on its own
+  controls, so with a light accent use `Controls.themed`. Give a color both
+  sides with `Color.adaptive`: controls follow the system's light and dark
+  mode whatever the theme does. While the user has the
   system's contrast setting on, its colors replace the theme's. In a list that
   takes a selection, rows keep the platform's `label` colors, which it changes
   on the selected row. `cornerRadius()` is the theme's corner or else the
@@ -1133,9 +1141,24 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   and AppKit sizes the title's font to match. The tint is a bordered
   button's bezel color or a plain button's title color.
 
+  A `box: (state: PressState) => Box` or a `color: () => Color` (the title's)
+  gives a button a look of its own, nearly the same on each platform: Zapp
+  then draws it, as a `Pressable` around a `Text`. So does
+  `Controls.themed` for every button in the app: the theme's accent for a
+  primary one, its surface and a border for the others, its corner, scaled
+  down. Everything else stays: the kind and Return, the size, the tint,
+  focus, the context menu, a popover on it. A box shows what it says, as CSS
+  does: for a look under the pointer or while pressed it reads the state, and
+  its `transition` is how that comes in. In the theme's look a button fades a
+  little or gets a fill under the pointer, and fades when pressed. A disabled
+  button is dimmed. While the user has the system's contrast setting on, every
+  button is the platform's. The switch happens in open windows, as the theme
+  does.
+
   ```z
   Button({ title: () => "Save", kind: () => ButtonKind.primary, onPress: save })
   Button({ title: () => "Delete", kind: () => ButtonKind.destructive, tint: () => Color.danger, onPress: remove })
+  Button({ title: () => "Publish", box: (state: PressState) => Box({ background: Color.success, radius: 99, opacity: state.pressed() ? 0.8 : 1 }), color: () => Color.onAccent, onPress: publish })
   ```
 
 - `Pressable` is a container you press, for a look `Button` doesn't give: a
@@ -1446,7 +1469,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   | `List` | NSTableView, one column and no header, in an NSScrollView; each row a flipped NSView the table holds | grow on both axes |
   | `Scroll` | NSScrollView; a flipped NSView as its document view | grow on both axes |
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
-  | `Button` | push NSButton; borderless when plain | fit |
+  | `Button` | push NSButton; borderless when plain; a `Pressable` when Zapp draws it | fit |
   | `Pressable` | NSView holding a flipped NSView that fills it | fit (layout) |
   | `DropTarget` | NSView registered for file URLs, holding a flipped NSView that fills it | fit (layout) |
   | `TextField` | NSTextField | grow in width, fit in height |
@@ -1636,7 +1659,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
     when it's a Signal.
   - For a closure that takes nothing and returns a struct, `style={{ gap: 8 }}`
     is `style: move () => Style({ gap: 8 })`, and `box={{ radius: 6 }}` the
-    same with `Box`. A signal is read inside it, `{{ gap: gap.get() }}`. For a
+    same with `Box`; for one that takes something, as a `Button`'s `box` takes
+    its state, `{{ ... }}` is the struct whatever it's given. A signal is read
+    inside it, `{{ gap: gap.get() }}`. For a
     struct-typed field, `{{ ... }}` is the struct itself. The file imports
     `Style`, as written Z would.
   - Any other field gets the value as written: `value={draft}` for a

@@ -197,7 +197,7 @@ export function boxLook(in box: Box, dark: boolean): String {
   if (isClear(in box.background) && box.border.width <= 0 && shadowRise(box.shadow) == 0) return "";
   const shadow = shadowRise(box.shadow) == 0 ? "" : `<Setter Property="Shadow"><Setter.Value><ThemeShadow/></Setter.Value></Setter>`;
   const border = box.border.width <= 0 ? "" : `${setter("BorderThickness", `${f64(box.border.width)}`)}${setter("BorderBrush", paint(in box.border.color, dark))}`;
-  return `<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Border">${setter("Background", paint(in box.background, dark))}${setter("CornerRadius", `${f64(box.radius)}`)}${border}${shadow}</Style>`;
+  return `<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Border">${setter("Background", paint(in box.background, dark))}${border}${shadow}</Style>`;
 }
 
 // How far above its shadow a box sits, in points.

@@ -33,8 +33,8 @@ typedef struct {
   float widest;            // a pop-up choice's width with any option chosen, once measured
   void *element;           // WinUI's, once the window has any
   void *paint, *cut, *inside;   // a container's: its paint, and what cuts its views, with their canvas
-  float edge;              // its border's width
-  bool cuts, clipped;
+  float edge, round;       // its border's width, and its corners
+  bool cuts, clipped, scales;
   float own_width, own_height;   // an image's
   int32_t fills;           // and how it fills its frame
   float down;              // how far a scroll is
