@@ -414,6 +414,35 @@ static double win_touched(win_view *v) {
   return (over ? ZAPP_OVER : 0) | (down ? ZAPP_DOWN : 0) | (focus ? ZAPP_FOCUS : 0);
 }
 
+enum { WIN_DRAGGED = 300, WIN_LEFT_OVER, WIN_LET_GO, WIN_MOVED, WIN_GRABBED, WIN_SLID, WIN_HOLDS, WIN_POINTS, WIN_LOST };   // what win_view_event hears, besides native.h's
+// Tells where the pointer that holds a pressable is. A button keeps the pointer
+// from its press on, and lets it go after its Click.
+static void win_pointed(win_view *v, win_handler *h, IPointerRoutedEventArgs *pointer) {
+  if (!v->held && h->kind != WIN_HOLDS) return;
+  void *found = NULL, *properties = NULL;
+  Windows_Foundation_Point at = {0};
+  uint64_t time = 0;
+  uint8_t left = 0;
+  pointer->v->GetCurrentPoint(pointer, NULL, &found);
+  IPointerPoint *point = found;
+  if (!point) return;
+  point->v->get_Position(point, &at);
+  point->v->get_Timestamp(point, &time);
+  point->v->get_Properties(point, &properties);
+  ((IPointerPointProperties *)properties)->v->get_IsLeftButtonPressed(properties, &left);
+  win_release(properties);
+  win_release(point);
+  if (h->kind == WIN_HOLDS) {
+    if (!left) return;
+    v->from_x = at.X;
+    v->from_y = at.Y;
+  }
+  v->held = h->kind != WIN_LOST;
+  win_place_told = at.Y - v->from_y;
+  win_time_told = (double)time / 1e6;
+  win_tell_number(v->held ? ZAPP_POINTED : ZAPP_LET_GO, h->window, h->view, at.X - v->from_x);
+}
+
 // The files of a drop, once Windows has them. That is told on another thread.
 struct win_drop_note { int32_t window, view; void *files; };
 static HRESULT win_files_result(void *self, void *files, void *status) {
@@ -468,7 +497,6 @@ static void win_dropped(win_drop_note *note) {
 }
 static const win_event_table win_files_table = { win_handler_query, win_handler_keep, win_handler_drop, win_files_result };
 
-enum { WIN_DRAGGED = 300, WIN_LEFT_OVER, WIN_LET_GO, WIN_MOVED, WIN_GRABBED, WIN_SLID };   // what win_view_event hears, besides native.h's
 static HRESULT win_view_event(void *self, void *sender, void *details) {
   (void)sender;
   win_handler *h = self;
@@ -477,6 +505,7 @@ static HRESULT win_view_event(void *self, void *sender, void *details) {
   if (!v || !v->element) return S_OK;
   if (h->kind == ZAPP_PRESSED) win_tell(ZAPP_PRESSED, h->window, h->view, NULL);
   if (h->kind == ZAPP_PICKED) win_tell_number(ZAPP_PICKED, h->window, h->view, win_touched(v));
+  if (h->kind == WIN_HOLDS || h->kind == WIN_POINTS || h->kind == WIN_LOST) win_pointed(v, h, details);
   if (h->kind == WIN_MOVED) {   // a scroll
     double down = 0;
     IScrollViewer *scroll = WIN_AS(IScrollViewer, v->element);
@@ -525,6 +554,15 @@ static HRESULT win_view_event(void *self, void *sender, void *details) {
   return S_OK;
 }
 static const win_event_table win_view_table = { win_handler_query, win_handler_keep, win_handler_drop, win_view_event };
+
+// Has a button's pointer events heard, though it keeps them for itself.
+static void win_hear_pointer(IUIElement *e, win_window *w, int32_t view, void *event, int32_t kind) {
+  win_boxed *boxed = malloc(sizeof *boxed);
+  *boxed = (win_boxed){ &win_boxed_table, 1, win_handler_make(&win_view_table, &ID_PointerEventHandler, kind, w->number, view) };
+  win_failed("hear the pointer", e->v->AddHandler(e, event, boxed, 1));
+  win_boxed_drop(boxed);
+  win_release(event);
+}
 
 static const wchar_t *win_view_xaml(int32_t kind) {
   switch (kind) {
@@ -616,6 +654,15 @@ static void *win_view_make(win_window *w, int32_t view, int32_t kind) {
     win_release(down);
     win_release(over);
     win_handler_drop(touched);
+    IUIElementStatics *events = win_factory(L"Microsoft.UI.Xaml.UIElement", &ID_IUIElementStatics);
+    void *holds = NULL, *points = NULL, *lost = NULL;
+    events->v->get_PointerPressedEvent(events, &holds);
+    events->v->get_PointerMovedEvent(events, &points);
+    events->v->get_PointerCaptureLostEvent(events, &lost);
+    win_hear_pointer(e, w, view, holds, WIN_HOLDS);
+    win_hear_pointer(e, w, view, points, WIN_POINTS);
+    win_hear_pointer(e, w, view, lost, WIN_LOST);
+    win_release(events);
     win_release(parts);
     win_release(object);
     win_release(button);

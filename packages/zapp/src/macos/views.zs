@@ -14,7 +14,7 @@ import transforms from "QuartzCore/CATransform3D.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, PressableRole, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -751,6 +751,12 @@ export class MacWindow implements NativeWindow {
     const listener = PressListener.create(this.views.length, pressed, changed);
     this.presses.push(listener);
     return this.add(parent, makePressable(listener, role), false);
+  }
+
+  function trackPointer(inout this, view: ViewId, moved: @thread(main) (step: PointerStep) => void): void {
+    for (const listener of this.presses) {
+      if (listener.view == view.index) listener.follow(moved);
+    }
   }
 
   function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId {

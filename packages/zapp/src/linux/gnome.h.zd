@@ -296,6 +296,7 @@ declare module "gnome.h" {
   export function gtk_event_controller_focus_on_leave(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
   }
+  export function gtk_event_controller_get_current_event_time(in controller: _): _;
   export function gtk_event_controller_get_widget(in controller: _): _ | null { borrowed; }
   export function gtk_event_controller_key_new(): _ { owned; }
   export function gtk_event_controller_key_on_key_pressed(in self: _, move handler: _, data: _, release: _): _ {
@@ -354,6 +355,9 @@ declare module "gnome.h" {
   export function gtk_gesture_drag_new(): _ { owned; }
   export function gtk_gesture_drag_on_drag_begin(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, start_x: _, start_y: _, data: _) => _; }
+  }
+  export function gtk_gesture_drag_on_drag_end(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, offset_x: _, offset_y: _, data: _) => _; }
   }
   export function gtk_gesture_drag_on_drag_update(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, offset_x: _, offset_y: _, data: _) => _; }

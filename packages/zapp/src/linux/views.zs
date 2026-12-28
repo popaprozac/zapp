@@ -193,6 +193,12 @@ function pressable(window: i32, view: i32, role: gnome.GtkAccessibleRole): gnome
   gnome.gtk_event_controller_motion_on_enter(over, move (self, x, y) => mark(window, view, names.ZAPP_OVER, true));
   gnome.gtk_event_controller_motion_on_leave(over, move (self) => mark(window, view, names.ZAPP_OVER, false));
   gnome.gtk_widget_add_controller(made, move over);
+  // GTK asks the last one added first, and this tells of the end after the click.
+  const drag = gnome.gtk_gesture_drag_new();
+  gnome.gtk_gesture_drag_on_drag_begin(drag, move (self, x, y) => pointed(window, view, 0, 0, self, false));
+  gnome.gtk_gesture_drag_on_drag_update(drag, move (self, x, y) => pointed(window, view, x, y, self, false));
+  gnome.gtk_gesture_drag_on_drag_end(drag, move (self, x, y) => pointed(window, view, x, y, self, true));
+  gnome.gtk_widget_add_controller(made, move drag);
   const click = gnome.gtk_gesture_click_new();
   gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => {
     match (viewAt(window, view)) {
@@ -226,6 +232,14 @@ function pressable(window: i32, view: i32, role: gnome.GtkAccessibleRole): gnome
   });
   gnome.gtk_widget_add_controller(made, move keys);
   return made;
+}
+
+// Tells how far the pointer that holds a pressable has gone.
+function pointed(window: i32, view: i32, x: f64, y: f64, in gesture: gnome.GObject, ended: boolean): void {
+  let all = desk();
+  all.place = y;
+  all.time = f64(gnome.gtk_event_controller_get_current_event_time(gesture)) / 1000;
+  tellNumber(ended ? names.ZAPP_LET_GO : names.ZAPP_POINTED, window, view, x);
 }
 
 function mark(window: i32, view: i32, bit: i32, on: boolean): void {

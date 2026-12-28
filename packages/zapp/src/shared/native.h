@@ -23,6 +23,7 @@ void zapp_listen(zapp_listener listener, void *context, zapp_drop drop);
 const char *zapp_event_text(void);
 double zapp_event_number(void);
 double zapp_event_place(void);
+double zapp_event_time(void);
 void zapp_run(void);
 void zapp_stop(void);
 void zapp_wake(void);

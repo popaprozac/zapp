@@ -444,6 +444,14 @@ export struct Interaction {
   focused: boolean;
 }
 
+// Where the pointer is while it's held down on a pressable.
+export struct PointerStep {
+  x: f32;           // how far it has gone since it went down, in points
+  y: f32;
+  time: f64;        // when, in seconds
+  ended: boolean;   // it was let go there, or the platform took it away
+}
+
 // What a pressable is to a screen reader. A disclosure is a button that opens
 // and closes something.
 export enum PressableRole { button, checkbox, toggle, disclosure }
@@ -647,6 +655,9 @@ export trait NativeWindow {
   // reports changes. Disabled, it takes no press, hover, or focus. With a role
   // that's on or off, or open or closed, setOn says which.
   function addPressable(inout this, parent: ViewId, role: PressableRole, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId;
+  // Runs `moved` as the pointer goes down on a pressable, with each move until
+  // it's let go, wherever that is, and then. A press it ends with comes first.
+  function trackPointer(inout this, view: ViewId, moved: @thread(main) (step: PointerStep) => void): void;
   // A view that takes files dragged onto it and holds one container, which
   // fills it: `over` true when a drag carrying files comes over it, false
   // when it leaves or drops; `dropped` with the files' paths on a drop.

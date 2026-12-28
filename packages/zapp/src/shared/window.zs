@@ -9,7 +9,7 @@ import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, PressableRole, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
 import { NavigationTarget } from "../navigation.zs";
 import { dragPane, paneWidths } from "../split.zs";
@@ -61,6 +61,7 @@ class View {
   edited: Option<@thread(main) (in text: String) => void>;
   picked: Option<@thread(main) (value: f64) => void>;    // what the user set a control's value to
   dropped: Option<@thread(main) (paths: Array<String>) => void>;
+  moved: Option<@thread(main) (step: PointerStep) => void>;   // where the pointer is while it holds a pressable
   menu: Option<ContextMenu>;
   split: Option<SplitPanes>;
   tabs: Option<TabPages>;
@@ -74,6 +75,7 @@ class View {
     gone.edited = Option.none;
     gone.picked = Option.none;
     gone.dropped = Option.none;
+    gone.moved = Option.none;
     gone.stack = Option.none;
     gone.list = Option.none;
     const menu = gone.menu;
@@ -289,6 +291,15 @@ export class SharedWindow implements NativeWindow {
             none => {}
           }
         }
+        none => {}
+      }
+      return 0;
+    }
+    if (kind == names.ZAPP_POINTED || kind == names.ZAPP_LET_GO) {
+      const step = PointerStep({ x: math.toF32(native.zapp_event_number()), y: math.toF32(native.zapp_event_place()), time: native.zapp_event_time(), ended: kind == names.ZAPP_LET_GO });
+      const moved = this.views[index].moved;
+      match (moved) {
+        some(tell) => tell(step);
         none => {}
       }
       return 0;
@@ -787,6 +798,7 @@ export class SharedWindow implements NativeWindow {
       edited: Option.none,
       picked: Option.none,
       dropped: Option.none,
+      moved: Option.none,
       menu: Option.none,
       split: Option.none,
       tabs: Option.none,
@@ -1636,6 +1648,11 @@ export class SharedWindow implements NativeWindow {
     made.run = Option.some(pressed);
     made.value = 0;
     return id;
+  }
+
+  function trackPointer(inout this, view: ViewId, moved: @thread(main) (step: PointerStep) => void): void {
+    let own = this.views[view.index];
+    own.moved = Option.some(moved);
   }
 
   function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId {

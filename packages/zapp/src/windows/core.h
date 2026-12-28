@@ -40,6 +40,8 @@ typedef struct {
   float down;              // how far a scroll is
   void *wait;              // a drop whose files Windows is still finding
   float grabbed;           // where a divider the user drags would be
+  bool held;               // the pointer holds a pressable, and went down here:
+  float from_x, from_y;
   void *item, *slot;       // a list row's: WinUI's item, and the canvas in it
   int32_t *rows;           // a list's items by row, as Z has them
   int32_t row_count, row_last, chosen;

@@ -67,6 +67,10 @@ export function zapp_event_place(): f64 {
   return desk().place;
 }
 
+export function zapp_event_time(): f64 {
+  return desk().time;
+}
+
 export function zapp_run(): void {
   joinSession();
   gnome.g_main_loop_run(desk().loop);

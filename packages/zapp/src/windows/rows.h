@@ -84,8 +84,6 @@ static void win_rows_settle(win_view *v) {
   win_release(items);
 }
 
-static double win_place_told;
-static inline double zapp_event_place(void) { return win_place_told; }
 static HRESULT win_row_moved(void *self, void *sender, void *details) {
   (void)sender; (void)details;
   win_handler *h = self;

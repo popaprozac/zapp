@@ -5,9 +5,10 @@
 // events to a PressListener, which MacWindow keeps; the listener holds the
 // state and calls core code.
 
+import math from "std/math";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { Interaction, PressableRole } from "../host.zs";
+import { Interaction, PointerStep, PressableRole } from "../host.zs";
 
 // What a PressListener changes from calls that aren't inout, so a callback it
 // makes can call it again: a press that disables the pressable, say.
@@ -17,6 +18,9 @@ class Pressing {
   tracking: boolean;      // the mouse went down on it and isn't up yet
   enabled: boolean;
   primary: boolean;       // Return presses it, as the window's default button
+  moved: Option<@thread(main) (step: PointerStep) => void>;
+  began: WebKit.NSPoint;  // where in the window the mouse went down
+  last: PointerStep;      // where it is since
 }
 
 @thread(main)
@@ -31,7 +35,7 @@ internal class PressListener {
       view: view,
       pressed: pressed,
       changed: changed,
-      now: new Pressing({ state: Interaction({ hovered: false, pressed: false, focused: false }), tracking: false, enabled: true, primary: false }),
+      now: new Pressing({ state: Interaction({ hovered: false, pressed: false, focused: false }), tracking: false, enabled: true, primary: false, moved: Option.none, began: WebKit.NSMakePoint(0, 0), last: PointerStep({ x: 0, y: 0, time: 0, ended: true }) }),
     });
   }
 
@@ -56,24 +60,50 @@ internal class PressListener {
     this.report(false, this.now.state.pressed, this.now.state.focused);
   }
 
-  function down(): void {
+  function follow(moved: @thread(main) (step: PointerStep) => void): void {
+    let now = this.now;
+    now.moved = Option.some(moved);
+  }
+
+  function down(at: WebKit.NSPoint, time: f64): void {
     if (!this.now.enabled) return;
     let now = this.now;
     now.tracking = true;
+    now.began = at;
     this.report(this.now.state.hovered, true, this.now.state.focused);
+    this.step(at, time, false);
   }
 
   // Pressed only while the mouse is inside, as a button highlights.
-  function drag(inside: boolean): void {
-    if (this.now.tracking) this.report(this.now.state.hovered, inside, this.now.state.focused);
+  function drag(inside: boolean, at: WebKit.NSPoint, time: f64): void {
+    if (!this.now.tracking) return;
+    this.report(this.now.state.hovered, inside, this.now.state.focused);
+    this.step(at, time, false);
   }
 
-  function up(inside: boolean): void {
+  function up(inside: boolean, at: WebKit.NSPoint, time: f64): void {
     if (!this.now.tracking) return;
     let now = this.now;
     now.tracking = false;
     this.report(this.now.state.hovered, false, this.now.state.focused);
     if (inside) this.press();
+    this.step(at, time, true);
+  }
+
+  // A window's y goes up.
+  private function step(at: WebKit.NSPoint, time: f64, ended: boolean): void {
+    const began = this.now.began;
+    this.tell(PointerStep({ x: math.toF32(at.x - began.x), y: math.toF32(began.y - at.y), time: time, ended: ended }));
+  }
+
+  private function tell(step: PointerStep): void {
+    let now = this.now;
+    now.last = step;
+    const moved = now.moved;
+    match (moved) {
+      some(run) => run(step);
+      none => {}
+    }
   }
 
   function focus(focused: boolean): void {
@@ -86,13 +116,16 @@ internal class PressListener {
     run();
   }
 
-  // Disabled, it drops its hover and press.
+  // Disabled, it drops its hover, its press and what it's following.
   function enable(enabled: boolean): void {
     let now = this.now;
     now.enabled = enabled;
     if (enabled) return;
+    const held = now.tracking;
     now.tracking = false;
     this.report(false, false, this.now.state.focused);
+    const last = now.last;
+    if (held) this.tell(PointerStep({ ...last, ended: true }));
   }
 
   private function report(hovered: boolean, pressed: boolean, focused: boolean): void {
@@ -135,7 +168,7 @@ internal class PressableView extends WebKit.NSView {
 
   override function mouseDown(in event: WebKit.NSEvent): void as "mouseDown:" {
     match (this.listener()) {
-      some(listener) => listener.down();
+      some(listener) => listener.down(event.locationInWindow, event.timestamp);
       none => {}
     }
   }
@@ -143,7 +176,7 @@ internal class PressableView extends WebKit.NSView {
   override function mouseDragged(in event: WebKit.NSEvent): void as "mouseDragged:" {
     const inside = this.contains(event);
     match (this.listener()) {
-      some(listener) => listener.drag(inside);
+      some(listener) => listener.drag(inside, event.locationInWindow, event.timestamp);
       none => {}
     }
   }
@@ -151,7 +184,7 @@ internal class PressableView extends WebKit.NSView {
   override function mouseUp(in event: WebKit.NSEvent): void as "mouseUp:" {
     const inside = this.contains(event);
     match (this.listener()) {
-      some(listener) => listener.up(inside);
+      some(listener) => listener.up(inside, event.locationInWindow, event.timestamp);
       none => {}
     }
   }

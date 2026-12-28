@@ -11,6 +11,9 @@ enum {
   ZAPP_EDITED,        // a field; its text is zapp_event_text
   ZAPP_SUBMITTED,     // Return in a field with ZAPP_SUBMITS
   ZAPP_PICKED,        // a control's value: zapp_event_number, a stepper's 1 or -1, -1 for none
+  ZAPP_POINTED,       // the pointer went down on a pressable, or moved while it holds it: zapp_event_number and
+                      // zapp_event_place are how far right and down of there, zapp_event_time when, in seconds
+  ZAPP_LET_GO,        // and it was let go, after that press's ZAPP_PRESSED
   ZAPP_FILES,         // files dropped on a view: zapp_event_text's lines
   ZAPP_ROW,           // a list shows its row zapp_event_number: call zapp_add for it
   ZAPP_ROW_GONE,      // that view's row went off screen, or is another now
