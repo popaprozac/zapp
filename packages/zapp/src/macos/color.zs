@@ -28,9 +28,14 @@ export function nsColor(in color: Color): WebKit.NSColor {
     adaptive(pair) => {
       const light = srgb(in pair.light);
       const dark = srgb(in pair.dark);
-      return WebKit.NSColor.colorWithName(null, dynamicProvider: move (appearance: WebKit.NSAppearance): WebKit.NSColor => isDark(appearance) ? dark : light);
+      // AppKit tells such colors apart by name.
+      return WebKit.NSColor.colorWithName(`Zapp ${named(in pair.light)} ${named(in pair.dark)}`, dynamicProvider: move (appearance: WebKit.NSAppearance): WebKit.NSColor => isDark(appearance) ? dark : light);
     }
   }
+}
+
+function named(in color: Rgb): String {
+  return `${color.red},${color.green},${color.blue},${color.alpha}`;
 }
 
 // Lighter than the window it's on in both looks, as Windows' and GNOME's cards

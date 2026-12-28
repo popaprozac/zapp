@@ -211,6 +211,8 @@ declare module "gnome.h" {
   export function gsk_renderer_realize(in renderer: _, in surface: _ | null, error: null): _;
   export function gsk_renderer_render_texture(in renderer: _, in root: _, in viewport: _): _ { owned; }
   export function gsk_renderer_unrealize(in renderer: _): _;
+  export function gsk_transform_rotate(move next: _ | null, angle: _): _ | null { owned; }
+  export function gsk_transform_scale(move next: _ | null, factor_x: _, factor_y: _): _ | null { owned; }
   export function gsk_transform_translate(move next: _ | null, in point: _): _ | null { owned; }
   export function gtk_accelerator_get_label(accelerator_key: _, accelerator_mods: _): _ { deinit g_free; }
   export function gtk_accelerator_name(accelerator_key: _, accelerator_mods: _): _ { deinit g_free; }
@@ -296,6 +298,7 @@ declare module "gnome.h" {
   export function gtk_event_controller_focus_on_leave(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
   }
+  export function gtk_event_controller_get_current_event_time(in controller: _): _;
   export function gtk_event_controller_get_widget(in controller: _): _ | null { borrowed; }
   export function gtk_event_controller_key_new(): _ { owned; }
   export function gtk_event_controller_key_on_key_pressed(in self: _, move handler: _, data: _, release: _): _ {
@@ -354,6 +357,9 @@ declare module "gnome.h" {
   export function gtk_gesture_drag_new(): _ { owned; }
   export function gtk_gesture_drag_on_drag_begin(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, start_x: _, start_y: _, data: _) => _; }
+  }
+  export function gtk_gesture_drag_on_drag_end(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, offset_x: _, offset_y: _, data: _) => _; }
   }
   export function gtk_gesture_drag_on_drag_update(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, offset_x: _, offset_y: _, data: _) => _; }

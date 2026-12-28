@@ -1,7 +1,7 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Adaptive, Border, Box, Button, ButtonKind, Color, Column, ControlSize, CustomFont, Enter, Font, Icon, Image, ImageSource, PressState, Pressable, Rgb, Row, Show, Text, View, animate, signal } from "zapp";
+import { Adaptive, Animation, Border, Box, Button, ButtonKind, Color, Column, ControlSize, Curve, CustomFont, Enter, Font, Icon, Image, ImageSource, PressState, Pressable, Rgb, Row, Segmented, Show, Text, View, animate, signal } from "zapp";
 import { Card } from "zapp/components";
 import { PaintedCard } from "../components/painted-card.zs";
 import { Topic } from "../components/topic.zs";
@@ -10,6 +10,7 @@ export function viewsTopic(): View {
   const pressed = signal(i32(0));
   const cardPresses = signal(i32(0));
   const details = signal(false);
+  const feel = signal(usize(0));
   return (
     <Topic title="Views">
       <Card title="Buttons" detail={`Four kinds and three sizes. Pressed ${pressed.get()} times.`}>
@@ -41,10 +42,11 @@ export function viewsTopic(): View {
           )}
         </Pressable>
       </Card>
-      <Card title="Motion" detail="The arrow turns, a note slides in, and the details grow open. The views below them slide.">
+      <Card title="Motion" detail="The arrow turns, a note slides in, and the details grow open. The views below them slide. On a spring, a click mid-way turns them back at the speed they have.">
+        <Segmented selection={feel} options={Array<String>("Smooth", "Spring", "Bouncy")} />
         <Row style={{ gap: 8, alignY: Align.center }}>
           <Row box={{ rotate: details.get() ? 90 : 0 }}><Image source={ImageSource.icon(Icon.forward)} /></Row>
-          <Button onPress={animate(() => details.set(!details.get()))}>{details.get() ? "Hide Details" : "Show Details"}</Button>
+          <Button onPress={animate(() => details.set(!details.get()), motionOf(feel.get()))}>{details.get() ? "Hide Details" : "Show Details"}</Button>
           <Show when={details} enter={{ opacity: 0, x: -12 }}>
             <Text color={Color.secondaryLabel}>Slid in from the left</Text>
           </Show>
@@ -75,4 +77,9 @@ export function viewsTopic(): View {
       </Card>
     </Topic>
   );
+}
+
+function motionOf(feel: usize): Animation {
+  if (feel == 0) return Animation();
+  return Animation({ duration: 0.4, curve: Curve.spring(feel == 1 ? 0.0 : 0.4) });
 }

@@ -511,6 +511,8 @@ GObject *gsk_cairo_renderer_new(void);
 int32_t gsk_renderer_realize(GObject *renderer, GObject *surface, void **error);
 GObject *gsk_renderer_render_texture(GObject *renderer, GskRenderNode *root, const graphene_rect_t *viewport);
 void gsk_renderer_unrealize(GObject *renderer);
+GskTransform *gsk_transform_rotate(GskTransform *next, float angle);
+GskTransform *gsk_transform_scale(GskTransform *next, float factor_x, float factor_y);
 GskTransform *gsk_transform_translate(GskTransform *next, const graphene_point_t *point);
 char *gtk_accelerator_get_label(uint32_t accelerator_key, GdkModifierType accelerator_mods);
 char *gtk_accelerator_name(uint32_t accelerator_key, GdkModifierType accelerator_mods);
@@ -598,6 +600,7 @@ static inline void gtk_event_controller_focus_on_enter(GObject *self, void (*han
 static inline void gtk_event_controller_focus_on_leave(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "leave", (void (*)(void))handler, data, release, 0);
 }
+uint32_t gtk_event_controller_get_current_event_time(GObject *controller);
 GObject *gtk_event_controller_get_widget(GObject *controller);
 GObject *gtk_event_controller_key_new(void);
 static inline void gtk_event_controller_key_on_key_pressed(GObject *self, int32_t (*handler)(GObject *self, uint32_t keyval, uint32_t keycode, GdkModifierType state, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
@@ -665,6 +668,9 @@ int32_t gtk_gesture_drag_get_start_point(GObject *gesture, double *x, double *y)
 GObject *gtk_gesture_drag_new(void);
 static inline void gtk_gesture_drag_on_drag_begin(GObject *self, void (*handler)(GObject *self, double start_x, double start_y, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "drag-begin", (void (*)(void))handler, data, release, 0);
+}
+static inline void gtk_gesture_drag_on_drag_end(GObject *self, void (*handler)(GObject *self, double offset_x, double offset_y, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "drag-end", (void (*)(void))handler, data, release, 0);
 }
 static inline void gtk_gesture_drag_on_drag_update(GObject *self, void (*handler)(GObject *self, double offset_x, double offset_y, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "drag-update", (void (*)(void))handler, data, release, 0);

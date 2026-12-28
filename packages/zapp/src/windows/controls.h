@@ -125,6 +125,9 @@ static void *win_items(win_view *v) {
 static int win_quiet;             // above 0 while Z sets a value: only the user's changes are told
 static double win_number_told;    // what the current event is about
 static inline double zapp_event_number(void) { return win_number_told; }
+static double win_place_told, win_time_told;
+static inline double zapp_event_place(void) { return win_place_told; }
+static inline double zapp_event_time(void) { return win_time_told; }
 static int32_t win_tell_with(int32_t kind, int32_t window, int32_t view, double number, const wchar_t *text) {
   double before = win_number_told;
   win_number_told = number;

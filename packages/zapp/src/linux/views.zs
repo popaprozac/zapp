@@ -193,6 +193,12 @@ function pressable(window: i32, view: i32, role: gnome.GtkAccessibleRole): gnome
   gnome.gtk_event_controller_motion_on_enter(over, move (self, x, y) => mark(window, view, names.ZAPP_OVER, true));
   gnome.gtk_event_controller_motion_on_leave(over, move (self) => mark(window, view, names.ZAPP_OVER, false));
   gnome.gtk_widget_add_controller(made, move over);
+  // GTK asks the last one added first, and this tells of the end after the click.
+  const drag = gnome.gtk_gesture_drag_new();
+  gnome.gtk_gesture_drag_on_drag_begin(drag, move (self, x, y) => pointed(window, view, 0, 0, self, false));
+  gnome.gtk_gesture_drag_on_drag_update(drag, move (self, x, y) => pointed(window, view, x, y, self, false));
+  gnome.gtk_gesture_drag_on_drag_end(drag, move (self, x, y) => pointed(window, view, x, y, self, true));
+  gnome.gtk_widget_add_controller(made, move drag);
   const click = gnome.gtk_gesture_click_new();
   gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => {
     match (viewAt(window, view)) {
@@ -226,6 +232,14 @@ function pressable(window: i32, view: i32, role: gnome.GtkAccessibleRole): gnome
   });
   gnome.gtk_widget_add_controller(made, move keys);
   return made;
+}
+
+// Tells how far the pointer that holds a pressable has gone.
+function pointed(window: i32, view: i32, x: f64, y: f64, in gesture: gnome.GObject, ended: boolean): void {
+  let all = desk();
+  all.place = y;
+  all.time = f64(gnome.gtk_event_controller_get_current_event_time(gesture)) / 1000;
+  tellNumber(ended ? names.ZAPP_LET_GO : names.ZAPP_POINTED, window, view, x);
 }
 
 function mark(window: i32, view: i32, bit: i32, on: boolean): void {
@@ -330,7 +344,7 @@ function scroller(inner: gnome.GObject): gnome.GObject {
 }
 
 function newView(kind: i32, parent: i32, outer: gnome.GObject, inner: gnome.GObject): LinuxView {
-  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0 });
+  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0 });
 }
 
 function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
@@ -640,15 +654,27 @@ function clip(in view: LinuxView, on: i32): void {
   gnome.gtk_widget_set_overflow(view.outer, on != 0 ? gnome.GTK_OVERFLOW_HIDDEN : gnome.GTK_OVERFLOW_VISIBLE);
 }
 
-export function zapp_fade(window: i32, view: i32, opacity: f64, scale: f64, degrees: f64, seconds: f64, curve: i32): void {
+export function zapp_fade(window: i32, view: i32, opacity: f64, seconds: f64, curve: i32): void {
   match (viewAt(window, view)) {
     some(own) => {
       let faded = own;
       const eased = curve == names.ZAPP_LINEAR ? "linear" : curve == names.ZAPP_EASE_IN ? "ease-in" : curve == names.ZAPP_EASE_OUT ? "ease-out" : "ease-in-out";
       const moves = seconds > 0 ? `transition:all ${seconds}s ${eased};` : "";
-      const turned = scale != 1 || degrees != 0 ? `transform:scale(${scale}) rotate(${degrees}deg);` : "";
-      const look = seconds > 0 || opacity < 1 || turned != "" ? `opacity:${opacity};${turned}${moves}` : "";
+      const look = seconds > 0 || opacity < 1 ? `opacity:${opacity};${moves}` : "";
       faded.fade = dress(own.outer, copy own.fade, in look);
+    }
+    none => {}
+  }
+}
+
+export function zapp_turn(window: i32, view: i32, scale: f64, degrees: f64): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      let turned = own;
+      turned.scale = math.toF32(scale);
+      turned.degrees = math.toF32(degrees);
+      const canvas = gnome.gtk_widget_get_parent(own.outer);
+      if (canvas != null) gnome.gtk_widget_queue_allocate(canvas);
     }
     none => {}
   }

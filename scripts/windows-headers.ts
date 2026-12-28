@@ -35,7 +35,7 @@ const webviewHandlers = names(`
 `);
 
 const winrtTypes: Record<string, string> = {
-  "Microsoft.UI.Composition": "ICompositionAnimation2 ICompositor IKeyFrameAnimation IScalarKeyFrameAnimation IVector3KeyFrameAnimation",
+  "Microsoft.UI.Composition": "ICompositionAnimation2 ICompositor IKeyFrameAnimation IScalarKeyFrameAnimation",
   "Microsoft.UI.Content": "IDesktopChildSiteBridge IDesktopSiteBridge",
   "Microsoft.UI.Dispatching": "IDispatcherQueueControllerStatics",
   "Microsoft.UI.Input": "IInputSystemCursorStatics IPointerPoint IPointerPointProperties",

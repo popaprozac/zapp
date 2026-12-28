@@ -23,6 +23,7 @@ void zapp_listen(zapp_listener listener, void *context, zapp_drop drop);
 const char *zapp_event_text(void);
 double zapp_event_number(void);
 double zapp_event_place(void);
+double zapp_event_time(void);
 void zapp_run(void);
 void zapp_stop(void);
 void zapp_wake(void);
@@ -90,7 +91,8 @@ void zapp_rows_add(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_drop(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_move(int32_t window, int32_t view, int32_t row, int32_t to);
 void zapp_box(int32_t window, int32_t view, const char *look, float rise, float radius, float edge, int32_t cuts, double seconds);
-void zapp_fade(int32_t window, int32_t view, double opacity, double scale, double degrees, double seconds, int32_t curve);
+void zapp_fade(int32_t window, int32_t view, double opacity, double seconds, int32_t curve);
+void zapp_turn(int32_t window, int32_t view, double scale, double degrees);   // around its middle, clockwise
 int32_t zapp_image(int32_t window, int32_t view, const char *path);   // in an image, or in a button in place of its title
 float zapp_scroll(int32_t window, int32_t view);
 void zapp_scroll_to(int32_t window, int32_t view, float down);

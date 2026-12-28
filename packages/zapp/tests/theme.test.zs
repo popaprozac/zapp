@@ -295,7 +295,79 @@ test "a themed switch and checkbox turn on when pressed, and say so to a screen 
   expect(beta.peek()).toEqual(true);
   expect(log.takeStarting(Array<String>("on ", "box 3", "frame 4"))).toEqual("box 3 = accent, border 0 separator, radius 99, shadow none, animated 150ms ease in out\non 2 = true");
   window.tick(1);
-  window.tick(1.075);
+  window.tick(1.05);
   window.tick(1.15);
-  expect(log.takeStarting(Array<String>("frame 4"))).toEqual("frame 4 = 2,2 18x18\nframe 4 = 11,2 18x18\nframe 4 = 20,2 18x18");   // the knob slides
+  window.tick(2);
+  expect(log.takeStarting(Array<String>("frame 4"))).toEqual("frame 4 = 2,2 18x18\nframe 4 = 8,2 18x18\nframe 4 = 18,2 18x18\nframe 4 = 20,2 18x18");   // the knob slides
+}
+
+@thread(main)
+test "a themed switch's knob follows the pointer, and goes on to the end it was thrown to, or the nearer one" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const beta = rt.signal(false);
+  const enabled = rt.signal(true);
+  app.theme(() => Theme({ controls: Controls.themed }));
+  open(inout app, Column({ children: Array<View>(Switch({ value: beta, label: () => "Beta", enabled: move () => enabled.get() })) }));
+  log.clear();
+  let window = host.windows[0];
+  // A click that slips a little is still a click.
+  window.dragPress(2, 0, 1, false);
+  window.dragPress(2, 2, 1.05, false);
+  window.press(2);
+  window.dragPress(2, 2, 1.1, true);
+  expect(beta.peek()).toEqual(true);
+  window.press(2);   // by key
+  expect(beta.peek()).toEqual(false);
+  window.tick(2);
+  window.tick(4);
+  log.clear();
+  // Let go at rest past the middle, it goes on, and the release isn't a press too.
+  window.dragPress(2, 0, 5, false);
+  window.dragPress(2, 5, 5.1, false);
+  window.dragPress(2, 12, 5.2, false);
+  expect(log.takeStarting(Array<String>("frame 4", "box 3", "ticks"))).toEqual("box 3 = tertiaryLabel, border 0 separator, radius 99, shadow none, opacity 75%, animated 150ms ease in out\nframe 4 = 7,2 18x18\nbox 3 = accent, border 0 separator, radius 99, shadow none, opacity 75%, animated 150ms ease in out\nframe 4 = 14,2 18x18");
+  window.press(2);
+  window.dragPress(2, 12, 5.5, true);
+  expect(beta.peek()).toEqual(true);
+  window.tick(6);
+  window.tick(6.05);
+  window.tick(8);
+  expect(log.takeStarting(Array<String>("frame 4", "on "))).toEqual("on 2 = true\nframe 4 = 14,2 18x18\nframe 4 = 16,2 18x18\nframe 4 = 20,2 18x18");
+  // Short of the middle it goes back.
+  window.dragPress(2, 0, 9, false);
+  window.dragPress(2, -8, 9.2, false);
+  window.dragPress(2, -8, 9.5, true);
+  expect(beta.peek()).toEqual(true);
+  window.tick(10);
+  window.tick(12);
+  log.clear();
+  // Thrown, it goes that way from anywhere, at that speed but never off its track.
+  window.dragPress(2, 0, 13, false);
+  window.dragPress(2, -5, 13.01, false);
+  window.dragPress(2, -5, 13.01, true);
+  expect(beta.peek()).toEqual(false);
+  window.tick(14);
+  window.tick(14.01);
+  window.tick(14.05);
+  window.tick(14.1);
+  window.tick(16);
+  expect(log.takeStarting(Array<String>("frame 4"))).toEqual("frame 4 = 15,2 18x18\nframe 4 = 15,2 18x18\nframe 4 = 12,2 18x18\nframe 4 = 6,2 18x18\nframe 4 = 3,2 18x18\nframe 4 = 2,2 18x18");
+  // It can't go past an end, and a key works after it.
+  window.dragPress(2, 0, 17, false);
+  window.dragPress(2, -40, 17.1, false);
+  window.dragPress(2, 60, 17.3, false);
+  window.dragPress(2, 60, 17.5, true);
+  expect(log.takeStarting(Array<String>("frame 4"))).toEqual("frame 4 = 20,2 18x18");
+  window.press(2);
+  expect(beta.peek()).toEqual(false);
+  // Disabled while it's held, it goes back.
+  window.dragPress(2, 0, 20, false);
+  window.dragPress(2, 18, 20.1, false);
+  enabled.set(false);
+  app.settle();
+  window.dragPress(2, 18, 20.5, true);
+  expect(beta.peek()).toEqual(false);
 }

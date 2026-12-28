@@ -251,13 +251,13 @@ test "under animate, views move a step each tick, Show's view grows in and shrin
   }, Animation({ duration: 0.4, curve: Curve.linear }));
   host.runLater();
   // The new box starts closed where it goes, cut to its bounds; its text is in place inside it.
-  expect(log.takeStarting(Array<String>("box", "frame", "clip", "ticks"))).toEqual("box 1 = clear, border 0 separator, radius 0, shadow none, opacity 50%, turned 90, animated 400ms linear\nbox 3 = clear, border 0 separator, radius 4, shadow none\nframe 3 = 0,0 100x0\nclip 3 on\nframe 4 = 0,0 100x20\nticks");
+  expect(log.takeStarting(Array<String>("box", "frame", "clip", "ticks"))).toEqual("box 1 = clear, border 0 separator, radius 0, shadow none, opacity 50%, animated 400ms linear\nbox 3 = clear, border 0 separator, radius 4, shadow none\nframe 3 = 0,0 100x0\nclip 3 on\nframe 4 = 0,0 100x20\nticks");
   let window = host.windows[0];
   window.tick(10);
   window.tick(10.2);
   window.tick(10.4);
-  // It grows open while the text below it moves down, a step each tick.
-  expect(log.takeStarting(Array<String>("frame", "clip", "ticks"))).toEqual("frame 2 = 0,0 100x20\nframe 3 = 0,0 100x0\nframe 2 = 0,10 100x20\nframe 3 = 0,0 100x10\nframe 2 = 0,20 100x20\nframe 3 = 0,0 100x20\nclip 3 off\nticks end");
+  // It grows open while the text below it moves down and the box turns, a step each tick.
+  expect(log.takeStarting(Array<String>("frame", "clip", "turn", "ticks"))).toEqual("frame 2 = 0,0 100x20\nframe 3 = 0,0 100x0\nturn 1 = 100%, 0\nframe 2 = 0,10 100x20\nframe 3 = 0,0 100x10\nturn 1 = 100%, 45\nframe 2 = 0,20 100x20\nframe 3 = 0,0 100x20\nclip 3 off\nturn 1 = 100%, 90\nticks end");
   app.animate((): void => open.set(false), Animation({ duration: 0.4, curve: Curve.linear }));
   host.runLater();
   window.tick(20);

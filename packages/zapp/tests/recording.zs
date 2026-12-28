@@ -2,10 +2,11 @@
 // per call, and lets a test act as the user (press, edit, submit, resize,
 // close, change the window's state). Nothing here touches AppKit.
 
+import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, PressableRole, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -503,6 +504,11 @@ struct PressHook {
   run: @thread(main) (state: Interaction) => void;
 }
 
+struct PointerHook {
+  view: usize;
+  run: @thread(main) (step: PointerStep) => void;
+}
+
 struct DropHook {
   view: usize;
   over: @thread(main) (over: boolean) => void;
@@ -585,6 +591,7 @@ export class RecordingWindow implements NativeWindow {
   private hooks: Array<Hook>;
   private edits: Array<EditHook>;
   private interactions: Array<PressHook>;
+  private pointers: Array<PointerHook>;
   private drops: Array<DropHook>;
   private toggles: Array<ToggleHook>;
   private slides: Array<SlideHook>;
@@ -616,6 +623,7 @@ export class RecordingWindow implements NativeWindow {
     this.hooks = Array<Hook>();
     this.edits = Array<EditHook>();
     this.interactions = Array<PressHook>();
+    this.pointers = Array<PointerHook>();
     this.drops = Array<DropHook>();
     this.toggles = Array<ToggleHook>();
     this.slides = Array<SlideHook>();
@@ -672,6 +680,19 @@ export class RecordingWindow implements NativeWindow {
   // Acting as the user. A view is its ViewId's index, as the log shows it.
   function press(view: usize): void {
     this.fire("press", view);
+  }
+
+  // The pointer went down on a pressable, moved while it's held, or, `ended`,
+  // was let go: `x` points to the right of where it went down, at `time`.
+  function dragPress(view: usize, x: f32, time: f64, ended: boolean): void {
+    let index: usize = 0;
+    while (index < this.pointers.length) {
+      if (this.pointers[index].view == view && !this.shown.removed[view]) {
+        const run = this.pointers[index].run;
+        run(PointerStep({ x: x, y: 0, time: time, ended: ended }));
+      }
+      index = index + 1;
+    }
   }
 
   // As a page's web process ending: it crashed, or the system reclaimed it.
@@ -1442,9 +1463,11 @@ export class RecordingWindow implements NativeWindow {
 
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
     const faded = box.opacity < 1 ? `, opacity ${i32(box.opacity * 100)}%` : "";
-    const scaled = box.scale != 1 ? `, scale ${i32(box.scale * 100)}%` : "";
-    const turned = box.rotate != 0 ? `, turned ${i32(box.rotate)}` : "";
-    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}${faded}${scaled}${turned}${animated(in animation)}`);
+    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}${faded}${animated(in animation)}`);
+  }
+
+  function setTurn(view: ViewId, scale: f32, degrees: f32): void {
+    this.record(`turn ${view.index} = ${i32(math.floor(scale * 100 + 0.5))}%, ${i32(math.floor(degrees + 0.5))}`);
   }
 
   function setFont(view: ViewId, in font: Font): void {
@@ -1496,6 +1519,10 @@ export class RecordingWindow implements NativeWindow {
     };
     this.record(`${name} ${view.index} in ${parent.index}`);
     return view;
+  }
+
+  function trackPointer(inout this, view: ViewId, moved: @thread(main) (step: PointerStep) => void): void {
+    this.pointers.push(PointerHook({ view: view.index, run: moved }));
   }
 
   function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId {
@@ -1759,6 +1786,7 @@ function curveName(curve: Curve): String {
     easeIn => return "ease in";
     easeOut => return "ease out";
     easeInOut => return "ease in out";
+    spring(bounce) => return `spring ${i32(math.floor(bounce * 100 + 0.5))}%`;
   }
 }
 

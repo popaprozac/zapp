@@ -345,6 +345,11 @@ export enum Curve {
   easeIn,       // starts slow
   easeOut,      // ends slow
   easeInOut,    // starts and ends slow
+  // Like a weight on a spring: it gets there around `duration`, and passes it
+  // by more the closer this is to 1 before it settles. At 0 it doesn't pass
+  // it. Turned back on its way, it keeps its speed. What can't bounce, an
+  // opacity or a color, ends slow instead.
+  spring f64,
 }
 
 // A text style, which each platform sizes its own way, the system font at a
@@ -442,6 +447,14 @@ export struct Interaction {
   hovered: boolean;
   pressed: boolean;
   focused: boolean;
+}
+
+// Where the pointer is while it's held down on a pressable.
+export struct PointerStep {
+  x: f32;           // how far it has gone since it went down, in points
+  y: f32;
+  time: f64;        // when, in seconds
+  ended: boolean;   // it was let go there, or the platform took it away
 }
 
 // What a pressable is to a screen reader. A disclosure is a button that opens
@@ -647,6 +660,9 @@ export trait NativeWindow {
   // reports changes. Disabled, it takes no press, hover, or focus. With a role
   // that's on or off, or open or closed, setOn says which.
   function addPressable(inout this, parent: ViewId, role: PressableRole, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId;
+  // Runs `moved` as the pointer goes down on a pressable, with each move until
+  // it's let go, wherever that is, and then. A press it ends with comes first.
+  function trackPointer(inout this, view: ViewId, moved: @thread(main) (step: PointerStep) => void): void;
   // A view that takes files dragged onto it and holds one container, which
   // fills it: `over` true when a drag carrying files comes over it, false
   // when it leaves or drops; `dropped` with the files' paths on a drop.
@@ -688,7 +704,12 @@ export trait NativeWindow {
   function setSelection(view: ViewId, index: usize): void;      // a choice's, a list's or a tab view's; past its options or rows, none (a tab view keeps its tab)
   // A container's paint, or the content's: then only the window's background,
   // the platform's when clear. With an animation, its opacity changes over it.
+  // All of a box but its scale and turn, which core steps with setTurn. No
+  // animation given here or to setOpacity is a spring.
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void;
+  // Draws a painted container `scale` its size and turned that many degrees
+  // clockwise, around its middle.
+  function setTurn(view: ViewId, scale: f32, degrees: f32): void;
   function setFont(view: ViewId, in font: Font): void;           // a text's, or an image's symbol's size and weight
   function setTextColor(view: ViewId, in color: Color): void;    // a text's, or a bare field's
   // Takes the frame, the background and the focus ring off a text field or a
