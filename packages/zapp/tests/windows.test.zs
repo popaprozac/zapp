@@ -8,7 +8,7 @@ import { Icon, Symbol } from "../src/icon.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { NavigationTarget } from "../src/navigation.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
-import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, schemeOf } from "../src/shared/files.zs";
+import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, placeOf, schemeOf } from "../src/shared/files.zs";
 import { keysText, modifiersOf } from "../src/shared/keys.zs";
 import { ListedItem, isLineOf, listOf } from "../src/shared/listed.zs";
 import names from "../src/shared/names.h";
@@ -67,6 +67,21 @@ test "an address's scheme and host" {
   expect(hostOf("https://Example.com?q")).toEqual("example.com");
   expect(hostOf("https://app:80@evil.com/") == "app").toEqual(false);
   expect(hostOf("mailto:a@b.c")).toEqual("");
+}
+
+function placed(in address: String): String {
+  match (attempt placeOf(in address)) {
+    success(place) => return `${place.secure} ${place.host} ${place.port} ${place.path}`;
+    failure(problem) => return problem;
+  }
+}
+
+test "a download's address has a server, a port and a path" {
+  expect(placed("https://example.com/notes/update.json")).toEqual("true example.com 443 /notes/update.json");
+  expect(placed("http://127.0.0.1:8123/a%20b?c")).toEqual("false 127.0.0.1 8123 /a%20b?c");
+  expect(placed("https://example.com")).toEqual("true example.com 443 /");
+  expect(placed("https://example.com:70000/")).toEqual("its port is wrong");
+  expect(placed("ftp://example.com/")).toEqual("it isn't a web address");
 }
 
 test "scripts and stylesheets have their exact type" {

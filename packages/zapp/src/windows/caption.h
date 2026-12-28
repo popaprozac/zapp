@@ -184,29 +184,43 @@ static inline float zapp_buttons_height(int32_t window) { return zapp_buttons_wi
 // the press: all of it when there are no buttons, else as far down as they go.
 static bool win_title_holds(win_window *w, float y) { return w->title == ZAPP_BARE || (w->title == ZAPP_FLOATING && y < zapp_buttons_height(w->number)); }
 
+// Has every movement of the mouse come to the window as WM_INPUT, whoever has the
+// mouse: a timer ticks some 60 times a second, and a mouse moves up to 8000.
+// shortcut: a process has one of these for the mouse, so an app that has its own
+// loses it to a drag; put that one back when an app needs it.
+static void win_mouse_heard(HWND handle, bool on) {
+  RAWINPUTDEVICE mouse = { 1, 2, on ? RIDEV_INPUTSINK : RIDEV_REMOVE, on ? handle : NULL };   // 1, 2: a mouse
+  RegisterRawInputDevices(&mouse, 1, sizeof mouse);
+}
+
 // Once the mouse has gone far enough Windows moves it, asked as WPF's
 // DragMove does. Not before: it would keep the clicks that follow, and with
-// them a double click. Windows first waits up to half a second for a mouse
-// move, and the page gets those, so it's given one. If the button comes up
-// before the move begins, the page hears that too, and the move would follow
-// the mouse with no button down, so this ends it.
+// them a double click. In an app with WinUI the mouse stays with the view or
+// the page that was pressed, and the move hears nothing of it: it's told here,
+// each time the mouse moves (win_mouse_heard) and at each tick, or the window
+// would stand still until the button comes up. It's told of that too.
 static void CALLBACK win_pull(HWND handle, UINT message, UINT_PTR id, DWORD now) {
-  (void)message; (void)now;
+  (void)now;
   win_window *w = (win_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
   GUITHREADINFO state = {.cbSize = sizeof state};
   bool moving = GetGUIThreadInfo(GetCurrentThreadId(), &state) && (state.flags & GUI_INMOVESIZE);
   bool held = GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) < 0;
   POINT at;
+  if (message == WM_INPUT && !moving) return;   // one left from a move that ended
   GetCursorPos(&at);
   if (!w || !held) {
     KillTimer(handle, id);
     if (moving) PostMessageW(handle, WM_LBUTTONUP, 0, 0);
     return;
   }
+  if (moving) PostMessageW(handle, WM_MOUSEMOVE, MK_LBUTTON, 0);   // it reads where the mouse is by itself
   if (moving || (abs(at.x - w->pulled.x) < GetSystemMetrics(SM_CXDRAG) && abs(at.y - w->pulled.y) < GetSystemMetrics(SM_CYDRAG))) return;
   ReleaseCapture();
   PostMessageW(handle, WM_MOUSEMOVE, MK_LBUTTON, 0);
-  SendMessageW(handle, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
+  win_mouse_heard(handle, true);
+  SendMessageW(handle, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);   // returns once it's moved
+  win_mouse_heard(handle, false);
+  KillTimer(handle, id);   // Escape ends it with the button still down
 }
 static inline void zapp_drag(int32_t window) {
   win_window *w = win_find(window);

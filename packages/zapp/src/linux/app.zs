@@ -37,6 +37,10 @@ internal function appId(): String {
   return said("app-id");
 }
 
+export function zapp_app_version(): String {   // zapp.json's app.version, or ""
+  return said("app-version");
+}
+
 // zapp.json's app.urlSchemes, one on each line of the file url-schemes there.
 internal function appSchemes(): String {
   return said("url-schemes");

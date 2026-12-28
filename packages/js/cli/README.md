@@ -233,7 +233,7 @@ the pages, [for this computer](#on-linux).
 |---|---|
 | `app.id` | The bundle identifier. Required. |
 | `app.name` | The bundle's name, shown in the menu bar and Finder. `z.json`'s target name when left out. |
-| `app.version` | The app's version, three numbers like `"1.2.0"`, shown in Finder and the About panel. Optional. |
+| `app.version` | The app's version, three numbers like `"1.2.0"`, shown in Finder and the About panel, and what `appVersion()` answers in the app. Optional. |
 | `app.icon` | The app's icon: a square `.png`, at least 1024 by 1024 pixels, for any platform. On macOS it becomes an `.icns`. macOS 26 and later round its corners; for older ones, draw the rounded shape in the image. Optional. |
 | `app.macos.icon` | The icon on macOS, in place of `app.icon`: a `.png`, or a `.icon` from Apple's Icon Composer, whose layers macOS 26 and later draw as glass and in the user's light, dark or tinted style. A `.icon` takes Xcode 26 or later to build; older macOS gets a flat `.icns` made from it. Optional. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
@@ -250,8 +250,7 @@ It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
 runs from anywhere on this Mac, or on Windows and Linux from beside the
 executable. To give it to others, use `zapp package`.
 
-On Windows, links go to the copy of the app that started last, and
-`app.updates` does nothing yet. An
+On Windows, links go to the copy of the app that started last. An
 app whose `z.json` has `"platform": "macos"` can't build there: take
 `"platform"` and `"minimumVersion"` out of its `"target"`. `zapp create` leaves
 them out when it runs on Windows. All of that is so on Linux too, except for
@@ -366,8 +365,7 @@ from the PC, and Windows 11 has it.
 The setup is one file that starts by itself, so an app that links a .dll of its
 own can't be packaged this way.
 
-Apps don't take updates on Windows yet; `zapp package` can already make the
-files for them. For that, set `app.updates`, then make the app's key, once:
+For [updates](#updates), set `app.updates`, then make the app's key, once:
 
 ```sh
 zapp update-key
@@ -375,11 +373,13 @@ zapp update-key
 
 It puts the public half in `zapp.json` and the private half in
 `.zapp/keys/<app.id>.pem` in your user folder. Keep a copy of that file
-somewhere safe, and out of the project: anyone who has it can sign an update.
+somewhere safe, and out of the project: anyone who has it can sign an update,
+and without it the copies people have can't update.
 On a build server, put its text in `ZAPP_UPDATE_KEY`. `zapp package` then fills
 `build/updates` with the setup, a patch from the release `app.updates` serves,
 and `update-windows-arm64.json` or `update-windows-x64.json`, a signed listing
-of both.
+of both. Upload that listing last. Only an app that a setup installed takes
+updates.
 
 ### On Linux
 
@@ -443,7 +443,8 @@ add each version's files to it. The address is then
 keeps the address it was built with, so don't use `releases/latest/download`:
 it moves to whatever the repository releases next.
 
-`zapp package` then also fills `build/updates`:
+`zapp package` then also fills `build/updates`, on a Mac with these files and on
+Windows with [its own](#on-windows):
 
 - `Notes-1.1.0.update`: the whole app, compressed.
 - `Notes-1.0.0-to-1.1.0.update`: a patch, with only what changed since the
@@ -495,12 +496,14 @@ whole app when it's older or the patch doesn't work. It installs only an app
 that's whole, has the same `app.id`, is signed by the same developer, and says
 it's the version that was offered, so the host need not be trusted. When the
 new version doesn't start, the old one comes back and doesn't offer that
-version again.
+version again. On Windows, the same developer means the key: the listing is
+signed with it, and has the hash of all the rest.
 
 A copy that can't write to its own folder, such as one run from the disk
 image or in `/Applications` for a user who isn't an administrator, throws an
 `UpdateError` from `checkForUpdate`; link to your download there. `zapp dev`,
-`zapp build` and `zapp package --unsigned` make apps that take no updates.
+`zapp build` and, on a Mac, `zapp package --unsigned` make apps that take no
+updates.
 Save what must not be lost from a window's `onCloseRequest`: `installUpdate`
 asks each window first, as quitting does.
 

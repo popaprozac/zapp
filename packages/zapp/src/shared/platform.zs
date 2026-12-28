@@ -14,7 +14,7 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { answerText, noticeOf, showNotice, systemName, trashName } from "./system.zs";
+import { answerText, appVersion as ownVersion, deleteUpdateFolder as deleteFolder, download as downloadFile, noticeOf, prepareUpdate as prepare, readListing as listingIn, replaceApp as replace, showNotice, trashName, updateFolder as workFolder, updateSource as updatesFrom } from "./system.zs";
 
 @thread(main)
 export struct SharedPlatform implements Platform {
@@ -137,39 +137,40 @@ export struct SharedPlatform implements Platform {
     native.zapp_notice_remove(id);
   }
 
-  // None, so the app looks for no updates and calls nothing below.
+  function appVersion(): String {
+    return ownVersion();
+  }
+
   function updateSource(): Option<UpdateSource> {
-    return Option.none;
+    return updatesFrom();
   }
 
   function updateFolder(): String throws UpdateError {
-    throw UpdateError({ message: noUpdates() });
+    return try workFolder();
   }
 
-  function deleteUpdateFolder(path: String): void {}
+  function deleteUpdateFolder(path: String): void {
+    deleteFolder(path);
+  }
 
   async function download(move this, address: String, path: String, progress: @thread(main) (got: u64) => void): void throws UpdateError {
-    throw UpdateError({ message: noUpdates() });
+    try await downloadFile(address, path, progress);
   }
 
   function readListing(path: String): String throws UpdateError {
-    throw UpdateError({ message: noUpdates() });
+    return try listingIn(path);
   }
 
   async function prepareUpdate(move this, update: UpdateFile): void throws UpdateError {
-    throw UpdateError({ message: noUpdates() });
+    try await prepare(update);
   }
 
   async function replaceApp(move this, app: String, version: String, exe: String): void throws UpdateError {
-    throw UpdateError({ message: noUpdates() });
+    try await replace(app, version, exe);
   }
 }
 
 @thread(main)
 function existing(in path: String): void throws ShellError {
   if (native.zapp_exists(path) == 0) throw ShellError({ message: `no file at ${path}` });
-}
-
-function noUpdates(): String {
-  return `App updates aren't on ${systemName} yet`;
 }

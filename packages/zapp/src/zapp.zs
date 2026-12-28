@@ -315,6 +315,13 @@ export function appActive(): boolean {
   }
 }
 
+// zapp.json's app.version, like "1.2.0", for an About page and the like. "" when
+// the app has none, and in one that zapp didn't build.
+@thread(main)
+export function appVersion(): String {
+  return platform().appVersion();
+}
+
 // Tracked: the corner of a card and the like, App.theme's or else the
 // platform's own, for a component's box: `radius: cornerRadius()`.
 @thread(main)

@@ -183,6 +183,8 @@ export trait Platform {
   // Takes the app's notification `id` out of the system's list, and one not
   // shown yet; an id it doesn't have is left alone.
   function removeNotification(in id: String): void;
+  // zapp.json's app.version, or "".
+  function appVersion(): String;
   // None when this copy takes no updates: only a signed `zapp package` does.
   function updateSource(): Option<UpdateSource>;
   // An empty folder on the app's disk to make an update in. Throws when the

@@ -1,8 +1,8 @@
 // What each platform has its own of: its looks, its words and keys, its pages,
-// and how they and notifications talk; also native.h's functions that answer
-// with text, as Strings. The one file here that names a platform, but for the
-// imports of Linux's native.zs; each exports the same names. As in target.zs,
-// only the target's is opened.
+// how they and notifications talk, and its updates; also native.h's functions
+// that answer with text, as Strings. The one file here that names a platform,
+// but for the imports of Linux's native.zs; each exports the same names. As in
+// target.zs, only the target's is opened.
 
 import { target } from "std/target";
 
@@ -31,6 +31,12 @@ export { actOnPage, answerPage, askPage, forwardPage, openPage, runInPage, setPa
 export { zapp_page_act as actOnPage, zapp_answer as answerPage, zapp_page_ask as askPage, zapp_forward as forwardPage, zapp_page as openPage, zapp_page_script as runInPage, zapp_page_start as setPageStart, zapp_page_zoom as zoomPage } from "../linux/native.zs";
 
 @if(target.windows)
+export { deleteUpdateFolder, download, prepareUpdate, readListing, replaceApp, updateFolder, updateSource } from "../windows/updates.zs";
+
+@if(target.linux)
+export { deleteUpdateFolder, download, prepareUpdate, readListing, replaceApp, updateFolder, updateSource } from "../linux/updates.zs";
+
+@if(target.windows)
 export { noticeOf } from "../windows/toast.zs";
 
 @if(target.linux)
@@ -43,7 +49,7 @@ export { badgeText, keyCode, quitTitle, roleKeys, systemName, trashName } from "
 export { badgeText, keyCode, quitTitle, roleKeys, systemName, trashName } from "../linux/words.zs";
 
 @if(target.windows)
-export { answerText, appName, eventText, fontFamily, resourceFolder, screenName, serverUrl, showNotice } from "../windows/texts.zs";
+export { answerText, appName, appVersion, eventText, fontFamily, resourceFolder, screenName, serverUrl, showNotice } from "../windows/texts.zs";
 
 @if(target.linux)
-export { zapp_got as answerText, zapp_app_name as appName, zapp_event_text as eventText, zapp_font_family as fontFamily, zapp_folder as resourceFolder, zapp_screen_name as screenName, zapp_dev_url as serverUrl, zapp_notice_show as showNotice } from "../linux/native.zs";
+export { zapp_got as answerText, zapp_app_name as appName, zapp_app_version as appVersion, zapp_event_text as eventText, zapp_font_family as fontFamily, zapp_folder as resourceFolder, zapp_screen_name as screenName, zapp_dev_url as serverUrl, zapp_notice_show as showNotice } from "../linux/native.zs";

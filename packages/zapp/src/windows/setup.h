@@ -123,12 +123,13 @@ static bool win_folder_move(const wchar_t *from, const wchar_t *to) {
   return false;
 }
 
-// Writes the files packed in this .exe to `folder`, and the .exe's name to `p`.
-static bool win_unpack(HRSRC packed, const wchar_t *folder, win_product *p) {
+// Writes the files packed in a setup to `folder`, and the .exe's name to `p`.
+// `from` is that setup, or NULL for this .exe.
+static bool win_unpack(HMODULE from, HRSRC packed, const wchar_t *folder, win_product *p) {
   __typeof__(&CreateDecompressor) create = WIN_FROM(L"cabinet.dll", CreateDecompressor);
   __typeof__(&Decompress) decompress = WIN_FROM(L"cabinet.dll", Decompress);
-  void *data = LockResource(LoadResource(NULL, packed));
-  DWORD size = SizeofResource(NULL, packed);
+  void *data = LockResource(LoadResource(from, packed));
+  DWORD size = SizeofResource(from, packed);
   DECOMPRESSOR_HANDLE with = NULL;
   SIZE_T all = 0;
   if (!create || !decompress || !create(COMPRESS_ALGORITHM_LZMS, NULL, &with)) return false;
@@ -201,6 +202,12 @@ static uint64_t win_exe_version(const wchar_t *exe, wchar_t version[64]) {
   if (!read || !find || !read(exe, 0, sizeof info, info) || !find(info, L"\\", (void **)&fixed, &size) || !fixed) return 0;
   swprintf(version, 64, L"%u.%u.%u", HIWORD(fixed->dwFileVersionMS), LOWORD(fixed->dwFileVersionMS), HIWORD(fixed->dwFileVersionLS));
   return (uint64_t)fixed->dwFileVersionMS << 32 | fixed->dwFileVersionLS;
+}
+static inline const char *zapp_app_version(void) {
+  wchar_t own[2048], version[64];
+  GetModuleFileNameW(NULL, own, 2048);
+  win_reads(win_exe_version(own, version) ? version : L"");   // zapp writes 0.0.0 in an app that has none
+  return win_read;
 }
 static uint64_t win_folder_size(const wchar_t *folder) {
   wchar_t path[2048];
@@ -290,7 +297,7 @@ static void win_install(win_product *p, HRSRC packed) {
   CreateDirectoryW(exe, NULL);   // Programs, which a new account doesn't have
   win_folder_delete(fresh);
   bool there = GetFileAttributesW(p->place) != INVALID_FILE_ATTRIBUTES;
-  bool good = win_unpack(packed, fresh, p);
+  bool good = win_unpack(NULL, packed, fresh, p);
   swprintf(exe, 1300, L"%ls\\%ls", p->place, p->exe);
   win_copy_name(exe, name);
   bool open = FindWindowW(L"ZappApp", name);
@@ -378,6 +385,9 @@ static void win_uninstall(win_product *p) {
       swprintf(folder, 1024, L"%ls\\%ls", data, win_app_id());
       win_folder_gone(folder);
     }
+    wchar_t updates[1040];
+    swprintf(updates, 1040, L"%ls.update", p->place);   // a version that was never installed
+    win_folder_delete(updates);
     // Last, so an uninstall that stops halfway can be started again.
     if (win_folder_gone(p->place)) RegDeleteTreeW(HKEY_CURRENT_USER, p->listed);
     else {
@@ -474,11 +484,52 @@ static void win_setup(void) {
   ExitProcess(0);
 }
 
+// What updates.zs asks for and tells. Z can't ask Windows for UTF-16 text or a
+// number through a buffer, and a setup's files are read here anyway, before the
+// app starts.
+
+// What the app knows of itself, a line each: the listing's address and its
+// key's public half, which zapp package puts in the .exe as its texts 4 and 5;
+// the app's id; its version, and Windows'; the version that didn't start; and
+// the app's folder. "" for a copy that takes no updates: one without an address
+// or a key, or that no setup put where it is.
+static inline const char *win_update_here(void) {
+  win_product p = { 0 };
+  wchar_t address[1024], key[200], exe[2048], own[2048], version[64], failed[64] = L"", all[4096] = L"";
+  OSVERSIONINFOW os = { .dwOSVersionInfoSize = sizeof os };
+  DWORD size = sizeof failed;
+  GetModuleFileNameW(NULL, own, 2048);
+  if (LoadStringW(GetModuleHandleW(NULL), 4, address, 1024) && LoadStringW(GetModuleHandleW(NULL), 5, key, 200) && win_product_read(&p) && win_listed_exe(&p, exe) && !_wcsicmp(exe, own) && GetVersionExW(&os)) {
+    win_exe_version(own, version);
+    RegGetValueW(HKEY_CURRENT_USER, p.listed, WIN_FAILED, RRF_RT_REG_SZ, NULL, failed, &size);
+    swprintf(all, 4096, L"%ls\n%ls\n%ls\n%ls\n%lu.%lu.%lu\n%ls\n%ls", address, key, win_app_id(), version, os.dwMajorVersion, os.dwMinorVersion, os.dwBuildNumber, failed, p.place);
+  }
+  win_reads(all);
+  return win_read;
+}
+// What the server answered; 0 when it isn't known.
+static inline DWORD win_http_status(HINTERNET request) {
+  DWORD status = 0, size = sizeof status;
+  WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &status, &size, NULL);
+  return status;
+}
+// Writes the app that's in the setup at `setup` to `folder`. On any thread.
+static inline int32_t win_update_unpack(const char *setup, const char *folder) {
+  win_product p = { 0 };
+  wchar_t *file = win_path(setup), *to = win_path(folder);
+  HMODULE from = LoadLibraryExW(file, NULL, LOAD_LIBRARY_AS_DATAFILE);   // none of it runs
+  HRSRC packed = from ? FindResourceW(from, MAKEINTRESOURCEW(1), WIN_SETUP_TYPE) : NULL;
+  bool good = packed && win_unpack(from, packed, to, &p);
+  if (from) FreeLibrary(from);
+  free(file);
+  free(to);
+  return good;
+}
 // Puts the app in the folder `app` in this one's place once this one quits, and
 // starts it; 0 when that can't be. `version` is what it says it is, and `exe`
 // its .exe's name.
-static inline int32_t zapp_update_install(const char *app, const char *version, const char *exe) {
-  wchar_t *from = win_wide(app), *is = win_wide(version), *name = win_wide(exe);
+static inline int32_t win_update_install(const char *app, const char *version, const char *exe) {
+  wchar_t *from = win_path(app), *is = win_wide(version), *name = win_wide(exe);
   bool starts = win_update_start(from, is, name);
   free(from);
   free(is);

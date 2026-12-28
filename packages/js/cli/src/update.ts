@@ -37,7 +37,7 @@ export type Release = {
   size?: number;
   sha256?: string;
   patch?: { version: string; file: string; size?: number; sha256?: string };
-  for?: string; // the app's id and this listing's name, so another app's or system's isn't taken for it
+  listing?: string; // the app's id and this listing's name, so another app's or system's isn't taken for it
   app?: string; // the hash of the app this makes, as appHash gives it
   exe?: string; // its .exe
 };
