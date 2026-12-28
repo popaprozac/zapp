@@ -143,7 +143,7 @@ test "a box that paints nothing has no style, and a border alone has one" {
   const bare = Box({ radius: 8 });
   expect(boxLook(in bare, false)).toEqual("");
   const edged = Box({ border: Border({ width: 1.5, color: Color.rgb(Rgb({ red: 0.8, green: 0, blue: 0 })) }) });
-  expect(boxLook(in edged, false)).toEqual(`${opening}"Border"><Setter Property="Background" Value="Transparent"/><Setter Property="CornerRadius" Value="0"/><Setter Property="BorderThickness" Value="1.5"/><Setter Property="BorderBrush" Value="#FFCC0000"/></Style>`);
+  expect(boxLook(in edged, false)).toEqual(`${opening}"Border"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="1.5"/><Setter Property="BorderBrush" Value="#FFCC0000"/></Style>`);
 }
 
 test "a list's rows are as tall as the app says" {

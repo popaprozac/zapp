@@ -189,7 +189,7 @@ function paneIcon(right: boolean): gnome.GObject {
 function pressable(window: i32, view: i32): gnome.GObject {
   const made = canvas(window, view, gnome.GTK_ACCESSIBLE_ROLE_BUTTON);
   gnome.gtk_widget_set_focusable(made, 1);
-  gnome.gtk_widget_add_css_class(made, "zapp-focus");
+  gnome.gtk_widget_add_css_class(made, "zapp-press");
   const over = gnome.gtk_event_controller_motion_new();
   gnome.gtk_event_controller_motion_on_enter(over, move (self, x, y) => mark(window, view, names.ZAPP_OVER, true));
   gnome.gtk_event_controller_motion_on_leave(over, move (self) => mark(window, view, names.ZAPP_OVER, false));
@@ -617,7 +617,7 @@ export function zapp_tint(window: i32, view: i32, in look: String): void {
   }
 }
 
-export function zapp_box(window: i32, view: i32, in look: String, rise: f32, radius: f32, edge: f32, cuts: i32): void {
+export function zapp_box(window: i32, view: i32, in look: String, rise: f32, radius: f32, edge: f32, cuts: i32, seconds: f64): void {
   match (viewAt(window, view)) {
     some(own) => {
       let boxed = own;
@@ -633,13 +633,14 @@ function clip(in view: LinuxView, on: i32): void {
   gnome.gtk_widget_set_overflow(view.outer, on != 0 ? gnome.GTK_OVERFLOW_HIDDEN : gnome.GTK_OVERFLOW_VISIBLE);
 }
 
-export function zapp_fade(window: i32, view: i32, opacity: f64, seconds: f64, curve: i32): void {
+export function zapp_fade(window: i32, view: i32, opacity: f64, scale: f64, seconds: f64, curve: i32): void {
   match (viewAt(window, view)) {
     some(own) => {
       let faded = own;
       const eased = curve == names.ZAPP_LINEAR ? "linear" : curve == names.ZAPP_EASE_IN ? "ease-in" : curve == names.ZAPP_EASE_OUT ? "ease-out" : "ease-in-out";
       const moves = seconds > 0 ? `transition:all ${seconds}s ${eased};` : "";
-      const look = seconds > 0 || opacity < 1 ? `opacity:${opacity};${moves}` : "";
+      const sized = scale != 1 ? `transform:scale(${scale});` : "";
+      const look = seconds > 0 || opacity < 1 || scale != 1 ? `opacity:${opacity};${sized}${moves}` : "";
       faded.fade = dress(own.outer, copy own.fade, in look);
     }
     none => {}

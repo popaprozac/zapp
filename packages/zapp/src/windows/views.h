@@ -71,12 +71,30 @@ static void win_size(void *element, float left, float top, float width, float he
   f->v->put_Height(f, height > 0 ? height : 0);
   win_release(f);
 }
+// A scaled view keeps its middle in place.
+static void win_center(win_view *v) {
+  IUIElement *e = WIN_AS(IUIElement, v->element);
+  if (e) e->v->put_CenterPoint(e, (Windows_Foundation_Numerics_Vector3){ v->width / 2, v->height / 2, 0 });
+  win_release(e);
+}
+static void win_round(void *border, float radius) {
+  IBorder *shape = WIN_AS(IBorder, border);
+  if (shape) shape->v->put_CornerRadius(shape, (Microsoft_UI_Xaml_CornerRadius){ radius, radius, radius, radius });
+  win_release(shape);
+}
 // A container's paint, and the shape it cuts its views to, follow its size.
+// As in CSS, a corner is at most half of it: WinUI draws an oval for more.
 static void win_box_size(win_view *v) {
-  if (v->paint) win_size(v->paint, 0, 0, v->width, v->height);
+  float round = fminf(v->round, fminf(v->width, v->height) / 2);
+  if (v->scales) win_center(v);
+  if (v->paint) {
+    win_size(v->paint, 0, 0, v->width, v->height);
+    win_round(v->paint, round);
+  }
   if (v->cut) {
     float width = v->width - 2 * v->edge, height = v->height - 2 * v->edge;
     win_size(v->cut, v->edge, v->edge, width, height);
+    win_round(v->cut, v->cuts && round > v->edge ? round - v->edge : 0);
     win_cut(v->cut, v->cuts, 0, 0, width, height);
   }
   if (v->clipped) win_cut(v->element, true, 0, 0, v->width, v->height);
@@ -114,10 +132,29 @@ static void win_use_style(void *element, const char *xaml) {
   win_release(style);
 }
 
+// False once the user has turned animations off.
+static bool win_moves(void) {
+  BOOL moves = TRUE;
+  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
+  return moves;
+}
+// A box's next background comes in over `seconds`.
+static void win_blend(void *paint, double seconds) {
+  void *made = seconds > 0 && win_moves() ? win_new(L"Microsoft.UI.Xaml.BrushTransition") : NULL;
+  IBrushTransition *blend = WIN_AS(IBrushTransition, made);
+  IBorder *border = WIN_AS(IBorder, paint);
+  if (blend) blend->v->put_Duration(blend, (Windows_Foundation_TimeSpan){ (int64_t)(seconds * 1e7) });
+  border->v->put_BackgroundTransition(border, made);
+  win_release(border);
+  win_release(blend);
+  win_release(made);
+}
+
 // What a container paints under its views: `look` is a Border's <Style>, or
 // "" for nothing. `rise` is how high it sits over its shadow. `cuts` keeps
 // its views to its shape, inside a border `edge` wide, with round corners.
-static inline void zapp_box(int32_t window, int32_t view, const char *look, float rise, float radius, float edge, int32_t cuts) {
+// A new background takes `seconds` to come in.
+static inline void zapp_box(int32_t window, int32_t view, const char *look, float rise, float radius, float edge, int32_t cuts, double seconds) {
   win_window *w = win_find(window);
   win_view *v = win_at(w, view);
   if (!v) return;
@@ -134,6 +171,7 @@ static inline void zapp_box(int32_t window, int32_t view, const char *look, floa
     win_release(children);
   }
   if (v->paint) {
+    win_blend(v->paint, seconds);
     win_use_style(v->paint, *look ? look : "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Border'/>");
     IUIElement *e = WIN_AS(IUIElement, v->paint);
     Windows_Foundation_Numerics_Vector3 up = { 0, 0, rise };
@@ -161,26 +199,18 @@ static inline void zapp_box(int32_t window, int32_t view, const char *look, floa
     win_append(v->element, v->cut);
   }
   v->edge = edge;
+  v->round = radius;
   v->cuts = cuts;
   if (v->cut) {
-    float round = cuts && radius > edge ? radius - edge : 0;
-    IBorder *shape = WIN_AS(IBorder, v->cut);
-    shape->v->put_CornerRadius(shape, (Microsoft_UI_Xaml_CornerRadius){ round, round, round, round });
-    win_release(shape);
     IFrameworkElement *f = WIN_AS(IFrameworkElement, v->inside);
     f->v->put_Margin(f, (Microsoft_UI_Xaml_Thickness){ -edge, -edge, 0, 0 });
     win_release(f);
   }
   win_box_size(v);
 }
-// False once the user has turned animations off.
-static bool win_moves(void) {
-  BOOL moves = TRUE;
-  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
-  return moves;
-}
-// An animation of an opacity to `opacity`, which the system's compositor runs.
-static void *win_fading(double opacity, double seconds, int32_t curve) {
+// An animation of a view's opacity, or of its scale, to `to`, which the
+// system's compositor runs.
+static void *win_easing(bool scales, double to, double seconds, int32_t curve) {
   static ICompositor *compositor;
   void *made = NULL, *eases = NULL;
   if (!compositor) {
@@ -196,32 +226,46 @@ static void *win_fading(double opacity, double seconds, int32_t curve) {
   float leaves = curve == ZAPP_EASE_IN || curve == ZAPP_EASE_IN_OUT ? 0.42f : 0;
   float arrives = curve == ZAPP_EASE_OUT || curve == ZAPP_EASE_IN_OUT ? 0.58f : 1;
   compositor->v->CreateCubicBezierEasingFunction(compositor, (Windows_Foundation_Numerics_Vector2){ leaves, 0 }, (Windows_Foundation_Numerics_Vector2){ arrives, 1 }, &eases);
-  compositor->v->CreateScalarKeyFrameAnimation(compositor, &made);
+  if (scales) compositor->v->CreateVector3KeyFrameAnimation(compositor, &made);
+  else compositor->v->CreateScalarKeyFrameAnimation(compositor, &made);
   IScalarKeyFrameAnimation *fade = WIN_AS(IScalarKeyFrameAnimation, made);
+  IVector3KeyFrameAnimation *grow = WIN_AS(IVector3KeyFrameAnimation, made);
   IKeyFrameAnimation *frames = WIN_AS(IKeyFrameAnimation, made);
   ICompositionAnimation2 *aimed = WIN_AS(ICompositionAnimation2, made);
-  if (fade && frames && aimed) {
-    HSTRING target = win_string(L"Opacity");
-    fade->v->InsertKeyFrame2(fade, 1, (float)opacity, eases);
+  if ((fade || grow) && frames && aimed) {
+    HSTRING target = win_string(scales ? L"Scale" : L"Opacity");
+    if (fade) fade->v->InsertKeyFrame2(fade, 1, (float)to, eases);
+    if (grow) grow->v->InsertKeyFrame2(grow, 1, (Windows_Foundation_Numerics_Vector3){ (float)to, (float)to, 1 }, eases);
     frames->v->put_Duration(frames, (Windows_Foundation_TimeSpan){ (int64_t)(seconds * 1e7) });
     aimed->v->put_Target(aimed, target);
     win_ro.drop(target);
   }
   win_release(fade);
+  win_release(grow);
   win_release(frames);
   win_release(aimed);
   win_release(eases);
   return made;
 }
-// How much of the view shows, from 0 to 1, over `seconds` along `curve`.
-static inline void zapp_fade(int32_t window, int32_t view, double opacity, double seconds, int32_t curve) {
+// How much of the view shows, from 0 to 1, and how big it's drawn, over
+// `seconds` along `curve`.
+static inline void zapp_fade(int32_t window, int32_t view, double opacity, double scale, double seconds, int32_t curve) {
   win_view *v = win_at(win_find(window), view);
   IUIElement *e = v ? WIN_AS(IUIElement, v->element) : NULL;
   if (!e) return;
-  void *fade = seconds > 0 && win_moves() ? win_fading(opacity, seconds, curve) : NULL;
+  bool moves = seconds > 0 && win_moves();
+  void *fade = moves ? win_easing(false, opacity, seconds, curve) : NULL;
   if (fade) win_failed("fade a view", e->v->StartAnimation(e, fade));
   else e->v->put_Opacity(e, opacity);
   win_release(fade);
+  if (scale != 1 || v->scales) {
+    v->scales = true;
+    win_center(v);
+    void *grow = moves ? win_easing(true, scale, seconds, curve) : NULL;
+    if (grow) win_failed("scale a view", e->v->StartAnimation(e, grow));
+    else e->v->put_Scale(e, (Windows_Foundation_Numerics_Vector3){ (float)scale, (float)scale, 1 });
+    win_release(grow);
+  }
   win_release(e);
 }
 

@@ -4,13 +4,15 @@
 
 import { Channel, OneshotSender } from "std/channel";
 import { Map } from "std/collections";
+import math from "std/math";
 import { thread } from "std/thread";
-import { Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
+import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PopoverEdge, RowChange, RowMove, RowSpan, ScriptAnswer, TextAlign, ViewId, WebStorage } from "./host.zs";
+import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PopoverEdge, RowChange, RowMove, RowSpan, ScriptAnswer, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Mounted, Presentation, View, WindowTree } from "./mount.zs";
+import { inkOn } from "./theme.zs";
 
 // Children left to right.
 @thread(main)
@@ -183,12 +185,75 @@ class Showing {
   }
 }
 
+// What `build` makes for what `which` says, again each time that changes, in
+// the parent's stack as Show's child is. The first mounts with the views around
+// it, so the Tab key reaches it in its place.
+// shortcut: on Windows and Linux one made later comes last in the Tab order,
+// as Show's child does; let the backends add a view at an index when it matters.
+@thread(main)
+function mountEither(inout tree: WindowTree, parent: ViewId, which: @thread(main) () => boolean, build: @thread(main) (which: boolean) => View): Node {
+  const fragment = Node.fragment();
+  const start = which();
+  const make = build;
+  const first = tree.mountLater(move (): View => make(start), parent, fragment, 0);
+  const showing = new Showing({ mounted: Option.some(first), left: Option.none });
+  const last = new Chosen({ which: start });
+  const link = weak tree;
+  const holder = fragment;
+  const shows = showing;
+  tree.addEffect(move (): void => {
+    const wanted = which();
+    if (wanted == last.which) return;
+    const upgraded = attempt link.upgrade();
+    match (upgraded) {
+      success(live) => {
+        let window = live;
+        let state = shows;
+        let now = last;
+        const again = build;
+        now.which = wanted;
+        state.hide(inout window);
+        state.mounted = Option.some(window.mountLater(move (): View => again(wanted), parent, holder, 0));
+      }
+      failure(error) => {}
+    }
+  });
+  hideWithParent(inout tree, showing);
+  return fragment;
+}
+
+@thread(main)
+class Chosen {
+  which: boolean;
+}
+
+// Takes what `showing` shows away when the views around it go: an effect that
+// never re-runs, for its cleanup.
+@thread(main)
+function hideWithParent(inout tree: WindowTree, showing: Showing): void {
+  const rt = tree.runtime();
+  const link = weak tree;
+  tree.addEffect(move (): void => {
+    rt.onCleanup(move (): void => {
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(live) => {
+          let window = live;
+          let state = showing;
+          state.hide(inout window);
+        }
+        failure(error) => {}
+      }
+    });
+  });
+}
+
 // `anchor` in place, and what `content` makes in a popover against it while
 // `open` is true. The popover opens on `edge` once the window shows. It is
 // as big as its content's fit size, or `width` and `height` where given.
 // Each time it opens, `content` builds it anew; when it closes, its views go
 // and their effects stop. A click outside it or Esc closes it and sets
-// `open` false. An anchor with no view of its own, like a Show, points it
+// `open` false. An anchor that shows nothing, like a hidden Show, points it
 // from the anchor's parent.
 @thread(main)
 export struct Popover implements View {
@@ -201,24 +266,20 @@ export struct Popover implements View {
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const node = this.anchor.mount(inout tree, parent);
-    let at = parent;
-    match (tree.viewOf(node)) {
-      some(view) => at = view;
-      none => {}
-    }
-    presentPopover(inout tree, at, this.edge, this.width, this.height, this.content, this.open);
+    const pointed = node;
+    presentPopover(inout tree, move (window: WindowTree): ViewId => window.anchorOf(pointed) ?? parent, this.edge, this.width, this.height, this.content, this.open);
     return node;
   }
 }
 
-// What `build` makes, in a popover against `anchor` on `edge` while `shown`
-// is true, as Popover says.
+// What `build` makes, in a popover against the view `anchor` finds as it opens,
+// on `edge` while `shown` is true, as Popover says.
 @thread(main)
-internal function presentPopover(inout tree: WindowTree, anchor: ViewId, edge: PopoverEdge, width: Option<f32>, height: Option<f32>, build: @thread(main) () => View, shown: Signal<boolean>): void {
+internal function presentPopover(inout tree: WindowTree, anchor: @thread(main) (window: WindowTree) => ViewId, edge: PopoverEdge, width: Option<f32>, height: Option<f32>, build: @thread(main) () => View, shown: Signal<boolean>): void {
   const wanted = shown;
   const open: @thread(main) (window: WindowTree) => Presentation = move (window: WindowTree): Presentation => {
     let live = window;
-    return live.openPopover(anchor, edge, width, height, build, wanted);
+    return live.openPopover(anchor(window), edge, width, height, build, wanted);
   };
   presentWhile(inout tree, shown, open);
 }
@@ -1162,6 +1223,9 @@ export struct Image implements View {
   }
 }
 
+// The platform's button. One with a `box` or a `color`, and any button under a
+// theme with Controls.themed, is drawn by Zapp instead: the same button, with
+// the look they give.
 @thread(main)
 export struct Button implements View {
   title: @thread(main) () => String throws NotReady;
@@ -1170,39 +1234,229 @@ export struct Button implements View {
   kind?: @thread(main) () => ButtonKind throws NotReady;      // standard when unset
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   tint?: @thread(main) () => Color throws NotReady;           // the platform's when unset
+  box?: @thread(main) (state: PressState) => Box throws NotReady;   // one that doesn't read the state gets Zapp's hover and press
+  color?: @thread(main) () => Color throws NotReady;          // the title's
   focused?: Signal<boolean>;   // two-way, as a TextField's
   style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    const press = this.onPress;
-    const settle = tree.settle;
-    const control = tree.native.addButton(parent, move (): void => {
-      press();
-      settle();
-    });
-    tree.attachMenu(control, this.contextMenu);
-    const node = tree.leaf(control, tree.native.measure(control), this.style);
-    tree.bindText(control, node, this.title);
-    tree.bindEnabled(control, this.enabled);
-    match (this.kind) {
-      some(kind) => tree.bindButtonKind(control, node, kind);
+    let own = false;
+    match (this.box) {
+      some(box) => own = true;
       none => {}
     }
-    match (this.size) {
-      some(size) => tree.bindControlSize(control, node, size);
+    match (this.color) {
+      some(color) => own = true;
       none => {}
     }
-    match (this.tint) {
-      some(tint) => tree.bindTint(control, tint);
-      none => match (this.kind) {
-        some(kind) => tree.bindAccent(control, kind);
-        none => {}
+    const look = tree.look;
+    match (look.theming) {
+      some(theming) => {}
+      none => {
+        if (!own) return platformButton(inout tree, parent, in this);
       }
     }
-    tree.bindFocus(control, this.focused);
-    return node;
+    const button = copy this;
+    return mountEither(inout tree, parent, move (): boolean => look.draws(own), move (drawn: boolean): View => ButtonLook({ button: copy button, drawn: drawn }));
   }
+}
+
+@thread(main)
+struct ButtonLook implements View {
+  button: Button;
+  drawn: boolean;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    return this.drawn ? drawnButton(inout tree, parent, in this.button) : platformButton(inout tree, parent, in this.button);
+  }
+}
+
+@thread(main)
+function platformButton(inout tree: WindowTree, parent: ViewId, in button: Button): Node {
+  const press = button.onPress;
+  const settle = tree.settle;
+  const control = tree.native.addButton(parent, move (): void => {
+    press();
+    settle();
+  });
+  tree.attachMenu(control, button.contextMenu);
+  const node = tree.leaf(control, tree.native.measure(control), button.style);
+  tree.bindText(control, node, button.title);
+  tree.bindEnabled(control, button.enabled);
+  match (button.kind) {
+    some(kind) => tree.bindButtonKind(control, node, kind);
+    none => {}
+  }
+  match (button.size) {
+    some(size) => tree.bindControlSize(control, node, size);
+    none => {}
+  }
+  match (button.tint) {
+    some(tint) => tree.bindTint(control, tint);
+    none => match (button.kind) {
+      some(kind) => tree.bindAccent(control, kind);
+      none => {}
+    }
+  }
+  tree.bindFocus(control, button.focused);
+  return node;
+}
+
+// A button that looks as its `box` and `color` say, and otherwise as its kind
+// does in the theme: a Pressable around its title.
+@thread(main)
+function drawnButton(inout tree: WindowTree, parent: ViewId, in button: Button): Node {
+  const look = tree.look;
+  const kind = button.kind ?? (): ButtonKind => ButtonKind.standard;
+  const size = button.size ?? (): ControlSize => ControlSize.regular;
+  const kindOf = kind;
+  const sizeOf = size;
+  const title = button.title;
+  const enabled = button.enabled;
+  const tint = button.tint;
+  const inked = button.tint;
+  const color = button.color ?? move (): Color => {
+    match (in inked) {
+      some(read) => {
+        const behind = try read();
+        const shape = try kindOf();
+        return titleOn(behind, shape);
+      }
+      none => {
+        const shape = try kindOf();
+        return titleOf(shape);
+      }
+    }
+  };
+  const paint = button.box;
+  const given = button.style;
+  const pressable = Pressable({
+    onPress: button.onPress,
+    content: move (state: PressState): View => Text({
+      value: title,
+      font: move (): Font => {
+        const asked = try size();
+        return Font.text(textOf(asked));
+      },
+      color: color,
+      lines: () => 1,
+    }),
+    box: move (state: PressState): Box => {
+      let asked = state.asked;
+      asked.yes = false;
+      let box = Box();
+      match (in paint) {
+        some(own) => {
+          box = try own(state);
+          if (asked.yes) asked.ever = true;   // it may not read it each time
+        }
+        none => {
+          let shade: Option<Color> = Option.none;
+          match (in tint) {
+            some(read) => {
+              const fill = try read();
+              shade = Option.some(fill);
+            }
+            none => {}
+          }
+          const shape = try kind();
+          box = boxOf(shape, in shade, look.cornerRadius(), state);
+        }
+      }
+      const follows = asked.yes || asked.ever;
+      const on = try enabled();
+      return feltBox(box, follows, on, state);
+    },
+    label: button.title,
+    enabled: button.enabled,
+    focused: button.focused,
+    style: move (): Style => {
+      let own = Style();
+      match (in given) {
+        some(read) => own = try read();
+        none => {}
+      }
+      const inside = own.padding;
+      const padded = inside.top != 0 || inside.right != 0 || inside.bottom != 0 || inside.left != 0;
+      const asked = try sizeOf();
+      return Style({ ...own, padding: padded ? inside : paddingOf(asked), alignX: Align.center, alignY: Align.center });
+    },
+    contextMenu: button.contextMenu,
+  });
+  const node = pressable.mount(inout tree, parent);
+  match (button.kind) {
+    some(own) => match (tree.viewOf(node)) {
+      some(view) => tree.bindButtonKind(view, node, own);   // Return presses a primary one
+      none => {}
+    }
+    none => {}
+  }
+  return node;
+}
+
+function textOf(size: ControlSize): TextStyle {
+  return match (size) {
+    small => TextStyle.caption;
+    _ => TextStyle.body;
+  };
+}
+
+// Around the platform's own text, which makes it about as tall as the
+// platform's button.
+function paddingOf(size: ControlSize): Insets {
+  return match (size) {
+    small => Insets.axes(10, 3);
+    regular => Insets.axes(14, 6);
+    large => Insets.axes(20, 10);
+  };
+}
+
+function titleOf(kind: ButtonKind): Color {
+  return match (kind) {
+    primary => Color.onAccent;
+    destructive => Color.danger;
+    _ => Color.label;
+  };
+}
+
+@thread(main)
+function titleOn(tint: Color, kind: ButtonKind): Color {
+  return match (kind) {
+    plain => tint;
+    _ => inkOn(tint);
+  };
+}
+
+// How each kind looks in a theme. A small part, it takes a share of the
+// corner of a card.
+@thread(main)
+function boxOf(kind: ButtonKind, in tint: Option<Color>, corner: f32, state: PressState): Box {
+  const radius = math.floor(corner * 0.6 + 0.5);
+  if (kind == ButtonKind.plain) return Box({ background: state.hovered() ? Color.fill : Color.clear, radius: radius });
+  match (in tint) {
+    some(shade) => return Box({ background: copy shade, radius: radius });
+    none => {}
+  }
+  if (kind == ButtonKind.primary) return Box({ background: Color.accent, radius: radius });
+  return Box({ background: state.hovered() ? Color.fill : Color.surface, border: Border({ width: 1 }), radius: radius });
+}
+
+// A button's box as it's used: faint while it's disabled. One that doesn't
+// follow the state (`follows`) itself fades a little under the pointer, and
+// more while it's pressed.
+@thread(main)
+function feltBox(box: Box, follows: boolean, enabled: boolean, state: PressState): Box {
+  const down = state.pressed();
+  const over = state.hovered();
+  let shown = box.opacity;
+  let scale = box.scale;
+  if (!follows) {
+    shown = shown * (down ? f32(0.75) : over ? f32(0.88) : f32(1));
+    scale = scale * (down ? f32(0.97) : f32(1));
+  }
+  if (!enabled) shown = shown * 0.4;
+  return Box({ ...box, opacity: shown, scale: scale, transition: Option.some(box.transition ?? Animation({ duration: 0.12 })) });
 }
 
 // A container that takes every click inside it, for a look Button doesn't
@@ -1257,6 +1511,13 @@ export struct Pressable implements View {
   }
 }
 
+// Set when `hovered` or `pressed` is read: a class, so reading may set it.
+@thread(main)
+class Asked {
+  yes: boolean;
+  ever: boolean;   // by the app's own box, at some time
+}
+
 // A Pressable's state, which its view sets. Reading it in the box or the
 // content subscribes them to it.
 @thread(main)
@@ -1264,18 +1525,24 @@ export class PressState {
   private hoveredSignal: Signal<boolean>;
   private pressedSignal: Signal<boolean>;
   private focusedSignal: Signal<boolean>;
+  internal asked: Asked;             // whether a Button's box follows it
 
   constructor(rt: Runtime) {
     this.hoveredSignal = rt.signal(false);
     this.pressedSignal = rt.signal(false);
     this.focusedSignal = rt.signal(false);
+    this.asked = new Asked({ yes: false, ever: false });
   }
 
   function hovered(): boolean {      // the pointer is over it
+    let asked = this.asked;
+    asked.yes = true;
     return this.hoveredSignal.get();
   }
 
   function pressed(): boolean {      // the mouse is down on it, and inside it
+    let asked = this.asked;
+    asked.yes = true;
     return this.pressedSignal.get();
   }
 

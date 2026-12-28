@@ -9,6 +9,8 @@ import { thread } from "std/thread";
 import QuartzCore from "QuartzCore/CADisplayLink.h";
 import clock from "QuartzCore/CABase.h";
 import timing from "QuartzCore/CAMediaTimingFunction.h";
+import transitions from "QuartzCore/CAAnimation.h";
+import transforms from "QuartzCore/CATransform3D.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
@@ -30,7 +32,7 @@ import { NativeTabs, makeTabs } from "./tabs.zs";
 import { FocusReport, focusMoved } from "./focus.zs";
 import { appKitPoint, screenId, topLeft } from "./screen.zs";
 import { DropListener, makeDropTarget } from "./drop.zs";
-import { PressListener, makePressable } from "./pressable.zs";
+import { PressListener, isReturn, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
 import { NativeToolbar, makeToolbar } from "./toolbar.zs";
 import { destroy as destroyWindow, minimize as minimizeWindow } from "./window.zs";
@@ -1309,7 +1311,11 @@ export class MacWindow implements NativeWindow {
       some(container) => match (animation) {
         some(how) => {
           const paint = copy box;
-          animated(how, move (): void => paintContainer(container, in paint));
+          const fade = how;
+          animated(how, move (): void => {
+            fadeBackdrop(container, fade);
+            paintContainer(container, in paint);
+          });
         }
         none => paintContainer(container, in box);
       }
@@ -1366,6 +1372,9 @@ export class MacWindow implements NativeWindow {
   function setButtonKind(view: ViewId, kind: ButtonKind): void {
     const native = this.views[view.index];
     if (native instanceof WebKit.NSButton) styleButton(native, kind);
+    for (const press of this.presses) {
+      if (press.view == view.index) press.setPrimary(kind == ButtonKind.primary);
+    }
   }
 
   function setControlSize(view: ViewId, size: ControlSize): void {
@@ -2076,13 +2085,19 @@ class HostView extends WebKit.NSView {
 internal class FlippedView extends WebKit.NSView {
   private backdrop: WebKit.NSBox | null;
   private clipper: WebKit.NSView | null;
-  private inset: f64;       // the clipper's, from each edge: a clipping box's border
+  private radius: f64;      // its box's
+  private edge: f64;        // its box's border
+  private scale: f64;       // its box's
+  private clips: boolean;
 
   constructor(frame: WebKit.NSRect) {
     super.initWithFrame(frame);
     this.backdrop = null;
     this.clipper = null;
-    this.inset = 0;
+    this.radius = 0;
+    this.edge = 0;
+    this.scale = 1;
+    this.clips = false;
   }
 
   function backdropView(): WebKit.NSBox | null {
@@ -2103,8 +2118,11 @@ internal class FlippedView extends WebKit.NSView {
     this.clipper = clipper;
   }
 
-  function setInset(inout this, inset: f64): void {
-    this.inset = inset;
+  function setBox(inout this, in box: Box): void {
+    this.radius = f64(box.radius);
+    this.edge = f64(box.border.width);
+    this.scale = f64(box.scale);
+    this.clips = box.clip;
   }
 
   override function isFlipped(): boolean as "isFlipped" {
@@ -2117,19 +2135,40 @@ internal class FlippedView extends WebKit.NSView {
     this.fit();
   }
 
-  // The clipper's bounds start at its inset, so the children keep the view's
-  // coordinates.
+  // Shapes them for the view's size and its box.
   function fit(): void {
+    const size = this.bounds.size;
+    // As in CSS, a corner is at most half the box: AppKit paints nothing for
+    // a rounder one.
+    const most = (size.width < size.height ? size.width : size.height) / 2;
+    const radius = this.radius < most ? this.radius : most;
     const backdrop = this.backdrop;
-    if (backdrop != null) backdrop.frame = this.bounds;
+    if (backdrop != null) {
+      backdrop.frame = this.bounds;
+      backdrop.cornerRadius = radius;
+    }
+    // The clipper sits inside a clipping box's border. Its bounds start there
+    // too, so the children keep the view's coordinates.
     const clipper = this.clipper;
     if (clipper != null) {
-      const inset = this.inset;
-      const size = this.bounds.size;
+      const inset: f64 = this.clips ? this.edge : 0.0;
       const width = size.width - inset * 2;
       const height = size.height - inset * 2;
       clipper.frame = WebKit.NSMakeRect(inset, inset, width > 0 ? width : 0, height > 0 ? height : 0);
       clipper.setBoundsOrigin(WebKit.NSMakePoint(inset, inset));
+      const shape = clipper.layer;
+      if (shape != null) shape.cornerRadius = radius > inset ? radius - inset : 0;
+      clipper.clipsToBounds = this.clips;   // last: a radius change turns it back on
+    }
+    // Its layers scale around its middle. AppKit puts a layer's anchor, which
+    // they'd scale around otherwise, at its corner.
+    const layer = this.layer;
+    if (layer != null) {
+      const scale = this.scale;
+      layer.sublayerTransform = transforms.CATransform3DConcat(
+        transforms.CATransform3DMakeScale(scale, scale, 1),
+        transforms.CATransform3DMakeTranslation(size.width / 2 * (1 - scale), size.height / 2 * (1 - scale), 0)
+      );
     }
   }
 }
@@ -2149,19 +2188,39 @@ internal function paintContainer(view: FlippedView, in box: Box): void {
     backdrop.fillColor = nsColor(in box.background);
     backdrop.borderColor = nsColor(in box.border.color);
     backdrop.borderWidth = f64(box.border.width);
-    backdrop.cornerRadius = f64(box.radius);
     backdrop.shadow = shadowOf(box.shadow);
   }
   view.alphaValue = f64(box.opacity);   // a layer-backed view fades its children as one group
-  clipChildren(view, in box);
+  if (box.clip) clipChildren(view);
+  let shaped = view;
+  shaped.setBox(in box);
+  view.fit();
 }
 
-// Runs `change` in an animation group, so the opacity it sets fades on the
-// compositor. With Reduce Motion on, it changes at once.
+// Fades the backdrop's next colors in, which AppKit doesn't animate itself.
+@thread(main)
+function fadeBackdrop(view: FlippedView, how: Animation): void {
+  if (movesLess()) return;
+  const backdrop = view.backdropView();
+  if (backdrop == null) return;
+  const layer = backdrop.layer;
+  if (layer == null) return;
+  const fade = transitions.CATransition.animation();
+  fade.duration = how.duration;
+  fade.timingFunction = timingOf(how.curve);
+  layer.addAnimation(fade, forKey: "zappFade");
+}
+
+@thread(main)
+function movesLess(): boolean {
+  return WebKit.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+}
+
+// Runs `change` in an animation group, so the opacity and scale it sets
+// change on the compositor. With Reduce Motion on, they change at once.
 @thread(main)
 function animated(how: Animation, change: @thread(main) () => void): void {
-  const still = WebKit.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-  const duration = still ? f64(0) : how.duration;
+  const duration = movesLess() ? f64(0) : how.duration;
   const curve = how.curve;
   WebKit.NSAnimationContext.runAnimationGroup(move (context: WebKit.NSAnimationContext): void => {
     context.duration = duration;
@@ -2186,37 +2245,23 @@ function timingOf(curve: Curve): timing.CAMediaTimingFunction {
 // backdrop; it stays, and fills the view again when the box stops clipping.
 // MacWindow.add puts a child added later into the clipper too.
 @thread(main)
-function clipChildren(view: FlippedView, in box: Box): void {
-  let clipper = view.clipperView();
-  if (clipper == null) {
-    if (!box.clip) return;
-    const made = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
-    made.wantsLayer = true;
-    const children = view.subviews;
-    let index: usize = 0;
-    while (index < children.count) {
-      const child = children.objectAtIndex(index);
-      if (child instanceof WebKit.NSBox) {
-      } else if (child instanceof WebKit.NSView) {
-        made.addSubview(child);
-      }
-      index = index + 1;
+function clipChildren(view: FlippedView): void {
+  if (view.clipperView() != null) return;
+  const made = new FlippedView(WebKit.NSMakeRect(0, 0, 0, 0));
+  made.wantsLayer = true;
+  const children = view.subviews;
+  let index: usize = 0;
+  while (index < children.count) {
+    const child = children.objectAtIndex(index);
+    if (child instanceof WebKit.NSBox) {
+    } else if (child instanceof WebKit.NSView) {
+      made.addSubview(child);
     }
-    view.addSubview(made);
-    let owner = view;
-    owner.adoptClipper(made);
-    clipper = made;
+    index = index + 1;
   }
-  const inset: f64 = box.clip ? f64(box.border.width) : 0.0;
+  view.addSubview(made);
   let owner = view;
-  owner.setInset(inset);
-  if (clipper != null) {
-    const layer = clipper.layer;
-    const inner = f64(box.radius) - inset;
-    if (layer != null) layer.cornerRadius = inner > 0 ? inner : 0;
-    clipper.clipsToBounds = box.clip;   // last: a radius change turns it back on
-  }
-  view.fit();
+  owner.adoptClipper(made);
 }
 
 @thread(main)
@@ -2773,18 +2818,23 @@ function equalSizes(left: WebKit.CGRect, right: WebKit.CGRect): boolean {
   return left.size.width == right.size.width && left.size.height == right.size.height;
 }
 
-// A text field that reports each edit.
-// Presses `field`'s window's default button, unless it's disabled.
+// Presses `field`'s window's default button, unless it's disabled. One that
+// Zapp draws gets the Return itself.
 @thread(main)
 function pressPrimary(field: WebKit.NSTextField): void {
   const window = field.window;
   if (window == null) return;
   const cell = window.defaultButtonCell;
-  if (cell == null) return;
+  if (cell == null) {
+    const event = WebKit.NSApplication.sharedApplication.currentEvent;
+    if (event != null && isReturn(event)) window.performKeyEquivalent(event);
+    return;
+  }
   const button = cell.controlView;
   if (button instanceof WebKit.NSButton) button.performClick(null);
 }
 
+// A text field that reports each edit.
 @thread(main)
 class EditableField extends WebKit.NSTextField {
   private edited: Option<Weak<EditListener>>;

@@ -32,6 +32,7 @@
 typedef struct { uint8_t A; uint8_t R; uint8_t G; uint8_t B; } Windows_UI_Color;
 typedef struct { float X; float Y; } Windows_Foundation_Numerics_Vector2;
 typedef struct { int64_t Duration; } Windows_Foundation_TimeSpan;
+typedef struct { float X; float Y; float Z; } Windows_Foundation_Numerics_Vector3;
 typedef struct { uint64_t Value; } Microsoft_UI_WindowId;
 typedef struct { int32_t X; int32_t Y; int32_t Width; int32_t Height; } Windows_Graphics_RectInt32;
 typedef struct { float X; float Y; } Windows_Foundation_Point;
@@ -43,7 +44,6 @@ typedef struct { int64_t Value; } Windows_Foundation_EventRegistrationToken;
 typedef struct { uint16_t Weight; } Windows_UI_Text_FontWeight;
 typedef struct { uint32_t Count; } Microsoft_UI_Xaml_Data_LoadMoreItemsResult;
 typedef struct { float Width; float Height; } Windows_Foundation_Size;
-typedef struct { float X; float Y; float Z; } Windows_Foundation_Numerics_Vector3;
 typedef struct { float M11; float M12; float M13; float M14; float M21; float M22; float M23; float M24; float M31; float M32; float M33; float M34; float M41; float M42; float M43; float M44; } Windows_Foundation_Numerics_Matrix4x4;
 typedef struct { uint32_t RepeatCount; uint32_t ScanCode; uint8_t IsExtendedKey; uint8_t IsMenuKeyDown; uint8_t WasKeyDown; uint8_t IsKeyReleased; } Windows_UI_Core_CorePhysicalKeyStatus;
 typedef struct { HSTRING Name; int32_t Kind; } Windows_UI_Xaml_Interop_TypeName;
@@ -117,6 +117,15 @@ typedef struct IScalarKeyFrameAnimationTable {
   HRESULT (*InsertKeyFrame2)(void *, float, float, void *);
 } IScalarKeyFrameAnimationTable;
 typedef struct IScalarKeyFrameAnimation { const IScalarKeyFrameAnimationTable *v; } IScalarKeyFrameAnimation;
+
+static const GUID ID_IVector3KeyFrameAnimation = {0xd7da980e, 0x2dde, 0x5dd1, {0xa4, 0xc, 0xd6, 0x86, 0x8d, 0xd2, 0x44, 0x9e}};
+typedef struct IVector3KeyFrameAnimationTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*InsertKeyFrame)(void *, float, Windows_Foundation_Numerics_Vector3);
+  HRESULT (*InsertKeyFrame2)(void *, float, Windows_Foundation_Numerics_Vector3, void *);
+} IVector3KeyFrameAnimationTable;
+typedef struct IVector3KeyFrameAnimation { const IVector3KeyFrameAnimationTable *v; } IVector3KeyFrameAnimation;
 
 static const GUID ID_IDesktopChildSiteBridge = {0xb2f2ff7b, 0x1825, 0x51b0, {0xb8, 0xb, 0x75, 0x99, 0x88, 0x9c, 0x56, 0x9f}};
 typedef struct IDesktopChildSiteBridgeTable {
@@ -1688,6 +1697,15 @@ typedef struct IApplicationOverridesTable {
   HRESULT (*OnLaunched)(void *, void *);
 } IApplicationOverridesTable;
 typedef struct IApplicationOverrides { const IApplicationOverridesTable *v; } IApplicationOverrides;
+
+static const GUID ID_IBrushTransition = {0xa996a7ba, 0x4567, 0x5963, {0xa1, 0x12, 0x76, 0xe3, 0xc0, 0x0, 0x2, 0x4}};
+typedef struct IBrushTransitionTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Duration)(void *, Windows_Foundation_TimeSpan *);
+  HRESULT (*put_Duration)(void *, Windows_Foundation_TimeSpan);
+} IBrushTransitionTable;
+typedef struct IBrushTransition { const IBrushTransitionTable *v; } IBrushTransition;
 
 static const GUID ID_IDependencyObject = {0xe7beaee7, 0x160e, 0x50f7, {0x87, 0x89, 0xd6, 0x34, 0x63, 0xf9, 0x79, 0xfa}};
 typedef struct IDependencyObjectTable {

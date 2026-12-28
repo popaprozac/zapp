@@ -42,6 +42,7 @@ export class AppState {
   last: Signal<String>;         // the page's last line, sent over a channel
   theme: Signal<String>;        // one of themes.zs's names
   accent: Signal<Rgb>;          // the Custom theme's, picked in the page
+  drawn: Signal<boolean>;       // whether Zapp draws the buttons, in the theme's look
 
   // Call it once, after App.create().
   static function create(): AppState {
@@ -73,6 +74,7 @@ export class AppState {
       last: signal("What the page does shows here"),
       theme: signal("Platform"),
       accent: signal(Rgb({ red: 0.05, green: 0.58, blue: 0.53 })),
+      drawn: signal(false),
     });
   }
 }

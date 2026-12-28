@@ -5,6 +5,12 @@
 import { Memo, Signal } from "signals";
 import { Accent, Adaptive, Border, Box, Color, Rgb, isLight } from "./host.zs";
 
+// Who draws the controls that Zapp can draw too: buttons, so far.
+export enum Controls {
+  platform,   // the platform, in the theme's accent
+  themed,     // Zapp, from the theme's colors and corner, nearly the same on every platform
+}
+
 // Everything Zapp paints by one of these names takes the theme's color: a box,
 // a text, an icon. Color.adaptive gives a color a light and a dark side; the
 // platform's own controls keep following the system's, so give each one both.
@@ -29,6 +35,7 @@ export struct Theme {
   // weights; the platform's own controls keep its font. Read as a window
   // opens.
   font?: String;
+  controls: Controls = Controls.platform;
 }
 
 // What a window looks its colors up in, from App.theme.
@@ -75,12 +82,9 @@ internal class Theming {
 
   function box(own: Box): Box {
     return Box({
+      ...own,
       background: this.color(in own.background),
       border: Border({ width: own.border.width, color: this.color(in own.border.color) }),
-      radius: own.radius,
-      shadow: own.shadow,
-      clip: own.clip,
-      opacity: own.opacity,
     });
   }
 
@@ -98,8 +102,40 @@ internal class Theming {
   }
 }
 
+// What a control follows in one window, to draw it or leave it to the platform.
+internal class ControlLook {
+  theming: Option<Theming>;
+  contrast: Signal<boolean>;   // as Theming's, for an app without a theme too
+  corner: f32;                 // the platform's, for a card
+
+  // Tracked: whether Zapp draws a control, which may have a look of its `own`.
+  // With more contrast the platform does, in the user's colors.
+  function draws(own: boolean): boolean {
+    if (this.contrast.get()) return false;
+    if (own) return true;
+    match (this.theming) {
+      some(theming) => {
+        const theme = theming.theme();
+        return theme.controls == Controls.themed;
+      }
+      none => return false;
+    }
+  }
+
+  // Tracked: the theme's corner, or else the platform's.
+  function cornerRadius(): f32 {
+    match (this.theming) {
+      some(theming) => {
+        const theme = theming.theme();
+        return theme.cornerRadius ?? this.corner;
+      }
+      none => return this.corner;
+    }
+  }
+}
+
 // Black or white, whichever reads better on `color`; the platform's on a name.
-function inkOn(color: Color): Color {
+internal function inkOn(color: Color): Color {
   match (pairOf(color)) {
     some(pair) => return Color.adaptive(Adaptive({ light: inkFor(pair.light), dark: inkFor(pair.dark) }));
     none => return Color.onAccent;

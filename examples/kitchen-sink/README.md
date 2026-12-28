@@ -51,8 +51,9 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   window and the page change together. Custom makes a whole theme from one color,
   which the page's color input sets while you pick. The page gets its colors
   from Z, except in the platform's look, where it keeps its own. The cards below
-  show the platform's own controls in the theme's accent, and the color names a
-  theme gives new values.
+  show the platform's own controls in the theme's accent, a switch that has Zapp
+  draw every button in the theme's look, two buttons with a look of their own
+  whatever the theme, and the color names a theme gives new values.
 - **Windows**: opens the windows below by the names `app.windows()` gave them,
   with `openWindow` from `zapp/window` on one side and from
   `@zapp/client/window` on the other. The page's Sticky Note button is refused:

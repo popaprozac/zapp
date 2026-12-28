@@ -358,7 +358,7 @@ export class SharedWindow implements NativeWindow {
       };
       if (isAdaptive(in color) || tinted) this.style(index);
       const box = copy view.box;
-      if (isAdaptive(in box.background) || isAdaptive(in box.border.color)) this.paint(index);
+      if (isAdaptive(in box.background) || isAdaptive(in box.border.color)) this.paint(index, 0);
       index = index + 1;
     }
   }
@@ -426,7 +426,8 @@ export class SharedWindow implements NativeWindow {
     let index: usize = 0;
     while (index < this.views.length) {
       const view = this.views[index];
-      if (view.kind == names.ZAPP_BUTTON && view.enabled && isPrimary(view.button) && !this.covered(index) && this.presenter(index) == around) {
+      const presses = view.kind == names.ZAPP_BUTTON || view.kind == names.ZAPP_PRESSABLE;
+      if (presses && view.enabled && isPrimary(view.button) && !this.covered(index) && this.presenter(index) == around) {
         run(view.run);
         return;
       }
@@ -822,10 +823,10 @@ export class SharedWindow implements NativeWindow {
     if (look != "") native.zapp_style(this.window, i32(index), look);
   }
 
-  private function paint(index: usize): void {
+  private function paint(index: usize, seconds: f64): void {
     const box = copy this.views[index].box;
     const look = boxLook(in box, native.zapp_dark() != 0);
-    native.zapp_box(this.window, i32(index), look, shadowRise(box.shadow), box.radius, box.border.width, box.clip ? 1 : 0);
+    native.zapp_box(this.window, i32(index), look, shadowRise(box.shadow), box.radius, box.border.width, box.clip ? 1 : 0, seconds);
   }
 
   private function set(view: ViewId, what: i32, value: i32): void {
@@ -1700,9 +1701,9 @@ export class SharedWindow implements NativeWindow {
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
     let container = this.views[view.index];
     container.box = copy box;
-    this.paint(view.index);
     const how = animation ?? Animation({ duration: 0 });
-    native.zapp_fade(this.window, i32(view.index), f64(box.opacity), how.duration, match (how.curve) {
+    this.paint(view.index, how.duration);
+    native.zapp_fade(this.window, i32(view.index), f64(box.opacity), f64(box.scale), how.duration, match (how.curve) {
       linear => names.ZAPP_LINEAR;
       easeIn => names.ZAPP_EASE_IN;
       easeOut => names.ZAPP_EASE_OUT;

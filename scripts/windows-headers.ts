@@ -35,13 +35,13 @@ const webviewHandlers = names(`
 `);
 
 const winrtTypes: Record<string, string> = {
-  "Microsoft.UI.Composition": "ICompositionAnimation2 ICompositor IKeyFrameAnimation IScalarKeyFrameAnimation",
+  "Microsoft.UI.Composition": "ICompositionAnimation2 ICompositor IKeyFrameAnimation IScalarKeyFrameAnimation IVector3KeyFrameAnimation",
   "Microsoft.UI.Content": "IDesktopChildSiteBridge IDesktopSiteBridge",
   "Microsoft.UI.Dispatching": "IDispatcherQueueControllerStatics",
   "Microsoft.UI.Input": "IInputSystemCursorStatics IPointerPoint IPointerPointProperties",
   "Microsoft.UI.Xaml": `
     DependencyPropertyChangedCallback DragEventHandler IApplication IApplicationFactory IApplicationOverrides
-    IDependencyObject IDragEventArgs IDragOperationDeferral IFrameworkElement IResourceDictionary
+    IBrushTransition IDependencyObject IDragEventArgs IDragOperationDeferral IFrameworkElement IResourceDictionary
     IUIElement IUIElementProtected IUIElementStatics RoutedEventHandler`,
   "Microsoft.UI.Xaml.Automation": "IAutomationPropertiesStatics",
   "Microsoft.UI.Xaml.Controls": `

@@ -2,7 +2,7 @@
 
 import { Align, Length, Style } from "layout";
 import { target } from "std/target";
-import { Box, Button, ButtonKind, Checkbox, Color, Column, Font, Progress, Row, Segmented, Slider, Switch, Text, TextField, TextStyle, View, cornerRadius, effect, signal } from "zapp";
+import { Box, Button, ButtonKind, Checkbox, Color, Column, Font, PressState, Progress, Rgb, Row, Segmented, Slider, Switch, Text, TextField, TextStyle, View, cornerRadius, effect, signal } from "zapp";
 import { Card } from "../components/card.zs";
 import { Topic } from "../components/topic.zs";
 import { outline } from "../look.zs";
@@ -10,7 +10,7 @@ import { state } from "../state.zs";
 import { themeAt, themeNames } from "../themes.zs";
 
 export function themesTopic(): View {
-  const { theme } = state.get();
+  const { theme, drawn } = state.get();
   // The picker's place follows the name, which the page may set, and sets it.
   const at = signal(move (in previous: Option<usize>): usize => themeAt(theme.get()));
   effect(move (): void => {
@@ -21,6 +21,7 @@ export function themesTopic(): View {
   const name = signal("");
   const level = signal(f64(40));
   const on = signal(true);
+  const published = signal(0);
   return (
     <Topic title="Themes">
       <Card title="Theme" detail="App.theme's colors and corner, in every window, the tray's panel and, through the same signal, the page.">
@@ -39,6 +40,28 @@ export function themesTopic(): View {
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <TextField value={name} placeholder="Click here for the focus ring" />
           <Button kind={ButtonKind.primary} onPress={at.set((at.get() + 1) % themeNames().length)}>Next Theme</Button>
+        </Row>
+      </Card>
+      <Card title="Buttons in the theme's look" detail="Controls.themed gives every button in the app the theme's look, nearly the same on each platform. Return still presses a primary one.">
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          <Switch value={drawn} label="Zapp draws the buttons" />
+          <Text>Zapp draws the buttons</Text>
+        </Row>
+        <Row style={{ width: Length.grow(1), gap: 8, wrap: true, alignY: Align.center }}>
+          <Button kind={ButtonKind.primary} onPress={published.set(published.get() + 1)}>Primary</Button>
+          <Button onPress={published.set(published.get() + 1)}>Standard</Button>
+          <Button kind={ButtonKind.destructive} onPress={published.set(published.get() + 1)}>Delete</Button>
+          <Button kind={ButtonKind.plain} onPress={published.set(published.get() + 1)}>Plain</Button>
+          <Button enabled={false} onPress={published.set(0)}>Disabled</Button>
+        </Row>
+      </Card>
+      <Card title="One button with a look of its own" detail={`A box and a color on a Button, whatever the theme. Pressed ${published.get()} times.`}>
+        <Row style={{ width: Length.grow(1), gap: 8, wrap: true, alignY: Align.center }}>
+          <Button box={{ background: Color.success, radius: 99 }} color={Color.rgb(Rgb({ red: 1, green: 1, blue: 1 }))} onPress={published.set(published.get() + 1)}>Publish</Button>
+          <Button
+            box={(button: PressState) => Box({ background: button.hovered() ? Color.selection : Color.clear, border: outline(), radius: cornerRadius() })}
+            onPress={published.set(published.get() + 1)}
+          >Outline</Button>
         </Row>
       </Card>
       <Card title="Color names" detail="A theme gives these new values, so views that use them follow it unchanged.">

@@ -1436,7 +1436,8 @@ export class RecordingWindow implements NativeWindow {
 
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
     const faded = box.opacity < 1 ? `, opacity ${i32(box.opacity * 100)}%` : "";
-    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}${faded}${animated(in animation)}`);
+    const scaled = box.scale != 1 ? `, scale ${i32(box.scale * 100)}%` : "";
+    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}${faded}${scaled}${animated(in animation)}`);
   }
 
   function setFont(view: ViewId, in font: Font): void {

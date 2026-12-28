@@ -3,7 +3,7 @@
 // from pageTheme.
 @thread(main);
 
-import { Adaptive, Color, Rgb, Theme, cornerRadius } from "zapp";
+import { Adaptive, Color, Controls, Rgb, Theme, cornerRadius } from "zapp";
 import { state } from "./state.zs";
 
 export function themeNames(): Array<String> {
@@ -19,6 +19,13 @@ export function themeAt(name: String): usize {
 }
 
 export function pickedTheme(): Theme {
+  const { drawn } = state.get();
+  let picked = colors();
+  picked.controls = drawn.get() ? Controls.themed : Controls.platform;
+  return picked;
+}
+
+function colors(): Theme {
   const { theme, accent } = state.get();
   if (theme.get() == "Violet") return violet();
   if (theme.get() == "Amber") return amber();

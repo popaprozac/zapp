@@ -22,7 +22,7 @@ import { Screening, publishScreening, sameScreens } from "./screen.zs";
 import { Updating, publishUpdating } from "./updates.zs";
 import { NotificationClick } from "./platform.zs";
 import { NavigationPath, OpenPlace } from "./stack.zs";
-import { Theme, Theming } from "./theme.zs";
+import { ControlLook, Theme, Theming } from "./theme.zs";
 
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
 export { View } from "./mount.zs";
@@ -93,7 +93,7 @@ export {
   TextStyle,
   WebStorage,
 } from "./host.zs";
-export { Theme } from "./theme.zs";
+export { Controls, Theme } from "./theme.zs";
 export { Icon, Symbol } from "./icon.zs";
 export { Dock, Tray } from "./tray.zs";
 export { Position, Size } from "layout";
@@ -692,19 +692,13 @@ export class App {
     live.tints = !this.host.setAccent(in accent);
   }
 
-  internal function currentTheming(): Option<Theming> {
-    return this.theming;
+  internal function controlLook(): ControlLook {
+    return new ControlLook({ theming: this.theming, contrast: this.contrast, corner: this.host.cornerRadius() });
   }
 
   internal function corner(): f32 {
-    const own = this.host.cornerRadius();
-    match (this.theming) {
-      some(theming) => {
-        const theme = theming.theme();
-        return theme.cornerRadius ?? own;
-      }
-      none => return own;
-    }
+    const look = this.controlLook();
+    return look.cornerRadius();
   }
 
   // Sets the menu bar; the last call wins. An app that sets none gets the
@@ -733,7 +727,7 @@ export class App {
     const native = this.host.addTray(move (secondary: boolean): void => trayClickedApp(in clicks, secondary));
     const settles = weak this;
     const quits = weak this;
-    this.trayState = Option.some(makeTray(native, this.rt, tray, this.theming, move (): void => settleApp(in settles), move (): void => quitApp(in quits)));
+    this.trayState = Option.some(makeTray(native, this.rt, tray, this.controlLook(), move (): void => settleApp(in settles), move (): void => quitApp(in quits)));
     this.settle();
   }
 
@@ -1395,7 +1389,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   const settles = weak app;
   const quits = weak app;
   let tree = WindowTree.create(native, rt, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
-  tree.theming = app.currentTheming();
+  tree.wear(app.controlLook());
   tree.mountContent(in window.content);
   let sidebarOpen = Option<Signal<boolean>>.none;
   match (in window.sidebar) {

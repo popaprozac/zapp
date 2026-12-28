@@ -27,7 +27,7 @@ declare module "native.h" {
   export function zapp_placeholder(window: _, view: _, in text: _): _;
   export function zapp_option(window: _, view: _, index: _, in text: _): _;
   export function zapp_label(window: _, view: _, in text: _): _;
-  export function zapp_box(window: _, view: _, in look: _, rise: _, radius: _, edge: _, cuts: _): _;
+  export function zapp_box(window: _, view: _, in look: _, rise: _, radius: _, edge: _, cuts: _, seconds: _): _;
   export function zapp_image(window: _, view: _, in path: _): _;
   export function zapp_style(window: _, view: _, in look: _): _;
   export function zapp_tint(window: _, view: _, in look: _): _;

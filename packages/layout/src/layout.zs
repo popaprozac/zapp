@@ -309,7 +309,8 @@ export class Node {
     }
   }
 
-  internal function owner(): Option<Node> {
+  // The node it was inserted or appended to; none for a root.
+  function owner(): Option<Node> {
     let found: Option<Node> = Option.none;
     match (in this.parent) {
       some(link) => {

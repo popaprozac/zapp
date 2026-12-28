@@ -297,6 +297,8 @@ export struct Box {
   shadow: Shadow = Shadow.none;
   clip: boolean = false;           // cuts the children to its shape inside the border; the shadow stays
   opacity: f32 = 1;                // 0 to 1, for the container and its children as one
+  scale: f32 = 1;                  // drawn this much bigger, around its middle; layout keeps its size
+  transition?: Animation;          // how a new background, opacity or scale comes in without animate(); at once when unset
 }
 
 export struct Border {
