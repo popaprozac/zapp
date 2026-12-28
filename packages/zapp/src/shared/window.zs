@@ -1731,7 +1731,17 @@ export class SharedWindow implements NativeWindow {
     container.box = copy box;
     const how = animation ?? Animation({ duration: 0 });
     this.paint(view.index, how.duration);
-    native.zapp_fade(this.window, i32(view.index), f64(box.opacity), f64(box.scale), how.duration, match (how.curve) {
+    this.fade(view, 1, how);
+  }
+
+  function setOpacity(view: ViewId, opacity: f32, animation: Option<Animation>): void {
+    this.fade(view, opacity, animation ?? Animation({ duration: 0 }));
+  }
+
+  // Draws a view as its box says, but `shows` of its opacity.
+  private function fade(view: ViewId, shows: f32, how: Animation): void {
+    const box = copy this.views[view.index].box;
+    native.zapp_fade(this.window, i32(view.index), f64(box.opacity * shows), f64(box.scale), f64(box.rotate), how.duration, match (how.curve) {
       linear => names.ZAPP_LINEAR;
       easeIn => names.ZAPP_EASE_IN;
       easeOut => names.ZAPP_EASE_OUT;

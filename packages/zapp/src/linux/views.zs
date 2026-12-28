@@ -640,14 +640,14 @@ function clip(in view: LinuxView, on: i32): void {
   gnome.gtk_widget_set_overflow(view.outer, on != 0 ? gnome.GTK_OVERFLOW_HIDDEN : gnome.GTK_OVERFLOW_VISIBLE);
 }
 
-export function zapp_fade(window: i32, view: i32, opacity: f64, scale: f64, seconds: f64, curve: i32): void {
+export function zapp_fade(window: i32, view: i32, opacity: f64, scale: f64, degrees: f64, seconds: f64, curve: i32): void {
   match (viewAt(window, view)) {
     some(own) => {
       let faded = own;
       const eased = curve == names.ZAPP_LINEAR ? "linear" : curve == names.ZAPP_EASE_IN ? "ease-in" : curve == names.ZAPP_EASE_OUT ? "ease-out" : "ease-in-out";
       const moves = seconds > 0 ? `transition:all ${seconds}s ${eased};` : "";
-      const sized = scale != 1 ? `transform:scale(${scale});` : "";
-      const look = seconds > 0 || opacity < 1 || scale != 1 ? `opacity:${opacity};${sized}${moves}` : "";
+      const turned = scale != 1 || degrees != 0 ? `transform:scale(${scale}) rotate(${degrees}deg);` : "";
+      const look = seconds > 0 || opacity < 1 || turned != "" ? `opacity:${opacity};${turned}${moves}` : "";
       faded.fade = dress(own.outer, copy own.fade, in look);
     }
     none => {}

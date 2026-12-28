@@ -523,7 +523,14 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   shrinks out where it is and then goes, cut to its bounds while it does
   (a box's shadow too); the views around it move in step. A `Show` shown
   again while its child shrinks out puts a new child in its place, growing
-  from that height. A box's `opacity` fades on the platform's compositor.
+  from that height. Views inside one that is leaving stay until it's gone.
+  `enter` on a `Show` or an `Each` has what it adds come in from somewhere
+  instead of growing, and leave the same way: from an `opacity`, `x` and `y`
+  points from its place, or a whole width or height past an `edge` of it. It
+  isn't cut, so a container with a `clip: true` box hides what is outside.
+  It goes only that way even when its parent moves, as a centered stack does
+  when it grows for it; a parent further up still carries it along. A box's
+  `opacity`, `scale` and `rotate` change on the platform's compositor.
   Text, a page's content, and anything else a write changes show at once;
   a `List` animates its own rows. `Animation` gives the `duration` in
   seconds (0.25 by default) and the `curve`, one of CoreAnimation's:
@@ -542,6 +549,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   ```zx
   <Button onPress={animate(() => open.set(!open.get()))}>Details</Button>
   <Button onPress={animate(() => faded.set(true), Animation({ duration: 0.4, curve: Curve.easeOut }))}>Fade</Button>
+  <Show when={open} enter={{ opacity: 0, y: 8 }}><Text>Rises into place, fading in</Text></Show>
+  <Each<Toast> enter={{ opacity: 0, edge: Edge.bottom }} items={toasts} key={...} view={...} />
   ```
 - App state that windows and deep views share lives the way Zapp keeps its
   runtime: in a module-level `Once` holding a class whose fields are
@@ -977,10 +986,12 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   border, like CSS's `overflow: hidden`; the shadow isn't cut. `opacity`
   (0 to 1) fades the container, its shadow, and its children as one, like
   CSS's `opacity`; at 0 it still takes clicks. `scale` draws all of it bigger
-  or smaller around its middle, like CSS's `transform: scale()`. A `radius`
+  or smaller around its middle, like CSS's `transform: scale()`, and `rotate`
+  turns it that many degrees clockwise around its middle, like `rotate()`.
+  Layout keeps the size it had without them. A `radius`
   over half the box's smaller side is that half, so 99 is a pill.
-  `transition: Animation({ ... })` is how the next background, opacity and
-  scale come in when they change outside `animate()`; unset, at once. Without
+  `transition: Animation({ ... })` is how the next background, opacity, scale
+  and turn come in when they change outside `animate()`; unset, at once. Without
   a box, a container paints nothing and gets no effect. A `Button` takes a box
   too, below; the other native controls keep the platform's own drawing, in
   the accent of the app's theme if it has one.

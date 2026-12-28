@@ -34,7 +34,7 @@ typedef struct {
   void *element;           // WinUI's, once the window has any
   void *paint, *cut, *inside;   // a container's: its paint, and what cuts its views, with their canvas
   float edge, round;       // its border's width, and its corners
-  bool cuts, clipped, scales;
+  bool cuts, clipped, turns;
   float own_width, own_height;   // an image's
   int32_t fills;           // and how it fills its frame
   float down;              // how far a scroll is

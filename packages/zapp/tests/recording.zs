@@ -567,6 +567,7 @@ class Shown {
 @thread(main)
 class Ticker {
   run: Option<@thread(main) (time: f64) => boolean>;
+  covered: boolean;   // the window is, so nothing moves
 }
 
 // Every view measures 100 by 20, times the display's scale. That starts at 1,
@@ -619,7 +620,7 @@ export class RecordingWindow implements NativeWindow {
     this.tabs = Array<usize>();
     this.toolbar = Option.none;
     this.shortcutPressed = Option.none;
-    this.ticker = new Ticker({ run: Option.none });
+    this.ticker = new Ticker({ run: Option.none, covered: false });
     this.closing = Option.none;
   }
 
@@ -1437,7 +1438,8 @@ export class RecordingWindow implements NativeWindow {
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
     const faded = box.opacity < 1 ? `, opacity ${i32(box.opacity * 100)}%` : "";
     const scaled = box.scale != 1 ? `, scale ${i32(box.scale * 100)}%` : "";
-    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}${faded}${scaled}${animated(in animation)}`);
+    const turned = box.rotate != 0 ? `, turned ${i32(box.rotate)}` : "";
+    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}${faded}${scaled}${turned}${animated(in animation)}`);
   }
 
   function setFont(view: ViewId, in font: Font): void {
@@ -1538,14 +1540,25 @@ export class RecordingWindow implements NativeWindow {
   }
 
   function startTicks(tick: @thread(main) (time: f64) => boolean): boolean {
-    this.record("ticks");
     let ticker = this.ticker;
+    if (ticker.covered) return false;
+    this.record("ticks");
     ticker.run = Option.some(tick);
     return true;
   }
 
   function setClipped(view: ViewId, clipped: boolean): void {
     this.record(`clip ${view.index} ${clipped ? "on" : "off"}`);
+  }
+
+  function setOpacity(view: ViewId, opacity: f32, animation: Option<Animation>): void {
+    this.record(`opacity ${view.index} = ${i32(opacity * 100)}%${animated(in animation)}`);
+  }
+
+  // Another window covers it, whole.
+  function cover(): void {
+    let ticker = this.ticker;
+    ticker.covered = true;
   }
 
   // A display refresh at `time` seconds.

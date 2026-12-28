@@ -298,7 +298,25 @@ export struct Box {
   clip: boolean = false;           // cuts the children to its shape inside the border; the shadow stays
   opacity: f32 = 1;                // 0 to 1, for the container and its children as one
   scale: f32 = 1;                  // drawn this much bigger, around its middle; layout keeps its size
-  transition?: Animation;          // how a new background, opacity or scale comes in without animate(); at once when unset
+  rotate: f32 = 0;                 // drawn turned this many degrees clockwise, around its middle; layout keeps its size
+  transition?: Animation;          // how a new background, opacity, scale or turn comes in without animate(); at once when unset
+}
+
+// How a view that Show or Each adds looks before it has come in, under
+// animate(), and again once it has gone. It moves to its place from there, in
+// place of growing in.
+export struct Enter {
+  opacity: f32 = 1;
+  x: f32 = 0;       // points from its place, to the right
+  y: f32 = 0;       // and down
+  edge?: Edge;      // past this edge of its own place: its whole width or height away
+}
+
+export enum Edge {
+  top,
+  bottom,
+  leading,
+  trailing,
 }
 
 export struct Border {
@@ -696,6 +714,9 @@ export trait NativeWindow {
   function startTicks(tick: @thread(main) (time: f64) => boolean): boolean;
   // Cuts `view`'s children to its bounds, while it grows in or shrinks out.
   function setClipped(view: ViewId, clipped: boolean): void;
+  // How much of `view` shows, of what its own box lets show, as it comes in
+  // or goes. Under an animation it fades there.
+  function setOpacity(view: ViewId, opacity: f32, animation: Option<Animation>): void;
   // How layout sizes the view: a text wraps to the proposed width (none: one
   // line); any other view takes its fitting size.
   function measure(view: ViewId): Measure;

@@ -9,7 +9,7 @@ import { thread } from "std/thread";
 import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
+import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Mounted, Presentation, View, WindowTree } from "./mount.zs";
 import { inkOn } from "./theme.zs";
@@ -97,9 +97,11 @@ export enum ScrollAnchor {
 @thread(main)
 export struct Show implements View {
   when: @thread(main) () => boolean throws NotReady;
+  enter?: Enter;
   child: @thread(main) () => View;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const look = copy this.enter;
     const fragment = Node.fragment();
     const showing = new Showing({ mounted: Option.none, left: Option.none });
     const link = weak tree;
@@ -116,11 +118,11 @@ export struct Show implements View {
           let state = shows;
           if (wanted && !state.shown()) {
             const mounted = window.mountLater(build, parent, holder, 0);
-            window.enters(in mounted, copy state.left);
+            window.enters(in mounted, copy state.left, copy look);
             state.mounted = Option.some(mounted);
             state.left = Option.none;
           } else if (!wanted) {
-            state.leave(inout window);
+            state.leave(inout window, copy look);
           }
         }
         failure(error) => {}
@@ -169,11 +171,11 @@ class Showing {
   }
 
   // Under an animation, what it shows shrinks out before it goes.
-  function leave(inout this, inout tree: WindowTree): void {
+  function leave(inout this, inout tree: WindowTree, look: Option<Enter>): void {
     let gone: Option<ViewId> = Option.none;
     match (this.mounted) {
       some(mounted) => {
-        tree.leave(in mounted);
+        tree.leave(in mounted, copy look);
         gone = copy mounted.view;
       }
       none => {}
@@ -665,9 +667,11 @@ class Branch {
 export struct Each<T> implements View {
   items: @thread(main) () => Array<T> throws NotReady;
   key: @thread(main) (in item: T) => String;
+  enter?: Enter;
   view: @thread(main) (item: @thread(main) () => T) => View;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const look = copy this.enter;
     const fragment = Node.fragment();
     const listing = new Listing<T>({ entries: Array<Entry<T>>(), left: Array<Left>() });
     const link = weak tree;
@@ -684,7 +688,7 @@ export struct Each<T> implements View {
         success(live) => {
           let window = live;
           let state = lists;
-          state.reconcile(inout window, rt, in all, key, build, parent, holder);
+          state.reconcile(inout window, rt, in all, key, build, copy look, parent, holder);
         }
         failure(error) => {}
       }
@@ -718,7 +722,7 @@ class Listing<T> {
   // Keeps each key's child that stays, moved to its item's place and given
   // its item; builds a child for each new key; takes out the rest.
   // shortcut: matching scans the old entries per item, and a kept child's item is set even when equal, so its reads re-run; key by a map and take an equals when lists run to thousands.
-  function reconcile(inout this, inout tree: WindowTree, rt: Runtime, in all: Array<T>, key: @thread(main) (in item: T) => String, build: @thread(main) (item: @thread(main) () => T) => View, parent: ViewId, fragment: Node): void {
+  function reconcile(inout this, inout tree: WindowTree, rt: Runtime, in all: Array<T>, key: @thread(main) (in item: T) => String, build: @thread(main) (item: @thread(main) () => T) => View, look: Option<Enter>, parent: ViewId, fragment: Node): void {
     const old = this.entries.length;
     let claimed = Array<boolean>();
     let index: usize = 0;
@@ -752,7 +756,7 @@ class Listing<T> {
     while (index < old) {
       if (!claimed[index]) {
         const gone = this.entries[index].mounted;
-        tree.leave(in gone);
+        tree.leave(in gone, copy look);
         match (gone.view) {
           some(view) => left.push(Left({ key: copy this.entries[index].key, view: view }));
           none => {}
@@ -780,7 +784,7 @@ class Listing<T> {
           else rest.push(Left({ key: copy gone.key, view: gone.view }));
         }
         left = move rest;
-        tree.enters(in mounted, replacing);
+        tree.enters(in mounted, replacing, copy look);
         next.push(new Entry<T>({ key: copy names[index], item: item, mounted: mounted }));
       } else {
         const entry = this.entries[matches[index]];
