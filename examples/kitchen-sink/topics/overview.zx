@@ -3,7 +3,7 @@
 import { target } from "std/target";
 import { Align, Insets, Length, Style } from "layout";
 import { Box, Button, ButtonKind, Font, FontWeight, Row, Spacer, SystemFont, Text, TextField, View } from "zapp";
-import { Card } from "../components/card.zs";
+import { Card } from "zapp/components";
 import { hairline } from "../look.zs";
 import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";

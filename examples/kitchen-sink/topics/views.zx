@@ -2,7 +2,7 @@
 
 import { Align, Insets, Length, Style } from "layout";
 import { Adaptive, Border, Box, Button, ButtonKind, Color, Column, ControlSize, CustomFont, Enter, Font, Icon, Image, ImageSource, PressState, Pressable, Rgb, Row, Show, Text, View, animate, signal } from "zapp";
-import { Card } from "../components/card.zs";
+import { Card } from "zapp/components";
 import { PaintedCard } from "../components/painted-card.zs";
 import { Topic } from "../components/topic.zs";
 

@@ -4,7 +4,7 @@ import { Length, Style } from "layout";
 import math from "std/math";
 import { Appearance, Color, Row, Text, View, appActive, appearance } from "zapp";
 import { allScreens } from "zapp/screen";
-import { Card } from "../components/card.zs";
+import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";
 

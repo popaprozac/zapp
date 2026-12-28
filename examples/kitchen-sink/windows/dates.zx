@@ -5,8 +5,8 @@ import { Button, CalendarDate, Checkbox, Color, Column, DatePicker, DatePickerKi
 import { Window, WindowRef, WindowShortcut } from "zapp/window";
 import { Key, Shortcut } from "zapp/menu";
 import { MessageOptions } from "zapp/dialog";
+import { FormRow } from "zapp/components";
 import { Signal } from "signals";
-import { FormRow } from "../components/form-row.zs";
 
 // A stepper, a date picker of each kind, and a text area that fills the rest,
 // each two-way with the signal the text beside it reads. They scroll when the

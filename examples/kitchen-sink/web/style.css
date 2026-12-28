@@ -122,6 +122,12 @@ output {
   overflow-wrap: anywhere;
 }
 
+pre {
+  margin: 0;
+  overflow-x: auto;
+  font: 11px/1.5 ui-monospace, monospace;
+}
+
 .chip {
   font: 11px ui-monospace, monospace;
   padding: 3px 8px;
