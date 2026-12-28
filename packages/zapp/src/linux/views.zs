@@ -344,7 +344,7 @@ function scroller(inner: gnome.GObject): gnome.GObject {
 }
 
 function newView(kind: i32, parent: i32, outer: gnome.GObject, inner: gnome.GObject): LinuxView {
-  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0 });
+  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false });
 }
 
 function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
@@ -722,8 +722,33 @@ function setPart(window: i32, number: i32, view: LinuxView, what: i32, value: i3
   if (what == names.ZAPP_SUBMITS) own.submits = value != 0;
   if (what == names.ZAPP_DRAGS) own.drags = value != 0;
   if (what == names.ZAPP_CLIPPED) clip(in own, value);
+  if (what == names.ZAPP_ABOVE) stack(window, number, own, value != 0);
   if (what == names.ZAPP_EDGE) own.side = value;
   if (what == names.ZAPP_FILLS) gnome.gtk_picture_set_content_fit(outer, value == 1 ? gnome.GTK_CONTENT_FIT_FILL : value == 2 ? gnome.GTK_CONTENT_FIT_CONTAIN : value == 3 ? gnome.GTK_CONTENT_FIT_COVER : gnome.GTK_CONTENT_FIT_SCALE_DOWN);
+}
+
+// GTK draws a widget's children in order, and asks the last one first where a
+// click goes.
+function stack(window: i32, number: i32, view: LinuxView, above: boolean): void {
+  let own = view;
+  own.above = above;
+  const around = gnome.gtk_widget_get_parent(own.outer);
+  if (around == null) return;
+  let next = gnome.gtk_widget_get_first_child(around);
+  if (above) next = null;   // after the last
+  while (true) {
+    const child = next;
+    if (child == null) break;
+    const beside = i32(gnome.g_object_get_data(child, VIEW)) - 1;
+    let after = beside > number;
+    match (viewAt(window, beside)) {
+      some(sibling) => after = beside != number && (after || sibling.above);
+      none => {}
+    }
+    if (after) break;
+    next = gnome.gtk_widget_get_next_sibling(child);
+  }
+  gnome.gtk_widget_insert_before(own.outer, around, next);
 }
 
 export function zapp_number(window: i32, view: i32, what: i32, value: f64): void {

@@ -52,7 +52,7 @@ test "each component draws its parts in the theme's look" {
   expect(open.peek()).toEqual(true);
   host.windows[1].tick(1);
   host.windows[1].tick(1.3);
-  expect(log.takeStarting(Array<String>("turn 5"))).toEqual("turn 5 = 100%, 0\nturn 5 = 100%, 90");   // its arrow
+  expect(log.takeStarting(Array<String>("turn 5"))).toEqual("turn 5 = 100%, 90");   // its arrow
   open.set(false);
   host.runLater();
   expect(log.takeStarting(Array<String>("on", "text", "box", "remove"))).toEqual("on 2 = false\nbox 5 = clear, border 0 separator, radius 0, shadow none\nremove 8");

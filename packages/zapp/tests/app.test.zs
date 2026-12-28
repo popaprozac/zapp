@@ -257,7 +257,7 @@ test "under animate, views move a step each tick, Show's view grows in and shrin
   window.tick(10.2);
   window.tick(10.4);
   // It grows open while the text below it moves down and the box turns, a step each tick.
-  expect(log.takeStarting(Array<String>("frame", "clip", "turn", "ticks"))).toEqual("frame 2 = 0,0 100x20\nframe 3 = 0,0 100x0\nturn 1 = 100%, 0\nframe 2 = 0,10 100x20\nframe 3 = 0,0 100x10\nturn 1 = 100%, 45\nframe 2 = 0,20 100x20\nframe 3 = 0,0 100x20\nclip 3 off\nturn 1 = 100%, 90\nticks end");
+  expect(log.takeStarting(Array<String>("frame", "clip", "turn", "ticks"))).toEqual("frame 2 = 0,0 100x20\nframe 3 = 0,0 100x0\nframe 2 = 0,10 100x20\nframe 3 = 0,0 100x10\nturn 1 = 100%, 45\nframe 2 = 0,20 100x20\nframe 3 = 0,0 100x20\nclip 3 off\nturn 1 = 100%, 90\nticks end");
   app.animate((): void => open.set(false), Animation({ duration: 0.4, curve: Curve.linear }));
   host.runLater();
   window.tick(20);

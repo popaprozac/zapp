@@ -2016,6 +2016,10 @@ export class SharedWindow implements NativeWindow {
     native.zapp_tick(this.window, 0);
   }
 
+  function setAbove(inout this, view: ViewId, above: boolean): void {
+    this.set(view, names.ZAPP_ABOVE, above ? 1 : 0);
+  }
+
   function setClipped(view: ViewId, clipped: boolean): void {
     this.set(view, names.ZAPP_CLIPPED, clipped ? 1 : 0);
   }

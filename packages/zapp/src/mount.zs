@@ -73,15 +73,25 @@ struct Motion {
   going: Frame;       // and what it has now
 }
 
+// A view off its place, and how far.
+struct Shift {
+  view: ViewId;
+  x: f32;
+  y: f32;
+}
+
 // How a painted container is drawn.
 struct Turn {
+  x: f32;
+  y: f32;
   scale: f32;
   degrees: f32;
 }
 
-// A painted container on its way from one scale and turn to another.
+// A painted container on its way from one place, scale and turn to another.
 struct Turning {
   view: ViewId;
+  seat: ViewId;       // what x and y move: the pressable it's painted in, say
   origin: Turn;
   destination: Turn;
   animation: Animation;
@@ -122,6 +132,9 @@ struct PlaceMotion {
 class Motions {
   items: Array<Motion>;
   turnings: Array<Turning>;
+  shifts: Array<Shift>;    // the views off their place
+  above: Array<ViewId>;    // what's over the views beside it for that
+  restack: boolean;        // `above` may have changed
   last: f64;               // the last tick's time; -1 once nothing moves
   window: Option<WindowMotion>;
   place: Option<PlaceMotion>;
@@ -166,6 +179,14 @@ export class Mounted {
 class Painted {
   yet: boolean;
   turn: Turn;
+}
+
+@thread(main)
+function holds(in views: Array<ViewId>, view: ViewId): boolean {
+  for (const one of views) {
+    if (one.index == view.index) return true;
+  }
+  return false;
 }
 
 // What mountLater's root makes: a class, so its closure may set it.
@@ -284,7 +305,7 @@ export class WindowTree {
       keeping: false,
       scale: 0,
       animation: Option.none,
-      motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), last: -1, window: Option.none, place: Option.none, ticking: false }),
+      motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), shifts: Array<Shift>(), above: Array<ViewId>(), restack: false, last: -1, window: Option.none, place: Option.none, ticking: false }),
       entering: Array<Entering>(),
       rt: rt,
       name: "",
@@ -828,6 +849,7 @@ export class WindowTree {
       index = index + 1;
     }
     this.entering = Array<Entering>();
+    this.stack();
     this.arranging = false;
   }
 
@@ -937,18 +959,18 @@ export class WindowTree {
             }
             else if (opening >= 0 && !comes) {
               const closed = Frame({ x: frame.x, y: frame.y, width: frame.width, height: opening });
-              this.native.setFrame(view, closed);
+              this.seat(view, closed);
               this.placed[index].applied = closed;
               this.native.setClipped(view, true);
               this.move(view, closed, frame, how, false, true);
             } else if (!comes) {
-              this.native.setFrame(view, frame);
+              this.seat(view, frame);
               this.placed[index].applied = frame;
             }
           }
           none => {
             this.stop(view);
-            this.native.setFrame(view, frame);
+            this.seat(view, frame);
             this.placed[index].applied = frame;
           }
         }
@@ -1087,7 +1109,7 @@ export class WindowTree {
       match (motion.within) {
         some(parent) => going.push(Going({ view: motion.view, parent: ViewId({ index: parent }), frame: now.frame }));
         none => {
-          this.native.setFrame(motion.view, now.frame);
+          this.seat(motion.view, now.frame);
           this.showing(motion.view, now.frame);
         }
       }
@@ -1100,12 +1122,13 @@ export class WindowTree {
     // Last, once what they're in is where this tick puts it.
     for (const left of going) {
       const holder = this.shownFrame(left.parent);
-      this.native.setFrame(left.view, moved(left.frame, 0 - holder.x, 0 - holder.y));
+      this.seat(left.view, moved(left.frame, 0 - holder.x, 0 - holder.y));
     }
     for (const view of gone) {
       this.removeViews(view);
     }
     this.turn(time, since);
+    this.stack();
     if (motions.items.length > 0 || motions.turnings.length > 0 || this.resizing() || this.moving()) return true;
     motions.ticking = false;
     motions.last = -1;
@@ -1122,11 +1145,14 @@ export class WindowTree {
       const swing = Swing.after(time - next.start, next.animation);
       const wide = next.origin.scale - next.destination.scale;
       const round = next.origin.degrees - next.destination.degrees;
-      const left = Turn({ scale: swing.away(wide, next.speed.scale), degrees: swing.away(round, next.speed.degrees) });
-      next.going = Turn({ scale: swing.going(wide, next.speed.scale), degrees: swing.going(round, next.speed.degrees) });
-      const done = swing.due && rests(left.scale, next.going.scale, 0.001) && rests(left.degrees, next.going.degrees, 0.1);
-      next.now = done ? next.destination : Turn({ scale: next.destination.scale + left.scale, degrees: next.destination.degrees + left.degrees });
-      this.native.setTurn(next.view, next.now.scale, next.now.degrees);
+      const across = next.origin.x - next.destination.x;
+      const down = next.origin.y - next.destination.y;
+      const left = Turn({ x: swing.away(across, next.speed.x), y: swing.away(down, next.speed.y), scale: swing.away(wide, next.speed.scale), degrees: swing.away(round, next.speed.degrees) });
+      next.going = Turn({ x: swing.going(across, next.speed.x), y: swing.going(down, next.speed.y), scale: swing.going(wide, next.speed.scale), degrees: swing.going(round, next.speed.degrees) });
+      const done = swing.due && rests(left.scale, next.going.scale, 0.001) && rests(left.degrees, next.going.degrees, 0.1) && rests(left.x, next.going.x, 0.1) && rests(left.y, next.going.y, 0.1);
+      const before = next.now;
+      next.now = done ? next.destination : Turn({ x: next.destination.x + left.x, y: next.destination.y + left.y, scale: next.destination.scale + left.scale, degrees: next.destination.degrees + left.degrees });
+      this.draw(next.view, next.seat, before, next.now);
       if (!done) turning.push(next);
     }
     motions.turnings = move turning;
@@ -1134,18 +1160,18 @@ export class WindowTree {
 
   // Paints a container. Its scale and turn step to the box's, as frames do;
   // the rest changes the platform's way in the same time.
-  function paint(inout this, view: ViewId, in box: Box, how: Option<Animation>, painted: Painted): void {
+  function paint(inout this, view: ViewId, in box: Box, how: Option<Animation>, painted: Painted, seat: ViewId): void {
     this.native.setBox(view, in box, match (how) {
       some(animation) => Option.some(plain(animation));
       none => Option.none;
     });
     let shown = painted;
-    const destination = Turn({ scale: box.scale, degrees: box.rotate });
+    const destination = Turn({ x: box.x, y: box.y, scale: box.scale, degrees: box.rotate });
     let origin = shown.turn;
-    if (origin.scale == destination.scale && origin.degrees == destination.degrees) return;   // it's there, or on its way
+    if (origin.x == destination.x && origin.y == destination.y && origin.scale == destination.scale && origin.degrees == destination.degrees) return;   // it's there, or on its way
     shown.turn = destination;
-    let speed = Turn({ scale: 0, degrees: 0 });
     let motions = this.motions;
+    let speed = Turn({ x: 0, y: 0, scale: 0, degrees: 0 });
     let kept = Array<Turning>();
     for (const turning of motions.turnings) {
       if (turning.view.index != view.index) kept.push(turning);
@@ -1155,10 +1181,79 @@ export class WindowTree {
       }
     }
     match (how) {
-      some(animation) => kept.push(Turning({ view: view, origin: origin, destination: destination, animation: animation, start: -1, speed: speed, now: origin, going: speed }));
-      none => this.native.setTurn(view, destination.scale, destination.degrees);
+      some(animation) => kept.push(Turning({ view: view, seat: seat, origin: origin, destination: destination, animation: animation, start: -1, speed: speed, now: origin, going: speed }));
+      none => this.draw(view, seat, origin, destination);
     }
     motions.turnings = move kept;
+  }
+
+  // Shows a container at `next`, from `last`.
+  private function draw(inout this, view: ViewId, seat: ViewId, last: Turn, next: Turn): void {
+    if (last.scale != next.scale || last.degrees != next.degrees) this.native.setTurn(view, next.scale, next.degrees);
+    if (last.x == next.x && last.y == next.y) return;
+    let motions = this.motions;
+    let shifts = Array<Shift>();
+    for (const shift of motions.shifts) {
+      if (shift.view.index != seat.index) shifts.push(shift);
+    }
+    const away = next.x != 0 || next.y != 0;
+    if (away) shifts.push(Shift({ view: seat, x: next.x, y: next.y }));
+    motions.shifts = move shifts;
+    if (away != (last.x != 0 || last.y != 0)) motions.restack = true;
+    const frame = this.shownFrame(seat);
+    if (frame.width > 0 || frame.height > 0) this.seat(seat, frame);   // before its first, layout does
+  }
+
+  // Shows a view at `frame`, or as far from it as its box says.
+  private function seat(view: ViewId, frame: Frame): void {
+    for (const shift of this.motions.shifts) {
+      if (shift.view.index == view.index) {
+        const scale = this.native.scale();
+        this.native.setFrame(view, moved(frame, pixel(shift.x, scale), pixel(shift.y, scale)));
+        return;
+      }
+    }
+    this.native.setFrame(view, frame);
+  }
+
+  // Puts each view off its place over the views beside it, and what it's in
+  // over those beside that, as CSS does. An overlay keeps the order it's given.
+  private function stack(inout this): void {
+    let motions = this.motions;
+    if (!motions.restack) return;
+    motions.restack = false;
+    let above = Array<ViewId>();
+    for (const shift of motions.shifts) {
+      for (const placed of this.placed) {
+        if (placed.view.index == shift.view.index) this.rise(placed.node, placed.node.owner(), inout above);
+      }
+    }
+    const before = copy motions.above;
+    for (const view of before) {
+      if (!holds(in above, view)) this.native.setAbove(view, false);
+    }
+    for (const view of above) {
+      if (!holds(in before, view)) this.native.setAbove(view, true);
+    }
+    motions.above = move above;
+  }
+
+  private function rise(node: Node, within: Option<Node>, inout above: Array<ViewId>): void {
+    match (within) {
+      some(parent) => {
+        const beside = parent.laidChildren().length;
+        if (beside > 1) {
+          if (parent.style().stack == Direction.overlay) return;
+          match (this.viewOf(node)) {
+            some(view) => if (!holds(in above, view)) above.push(view);
+            none => {}
+          }
+        }
+        // What's in a Show or an Each, whose node has no view, is in its parent.
+        this.rise(beside == 0 ? node : parent, parent.owner(), inout above);
+      }
+      none => {}
+    }
   }
 
   // The window can't tick: every moving view arrives at once.
@@ -1305,7 +1400,7 @@ export class WindowTree {
           for (const held of motions.items) {
             if (held.view.index == parent && held.start < 0) motion.origin = moved(motion.origin, held.destination.x - held.origin.x, held.destination.y - held.origin.y);
           }
-          this.native.setFrame(motion.view, motion.origin);
+          this.seat(motion.view, motion.origin);
           this.showing(motion.view, motion.origin);
           motion.within = Option.none;
           motions.items[index] = motion;
@@ -1574,8 +1669,13 @@ export class WindowTree {
 
   // Paints a container with each box.
   // A container's first paint shows at once, as its first frame does.
-  function bindBox(inout this, view: ViewId, box: @thread(main) () => Box throws NotReady): void {
-    const painted = new Painted({ yet: false, turn: Turn({ scale: 1, degrees: 0 }) });
+  overload function bindBox(inout this, view: ViewId, box: @thread(main) () => Box throws NotReady): void {
+    this.bindBox(view, box, view);
+  }
+
+  // `seat` is what the box's x and y move, when that isn't `view` itself.
+  overload function bindBox(inout this, view: ViewId, box: @thread(main) () => Box throws NotReady, seat: ViewId): void {
+    const painted = new Painted({ yet: false, turn: Turn({ x: 0, y: 0, scale: 1, degrees: 0 }) });
     this.bindProp(this.themedBox(box), move (tree: WindowTree, paint: Box): void => {
       let marked = painted;
       let painting = tree;
@@ -1584,7 +1684,7 @@ export class WindowTree {
         some(running) => Option.some(running);
         none => copy paint.transition;
       };
-      painting.paint(view, in paint, marked.yet ? how : Option.none, painted);
+      painting.paint(view, in paint, marked.yet ? how : Option.none, painted, seat);
       marked.yet = true;
     });
   }
@@ -1895,6 +1995,17 @@ export class WindowTree {
       if (!removed.has(turning.view.index)) turnings.push(turning);
     }
     motions.turnings = move turnings;
+    let shifts = Array<Shift>();
+    for (const shift of motions.shifts) {
+      if (!removed.has(shift.view.index)) shifts.push(shift);
+    }
+    motions.shifts = move shifts;
+    let above = Array<ViewId>();
+    for (const over of motions.above) {
+      if (!removed.has(over.index)) above.push(over);
+    }
+    motions.above = move above;
+    motions.restack = true;   // what held one may go back
     let roots = Array<LayoutRoot>();
     index = 0;
     while (index < this.roots.length) {

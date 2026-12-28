@@ -531,8 +531,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   isn't cut, so a container with a `clip: true` box hides what is outside.
   It goes only that way even when its parent moves, as a centered stack does
   when it grows for it; a parent further up still carries it along. A box's
-  `scale` and `rotate` step with the frames, and its `opacity` and colors
-  change on the platform's compositor. Text, a page's content, and anything else a write changes show at once;
+  `x`, `y`, `scale` and `rotate` step with the frames, and its `opacity` and
+  colors change on the platform's compositor. Text, a page's content, and anything else a write changes show at once;
   a `List` animates its own rows. `Animation` gives the `duration` in
   seconds (0.25 by default) and the `curve`: `Curve.linear`, `easeIn`,
   `easeOut`, or `easeInOut` (the default), which are CoreAnimation's, or
@@ -996,10 +996,15 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   CSS's `opacity`; at 0 it still takes clicks. `scale` draws all of it bigger
   or smaller around its middle, like CSS's `transform: scale()`, and `rotate`
   turns it that many degrees clockwise around its middle, like `rotate()`.
-  Layout keeps the size it had without them. A `radius`
+  `x` and `y` show it that many points to the right of its place and below
+  it, like `translate()`, and its clicks go along. While it's off its place it
+  is drawn over the views beside it, and so is what it's in over those beside
+  that, but an `Overlay` keeps its views' order. On macOS the part past the
+  edges of what it's in shows and takes no clicks. Layout keeps the size and
+  the place it had without them. A `radius`
   over half the box's smaller side is that half, so 99 is a pill.
-  `transition: Animation({ ... })` is how the next background, opacity, scale
-  and turn come in when they change outside `animate()`; unset, at once. Without
+  `transition: Animation({ ... })` is how the next background, opacity, place,
+  scale and turn come in when they change outside `animate()`; unset, at once. Without
   a box, a container paints nothing and gets no effect. A `Button` takes a box
   too, below; the other native controls keep the platform's own drawing, in
   the accent of the app's theme if it has one.

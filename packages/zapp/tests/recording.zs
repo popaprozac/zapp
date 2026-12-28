@@ -1580,6 +1580,11 @@ export class RecordingWindow implements NativeWindow {
     return true;
   }
 
+  function setAbove(inout this, view: ViewId, above: boolean): void {
+    const log = this.log;
+    log.add(`above ${view.index} = ${above}`);
+  }
+
   function setClipped(view: ViewId, clipped: boolean): void {
     this.record(`clip ${view.index} ${clipped ? "on" : "off"}`);
   }

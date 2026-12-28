@@ -1467,7 +1467,7 @@ function boxOf(kind: ButtonKind, in tint: Option<Color>, corner: f32, state: Pre
 export struct Pressable implements View {
   onPress: @thread(main) () => void;
   content: @thread(main) (state: PressState) => View;   // one view, inside the padding
-  box?: @thread(main) (state: PressState) => Box throws NotReady;
+  box?: @thread(main) (state: PressState) => Box throws NotReady;   // its x and y move the whole pressable
   label?: @thread(main) () => String throws NotReady;          // what a screen reader says; unset: its content
   expanded?: @thread(main) () => boolean throws NotReady;      // when a press opens and closes something: whether it's open, for a screen reader
   enabled: @thread(main) () => boolean throws NotReady = () => true;
@@ -1500,7 +1500,7 @@ export struct Pressable implements View {
     match (this.box) {
       some(paint) => {
         const painted = state;
-        tree.bindBox(surface, move (): Box => try paint(painted));
+        tree.bindBox(surface, move (): Box => try paint(painted), pressable);
       }
       none => {}
     }
@@ -1595,7 +1595,7 @@ export struct DropTarget implements View {
     match (this.box) {
       some(paint) => {
         const painted = state;
-        tree.bindBox(surface, move (): Box => try paint(painted));
+        tree.bindBox(surface, move (): Box => try paint(painted), target);
       }
       none => {}
     }
