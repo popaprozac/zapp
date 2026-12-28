@@ -64,7 +64,7 @@ struct Motion {
   origin: Frame;
   destination: Frame;
   animation: Animation;
-  start: f64;         // the first tick's time; -1 before it
+  start: f64;         // the tick it starts from; -1 before it's known
   leaving: boolean;   // gone from layout: its views go when it arrives
   clipped: boolean;   // cut to its bounds until it arrives
   fade: Option<f32>;  // how much of it shows in the end, from the first tick on
@@ -85,7 +85,7 @@ struct Turning {
   origin: Turn;
   destination: Turn;
   animation: Animation;
-  start: f64;         // the first tick's time; -1 before it
+  start: f64;         // the tick it starts from; -1 before it's known
   speed: Turn;        // what it had when it left, a second
   now: Turn;
   going: Turn;
@@ -103,7 +103,7 @@ struct WindowMotion {
   origin: Size;
   destination: Size;
   animation: Animation;
-  start: f64;         // the first tick's time; -1 before it
+  start: f64;         // the tick it starts from; -1 before it's known
   speed: Frame;       // as a Motion's
   going: Frame;
 }
@@ -113,7 +113,7 @@ struct PlaceMotion {
   origin: Position;
   destination: Position;
   animation: Animation;
-  start: f64;         // the first tick's time; -1 before it
+  start: f64;         // the tick it starts from; -1 before it's known
   speed: Frame;       // as a Motion's
   going: Frame;
 }
@@ -122,6 +122,7 @@ struct PlaceMotion {
 class Motions {
   items: Array<Motion>;
   turnings: Array<Turning>;
+  last: f64;               // the last tick's time; -1 once nothing moves
   window: Option<WindowMotion>;
   place: Option<PlaceMotion>;
   ticking: boolean;
@@ -283,7 +284,7 @@ export class WindowTree {
       keeping: false,
       scale: 0,
       animation: Option.none,
-      motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), window: Option.none, place: Option.none, ticking: false }),
+      motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), last: -1, window: Option.none, place: Option.none, ticking: false }),
       entering: Array<Entering>(),
       rt: rt,
       name: "",
@@ -1032,12 +1033,16 @@ export class WindowTree {
   // none moves. The window goes first: resizing it lays the tree out again.
   function tick(inout this, time: f64): boolean {
     let motions = this.motions;
+    // What starts while others move goes on from the last tick: turned back at
+    // every frame, a view would stand still otherwise.
+    const since = motions.last < 0 ? time : motions.last;
+    motions.last = time;
     const scale = this.native.scale();
     const window = copy motions.window;
     match (window) {
       some(going) => {
         let step = going;
-        if (step.start < 0) step.start = time;
+        if (step.start < 0) step.start = since;
         const origin = Frame({ x: 0, y: 0, width: step.origin.width, height: step.origin.height });
         const destination = Frame({ x: 0, y: 0, width: step.destination.width, height: step.destination.height });
         const now = along(step.animation, origin, destination, step.speed, time - step.start, scale);
@@ -1052,7 +1057,7 @@ export class WindowTree {
     match (place) {
       some(going) => {
         let step = going;
-        if (step.start < 0) step.start = time;
+        if (step.start < 0) step.start = since;
         const origin = Frame({ x: step.origin.x, y: step.origin.y, width: 0, height: 0 });
         const destination = Frame({ x: step.destination.x, y: step.destination.y, width: 0, height: 0 });
         const now = along(step.animation, origin, destination, step.speed, time - step.start, scale);
@@ -1069,7 +1074,7 @@ export class WindowTree {
     let index: usize = 0;
     while (index < motions.items.length) {
       let motion = copy motions.items[index];
-      if (motion.start < 0) motion.start = time;
+      if (motion.start < 0) motion.start = since;
       match (motion.fade) {
         some(opacity) => this.native.setOpacity(motion.view, opacity, Option.some(plain(motion.animation)));
         none => {}
@@ -1100,19 +1105,20 @@ export class WindowTree {
     for (const view of gone) {
       this.removeViews(view);
     }
-    this.turn(time);
+    this.turn(time, since);
     if (motions.items.length > 0 || motions.turnings.length > 0 || this.resizing() || this.moving()) return true;
     motions.ticking = false;
+    motions.last = -1;
     return false;
   }
 
   // Each scale and turn, a step on.
-  function turn(inout this, time: f64): void {
+  function turn(inout this, time: f64, since: f64): void {
     let motions = this.motions;
     let turning = Array<Turning>();
     for (const step of motions.turnings) {
       let next = step;
-      if (next.start < 0) next.start = time;
+      if (next.start < 0) next.start = since;
       const swing = Swing.after(time - next.start, next.animation);
       const wide = next.origin.scale - next.destination.scale;
       const round = next.origin.degrees - next.destination.degrees;

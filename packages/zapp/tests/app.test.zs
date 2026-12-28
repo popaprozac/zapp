@@ -344,15 +344,15 @@ test "under animate, a Show that flips mid-way turns back from where its view sh
   window.tick(10.2);
   app.animate((): void => open.set(false), linear);
   host.runLater();
-  window.tick(20);
-  window.tick(20.2);
+  window.tick(10.2);
+  window.tick(10.4);
   // Half open, it turns back from there: it shrinks from 10 while the text below follows it up.
   expect(log.takeStarting(Array<String>("frame", "clip", "ticks", "remove"))).toEqual("frame 3 = 0,0 100x0\nclip 3 on\nticks\nframe 2 = 0,0 100x20\nframe 3 = 0,0 100x0\nframe 2 = 0,10 100x20\nframe 3 = 0,0 100x10\nclip 3 on\nframe 3 = 0,0 100x10\nframe 2 = 0,10 100x20\nframe 3 = 0,0 100x5\nframe 2 = 0,5 100x20");
   app.animate((): void => open.set(true), linear);
   host.runLater();
-  window.tick(30);
-  window.tick(30.2);
-  window.tick(30.4);
+  window.tick(10.4);
+  window.tick(10.6);
+  window.tick(10.8);
   // Shown again while it shrinks, a new one takes its place at its height and grows from there.
   expect(log.takeStarting(Array<String>("frame", "clip", "ticks", "remove"))).toEqual("remove 3\nframe 4 = 0,0 100x5\nclip 4 on\nframe 2 = 0,5 100x20\nframe 4 = 0,0 100x5\nframe 2 = 0,13 100x20\nframe 4 = 0,0 100x13\nframe 2 = 0,20 100x20\nframe 4 = 0,0 100x20\nclip 4 off\nticks end");
 }
@@ -484,17 +484,17 @@ test "under animate, what comes in or goes keeps to its own way when more change
   log.clear();
   app.animate((): void => items.set(Array<String>()), linear);
   host.runLater();
-  window.tick(20);
-  window.tick(20.2);
+  window.tick(10.2);
+  window.tick(10.4);
   // Halfway in, at 100,190, it leaves for 100,200, not 20 further down.
   expect(log.takeStarting(Array<String>("frame", "remove"))).toEqual("frame 2 = 125,190 50x10\nframe 3 = -25,0 100x20\nframe 2 = 138,195 25x5\nframe 3 = -38,0 100x20");
   app.animate((): void => items.set(Array<String>("Restored")), linear);
   host.runLater();
-  window.tick(20.3);
+  window.tick(10.5);
   // The next one opens the stack again (now at 138,195), and the old one still goes down: 100,198.
-  expect(log.takeStarting(Array<String>("frame 2", "frame 3", "remove"))).toEqual("frame 2 = 138,195 25x5\nframe 3 = -38,3 100x20");
-  window.tick(20.5);
-  expect(log.takeStarting(Array<String>("frame 2", "frame 3", "remove"))).toEqual("frame 2 = 119,188 63x13\nframe 3 = -19,12 100x20\nremove 3 4");
+  expect(log.takeStarting(Array<String>("frame 2", "frame 3", "remove"))).toEqual("frame 2 = 129,191 44x9\nframe 3 = -29,7 100x20");
+  window.tick(10.7);
+  expect(log.takeStarting(Array<String>("frame 2", "frame 3", "remove"))).toEqual("frame 2 = 110,184 81x16\nframe 3 = -10,16 100x20\nremove 3 4");
 }
 
 @thread(main)
@@ -564,9 +564,9 @@ test "under animate, an Each key that comes back while it shrinks out takes its 
   log.clear();
   app.animate((): void => items.set(Array<i32>(1, 2)), linear);
   host.runLater();
-  window.tick(20);
-  window.tick(20.2);
-  window.tick(20.4);
+  window.tick(10.2);
+  window.tick(10.4);
+  window.tick(10.6);
   // Half gone, item 1 comes back: its old child goes at once and a new one grows from its height, with no second child beside it.
   expect(log.takeStarting(Array<String>("frame", "clip", "ticks", "remove"))).toEqual("remove 2\nframe 4 = 0,0 100x10\nclip 4 on\nframe 3 = 0,10 100x20\nframe 4 = 0,0 100x10\nframe 3 = 0,15 100x20\nframe 4 = 0,0 100x15\nframe 3 = 0,20 100x20\nframe 4 = 0,0 100x20\nclip 4 off\nticks end");
 }
@@ -821,9 +821,9 @@ test "under animate, a window steps to its new size each tick, turning back from
   // Sent back half way, it turns from there.
   app.animate((): void => size.set(Size({ width: 400, height: 300 })), Animation({ duration: 0.4, curve: Curve.linear }));
   host.runLater();
-  window.tick(11);
-  window.tick(11.2);
-  window.tick(11.4);
+  window.tick(10.2);
+  window.tick(10.4);
+  window.tick(10.6);
   expect(log.takeStarting(Array<String>("ticks", "window size"))).toEqual("window size 500x400\nwindow size 450x350\nwindow size 400x300\nticks end");
   expect(sized(size.get())).toEqual("400x300");
 }
