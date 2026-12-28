@@ -324,6 +324,16 @@ export function cornerRadius(): f32 {
   }
 }
 
+// Has the screen reader say `message`, if the user has one on: for something
+// that shows up away from where they are, as a toast does.
+@thread(main)
+export function announce(message: String): void {
+  match (liveApp()) {
+    some(app) => app.announceNext(in message);
+    none => {}
+  }
+}
+
 // Tracked: the system's light or dark look. Light before App.create().
 @thread(main)
 export function appearance(): Appearance {
@@ -697,6 +707,10 @@ export class App {
 
   internal function controlLook(): ControlLook {
     return new ControlLook({ theming: this.theming, contrast: this.contrast, corner: this.host.cornerRadius() });
+  }
+
+  internal function announceNext(in message: String): void {
+    this.host.announce(in message);
   }
 
   internal function corner(): f32 {

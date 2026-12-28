@@ -302,6 +302,76 @@ typedef struct IAutomationPropertiesStaticsTable {
 } IAutomationPropertiesStaticsTable;
 typedef struct IAutomationPropertiesStatics { const IAutomationPropertiesStaticsTable *v; } IAutomationPropertiesStatics;
 
+static const GUID ID_IAutomationPeer = {0xe51d3e4e, 0x34f0, 0x568c, {0x99, 0x9f, 0x62, 0x77, 0xe2, 0xaf, 0xe6, 0xd7}};
+typedef struct IAutomationPeerTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_EventsSource)(void *, void * *);
+  HRESULT (*put_EventsSource)(void *, void *);
+  HRESULT (*GetPattern)(void *, int32_t, void * *);
+  HRESULT (*RaiseAutomationEvent)(void *, int32_t);
+  HRESULT (*RaisePropertyChangedEvent)(void *, void *, void *, void *);
+  HRESULT (*GetAcceleratorKey)(void *, HSTRING *);
+  HRESULT (*GetAccessKey)(void *, HSTRING *);
+  HRESULT (*GetAutomationControlType)(void *, int32_t *);
+  HRESULT (*GetAutomationId)(void *, HSTRING *);
+  HRESULT (*GetBoundingRectangle)(void *, Windows_Foundation_Rect *);
+  HRESULT (*GetChildren)(void *, void * *);
+  HRESULT (*Navigate)(void *, int32_t, void * *);
+  HRESULT (*GetClassName)(void *, HSTRING *);
+  HRESULT (*GetClickablePoint)(void *, Windows_Foundation_Point *);
+  HRESULT (*GetHelpText)(void *, HSTRING *);
+  HRESULT (*GetItemStatus)(void *, HSTRING *);
+  HRESULT (*GetItemType)(void *, HSTRING *);
+  HRESULT (*GetLabeledBy)(void *, void * *);
+  HRESULT (*GetLocalizedControlType)(void *, HSTRING *);
+  HRESULT (*GetName)(void *, HSTRING *);
+  HRESULT (*GetOrientation)(void *, int32_t *);
+  HRESULT (*HasKeyboardFocus)(void *, uint8_t *);
+  HRESULT (*IsContentElement)(void *, uint8_t *);
+  HRESULT (*IsControlElement)(void *, uint8_t *);
+  HRESULT (*IsEnabled)(void *, uint8_t *);
+  HRESULT (*IsKeyboardFocusable)(void *, uint8_t *);
+  HRESULT (*IsOffscreen)(void *, uint8_t *);
+  HRESULT (*IsPassword)(void *, uint8_t *);
+  HRESULT (*IsRequiredForForm)(void *, uint8_t *);
+  HRESULT (*SetFocus)(void *);
+  HRESULT (*GetParent)(void *, void * *);
+  HRESULT (*InvalidatePeer)(void *);
+  HRESULT (*GetPeerFromPoint)(void *, Windows_Foundation_Point, void * *);
+  HRESULT (*GetElementFromPoint)(void *, Windows_Foundation_Point, void * *);
+  HRESULT (*GetFocusedElement)(void *, void * *);
+  HRESULT (*GetLiveSetting)(void *, int32_t *);
+  HRESULT (*ShowContextMenu)(void *);
+  HRESULT (*GetControlledPeers)(void *, void * *);
+  HRESULT (*GetAnnotations)(void *, void * *);
+  HRESULT (*SetParent)(void *, void *);
+  HRESULT (*RaiseTextEditTextChangedEvent)(void *, int32_t, void *);
+  HRESULT (*GetPositionInSet)(void *, int32_t *);
+  HRESULT (*GetSizeOfSet)(void *, int32_t *);
+  HRESULT (*GetLevel)(void *, int32_t *);
+  HRESULT (*RaiseStructureChangedEvent)(void *, int32_t, void *);
+  HRESULT (*GetLandmarkType)(void *, int32_t *);
+  HRESULT (*GetLocalizedLandmarkType)(void *, HSTRING *);
+  HRESULT (*IsPeripheral)(void *, uint8_t *);
+  HRESULT (*IsDataValidForForm)(void *, uint8_t *);
+  HRESULT (*GetFullDescription)(void *, HSTRING *);
+  HRESULT (*GetCulture)(void *, int32_t *);
+  HRESULT (*RaiseNotificationEvent)(void *, int32_t, int32_t, HSTRING, HSTRING);
+  HRESULT (*GetHeadingLevel)(void *, int32_t *);
+  HRESULT (*IsDialog)(void *, uint8_t *);
+} IAutomationPeerTable;
+typedef struct IAutomationPeer { const IAutomationPeerTable *v; } IAutomationPeer;
+
+static const GUID ID_IFrameworkElementAutomationPeerStatics = {0x81f6fbe, 0x6500, 0x528a, {0xa5, 0x6, 0xf5, 0xa4, 0xd4, 0x1d, 0xdf, 0x6c}};
+typedef struct IFrameworkElementAutomationPeerStaticsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*FromElement)(void *, void *, void * *);
+  HRESULT (*CreatePeerForElement)(void *, void *, void * *);
+} IFrameworkElementAutomationPeerStaticsTable;
+typedef struct IFrameworkElementAutomationPeerStatics { const IFrameworkElementAutomationPeerStaticsTable *v; } IFrameworkElementAutomationPeerStatics;
+
 static const GUID ID_DragItemsStartingEventHandler = {0x55532800, 0x7617, 0x5d67, {0x80, 0xbf, 0xb9, 0x8c, 0xa, 0x41, 0xb9, 0xd6}};
 typedef struct DragItemsStartingEventHandlerTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);

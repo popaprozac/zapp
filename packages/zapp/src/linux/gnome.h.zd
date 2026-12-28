@@ -215,7 +215,8 @@ declare module "gnome.h" {
   export function gtk_accelerator_get_label(accelerator_key: _, accelerator_mods: _): _ { deinit g_free; }
   export function gtk_accelerator_name(accelerator_key: _, accelerator_mods: _): _ { deinit g_free; }
   export function gtk_accelerator_parse(in accelerator: _, out accelerator_key: _, out accelerator_mods: _): _;
-  export function gtk_accessible_update_checked(in self: _, checked: _): _;
+  export function gtk_accessible_announce(in self: _, in message: _, priority: _): _;
+  export function gtk_accessible_update_flag(in self: _, state: _, on: _): _;
   export function gtk_accessible_update_text(in self: _, property: _, in text: _): _;
   export function gtk_adjustment_get_value(in adjustment: _): _;
   export function gtk_adjustment_set_upper(in adjustment: _, upper: _): _;

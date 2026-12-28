@@ -312,7 +312,7 @@ internal function makePressable(listener: PressListener, role: PressableRole): P
     view.accessibilityRole = WebKit.NSAccessibilityButtonRole;
     return view;
   }
-  view.accessibilityRole = WebKit.NSAccessibilityCheckBoxRole;
+  view.accessibilityRole = role == PressableRole.disclosure ? WebKit.NSAccessibilityDisclosureTriangleRole : WebKit.NSAccessibilityCheckBoxRole;
   if (role == PressableRole.toggle) view.accessibilitySubrole = WebKit.NSAccessibilitySwitchSubrole;
   view.accessibilityValue = WebKit.NSNumber.numberWithBool(false);
   return view;

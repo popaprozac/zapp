@@ -27,7 +27,7 @@ import { SharedPage } from "./page.zs";
 import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, shadowRise, sidebarIcon, textLook } from "./system.zs";
 
 function isPressable(kind: i32): boolean {
-  return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH;
+  return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH || kind == names.ZAPP_PRESS_OPENS;
 }
 
 // One view, by its ViewId.
@@ -1622,6 +1622,7 @@ export class SharedWindow implements NativeWindow {
       button => names.ZAPP_PRESSABLE;
       checkbox => names.ZAPP_PRESS_CHECK;
       toggle => names.ZAPP_PRESS_SWITCH;
+      disclosure => names.ZAPP_PRESS_OPENS;
     };
     const id = this.control(parent, kind, move (value: f64): void => {
       const bits = i32(value);

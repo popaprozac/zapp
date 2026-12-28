@@ -340,6 +340,11 @@ export class RecordingHost implements Host {
     return 7;
   }
 
+  function announce(in message: String): void {
+    let log = this.log;
+    log.add(`announce ${message}`);
+  }
+
   function setAccent(inout this, in accent: Option<Accent>): boolean {
     const line = match (in accent) {
       some(own) => `accent ${parts(own.color.light)} under ${parts(own.on.light)}, dark ${parts(own.color.dark)} under ${parts(own.on.dark)}`;
@@ -1487,6 +1492,7 @@ export class RecordingWindow implements NativeWindow {
       button => "pressable";
       checkbox => "pressable checkbox";
       toggle => "pressable switch";
+      disclosure => "pressable disclosure";
     };
     this.record(`${name} ${view.index} in ${parent.index}`);
     return view;

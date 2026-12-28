@@ -182,6 +182,10 @@ export class SharedHost implements Host {
     return cardCorner;
   }
 
+  function announce(in message: String): void {
+    native.zapp_announce(message);
+  }
+
   function screens(): Array<Screen> {
     let found = Array<Screen>();
     const count = native.zapp_screens();

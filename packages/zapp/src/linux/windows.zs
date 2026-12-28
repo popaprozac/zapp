@@ -607,6 +607,13 @@ export function zapp_active(): i32 {
   }
 }
 
+export function zapp_announce(in message: String): void {
+  match (windowAt(frontOf(0))) {
+    some(window) => gnome.gtk_accessible_announce(window.handle, message, gnome.GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
+    none => {}
+  }
+}
+
 export function zapp_come_forward(): void {
   zapp_front(frontOf(0));
 }

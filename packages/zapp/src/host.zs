@@ -72,6 +72,7 @@ export trait Host {
   // Zapp tints each primary button, slider and segmented control.
   function setAccent(inout this, in accent: Option<Accent>): boolean;
   function cornerRadius(): f32;          // a card's, on this system
+  function announce(in message: String): void;   // has a screen reader say it, once it's done speaking
 }
 
 // The system's light or dark look, which Adaptive colors follow.
@@ -443,8 +444,9 @@ export struct Interaction {
   focused: boolean;
 }
 
-// What a pressable is to a screen reader.
-export enum PressableRole { button, checkbox, toggle }
+// What a pressable is to a screen reader. A disclosure is a button that opens
+// and closes something.
+export enum PressableRole { button, checkbox, toggle, disclosure }
 
 export struct WindowState {
   fullscreen: boolean;
@@ -643,7 +645,7 @@ export trait NativeWindow {
   // fills it: `pressed` on a press (a click released inside it, Space while
   // it has keyboard focus, or a screen reader's), `changed` when what it
   // reports changes. Disabled, it takes no press, hover, or focus. With a role
-  // that's on or off, setOn says which.
+  // that's on or off, or open or closed, setOn says which.
   function addPressable(inout this, parent: ViewId, role: PressableRole, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId;
   // A view that takes files dragged onto it and holds one container, which
   // fills it: `over` true when a drag carrying files comes over it, false

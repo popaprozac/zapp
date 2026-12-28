@@ -39,6 +39,7 @@ typedef struct graphene_size_t { float width; float height; } graphene_size_t;
 typedef struct graphene_rect_t { graphene_point_t origin; graphene_size_t size; } graphene_rect_t;
 typedef struct GskRenderNode GskRenderNode;
 typedef struct GskTransform GskTransform;
+typedef int32_t GtkAccessibleAnnouncementPriority;
 typedef int32_t GdkDragAction;
 typedef struct GtkExpression GtkExpression;
 typedef int32_t GtkPropagationPhase;
@@ -85,11 +86,14 @@ enum {
   GDK_KEY_space = 32,
   GDK_SHIFT_MASK = 1,
   GSK_MASK_MODE_ALPHA = 0,
+  GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM = 1,
   GTK_ACCESSIBLE_PROPERTY_LABEL = 4,
   GTK_ACCESSIBLE_ROLE_BUTTON = 3,
   GTK_ACCESSIBLE_ROLE_CHECKBOX = 6,
   GTK_ACCESSIBLE_ROLE_GENERIC = 15,
   GTK_ACCESSIBLE_ROLE_SWITCH = 63,
+  GTK_ACCESSIBLE_STATE_CHECKED = 1,
+  GTK_ACCESSIBLE_STATE_EXPANDED = 3,
   GTK_ALIGN_CENTER = 3,
   GTK_ALIGN_END = 2,
   GTK_ALIGN_START = 1,
@@ -244,8 +248,8 @@ static inline GObject *gdk_content_provider_new_int(int32_t value) {
   return gdk_content_provider_new_typed(6 << 2, value);
 }
 void gtk_accessible_update_state(GObject *self, int32_t state, ...);
-static inline void gtk_accessible_update_checked(GObject *self, int32_t checked) {
-  gtk_accessible_update_state(self, 1 /* GTK_ACCESSIBLE_STATE_CHECKED */, checked, -1);
+static inline void gtk_accessible_update_flag(GObject *self, int32_t state, int32_t on) {
+  gtk_accessible_update_state(self, state, on, -1);
 }
 void gtk_accessible_update_property(GObject *self, int32_t property, ...);
 static inline void gtk_accessible_update_text(GObject *self, int32_t property, const char *text) {
@@ -511,6 +515,7 @@ GskTransform *gsk_transform_translate(GskTransform *next, const graphene_point_t
 char *gtk_accelerator_get_label(uint32_t accelerator_key, GdkModifierType accelerator_mods);
 char *gtk_accelerator_name(uint32_t accelerator_key, GdkModifierType accelerator_mods);
 int32_t gtk_accelerator_parse(const char *accelerator, uint32_t *accelerator_key, GdkModifierType *accelerator_mods);
+void gtk_accessible_announce(GObject *self, const char *message, GtkAccessibleAnnouncementPriority priority);
 double gtk_adjustment_get_value(GObject *adjustment);
 void gtk_adjustment_set_upper(GObject *adjustment, double upper);
 void gtk_adjustment_set_value(GObject *adjustment, double value);

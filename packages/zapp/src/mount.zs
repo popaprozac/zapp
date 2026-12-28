@@ -1365,6 +1365,11 @@ export class WindowTree {
     this.bindProp(move () => value.get(), move (tree: WindowTree, checked: boolean): void => tree.native.setOn(view, checked));
   }
 
+  // Whether what a disclosure opens is open.
+  function bindExpanded(inout this, view: ViewId, expanded: @thread(main) () => boolean throws NotReady): void {
+    this.bindProp(expanded, move (tree: WindowTree, open: boolean): void => tree.native.setOn(view, open));
+  }
+
   // Shows each value in a slider or a progress.
   function bindValue(inout this, view: ViewId, value: @thread(main) () => f64 throws NotReady): void {
     this.bindProp(value, move (tree: WindowTree, shown: f64): void => tree.native.setValue(view, shown));

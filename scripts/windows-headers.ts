@@ -44,6 +44,7 @@ const winrtTypes: Record<string, string> = {
     IBrushTransition IDependencyObject IDragEventArgs IDragOperationDeferral IFrameworkElement IResourceDictionary
     IUIElement IUIElementProtected IUIElementStatics RoutedEventHandler`,
   "Microsoft.UI.Xaml.Automation": "IAutomationPropertiesStatics",
+  "Microsoft.UI.Xaml.Automation.Peers": "IAutomationPeer IFrameworkElementAutomationPeerStatics",
   "Microsoft.UI.Xaml.Controls": `
     DragItemsStartingEventHandler IBorder IButtonFactory ICalendarDatePicker ICalendarView ICanvasFactory
     ICanvasStatics IContainerContentChangingEventArgs IContentControl IControl IDragItemsStartingEventArgs

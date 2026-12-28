@@ -1210,7 +1210,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   a release inside it, Space while it has keyboard focus, or a screen
   reader's press, then the app settles. `label` is what a screen reader says
   (unset, it reads the content), and `enabled` turns off press, hover, and
-  focus; how a disabled one looks is the box's. The content isn't
+  focus; how a disabled one looks is the box's. For one that opens and closes
+  something, `expanded` tells a screen reader which it is, as the web's
+  `aria-expanded` does. The content isn't
   interactive, like a button's title: put no Button or TextField inside. On
   macOS the Pressable is a view a screen reader sees as a button, with an
   NSTrackingArea for hover; it takes keyboard focus as a button does, with
