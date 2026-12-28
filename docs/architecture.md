@@ -1666,7 +1666,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   struct (see an app's own components, below): `<Text color={c}>Hi</Text>` is
   `Text({ color: move () => zxRead(copy c), value: move () => "Hi" })`. zx reads each
   struct's typed fields from `z metadata` on the path dependencies in the
-  app's `z.json` (cached in `.z-cache/zx` until a file it came from changes),
+  app's `z.json`, with every module their `exports` name (cached in `.z-cache/zx` until a file it came from changes),
   and the field's type decides what markup fills it, so zx names no
   component. Type arguments follow the tag, as in TSX: `<Each<i32> ...>` is
   `Each<i32>({ ... })`, for a generic struct whose type z doesn't infer from
@@ -1757,7 +1757,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   - One that returns a struct goes where that struct does: a function that
     returns a `Sidebar` fills `<Window>`'s `sidebar`.
   - One named like a dependency's tag, such as an app's own `Row`, is that tag
-    in the files that declare it or import it from a relative path.
+    in the files that declare it or import it from a relative path. When two
+    dependencies have the same tag, such as a `Card`, each file's is the one it
+    imports.
   - zx reads the declarations before it can compile the files they are in, so
     z reads a copy of the project in `.z-cache/zx` with the function bodies,
     comments and markup left out (`z metadata --declarations`, which checks no

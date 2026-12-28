@@ -2,6 +2,8 @@
 // fields, or those of the props struct an exported function takes. A field's
 // type decides how markup fills it; no component is named here.
 
+import { resolve, sep } from "node:path";
+
 export type Prop =
   | { kind: "children"; element: string } // Array<T> of a trait or a struct: <Tag> children
   | { kind: "builder"; params: string[] } // a closure returning a trait
@@ -23,7 +25,8 @@ export type Component = {
   at?: { path: string; line: number }; // where it's declared, for the editor
   fieldsAt?: { path: string; line: number }; // a function's: where its props struct is
   own?: true; // the app's, not a dependency's
-  hides?: Component; // an app's: the dependency's component with the same name
+  from?: string; // the dependency it's from, as z.json names it
+  hides?: Component; // another package's component with the same name
 };
 
 // `problem` says why the app's own components are out of date or missing.
@@ -32,6 +35,7 @@ export type Contract = Map<string, Component> & { problem?: string };
 // The parts of `z metadata`'s output (schemaVersion 1) read here.
 export type Metadata = {
   schemaVersion: number;
+  dependency?: { name: string; folder: string }; // the one it's the metadata of, as z.json names it; zx's own note
   diagnostics?: { path: string; line: number; column: number; message: string }[];
   modules: {
     path: string;
@@ -52,6 +56,8 @@ export type Metadata = {
 // `own` is the app's own metadata, `metadata` its dependencies'.
 export function contract(metadata: Metadata[], own?: Metadata): Contract {
   const mine = new Set(own?.modules.map((m) => m.path));
+  const dependencies = metadata.flatMap((m) => m.dependency ?? []).sort((a, b) => b.folder.length - a.folder.length);
+  const dependencyOf = (path: string) => dependencies.find((d) => resolve(path).startsWith(d.folder + sep))?.name;
   const modules = new Map([...metadata, ...(own ? [own] : [])].flatMap((m) => m.modules).map((m) => [m.path, m]));
   const symbols = [...modules.values()].flatMap((m) => m.symbols);
   const traits = new Set(symbols.filter((s) => s.kind === "trait").map((s) => s.name));
@@ -63,8 +69,10 @@ export function contract(metadata: Metadata[], own?: Metadata): Contract {
   const twice = new Set<string>(); // names two of the app's own modules export
   const add = (path: string, name: string, component: Component) => {
     const before = components.get(name);
-    if (!mine.has(path)) components.set(name, component);
-    else if (before?.own) twice.add(name);
+    if (!mine.has(path)) {
+      const from = dependencyOf(path);
+      components.set(name, { ...component, from, hides: before?.from === from ? before?.hides : before });
+    } else if (before?.own) twice.add(name);
     else components.set(name, { ...component, own: true, ...(before ? { hides: before } : {}) });
   };
   const made = structs.map((struct) => {
@@ -106,14 +114,24 @@ export function contract(metadata: Metadata[], own?: Metadata): Contract {
   return components;
 }
 
-// The contract for one file: an app's component named like a dependency's is
-// the tag only where the file declares it or imports it from a relative path.
+// The contract for one file. Of components with one name, a tag is the app's
+// own where the file declares it or imports it from a relative path, or else
+// that of the package the file imports it from.
 export function inFile(contract: Contract, source: string): Contract {
-  const hidden = [...contract].filter(([name, c]) => c.hides && !isOwn(source, name));
-  if (hidden.length === 0) return contract;
-  const rules: Contract = new Map([...contract, ...hidden.map(([name, c]) => [name, c.hides!] as const)]);
+  const shared = [...contract].filter(([, c]) => c.hides);
+  if (shared.length === 0) return contract;
+  const rules: Contract = new Map([...contract, ...shared.map(([name, c]) => [name, meant(name, c, source)] as const)]);
   rules.problem = contract.problem;
   return rules;
+}
+
+function meant(name: string, component: Component, source: string): Component {
+  if (component.own && isOwn(source, name)) return component;
+  const last = component.own ? component.hides! : component;
+  for (let each: Component | undefined = last; each; each = each.hides) {
+    if (each.from && new RegExp(`\\{[^{}]*\\b${name}\\b[^{}]*\\}\\s*from\\s*["']${each.from}["'/]`).test(source)) return each;
+  }
+  return last;
 }
 
 // Whether a file declares `name` or imports it from a relative path.

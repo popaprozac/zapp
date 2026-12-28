@@ -29,7 +29,8 @@ is, `{count}`, or read, `{count.get()}`; literals stay as written.
 zx names no component. A tag is an exported struct, or an exported function
 that takes one exported props struct, as an app's own components are. zx reads
 each struct's typed fields from `z metadata` on the path dependencies in the
-app's `z.json` and on the app's own declarations. The field's type decides
+app's `z.json`, with every module their `exports` name, and on the app's own
+declarations. The field's type decides
 what a prop or children become. A tag zx doesn't find there, such as a
 component that isn't exported, gets its props as written and its children as
 `children: Array<View>`. The rules are in
