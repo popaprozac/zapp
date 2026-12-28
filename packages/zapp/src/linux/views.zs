@@ -195,7 +195,13 @@ function pressable(window: i32, view: i32): gnome.GObject {
   gnome.gtk_event_controller_motion_on_leave(over, move (self) => mark(window, view, names.ZAPP_OVER, false));
   gnome.gtk_widget_add_controller(made, move over);
   const click = gnome.gtk_gesture_click_new();
-  gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => mark(window, view, names.ZAPP_DOWN, true));
+  gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => {
+    match (viewAt(window, view)) {
+      some(own) => { const took = gnome.gtk_widget_grab_focus(own.outer); }   // as a click on GTK's own buttons does
+      none => {}
+    }
+    mark(window, view, names.ZAPP_DOWN, true);
+  });
   gnome.gtk_gesture_click_on_released(click, move (self, times, x, y) => {
     match (viewAt(window, view)) {
       some(own) => {

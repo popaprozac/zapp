@@ -843,6 +843,9 @@ void gtk_window_minimize(GObject *window);
 static inline void gtk_window_on_close_request(GObject *self, int32_t (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "close-request", (void (*)(void))handler, data, release, 0);
 }
+static inline void gtk_window_on_notify_focus_widget(GObject *self, void (*handler)(GObject *self, GParamSpec *what, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "notify::focus-widget", (void (*)(void))handler, data, release, 0);
+}
 static inline void gtk_window_on_notify_fullscreened(GObject *self, void (*handler)(GObject *self, GParamSpec *what, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "notify::fullscreened", (void (*)(void))handler, data, release, 0);
 }
