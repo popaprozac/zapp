@@ -40,6 +40,7 @@ export class AppState {
   updates: Signal<String>;      // how the last look for an update went
   newer: Signal<String>;        // the version it found, "" for none
   last: Signal<String>;         // the page's last line, sent over a channel
+  theme: Signal<String>;        // one of themes.zs's names
 
   // Call it once, after App.create().
   static function create(): AppState {
@@ -69,6 +70,7 @@ export class AppState {
       updates: signal("Not checked yet"),
       newer: signal(""),
       last: signal("What the page does shows here"),
+      theme: signal("Platform"),
     });
   }
 }

@@ -11,6 +11,7 @@
   --edge: rgb(0 0 0 / 0.12);
   --button: #fff;
   --field: #fff;
+  --corner: 12px;
   font: 13px/1.45 -apple-system, system-ui, sans-serif;
   color: var(--text);
   background: var(--page);
@@ -30,6 +31,35 @@
     --button: #48484c;
     --field: #1c1c1e;
   }
+}
+
+/* The page's half of ../themes.zs. */
+:root[data-theme="Violet"] {
+  --accent: light-dark(rgb(110 87 242), rgb(139 120 255));
+  --fill: var(--accent);
+  --on-fill: #fff;
+  --text: light-dark(rgb(29 24 54), rgb(241 239 252));
+  --muted: light-dark(rgb(101 94 133), rgb(173 166 206));
+  --page: light-dark(rgb(246 244 255), rgb(22 19 38));
+  --card: light-dark(#fff, rgb(33 29 54));
+  --border: light-dark(rgb(224 219 246), rgb(62 55 96));
+  --button: light-dark(#fff, rgb(52 45 86));
+  --field: light-dark(#fff, rgb(22 19 38));
+  --corner: 16px;
+}
+
+:root[data-theme="Amber"] {
+  --accent: light-dark(rgb(150 92 0), rgb(255 184 77));
+  --fill: light-dark(rgb(245 166 35), rgb(255 184 77));
+  --on-fill: #000;
+  --text: light-dark(rgb(45 36 16), rgb(250 243 228));
+  --muted: light-dark(rgb(115 99 66), rgb(196 180 146));
+  --page: light-dark(rgb(250 246 236), rgb(28 24 16));
+  --card: light-dark(rgb(255 253 247), rgb(41 35 24));
+  --border: light-dark(rgb(232 222 199), rgb(72 62 42));
+  --button: light-dark(#fff, rgb(74 58 26));
+  --field: light-dark(#fff, rgb(28 24 16));
+  --corner: 4px;
 }
 
 body {
@@ -78,7 +108,7 @@ section {
   margin-bottom: 14px;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--corner);
 }
 
 section[hidden] {
@@ -172,7 +202,8 @@ button:active {
   filter: brightness(0.92);
 }
 
-button.primary {
+button.primary,
+button[aria-pressed="true"] {
   color: var(--on-fill);
   border-color: transparent;
   background: var(--fill);
