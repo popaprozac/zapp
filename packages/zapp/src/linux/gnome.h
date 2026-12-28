@@ -34,6 +34,7 @@ typedef struct GSList GSList;
 typedef int32_t GIOCondition;
 typedef struct GdkFileList GdkFileList;
 typedef struct GValue GValue;
+typedef struct GdkEvent GdkEvent;
 typedef struct graphene_point_t { float x; float y; } graphene_point_t;
 typedef struct graphene_size_t { float width; float height; } graphene_size_t;
 typedef struct graphene_rect_t { graphene_point_t origin; graphene_size_t size; } graphene_rect_t;
@@ -160,6 +161,8 @@ void *g_dbus_node_info_ref(void *object);
 void g_dbus_node_info_unref(void *object);
 void *g_main_context_ref(void *object);
 void g_main_context_unref(void *object);
+void *gdk_event_ref(void *object);
+void gdk_event_unref(void *object);
 void *gsk_render_node_ref(void *object);
 void gsk_render_node_unref(void *object);
 void *gsk_transform_ref(void *object);
@@ -492,6 +495,7 @@ GObject *gdk_display_get_default(void);
 GObject *gdk_display_get_default_seat(GObject *display);
 GObject *gdk_display_get_monitors(GObject *self);
 int32_t gdk_display_translate_key(GObject *display, uint32_t keycode, GdkModifierType state, int32_t group, uint32_t *keyval, int32_t *effective_group, int32_t *level, GdkModifierType *consumed);
+int32_t gdk_event_get_position(GdkEvent *event, double *x, double *y);
 GSList *gdk_file_list_get_files(const GdkFileList *file_list);
 size_t gdk_file_list_get_type(void);
 int64_t gdk_frame_clock_get_frame_time(GObject *frame_clock);
@@ -600,6 +604,7 @@ static inline void gtk_event_controller_focus_on_enter(GObject *self, void (*han
 static inline void gtk_event_controller_focus_on_leave(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "leave", (void (*)(void))handler, data, release, 0);
 }
+GdkEvent *gtk_event_controller_get_current_event(GObject *controller);
 uint32_t gtk_event_controller_get_current_event_time(GObject *controller);
 GObject *gtk_event_controller_get_widget(GObject *controller);
 GObject *gtk_event_controller_key_new(void);

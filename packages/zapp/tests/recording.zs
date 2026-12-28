@@ -684,12 +684,12 @@ export class RecordingWindow implements NativeWindow {
 
   // The pointer went down on a pressable, moved while it's held, or, `ended`,
   // was let go: `x` points to the right of where it went down, at `time`.
-  function dragPress(view: usize, x: f32, time: f64, ended: boolean): void {
+  function dragPress(view: usize, x: f32, time: f64, ended: boolean, y: f32 = 0): void {
     let index: usize = 0;
     while (index < this.pointers.length) {
       if (this.pointers[index].view == view && !this.shown.removed[view]) {
         const run = this.pointers[index].run;
-        run(PointerStep({ x: x, y: 0, time: time, ended: ended }));
+        run(PointerStep({ x: x, y: y, time: time, ended: ended }));
       }
       index = index + 1;
     }

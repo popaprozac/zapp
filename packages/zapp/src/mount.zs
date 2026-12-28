@@ -47,7 +47,7 @@ struct Placed {
 internal class Slide {
   readonly how: Animation;
   held: boolean;    // it follows the pointer: it moves at once
-  speed: f32;       // what it was let go with, sideways: it leaves with that
+  speed: f32;       // what it was let go with, sideways: its next move starts with that
 }
 
 // A view that grows in this settle, from `height`.
@@ -129,16 +129,31 @@ struct PlaceMotion {
 }
 
 @thread(main)
-class Motions {
+internal class Motions {
   items: Array<Motion>;
   turnings: Array<Turning>;
   shifts: Array<Shift>;    // the views off their place
   above: Array<ViewId>;    // what's over the views beside it for that
   restack: boolean;        // `above` may have changed
   last: f64;               // the last tick's time; -1 once nothing moves
+  pointer: f64;            // that of the pointer's step being told; -1 outside one
   window: Option<WindowMotion>;
   place: Option<PlaceMotion>;
   ticking: boolean;
+
+  // The pointer's step at `time` is being told; -1: it has been.
+  function pointed(time: f64): void {
+    let own = this;
+    own.pointer = time;
+  }
+
+  // How far a view on its way is from where its box has it.
+  function ahead(view: ViewId): Position {
+    for (const turning of this.turnings) {
+      if (turning.view.index == view.index) return Position({ x: turning.now.x - turning.destination.x, y: turning.now.y - turning.destination.y });
+    }
+    return Position({ x: 0, y: 0 });
+  }
 
   // The speed the window's size, or its place, has now.
   function speedOfWindow(): Frame {
@@ -179,6 +194,44 @@ export class Mounted {
 class Painted {
   yet: boolean;
   turn: Turn;
+  trail: Array<Stance>;   // where the pointer has had it, the last tenth of a second
+
+  // The pointer's step at `time` puts it there.
+  function follow(turn: Turn, time: f64): void {
+    let recent = Array<Stance>();
+    for (const past of this.trail) {
+      if (time - past.time <= 0.1) recent.push(past);
+    }
+    recent.push(Stance({ turn: turn, time: time }));
+    let own = this;
+    own.trail = move recent;
+  }
+
+  // The speed it has as the pointer lets go at `time`: none once it has
+  // rested a tenth of a second.
+  function thrown(time: f64): Turn {
+    let first: usize = 0;
+    while (first < this.trail.length && time - this.trail[first].time > 0.1) {
+      first = first + 1;
+    }
+    if (first < this.trail.length) {
+      const start = this.trail[first];
+      const end = this.trail[this.trail.length - 1];
+      const took = math.toF32(end.time - start.time);
+      if (took > 0) return Turn({
+        x: (end.turn.x - start.turn.x) / took,
+        y: (end.turn.y - start.turn.y) / took,
+        scale: (end.turn.scale - start.turn.scale) / took,
+        degrees: (end.turn.degrees - start.turn.degrees) / took,
+      });
+    }
+    return Turn({ x: 0, y: 0, scale: 0, degrees: 0 });
+  }
+}
+
+struct Stance {
+  turn: Turn;
+  time: f64;
 }
 
 @thread(main)
@@ -305,7 +358,7 @@ export class WindowTree {
       keeping: false,
       scale: 0,
       animation: Option.none,
-      motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), shifts: Array<Shift>(), above: Array<ViewId>(), restack: false, last: -1, window: Option.none, place: Option.none, ticking: false }),
+      motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), shifts: Array<Shift>(), above: Array<ViewId>(), restack: false, last: -1, pointer: -1, window: Option.none, place: Option.none, ticking: false }),
       entering: Array<Entering>(),
       rt: rt,
       name: "",
@@ -939,7 +992,9 @@ export class WindowTree {
         let animation = copy this.animation;
         match (this.placed[index].slide) {
           some(slide) => {
+            let sliding = slide;
             thrown = slide.speed;
+            sliding.speed = 0;   // only this once
             if (slide.held) animation = Option.none;
             else match (in this.animation) {
               some(running) => {}
@@ -1171,7 +1226,8 @@ export class WindowTree {
     if (origin.x == destination.x && origin.y == destination.y && origin.scale == destination.scale && origin.degrees == destination.degrees) return;   // it's there, or on its way
     shown.turn = destination;
     let motions = this.motions;
-    let speed = Turn({ x: 0, y: 0, scale: 0, degrees: 0 });
+    const pointer = motions.pointer;
+    let speed = pointer < 0 ? Turn({ x: 0, y: 0, scale: 0, degrees: 0 }) : shown.thrown(pointer);
     let kept = Array<Turning>();
     for (const turning of motions.turnings) {
       if (turning.view.index != view.index) kept.push(turning);
@@ -1182,7 +1238,10 @@ export class WindowTree {
     }
     match (how) {
       some(animation) => kept.push(Turning({ view: view, seat: seat, origin: origin, destination: destination, animation: animation, start: -1, speed: speed, now: origin, going: speed }));
-      none => this.draw(view, seat, origin, destination);
+      none => {
+        if (pointer >= 0) shown.follow(destination, pointer);
+        this.draw(view, seat, origin, destination);
+      }
     }
     motions.turnings = move kept;
   }
@@ -1254,6 +1313,10 @@ export class WindowTree {
       }
       none => {}
     }
+  }
+
+  internal function clock(): Motions {
+    return this.motions;
   }
 
   // The window can't tick: every moving view arrives at once.
@@ -1675,7 +1738,7 @@ export class WindowTree {
 
   // `seat` is what the box's x and y move, when that isn't `view` itself.
   overload function bindBox(inout this, view: ViewId, box: @thread(main) () => Box throws NotReady, seat: ViewId): void {
-    const painted = new Painted({ yet: false, turn: Turn({ x: 0, y: 0, scale: 1, degrees: 0 }) });
+    const painted = new Painted({ yet: false, turn: Turn({ x: 0, y: 0, scale: 1, degrees: 0 }), trail: Array<Stance>() });
     this.bindProp(this.themedBox(box), move (tree: WindowTree, paint: Box): void => {
       let marked = painted;
       let painting = tree;

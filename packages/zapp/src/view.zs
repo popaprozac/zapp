@@ -1467,6 +1467,7 @@ function boxOf(kind: ButtonKind, in tint: Option<Color>, corner: f32, state: Pre
 export struct Pressable implements View {
   onPress: @thread(main) () => void;
   content: @thread(main) (state: PressState) => View;   // one view, inside the padding
+  onDrag?: @thread(main) (drag: DragState) => void;     // while the pointer holds it, from 4 points on: letting go then isn't a press
   box?: @thread(main) (state: PressState) => Box throws NotReady;   // its x and y move the whole pressable
   label?: @thread(main) () => String throws NotReady;          // what a screen reader says; unset: its content
   expanded?: @thread(main) () => boolean throws NotReady;      // when a press opens and closes something: whether it's open, for a screen reader
@@ -1489,7 +1490,10 @@ export struct Pressable implements View {
     const press = this.onPress;
     const settle = tree.settle;
     const settles = tree.settle;
+    const drag = new Drag();
+    const pressing = drag;
     const pressable = tree.native.addPressable(parent, role, move (): void => {
+      if (pressing.dragging()) return;
       press();
       settle();
     }, move (interaction: Interaction): void => {
@@ -1501,6 +1505,26 @@ export struct Pressable implements View {
       some(paint) => {
         const painted = state;
         tree.bindBox(surface, move (): Box => try paint(painted), pressable);
+      }
+      none => {}
+    }
+    match (this.onDrag) {
+      some(dragged) => {
+        const holding = state;
+        const motions = tree.clock();
+        const shows = tree.settle;
+        tree.native.trackPointer(pressable, move (step: PointerStep): void => {
+          let own = drag;
+          const going = own.dragging();
+          if (!own.follow(step)) return;
+          if (!going) own.ahead = motions.ahead(surface);
+          const speed = own.speed();
+          holding.hold(!step.ended);
+          dragged(DragState({ x: own.ahead.x + step.x, y: own.ahead.y + step.y, speedX: speed.x, speedY: speed.y, ended: step.ended }));
+          motions.pointed(step.time);   // what it moves leaves with the speed it gave it
+          shows();
+          motions.pointed(-1);
+        });
       }
       none => {}
     }
@@ -1524,17 +1548,28 @@ export struct Pressable implements View {
   }
 }
 
+// Where the pointer that drags a Pressable is.
+export struct DragState {
+  x: f32;            // how far it has gone, in points, and for a pressable caught on its way, what it had left:
+  y: f32;            // its box's x and y can be this from its place, and it doesn't jump
+  speedX: f32;       // and how fast, a second: 0 once it has rested
+  speedY: f32;
+  ended: boolean;    // it let go
+}
+
 // A Pressable's state, which its view sets. Reading it in the box or the
 // content subscribes them to it.
 @thread(main)
 export class PressState {
   private hoveredSignal: Signal<boolean>;
   private pressedSignal: Signal<boolean>;
+  private draggedSignal: Signal<boolean>;
   private focusedSignal: Signal<boolean>;
 
   constructor(rt: Runtime) {
     this.hoveredSignal = rt.signal(false);
     this.pressedSignal = rt.signal(false);
+    this.draggedSignal = rt.signal(false);
     this.focusedSignal = rt.signal(false);
   }
 
@@ -1544,6 +1579,14 @@ export class PressState {
 
   function pressed(): boolean {      // the mouse is down on it, and inside it
     return this.pressedSignal.get();
+  }
+
+  function dragged(): boolean {      // the pointer is dragging it, as onDrag hears
+    return this.draggedSignal.get();
+  }
+
+  internal function hold(held: boolean): void {
+    if (this.draggedSignal.peek() != held) this.draggedSignal.set(held);
   }
 
   function focused(): boolean {      // it has keyboard focus
@@ -1974,8 +2017,7 @@ function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch):
   const enabled = toggle.enabled;
   const taken = toggle.enabled;
   const given = toggle.style;
-  const drag = new Drag();
-  const pressing = drag;
+  const dragged = toggle.value;
   const slide = new Slide({ how: Animation({ duration: slideTime, curve: Curve.spring(0) }), held: false, speed: 0 });
   const knob = slide;
   const rt = tree.runtime();
@@ -1983,8 +2025,34 @@ function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch):
   const shown = held;
   const placed = held;
   const pressable = Pressable({
-    onPress: move (): void => {
-      if (!pressing.dragging()) value.set(!value.peek());
+    onPress: move (): void => value.set(!value.peek()),
+    onDrag: move (drag: DragState): void => {
+      const asked = attempt dragSize();
+      const side = match (asked) {   // how far the knob goes, too
+        success(size) => markOf(size);
+        failure(error) => markOf(ControlSize.regular);
+      };
+      const wanted = (dragged.peek() ? side : f32(0)) + drag.x;
+      const at = wanted < 0 ? f32(0) : wanted > side ? side : wanted;
+      let sliding = slide;
+      sliding.held = !drag.ended;
+      if (!drag.ended) {
+        held.set(at);
+        return;
+      }
+      // Where it would coast to in a moment decides, but for one disabled
+      // while it was held.
+      const works = attempt taken();
+      const free = match (works) {
+        success(yes) => yes;
+        failure(error) => false;
+      };
+      const on = free ? at + drag.speedX * 0.15 > side / 2 : dragged.peek();
+      const left = (on ? side : f32(0)) - at;
+      const most = mostSpeed(left, slideTime);   // any faster, and it would leave the track
+      sliding.speed = left * drag.speedX <= 0 ? f32(0) : (left > 0 ? drag.speedX > most : drag.speedX < most) ? most : drag.speedX;
+      held.set(-1);
+      if (dragged.peek() != on) dragged.set(on);
     },
     content: move (state: PressState): View => Knob({ size: size, slide: knob }),
     box: move (state: PressState): Box => {
@@ -2016,44 +2084,7 @@ function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch):
   });
   const node = pressable.mountAs(inout tree, parent, PressableRole.toggle);
   match (tree.viewOf(node)) {
-    some(view) => {
-      tree.bindOn(view, toggle.value);
-      const settle = tree.settle;
-      const dragged = toggle.value;
-      tree.native.trackPointer(view, move (step: PointerStep): void => {
-        if (!drag.follow(step)) return;
-        const asked = attempt dragSize();
-        const side = match (asked) {   // how far the knob goes, too
-          success(size) => markOf(size);
-          failure(error) => markOf(ControlSize.regular);
-        };
-        const wanted = (dragged.peek() ? side : f32(0)) + step.x;
-        const at = wanted < 0 ? f32(0) : wanted > side ? side : wanted;
-        let sliding = slide;
-        sliding.held = !step.ended;
-        if (!step.ended) {
-          held.set(at);
-          settle();
-          return;
-        }
-        // Where it would coast to in a moment decides, but for one disabled
-        // while it was held.
-        const works = attempt taken();
-        const free = match (works) {
-          success(yes) => yes;
-          failure(error) => false;
-        };
-        const on = free ? at + drag.speed() * 0.15 > side / 2 : dragged.peek();
-        const left = (on ? side : f32(0)) - at;
-        const most = mostSpeed(left, slideTime);   // any faster, and it would leave the track
-        const speed = drag.speed();
-        sliding.speed = left * speed <= 0 ? f32(0) : (left > 0 ? speed > most : speed < most) ? most : speed;
-        held.set(-1);
-        if (dragged.peek() != on) dragged.set(on);
-        settle();
-        sliding.speed = 0;
-      });
-    }
+    some(view) => tree.bindOn(view, toggle.value);
     none => {}
   }
   return node;

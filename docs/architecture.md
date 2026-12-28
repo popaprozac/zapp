@@ -539,7 +539,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `Curve.spring(bounce)`. A spring gets there around the `duration`. At 0 it
   settles without passing its place, and the closer `bounce` is to 1, the
   more it passes it first. A spring turned back on its way keeps the speed it
-  has. An opacity or a color can't bounce, so it ends slow over the same
+  has, and one that starts as a drag ends has the speed the drag gave it. An opacity or a color can't bounce, so it ends slow over the same
   time, and what shrinks out goes the first time it shuts. `run` is a
   non-escaping parameter, so a plain closure that captures signals
   needs no `move`. Writes that change nothing animate nothing later. With
@@ -1252,6 +1252,36 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
     }),
   })
   ```
+
+  `onDrag` follows the pointer while it holds the pressable. A press becomes a
+  drag after 4 points, and letting go then doesn't press it. Each move gives a
+  `DragState`: `x` and `y`, how far it has gone; `speedX` and `speedY`, in
+  points a second, 0 once it has rested; and `ended`, once, as it lets go.
+  Nothing moves by itself: the app writes what it wants to its own signals, so
+  it also decides which way a thing goes, how hard it is to pull, and where it
+  comes to rest. What an `animate()` then sends off on a spring leaves with the
+  speed it had. A pressable caught on its way counts from where it is, so it
+  doesn't jump. `state.dragged()` is true meanwhile. Dragging has no key or
+  screen reader's equivalent, so give `onPress` the same result.
+
+  ```zx
+  const y = signal(f32(0));
+  <Pressable
+    label="Panel"
+    onPress={animate(() => open.set(false))}
+    onDrag={(drag: DragState) => {
+      if (!drag.ended) y.set(drag.y > 0 ? drag.y : drag.y * 0.2);   // up, it resists
+      else if (drag.y > 80 || drag.speedY > 500) animate(() => open.set(false));
+      else animate(() => y.set(0), Animation({ curve: Curve.spring(0.3) }));
+    }}
+    box={(state: PressState) => Box({ y: y.get(), background: Color.surface, radius: 12 })}
+  >
+    {(state: PressState) => <Text>Pull me down</Text>}
+  </Pressable>
+  ```
+
+  A backend tells where the pointer is, in the window, while it holds a
+  pressable (`trackPointer`), and puts a view over the others (`setAbove`).
 
 - `DropTarget` is a container that takes files dragged onto it from Finder
   or another app. Its `DropState` has `over` (a drag carrying files is over
