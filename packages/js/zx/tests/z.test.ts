@@ -14,7 +14,9 @@ const packages = resolve(import.meta.dir, "../../..");
 const root = mkdtempSync(join(tmpdir(), "zx-z-"));
 const folder = join(root, "golden");
 const app = join(root, "own");
-for (const each of [folder, app]) mkdirSync(each);
+const kit = join(root, "kit");
+const kitApp = join(root, "kit-app");
+for (const each of [folder, app, kit, kitApp]) mkdirSync(each);
 const dependencies = Object.fromEntries(["layout", "signals", "zapp"].map((name) => [name, { path: join(packages, name) }]));
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -74,6 +76,43 @@ function main(): i32 {
     await generate(app);
     expect(readFileSync(join(app, "main.zs"), "utf8")).toContain("Card({ title: move () => zxRead(copy name), onOpen: move (id) => opened.set(id), children: Array<View>(Text(");
     expect(await check(app, "main")).toEqual({ name: "main", code: 0, output: "" });
+  },
+  180_000,
+);
+
+test.concurrent.skipIf(!z)(
+  "an app uses the tags of a package written in .zx, the first time either compiles",
+  async () => {
+    writeFileSync(join(kit, "z.json"), JSON.stringify({ package: { name: "kit", version: "1.0.0" }, dependencies, library: { entry: "kit.zs" } }));
+    writeFileSync(
+      join(kit, "kit.zx"),
+      `@thread(main);
+import { Column, Text, View } from "zapp";
+export struct CardProps { title: String; children: Array<View>; }
+export function Card(props: CardProps): View {
+  const { title, children } = move props;
+  return <Column><Text>{title}</Text><Column children={children} /></Column>;
+}
+`,
+    );
+    const target = { name: "kit-app", entry: "main.zs", platform: "macos", minimumVersion: "14.0" };
+    writeFileSync(join(kitApp, "z.json"), JSON.stringify({ dependencies: { ...dependencies, kit: { path: kit } }, target }));
+    writeFileSync(
+      join(kitApp, "main.zx"),
+      `@thread(main);
+import { App, Text, View } from "zapp";
+import { Window } from "zapp/window";
+import { Card, CardProps } from "kit";
+function main(): i32 {
+  let app = App.create();
+  app.open(<Window title="Kit"><Card title="Hello"><Text>Inside</Text></Card></Window>);
+  return app.run();
+}
+`,
+    );
+    const { written } = await generate(kitApp);
+    expect(written).toEqual([join(kit, "kit.zs"), join(kitApp, "main.zs")]);
+    expect(await check(kitApp, "main")).toEqual({ name: "main", code: 0, output: "" });
   },
   180_000,
 );
