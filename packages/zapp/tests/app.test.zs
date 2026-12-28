@@ -6,7 +6,7 @@ import { delay } from "std/time";
 import { Length, Style } from "layout";
 import { NotReady, Signal } from "signals";
 import { View } from "../src/mount.zs";
-import { Button, Column, Each, Row, Show, Spacer, Text } from "../src/view.zs";
+import { Button, Column, Each, Popover, Row, Show, Spacer, Text } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Appearance, Box, Curve, ImageSource, Screen, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
@@ -388,6 +388,35 @@ test "under animate, an Each's gone item shrinks out and a new one grows in, the
   window.tick(20.4);
   // Item 5 grows in above item 2, which moves down as it does.
   expect(log.takeStarting(Array<String>("frame", "clip", "ticks", "remove"))).toEqual("frame 4 = 0,0 100x0\nclip 4 on\nticks\nframe 3 = 0,0 100x20\nframe 4 = 0,0 100x0\nframe 3 = 0,10 100x20\nframe 4 = 0,0 100x10\nframe 3 = 0,20 100x20\nframe 4 = 0,0 100x20\nclip 4 off\nticks end");
+}
+
+@thread(main)
+test "under animate, what a view holds leaves with it, but a popover in it closes at once" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const open = rt.signal(true);
+  const inner = rt.signal(true);
+  const pops = rt.signal(true);
+  const content: View = Column({ children: Array<View>(Show({
+    when: move () => open.get(),
+    child: move (): View => Column({ children: Array<View>(
+      Show({ when: move () => inner.get(), child: (): View => Text({ value: () => "Inner" }) }),
+      Popover({ anchor: Text({ value: () => "Anchor" }), content: (): View => Text({ value: () => "Hint" }), open: pops })
+    ) }),
+  })) });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  host.runLater();
+  log.clear();
+  app.animate((): void => open.set(false), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  // The popover (5) is a window of its own; the inner Show's text (3) stays.
+  expect(log.take()).toEqual("close 5\nremove 5 6\nclip 2 on\nticks\nframe 2 = 0,0 100x40");
+  window.tick(10.4);
+  expect(log.takeStarting(Array<String>("remove"))).toEqual("remove 2 3 4");
 }
 
 @thread(main)

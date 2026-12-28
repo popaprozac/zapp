@@ -523,7 +523,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   shrinks out where it is and then goes, cut to its bounds while it does
   (a box's shadow too); the views around it move in step. A `Show` shown
   again while its child shrinks out puts a new child in its place, growing
-  from that height. A box's `opacity` fades on the platform's compositor.
+  from that height. Views inside one that is leaving stay until it's gone.
+  A box's `opacity` fades on the platform's compositor.
   Text, a page's content, and anything else a write changes show at once;
   a `List` animates its own rows. `Animation` gives the `duration` in
   seconds (0.25 by default) and the `curve`, one of CoreAnimation's:

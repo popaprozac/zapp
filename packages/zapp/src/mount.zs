@@ -181,6 +181,7 @@ export class WindowTree {
   inspectorShown: Option<Signal<boolean>>;
   focusBindings: Array<FocusBinding>;
   arranging: boolean;
+  keeping: boolean;                // what stops now stays in the window: a view on its way out holds it
   scale: f32;                      // the last layout's
   animation: Option<Animation>;    // how this settle's frame and opacity changes animate: animate()'s
   motions: Motions;                // views moving, a step each display tick
@@ -218,6 +219,7 @@ export class WindowTree {
       inspectorShown: Option.none,
       focusBindings: Array<FocusBinding>(),
       arranging: false,
+      keeping: false,
       scale: 0,
       animation: Option.none,
       motions: new Motions({ items: Array<Motion>(), window: Option.none, place: Option.none, ticking: false }),
@@ -1100,7 +1102,10 @@ export class WindowTree {
     match (animation) {
       some(how) => match (mounted.view) {
         some(view) => {
+          // What it holds goes with it, not ahead of it.
+          this.keeping = true;
           mounted.owner.dispose();
+          this.keeping = false;
           const node = mounted.node;
           let holder = mounted.fragment;
           holder.remove(node);
@@ -1580,9 +1585,14 @@ export class WindowTree {
     }
   }
 
+  // Takes `view` out, unless it's in one that is on its way out.
+  function removeViews(inout this, view: ViewId): void {
+    if (!this.keeping) this.takeOut(view);
+  }
+
   // Takes `view` and the views inside it out of the window, and out of what
   // arrange places and lays out.
-  function removeViews(inout this, view: ViewId): void {
+  private function takeOut(inout this, view: ViewId): void {
     let removed = Set<usize>();
     const ids = this.native.removeView(view);
     for (const id of ids) {
@@ -1655,7 +1665,7 @@ export class WindowTree {
   function closePresented(inout this, in presentation: Presentation): void {
     presentation.mounted.owner.dispose();
     this.native.closePresented(presentation.content);
-    this.removeViews(presentation.content);
+    this.takeOut(presentation.content);
   }
 
   // A pane `width` wide in `splitView`. It is its own layout root, and its
