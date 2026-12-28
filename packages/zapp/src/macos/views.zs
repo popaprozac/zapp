@@ -1317,7 +1317,7 @@ export class MacWindow implements NativeWindow {
           const before = container.turn();
           const shown = turnOnScreen(container);
           animated(how, move (): void => {
-            fadeBackdrop(container, fade);
+            if (looksNew(container, in paint)) fadeBackdrop(container, fade);
             paintContainer(container, in paint);
             const after = container.turn();
             if (after.scale != before.scale || after.degrees != before.degrees) turnAroundMiddle(container, shown, fade);
@@ -2326,6 +2326,20 @@ internal function paintContainer(view: FlippedView, in box: Box): void {
   let shaped = view;
   shaped.setBox(in box);
   view.fit();
+}
+
+// Whether `box` changes what the backdrop draws. Fading to what it already
+// shows would cut a fade that's still running short.
+@thread(main)
+function looksNew(view: FlippedView, in box: Box): boolean {
+  const backdrop = view.backdropView();
+  if (backdrop == null) return true;
+  const last = backdrop.shadow;
+  const next = shadowOf(box.shadow);
+  if (last == null || next == null ? last != null || next != null : !last.isEqual(next)) return true;
+  return !backdrop.fillColor.isEqual(nsColor(in box.background))
+    || !backdrop.borderColor.isEqual(nsColor(in box.border.color))
+    || backdrop.borderWidth != f64(box.border.width);
 }
 
 // Fades the backdrop's next colors in, which AppKit doesn't animate itself.

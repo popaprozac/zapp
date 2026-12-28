@@ -1729,9 +1729,13 @@ export class SharedWindow implements NativeWindow {
 
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
     let container = this.views[view.index];
+    const last = copy container.box;
     container.box = copy box;
     const how = animation ?? Animation({ duration: 0 });
-    this.paint(view.index, how.duration);
+    // Painting what it already shows could cut a color still fading in short.
+    const dark = native.zapp_dark() != 0;
+    const same = last.radius == box.radius && last.clip == box.clip && last.border.width == box.border.width && shadowRise(last.shadow) == shadowRise(box.shadow);
+    if (!same || boxLook(in last, dark) != boxLook(in box, dark)) this.paint(view.index, how.duration);
     this.fade(view, 1, how);
   }
 
