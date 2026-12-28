@@ -202,6 +202,12 @@ static uint64_t win_exe_version(const wchar_t *exe, wchar_t version[64]) {
   swprintf(version, 64, L"%u.%u.%u", HIWORD(fixed->dwFileVersionMS), LOWORD(fixed->dwFileVersionMS), HIWORD(fixed->dwFileVersionLS));
   return (uint64_t)fixed->dwFileVersionMS << 32 | fixed->dwFileVersionLS;
 }
+static inline const char *zapp_app_version(void) {
+  wchar_t own[2048], version[64];
+  GetModuleFileNameW(NULL, own, 2048);
+  win_reads(win_exe_version(own, version) ? version : L"");   // zapp writes 0.0.0 in an app that has none
+  return win_read;
+}
 static uint64_t win_folder_size(const wchar_t *folder) {
   wchar_t path[2048];
   WIN32_FIND_DATAW found;

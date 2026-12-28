@@ -489,8 +489,9 @@ Depends: libc6 (>= 2.34), libgtk-4-1 (>= 4.13.8)
 Description: My Notes
 `);
   const home = join(root, "opt", "dev.zapp.Notes");
-  expect(readdirSync(home).sort()).toEqual(["My Notes", "app-id", "dev.zapp.Notes.png", "url-schemes", "web"]);
+  expect(readdirSync(home).sort()).toEqual(["My Notes", "app-id", "app-version", "dev.zapp.Notes.png", "url-schemes", "web"]);
   expect(readFileSync(join(home, "url-schemes"), "utf8")).toBe("notes\nmy-notes");
+  expect(readFileSync(join(home, "app-version"), "utf8")).toBe("1.2.0");
   expect(statSync(join(home, "My Notes")).mode & 0o777).toBe(0o755);
   expect(statSync(join(home, "web", "index.html")).mode & 0o777).toBe(0o644); // others can read it
   expect(readFileSync(join(root, "usr", "share", "dbus-1", "services", "dev.zapp.Notes.service"), "utf8")).toBe('[D-BUS Service]\nName=dev.zapp.Notes\nExec="/opt/dev.zapp.Notes/My Notes"\n');
@@ -501,7 +502,7 @@ Description: My Notes
   expect(statSync(image).mode & 0o111).toBe(0o111);
   expect(readFileSync(image).subarray(0, 7).toString()).toBe("runtime");
   const inside = unpack(image, 7);
-  expect(readdirSync(inside).sort()).toEqual([".DirIcon", "AppRun", "My Notes", "app-id", "dev.zapp.Notes.desktop", "dev.zapp.Notes.png", "url-schemes", "web"]);
+  expect(readdirSync(inside).sort()).toEqual([".DirIcon", "AppRun", "My Notes", "app-id", "app-version", "dev.zapp.Notes.desktop", "dev.zapp.Notes.png", "url-schemes", "web"]);
   expect(readFileSync(join(inside, "dev.zapp.Notes.desktop"), "utf8")).toContain(`Exec="AppRun" %u\nStartupNotify=true\nSingleMainWindow=true\nIcon=dev.zapp.Notes\n`);
 
   // A failed run leaves neither, not even the last ones, and says what the tool did.

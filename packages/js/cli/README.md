@@ -233,7 +233,7 @@ the pages, [for this computer](#on-linux).
 |---|---|
 | `app.id` | The bundle identifier. Required. |
 | `app.name` | The bundle's name, shown in the menu bar and Finder. `z.json`'s target name when left out. |
-| `app.version` | The app's version, three numbers like `"1.2.0"`, shown in Finder and the About panel. Optional. |
+| `app.version` | The app's version, three numbers like `"1.2.0"`, shown in Finder and the About panel, and what `appVersion()` answers in the app. Optional. |
 | `app.icon` | The app's icon: a square `.png`, at least 1024 by 1024 pixels, for any platform. On macOS it becomes an `.icns`. macOS 26 and later round its corners; for older ones, draw the rounded shape in the image. Optional. |
 | `app.macos.icon` | The icon on macOS, in place of `app.icon`: a `.png`, or a `.icon` from Apple's Icon Composer, whose layers macOS 26 and later draw as glass and in the user's light, dark or tinted style. A `.icon` takes Xcode 26 or later to build; older macOS gets a flat `.icns` made from it. Optional. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |

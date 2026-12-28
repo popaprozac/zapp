@@ -9,7 +9,7 @@ import { permission as notificationsAllowed, post as postToCenter, remove as rem
 import { clear as clearText, readText, writeText } from "./clipboard.zs";
 import { message as alert, openDirectory as pickDirectory, openFile as pickFile, openFiles as pickFiles, saveFile as pickSave } from "./dialog.zs";
 import { openPath as openFileAt, openURL as openAddress, reveal as revealPath, trash as trashPath, urlScheme as schemeOf } from "./shell.zs";
-import { deleteFolder, download as downloadFile, prepare, replace, source as updatesFrom, workFolder } from "./updates.zs";
+import { appVersion as bundleVersion, deleteFolder, download as downloadFile, prepare, replace, source as updatesFrom, workFolder } from "./updates.zs";
 import { center, close, doubleClickTitleBar as doubleClick, focus, minimize, startDragging, zoom } from "./window.zs";
 
 @thread(main)
@@ -112,6 +112,10 @@ export struct MacPlatform implements Platform {
 
   function removeNotification(in id: String): void {
     removeFromCenter(in id);
+  }
+
+  function appVersion(): String {
+    return bundleVersion();
   }
 
   function updateSource(): Option<UpdateSource> {

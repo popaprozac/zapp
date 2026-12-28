@@ -6,6 +6,10 @@ export function appName(): String {
   return String.from(native.zapp_app_name());
 }
 
+export function appVersion(): String {
+  return String.from(native.zapp_app_version());
+}
+
 export function serverUrl(): String {
   return String.from(native.zapp_dev_url());
 }

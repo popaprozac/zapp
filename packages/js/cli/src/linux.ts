@@ -12,6 +12,7 @@ export type LinuxApp = {
   id: string;
   name: string;
   program: string; // paths in full: a .desktop file has no folder of its own to start from
+  version?: string;
   icon?: string;
   urlSchemes?: string[];
 };
@@ -45,9 +46,10 @@ const text = (value: string) => value.replaceAll("\\", "\\\\").replaceAll("\n", 
 const quoted = (program: string) => `"${program.replace(/["`$\\]/g, "\\$&")}"`;
 
 // Writes what the app reads about itself beside its executable.
-export function writeFacts(folder: string, { id, urlSchemes }: Pick<LinuxApp, "id" | "urlSchemes">): void {
+export function writeFacts(folder: string, { id, version, urlSchemes }: Pick<LinuxApp, "id" | "version" | "urlSchemes">): void {
   writeFileSync(join(folder, "app-id"), id);
-  rmSync(join(folder, "url-schemes"), { force: true }); // zapp dev's folder stays
+  for (const file of ["app-version", "url-schemes"]) rmSync(join(folder, file), { force: true }); // zapp dev's folder stays
+  if (version) writeFileSync(join(folder, "app-version"), version);
   if (urlSchemes?.length) writeFileSync(join(folder, "url-schemes"), urlSchemes.join("\n"));
 }
 

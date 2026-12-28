@@ -205,7 +205,7 @@ async function linuxApp(folder: string, settings: Settings, target: Target, log:
   const dev = resolve(folder, "build", "dev");
   mkdirSync(dev, { recursive: true });
   const urlSchemes = settings.app?.urlSchemes;
-  writeFacts(dev, { id, urlSchemes });
+  writeFacts(dev, { id, version: settings.app?.version, urlSchemes });
   let icon: string | undefined;
   try {
     icon = settings.app?.icon && iconSource(folder, settings.app.icon);

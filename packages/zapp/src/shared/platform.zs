@@ -14,7 +14,7 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { answerText, noticeOf, showNotice, systemName, trashName } from "./system.zs";
+import { answerText, appVersion as ownVersion, noticeOf, showNotice, systemName, trashName } from "./system.zs";
 
 @thread(main)
 export struct SharedPlatform implements Platform {
@@ -135,6 +135,10 @@ export struct SharedPlatform implements Platform {
 
   function removeNotification(in id: String): void {
     native.zapp_notice_remove(id);
+  }
+
+  function appVersion(): String {
+    return ownVersion();
   }
 
   // None, so the app looks for no updates and calls nothing below.

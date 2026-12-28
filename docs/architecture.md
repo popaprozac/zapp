@@ -691,6 +691,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   view reading them updates as a display is connected, removed, rearranged
   or rescaled, which the macOS backend hears from the app delegate's
   `applicationDidChangeScreenParameters:`.
+- `appVersion()`, from `"zapp"`, is `app.version` in `zapp.json`, or `""`: from
+  the bundle's `Info.plist` on macOS, the `.exe`'s version block on Windows, and
+  the file `app-version` beside the executable on Linux.
 - The app's own state, from `"zapp"`: `appActive()`, whether the app is in
   front, and `appearance()`, `Appearance.light` or `.dark`, are tracked like
   the screens. `app.onSleep(() => ...)` runs before the computer sleeps and
@@ -2608,8 +2611,8 @@ only through grants (below).
   `ZAPP_DEV_FOLDER` set to the app's folder for the files it loads. When
   `zapp dev` stops, it deletes the registry keys that have the app's links open
   that copy, and leaves one that opens another by then. On Linux it runs from
-  `build/dev/<name>`, a copy too, with `ZAPP_DEV_FOLDER`, and with `app-id`
-  and `url-schemes` beside it. A copy the desktop starts has no `ZAPP_DEV_FOLDER`,
+  `build/dev/<name>`, a copy too, with `ZAPP_DEV_FOLDER`, and with `app-id`,
+  `app-version` and `url-schemes` beside it. A copy the desktop starts has no `ZAPP_DEV_FOLDER`,
   and never stays: it hands its link to the running one, or drops it while
   `zapp dev` builds. While `zapp dev` runs, `<app.id>.desktop` is in the user's
   `~/.local/share/applications`, marked `NoDisplay` so the app list leaves it out
@@ -2678,7 +2681,7 @@ only through grants (below).
   there take no updates.
 - On Linux, `zapp build` makes a folder, `build/linux/<name>`, since z's own
   executable can be `build/<name>`. It has the executable, `app-id`,
-  `url-schemes` if the app has any, each `build.resources` folder, `app.icon` as `<app.id>.png`, and `<app.id>.desktop`,
+  `app-version` and `url-schemes` if the app has them, each `build.resources` folder, `app.icon` as `<app.id>.png`, and `<app.id>.desktop`,
   which has the folder's full path and so is for this computer. It isn't put
   where the desktop looks: that would be installing the app. `z.json` leaves out
   `"platform"` and `"minimumVersion"`, as for Windows. `app.dock` in

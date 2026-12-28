@@ -34,7 +34,7 @@ export function source(): Option<UpdateSource> {
   return Option.some(UpdateSource({
     address: address,
     listing: "update-macos.json",
-    version: info("CFBundleShortVersionString"),
+    version: appVersion(),
     system: system,
     failed: failed,
   }));
@@ -46,6 +46,11 @@ export function source(): Option<UpdateSource> {
 function systemVersion(): AppKit.NSString {
   NSOperatingSystemVersion version = NSProcessInfo.processInfo.operatingSystemVersion;
   return [NSString stringWithFormat:@"%ld.%ld.%ld", (long)version.majorVersion, (long)version.minorVersion, (long)version.patchVersion];
+}
+
+@thread(main)
+export function appVersion(): String {
+  return info("CFBundleShortVersionString");
 }
 
 @thread(main)
