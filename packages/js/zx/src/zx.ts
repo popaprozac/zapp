@@ -1,7 +1,7 @@
 // zx for a project folder: compiles each .zx file to the .zs beside it, with
 // the props contract from `z metadata` on z.json's path dependencies and on
 // the project's own declarations. Path dependencies' own .zx files compile
-// too, each with its own z.json's contract. The metadata is cached in
+// first, each with its own z.json's contract. The metadata is cached in
 // .z-cache/zx until what it came from changes.
 
 import { createHash } from "node:crypto";
@@ -34,14 +34,14 @@ export async function generate(folder: string, options: { z?: string } = {}): Pr
   return { files, written };
 }
 
-// The project folder and its path dependencies' folders, from each z.json.
-export function projectFolders(folder: string, found = new Set<string>()): Set<string> {
-  if (found.has(folder) || !existsSync(folder)) return found;
-  found.add(folder);
-  for (const dependency of Object.values(manifestDependencies(folder))) {
-    if (typeof dependency?.path === "string") projectFolders(resolve(folder, dependency.path), found);
-  }
-  return found;
+// The project folder and its path dependencies' folders, from each z.json,
+// each after the ones it depends on: z reads a package's .zs files, which its
+// .zx files may still have to make.
+export function projectFolders(folder: string, seen = new Set<string>()): string[] {
+  if (seen.has(folder) || !existsSync(folder)) return [];
+  seen.add(folder);
+  const paths = Object.values(manifestDependencies(folder)).flatMap((dependency) => (typeof dependency?.path === "string" ? [dependency.path] : []));
+  return [...paths.flatMap((path) => projectFolders(resolve(folder, path), seen)), folder];
 }
 
 // The props contract for a project folder: its z.json's path dependencies'

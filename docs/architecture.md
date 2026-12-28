@@ -1564,7 +1564,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   and the field's type decides what markup fills it, so zx names no
   component. Type arguments follow the tag, as in TSX: `<Each<i32> ...>` is
   `Each<i32>({ ... })`, for a generic struct whose type z doesn't infer from
-  its props. A path dependency's own `.zx` files compile too, against its own
+  its props. A path dependency's own `.zx` files compile first, against its own
   `z.json`'s path dependencies.
 - A prop is `name={value}`, `name="text"`, `name=<Tag />`, or `name`
   (`true`):
