@@ -532,6 +532,10 @@ static const wchar_t *win_view_xaml(int32_t kind) {
     // A button that draws nothing of its own but the ring around it when the
     // keyboard is on it.
     case ZAPP_PRESSABLE: return L"<Button UseSystemFocusVisuals=\"True\"><Button.Template><ControlTemplate TargetType=\"Button\"><Grid Background=\"Transparent\"><ContentPresenter/></Grid></ControlTemplate></Button.Template></Button>";
+    // To a screen reader the same as a checkbox and as a switch, which say what
+    // they are and whether they are on.
+    case ZAPP_PRESS_CHECK: return L"<CheckBox UseSystemFocusVisuals=\"True\" MinWidth=\"0\" MinHeight=\"0\"><CheckBox.Template><ControlTemplate TargetType=\"CheckBox\"><Grid Background=\"Transparent\"><ContentPresenter/></Grid></ControlTemplate></CheckBox.Template></CheckBox>";
+    case ZAPP_PRESS_SWITCH: return L"<ToggleButton UseSystemFocusVisuals=\"True\" MinWidth=\"0\" MinHeight=\"0\"><ToggleButton.Template><ControlTemplate TargetType=\"ToggleButton\"><Grid Background=\"Transparent\"><ContentPresenter/></Grid></ControlTemplate></ToggleButton.Template></ToggleButton>";
   }
   return NULL;
 }
@@ -584,7 +588,7 @@ static void *win_view_make(win_window *w, int32_t view, int32_t kind) {
     e->v->add_Drop(e, drag, &token);
     win_handler_drop(drag);
   }
-  if (kind == ZAPP_PRESSABLE) {
+  if (kind == ZAPP_PRESSABLE || kind == ZAPP_PRESS_CHECK || kind == ZAPP_PRESS_SWITCH) {
     IButtonBase *button = WIN_AS(IButtonBase, element);
     IDependencyObject *object = WIN_AS(IDependencyObject, element);
     IButtonBaseStatics *parts = win_factory(L"Microsoft.UI.Xaml.Controls.Primitives.ButtonBase", &ID_IButtonBaseStatics);

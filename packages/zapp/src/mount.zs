@@ -7,7 +7,7 @@
 import { TaskScope } from "std/async";
 import { Set } from "std/collections";
 import { thread } from "std/thread";
-import { Align, Frame, Length, Measure, Node, Position, Proposal, Size, Stack as Direction, Style, layout } from "layout";
+import { Align, Frame, Insets, Length, Measure, Node, Position, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "./host.zs";
@@ -38,6 +38,7 @@ struct Placed {
   view: ViewId;
   target: Frame;    // the frame layout last gave it; -1s before its first
   applied: Frame;   // the frame it shows now: short of target while it moves
+  slide: Option<Animation>;   // how it moves in a settle with no animation of its own
 }
 
 // A view that grows in this settle, from `height`.
@@ -848,7 +849,10 @@ export class WindowTree {
         const view = this.placed[index].view;
         const shown = this.placed[index].applied;
         this.placed[index].target = frame;
-        const animation = copy this.animation;
+        const animation = match (in this.animation) {
+          some(running) => copy this.animation;
+          none => copy this.placed[index].slide;
+        };
         match (animation) {
           some(how) => {
             const opening = this.openingHeight(view);
@@ -1332,6 +1336,15 @@ export class WindowTree {
     this.bindProp(this.themed(color, kept), move (tree: WindowTree, value: Color): void => tree.native.setTextColor(view, in value));
   }
 
+  // A field without the platform's frame: how far in its text starts.
+  function bindBare(inout this, view: ViewId, node: Node, padding: @thread(main) () => Insets throws NotReady): void {
+    this.bindProp(padding, move (tree: WindowTree, value: Insets): void => {
+      tree.native.setBare(view, in value);
+      let changed = node;
+      changed.invalidate();
+    });
+  }
+
   // A text without a color of its own: the platform's, or the theme's label.
   function bindLabelColor(inout this, view: ViewId): void {
     const themes = this.theming;
@@ -1578,7 +1591,7 @@ export class WindowTree {
     let placed = Array<Placed>();
     let index: usize = 0;
     while (index < this.placed.length) {
-      if (!removed.has(this.placed[index].view.index)) placed.push(Placed({ node: this.placed[index].node, view: this.placed[index].view, target: this.placed[index].target, applied: this.placed[index].applied }));
+      if (!removed.has(this.placed[index].view.index)) placed.push(Placed({ node: this.placed[index].node, view: this.placed[index].view, target: this.placed[index].target, applied: this.placed[index].applied, slide: copy this.placed[index].slide }));
       index = index + 1;
     }
     this.placed = move placed;
@@ -1687,7 +1700,12 @@ export class WindowTree {
 
   function place(inout this, node: Node, view: ViewId): void {
     const none = Frame({ x: -1, y: -1, width: -1, height: -1 });
-    this.placed.push(Placed({ node: node, view: view, target: none, applied: none }));
+    this.placed.push(Placed({ node: node, view: view, target: none, applied: none, slide: Option.none }));
+  }
+
+  // Has the view just placed go to each new frame as `how` says.
+  function slide(inout this, how: Animation): void {
+    this.placed[this.placed.length - 1].slide = Option.some(how);
   }
 
 }

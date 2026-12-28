@@ -7,7 +7,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
 import WebKit from "WebKit/WebKit.h";
-import { Frame, Length, Node, Proposal, Size, Stack, Style, layout } from "layout";
+import { Frame, Insets, Length, Node, Proposal, Size, Stack, Style, layout } from "layout";
 import { makeWebView, pageFolder } from "../src/macos/page.zs";
 import { storeId } from "../src/storage.zs";
 import { pageSpecOf } from "../src/view.zs";
@@ -18,7 +18,7 @@ import { addFontFile, appFile, nsFont, symbolConfiguration } from "../src/macos/
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer, underButtons } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
+import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, PressableRole, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { TitleBarAction, allowing, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
@@ -1164,7 +1164,7 @@ test "a click on a pressable's label reaches it: pressed while down and inside, 
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Tally({ presses: 0, pressed: false });
-  const pressable = window.addPressable(window.content(), move (): void => {
+  const pressable = window.addPressable(window.content(), PressableRole.button, move (): void => {
     tally.presses = tally.presses + 1;
   }, move (state: Interaction): void => {
     tally.pressed = state.pressed;
@@ -1212,7 +1212,7 @@ test "a pressable is a button to accessibility, with its label, and a screen rea
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Tally({ presses: 0, pressed: false });
-  const pressable = window.addPressable(window.content(), move (): void => {
+  const pressable = window.addPressable(window.content(), PressableRole.button, move (): void => {
     tally.presses = tally.presses + 1;
   }, (state: Interaction): void => {});
   const name = "Inbox";
@@ -1230,6 +1230,76 @@ test "a pressable is a button to accessibility, with its label, and a screen rea
     expect(found.accessibilityPerformPress()).toEqual(true);
     expect(tally.presses).toEqual(1);
   }
+}
+
+@thread(main)
+test "a switch Zapp draws is one to accessibility, and says whether it's on" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const drawn = window.addPressable(window.content(), PressableRole.toggle, (): void => {}, (state: Interaction): void => {});
+  const found = viewAt(window, Array<usize>(0));
+  expect(found != null).toEqual(true);
+  if (found != null) {
+    expect(found.accessibilityRole == WebKit.NSAccessibilityCheckBoxRole).toEqual(true);
+    expect(found.accessibilitySubrole == WebKit.NSAccessibilitySwitchSubrole).toEqual(true);
+    expect(saysOn(found)).toEqual(false);
+    window.setOn(drawn, true);
+    expect(saysOn(found)).toEqual(true);
+  }
+}
+
+@thread(main)
+function saysOn(view: WebKit.NSView): boolean {
+  const value = view.accessibilityValue;
+  return value instanceof WebKit.NSNumber && value.boolValue;
+}
+
+@thread(main)
+test "a bare field has no frame, makes room around its text, and still submits on Return" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const tally = new Returns({ primary: 0, submits: 0 });
+  const field = window.addTextField(window.content(), (in text: String): void => {}, Option.some(move (): void => {
+    tally.submits = tally.submits + 1;
+  }));
+  const name = "Ada";
+  const none = Insets();
+  window.setBare(field, in none);
+  window.setFieldText(field, in name);
+  let alone = Node.leaf(Style(), window.measure(field));
+  layout(alone, Proposal({}), 2);
+  const tight = alone.frame();
+  const inside = Insets.axes(10, 6);
+  window.setBare(field, in inside);
+  let around = Node.leaf(Style(), window.measure(field));
+  layout(around, Proposal({}), 2);
+  const roomy = around.frame();
+  expect(roomy.height - tight.height).toEqual(12);
+  const found = viewAt(window, Array<usize>(0));
+  if (found instanceof WebKit.NSTextField) {
+    expect(found.bezeled).toEqual(false);
+    expect(found.drawsBackground).toEqual(false);
+    expect(found.editable).toEqual(true);
+    const text: String = found.stringValue;
+    expect(text).toEqual("Ada");
+    window.setFrame(field, Frame({ x: 0, y: 0, width: 200, height: 30 }));
+    const host = found.window;
+    if (host != null) expect(host.makeFirstResponder(found)).toEqual(true);
+    const cell = found.cell;
+    const editor = found.currentEditor();
+    expect(cell != null && editor != null).toEqual(true);
+    if (cell != null && editor != null) {
+      const drawn = cell.drawingRectForBounds(found.bounds);
+      const typed = editor.convertRect(editor.bounds, toView: found);
+      expect(drawn.origin.x).toEqual(8);   // where AppKit adds 2
+      expect(drawn.origin.y).toEqual(6);
+      expect(typed.origin.x).toEqual(drawn.origin.x);   // so the text doesn't move as it's edited
+      expect(typed.origin.y).toEqual(drawn.origin.y);
+      expect(typed.size.width).toEqual(drawn.size.width);
+    }
+    typeReturn(window, in found);
+  }
+  expect(tally.submits).toEqual(1);
 }
 
 @thread(main)

@@ -75,8 +75,7 @@ function field(window: i32, view: i32): gnome.GObject {
 function area(window: i32, view: i32): gnome.GObject {
   const made = gnome.gtk_text_view_new();
   gnome.gtk_text_view_set_wrap_mode(made, gnome.GTK_WRAP_WORD_CHAR);
-  gnome.gtk_text_view_set_left_margin(made, 8);
-  gnome.gtk_text_view_set_top_margin(made, 8);
+  gnome.gtk_widget_add_css_class(made, "zapp-area");
   const buffer = gnome.gtk_text_view_get_buffer(made);
   gnome.gtk_text_buffer_on_changed(buffer, move (self) => {
     const text = gnome.gtk_text_buffer_get_all_text(self);
@@ -186,8 +185,8 @@ function paneIcon(right: boolean): gnome.GObject {
 }
 
 // A pressable: a container the user can click, focus and press by key.
-function pressable(window: i32, view: i32): gnome.GObject {
-  const made = canvas(window, view, gnome.GTK_ACCESSIBLE_ROLE_BUTTON);
+function pressable(window: i32, view: i32, role: gnome.GtkAccessibleRole): gnome.GObject {
+  const made = canvas(window, view, role);
   gnome.gtk_widget_set_focusable(made, 1);
   gnome.gtk_widget_add_css_class(made, "zapp-press");
   const over = gnome.gtk_event_controller_motion_new();
@@ -195,7 +194,13 @@ function pressable(window: i32, view: i32): gnome.GObject {
   gnome.gtk_event_controller_motion_on_leave(over, move (self) => mark(window, view, names.ZAPP_OVER, false));
   gnome.gtk_widget_add_controller(made, move over);
   const click = gnome.gtk_gesture_click_new();
-  gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => mark(window, view, names.ZAPP_DOWN, true));
+  gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => {
+    match (viewAt(window, view)) {
+      some(own) => { const took = gnome.gtk_widget_grab_focus(own.outer); }   // as a click on GTK's own buttons does
+      none => {}
+    }
+    mark(window, view, names.ZAPP_DOWN, true);
+  });
   gnome.gtk_gesture_click_on_released(click, move (self, times, x, y) => {
     match (viewAt(window, view)) {
       some(own) => {
@@ -402,7 +407,9 @@ function control(window: i32, view: i32, kind: i32): gnome.GObject {
   if (kind == names.ZAPP_WEB) return gnome.adw_bin_new();   // zapp_page fills it
   if (kind == names.ZAPP_POPOVER) return popover(window, view);
   if (kind == names.ZAPP_SHEET) return sheet(window, view);
-  if (kind == names.ZAPP_PRESSABLE) return pressable(window, view);
+  if (kind == names.ZAPP_PRESSABLE) return pressable(window, view, gnome.GTK_ACCESSIBLE_ROLE_BUTTON);
+  if (kind == names.ZAPP_PRESS_CHECK) return pressable(window, view, gnome.GTK_ACCESSIBLE_ROLE_CHECKBOX);
+  if (kind == names.ZAPP_PRESS_SWITCH) return pressable(window, view, gnome.GTK_ACCESSIBLE_ROLE_SWITCH);
   if (kind == names.ZAPP_DROP) return drop(window, view);
   if (kind == names.ZAPP_DIVIDER) return divider(window, view);
   return canvas(window, view, gnome.GTK_ACCESSIBLE_ROLE_GENERIC);
@@ -685,6 +692,7 @@ function setPart(window: i32, number: i32, view: LinuxView, what: i32, value: i3
     if (own.kind == names.ZAPP_TEXT) gnome.gtk_label_set_selectable(outer, value);
     if (own.kind == names.ZAPP_LIST && value != 0) selectRows(window, number, own);
   }
+  if (what == names.ZAPP_CHECKED) gnome.gtk_accessible_update_checked(outer, value);
   if (what == names.ZAPP_SUBMITS) own.submits = value != 0;
   if (what == names.ZAPP_DRAGS) own.drags = value != 0;
   if (what == names.ZAPP_CLIPPED) clip(in own, value);

@@ -19,9 +19,9 @@ export function themeAt(name: String): usize {
 }
 
 export function pickedTheme(): Theme {
-  const { drawn } = state.get();
+  const { themed } = state.get();
   let picked = colors();
-  picked.controls = drawn.get() ? Controls.themed : Controls.platform;
+  picked.controls = themed.get() ? Controls.themed : Controls.platform;
   return picked;
 }
 

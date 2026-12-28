@@ -1014,7 +1014,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `background` is also behind each window's content. What a theme leaves unset
   stays the platform's, and so do title bars, menus, dialogs, side panes, and
   the shape of every control, unless `controls: Controls.themed` has Zapp draw
-  the buttons in the theme's look (see `Button`). It's read like any prop, so a signal in it
+  the buttons, text fields, text areas, checkboxes and switches in the theme's
+  look (see `Button` and `TextField`). It's read like any prop, so a signal in it
   changes open windows, but for the font, which a window keeps from when it
   opened. Call it before opening the windows and the tray it's for; a second
   call only reaches the ones opened after it.
@@ -1159,6 +1160,31 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   Button({ title: () => "Save", kind: () => ButtonKind.primary, onPress: save })
   Button({ title: () => "Delete", kind: () => ButtonKind.destructive, tint: () => Color.danger, onPress: remove })
   Button({ title: () => "Publish", box: (state: PressState) => Box({ background: Color.success, radius: 99, opacity: state.pressed() ? 0.8 : 1 }), color: () => Color.onAccent, onPress: publish })
+  ```
+
+- `TextField` and `TextArea` take a `box: (state: FieldState) => Box` and a
+  `color: () => Color` (their text's) too. The field stays the platform's own,
+  so typing, selecting, spelling, input methods and `onSubmit` are its own;
+  Zapp takes away its frame, background and focus ring and paints the box
+  around it. The box shows what it says, so for a look with the keyboard in it
+  it reads `state.focused()`. The `style`'s padding is the room between the
+  box and the text, a field's 10 by 6 points and an area's 10 by 8 when unset,
+  and a click there is in the field. In the theme's look a field has the
+  theme's surface and a border, which takes the accent while it's focused.
+- `Checkbox` and `Switch` take a `tint: () => Color`, their color while on,
+  and Zapp then draws them, as a `Pressable`. In the theme's look that color
+  is its accent, also on macOS, where the platform's own keep the user's. A
+  screen reader still meets a checkbox or a switch that's on or off.
+- As with a button, all four are the platform's while the user has the
+  system's contrast setting on, and change in open windows with the theme.
+
+  ```z
+  TextField({
+    value: name,
+    box: (state: FieldState) => Box({ background: Color.fill, radius: 99, border: state.focused() ? Border({ width: 2, color: Color.accent }) : Border({ width: 0 }) }),
+    style: () => Style({ width: Length.grow(1), padding: Insets.axes(16, 8) }),
+  })
+  Switch({ value: beta, label: () => "Beta", tint: () => Color.success })
   ```
 
 - `Pressable` is a container you press, for a look `Button` doesn't give: a
@@ -1472,11 +1498,11 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   | `Button` | push NSButton; borderless when plain; a `Pressable` when Zapp draws it | fit |
   | `Pressable` | NSView holding a flipped NSView that fills it | fit (layout) |
   | `DropTarget` | NSView registered for file URLs, holding a flipped NSView that fills it | fit (layout) |
-  | `TextField` | NSTextField | grow in width, fit in height |
-  | `Checkbox` | NSButton, switch type | fit |
-  | `Switch` | NSSwitch | fit |
+  | `TextField` | NSTextField; without its frame, in a painted flipped NSView, when it has a box | grow in width, fit in height |
+  | `Checkbox` | NSButton, switch type; a `Pressable` when Zapp draws it | fit |
+  | `Switch` | NSSwitch; a `Pressable` when Zapp draws it | fit |
   | `Slider` | horizontal, continuous NSSlider | grow in width, fit in height |
-  | `TextArea` | plain-text NSTextView in a bordered NSScrollView; disabled, not editable and dimmed | grow on both axes |
+  | `TextArea` | plain-text NSTextView in a bordered NSScrollView; with a box, as a `TextField`; disabled, not editable and dimmed | grow on both axes |
   | `Stepper` | NSStepper that repeats while held | fit |
   | `DatePicker` | NSDatePicker, year, month and day, as a text field with arrows or a calendar, in the user's calendar and time zone | fit |
   | `Picker` | NSPopUpButton; its items added through its menu, so repeated titles stay | fit |

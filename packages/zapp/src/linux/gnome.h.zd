@@ -215,6 +215,7 @@ declare module "gnome.h" {
   export function gtk_accelerator_get_label(accelerator_key: _, accelerator_mods: _): _ { deinit g_free; }
   export function gtk_accelerator_name(accelerator_key: _, accelerator_mods: _): _ { deinit g_free; }
   export function gtk_accelerator_parse(in accelerator: _, out accelerator_key: _, out accelerator_mods: _): _;
+  export function gtk_accessible_update_checked(in self: _, checked: _): _;
   export function gtk_accessible_update_text(in self: _, property: _, in text: _): _;
   export function gtk_adjustment_get_value(in adjustment: _): _;
   export function gtk_adjustment_set_upper(in adjustment: _, upper: _): _;
@@ -475,8 +476,6 @@ declare module "gnome.h" {
   export function gtk_text_buffer_set_text(in buffer: _, in text: _, len: _): _;
   export function gtk_text_view_get_buffer(in text_view: _): _ { borrowed; }
   export function gtk_text_view_new(): _ { unclaimed; }
-  export function gtk_text_view_set_left_margin(in text_view: _, left_margin: _): _;
-  export function gtk_text_view_set_top_margin(in text_view: _, top_margin: _): _;
   export function gtk_text_view_set_wrap_mode(in text_view: _, wrap_mode: _): _;
   export function gtk_widget_activate_action_variant(in widget: _, in name: _, in args: _ | null): _;
   export function gtk_widget_add_controller(in widget: _, move controller: _): _;
@@ -538,6 +537,9 @@ declare module "gnome.h" {
   export function gtk_window_minimize(in window: _): _;
   export function gtk_window_on_close_request(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
+  }
+  export function gtk_window_on_notify_focus_widget(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, in what: _, data: _) => _; }
   }
   export function gtk_window_on_notify_fullscreened(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, in what: _, data: _) => _; }

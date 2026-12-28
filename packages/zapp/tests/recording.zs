@@ -3,9 +3,9 @@
 // close, change the window's state). Nothing here touches AppKit.
 
 import { thread } from "std/thread";
-import { Frame, Measure, Position, Proposal, Size } from "layout";
+import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, PressableRole, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -1444,6 +1444,10 @@ export class RecordingWindow implements NativeWindow {
     this.record(`font ${view.index} = ${fontName(in font)}`);
   }
 
+  function setBare(view: ViewId, in padding: Insets): void {
+    this.record(`bare ${view.index} inside ${i32(padding.top)} ${i32(padding.right)} ${i32(padding.bottom)} ${i32(padding.left)}`);
+  }
+
   function setTextColor(view: ViewId, in color: Color): void {
     this.record(`color ${view.index} = ${colorName(in color)}`);
   }
@@ -1473,11 +1477,16 @@ export class RecordingWindow implements NativeWindow {
     this.record(`rows ${list.index}: ${line}`);
   }
 
-  function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
+  function addPressable(inout this, parent: ViewId, role: PressableRole, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
     const view = this.add(parent);
     this.hooks.push(Hook({ event: "press", view: view.index, run: pressed }));
     this.interactions.push(PressHook({ view: view.index, run: changed }));
-    this.record(`pressable ${view.index} in ${parent.index}`);
+    const name = match (role) {
+      button => "pressable";
+      checkbox => "pressable checkbox";
+      toggle => "pressable switch";
+    };
+    this.record(`${name} ${view.index} in ${parent.index}`);
     return view;
   }
 

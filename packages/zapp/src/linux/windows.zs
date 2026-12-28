@@ -262,6 +262,7 @@ export function zapp_open(width: f32, height: f32, resizable: i32, tray: i32): i
   });
   gnome.gtk_window_on_notify_maximized(handle, move (self, what) => changed(number));
   gnome.gtk_window_on_notify_fullscreened(handle, move (self, what) => changed(number));
+  gnome.gtk_window_on_notify_focus_widget(handle, move (self, what) => later(move () => { if (isOpen(number)) changed(number); }));   // once the focus has moved
   gnome.gtk_window_on_notify_is_active(handle, move (self, what) => {
     changed(number);
     systemChanged();
