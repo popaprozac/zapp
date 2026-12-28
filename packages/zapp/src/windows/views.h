@@ -172,21 +172,55 @@ static inline void zapp_box(int32_t window, int32_t view, const char *look, floa
   }
   win_box_size(v);
 }
-// How much of the view shows, from 0 to 1, over `seconds`.
-static inline void zapp_fade(int32_t window, int32_t view, double opacity, double seconds) {
+// False once the user has turned animations off.
+static bool win_moves(void) {
+  BOOL moves = TRUE;
+  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
+  return moves;
+}
+// An animation of an opacity to `opacity`, which the system's compositor runs.
+static void *win_fading(double opacity, double seconds, int32_t curve) {
+  static ICompositor *compositor;
+  void *made = NULL, *eases = NULL;
+  if (!compositor) {
+    ICompositionTargetStatics *target = win_factory(L"Microsoft.UI.Xaml.Media.CompositionTarget", &ID_ICompositionTargetStatics);
+    void *found = NULL;
+    if (target) win_failed("find the compositor", target->v->GetCompositorForCurrentThread(target, &found));
+    compositor = WIN_AS(ICompositor, found);
+    win_release(found);
+    win_release(target);
+  }
+  if (!compositor) return NULL;
+  // CoreAnimation's curves, as mount.zs's eased has them.
+  float leaves = curve == ZAPP_EASE_IN || curve == ZAPP_EASE_IN_OUT ? 0.42f : 0;
+  float arrives = curve == ZAPP_EASE_OUT || curve == ZAPP_EASE_IN_OUT ? 0.58f : 1;
+  compositor->v->CreateCubicBezierEasingFunction(compositor, (Windows_Foundation_Numerics_Vector2){ leaves, 0 }, (Windows_Foundation_Numerics_Vector2){ arrives, 1 }, &eases);
+  compositor->v->CreateScalarKeyFrameAnimation(compositor, &made);
+  IScalarKeyFrameAnimation *fade = WIN_AS(IScalarKeyFrameAnimation, made);
+  IKeyFrameAnimation *frames = WIN_AS(IKeyFrameAnimation, made);
+  ICompositionAnimation2 *aimed = WIN_AS(ICompositionAnimation2, made);
+  if (fade && frames && aimed) {
+    HSTRING target = win_string(L"Opacity");
+    fade->v->InsertKeyFrame2(fade, 1, (float)opacity, eases);
+    frames->v->put_Duration(frames, (Windows_Foundation_TimeSpan){ (int64_t)(seconds * 1e7) });
+    aimed->v->put_Target(aimed, target);
+    win_ro.drop(target);
+  }
+  win_release(fade);
+  win_release(frames);
+  win_release(aimed);
+  win_release(eases);
+  return made;
+}
+// How much of the view shows, from 0 to 1, over `seconds` along `curve`.
+static inline void zapp_fade(int32_t window, int32_t view, double opacity, double seconds, int32_t curve) {
   win_view *v = win_at(win_find(window), view);
   IUIElement *e = v ? WIN_AS(IUIElement, v->element) : NULL;
   if (!e) return;
-  void *change = NULL;
-  if (seconds > 0) {
-    change = win_new_open(L"Microsoft.UI.Xaml.ScalarTransition", &ID_IScalarTransitionFactory);
-    IScalarTransition *over = WIN_AS(IScalarTransition, change);
-    over->v->put_Duration(over, (Windows_Foundation_TimeSpan){ (int64_t)(seconds * 1e7) });
-    win_release(over);
-  }
-  e->v->put_OpacityTransition(e, change);
-  e->v->put_Opacity(e, opacity);
-  win_release(change);
+  void *fade = seconds > 0 && win_moves() ? win_fading(opacity, seconds, curve) : NULL;
+  if (fade) win_failed("fade a view", e->v->StartAnimation(e, fade));
+  else e->v->put_Opacity(e, opacity);
+  win_release(fade);
   win_release(e);
 }
 

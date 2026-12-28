@@ -1698,13 +1698,13 @@ export class SharedWindow implements NativeWindow {
     let container = this.views[view.index];
     container.box = copy box;
     this.paint(view.index);
-    // shortcut: WinUI eases it one way, whatever the curve; a Composition
-    // animation when an app needs the others.
-    const seconds = match (animation) {
-      some(how) => how.duration;
-      none => 0.0;
-    };
-    native.zapp_fade(this.window, i32(view.index), f64(box.opacity), seconds);
+    const how = animation ?? Animation({ duration: 0 });
+    native.zapp_fade(this.window, i32(view.index), f64(box.opacity), how.duration, match (how.curve) {
+      linear => names.ZAPP_LINEAR;
+      easeIn => names.ZAPP_EASE_IN;
+      easeOut => names.ZAPP_EASE_OUT;
+      easeInOut => names.ZAPP_EASE_IN_OUT;
+    });
   }
 
   function setControlSize(view: ViewId, size: ControlSize): void {

@@ -66,6 +66,9 @@ enum {
 // the side of its parent a popover opens on: 0 above, 1 below, 2 left, 3 right.
 enum { ZAPP_ENABLED = 1, ZAPP_HIDDEN, ZAPP_ALIGN, ZAPP_LINES, ZAPP_SELECTABLE, ZAPP_SUBMITS, ZAPP_CLIPPED, ZAPP_FILLS, ZAPP_DRAGS, ZAPP_EDGE };
 
+// How a zapp_fade's speed changes: evenly, or slow at its start, its end or both.
+enum { ZAPP_LINEAR = 0, ZAPP_EASE_IN, ZAPP_EASE_OUT, ZAPP_EASE_IN_OUT };
+
 // What zapp_number sets. A toggle's value is 0 or 1, a day's is 20261224, and
 // a choice's is its option's index, or -1.
 enum { ZAPP_VALUE = 1, ZAPP_LEAST, ZAPP_MOST };

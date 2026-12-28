@@ -332,6 +332,7 @@ void adw_dialog_set_child(GObject *self, GObject *child);
 void adw_dialog_set_content_height(GObject *self, int32_t content_height);
 void adw_dialog_set_content_width(GObject *self, int32_t content_width);
 void adw_dialog_set_focus(GObject *self, GObject *focus);
+int32_t adw_get_enable_animations(GObject *widget);
 GObject *adw_header_bar_new(void);
 void adw_header_bar_pack_end(GObject *self, GObject *child);
 void adw_header_bar_pack_start(GObject *self, GObject *child);

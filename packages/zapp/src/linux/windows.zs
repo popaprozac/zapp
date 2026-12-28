@@ -641,6 +641,7 @@ export function zapp_tick(number: i32, on: i32): i32 {
     some(found) => {
       let window = found;
       if (gnome.gtk_widget_get_mapped(window.root) == 0) return 0;
+      if (on != 0 && gnome.adw_get_enable_animations(window.root) == 0) return 0;   // the user's setting, or no GPU to draw with
       if (on != 0 && window.ticking == 0) {
         window.ticking = gnome.gtk_widget_add_tick_callback(window.root, move (self, clock) => {
           tellNumber(names.ZAPP_TICK, number, -1, f64(gnome.gdk_frame_clock_get_frame_time(clock)) / 1000000);
