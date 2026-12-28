@@ -29,6 +29,9 @@
 #include <stdint.h>
 #include <hstring.h>
 
+typedef struct { uint8_t A; uint8_t R; uint8_t G; uint8_t B; } Windows_UI_Color;
+typedef struct { float X; float Y; } Windows_Foundation_Numerics_Vector2;
+typedef struct { int64_t Duration; } Windows_Foundation_TimeSpan;
 typedef struct { uint64_t Value; } Microsoft_UI_WindowId;
 typedef struct { int32_t X; int32_t Y; int32_t Width; int32_t Height; } Windows_Graphics_RectInt32;
 typedef struct { float X; float Y; } Windows_Foundation_Point;
@@ -39,15 +42,81 @@ typedef struct { int64_t UniversalTime; } Windows_Foundation_DateTime;
 typedef struct { int64_t Value; } Windows_Foundation_EventRegistrationToken;
 typedef struct { uint16_t Weight; } Windows_UI_Text_FontWeight;
 typedef struct { uint32_t Count; } Microsoft_UI_Xaml_Data_LoadMoreItemsResult;
-typedef struct { int64_t Duration; } Windows_Foundation_TimeSpan;
 typedef struct { float Width; float Height; } Windows_Foundation_Size;
 typedef struct { float X; float Y; float Z; } Windows_Foundation_Numerics_Vector3;
 typedef struct { float M11; float M12; float M13; float M14; float M21; float M22; float M23; float M24; float M31; float M32; float M33; float M34; float M41; float M42; float M43; float M44; } Windows_Foundation_Numerics_Matrix4x4;
-typedef struct { float X; float Y; } Windows_Foundation_Numerics_Vector2;
 typedef struct { uint32_t RepeatCount; uint32_t ScanCode; uint8_t IsExtendedKey; uint8_t IsMenuKeyDown; uint8_t WasKeyDown; uint8_t IsKeyReleased; } Windows_UI_Core_CorePhysicalKeyStatus;
 typedef struct { HSTRING Name; int32_t Kind; } Windows_UI_Xaml_Interop_TypeName;
 typedef struct { HSTRING XmlNamespace; HSTRING Namespace; } Microsoft_UI_Xaml_Markup_XmlnsDefinition;
-typedef struct { uint8_t A; uint8_t R; uint8_t G; uint8_t B; } Windows_UI_Color;
+
+static const GUID ID_ICompositionAnimation2 = {0x926eb58, 0x8965, 0x5c74, {0xbd, 0xac, 0x85, 0x2e, 0xbb, 0x5e, 0x85, 0x42}};
+typedef struct ICompositionAnimation2Table {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*SetBooleanParameter)(void *, HSTRING, uint8_t);
+  HRESULT (*get_Target)(void *, HSTRING *);
+  HRESULT (*put_Target)(void *, HSTRING);
+} ICompositionAnimation2Table;
+typedef struct ICompositionAnimation2 { const ICompositionAnimation2Table *v; } ICompositionAnimation2;
+
+static const GUID ID_ICompositor = {0x95213c13, 0xc4cb, 0x57de, {0xb2, 0x67, 0xd2, 0x1a, 0xb9, 0x1, 0xae, 0x38}};
+typedef struct ICompositorTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*CreateColorKeyFrameAnimation)(void *, void * *);
+  HRESULT (*CreateColorBrush)(void *, void * *);
+  HRESULT (*CreateColorBrush2)(void *, Windows_UI_Color, void * *);
+  HRESULT (*CreateContainerVisual)(void *, void * *);
+  HRESULT (*CreateCubicBezierEasingFunction)(void *, Windows_Foundation_Numerics_Vector2, Windows_Foundation_Numerics_Vector2, void * *);
+  HRESULT (*CreateEffectFactory)(void *, void *, void * *);
+  HRESULT (*CreateEffectFactory2)(void *, void *, void *, void * *);
+  HRESULT (*CreateExpressionAnimation)(void *, void * *);
+  HRESULT (*CreateExpressionAnimation2)(void *, HSTRING, void * *);
+  HRESULT (*CreateInsetClip)(void *, void * *);
+  HRESULT (*CreateInsetClip2)(void *, float, float, float, float, void * *);
+  HRESULT (*CreateLinearEasingFunction)(void *, void * *);
+  HRESULT (*CreatePropertySet)(void *, void * *);
+  HRESULT (*CreateQuaternionKeyFrameAnimation)(void *, void * *);
+  HRESULT (*CreateScalarKeyFrameAnimation)(void *, void * *);
+  HRESULT (*CreateScopedBatch)(void *, int32_t, void * *);
+  HRESULT (*CreateSpriteVisual)(void *, void * *);
+  HRESULT (*CreateSurfaceBrush)(void *, void * *);
+  HRESULT (*CreateSurfaceBrush2)(void *, void *, void * *);
+  HRESULT (*CreateVector2KeyFrameAnimation)(void *, void * *);
+  HRESULT (*CreateVector3KeyFrameAnimation)(void *, void * *);
+  HRESULT (*CreateVector4KeyFrameAnimation)(void *, void * *);
+  HRESULT (*GetCommitBatch)(void *, int32_t, void * *);
+} ICompositorTable;
+typedef struct ICompositor { const ICompositorTable *v; } ICompositor;
+
+static const GUID ID_IKeyFrameAnimation = {0x5a8f57f0, 0xf059, 0x5b47, {0xb3, 0x8, 0xc4, 0xc8, 0xf, 0xc7, 0x12, 0x48}};
+typedef struct IKeyFrameAnimationTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_DelayTime)(void *, Windows_Foundation_TimeSpan *);
+  HRESULT (*put_DelayTime)(void *, Windows_Foundation_TimeSpan);
+  HRESULT (*get_Duration)(void *, Windows_Foundation_TimeSpan *);
+  HRESULT (*put_Duration)(void *, Windows_Foundation_TimeSpan);
+  HRESULT (*get_IterationBehavior)(void *, int32_t *);
+  HRESULT (*put_IterationBehavior)(void *, int32_t);
+  HRESULT (*get_IterationCount)(void *, int32_t *);
+  HRESULT (*put_IterationCount)(void *, int32_t);
+  HRESULT (*get_KeyFrameCount)(void *, int32_t *);
+  HRESULT (*get_StopBehavior)(void *, int32_t *);
+  HRESULT (*put_StopBehavior)(void *, int32_t);
+  HRESULT (*InsertExpressionKeyFrame)(void *, float, HSTRING);
+  HRESULT (*InsertExpressionKeyFrame2)(void *, float, HSTRING, void *);
+} IKeyFrameAnimationTable;
+typedef struct IKeyFrameAnimation { const IKeyFrameAnimationTable *v; } IKeyFrameAnimation;
+
+static const GUID ID_IScalarKeyFrameAnimation = {0x5a5f8abe, 0xd129, 0x5b25, {0x8a, 0xff, 0x81, 0x80, 0xfd, 0x9b, 0xfb, 0x22}};
+typedef struct IScalarKeyFrameAnimationTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*InsertKeyFrame)(void *, float, float);
+  HRESULT (*InsertKeyFrame2)(void *, float, float, void *);
+} IScalarKeyFrameAnimationTable;
+typedef struct IScalarKeyFrameAnimation { const IScalarKeyFrameAnimationTable *v; } IScalarKeyFrameAnimation;
 
 static const GUID ID_IDesktopChildSiteBridge = {0xb2f2ff7b, 0x1825, 0x51b0, {0xb8, 0xb, 0x75, 0x99, 0x88, 0x9c, 0x56, 0x9f}};
 typedef struct IDesktopChildSiteBridgeTable {
@@ -1754,23 +1823,6 @@ typedef struct IResourceDictionaryTable {
   HRESULT (*get_ThemeDictionaries)(void *, void * *);
 } IResourceDictionaryTable;
 typedef struct IResourceDictionary { const IResourceDictionaryTable *v; } IResourceDictionary;
-
-static const GUID ID_IScalarTransition = {0xc2da2ac8, 0x814c, 0x5889, {0xb2, 0xf4, 0x4e, 0xbe, 0x4b, 0x0, 0x1e, 0xe3}};
-typedef struct IScalarTransitionTable {
-  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
-  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
-  HRESULT (*get_Duration)(void *, Windows_Foundation_TimeSpan *);
-  HRESULT (*put_Duration)(void *, Windows_Foundation_TimeSpan);
-} IScalarTransitionTable;
-typedef struct IScalarTransition { const IScalarTransitionTable *v; } IScalarTransition;
-
-static const GUID ID_IScalarTransitionFactory = {0xa1650cf8, 0xa15b, 0x54fc, {0xb5, 0x95, 0xc5, 0x24, 0x91, 0x31, 0x8f, 0x58}};
-typedef struct IScalarTransitionFactoryTable {
-  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
-  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
-  HRESULT (*CreateInstance)(void *, void *, void * *, void * *);
-} IScalarTransitionFactoryTable;
-typedef struct IScalarTransitionFactory { const IScalarTransitionFactoryTable *v; } IScalarTransitionFactory;
 
 static const GUID ID_IUIElement = {0xc3c01020, 0x320c, 0x5cf6, {0x9d, 0x24, 0xd3, 0x96, 0xbb, 0xfa, 0x4d, 0x8b}};
 typedef struct IUIElementTable {

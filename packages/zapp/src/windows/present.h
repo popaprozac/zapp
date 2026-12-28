@@ -201,9 +201,7 @@ static inline int32_t zapp_tick(int32_t window, int32_t on) {
   if (!frames) frames = win_factory(L"Microsoft.UI.Xaml.Media.CompositionTarget", &ID_ICompositionTargetStatics);
   if (w->ticking) frames->v->remove_Rendering(frames, (Windows_Foundation_EventRegistrationToken){ w->ticking });
   w->ticking = 0;
-  BOOL moves = TRUE;
-  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
-  if (!on || !moves || !IsWindowVisible(w->handle) || IsIconic(w->handle)) return 0;
+  if (!on || !win_moves() || !IsWindowVisible(w->handle) || IsIconic(w->handle)) return 0;
   win_handler *drawn = win_handler_make(&win_present_table, &win_object_event, WIN_DRAWN, window, 0);
   Windows_Foundation_EventRegistrationToken token = {0};
   frames->v->add_Rendering(frames, drawn, &token);
