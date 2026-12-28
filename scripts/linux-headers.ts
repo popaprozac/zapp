@@ -45,12 +45,12 @@ static inline void gtk_accessible_update_text(GObject *self, int32_t property, c
 }`,
     "(in self: _, property: _, in text: _): _;",
   ],
-  gtk_accessible_update_checked: [
+  gtk_accessible_update_flag: [
     `void gtk_accessible_update_state(GObject *self, int32_t state, ...);
-static inline void gtk_accessible_update_checked(GObject *self, int32_t checked) {
-  gtk_accessible_update_state(self, 1 /* GTK_ACCESSIBLE_STATE_CHECKED */, checked, -1);
+static inline void gtk_accessible_update_flag(GObject *self, int32_t state, int32_t on) {
+  gtk_accessible_update_state(self, state, on, -1);
 }`,
-    "(in self: _, checked: _): _;",
+    "(in self: _, state: _, on: _): _;",
   ],
   gdk_content_provider_new_int: [
     `GObject *gdk_content_provider_new_typed(size_t type, ...);

@@ -5,7 +5,7 @@ import { Align, Style } from "layout";
 import { Signal } from "signals";
 import { Button, Row, Text, View, WebViewRef, signal, spawn } from "zapp";
 import { openWindow } from "zapp/window";
-import { Card } from "../components/card.zs";
+import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";
 

@@ -300,7 +300,7 @@ function brush(in color: Color, dark: boolean): String {
     surface => return theme("CardBackgroundFillColorDefaultBrush");
     selection => return theme("SubtleFillColorSecondaryBrush");
     separator => return theme("DividerStrokeColorDefaultBrush");
-    fill => return theme("ControlFillColorDefaultBrush");
+    fill => return theme("ControlAltFillColorQuarternaryBrush");   // spelled as WinUI does
     danger => return theme("SystemFillColorCriticalBrush");
     success => return theme("SystemFillColorSuccessBrush");
     warning => return theme("SystemFillColorCautionBrush");

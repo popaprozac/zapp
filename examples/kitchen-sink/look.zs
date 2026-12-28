@@ -1,6 +1,4 @@
 // The main window's colors, for light and dark: with a theme, the theme's.
-// Without one, a card is lighter than what it's on in both, which AppKit's own
-// background colors are not.
 @thread(main);
 
 import { Adaptive, Border, Color, Rgb } from "zapp";
@@ -26,10 +24,6 @@ function blue(alpha: f64): Color {
 
 export function paneColor(): Color {
   return themed() ? Color.background : grays(0.965, 0.122);
-}
-
-export function cardColor(): Color {
-  return themed() ? Color.surface : grays(1, 0.172);
 }
 
 export function hairline(): Color {

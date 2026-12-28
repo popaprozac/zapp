@@ -1467,13 +1467,18 @@ export struct Pressable implements View {
   content: @thread(main) (state: PressState) => View;   // one view, inside the padding
   box?: @thread(main) (state: PressState) => Box throws NotReady;
   label?: @thread(main) () => String throws NotReady;          // what a screen reader says; unset: its content
+  expanded?: @thread(main) () => boolean throws NotReady;      // when a press opens and closes something: whether it's open, for a screen reader
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   focused?: Signal<boolean>;   // two-way, as a TextField's
   style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return this.mountAs(inout tree, parent, PressableRole.button);
+    const role = match (in this.expanded) {
+      some(open) => PressableRole.disclosure;
+      none => PressableRole.button;
+    };
+    return this.mountAs(inout tree, parent, role);
   }
 
   internal function mountAs(inout tree: WindowTree, parent: ViewId, role: PressableRole): Node {
@@ -1499,6 +1504,10 @@ export struct Pressable implements View {
     }
     match (this.label) {
       some(label) => tree.bindLabel(pressable, label);
+      none => {}
+    }
+    match (this.expanded) {
+      some(open) => tree.bindExpanded(pressable, open);
       none => {}
     }
     tree.bindEnabled(pressable, this.enabled);

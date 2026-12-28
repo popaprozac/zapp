@@ -1,24 +1,20 @@
-// An app's component is an exported function that takes one exported props
-// struct and returns a view. zx reads the struct's fields, so <FormRow> takes
-// its props and children as Zapp's own tags do.
 @thread(main);
 
 import { Align, Length, Style } from "layout";
 import { Row, Text, View } from "zapp";
 
 export struct FormRowProps {
-  // A closure, so a label can follow a signal.
   label: @thread(main) () => String;
+  labelWidth: f32 = 90;   // the same in every row of a form, so what's beside them lines up
   children: Array<View>;
 }
 
-// A label in a fixed-width column, then the row's children, on as many lines
-// as they need.
+// A label, then its field or controls, on as many lines as they need.
 export function FormRow(props: FormRowProps): View {
-  const { label, children } = move props;
+  const { label, labelWidth, children } = move props;
   return (
     <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
-      <Text style={{ width: Length.fixed(80) }}>{label()}</Text>
+      <Text style={{ width: Length.fixed(labelWidth) }}>{label()}</Text>
       <Row style={{ width: Length.grow(1), gap: 10, wrap: true, alignY: Align.center }} children={children} />
     </Row>
   );

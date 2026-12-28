@@ -8,7 +8,7 @@ import { Align, Insets, Length, Style } from "layout";
 import { NotReady, Signal } from "signals";
 import { Async, Button, Checkbox, Color, Column, ControlSize, Errored, Loading, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, asyncMemo, asyncValue, effect, memo, signal, spawn } from "zapp";
 import { Window } from "zapp/window";
-import { FormRow } from "../components/form-row.zs";
+import { FormRow } from "zapp/components";
 import { state } from "../state.zs";
 
 // Pretend slow work, such as a fetch: 1.5 s, on whatever thread runs it.

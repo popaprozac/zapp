@@ -15,7 +15,7 @@ export function nsColor(in color: Color): WebKit.NSColor {
     accent => return WebKit.NSColor.controlAccentColor;
     onAccent => return WebKit.NSColor.alternateSelectedControlTextColor;
     background => return WebKit.NSColor.windowBackgroundColor;
-    surface => return WebKit.NSColor.textBackgroundColor;   // AppKit's content background, which it draws with
+    surface => return surfaceColor();
     selection => return WebKit.NSColor.selectedContentBackgroundColor;
     separator => return WebKit.NSColor.separatorColor;
     fill => return WebKit.NSColor.systemFillColor;          // macOS 14+
@@ -31,6 +31,13 @@ export function nsColor(in color: Color): WebKit.NSColor {
       return WebKit.NSColor.colorWithName(null, dynamicProvider: move (appearance: WebKit.NSAppearance): WebKit.NSColor => isDark(appearance) ? dark : light);
     }
   }
+}
+
+// Lighter than the window it's on in both looks, as Windows' and GNOME's cards
+// are. AppKit's own content background is darker than a dark window.
+@thread(main)
+function surfaceColor(): WebKit.NSColor {
+  return WebKit.NSColor.colorWithName("ZappSurface", dynamicProvider: (appearance: WebKit.NSAppearance): WebKit.NSColor => isDark(appearance) ? WebKit.NSColor.quaternarySystemFillColor : WebKit.NSColor.textBackgroundColor);
 }
 
 // null for the control's own color.

@@ -4,7 +4,7 @@ import { Style } from "layout";
 import { Signal } from "signals";
 import { Button, Row, Text, View, signal, spawn } from "zapp";
 import { Notification, NotificationAction, notify, removeNotification } from "zapp/notification";
-import { Card } from "../components/card.zs";
+import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";
 

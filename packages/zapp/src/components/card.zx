@@ -1,0 +1,32 @@
+@thread(main);
+
+import { Insets, Length, Style } from "layout";
+import { Border, Box, Color, Column, Font, Text, TextStyle, View, cornerRadius } from "zapp";
+
+export struct CardProps {
+  title?: @thread(main) () => String;
+  detail?: @thread(main) () => String;   // under the title
+  children: Array<View>;
+}
+
+// A group of views on a surface of their own.
+export function Card(props: CardProps): View {
+  const { title, detail, children } = move props;
+  let parts = Array<View>();
+  match (title) {
+    some(text) => parts.push(<Text font={Font.text(TextStyle.headline)}>{text()}</Text>);
+    none => {}
+  }
+  match (detail) {
+    some(text) => parts.push(<Text font={Font.text(TextStyle.callout)} color={Color.secondaryLabel}>{text()}</Text>);
+    none => {}
+  }
+  parts.push(<Column style={{ width: Length.grow(1), gap: 10 }} children={children} />);
+  return (
+    <Column
+      style={{ width: Length.grow(1), padding: Insets.axes(16, 14), gap: 10 }}
+      box={{ background: Color.surface, border: Border({ width: 1 }), radius: cornerRadius() }}
+      children={parts}
+    />
+  );
+}

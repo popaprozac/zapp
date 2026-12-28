@@ -55,6 +55,23 @@
       <p>The native picker's own signal, written from JavaScript. Z makes each theme once, for the native views and as this page's CSS variables. Pick a color: Z makes a whole theme from it as you go.</p>
     </section>
 
+    <section data-topic="Components">
+      <h2>How the left side is written</h2>
+      <pre>&lt;Card title="Profile" detail="What…"&gt;
+  &lt;FormRow label="Name"&gt;
+    &lt;TextField value={name} /&gt;
+  &lt;/FormRow&gt;
+  &lt;Disclosure title="Advanced"&gt;
+    …
+  &lt;/Disclosure&gt;
+&lt;/Card&gt;
+
+&lt;Badge tint={Color.accent}&gt;New&lt;/Badge&gt;
+
+toasts.show("Saved")</pre>
+      <p>From <code>zapp/components</code>, which builds them from native views. They take their colors, corners and font from the theme: pick one in Themes, then come back.</p>
+    </section>
+
     <section data-topic="Windows">
       <h2>Open a window</h2>
       <div class="row">

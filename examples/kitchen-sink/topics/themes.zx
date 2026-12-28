@@ -3,7 +3,7 @@
 import { Align, Insets, Length, Style } from "layout";
 import { target } from "std/target";
 import { Animation, Border, Box, Button, ButtonKind, Checkbox, Color, Column, FieldState, Font, PressState, Progress, Rgb, Row, Segmented, Slider, Switch, Text, TextArea, TextField, TextStyle, View, cornerRadius, effect, signal } from "zapp";
-import { Card } from "../components/card.zs";
+import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
 import { outline } from "../look.zs";
 import { state } from "../state.zs";

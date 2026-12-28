@@ -21,6 +21,7 @@ packages/
     src/host.zs        what it implements for the app's native side (Host, NativeWindow)
     src/target.zs      the one file that picks the backend
     src/view.zs        the view kinds (Row, Text, WebView, ...); each mounts itself
+    src/components/    zapp/components, in .zx, with the .zs zx makes of it
     src/mount.zs       the View trait and WindowTree, a window's mounted views
     src/navigation.zs  where a page may go: navigationPolicy
     src/macos/         the macOS backend
@@ -1008,8 +1009,11 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `clear`) are drawn the platform's way and follow light and dark mode.
   `Color.rgb(Rgb({ ... }))` is the same sRGB color in both; `Color.adaptive(
   Adaptive({ light, dark }))` is one sRGB color in each. On macOS each role
-  is a dynamic NSColor (`surface` is `textBackgroundColor`; `fill` is
-  `systemFillColor`, macOS 14+), and a painted container has a custom NSBox
+  is a dynamic NSColor (`surface` is `textBackgroundColor`, or in dark mode,
+  where that is darker than the window, `quaternarySystemFillColor`; `fill` is
+  `systemFillColor`, macOS 14+). A `surface` can let some of what's behind it
+  through, so one that floats over other views needs `background` under it.
+  On macOS a painted container has a custom NSBox
   behind its children, which resolves those colors whenever the appearance
   changes. Once its box clips, the children move into a layer-backed view
   above the NSBox, inset by the border, that clips to bounds with the inner
@@ -1207,7 +1211,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   a release inside it, Space while it has keyboard focus, or a screen
   reader's press, then the app settles. `label` is what a screen reader says
   (unset, it reads the content), and `enabled` turns off press, hover, and
-  focus; how a disabled one looks is the box's. The content isn't
+  focus; how a disabled one looks is the box's. For one that opens and closes
+  something, `expanded` tells a screen reader which it is, as the web's
+  `aria-expanded` does. The content isn't
   interactive, like a button's title: put no Button or TextField inside. On
   macOS the Pressable is a view a screen reader sees as a button, with an
   NSTrackingArea for hover; it takes keyboard focus as a button does, with
@@ -1647,6 +1653,51 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   text edit, a divider drag, a resize, close): `cd packages/zapp/smoke && z
   run main.zs` exits 0 when every check passes.
 
+### Components (`zapp/components`)
+
+A view such as `Button` or `Switch` is one control, which most platforms have.
+A component is put together from several views, for something most platforms
+don't have. Zapp's own are in `zapp/components`:
+
+```zx
+import { Badge, Card, Disclosure, FormRow, ToastArea, Toasts } from "zapp/components";
+
+const toasts = new Toasts();
+<ToastArea toasts={toasts}>
+  <Card title="Profile" detail="What other people see.">
+    <FormRow label="Name"><TextField value={name} /></FormRow>
+    <Disclosure title="Advanced" open={advanced}><TextField value={handle} /></Disclosure>
+    <Badge tint={Color.success}>Live</Badge>
+    <Button onPress={toasts.show("Deleted 3 files", "Undo", () => restore())}>Delete</Button>
+  </Card>
+</ToastArea>
+```
+
+| Component | Props |
+|---|---|
+| `Card` | `title` and `detail`, both optional, over its children in a column |
+| `FormRow` | `label`, in a column of `labelWidth` (90), beside its children, which wrap |
+| `Disclosure` | `title`, and `open`, an optional two-way signal; its child is made each time it opens |
+| `Badge` | its text, and `tint`: solid with one, quiet without |
+| `ToastArea` | `toasts`, a `Toasts`, shown over its children at the bottom |
+
+- `toasts.show(message, action, onAction)` shows a message for four seconds,
+  with a button when `action` names one, and has a screen reader say it. The
+  button runs `onAction` and takes the message away. Put a `ToastArea` around a
+  window's content, or a part of it. One `Toasts` can be in several.
+- They take every color, corner and font from the theme and write none
+  themselves, so `app.theme` reaches them, and without one they look like the
+  platform. They are ordinary `.zx` that uses what `zapp` exports: to change one
+  beyond its props, copy its file from `packages/zapp/src/components` into the
+  app.
+- Their `.zs` is in the repository beside the `.zx`. z reads every file
+  `z.json`'s `exports` lead to, also for an app that has no `.zx`. After a
+  change run `bun ../js/zx/src/cli.ts` in `packages/zapp`; a test in
+  `packages/js/zx` fails when the two differ.
+- `announce(message)` in `zapp` has the screen reader say something, for what
+  shows up away from where the user is. It does nothing with no screen reader
+  on. On Windows it needs a window of the app in front.
+
 ## Markup (`.zx`, `packages/js/zx`)
 
 - A `.zx` file is Z with markup in it. zx compiles `app.zx` to `app.zs`
@@ -1661,7 +1712,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   struct (see an app's own components, below): `<Text color={c}>Hi</Text>` is
   `Text({ color: move () => zxRead(copy c), value: move () => "Hi" })`. zx reads each
   struct's typed fields from `z metadata` on the path dependencies in the
-  app's `z.json` (cached in `.z-cache/zx` until a file it came from changes),
+  app's `z.json`, with every module their `exports` name (cached in `.z-cache/zx` until a file it came from changes),
   and the field's type decides what markup fills it, so zx names no
   component. Type arguments follow the tag, as in TSX: `<Each<i32> ...>` is
   `Each<i32>({ ... })`, for a generic struct whose type z doesn't infer from
@@ -1752,7 +1803,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   - One that returns a struct goes where that struct does: a function that
     returns a `Sidebar` fills `<Window>`'s `sidebar`.
   - One named like a dependency's tag, such as an app's own `Row`, is that tag
-    in the files that declare it or import it from a relative path.
+    in the files that declare it or import it from a relative path. When two
+    dependencies have the same tag, such as a `Card`, each file's is the one it
+    imports.
   - zx reads the declarations before it can compile the files they are in, so
     z reads a copy of the project in `.z-cache/zx` with the function bodies,
     comments and markup left out (`z metadata --declarations`, which checks no

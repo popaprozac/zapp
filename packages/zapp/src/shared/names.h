@@ -55,6 +55,7 @@ enum {
   ZAPP_LIST,
   ZAPP_IMAGE, ZAPP_SCROLL,
   ZAPP_PRESSABLE, ZAPP_PRESS_CHECK, ZAPP_PRESS_SWITCH,   // to a screen reader a button, a checkbox, a switch
+  ZAPP_PRESS_OPENS,             // and a button that opens and closes something
   ZAPP_GLYPH,                   // one of the system's icons: zapp_text says which
   ZAPP_DROP,                    // a container that takes files
   ZAPP_POPOVER, ZAPP_SHEET,      // it opens once it has a size, by its parent or over it
@@ -65,7 +66,8 @@ enum {
 // image fills its frame: 0 its own size, 1 the frame's, 2 all of it with its
 // shape kept, 3 over the whole frame. ZAPP_DRAGS is a list's rows. ZAPP_EDGE is
 // the side of its parent a popover opens on: 0 above, 1 below, 2 left, 3 right.
-// ZAPP_CHECKED is what a screen reader says of a ZAPP_PRESS_CHECK or _SWITCH.
+// ZAPP_CHECKED is what a screen reader says of a ZAPP_PRESS_CHECK or _SWITCH,
+// and whether what a ZAPP_PRESS_OPENS opens is open.
 enum { ZAPP_ENABLED = 1, ZAPP_HIDDEN, ZAPP_ALIGN, ZAPP_LINES, ZAPP_SELECTABLE, ZAPP_SUBMITS, ZAPP_CLIPPED, ZAPP_FILLS, ZAPP_DRAGS, ZAPP_EDGE, ZAPP_CHECKED };
 
 // How a zapp_fade's speed changes: evenly, or slow at its start, its end or both.

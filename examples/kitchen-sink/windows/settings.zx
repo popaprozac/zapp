@@ -4,7 +4,7 @@ import math from "std/math";
 import { Align, Insets, Length, Style } from "layout";
 import { Button, Color, Column, Row, Slider, Switch, Tab, Tabs, Text, TextField, View, focusOn, signal } from "zapp";
 import { Window } from "zapp/window";
-import { FormRow } from "../components/form-row.zs";
+import { FormRow } from "zapp/components";
 
 enum Field {
   name,

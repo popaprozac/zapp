@@ -5,7 +5,7 @@ import { Signal } from "signals";
 import { Button, Row, View, signal, spawn } from "zapp";
 import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
 import { WindowRef } from "zapp/window";
-import { Card } from "../components/card.zs";
+import { Card } from "zapp/components";
 import { dropZone } from "../components/drop-zone.zs";
 import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";

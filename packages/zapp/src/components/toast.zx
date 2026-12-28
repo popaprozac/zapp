@@ -1,0 +1,105 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Signal } from "signals";
+import { delay } from "std/time";
+import { Border, Box, Button, Color, Column, ControlSize, Each, Edge, Enter, Overlay, Row, Shadow, Text, View, animate, announce, cornerRadius, signal, spawn } from "zapp";
+
+struct Shown {
+  id: i32;
+  message: String;
+  action: String;
+  onAction: @thread(main) () => void;
+}
+
+// The messages a ToastArea shows, newest at the bottom.
+export class Toasts {
+  internal shown: Signal<Array<Shown>>;
+  private all: Array<Shown>;   // what shown gets: a signal's new value can't be read back in the same press
+  private last: i32;
+
+  constructor() {
+    this.shown = signal(Array<Shown>());
+    this.all = Array<Shown>();
+    this.last = 0;
+  }
+
+  // Shows a message for four seconds, with a button when `action` names one.
+  // A press of it runs `onAction` and takes the message away.
+  function show(message: String, action: String = "", onAction: @thread(main) () => void = () => {}): void {
+    let own = this;
+    own.last = own.last + 1;
+    const id = own.last;
+    announce(copy message);
+    own.all.push(Shown({ id: id, message: message, action: action, onAction: onAction }));
+    this.changed();
+    const kept = this;
+    spawn(async move (): void => {
+      await delay(4000);
+      kept.hide(id);
+    });
+  }
+
+  internal function hide(id: i32): void {
+    let left = Array<Shown>();
+    for (const one of this.all) {
+      if (one.id != id) left.push(copy one);
+    }
+    let own = this;
+    own.all = left;
+    this.changed();
+  }
+
+  private function changed(): void {
+    const list = this.shown;
+    const now = copy this.all;
+    animate(() => list.set(copy now));
+  }
+}
+
+export struct ToastAreaProps {
+  toasts: Toasts;
+  children: Array<View>;
+}
+
+// Its children, with toasts over them at the bottom: around a window's content,
+// or a part of it.
+export function ToastArea(props: ToastAreaProps): View {
+  const { toasts, children } = move props;
+  return (
+    <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.end }} box={{ clip: true }}>
+      <Column style={{ width: Length.grow(1), height: Length.grow(1) }} children={children} />
+      <Column style={{ alignX: Align.center }}>
+        <Each<Shown> enter={{ opacity: 0, edge: Edge.bottom }} items={toasts.shown} key={(in one: Shown) => `${one.id}`} view={(one) => toast(toasts, one())} />
+      </Column>
+    </Overlay>
+  );
+}
+
+// Each has the space around it itself: macOS gives a click on a view that shows
+// nothing to nothing under it, so the column is only as big as its toasts.
+function toast(toasts: Toasts, one: Shown): View {
+  const { id, message, action, onAction } = move one;
+  let parts = Array<View>(<Text>{message}</Text>);
+  if (action != "") {
+    parts.push(
+      <Button size={ControlSize.small} onPress={() => {
+        onAction();
+        toasts.hide(id);
+      }}>{action}</Button>
+    );
+  }
+  // A surface lets some of what's behind it through, so the window's own
+  // background goes under it.
+  return (
+    <Row style={{ padding: Insets({ top: 0, right: 16, bottom: 12, left: 16 }) }}>
+      <Row box={{ background: Color.background, radius: cornerRadius(), shadow: Shadow.medium }}>
+        <Row
+          style={{ padding: Insets.axes(14, 9), gap: 12, alignY: Align.center }}
+          box={{ background: Color.surface, border: Border({ width: 1 }), radius: cornerRadius() }}
+          children={parts}
+        />
+      </Row>
+    </Row>
+  );
+}

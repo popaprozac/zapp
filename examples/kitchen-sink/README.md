@@ -9,7 +9,8 @@ git ignores.
   page's bridge.
 - `windows/` has one file per window the app opens by name.
 - `topics/` has the main window's native cards, one file per topic.
-- `components/` has the views those use as tags (`<Card>`, `<FormRow>`).
+- `components/` has the views those use as tags, beside Zapp's own from
+  `zapp/components` (`<Card>`, `<FormRow>`).
 - `web/` is the page, with a `<section>` for each of its cards.
 - `state.zs` is plain Z for the state the whole app shares.
 - `themes.zs` has the looks the Themes topic offers, and gives the page the same
@@ -54,6 +55,10 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   show the platform's own controls in the theme's accent, a switch that has Zapp
   draw every button in the theme's look, two buttons with a look of their own
   whatever the theme, and the color names a theme gives new values.
+- **Components**: Zapp's own, from `zapp/components`: a `Card` of `FormRow`s, a
+  `Disclosure` that opens and closes a row, `Badge`s, and toasts, which Save and
+  Delete show over the topic for four seconds. Delete's has Undo in it. The page
+  shows how they are written.
 - **Windows**: opens the windows below by the names `app.windows()` gave them,
   with `openWindow` from `zapp/window` on one side and from
   `@zapp/client/window` on the other. The page's Sticky Note button is refused:
@@ -62,8 +67,9 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   `closeWindow`. The line under them counts `allWindows()` and names
   `focusedWindow()` and its display. This window's `size` signal shows its size
   as you drag an edge, and Default Size and Larger animate it there; the sticky
-  note's `position` does the same. The page has commands for the window it is
-  in, and its state as two-way signals.
+  note's `position` does the same. Linux's desktops let no app place its own
+  windows, so Center and the sticky note's corners aren't there. The page has
+  commands for the window it is in, and its state as two-way signals.
 - **Dialogs and Files**: from Z, two sheets on the window through its
   `WindowRef`, the app's own panel through `zapp/dialog`, and a `DropTarget`
   that takes files from Finder. From the page, the same dialogs as sheets, the

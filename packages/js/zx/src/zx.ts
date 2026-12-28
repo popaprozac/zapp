@@ -40,8 +40,7 @@ export async function generate(folder: string, options: { z?: string } = {}): Pr
 export function projectFolders(folder: string, seen = new Set<string>()): string[] {
   if (seen.has(folder) || !existsSync(folder)) return [];
   seen.add(folder);
-  const paths = Object.values(manifestDependencies(folder)).flatMap((dependency) => (typeof dependency?.path === "string" ? [dependency.path] : []));
-  return [...paths.flatMap((path) => projectFolders(resolve(folder, path), seen)), folder];
+  return [...pathDependencies(folder).flatMap((each) => projectFolders(each.folder, seen)), folder];
 }
 
 // The props contract for a project folder: its z.json's path dependencies'
@@ -259,20 +258,39 @@ function located(own: Metadata): Metadata {
 async function metadata(folder: string, binary: string): Promise<Metadata[]> {
   const identity = identityOf(binary);
   const all: Metadata[] = [];
-  for (const dir of pathDependencies(folder)) {
+  for (const { name, folder: dir } of pathDependencies(folder)) {
     const cache = cachePath(folder, dir);
     const cached = readCache(cache);
-    if (cached && cached.z === identity && Object.entries(cached.files).every(([path, time]) => mtime(path) === time)) {
+    if (cached?.z === identity && cached.metadata.dependency?.name === name && Object.entries(cached.files).every(([path, time]) => mtime(path) === time)) {
       all.push(cached.metadata);
       continue;
     }
-    const found = await runMetadata<Metadata>(binary, dir);
-    const files = Object.fromEntries([join(dir, "z.json"), ...found.modules.map((m) => m.path)].map((path) => [path, mtime(path)]));
     mkdirSync(dirname(cache), { recursive: true });
+    const read = await exportsMetadata(binary, dir, dirname(cache));
+    const found = { ...read, dependency: { name, folder: real(dir) } };
+    const files = Object.fromEntries([join(dir, "z.json"), ...found.modules.map((m) => m.path)].map((path) => [path, mtime(path)]));
     writeFileSync(cache, JSON.stringify({ z: identity, files, metadata: found } satisfies Cached));
     all.push(found);
   }
   return all;
+}
+
+// A package's metadata, with every module an app can import from it. z lists
+// what the package's entry reaches, and library.exports can name others, so z
+// reads a file in `beside` that imports each.
+async function exportsMetadata(binary: string, dir: string, beside: string): Promise<Metadata> {
+  const { package: own, library } = manifest(dir);
+  const exported = Object.keys(library?.exports ?? {});
+  if (!own?.name || exported.length === 0) return runMetadata<Metadata>(binary, dir);
+  const all = realpathSync(mkdtempSync(join(beside, "exports-")));
+  try {
+    writeFileSync(join(all, "z.json"), JSON.stringify({ dependencies: { [own.name]: { path: dir } }, target: { name: "exports", entry: "exports.zs" } }));
+    writeFileSync(join(all, "exports.zs"), [".", ...exported].map((path, index) => `import m${index} from "${own.name}${path.slice(1)}";\n`).join(""));
+    const found = await runMetadata<Metadata>(binary, all);
+    return { ...found, modules: found.modules.filter((m) => !resolve(m.path).startsWith(all + sep)) };
+  } finally {
+    rmSync(all, { recursive: true, force: true });
+  }
 }
 
 // The contract from the last cached metadata, however old; none unless every
@@ -280,7 +298,7 @@ async function metadata(folder: string, binary: string): Promise<Metadata[]> {
 // a fresh contract loads.
 export function cachedContract(folder: string): Contract | undefined {
   const all: Metadata[] = [];
-  for (const dir of pathDependencies(folder)) {
+  for (const { folder: dir } of pathDependencies(folder)) {
     const cached = readCache(cachePath(folder, dir));
     if (!cached?.metadata) return undefined;
     all.push(cached.metadata);
@@ -288,8 +306,9 @@ export function cachedContract(folder: string): Contract | undefined {
   return contract(all, readCache(cachePath(folder, folder))?.metadata);
 }
 
-function pathDependencies(folder: string): string[] {
-  return Object.values(manifestDependencies(folder)).flatMap((dependency) => (typeof dependency?.path === "string" ? [resolve(folder, dependency.path)] : []));
+// z.json's path dependencies; none without a z.json.
+function pathDependencies(folder: string): { name: string; folder: string }[] {
+  return Object.entries(manifest(folder).dependencies ?? {}).flatMap(([name, dependency]) => (typeof dependency?.path === "string" ? [{ name, folder: resolve(folder, dependency.path) }] : []));
 }
 
 function cachePath(folder: string, dir: string): string {
@@ -312,14 +331,20 @@ export async function runMetadata<T extends { schemaVersion: number }>(binary: s
   return found;
 }
 
-// z.json's path dependencies; none without a z.json.
-function manifestDependencies(folder: string): Record<string, { path?: unknown }> {
-  const manifest = join(folder, "z.json");
-  if (!existsSync(manifest)) return {};
+type Manifest = {
+  package?: { name?: string };
+  dependencies?: Record<string, { path?: unknown }>;
+  library?: { exports?: Record<string, string> };
+};
+
+// A folder's z.json; empty without one.
+function manifest(folder: string): Manifest {
+  const path = join(folder, "z.json");
+  if (!existsSync(path)) return {};
   try {
-    return (JSON.parse(readFileSync(manifest, "utf8")) as { dependencies?: Record<string, { path?: unknown }> } | null)?.dependencies ?? {};
+    return (JSON.parse(readFileSync(path, "utf8")) as Manifest | null) ?? {};
   } catch (error) {
-    throw new ZxError(`${manifest} isn't JSON: ${(error as Error).message}`);
+    throw new ZxError(`${path} isn't JSON: ${(error as Error).message}`);
   }
 }
 

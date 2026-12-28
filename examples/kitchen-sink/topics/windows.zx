@@ -1,16 +1,18 @@
 @thread(main);
 
 import math from "std/math";
+import { target } from "std/target";
 import { Length, Size, Style } from "layout";
-import { Button, ButtonKind, Row, Spacer, View, animate } from "zapp";
+import { Button, ButtonKind, Row, Show, Spacer, View, animate } from "zapp";
 import { allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
 import { allScreens } from "zapp/screen";
-import { Card } from "../components/card.zs";
+import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
 import { state, stickyCorner } from "../state.zs";
 
 // The names are the ones main.zx gave app.windows(); the page's half opens the
-// same ones.
+// same ones. Linux's desktops let no app place its own windows, so what does
+// isn't there.
 export function windowsTopic(): View {
   const { window, size, fullscreen, zoomed, focused, stickyAt } = state.get();
   return (
@@ -42,16 +44,19 @@ export function windowsTopic(): View {
         <Row style={{ gap: 8, wrap: true }}>
           <Button onPress={animate(() => size.set(Size({ width: 1080, height: 700 })))}>Default Size</Button>
           <Button onPress={animate(() => size.set(Size({ width: 1400, height: 860 })))}>Larger</Button>
-          <Button onPress={window.center()}>Center</Button>
+          <Show when={!target.linux}><Button onPress={window.center()}>Center</Button></Show>
           <Button onPress={window.zoom()}>Zoom</Button>
           <Button kind={ButtonKind.destructive} onPress={window.close()}>Close</Button>
         </Row>
       </Card>
-      <Card title="Sticky note" detail={`At ${i32(math.floor(stickyAt.get().x + 0.5))}, ${i32(math.floor(stickyAt.get().y + 0.5))}. Drag it, or send it to a corner.`}>
+      <Card
+        title="Sticky note"
+        detail={target.linux ? "Stays over the other windows. Drag it where you like." : `At ${i32(math.floor(stickyAt.get().x + 0.5))}, ${i32(math.floor(stickyAt.get().y + 0.5))}. Drag it, or send it to a corner.`}
+      >
         <Row style={{ gap: 8, wrap: true }}>
           <Button onPress={openWindow("sticky")}>Open</Button>
-          <Button onPress={animate(() => stickyAt.set(stickyCorner(true)))}>Top Left</Button>
-          <Button onPress={animate(() => stickyAt.set(stickyCorner(false)))}>Top Right</Button>
+          <Show when={!target.linux}><Button onPress={animate(() => stickyAt.set(stickyCorner(true)))}>Top Left</Button></Show>
+          <Show when={!target.linux}><Button onPress={animate(() => stickyAt.set(stickyCorner(false)))}>Top Right</Button></Show>
         </Row>
       </Card>
     </Topic>

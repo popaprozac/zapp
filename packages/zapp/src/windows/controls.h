@@ -476,6 +476,28 @@ static float win_widest(win_view *v) {
   win_release(items);
   return v->widest;
 }
+// Said from a view of the window in front that a screen reader knows.
+static inline void zapp_announce(const char *message) {
+  static IFrameworkElementAutomationPeerStatics *peers;
+  win_window *w = NULL;
+  for (int32_t i = 1; i < win_count; i++) if (win_all[i] && win_all[i]->handle == GetActiveWindow()) w = win_all[i];
+  if (!w || !w->island) return;
+  if (!peers) peers = win_factory(L"Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer", &ID_IFrameworkElementAutomationPeerStatics);
+  void *peer = NULL;
+  for (int32_t i = 0; i < w->count && !peer; i++) {
+    void *element = w->views[i].element ? WIN_AS(IUIElement, w->views[i].element) : NULL;
+    if (element) peers->v->CreatePeerForElement(peers, element, &peer);
+    win_release(element);
+  }
+  if (!peer) return;
+  IAutomationPeer *from = WIN_AS(IAutomationPeer, peer);
+  HSTRING text = win_string_utf8(message), about = win_string_utf8("zapp");
+  from->v->RaiseNotificationEvent(from, 4 /* Other */, 2 /* All */, text, about);
+  win_ro.drop(about);
+  win_ro.drop(text);
+  win_release(from);
+  win_release(peer);
+}
 // What a screen reader calls the view.
 static inline void zapp_label(int32_t window, int32_t view, const char *text) {
   static IAutomationPropertiesStatics *properties;

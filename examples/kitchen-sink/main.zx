@@ -115,7 +115,7 @@ function run(): i32 {
       MenuItem.item({ title: () => "Pinned", checked: move () => pinned.get(), onSelect: move () => pinned.set(!pinned.get()) }),
       MenuItem.item({ title: () => "Shown at Count 3 or More", visible: move () => count.get() >= 3, onSelect: move () => last.set("the item last at count 3 ran") }),
       MenuItem.separator,
-      MenuItem.item({ title: () => "Center Window", shortcut: Shortcut({ key: Key.c, shift: true }), onSelect: move () => window.center({ animate: true }) })
+      MenuItem.item({ title: () => "Center Window", visible: () => !target.linux, shortcut: Shortcut({ key: Key.c, shift: true }), onSelect: move () => window.center({ animate: true }) })
     )}),
     MenuItem.window
   )}));

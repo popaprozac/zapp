@@ -3,7 +3,7 @@
 import { Style } from "layout";
 import { Button, ButtonKind, Progress, Row, Show, View, spawn } from "zapp";
 import { checkForUpdate, downloadUpdate, installUpdate, updateProgress, updateReady } from "zapp/updates";
-import { Card } from "../components/card.zs";
+import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";
 

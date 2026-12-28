@@ -157,6 +157,10 @@ export class MacHost implements Host {
     return 10;
   }
 
+  function announce(in message: String): void {
+    postAnnouncement(copy message);
+  }
+
   function screens(): Array<Screen> {
     return allScreens();
   }
@@ -305,4 +309,15 @@ class TerminateReply {
   returned: boolean;
   answered: boolean;
   agreed: boolean;
+}
+
+// Z leaves out a C function that takes a typed collection, here an
+// NSDictionary<Key, id>, so this call is Objective-C.
+@thread(main)
+@raw(objc)
+function postAnnouncement(message: WebKit.NSString): void {
+  NSAccessibilityPostNotificationWithUserInfo(NSApp, NSAccessibilityAnnouncementRequestedNotification, @{
+    NSAccessibilityAnnouncementKey: message,
+    NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium),
+  });
 }

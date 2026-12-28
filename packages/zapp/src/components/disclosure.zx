@@ -1,0 +1,42 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Signal } from "signals";
+import { Box, Color, Column, Image, ImageSource, PressState, Pressable, Row, Show, Symbol, Text, View, animate, cornerRadius, signal } from "zapp";
+
+export struct DisclosureProps {
+  title: @thread(main) () => String;
+  open?: Signal<boolean>;              // to open it, or follow it, from outside
+  content: @thread(main) () => View;   // made each time it opens
+}
+
+// A row that opens and closes what's under it.
+export function Disclosure(props: DisclosureProps): View {
+  const { title, open, content } = move props;
+  const isOpen = open ?? signal(false);
+  const heading = title;
+  return (
+    <Column style={{ width: Length.grow(1), gap: 8 }}>
+      <Pressable
+        onPress={animate(() => isOpen.set(!isOpen.peek()))}
+        label={title()}
+        expanded={isOpen}
+        style={{ width: Length.grow(1), padding: Insets.axes(8, 6) }}
+        box={(state: PressState) => Box({ background: state.hovered() ? Color.fill : Color.clear, radius: cornerRadius() / 2 })}
+      >
+        {(state: PressState) => (
+          <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+            <Row box={{ rotate: isOpen.get() ? 90 : 0 }}><Image source={chevron()} /></Row>
+            <Text>{heading()}</Text>
+          </Row>
+        )}
+      </Pressable>
+      <Show when={isOpen}>{content()}</Show>
+    </Column>
+  );
+}
+
+// Icon.forward is an arrow on Windows.
+function chevron(): ImageSource {
+  return ImageSource.symbol(Symbol({ apple: "chevron.forward", windows: 0xE76C, linux: "go-next-symbolic" }));
+}

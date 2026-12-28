@@ -31,6 +31,7 @@ int32_t zapp_active(void);
 int32_t zapp_dark(void);
 int32_t zapp_contrast(void);   // the user asked for more
 void zapp_accent(const char *look);   // the platform's controls', in place of the user's; "" for that
+void zapp_announce(const char *message);   // to a screen reader
 int32_t zapp_screens(void);
 int32_t zapp_screen_id(int32_t screen);
 float zapp_screen_part(int32_t screen, int32_t part);
