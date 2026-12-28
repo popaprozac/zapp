@@ -1008,8 +1008,11 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `clear`) are drawn the platform's way and follow light and dark mode.
   `Color.rgb(Rgb({ ... }))` is the same sRGB color in both; `Color.adaptive(
   Adaptive({ light, dark }))` is one sRGB color in each. On macOS each role
-  is a dynamic NSColor (`surface` is `textBackgroundColor`; `fill` is
-  `systemFillColor`, macOS 14+), and a painted container has a custom NSBox
+  is a dynamic NSColor (`surface` is `textBackgroundColor`, or in dark mode,
+  where that is darker than the window, `quaternarySystemFillColor`; `fill` is
+  `systemFillColor`, macOS 14+). A `surface` can let some of what's behind it
+  through, so one that floats over other views needs `background` under it.
+  On macOS a painted container has a custom NSBox
   behind its children, which resolves those colors whenever the appearance
   changes. Once its box clips, the children move into a layer-backed view
   above the NSBox, inset by the border, that clips to bounds with the inner

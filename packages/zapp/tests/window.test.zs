@@ -559,7 +559,7 @@ test "a box paints a container's backdrop below its children with AppKit's color
   expect(first instanceof WebKit.NSBox).toEqual(true);
   if (first instanceof WebKit.NSBox) {
     expect(first.boxType == WebKit.NSBoxCustom).toEqual(true);
-    expect(first.fillColor.isEqual(WebKit.NSColor.textBackgroundColor)).toEqual(true);
+    expect(first.fillColor.isEqual(WebKit.NSColor.clearColor)).toEqual(false);
     expect(first.borderColor.isEqual(WebKit.NSColor.separatorColor)).toEqual(true);
     expect(first.borderWidth).toEqual(1.0);
     expect(first.cornerRadius).toEqual(10.0);
@@ -1423,6 +1423,24 @@ test "an adaptive color resolves to its light or its dark color" {
     expect(near(inLight.red, 1) && near(inLight.green, 0.5) && near(inLight.blue, 0)).toEqual(true);
     const inDark = resolve(dark, color);
     expect(near(inDark.red, 0) && near(inDark.green, 0.25) && near(inDark.blue, 1)).toEqual(true);
+  }
+}
+
+@thread(main)
+test "a surface is the content background in a light window, and a faint fill over a dark one" {
+  const surface = Color.surface;
+  const color = nsColor(in surface);
+  const light = WebKit.NSAppearance.appearanceNamed(WebKit.NSAppearanceNameAqua);
+  const dark = WebKit.NSAppearance.appearanceNamed(WebKit.NSAppearanceNameDarkAqua);
+  expect(light != null && dark != null).toEqual(true);
+  if (light != null && dark != null) {
+    const inLight = resolve(light, color);
+    const content = resolve(light, WebKit.NSColor.textBackgroundColor);
+    expect(near(inLight.red, content.red) && near(inLight.blue, content.blue)).toEqual(true);
+    const inDark = resolve(dark, color);
+    const fill = resolve(dark, WebKit.NSColor.quaternarySystemFillColor);
+    expect(near(inDark.red, fill.red) && near(inDark.blue, fill.blue)).toEqual(true);
+    expect(near(inDark.red, resolve(dark, WebKit.NSColor.textBackgroundColor).red)).toEqual(false);
   }
 }
 
