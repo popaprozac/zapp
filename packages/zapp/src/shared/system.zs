@@ -1,6 +1,6 @@
-// What each platform has its own of: its looks, its words and keys, and how
-// its pages and notifications talk; also native.h's functions that answer with
-// text, as Strings. The one file here that names a platform, but for the
+// What each platform has its own of: its looks, its words and keys, its pages,
+// and how they and notifications talk; also native.h's functions that answer
+// with text, as Strings. The one file here that names a platform, but for the
 // imports of Linux's native.zs; each exports the same names. As in target.zs,
 // only the target's is opened.
 
@@ -23,6 +23,12 @@ export { answerOf, askOf, postScript } from "../windows/page.zs";
 
 @if(target.linux)
 export { answerOf, askOf, postScript } from "../linux/page.zs";
+
+@if(target.windows)
+export { actOnPage, answerPage, askPage, forwardPage, openPage, runInPage, setPageStart, zoomPage } from "../windows/pages.zs";
+
+@if(target.linux)
+export { zapp_page_act as actOnPage, zapp_answer as answerPage, zapp_page_ask as askPage, zapp_forward as forwardPage, zapp_page as openPage, zapp_page_script as runInPage, zapp_page_start as setPageStart, zapp_page_zoom as zoomPage } from "../linux/native.zs";
 
 @if(target.windows)
 export { noticeOf } from "../windows/toast.zs";

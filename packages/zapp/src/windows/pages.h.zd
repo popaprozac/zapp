@@ -1,0 +1,19 @@
+// What pages.h's C can't say: which results are borrowed or may be missing,
+// and how the listener is kept.
+declare module "pages.h" {
+  export function win_page_listen(move listener: _, context: _, drop: _): _ {
+    callback listener {
+      context context;
+      deinit drop;
+      invoked repeatedly;
+      thread caller;
+    }
+  }
+  export function win_page_window(window: _, view: _): _ | null {
+    borrowed;
+  }
+  export function win_page_failed(in what: _, result: _): _;
+  export function win_page_told(kind: _, window: _, view: _, number: _, in text: _): _;
+  export function win_page_says(window: _, view: _, in text: _): _;
+  export function win_page_ask(window: _, kind: _, in message: _, in start: _): _;
+}

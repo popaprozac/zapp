@@ -1,0 +1,7 @@
+// What WebView2's documentation says and its header doesn't.
+declare module "webview2.h" {
+  // An answer without a body.
+  export function ICoreWebView2Environment.CreateWebResourceResponse(in content: _ | null, statusCode: _, reasonPhrase: _, headers: _): _;
+  // Nobody waits for what the script gives; zapp_page_ask does.
+  export function ICoreWebView2.ExecuteScript(javaScript: _, handler: null): _;
+}

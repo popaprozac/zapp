@@ -96,10 +96,10 @@ struct win_dialog {
   HWND owner;
   wchar_t *title, *detail, *name, *paths;
   COMDLG_FILTERSPEC *parts;   // a file dialog's filters, or a message's buttons (their names)
-  void *page, *waits;         // a page's own: what WebView2 asked, and what lets its script go on
-  int32_t asks;
+  bool page;                  // a page's alert(), confirm() or prompt()
+  int32_t asks;               // and which
 };
-enum { WIN_ALERT, WIN_CONFIRM, WIN_PROMPT, WIN_LEAVING };   // `asks`, as WebView2 numbers them
+enum { WIN_ALERT, WIN_CONFIRM, WIN_PROMPT };   // as WebView2 numbers them
 static win_dialog *win_dialogs, *win_asking;   // those open, and the one being described
 
 static wchar_t *win_app_title(void) {
@@ -307,9 +307,6 @@ static inline void zapp_ask_add(const char *name, const char *pattern) {
   d->parts[d->count++] = (COMDLG_FILTERSPEC){ shown, win_wide(pattern) };
 }
 static void win_dialog_drop(win_dialog *d) {
-  if (d->waits) ((ICoreWebView2Deferral *)d->waits)->v->Complete(d->waits);
-  win_release(d->waits);
-  win_release(d->page);
   for (int32_t i = 0; i < d->count; i++) {
     free((void *)d->parts[i].pszName);
     free((void *)d->parts[i].pszSpec);
@@ -344,45 +341,19 @@ static void win_dialog_answered(win_dialog *d) {
     *at = d->next;
     break;
   }
-  ICoreWebView2ScriptDialogOpeningEventArgs *page = d->page;
-  if (!page) win_tell(ZAPP_ANSWERED, d->number, d->button, d->paths);
-  if (page && d->button == 0) {
-    if (d->asks == WIN_PROMPT) page->v->put_ResultText(page, d->name);
-    page->v->Accept(page);
-  }
+  if (d->page) {
+    win_reads(d->name);   // what a prompt() got, for zapp_got
+    win_page_tell(NULL, WIN_PAGE_ANSWERED, d->number, d->button == 0);
+  } else win_tell(ZAPP_ANSWERED, d->number, d->button, d->paths);
   win_dialog_drop(d);
 }
-// A page's alert(), confirm() or prompt(), whose script waits for the answer.
-// WebView2's own are cut off by a narrow page. Only the app's own pages get
-// one; another gets the answer a dismissed dialog gives.
-static void win_page_asks(int32_t window, void *details) {
-  ICoreWebView2ScriptDialogOpeningEventArgs *e = details;
-  int32_t asks = 0;
-  e->v->get_Kind(e, &asks);
-  if (asks == WIN_LEAVING) {   // beforeunload, which macOS doesn't ask about either
-    e->v->Accept(e);
-    return;
-  }
-  wchar_t *from = NULL, *said = NULL, *start = NULL;
-  e->v->get_Uri(e, &from);
-  if (win_find(window) && from && !wcsncmp(from, L"zapp://app/", 11)) {
-    zapp_ask(ZAPP_ASK, window, "", "", "");
-    win_dialog *d = win_asking;
-    e->v->get_Message(e, &said);
-    e->v->get_DefaultText(e, &start);
-    free(d->detail);
-    free(d->name);
-    d->detail = _wcsdup(said ? said : L"");
-    d->name = _wcsdup(start ? start : L"");
-    d->asks = asks;
-    d->page = e;
-    e->v->AddRef(e);
-    e->v->GetDeferral(e, &d->waits);
-    zapp_ask_show(0);
-  }
-  CoTaskMemFree(from);
-  CoTaskMemFree(said);
-  CoTaskMemFree(start);
+// A page's alert(), confirm() or prompt(): the dialog's number, or 0.
+static inline int32_t win_page_ask(int32_t window, int32_t kind, const char *message, const char *start) {
+  if (!win_find(window)) return 0;
+  zapp_ask(ZAPP_ASK, window, "", message, start);
+  win_asking->page = true;
+  win_asking->asks = kind;
+  return zapp_ask_show(0);
 }
 // A window that closes ends its dialogs: they're on other threads, so
 // Windows would leave them open.

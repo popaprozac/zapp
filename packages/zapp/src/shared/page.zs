@@ -19,7 +19,7 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { answerOf, askOf, postScript, resourceFolder, serverUrl } from "./system.zs";
+import { actOnPage, answerOf, answerPage, askOf, askPage, forwardPage, openPage, postScript, resourceFolder, runInPage, serverUrl, setPageStart } from "./system.zs";
 
 const DEV = !build.release;
 
@@ -79,7 +79,7 @@ internal class SharedPage {
     const agent = textOf(in spec.userAgent);
     const suffix = textOf(in spec.userAgentSuffix);
     const store = storeOf(in spec.storage);
-    native.zapp_page(this.window, i32(this.view), address, start, agent, suffix, store, isAlone(in spec.storage) ? 1 : 0, backgroundOf(in spec.underPageColor), spec.inspectable || DEV ? 1 : 0, spec.pinchToZoom ? 1 : 0);
+    openPage(this.window, i32(this.view), address, start, agent, suffix, store, isAlone(in spec.storage) ? 1 : 0, backgroundOf(in spec.underPageColor), spec.inspectable || DEV ? 1 : 0, spec.pinchToZoom ? 1 : 0);
   }
 
   // What runs in each document before the page's own scripts.
@@ -102,8 +102,8 @@ internal class SharedPage {
     this.covered = covered;
     const script = coveredScript(covered);
     const start = this.start();
-    native.zapp_page_start(this.window, i32(this.view), start);
-    native.zapp_page_script(this.window, i32(this.view), script);
+    setPageStart(this.window, i32(this.view), start);
+    runInPage(this.window, i32(this.view), script);
   }
 
   function receive(in text: String): void {
@@ -122,7 +122,7 @@ internal class SharedPage {
     match (in this.upstream) {
       some(server) => match (forwardedAddress(in server, in address)) {
         some(remote) => {
-          native.zapp_forward(remote);
+          forwardPage(remote);
           return;
         }
         none => {}
@@ -133,9 +133,9 @@ internal class SharedPage {
       some(path) => {
         const file = `${this.folder}${path}`;
         const type = contentType(in path);
-        native.zapp_answer(file, type);
+        answerPage(file, type);
       }
-      none => native.zapp_answer("", "text/plain");
+      none => answerPage("", "text/plain");
     }
   }
 
@@ -147,7 +147,7 @@ internal class SharedPage {
     match (navigationPolicy(in request)) {
       load => {
         const start = this.start();
-        native.zapp_page_start(this.window, i32(this.view), start);
+        setPageStart(this.window, i32(this.view), start);
         return true;
       }
       allow => return true;
@@ -164,7 +164,7 @@ internal class SharedPage {
       some(session) => {
         let live = session;
         const script = live.batch();
-        if (script != "") native.zapp_page_script(this.window, i32(this.view), script);
+        if (script != "") runInPage(this.window, i32(this.view), script);
       }
       none => {}
     }
@@ -176,7 +176,7 @@ internal class SharedPage {
       back => names.ZAPP_GOES_BACK;
       forward => names.ZAPP_GOES_ON;
     };
-    native.zapp_page_act(this.window, i32(this.view), what);
+    actOnPage(this.window, i32(this.view), what);
   }
 
   function run(inout this, in script: String, done: @thread(main) (answer: ScriptAnswer) => void): void {
@@ -185,7 +185,7 @@ internal class SharedPage {
     match (asking) {
       some(text) => {
         this.asks = this.asks + 1;
-        if (native.zapp_page_ask(this.window, i32(this.view), this.asks, text) == 0) done(ScriptAnswer.failed("The page hasn't loaded yet."));
+        if (askPage(this.window, i32(this.view), this.asks, text) == 0) done(ScriptAnswer.failed("The page hasn't loaded yet."));
         else this.asked.push(Asked({ number: this.asks, done: done }));
       }
       none => done(ScriptAnswer.failed("The script isn't valid text."));

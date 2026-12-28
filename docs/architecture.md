@@ -27,7 +27,7 @@ packages/
     src/macos/         the macOS backend
     src/shared/        what the Windows and Linux backends have in common
     src/linux/         the Linux backend's own part, not complete yet
-    src/windows/       the Windows backend's C half and its looks, not complete yet
+    src/windows/       the Windows backend's own part, in C and Z, not complete yet
   js/
     client/            @zapp/client: bridge client and the ZSignal contract
     cli/               @zapp/cli: the zapp command (zapp create, zapp add, zapp dev, zapp build, zapp package)
@@ -115,13 +115,15 @@ itself.
   `names.h` has their numbers. Windows defines them in C headers of its own,
   which `native.h` includes when compiled for it. Linux defines them in Z, and
   `src/linux/native.zs` exports them, so each shared file that calls them has an
-  `@if` import of one or the other. A window and a view are numbers there: the
+  `@if` import of one or the other. The calls that open and drive a page are Z
+  on both, so they come from `system.zs`. A window and a view are numbers there: the
   shared code never holds a platform's object. Events come to one listener,
   `Events` in `host.zs`, and what they mean is decided there.
 - `system.zs` re-exports what else a platform has its own of, under the same
   names for each: how text, buttons, boxes and rows look, its icons, its key
   codes and words ("Exit"), how a page posts a message and answers a script,
-  how a notification is written, and the functions that answer with text.
+  how a notification is written, the calls that open and drive a page, and the
+  functions that answer with text.
 - A new platform needs the functions, those Z files, an `@if` line for each of
   them in `system.zs`, and one in `target.zs`.
 
@@ -144,13 +146,19 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 - `core.h` defines the functions `src/shared/native.h` declares, `island.h`
   has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
   and scrolling, `rows.h` a list's rows, `present.h` popovers and sheets,
-  `page.h` WebView2's part, `devserver.h` pages from a dev server, `menu.h`
+  `page.h` the windows pages are in, `devserver.h` pages from a dev server, `menu.h`
   the menus, `classic.h` the menus of an app without WinUI, `tray.h` the tray, `system.h` the dialogs, clipboard and files,
   `toast.h` the notifications, `opened.h` links and the app's one copy, `taskbar.h` the
   taskbar button's badge and menu, and `setup.h` installing the app. `look.zs`, `page.zs`, `texts.zs`, `toast.zs`
   and `words.zs` are Windows' part of `src/shared/system.zs`.
+- `pages.zs` is WebView2's part, in Z: it opens each page, answers its events
+  and requests, and runs its scripts. `pages.h` has the few calls between it and
+  `page.h`. What Z can't write yet stays in C: a COM object with properties,
+  which WebView2 needs to know the `zapp` scheme, and a request answered from
+  another thread, in `devserver.h`.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
-  and WebView2 interfaces those files call. To call another interface, add its
+  and WebView2 interfaces those files call. `webview2.h` has them in the form Z
+  imports as COM classes, and `webview2.h.zd` corrects what the header can't say. To call another interface, add its
   name to `scripts/windows-headers.ts` and run that with Microsoft's files,
   which aren't in the repository; the script says where they come from.
 - Each start of an app writes its URL schemes under `HKCU\Software\Classes`, so
@@ -245,7 +253,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   screen right away, so a question a window asks is answered only after the
   user goes back.
 - WebView2's own process can end, which closes every page: Windows ends it when
-  the user starts to log out. `page.h` then opens each page again at its last
+  the user starts to log out. `pages.zs` then opens each page again at its last
   address, once the user has gone back from logging out, unless the app has an
   `onProcessEnded`, whose `reload()` does the same.
 - In a dev build, `devserver.h` asks the relay in `ZAPP_DEV_URL` for each

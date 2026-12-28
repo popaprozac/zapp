@@ -24,7 +24,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { SharedPage } from "./page.zs";
-import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, shadowRise, sidebarIcon, textLook } from "./system.zs";
+import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, shadowRise, sidebarIcon, textLook, zoomPage } from "./system.zs";
 
 function isPressable(kind: i32): boolean {
   return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH || kind == names.ZAPP_PRESS_OPENS;
@@ -1961,7 +1961,7 @@ export class SharedWindow implements NativeWindow {
   }
 
   function setPageZoom(view: ViewId, zoom: f64): void {
-    native.zapp_page_zoom(this.window, i32(view.index), zoom);
+    zoomPage(this.window, i32(view.index), zoom);
   }
 
   function pageAction(view: ViewId, action: PageAction): void {

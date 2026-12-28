@@ -32,12 +32,6 @@ declare module "native.h" {
   export function zapp_style(window: _, view: _, in look: _): _;
   export function zapp_tint(window: _, view: _, in look: _): _;
   export function zapp_measure(window: _, view: _, available: _, out width: _, out height: _): _;
-  export function zapp_page(window: _, view: _, in address: _, in start: _, in agent: _, in suffix: _, in store: _, alone: _, background: _, tools: _, pinch: _): _;
-  export function zapp_page_start(window: _, view: _, in start: _): _;
-  export function zapp_page_script(window: _, view: _, in script: _): _;
-  export function zapp_page_ask(window: _, view: _, number: _, in what: _): _;
-  export function zapp_answer(in path: _, in type: _): _;
-  export function zapp_forward(in address: _): _;
   export function zapp_font_add(in path: _): _;
   export function zapp_font_family(in family: _): _ {
     borrowed;
