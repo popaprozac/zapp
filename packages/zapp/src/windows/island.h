@@ -631,6 +631,8 @@ static int32_t win_island_focus(win_window *w) {
   static IFocusManagerStatics *focus;
   static IVisualTreeHelperStatics *tree;
   if (!w->root) return -1;
+  // WinUI hears late that a page took it, and still names its own control.
+  for (int32_t i = 0; i < w->webs; i++) if (win_web_focused(&w->views[w->web_views[i]])) return -1;
   if (!focus) focus = win_factory(L"Microsoft.UI.Xaml.Input.FocusManager", &ID_IFocusManagerStatics);
   if (!tree) tree = win_factory(L"Microsoft.UI.Xaml.Media.VisualTreeHelper", &ID_IVisualTreeHelperStatics);
   void *island = NULL, *at = NULL;

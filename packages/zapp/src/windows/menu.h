@@ -398,9 +398,8 @@ static inline int32_t zapp_menu_pop(int32_t menu, int32_t window, int32_t placed
   Windows_Foundation_Point at = { mouse.x / w->scale, mouse.y / w->scale - w->top };
   for (int32_t i = 0; placed && i < w->webs; i++) {
     win_web *p = w->views[w->web_views[i]].web;
-    if (!p->controller || win_covered(w, w->web_views[i], false) || (w->webs > 1 && !PtInRect(&p->shows, mouse))) continue;
-    double zoom = 1;
-    ((ICoreWebView2Controller *)p->controller)->v->get_ZoomFactor(p->controller, &zoom);
+    if (!p->made || win_covered(w, w->web_views[i], false) || (w->webs > 1 && !PtInRect(&p->shows, mouse))) continue;
+    double zoom = win_page_tell(p, WIN_PAGE_ZOOM, 0, 0);
     at = (Windows_Foundation_Point){ p->place.left / w->scale + x * (float)zoom, p->place.top / w->scale - w->top + y * (float)zoom };
   }
   return win_menu_show(w, menu, at);
@@ -418,16 +417,8 @@ static inline void zapp_edit(int32_t window, int32_t what) {
   win_window *w = win_find(window);
   win_view *v = win_at(w, w->acting);
   if (v->kind == ZAPP_WEB) {
-    static const struct { char key; const wchar_t *command; } edits[] = { { 0, L"" }, { 'Z', L"undo" }, { 'Y', L"redo" }, { 'X', L"cut" }, { 'C', L"copy" }, { 'V', L"paste" }, { 'A', L"selectAll" } };
-    ICoreWebView2 *web = v->web->web;
-    if (!web) return;
     win_web_focus(v);
-    // As the key would: a page can't run paste itself.
-    wchar_t call[300];
-    swprintf(call, 300, L"{\"type\":\"rawKeyDown\",\"modifiers\":2,\"windowsVirtualKeyCode\":%d,\"code\":\"Key%c\",\"key\":\"%c\",\"commands\":[\"%ls\"]}", edits[what].key, edits[what].key, edits[what].key | 32, edits[what].command);
-    web->v->CallDevToolsProtocolMethod(web, L"Input.dispatchKeyEvent", call, NULL);
-    swprintf(call, 300, L"{\"type\":\"keyUp\",\"modifiers\":2,\"windowsVirtualKeyCode\":%d,\"code\":\"Key%c\",\"key\":\"%c\"}", edits[what].key, edits[what].key, edits[what].key | 32);
-    web->v->CallDevToolsProtocolMethod(web, L"Input.dispatchKeyEvent", call, NULL);
+    win_page_tell(v->web, WIN_PAGE_EDITS, what, 0);
     return;
   }
   win_element_focus(v);

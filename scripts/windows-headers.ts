@@ -1,5 +1,6 @@
 // Writes the two generated headers of the Windows backend, webview2.h and
 // winui.h: the Microsoft interfaces it calls, as plain C tables of functions.
+// webview2.h's are typed as Microsoft's own, which is how Z reads COM.
 // To call another one, add its name below and run this from the repository
 // root, with Microsoft's files as arguments:
 //   bun scripts/windows-headers.ts <WebView2.h> <folder of .winmd files>...
@@ -21,18 +22,18 @@ const webviewInterfaces = names(`
   ICoreWebView2WebResourceRequest ICoreWebView2HttpRequestHeaders ICoreWebView2HttpHeadersCollectionIterator
   ICoreWebView2MoveFocusRequestedEventArgs ICoreWebView2AcceleratorKeyPressedEventArgs
   ICoreWebView2ScriptDialogOpeningEventArgs ICoreWebView2Deferral ICoreWebView2Environment10
-  ICoreWebView2ControllerOptions ICoreWebView2_13 ICoreWebView2Profile8
+  ICoreWebView2ControllerOptions ICoreWebView2_13 ICoreWebView2Profile ICoreWebView2Profile8
+  ICoreWebView2WebResourceResponse
 `);
 
-// Handlers the backend implements, so only their ids are needed.
 const webviewHandlers = names(`
   ProfileDeletedEventHandler CreateCoreWebView2EnvironmentCompletedHandler
   CreateCoreWebView2ControllerCompletedHandler AddScriptToExecuteOnDocumentCreatedCompletedHandler
   WebMessageReceivedEventHandler NavigationStartingEventHandler NewWindowRequestedEventHandler
   WebResourceRequestedEventHandler MoveFocusRequestedEventHandler FocusChangedEventHandler
   AcceleratorKeyPressedEventHandler ProcessFailedEventHandler ScriptDialogOpeningEventHandler
-  CallDevToolsProtocolMethodCompletedHandler
-`);
+  CallDevToolsProtocolMethodCompletedHandler ExecuteScriptCompletedHandler
+`).map((name) => `ICoreWebView2${name}`);
 
 const winrtTypes: Record<string, string> = {
   "Microsoft.UI.Composition": "ICompositionAnimation2 ICompositor IKeyFrameAnimation IScalarKeyFrameAnimation",
@@ -136,17 +137,21 @@ const inspectableFunctions =
 const table = (name: string, id: string, functions: string[]) =>
   `static const GUID ID_${name} = ${id};\ntypedef struct ${name}Table {\n${functions.join("\n")}\n} ${name}Table;\ntypedef struct ${name} { const ${name}Table *v; } ${name};\n`;
 
+// Z reads the header on any system, so where windows.h is missing the few
+// types it names stand in for it.
 function webview2(header: string): string {
-  const plain = new Set(names(`
-    HRESULT LPWSTR LPCWSTR PCWSTR BOOL RECT POINT HWND UINT32 UINT64 INT32 int double EventRegistrationToken
-    COREWEBVIEW2_COLOR IStream`));
+  const every = [...webviewInterfaces, ...webviewHandlers];
+  const known = new Set([...every, ...names(`
+    HRESULT LPWSTR LPCWSTR PCWSTR BOOL RECT POINT HWND UINT UINT32 UINT64 INT32 int double EventRegistrationToken
+    COREWEBVIEW2_COLOR IStream IUnknown`)]);
   const parameter = (text: string) => {
     const bare = text.replace(/\/\*.*?\*\//gs, "").replaceAll("const", "").trim();
-    let type = bare.match(/^\w+/)![0];
-    if (!plain.has(type)) type = type.startsWith("COREWEBVIEW2_") ? "int32_t" : "void";   // an enum, or an interface
-    const stars = bare.replace(/[^*]/g, "");
-    if (type === "void" && !stars) throw new Error(`the script doesn't know the type in "${bare}"`);
-    return stars ? `${type} ${stars}` : type;
+    const [, named, stars, name] = bare.match(/^(\w+)\s*([*\s]*)(\w+)$/)!;
+    let type = named!;
+    if (!known.has(type)) type = new RegExp(`enum ${type}\\b`).test(header) ? "int32_t" : "void";
+    const pointer = stars!.replaceAll(/\s/g, "");
+    if (type === "void" && !pointer) throw new Error(`the script doesn't know the type in "${bare}"`);
+    return `${type} ${pointer}${name}`;
   };
   const id = (name: string) => {
     const found = header.match(new RegExp(`MIDL_INTERFACE\\("([0-9a-f-]+)"\\)\\s*\\n\\s*${name} : public`));
@@ -154,14 +159,21 @@ function webview2(header: string): string {
     const [a, b, c, d, e] = found[1]!.split("-");
     return `{0x${a}, 0x${b}, 0x${c}, {${(d! + e!).match(/../g)!.map((byte) => `0x${byte}`).join(", ")}}}`;
   };
-  const tables = webviewInterfaces.map((name) => {
-    const guid = id(name);
+  const tables = every.map((name) => {
     const body = header.match(new RegExp(`typedef struct ${name}Vtbl\\s*\\{(.*?)END_INTERFACE`, "s"))![1]!;
     const functions = [...body.matchAll(/\w+\s*\(\s*STDMETHODCALLTYPE \*(\w+)\s*\)\s*\((.*?)\);/gs)]
       .filter(([, called]) => !["QueryInterface", "AddRef", "Release"].includes(called!))
       .map(([, called, parameters]) =>
-        `  HRESULT (*${called})(${["void *", ...parameters!.split(",").slice(1).map(parameter)].join(", ")});`);
-    return table(name, guid, [unknownFunctions, ...functions]);
+        `  HRESULT (*${called})(${[`${name} *This`, ...parameters!.split(",").slice(1).map(parameter)].join(", ")});`);
+    return `static const IID IID_${name} = ${id(name)};
+typedef struct ${name}Vtbl {
+  HRESULT (*QueryInterface)(${name} *This, REFIID riid, void **ppvObject);
+  ULONG (*AddRef)(${name} *This);
+  ULONG (*Release)(${name} *This);
+${functions.join("\n")}
+} ${name}Vtbl;
+struct ${name} { const ${name}Vtbl *lpVtbl; };
+`;
   });
   return `// The parts of WebView2 the Windows backend calls: each interface's functions
 // in the order Microsoft's WebView2.h gives them, which never changes.
@@ -169,16 +181,39 @@ function webview2(header: string): string {
 //
 ${comment(bsd)}
 #pragma once
-#include <windows.h>
 #include <stdint.h>
+#include <wchar.h>
+#if defined(_WIN32)
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00   // as core.h
+#define COBJMACROS
+#define CINTERFACE
+#include <windows.h>
+#else
+typedef int32_t HRESULT, BOOL, LONG, INT32;
+typedef uint32_t ULONG, DWORD, UINT, UINT32;
+typedef uint64_t UINT64;
+typedef uint8_t BYTE;
+typedef wchar_t *LPWSTR;
+typedef const wchar_t *LPCWSTR, *PCWSTR;
+typedef struct _GUID { uint32_t Data1; uint16_t Data2, Data3; uint8_t Data4[8]; } GUID, IID;
+#define REFIID const IID *
+typedef struct tagRECT { LONG left, top, right, bottom; } RECT;
+typedef struct tagPOINT { LONG x, y; } POINT;
+typedef struct HWND__ *HWND;
+typedef struct IUnknown IUnknown;
+typedef struct IUnknownVtbl { HRESULT (*QueryInterface)(IUnknown *This, REFIID riid, void **ppvObject); ULONG (*AddRef)(IUnknown *This); ULONG (*Release)(IUnknown *This); } IUnknownVtbl;
+struct IUnknown { const IUnknownVtbl *lpVtbl; };
+typedef struct IStream IStream;
+typedef struct IStreamVtbl { HRESULT (*QueryInterface)(IStream *This, REFIID riid, void **ppvObject); ULONG (*AddRef)(IStream *This); ULONG (*Release)(IStream *This); } IStreamVtbl;
+struct IStream { const IStreamVtbl *lpVtbl; };
+#endif
 
-typedef struct { int64_t value; } EventRegistrationToken;
-typedef struct { BYTE A, R, G, B; } COREWEBVIEW2_COLOR;
+typedef struct EventRegistrationToken { int64_t value; } EventRegistrationToken;
+typedef struct COREWEBVIEW2_COLOR { BYTE A, R, G, B; } COREWEBVIEW2_COLOR;
+${every.map((name) => `typedef struct ${name} ${name};`).join("\n")}
 
-${tables.join("\n")}
-// The ids of the handlers it calls back.
-${webviewHandlers.map((name) => `static const GUID ID_${name} = ${id(`ICoreWebView2${name}`)};`).join("\n")}
-`;
+${tables.join("\n")}`;
 }
 
 // The metadata tables read here, by their numbers in ECMA-335 (II.22).

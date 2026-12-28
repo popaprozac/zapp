@@ -162,6 +162,7 @@ static bool win_menu_key(MSG *message);
 static bool win_bar_leave(win_window *w);
 static bool win_focus_on(win_window *w, int32_t from, bool back);
 static bool win_waits(win_view *v);
+static bool win_web_focused(win_view *v);
 static bool win_web_made(win_view *v);
 static void win_web_focus(win_view *v);
 static void win_hear_loaded(win_window *w, int32_t view);
@@ -740,14 +741,13 @@ static inline void zapp_missing(const char *what) {
   fprintf(stderr, "%s isn't on Windows yet\n", what);
 }
 
-// An object of ours that Windows calls: what happened, or what it finished.
+// An object of ours that Windows calls when something happened.
 // It counts references, and finds its window by number, which may be gone.
 typedef struct {
   const void *table;
   LONG count;
   const GUID *id;   // the one interface it is, besides IUnknown
   int32_t kind, window, view;
-  int32_t number;   // which of Z's questions it answers
 } win_handler;
 static const GUID win_agile = { 0x94ea2b94, 0xe9cc, 0x49e0, { 0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90 } };
 static HRESULT win_handler_query(void *self, const GUID *id, void **found) {
@@ -769,15 +769,9 @@ typedef struct {
   ULONG (*drop)(void *);
   HRESULT (*invoke)(void *, void *, void *);
 } win_event_table;
-typedef struct {
-  HRESULT (*query)(void *, const GUID *, void **);
-  ULONG (*keep)(void *);
-  ULONG (*drop)(void *);
-  HRESULT (*invoke)(void *, HRESULT, void *);
-} win_result_table;
 static win_handler *win_handler_make(const void *table, const GUID *id, int32_t kind, int32_t window, int32_t view) {
   win_handler *h = malloc(sizeof *h);
-  *h = (win_handler){ table, 1, id, kind, window, view, 0 };
+  *h = (win_handler){ table, 1, id, kind, window, view };
   return h;
 }
 

@@ -101,14 +101,6 @@ void zapp_measure(int32_t window, int32_t view, float available, float *width, f
 void zapp_focus(int32_t window, int32_t view, int32_t on);
 int32_t zapp_focused(int32_t window, int32_t view);
 
-void zapp_page(int32_t window, int32_t view, const char *address, const char *start, const char *agent, const char *suffix, const char *store, int32_t alone, uint32_t background, int32_t tools, int32_t pinch);
-void zapp_page_start(int32_t window, int32_t view, const char *start);
-void zapp_page_script(int32_t window, int32_t view, const char *script);
-void zapp_page_zoom(int32_t window, int32_t view, double zoom);
-void zapp_page_act(int32_t window, int32_t view, int32_t action);
-int32_t zapp_page_ask(int32_t window, int32_t view, int32_t number, const char *what);
-void zapp_answer(const char *path, const char *type);
-void zapp_forward(const char *address);
 const char *zapp_dev_url(void);
 const char *zapp_folder(void);
 int32_t zapp_font_add(const char *path);

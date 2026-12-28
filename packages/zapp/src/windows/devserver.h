@@ -4,6 +4,7 @@
 #include <winhttp.h>
 
 struct win_fetch {
+  ICoreWebView2Environment *browser;
   ICoreWebView2WebResourceRequestedEventArgs *asked;
   ICoreWebView2Deferral *waits;
   wchar_t *address, *method, *headers;   // the page's
@@ -77,33 +78,36 @@ static DWORD WINAPI win_fetch_run(void *data) {
   return 0;
 }
 
-// While ZAPP_REQUEST is told: answers with what the dev server has at `address`,
-// once it has answered.
-static inline void zapp_forward(const char *address) {
-  ICoreWebView2WebResourceRequestedEventArgs *e = win_asked;
-  if (!e) return;
-  win_asked = NULL;
+// Answers what a page asked with what the dev server has at `address`, once it
+// has answered.
+static inline HRESULT win_forward(LPCWSTR address, ICoreWebView2Environment *browser, ICoreWebView2WebResourceRequestedEventArgs *asked) {
+  ICoreWebView2WebResourceRequest *request = NULL;
+  ICoreWebView2Deferral *waits = NULL;
+  HRESULT made = asked->lpVtbl->get_Request(asked, &request);
+  if (FAILED(made)) return made;
+  if (FAILED(made = asked->lpVtbl->GetDeferral(asked, &waits))) {
+    win_release(request);
+    return made;
+  }
   win_fetch *f = calloc(1, sizeof *f);
-  f->address = win_wide(address);
-  f->asked = e;
-  e->v->AddRef(e);
-  void *found = NULL;
-  e->v->GetDeferral(e, &found);
-  f->waits = found;
-  e->v->get_Request(e, &found);
-  ICoreWebView2WebResourceRequest *request = found;
-  request->v->get_Method(request, &f->method);
+  f->address = _wcsdup(address);
+  f->browser = browser;
+  browser->lpVtbl->AddRef(browser);
+  f->asked = asked;
+  asked->lpVtbl->AddRef(asked);
+  f->waits = waits;
+  request->lpVtbl->get_Method(request, &f->method);
 
   size_t length = 0;
   f->headers = calloc(1, sizeof *f->headers);
-  request->v->get_Headers(request, &found);
-  ICoreWebView2HttpRequestHeaders *headers = found;
-  headers->v->GetIterator(headers, &found);
-  ICoreWebView2HttpHeadersCollectionIterator *each = found;
+  ICoreWebView2HttpRequestHeaders *headers = NULL;
+  ICoreWebView2HttpHeadersCollectionIterator *each = NULL;
+  request->lpVtbl->get_Headers(request, &headers);
+  headers->lpVtbl->GetIterator(headers, &each);
   BOOL has = FALSE;
-  for (each->v->get_HasCurrentHeader(each, &has); has; each->v->MoveNext(each, &has)) {
+  for (each->lpVtbl->get_HasCurrentHeader(each, &has); has; each->lpVtbl->MoveNext(each, &has)) {
     wchar_t *name = NULL, *value = NULL;
-    each->v->GetCurrentHeader(each, &name, &value);
+    each->lpVtbl->GetCurrentHeader(each, &name, &value);
     if (_wcsicmp(name, L"Accept-Encoding")) {   // the page takes the answer as it comes
       size_t more = wcslen(name) + wcslen(value) + 4;
       f->headers = realloc(f->headers, (length + more + 1) * sizeof *f->headers);
@@ -116,7 +120,7 @@ static inline void zapp_forward(const char *address) {
   win_release(headers);
 
   IStream *body = NULL;
-  request->v->get_Content(request, &body);
+  request->lpVtbl->get_Content(request, &body);
   for (ULONG read = 1; body && read; f->size += read) {
     f->body = realloc(f->body, f->size + 65536);
     if (FAILED(body->lpVtbl->Read(body, f->body + f->size, 65536, &read))) read = 0;
@@ -124,18 +128,19 @@ static inline void zapp_forward(const char *address) {
   if (body) body->lpVtbl->Release(body);
   win_release(request);
   QueueUserWorkItem(win_fetch_run, f, WT_EXECUTELONGFUNCTION);
+  return S_OK;
 }
 
 static void win_fetched(win_fetch *f) {
-  ICoreWebView2Environment *browser = win_browser;   // NULL while WebView2 starts again, and nothing waits for this
-  void *response = NULL;
+  ICoreWebView2WebResourceResponse *response = NULL;
   const wchar_t *headers = f->answered ? wcschr(f->answered, L'\n') : NULL;   // after the status line
-  if (browser) browser->v->CreateWebResourceResponse(browser, f->content, (int)f->status, f->reason, headers ? headers + 1 : L"", &response);
-  f->asked->v->put_Response(f->asked, response);
-  f->waits->v->Complete(f->waits);
+  f->browser->lpVtbl->CreateWebResourceResponse(f->browser, f->content, (int)f->status, f->reason, headers ? headers + 1 : L"", &response);
+  f->asked->lpVtbl->put_Response(f->asked, response);
+  f->waits->lpVtbl->Complete(f->waits);
   win_release(response);
   win_release(f->waits);
   win_release(f->asked);
+  win_release(f->browser);
   if (f->content) f->content->lpVtbl->Release(f->content);
   CoTaskMemFree(f->method);
   free(f->address);

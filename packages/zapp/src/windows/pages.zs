@@ -1,0 +1,577 @@
+// The pages: a WebView2 each, loading from zapp://app/. shared/page.zs answers
+// what a page asks for, and page.h has the windows they are in.
+@thread(main);
+
+import { Once, OnceLifetime, OnceState } from "std/sync";
+import names from "../shared/names.h";
+import host from "./pages.h";
+import { answerText } from "./texts.zs";
+import WebView2 from "./webview2.h";
+
+// WebView2's numbers.
+const ALL_KINDS: i32 = 0;            // of request
+const KEY_DOWN: i32 = 0;
+const KEY_DOWN_WITH_ALT: i32 = 2;
+const FOCUS_FROM_APP: i32 = 0;       // reasons to move the focus
+const FOCUS_BACK: i32 = 2;
+const PROMPT: i32 = 2;               // script dialogs
+const BEFORE_UNLOAD: i32 = 3;
+const BROWSER_ENDED: i32 = 0;        // which of its processes ended
+const PAGE_ENDED: i32 = 1;
+
+const NO_INTERFACE: i32 = -2147467262;
+
+class WindowsPage {
+  readonly window: i32;
+  readonly view: i32;
+  readonly agent: String;
+  readonly suffix: String;
+  readonly store: String;    // the WebView2 profile with its data, "" for the app's own
+  readonly alone: boolean;   // in memory, and gone with it
+  readonly background: u32;
+  readonly tools: boolean;
+  readonly pinch: boolean;
+  address: String;
+  start: String;             // the document-start script
+  startId: String;           // and WebView2's id for it, "" before there is one
+  zoom: f64;
+  opening: boolean;
+  closed: boolean;
+  over: boolean;             // WebView2's own process ended, which closed the page for good
+  browser: i32;              // which WebView2 it opened in, by Browsers.count
+  controller: WebView2.ICoreWebView2Controller | null;
+  core: WebView2.ICoreWebView2 | null;
+}
+
+// A page's alert(), confirm() or prompt(), whose script waits for the answer.
+struct Question {
+  number: i32;               // the dialog's
+  kind: i32;
+  asked: WebView2.ICoreWebView2ScriptDialogOpeningEventArgs;
+  waits: WebView2.ICoreWebView2Deferral;
+}
+
+// What every page shares.
+class Browsers {
+  pages: Array<WindowsPage>;
+  environment: WebView2.ICoreWebView2Environment | null;   // once WebView2 has started
+  started: boolean;
+  count: i32;                // how many times it was started
+  alone: i32;                // how many pages in memory there have been
+  waits: i32;                // closed ones whose profile isn't deleted yet
+  asked: Option<WebView2.ICoreWebView2WebResourceRequestedEventArgs>;   // the request zapp_answer is for
+  questions: Array<Question>;
+  life: Option<OnceLifetime<Browsers>>;   // its own: it stays for as long as the app runs
+}
+
+const root = Once<Browsers>();
+
+function browsers(): Browsers {
+  return root.get();
+}
+
+function openBrowsers(): void {
+  const made = new Browsers({ pages: Array<WindowsPage>(), environment: null, started: false, count: 0, alone: 0, waits: 0, asked: Option.none, questions: Array<Question>(), life: Option.none });
+  let kept = made;
+  kept.life = Option.some(root.initialize(move made));
+  host.win_page_listen((what, window, view, first, second) => heard(what, window, view, first, second));
+}
+
+function pageAt(window: i32, view: i32): Option<WindowsPage> {
+  if (root.state() != OnceState.initialized) return Option.none;
+  const all = browsers();
+  for (const page of all.pages) {
+    if (page.window == window && page.view == view) return Option.some(page);
+  }
+  return Option.none;
+}
+
+function coreAt(window: i32, view: i32): WebView2.ICoreWebView2 | null {
+  match (pageAt(window, view)) {
+    some(page) => return page.core;
+    none => return null;
+  }
+}
+
+// Says what WebView2 couldn't do. The app goes on without it.
+function report(what: String, result: Result<void, WebView2.HRESULT>): void {
+  match (result) {
+    success => {}
+    failure(status) => host.win_page_failed(what, status);
+  }
+}
+
+// Starting
+
+// The first page starts WebView2, and every page opens once that's done.
+function startBrowser(): void {
+  let all = browsers();
+  if (all.started) return;
+  all.started = true;
+  all.count = all.count + 1;
+  report("start WebView2", attempt host.win_browser_start((status, made) => {
+    if (status < 0 || made == null) {
+      host.win_page_failed("start WebView2", status);
+      return;
+    }
+    let all = browsers();
+    all.environment = copy made;
+    const pages = copy all.pages;
+    for (const page of pages) { open(page); }
+  }));
+}
+
+function open(page: WindowsPage): void {
+  let own = page;
+  const all = browsers();
+  const environment = all.environment;
+  if (own.opening || environment == null) return;
+  own.opening = true;   // once: WebView2 can be ready before win_browser_start returns
+  own.browser = all.count;
+  report("start a page", attempt ask(page, environment));
+}
+
+function ask(page: WindowsPage, in environment: WebView2.ICoreWebView2Environment): void throws WebView2.HRESULT {
+  const window = host.win_page_window(page.window, page.view);
+  if (window == null) return;
+  if (page.store == "") {
+    try environment.CreateCoreWebView2Controller(window, move (status, controller) => made(page, status, controller));
+    return;
+  }
+  // WebView2 before 2022 has no profiles, and the page stays empty: the app's
+  // own store would mix their data.
+  if (!(environment instanceof WebView2.ICoreWebView2Environment10)) throw NO_INTERFACE;
+  const options = try environment.CreateCoreWebView2ControllerOptions();
+  try options.put_ProfileName(page.store);
+  try options.put_IsInPrivateModeEnabled(page.alone);
+  try environment.CreateCoreWebView2ControllerWithOptions(window, options, move (status, controller) => made(page, status, controller));
+}
+
+function made(page: WindowsPage, status: WebView2.HRESULT, in controller: WebView2.ICoreWebView2Controller | null): void {
+  if (status < 0 || controller == null) {
+    host.win_page_failed("make a page", status);
+    return;
+  }
+  if (page.closed) report("close a page", attempt controller.Close());
+  else report("open a page", attempt show(page, controller));
+}
+
+function show(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller): void throws WebView2.HRESULT {
+  let own = page;
+  const core = try controller.get_CoreWebView2();
+  own.controller = copy controller;
+  own.core = copy core;
+  report("set a page up", attempt settle(page, controller, core));
+  try listen(page, controller, core);
+  begin(page);
+  const wanted = host.win_page_made(page.window, page.view, 1) != 0;
+  try core.Navigate(page.address);
+  if (wanted) try controller.MoveFocus(FOCUS_FROM_APP);
+}
+
+function settle(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller, in core: WebView2.ICoreWebView2): void throws WebView2.HRESULT {
+  if (page.zoom != 1) try controller.put_ZoomFactor(page.zoom);
+  if (controller instanceof WebView2.ICoreWebView2Controller2) try controller.put_DefaultBackgroundColor(colorOf(page.background));
+  const settings = try core.get_Settings();
+  try settings.put_AreDevToolsEnabled(page.tools);
+  try settings.put_IsStatusBarEnabled(false);
+  try settings.put_AreDefaultScriptDialogsEnabled(false);   // scriptAsks shows them
+  try settings.put_IsZoomControlEnabled(page.pinch);        // Ctrl with the wheel, + or -
+  if (settings instanceof WebView2.ICoreWebView2Settings5) try settings.put_IsPinchZoomEnabled(page.pinch);
+  if (settings instanceof WebView2.ICoreWebView2Settings2) {
+    if (page.agent != "") try settings.put_UserAgent(page.agent);
+    else if (page.suffix != "") {
+      const usual = try settings.get_UserAgent();
+      try settings.put_UserAgent(`${usual} ${page.suffix}`);
+    }
+  }
+}
+
+// 0xRRGGBBAA. WebView2 takes no color that shows a part of what's behind it.
+function colorOf(wanted: u32): WebView2.COREWEBVIEW2_COLOR {
+  const color = (wanted & 255) < 255 ? host.win_page_backdrop() : wanted;
+  return WebView2.COREWEBVIEW2_COLOR({ A: 255, R: u8(color >> 24), G: u8(color >> 16 & 255), B: u8(color >> 8 & 255) });
+}
+
+// Has WebView2 run page.start in each document before the page's own scripts.
+// The one before goes once this is in, so no document is without one.
+// WebView2 refuses an empty script, which a page without a bridge has.
+function begin(page: WindowsPage): void {
+  const core = page.core;
+  if (core == null) return;
+  const start = page.start == "" ? ";" : copy page.start;
+  report("add a page's script", attempt core.AddScriptToExecuteOnDocumentCreated(start, move (status, id) => {
+    let own = page;
+    const core = own.core;
+    if (status < 0 || core == null) return;
+    const before = copy own.startId;
+    own.startId = copy id;
+    if (before != "") report("remove a page's script", attempt core.RemoveScriptToExecuteOnDocumentCreated(before));
+  }));
+}
+
+// What a page does
+
+function listen(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller, in core: WebView2.ICoreWebView2): void throws WebView2.HRESULT {
+  // Only the top document's messages come here; an iframe's don't. They count
+  // only while it's the app's own.
+  try core.add_WebMessageReceived(move (sender, args): void throws WebView2.HRESULT => {
+    const source = try args.get_Source();
+    if (!source.startsWith("zapp://app/")) return;
+    const text = try args.TryGetWebMessageAsString();
+    host.win_page_says(page.window, page.view, text);
+  });
+  try core.add_NavigationStarting(move (sender, args): void throws WebView2.HRESULT => {
+    const address = try args.get_Uri();
+    if (host.win_page_told(names.ZAPP_NAVIGATE, page.window, page.view, 0, address) != 0) try args.put_Cancel(true);
+  });
+  try core.add_NewWindowRequested(move (sender, args): void throws WebView2.HRESULT => {
+    try args.put_Handled(true);   // no window of WebView2's own
+    const address = try args.get_Uri();
+    if (try args.get_IsUserInitiated()) host.win_page_told(names.ZAPP_POPUP, page.window, page.view, 0, address);
+  });
+  try core.AddWebResourceRequestedFilter("zapp://*", ALL_KINDS);
+  try core.add_WebResourceRequested(move (sender, args): void throws WebView2.HRESULT => { try requested(page, args); });
+  try core.add_ScriptDialogOpening(move (sender, args): void throws WebView2.HRESULT => { try scriptAsks(page, args); });
+  try core.add_ProcessFailed(move (sender, args): void throws WebView2.HRESULT => { ended(page, try args.get_ProcessFailedKind()); });
+  try controller.add_GotFocus(move (sender, args) => host.win_page_focused(page.window, page.view));
+  // Tab went past the page's last link or field, or Shift+Tab the first.
+  try controller.add_MoveFocusRequested(move (sender, args): void throws WebView2.HRESULT => {
+    const back = try args.get_Reason() == FOCUS_BACK;
+    if (host.win_page_left(page.window, page.view, back ? 1 : 0) != 0) try args.put_Handled(true);
+  });
+  // A key with Ctrl or Alt, or a function key: the page's process has the rest.
+  try controller.add_AcceleratorKeyPressed(move (sender, args): void throws WebView2.HRESULT => {
+    const press = try args.get_KeyEventKind();
+    const key = try args.get_VirtualKey();
+    const down = press == KEY_DOWN || press == KEY_DOWN_WITH_ALT;
+    if (host.win_page_key(page.window, i32(key), down ? 1 : 0) != 0) try args.put_Handled(true);
+  });
+}
+
+function requested(page: WindowsPage, in args: WebView2.ICoreWebView2WebResourceRequestedEventArgs): void throws WebView2.HRESULT {
+  const request = try args.get_Request();
+  const address = try request.get_Uri();
+  let all = browsers();
+  const before = copy all.asked;
+  all.asked = Option.some(copy args);
+  host.win_page_told(names.ZAPP_REQUEST, page.window, page.view, 0, address);
+  answerPage("", "text/plain");   // if nothing answered
+  all.asked = before;
+}
+
+// The request being told, which gets one answer.
+function takeAsked(): Option<WebView2.ICoreWebView2WebResourceRequestedEventArgs> {
+  let all = browsers();
+  const asked = copy all.asked;
+  all.asked = Option.none;
+  return asked;
+}
+
+// While ZAPP_REQUEST is told: answers with the file at `path`, or that there's
+// none.
+export function answerPage(in path: String, in type: String): void {
+  const all = browsers();
+  const environment = all.environment;
+  if (environment == null) return;
+  match (takeAsked()) {
+    some(asked) => report("answer a page", attempt answer(environment, asked, in path, in type));
+    none => {}
+  }
+}
+
+function answer(in environment: WebView2.ICoreWebView2Environment, in asked: WebView2.ICoreWebView2WebResourceRequestedEventArgs, in path: String, in type: String): void throws WebView2.HRESULT {
+  const headers = `Content-Type: ${type}`;
+  const opened = path == "" ? Option<WebView2.IStream>.none : fileAt(in path);
+  match (opened) {
+    some(file) => {
+      const found = try environment.CreateWebResourceResponse(file, 200, "OK", headers);
+      try asked.put_Response(found);
+    }
+    none => {
+      const missing = try environment.CreateWebResourceResponse(null, 404, "Not Found", headers);
+      try asked.put_Response(missing);
+    }
+  }
+}
+
+function fileAt(in path: String): Option<WebView2.IStream> {
+  match (attempt host.win_page_file(path)) {
+    success(file) => return Option.some(file);
+    failure(status) => return Option.none;
+  }
+}
+
+// The same, with what the dev server has at `address`, once it has answered.
+export function forwardPage(in address: String): void {
+  const all = browsers();
+  const environment = all.environment;
+  if (environment == null) return;
+  match (takeAsked()) {
+    some(asked) => report("ask the dev server", attempt host.win_forward(address, environment, asked));
+    none => {}
+  }
+}
+
+// WebView2's own dialogs are cut off by a narrow page. Only the app's own pages
+// get one; another gets the answer a dismissed dialog gives.
+function scriptAsks(page: WindowsPage, in args: WebView2.ICoreWebView2ScriptDialogOpeningEventArgs): void throws WebView2.HRESULT {
+  const kind = try args.get_Kind();
+  if (kind == BEFORE_UNLOAD) {   // macOS doesn't ask about it either
+    try args.Accept();
+    return;
+  }
+  const source = try args.get_Uri();
+  if (!source.startsWith("zapp://app/")) return;
+  const message = try args.get_Message();
+  const start = try args.get_DefaultText();
+  const waits = try args.GetDeferral();
+  const number = host.win_page_ask(page.window, kind, message, start);
+  if (number == 0) {
+    try waits.Complete();
+    return;
+  }
+  let all = browsers();
+  all.questions.push(Question({ number: number, kind: kind, asked: copy args, waits: waits }));
+}
+
+function answered(number: i32, agreed: boolean): void {
+  let all = browsers();
+  let left = Array<Question>();
+  let found: Option<Question> = Option.none;
+  for (const one of all.questions) {
+    if (one.number == number) found = Option.some(copy one);
+    else left.push(copy one);
+  }
+  all.questions = left;
+  match (found) {
+    some(question) => report("answer a page's dialog", attempt reply(in question, agreed));
+    none => {}
+  }
+}
+
+function reply(in question: Question, agreed: boolean): void throws WebView2.HRESULT {
+  if (agreed) {
+    if (question.kind == PROMPT) try question.asked.put_ResultText(answerText());
+    try question.asked.Accept();
+  }
+  try question.waits.Complete();
+}
+
+function ended(page: WindowsPage, which: i32): void {
+  let own = page;
+  if (page.closed || (which != BROWSER_ENDED && which != PAGE_ENDED)) return;
+  if (which == BROWSER_ENDED) {   // every page's
+    own.over = true;
+    const core = page.core;
+    if (core != null) match (attempt core.get_Source()) {
+      success(at) => { if (at != "") own.address = at; }   // where it opens again
+      failure(status) => {}
+    }
+    // WebView2 ends as soon as Windows starts to log out, and couldn't start
+    // before the user goes back: WIN_PAGES_BACK tells it then.
+    if (host.win_page_leaving() != 0) return;
+  }
+  host.win_page_ended(page.window, page.view);
+}
+
+// What the app does with a page
+
+export function openPage(window: i32, view: i32, in address: String, in start: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, tools: i32, pinch: i32): void {
+  if (root.state() == OnceState.empty) openBrowsers();
+  let all = browsers();
+  let kept = copy store;
+  if (alone != 0) {   // a profile no other page has, not even in another copy of the app
+    all.alone = all.alone + 1;
+    kept = `alone-${host.win_page_process()}-${all.alone}`;
+  }
+  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, tools: tools != 0, pinch: pinch != 0, address: copy address, start: copy start, startId: "", zoom: 1, opening: false, closed: false, over: false, browser: 0, controller: null, core: null });
+  all.pages.push(page);
+  startBrowser();
+  open(page);
+}
+
+export function setPageStart(window: i32, view: i32, in start: String): void {
+  match (pageAt(window, view)) {
+    some(page) => {
+      let own = page;
+      own.start = copy start;
+      begin(page);
+    }
+    none => {}
+  }
+}
+
+export function runInPage(window: i32, view: i32, in script: String): void {
+  const core = coreAt(window, view);
+  if (core != null) report("run a page's script", attempt core.ExecuteScript(script, null));
+}
+
+export function zoomPage(window: i32, view: i32, zoom: f64): void {
+  match (pageAt(window, view)) {
+    some(page) => {
+      let own = page;
+      own.zoom = zoom;
+      const controller = page.controller;
+      if (controller != null) report("zoom a page", attempt controller.put_ZoomFactor(zoom));
+    }
+    none => {}
+  }
+}
+
+export function actOnPage(window: i32, view: i32, action: i32): void {
+  match (pageAt(window, view)) {
+    some(page) => {
+      if (page.over && action == names.ZAPP_RELOADS) again(page);
+      const core = page.core;
+      if (core == null) return;
+      if (action == names.ZAPP_RELOADS) report("reload a page", attempt core.Reload());
+      if (action == names.ZAPP_GOES_BACK) report("go back", attempt core.GoBack());
+      if (action == names.ZAPP_GOES_ON) report("go forward", attempt core.GoForward());
+    }
+    none => {}
+  }
+}
+
+// Opens a page that's over in a WebView2 of its own, which the first such page
+// starts: the old one can't come back.
+function again(page: WindowsPage): void {
+  let own = page;
+  let all = browsers();
+  own.core = null;
+  own.controller = null;
+  own.startId = "";
+  own.over = false;
+  own.opening = false;
+  host.win_page_made(page.window, page.view, 0);
+  if (page.browser == all.count) {
+    all.environment = null;
+    all.started = false;
+  }
+  startBrowser();
+  open(page);
+}
+
+// ExecuteScript doesn't wait for a promise; the debugger's own call does.
+export function askPage(window: i32, view: i32, number: i32, in what: String): i32 {
+  const core = coreAt(window, view);
+  if (core == null) return 0;
+  const asked = attempt core.CallDevToolsProtocolMethod("Runtime.evaluate", what, move (status, said) => {
+    host.win_page_told(names.ZAPP_RETURNED, window, view, f64(number), status >= 0 ? said : "");
+  });
+  return match (asked) {
+    success => 1;
+    failure(status) => 0;
+  };
+}
+
+// What page.h tells
+
+function heard(what: i32, window: i32, view: i32, first: i32, second: i32): f64 {
+  if (what == host.WIN_PAGES_WAIT) return f64(browsers().waits);
+  if (what == host.WIN_PAGES_BACK) {
+    const pages = copy browsers().pages;
+    for (const page of pages) {
+      if (page.over) host.win_page_ended(page.window, page.view);
+    }
+    return 0;
+  }
+  if (what == host.WIN_PAGE_ANSWERED) {   // its page may be gone
+    answered(first, second != 0);
+    return 0;
+  }
+  match (pageAt(window, view)) {
+    some(page) => {
+      if (what == host.WIN_PAGE_CLOSES) return closes(page, first) ? 1 : 0;
+      if (what == host.WIN_PAGE_QUITS) return page.alone && page.controller != null && closes(page, first) ? 1 : 0;
+      if (what == host.WIN_PAGE_ZOOM) return zoomOf(page);
+      const controller = page.controller;
+      if (controller == null || page.over) return 0;
+      report("change a page", attempt changed(page, controller, what, first, second));
+    }
+    none => {}
+  }
+  return 0;
+}
+
+function zoomOf(page: WindowsPage): f64 {
+  const controller = page.controller;
+  if (controller == null) return 1;
+  return match (attempt controller.get_ZoomFactor()) {
+    success(zoom) => zoom;
+    failure(status) => 1;
+  };
+}
+
+function changed(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller, what: i32, first: i32, second: i32): void throws WebView2.HRESULT {
+  if (what == host.WIN_PAGE_SIZED) try controller.put_Bounds(WebView2.RECT({ left: 0, top: 0, right: first, bottom: second }));
+  if (what == host.WIN_PAGE_SHOWS) try controller.put_IsVisible(first != 0);
+  if (what == host.WIN_PAGE_FOCUS) try controller.MoveFocus(first);
+  if (what == host.WIN_PAGE_EDITS) try edits(page, first);
+}
+
+// As the key would: a page can't run paste itself.
+function edits(page: WindowsPage, what: i32): void throws WebView2.HRESULT {
+  const core = page.core;
+  if (core == null) return;
+  if (what == names.ZAPP_UNDO) try press(core, "Z", "z", "undo");
+  if (what == names.ZAPP_REDO) try press(core, "Y", "y", "redo");
+  if (what == names.ZAPP_CUT) try press(core, "X", "x", "cut");
+  if (what == names.ZAPP_COPY) try press(core, "C", "c", "copy");
+  if (what == names.ZAPP_PASTE) try press(core, "V", "v", "paste");
+  if (what == names.ZAPP_SELECT_ALL) try press(core, "A", "a", "selectAll");
+}
+
+function press(in core: WebView2.ICoreWebView2, in letter: String, in small: String, in command: String): void throws WebView2.HRESULT {
+  const key = `"modifiers":2,"windowsVirtualKeyCode":${letter.byteAt(0)},"code":"Key${letter}","key":"${small}"`;
+  try core.CallDevToolsProtocolMethod("Input.dispatchKeyEvent", `{"type":"rawKeyDown",${key},"commands":["${command}"]}`, (status, said) => {});
+  try core.CallDevToolsProtocolMethod("Input.dispatchKeyEvent", `{"type":"keyUp",${key}}`, (status, said) => {});
+}
+
+// Closes a page. True to keep its window: a page with a store in memory saved
+// nothing, but its profile has a folder, and WebView2 leaves that behind if the
+// page closes before it says the profile is deleted.
+// shortcut: one closed before it ever opened leaves its folder; delete that too if apps do it often.
+function closes(page: WindowsPage, handle: i32): boolean {
+  let own = page;
+  let all = browsers();
+  const controller = page.controller;
+  const core = page.core;
+  own.closed = true;
+  own.controller = null;
+  own.core = null;
+  let left = Array<WindowsPage>();
+  for (const one of all.pages) {
+    if (one != page) left.push(one);
+  }
+  all.pages = left;
+  if (controller == null || core == null) return false;
+  if (page.alone) match (attempt forget(core, controller, handle)) {
+    success(waits) => { if (waits) return true; }
+    failure(status) => host.win_page_failed("delete a page's data", status);
+  }
+  report("close a page", attempt controller.Close());
+  return false;
+}
+
+// Whether the profile is being deleted. WebView2 deletes its folder the next
+// time the app starts.
+function forget(in core: WebView2.ICoreWebView2, in controller: WebView2.ICoreWebView2Controller, handle: i32): boolean throws WebView2.HRESULT {
+  if (core instanceof WebView2.ICoreWebView2_13) {
+    const profile = try core.get_Profile();
+    if (profile instanceof WebView2.ICoreWebView2Profile8) {
+      const last = copy controller;
+      const token = try profile.add_Deleted(move (sender, args) => {
+        let all = browsers();
+        all.waits = all.waits - 1;
+        report("close a page", attempt last.Close());
+        host.win_page_drop(handle);
+      });
+      try profile.Delete();
+      let all = browsers();
+      all.waits = all.waits + 1;
+      return true;
+    }
+  }
+  return false;
+}
