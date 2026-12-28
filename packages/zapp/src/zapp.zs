@@ -82,6 +82,8 @@ export {
   ControlSize,
   Curve,
   CustomFont,
+  Edge,
+  Enter,
   Font,
   FontWeight,
   ImageScaling,

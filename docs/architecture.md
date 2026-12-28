@@ -524,7 +524,13 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   (a box's shadow too); the views around it move in step. A `Show` shown
   again while its child shrinks out puts a new child in its place, growing
   from that height. Views inside one that is leaving stay until it's gone.
-  A box's `opacity`, `scale` and `rotate` change on the platform's compositor.
+  `enter` on a `Show` or an `Each` has what it adds come in from somewhere
+  instead of growing, and leave the same way: from an `opacity`, `x` and `y`
+  points from its place, or a whole width or height past an `edge` of it. It
+  isn't cut, so a container with a `clip: true` box hides what is outside.
+  It goes only that way even when its parent moves, as a centered stack does
+  when it grows for it; a parent further up still carries it along. A box's
+  `opacity`, `scale` and `rotate` change on the platform's compositor.
   Text, a page's content, and anything else a write changes show at once;
   a `List` animates its own rows. `Animation` gives the `duration` in
   seconds (0.25 by default) and the `curve`, one of CoreAnimation's:
@@ -543,6 +549,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   ```zx
   <Button onPress={animate(() => open.set(!open.get()))}>Details</Button>
   <Button onPress={animate(() => faded.set(true), Animation({ duration: 0.4, curve: Curve.easeOut }))}>Fade</Button>
+  <Show when={open} enter={{ opacity: 0, y: 8 }}><Text>Rises into place, fading in</Text></Show>
+  <Each<Toast> enter={{ opacity: 0, edge: Edge.bottom }} items={toasts} key={...} view={...} />
   ```
 - App state that windows and deep views share lives the way Zapp keeps its
   runtime: in a module-level `Once` holding a class whose fields are

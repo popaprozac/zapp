@@ -1436,6 +1436,19 @@ export class MacWindow implements NativeWindow {
     native.clipsToBounds = clipped;
   }
 
+  function setOpacity(view: ViewId, opacity: f32, animation: Option<Animation>): void {
+    const native = this.views[view.index];
+    const own = native instanceof FlippedView ? native.boxOpacity() : 1.0;
+    const shows = f64(opacity) * own;
+    native.wantsLayer = true;   // a new view gets its layer only as it's first drawn, too late to fade
+    match (animation) {
+      some(how) => animated(how, move (): void => {
+        native.alphaValue = shows;
+      });
+      none => native.alphaValue = shows;
+    }
+  }
+
   function setFrame(view: ViewId, frame: Frame): void {
     const native = this.views[view.index];
     native.frame = WebKit.NSMakeRect(f64(frame.x), f64(frame.y), f64(frame.width), f64(frame.height));
@@ -2120,6 +2133,7 @@ internal class FlippedView extends WebKit.NSView {
   private clipper: WebKit.NSView | null;
   private radius: f64;      // its box's
   private edge: f64;        // its box's border
+  private opacity: f64;     // its box's
   private scale: f64;       // its box's
   private rotate: f64;      // its box's
   private turnedFrom: f64;  // the degrees its last turn started at
@@ -2131,6 +2145,7 @@ internal class FlippedView extends WebKit.NSView {
     this.clipper = null;
     this.radius = 0;
     this.edge = 0;
+    this.opacity = 1;
     this.scale = 1;
     this.rotate = 0;
     this.turnedFrom = 0;
@@ -2158,9 +2173,14 @@ internal class FlippedView extends WebKit.NSView {
   function setBox(inout this, in box: Box): void {
     this.radius = f64(box.radius);
     this.edge = f64(box.border.width);
+    this.opacity = f64(box.opacity);
     this.scale = f64(box.scale);
     this.rotate = f64(box.rotate);
     this.clips = box.clip;
+  }
+
+  function boxOpacity(): f64 {
+    return this.opacity;
   }
 
   function turn(): Turn {

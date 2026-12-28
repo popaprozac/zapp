@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { Align, Frame, Insets, Length, Measure, Node, Position, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "./host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { ControlLook, Theming } from "./theme.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
@@ -45,6 +45,8 @@ struct Placed {
 struct Entering {
   view: usize;
   height: f32;
+  look: Option<Enter>;   // where it comes from instead
+  parent: usize;
 }
 
 // A view on its way from one frame to another, a step at each display tick.
@@ -56,6 +58,15 @@ struct Motion {
   start: f64;         // the first tick's time; -1 before it
   leaving: boolean;   // gone from layout: its views go when it arrives
   clipped: boolean;   // cut to its bounds until it arrives
+  fade: Option<f32>;  // how much of it shows in the end, from the first tick on
+  within: Option<usize>;   // the view it's in, whose own move it doesn't follow (see carry)
+}
+
+// Where a tick puts a view that goes while the view it's in moves too.
+struct Going {
+  view: ViewId;
+  parent: ViewId;
+  frame: Frame;    // beside its parent, not in it
 }
 
 // The window's content on its way to a new size, a step at each display tick.
@@ -858,14 +869,15 @@ export class WindowTree {
         match (animation) {
           some(how) => {
             const opening = this.openingHeight(view);
+            const comes = first && this.comesFrom(view, frame, how);
             if (!first) this.move(view, shown, frame, how, false, false);
-            else if (opening >= 0) {
+            else if (opening >= 0 && !comes) {
               const closed = Frame({ x: frame.x, y: frame.y, width: frame.width, height: opening });
               this.native.setFrame(view, closed);
               this.placed[index].applied = closed;
               this.native.setClipped(view, true);
               this.move(view, closed, frame, how, false, true);
-            } else {
+            } else if (!comes) {
               this.native.setFrame(view, frame);
               this.placed[index].applied = frame;
             }
@@ -879,6 +891,7 @@ export class WindowTree {
       }
       index = index + 1;
     }
+    this.steady();
     this.startTicking();
   }
 
@@ -887,13 +900,16 @@ export class WindowTree {
     let motions = this.motions;
     let kept = Array<Motion>();
     let cut = clipped;
+    let fade: Option<f32> = Option.none;
     let index: usize = 0;
     while (index < motions.items.length) {
-      if (motions.items[index].view.index == view.index) cut = cut || motions.items[index].clipped;
-      else kept.push(copy motions.items[index]);
+      if (motions.items[index].view.index == view.index) {
+        cut = cut || motions.items[index].clipped;
+        fade = copy motions.items[index].fade;   // one that hasn't begun
+      } else kept.push(copy motions.items[index]);
       index = index + 1;
     }
-    kept.push(Motion({ view: view, origin: origin, destination: destination, animation: how, start: -1, leaving: leaving, clipped: cut }));
+    kept.push(Motion({ view: view, origin: origin, destination: destination, animation: how, start: -1, leaving: leaving, clipped: cut, fade: fade, within: Option.none }));
     motions.items = move kept;
   }
 
@@ -904,7 +920,10 @@ export class WindowTree {
     let index: usize = 0;
     while (index < motions.items.length) {
       if (motions.items[index].view.index != view.index) kept.push(copy motions.items[index]);
-      else if (motions.items[index].clipped) this.native.setClipped(view, false);
+      else {
+        if (motions.items[index].clipped) this.native.setClipped(view, false);
+        this.fadeNow(in motions.items[index]);
+      }
       index = index + 1;
     }
     motions.items = move kept;
@@ -985,22 +1004,38 @@ export class WindowTree {
     }
     let still = Array<Motion>();
     let gone = Array<ViewId>();
+    let going = Array<Going>();
     let index: usize = 0;
     while (index < motions.items.length) {
       let motion = copy motions.items[index];
       if (motion.start < 0) motion.start = time;
+      match (motion.fade) {
+        some(opacity) => this.native.setOpacity(motion.view, opacity, Option.some(motion.animation));
+        none => {}
+      }
+      motion.fade = Option.none;
       const duration = motion.animation.duration;
       const progress = duration <= 0 ? f32(1) : math.toF32((time - motion.start) / duration);
       const done = progress >= 1;
       const frame = done ? motion.destination : between(motion.origin, motion.destination, eased(motion.animation.curve, progress), scale);
-      this.native.setFrame(motion.view, frame);
-      this.showing(motion.view, frame);
+      match (motion.within) {
+        some(parent) => going.push(Going({ view: motion.view, parent: ViewId({ index: parent }), frame: frame }));
+        none => {
+          this.native.setFrame(motion.view, frame);
+          this.showing(motion.view, frame);
+        }
+      }
       if (!done) still.push(motion);
       else if (motion.leaving) gone.push(motion.view);
       else if (motion.clipped) this.native.setClipped(motion.view, false);
       index = index + 1;
     }
     motions.items = move still;
+    // Last, once what they're in is where this tick puts it.
+    for (const left of going) {
+      const holder = this.shownFrame(left.parent);
+      this.native.setFrame(left.view, moved(left.frame, 0 - holder.x, 0 - holder.y));
+    }
     for (const view of gone) {
       this.removeViews(view);
     }
@@ -1015,6 +1050,8 @@ export class WindowTree {
     let index: usize = 0;
     while (index < motions.items.length) {
       motions.items[index].start = 0;
+      this.fadeNow(in motions.items[index]);
+      motions.items[index].fade = Option.none;
       index = index + 1;
     }
     const window = copy motions.window;
@@ -1039,6 +1076,14 @@ export class WindowTree {
     ending = false;
   }
 
+  // Ends a fade that hasn't begun.
+  function fadeNow(in motion: Motion): void {
+    match (motion.fade) {
+      some(opacity) => this.native.setOpacity(motion.view, opacity, Option.none);
+      none => {}
+    }
+  }
+
   function showing(inout this, view: ViewId, frame: Frame): void {
     let index: usize = 0;
     while (index < this.placed.length) {
@@ -1059,11 +1104,15 @@ export class WindowTree {
   // What Show or Each adds grows in when this settle animates. In place of
   // `replacing`, if that is still shrinking out: it goes at once, and what
   // comes grows from its height now.
-  function enters(inout this, in mounted: Mounted, replacing: Option<ViewId>): void {
+  function enters(inout this, in mounted: Mounted, replacing: Option<ViewId>, look: Option<Enter>): void {
     let height: f32 = 0;
+    const slides = match (in look) {
+      some(given) => true;
+      none => false;
+    };
     match (replacing) {
       some(old) => {
-        if (this.isLeaving(old)) {
+        if (!slides && this.isLeaving(old)) {
           height = this.shownFrame(old).height;
           this.removeViews(old);
         }
@@ -1073,7 +1122,7 @@ export class WindowTree {
     const animation = copy this.animation;
     match (animation) {
       some(how) => match (mounted.view) {
-        some(view) => this.entering.push(Entering({ view: view.index, height: height }));
+        some(view) => this.entering.push(Entering({ view: view.index, height: height, look: copy look, parent: this.holderOf(mounted.fragment) }));
         none => {}
       }
       none => {}
@@ -1088,6 +1137,87 @@ export class WindowTree {
     return -1;
   }
 
+  // Whether `view` comes in from somewhere: then it's put there, on its way to `frame`.
+  function comesFrom(inout this, view: ViewId, frame: Frame, how: Animation): boolean {
+    let look: Option<Enter> = Option.none;
+    let parent: usize = 0;
+    for (const entering of this.entering) {
+      if (entering.view == view.index) {
+        look = copy entering.look;
+        parent = entering.parent;
+      }
+    }
+    match (look) {
+      some(start) => {
+        this.native.setOpacity(view, start.opacity, Option.none);
+        this.move(view, awayFrom(frame, in start), frame, how, false, false);
+        this.carry(1, parent);
+        return true;
+      }
+      none => return false;
+    }
+  }
+
+  // The motion just added fades too, and doesn't follow the move its parent
+  // makes, often because of it: a stack that grows for it, say.
+  // shortcut: only its parent's move, not one further up; add those up when a view has to come in through two that fit it.
+  function carry(inout this, shows: f32, parent: usize): void {
+    let motions = this.motions;
+    const last = motions.items.length - 1;
+    motions.items[last].fade = Option.some(shows);
+    motions.items[last].within = Option.some(parent);
+  }
+
+  // Takes the move this settle gives its parent off what comes in with it, so
+  // it goes only where it was told. (What goes is held in place by tick: more
+  // may move its parent until it's gone.)
+  function steady(inout this): void {
+    let motions = this.motions;
+    let index: usize = 0;
+    while (index < motions.items.length) {
+      let motion = copy motions.items[index];
+      match (motion.within) {
+        some(parent) => if (!motion.leaving) {
+          for (const held of motions.items) {
+            if (held.view.index == parent && held.start < 0) motion.origin = moved(motion.origin, held.destination.x - held.origin.x, held.destination.y - held.origin.y);
+          }
+          this.native.setFrame(motion.view, motion.origin);
+          this.showing(motion.view, motion.origin);
+          motion.within = Option.none;
+          motions.items[index] = motion;
+        }
+        none => {}
+      }
+      index = index + 1;
+    }
+  }
+
+  // The view that lays out what `fragment` holds.
+  function holderOf(fragment: Node): usize {
+    let node = fragment;
+    let searching = true;
+    while (searching) {
+      match (this.viewOf(node)) {
+        some(view) => return view.index;
+        none => {}
+      }
+      const owner = node.owner();
+      match (owner) {
+        some(parent) => node = parent;
+        none => searching = false;
+      }
+    }
+    return 0;
+  }
+
+  // Where `view` is, or is on its way to.
+  function headedFor(view: ViewId): Frame {
+    for (const motion of this.motions.items) {
+      if (motion.view.index == view.index) return motion.destination;
+    }
+    return this.shownFrame(view);
+  }
+
   function isLeaving(view: ViewId): boolean {
     for (const motion of this.motions.items) {
       if (motion.view.index == view.index && motion.leaving) return true;
@@ -1097,7 +1227,7 @@ export class WindowTree {
 
   // Like unmount, but under an animation what goes stays to shrink out where
   // it is while the views around it move into its place, then goes.
-  function leave(inout this, in mounted: Mounted): void {
+  function leave(inout this, in mounted: Mounted, look: Option<Enter>): void {
     const animation = copy this.animation;
     match (animation) {
       some(how) => match (mounted.view) {
@@ -1108,8 +1238,20 @@ export class WindowTree {
           this.keeping = false;
           const node = mounted.node;
           let holder = mounted.fragment;
+          const parent = this.holderOf(holder);
           holder.remove(node);
           const shown = this.shownFrame(view);
+          match (in look) {
+            some(gone) => {
+              const beside = this.shownFrame(ViewId({ index: parent }));
+              const settled = this.headedFor(ViewId({ index: parent }));
+              const away = awayFrom(this.headedFor(view), in gone);
+              this.move(view, moved(shown, beside.x, beside.y), moved(away, settled.x, settled.y), how, true, false);
+              this.carry(gone.opacity, parent);
+              return;
+            }
+            none => {}
+          }
           this.native.setClipped(view, true);
           this.move(view, shown, Frame({ x: shown.x, y: shown.y, width: shown.width, height: 0 }), how, true, true);
           return;
@@ -1826,6 +1968,26 @@ internal function within(size: Size, min: Size, max: Size): Size {
 function limited(value: f32, min: f32, max: f32): f32 {
   const capped = max > 0 && value > max ? max : value;
   return capped < min ? min : capped;
+}
+
+// Where a view of `frame` comes in from, or goes to, by `look`.
+function awayFrom(frame: Frame, in look: Enter): Frame {
+  let x = frame.x + look.x;
+  let y = frame.y + look.y;
+  match (look.edge) {
+    some(past) => match (past) {
+      top => y = y - frame.height;
+      bottom => y = y + frame.height;
+      leading => x = x - frame.width;
+      trailing => x = x + frame.width;
+    }
+    none => {}
+  }
+  return Frame({ x: x, y: y, width: frame.width, height: frame.height });
+}
+
+function moved(frame: Frame, x: f32, y: f32): Frame {
+  return Frame({ x: frame.x + x, y: frame.y + y, width: frame.width, height: frame.height });
 }
 
 // `progress` of the way from `origin` to `destination`, on whole pixels.

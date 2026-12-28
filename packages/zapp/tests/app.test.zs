@@ -3,12 +3,12 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { delay } from "std/time";
-import { Length, Style } from "layout";
+import { Align, Insets, Length, Style } from "layout";
 import { NotReady, Signal } from "signals";
 import { View } from "../src/mount.zs";
-import { Button, Column, Each, Popover, Row, Show, Spacer, Text } from "../src/view.zs";
+import { Button, Column, Each, Overlay, Popover, Row, Show, Spacer, Text } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
-import { Animation, Appearance, Box, Curve, ImageSource, Screen, WindowState } from "../src/host.zs";
+import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Screen, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, signal, spawn } from "../src/zapp.zs";
@@ -417,6 +417,127 @@ test "under animate, what a view holds leaves with it, but a popover in it close
   expect(log.take()).toEqual("close 5\nremove 5 6\nclip 2 on\nticks\nframe 2 = 0,0 100x40");
   window.tick(10.4);
   expect(log.takeStarting(Array<String>("remove"))).toEqual("remove 2 3 4");
+}
+
+// Toasts: a stack as wide as its widest, on the window's bottom edge. Each is
+// 100 by 20, in a window of 300 by 200, so one alone rests at 100,180.
+@thread(main)
+function toasts(items: Signal<Array<String>>, shows: f32): View {
+  return Overlay({
+    style: () => Style({ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.end }),
+    children: Array<View>(Column({
+      children: Array<View>(Each<String>({
+        items: move () => items.get(),
+        key: (in one: String) => copy one,
+        enter: Enter({ opacity: 0, edge: Edge.bottom }),
+        view: move (one) => Column({ box: move () => Box({ opacity: shows }), children: Array<View>(Text({ value: move () => one() })) }),
+      })),
+    })),
+  });
+}
+
+@thread(main)
+test "under animate, what Each adds comes in from its edge, fading, and leaves that way" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const items = rt.signal(Array<String>());
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: toasts(items, 0.5) }));
+  host.runLater();
+  log.clear();
+  const linear = Animation({ duration: 0.4, curve: Curve.linear });
+  app.animate((): void => items.set(Array<String>("Deleted")), linear);
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.2);
+  window.tick(10.4);
+  // The empty stack (2) moves from 150,200 to 100,180 as it fits the toast (3), which starts 20 below its place and
+  // 50 across, so in the window it only ever goes up: 100,200, then 100,190, then 100,180.
+  expect(log.takeStarting(Array<String>("frame", "clip", "opacity", "ticks", "remove"))).toEqual("opacity 3 = 0%\nframe 4 = 0,0 100x20\nframe 3 = -50,0 100x20\nticks\nframe 2 = 150,200 0x0\nopacity 3 = 100%, animated 400ms linear\nframe 3 = -50,0 100x20\nframe 2 = 125,190 50x10\nframe 3 = -25,0 100x20\nframe 2 = 100,180 100x20\nframe 3 = 0,0 100x20\nticks end");
+  app.animate((): void => items.set(Array<String>()), linear);
+  host.runLater();
+  window.tick(20);
+  window.tick(20.2);
+  window.tick(20.4);
+  // Down again: 100,180, then 100,190, then 100,200, while the stack closes around it.
+  expect(log.takeStarting(Array<String>("frame", "clip", "opacity", "ticks", "remove"))).toEqual("ticks\nopacity 3 = 0%, animated 400ms linear\nframe 2 = 100,180 100x20\nframe 3 = 0,0 100x20\nframe 2 = 125,190 50x10\nframe 3 = -25,0 100x20\nframe 2 = 150,200 0x0\nframe 3 = -50,0 100x20\nremove 3 4\nticks end");
+}
+
+@thread(main)
+test "under animate, what comes in or goes keeps to its own way when more changes on it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const items = rt.signal(Array<String>());
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: toasts(items, 1) }));
+  host.runLater();
+  log.clear();
+  const linear = Animation({ duration: 0.4, curve: Curve.linear });
+  app.animate((): void => items.set(Array<String>("Deleted")), linear);
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.2);
+  log.clear();
+  app.animate((): void => items.set(Array<String>()), linear);
+  host.runLater();
+  window.tick(20);
+  window.tick(20.2);
+  // Halfway in, at 100,190, it leaves for 100,200, not 20 further down.
+  expect(log.takeStarting(Array<String>("frame", "remove"))).toEqual("frame 2 = 125,190 50x10\nframe 3 = -25,0 100x20\nframe 2 = 138,195 25x5\nframe 3 = -38,0 100x20");
+  app.animate((): void => items.set(Array<String>("Restored")), linear);
+  host.runLater();
+  window.tick(20.3);
+  // The next one opens the stack again (now at 138,195), and the old one still goes down: 100,198.
+  expect(log.takeStarting(Array<String>("frame 2", "frame 3", "remove"))).toEqual("frame 2 = 138,195 25x5\nframe 3 = -38,3 100x20");
+  window.tick(20.5);
+  expect(log.takeStarting(Array<String>("frame 2", "frame 3", "remove"))).toEqual("frame 2 = 119,188 63x13\nframe 3 = -19,12 100x20\nremove 3 4");
+}
+
+@thread(main)
+test "in a covered window, what comes in or goes is there or gone at once" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const items = rt.signal(Array<String>());
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: toasts(items, 1) }));
+  host.runLater();
+  host.windows[0].cover();
+  log.clear();
+  app.animate((): void => items.set(Array<String>("Deleted")), Animation());
+  host.runLater();
+  // It starts out of sight, as always, but both end in place.
+  expect(log.takeStarting(Array<String>("frame", "opacity", "remove"))).toEqual("opacity 3 = 0%\nframe 4 = 0,0 100x20\nframe 3 = -50,0 100x20\nopacity 3 = 100%\nframe 2 = 100,180 100x20\nframe 3 = 0,0 100x20");
+  app.animate((): void => items.set(Array<String>()), Animation());
+  host.runLater();
+  expect(log.takeStarting(Array<String>("frame 2", "remove"))).toEqual("frame 2 = 150,200 0x0\nremove 3 4");
+}
+
+@thread(main)
+test "a view that comes in shows even when it's moved at once before it began" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const open = rt.signal(false);
+  const edge = rt.signal(f32(0));
+  const content: View = Column({
+    style: move () => Style({ padding: Insets.all(edge.get()) }),
+    children: Array<View>(Show({ when: move () => open.get(), enter: Enter({ opacity: 0, y: 8 }), child: (): View => Text({ value: () => "Details" }) })),
+  });
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  host.runLater();
+  log.clear();
+  app.animate((): void => open.set(true), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  expect(log.takeStarting(Array<String>("frame", "opacity"))).toEqual("opacity 2 = 0%\nframe 2 = 0,8 100x20");
+  edge.set(10);
+  host.runLater();
+  expect(log.takeStarting(Array<String>("frame", "opacity"))).toEqual("opacity 2 = 100%\nframe 2 = 10,10 100x20");
 }
 
 @thread(main)
