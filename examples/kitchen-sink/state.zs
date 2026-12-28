@@ -8,7 +8,7 @@ import { Once } from "std/sync";
 import { delay } from "std/time";
 import { Position, Size } from "layout";
 import { AsyncMemo, NotReady, Signal } from "signals";
-import { WebViewRef, memo, signal } from "zapp";
+import { Rgb, WebViewRef, memo, signal } from "zapp";
 import { WindowRef } from "zapp/window";
 import { primaryScreen } from "zapp/screen";
 
@@ -41,6 +41,7 @@ export class AppState {
   newer: Signal<String>;        // the version it found, "" for none
   last: Signal<String>;         // the page's last line, sent over a channel
   theme: Signal<String>;        // one of themes.zs's names
+  accent: Signal<Rgb>;          // the Custom theme's, picked in the page
 
   // Call it once, after App.create().
   static function create(): AppState {
@@ -71,6 +72,7 @@ export class AppState {
       newer: signal(""),
       last: signal("What the page does shows here"),
       theme: signal("Platform"),
+      accent: signal(Rgb({ red: 0.05, green: 0.58, blue: 0.53 })),
     });
   }
 }

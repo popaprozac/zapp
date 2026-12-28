@@ -1,27 +1,46 @@
 // The looks the Themes topic offers. Each color has a light and a dark side;
-// what a theme leaves unset stays the platform's. The page's half of each is in
-// web/style.css.
+// what a theme leaves unset stays the platform's. The page gets the same colors
+// from pageTheme.
 @thread(main);
 
-import { Adaptive, Color, Rgb, Theme } from "zapp";
+import { Adaptive, Color, Rgb, Theme, cornerRadius } from "zapp";
 import { state } from "./state.zs";
 
 export function themeNames(): Array<String> {
-  return Array<String>("Platform", "Violet", "Amber");
+  return Array<String>("Platform", "Violet", "Amber", "Custom");
 }
 
 // A name's place in themeNames().
 export function themeAt(name: String): usize {
   if (name == "Violet") return 1;
   if (name == "Amber") return 2;
+  if (name == "Custom") return 3;
   return 0;
 }
 
 export function pickedTheme(): Theme {
-  const { theme } = state.get();
+  const { theme, accent } = state.get();
   if (theme.get() == "Violet") return violet();
   if (theme.get() == "Amber") return amber();
+  if (theme.get() == "Custom") return tinted(accent.get());
   return Theme({});
+}
+
+// The picked theme as CSS that sets web/style.css's variables; "" for the
+// platform's look, which leaves the page its own. Like the native half, it
+// gives way when the user asked the system for more contrast.
+export function pageTheme(): String {
+  const { theme } = state.get();
+  if (theme.get() == "Platform") return "";
+  const own = pickedTheme();
+  const card = css(own.surface);
+  return `@media (prefers-contrast: no-preference) { :root {
+    --accent: ${css(own.link)}; --fill: ${css(own.accent)}; --on-fill: ${ink(own.accent)};
+    --text: ${css(own.label)}; --muted: ${css(own.secondaryLabel)};
+    --page: ${css(own.background)}; --card: ${card}; --border: ${css(own.separator)};
+    --button: light-dark(${card}, ${css(own.fill)}); --field: light-dark(${card}, ${css(own.background)});
+    --corner: ${f64(cornerRadius())}px;
+  } }`;
 }
 
 function violet(): Theme {
@@ -54,10 +73,61 @@ function amber(): Theme {
   });
 }
 
+// A whole theme from one color: it tints the backgrounds, and the text is a
+// shade of it dark or light enough to read. The corner is the platform's.
+function tinted(accent: Rgb): Theme {
+  const white = rgb(255, 255, 255);
+  const black = rgb(12, 12, 14);
+  return Theme({
+    accent: Color.rgb(accent),
+    background: pair(mix(accent, white, 0.94), mix(accent, black, 0.9)),
+    surface: pair(white, mix(accent, black, 0.82)),
+    separator: pair(mix(accent, white, 0.8), mix(accent, black, 0.66)),
+    fill: pair(mix(accent, white, 0.86), mix(accent, black, 0.7)),
+    label: pair(mix(accent, black, 0.85), mix(accent, white, 0.92)),
+    secondaryLabel: pair(mix(accent, rgb(90, 90, 96), 0.8), mix(accent, rgb(180, 180, 188), 0.8)),
+    link: pair(mix(accent, black, 0.45), mix(accent, white, 0.45)),
+  });
+}
+
+// `color` with `amount` of `other` in it.
+function mix(color: Rgb, other: Rgb, amount: f64): Rgb {
+  return Rgb({
+    red: color.red + (other.red - color.red) * amount,
+    green: color.green + (other.green - color.green) * amount,
+    blue: color.blue + (other.blue - color.blue) * amount,
+  });
+}
+
 function pair(light: Rgb, dark: Rgb): Color {
   return Color.adaptive(Adaptive({ light: light, dark: dark }));
 }
 
 function rgb(red: f64, green: f64, blue: f64): Rgb {
   return Rgb({ red: red / 255, green: green / 255, blue: blue / 255 });
+}
+
+function css(color: Option<Color>): String {
+  match (color ?? Color.clear) {
+    rgb(value) => return cssRgb(value);
+    adaptive(sides) => return `light-dark(${cssRgb(sides.light)}, ${cssRgb(sides.dark)})`;
+    _ => return "transparent";
+  }
+}
+
+function cssRgb(color: Rgb): String {
+  return `rgb(${color.red * 100}% ${color.green * 100}% ${color.blue * 100}%)`;
+}
+
+// Black or white, as Zapp picks what's drawn on an accent.
+function ink(accent: Option<Color>): String {
+  match (accent ?? Color.clear) {
+    rgb(value) => return inkOn(value);
+    adaptive(sides) => return `light-dark(${inkOn(sides.light)}, ${inkOn(sides.dark)})`;
+    _ => return "inherit";
+  }
+}
+
+function inkOn(color: Rgb): String {
+  return color.red * 0.299 + color.green * 0.587 + color.blue * 0.114 > 0.6 ? "#000" : "#fff";
 }
