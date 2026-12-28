@@ -1196,7 +1196,11 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 - `Checkbox` and `Switch` take a `tint: () => Color`, their color while on,
   and Zapp then draws them, as a `Pressable`. In the theme's look that color
   is its accent, also on macOS, where the platform's own keep the user's. A
-  screen reader still meets a checkbox or a switch that's on or off.
+  screen reader still meets a checkbox or a switch that's on or off. The
+  switch's knob can be dragged as well as clicked. It follows the pointer, and
+  let go, it springs to the end it was thrown towards, or to the nearer one
+  after a slow release. The platform tells where the pointer is while it holds
+  a pressable (`trackPointer`), and a press becomes a drag after 4 points.
 - As with a button, all four are the platform's while the user has the
   system's contrast setting on, and change in open windows with the theme.
 

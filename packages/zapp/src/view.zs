@@ -9,8 +9,10 @@ import { thread } from "std/thread";
 import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
+import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
+import { Drag } from "./drag.zs";
+import { mostSpeed } from "./motion.zs";
 import { Mounted, Presentation, Slide, View, WindowTree } from "./mount.zs";
 import { inkOn } from "./theme.zs";
 import { Icon } from "./icon.zs";
@@ -1956,7 +1958,9 @@ struct SwitchLook implements View {
 }
 
 // A switch in a theme: a track that fills with the accent, or its tint, and a
-// knob that slides along it.
+// knob that slides along it. The user can drag the knob too: it follows the
+// pointer, and let go, it goes on to the end it was thrown towards, or the
+// nearer one.
 @thread(main)
 function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch): Node {
   const value = toggle.value;
@@ -1965,16 +1969,32 @@ function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch):
   const shade = toggle.tint ?? (): Color => Color.accent;
   const size = toggle.size ?? (): ControlSize => ControlSize.regular;
   const sizeOf = size;
+  const fullSize = size;
+  const dragSize = size;
   const enabled = toggle.enabled;
+  const taken = toggle.enabled;
   const given = toggle.style;
+  const drag = new Drag();
+  const pressing = drag;
+  const slide = new Slide({ how: Animation({ duration: slideTime, curve: Curve.spring(0) }), held: false, speed: 0 });
+  const knob = slide;
+  const rt = tree.runtime();
+  const held = rt.signal(f32(-1));   // how far along the knob is while it's dragged; -1 while it isn't
+  const shown = held;
+  const placed = held;
   const pressable = Pressable({
-    onPress: move (): void => value.set(!value.peek()),
-    content: move (state: PressState): View => Knob({ size: size }),
+    onPress: move (): void => {
+      if (!pressing.dragging()) value.set(!value.peek());
+    },
+    content: move (state: PressState): View => Knob({ size: size, slide: knob }),
     box: move (state: PressState): Box => {
-      const base = Box({ background: Color.tertiaryLabel, radius: 99, transition: Animation({ duration: slideTime }) });
-      const on = try enabled();
-      const opacity = on ? (state.pressed() ? f32(0.75) : f32(1)) : f32(0.4);
-      if (!filled.get()) return Box({ ...base, opacity: opacity });
+      const base = Box({ background: Color.tertiaryLabel, radius: 99, transition: Animation({ duration: 0.15 }) });
+      const works = try enabled();
+      const at = shown.get();
+      const opacity = works ? (state.pressed() || at >= 0 ? f32(0.75) : f32(1)) : f32(0.4);
+      const asked = try fullSize();
+      const on = at < 0 ? filled.get() : at > markOf(asked) / 2;
+      if (!on) return Box({ ...base, opacity: opacity });
       const fill = try shade();
       return Box({ ...base, background: copy fill, opacity: opacity });
     },
@@ -1989,22 +2009,62 @@ function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch):
       }
       const asked = try sizeOf();
       const side = markOf(asked);
-      return Style({ ...own, width: Length.fixed(side * 2 + 4), height: Length.fixed(side + 4), padding: Insets.all(2), alignX: along.get() ? Align.end : Align.start });
+      const at = placed.get();
+      const sides = at < 0 ? Insets.all(2) : Insets({ top: 2, right: 2, bottom: 2, left: 2 + at });
+      return Style({ ...own, width: Length.fixed(side * 2 + 4), height: Length.fixed(side + 4), padding: sides, alignX: at < 0 && along.get() ? Align.end : Align.start });
     },
   });
   const node = pressable.mountAs(inout tree, parent, PressableRole.toggle);
   match (tree.viewOf(node)) {
-    some(view) => tree.bindOn(view, toggle.value);
+    some(view) => {
+      tree.bindOn(view, toggle.value);
+      const settle = tree.settle;
+      const dragged = toggle.value;
+      tree.native.trackPointer(view, move (step: PointerStep): void => {
+        if (!drag.follow(step)) return;
+        const asked = attempt dragSize();
+        const side = match (asked) {   // how far the knob goes, too
+          success(size) => markOf(size);
+          failure(error) => markOf(ControlSize.regular);
+        };
+        const wanted = (dragged.peek() ? side : f32(0)) + step.x;
+        const at = wanted < 0 ? f32(0) : wanted > side ? side : wanted;
+        let sliding = slide;
+        sliding.held = !step.ended;
+        if (!step.ended) {
+          held.set(at);
+          settle();
+          return;
+        }
+        // Where it would coast to in a moment decides, but for one disabled
+        // while it was held.
+        const works = attempt taken();
+        const free = match (works) {
+          success(yes) => yes;
+          failure(error) => false;
+        };
+        const on = free ? at + drag.speed() * 0.15 > side / 2 : dragged.peek();
+        const left = (on ? side : f32(0)) - at;
+        const most = mostSpeed(left, slideTime);   // any faster, and it would leave the track
+        const speed = drag.speed();
+        sliding.speed = left * speed <= 0 ? f32(0) : (left > 0 ? speed > most : speed < most) ? most : speed;
+        held.set(-1);
+        if (dragged.peek() != on) dragged.set(on);
+        settle();
+        sliding.speed = 0;
+      });
+    }
     none => {}
   }
   return node;
 }
 
-const slideTime: f64 = 0.15;
+const slideTime: f64 = 0.25;
 
 @thread(main)
 struct Knob implements View {
   size: @thread(main) () => ControlSize throws NotReady;
+  slide: Slide;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const size = this.size;
@@ -2017,7 +2077,7 @@ struct Knob implements View {
       return Style({ width: Length.fixed(side), height: Length.fixed(side) });
     }));
     tree.place(node, view);
-    tree.slide(new Slide({ how: Animation({ duration: slideTime }), held: false, speed: 0 }));
+    tree.slide(this.slide);
     return node;
   }
 }
