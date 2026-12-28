@@ -61,6 +61,38 @@ export function pageFile(in address: String): Option<String> {
   }
 }
 
+// Where a file on the web is, for a download.
+export struct Place {
+  secure: boolean;
+  host: String;
+  port: u16;
+  path: String;
+}
+
+export function placeOf(in address: String): Place throws String {
+  const secure = address.startsWith("https://");
+  if (!secure && !address.startsWith("http://")) throw "it isn't a web address";
+  const start: usize = secure ? 8 : 7;
+  let slash = start;
+  while (slash < address.byteLength && address.byteAt(slash) != 47) { slash = slash + 1; }   // "/"
+  let colon = start;
+  while (colon < slash && address.byteAt(colon) != 58) { colon = colon + 1; }   // ":"
+  let port: u32 = secure ? 443 : 80;
+  if (colon < slash) {
+    port = 0;
+    let index = colon + 1;
+    while (index < slash) {
+      const digit = address.byteAt(index);
+      if (digit < 48 || digit > 57 || port > 6553) throw "its port is wrong";
+      port = port * 10 + u32(digit - 48);
+      index = index + 1;
+    }
+    if (port > 65535) throw "its port is wrong";
+  }
+  const path = slash == address.byteLength ? "/" : address.copyBytes(slash, address.byteLength);
+  return Place({ secure: secure, host: address.copyBytes(start, colon), port: u16(port), path: path });
+}
+
 // The Content-Type a file is served with. Module scripts and stylesheets need
 // theirs exact; the browser works the rest out from the bytes.
 export function contentType(in path: String): String {
@@ -99,7 +131,7 @@ function endOf(in address: String, start: usize, host: boolean): usize {
 }
 
 // 0 to 15; more when it isn't a hex digit.
-function hexDigit(byte: u8): u8 {
+export function hexDigit(byte: u8): u8 {
   if (byte >= 48 && byte <= 57) return byte - 48;
   const letter = byte | 32;
   if (letter >= 97 && letter <= 102) return letter - 87;

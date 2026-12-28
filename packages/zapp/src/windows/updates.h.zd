@@ -1,0 +1,53 @@
+// What the headers can't say: which handles the caller closes and how, which
+// arguments are always the same, and which bytes go with which length.
+declare module "updates.h" {
+  export function CopyFileW(in lpExistingFileName: _, in lpNewFileName: _, bFailIfExists: _ { fixed 0; }): _;
+
+  export function WinHttpOpen(in agent: _, access: _, proxy: null, bypass: null, flags: _ { fixed 0; }): _ | null {
+    deinit WinHttpCloseHandle;
+  }
+  export function WinHttpConnect(in session: _, in server: _, port: _, reserved: _ { fixed 0; }): _ | null {
+    deinit WinHttpCloseHandle;
+  }
+  export function WinHttpOpenRequest(in connection: _, verb: null, in object: _, version: null, referrer: null, types: null, flags: _): _ | null {
+    deinit WinHttpCloseHandle;
+  }
+  export function WinHttpSendRequest(in request: _, headers: null, headersLength: _ { fixed 0; }, body: null, bodyLength: _ { fixed 0; }, total: _ { fixed 0; }, context: _ { fixed 0; }): _;
+  export function WinHttpReceiveResponse(in request: _, reserved: null): _;
+  export function WinHttpReadData(in request: _, inout buffer: _, size: _, out read: _): _ {
+    project inout room: Slice<u8> { data buffer; length size; }
+  }
+
+  export function BCryptOpenAlgorithmProvider(out phAlgorithm: _ | null { deinit BCryptCloseAlgorithmProvider; }, in pszAlgId: _, pszImplementation: null, dwFlags: _ { fixed 0; }): void throws _ {
+    success 0;
+  }
+  export function BCryptCloseAlgorithmProvider(move hAlgorithm: _, dwFlags: _ { fixed 0; }): _;
+  export function BCryptHash(in hAlgorithm: _, pbSecret: null, cbSecret: _ { fixed 0; }, in pbInput: _, cbInput: _, inout pbOutput: _, cbOutput: _): void throws _ {
+    success 0;
+    project bytes: Slice<u8> { data pbInput; length cbInput; }
+    project inout made: Slice<u8> { data pbOutput; length cbOutput; }
+  }
+  export function BCryptImportKeyPair(in hAlgorithm: _, hImportKey: null, in pszBlobType: _, out phKey: _ | null { deinit BCryptDestroyKey; }, in pbInput: _, cbInput: _, dwFlags: _ { fixed 0; }): void throws _ {
+    success 0;
+    project blob: Slice<u8> { data pbInput; length cbInput; }
+  }
+  export function BCryptVerifySignature(in hKey: _, pPaddingInfo: null, in pbHash: _, cbHash: _, in pbSignature: _, cbSignature: _, dwFlags: _ { fixed 0; }): void throws _ {
+    success 0;
+    project hashed: Slice<u8> { data pbHash; length cbHash; }
+    project signed: Slice<u8> { data pbSignature; length cbSignature; }
+  }
+
+  export function CreateDecompressor(Algorithm: _, AllocationRoutines: null, out DecompressorHandle: _ | null { deinit CloseDecompressor; }): _;
+  export function CloseDecompressor(move DecompressorHandle: _): _;
+  export function Decompress(in DecompressorHandle: _, in CompressedData: _, CompressedDataSize: _, inout UncompressedBuffer: _, UncompressedBufferSize: _, out UncompressedDataSize: _): _ {
+    project packed: Slice<u8> { data CompressedData; length CompressedDataSize; }
+    project inout plain: Slice<u8> { data UncompressedBuffer; length UncompressedBufferSize; }
+  }
+
+  export function win_update_here(): _ {
+    borrowed;
+  }
+  export function win_http_status(in request: _): _;
+  export function win_update_unpack(in setup: _, in folder: _): _;
+  export function win_update_install(in app: _, in version: _, in exe: _): _;
+}

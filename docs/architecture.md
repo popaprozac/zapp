@@ -141,7 +141,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | Updates |
+| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, asking its windows before the user logs out, and updates (`zapp/updates`) | |
 
 - `core.h` defines the functions `src/shared/native.h` declares, `island.h`
   has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
@@ -152,7 +152,8 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   taskbar button's badge and menu, and `setup.h` installing the app. `look.zs`, `page.zs`, `texts.zs`, `toast.zs`
   and `words.zs` are Windows' part of `src/shared/system.zs`.
 - `pages.zs` is WebView2's part, in Z: it opens each page, answers its events
-  and requests, and runs its scripts. `pages.h` has the few calls between it and
+  and requests, and runs its scripts. `updates.zs` downloads, checks and
+  prepares an update. `pages.h` has the few calls between it and
   `page.h`. What Z can't write yet stays in C: a COM object with properties,
   which WebView2 needs to know the `zapp` scheme, and a request answered from
   another thread, in `devserver.h`.
@@ -2443,6 +2444,27 @@ only through grants (below).
   - The address is `Info.plist`'s `ZappUpdates`, which only a signed `zapp
     package` writes: an ad hoc signature names one exact build, so nothing
     could replace it.
+
+  On Windows, in `src/windows/updates.zs`:
+  - An app needs no certificate there, so the listing is signed with the app's
+    own key. `readListing` checks that with Windows' ECDSA, and that it's this
+    app's listing for this kind of PC. It has the hash of each file, which is
+    checked before the file is used, and of the app they make, which is checked
+    last.
+  - A download is WinHTTP on a thread of its own, through the proxy Windows
+    uses. It tells how much has come through a channel, ten times a second.
+  - Another thread copies the running app and patches the copy, or unpacks the
+    app that's in the setup, without running any of it. That's in
+    `%LOCALAPPDATA%\Programs\<app.id>.update`, beside the app, so the swap is
+    a rename. A copy that quit halfway leaves it, and the next check clears it.
+  - An open .exe can't be replaced, so installing starts a copy of the running
+    one, `setup.h`'s, and `run()` returns. The copy waits for the app to end,
+    renames the two folders, starts the new version, and waits until it handles
+    events and for 1.5 seconds more. If it ends or takes more than 30 seconds,
+    the old folder comes back and starts again, and the version goes in
+    `ZappFailedUpdate`, beside what Settings lists, so it isn't offered again.
+  - Only the copy a setup installed takes updates. The address and the key are
+    in its .exe, where `zapp package` puts them.
 - `zapp/grants` turns them into commands a bridge lists in `commands`, one
   per call so a bridge grants exactly what its page needs:
   `clipboardReadText()`, `clipboardWriteText()`, `shellOpenURL()`,
@@ -2677,8 +2699,7 @@ only through grants (below).
   `app.name` may have characters a Windows file name can't; they're hyphens
   there. `z.json` names one platform, so an app whose target says
   `"platform": "macos"` stops with an error there; `zapp create` on Windows
-  leaves it out. `app.dock` in `zapp.json` does nothing on Windows, and apps
-  there take no updates.
+  leaves it out. `app.dock` in `zapp.json` does nothing on Windows.
 - On Linux, `zapp build` makes a folder, `build/linux/<name>`, since z's own
   executable can be `build/<name>`. It has the executable, `app-id`,
   `app-version` and `url-schemes` if the app has them, each `build.resources` folder, `app.icon` as `<app.id>.png`, and `<app.id>.desktop`,
@@ -2722,9 +2743,7 @@ only through grants (below).
   certificate on Windows, so the listing is what's signed, with a P-256 key
   `zapp update-key` makes (`src/key.ts`). It has the hash of each file, and of
   the app they make. The .exe's resources have the listing's address and the
-  key's public half. `setup.h` can put an update in the app's place, and the old
-  version back if the new one doesn't start, but nothing in an app downloads one
-  or calls that yet.
+  key's public half.
 - On Linux, `zapp package` makes `build/<name> <version>.deb`. `src/deb.ts` puts
   the folder `zapp build` made in `/opt/<app.id>`, with a `.desktop` file for that
   place. `dpkg-shlibdeps` reads the executable and names the packages it needs,

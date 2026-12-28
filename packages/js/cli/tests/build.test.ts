@@ -351,7 +351,7 @@ test("on Windows, with a key, zapp package makes a signed listing of the setup a
     await make();
     expect(script()).toContain(`  4, "${at}/update-${kind}.json"\n  5, "${half}"\n`);
     const first = release();
-    expect(first).toMatchObject({ for: `dev.zapp.notes/update-${kind}.json`, version: "1.2.0", exe: "My Notes.exe", file: `My-Notes-1.2.0-${kind}-Setup.exe`, app: appHash(join(folder, "build", "My Notes")) });
+    expect(first).toMatchObject({ listing: `dev.zapp.notes/update-${kind}.json`, version: "1.2.0", exe: "My Notes.exe", file: `My-Notes-1.2.0-${kind}-Setup.exe`, app: appHash(join(folder, "build", "My Notes")) });
     expect(first.patch).toBeUndefined();
     expect(readFileSync(join(updates, first.file))).toEqual(readFileSync(join(folder, "build", "My Notes 1.2.0 Setup.exe")));
 

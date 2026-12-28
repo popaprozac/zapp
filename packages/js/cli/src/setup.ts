@@ -78,7 +78,7 @@ export async function packageSetup(folder: string, options: PackageOptions): Pro
         return { file, size: bytes.length, sha256: sha256(bytes) };
       };
       const version = settings!.version!;
-      const release: Release = { for: `${settings!.id}/${listingName}`, version, minimumSystem: oldestWindows, app: appHash(app), exe, ...add("setup.exe", `${name}-${version}-${system}-Setup.exe`) };
+      const release: Release = { listing: `${settings!.id}/${listingName}`, version, minimumSystem: oldestWindows, app: appHash(app), exe, ...add("setup.exe", `${name}-${version}-${system}-Setup.exe`) };
       const smaller = patch && statSync(join(work, "patch.update")).size < release.size!;
       if (smaller) release.patch = { version: last!.release.version, ...add("patch.update", `${name}-${last!.release.version}-to-${version}-${system}.update`) };
       else if (!last) log("[updates] app.updates has no release for this kind of PC yet, so there's no patch");
