@@ -5,7 +5,7 @@ import { OnceLifetime } from "std/sync";
 import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame } from "layout";
-import { Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
+import { Accent, Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { NotificationClick } from "../platform.zs";
 import { Dialogs, publishDialogs } from "./dialog.zs";
@@ -18,7 +18,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { clickOn } from "./notice.zs";
-import { answerText, badgeText, eventText, keyCode, screenName } from "./system.zs";
+import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, screenName } from "./system.zs";
 import { SharedTray } from "./tray.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -163,6 +163,23 @@ export class SharedHost implements Host {
 
   function appearance(): Appearance {
     return native.zapp_dark() != 0 ? Appearance.dark : Appearance.light;
+  }
+
+  function highContrast(): boolean {
+    return native.zapp_contrast() != 0;
+  }
+
+  function setAccent(inout this, in accent: Option<Accent>): boolean {
+    const look = match (in accent) {
+      some(own) => accentLook(in own, native.zapp_dark() != 0);
+      none => "";
+    };
+    native.zapp_accent(look);
+    return true;
+  }
+
+  function cornerRadius(): f32 {
+    return cardCorner;
   }
 
   function screens(): Array<Screen> {

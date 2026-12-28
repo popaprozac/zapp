@@ -33,6 +33,15 @@ export function nsColor(in color: Color): WebKit.NSColor {
   }
 }
 
+// null for the control's own color.
+@thread(main)
+export function tintColor(in color: Option<Color>): WebKit.NSColor | null {
+  match (in color) {
+    some(tint) => return nsColor(in tint);
+    none => return null;
+  }
+}
+
 @thread(main)
 function srgb(in value: Rgb): WebKit.NSColor {
   return WebKit.NSColor.colorWithSRGBRed(value.red, green: value.green, blue: value.blue, alpha: value.alpha);

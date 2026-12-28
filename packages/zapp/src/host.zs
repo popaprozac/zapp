@@ -66,6 +66,12 @@ export trait Host {
   function isActive(): boolean;          // the app is in front
   function appearance(): Appearance;
   function screens(): Array<Screen>;     // the primary one first
+  function highContrast(): boolean;      // the user asked for more contrast; `changed` hears it too
+  // The accent of the platform's own controls, in place of the user's; none
+  // for the user's. False: the platform has none for a whole app (macOS), so
+  // Zapp tints each primary button, slider and segmented control.
+  function setAccent(inout this, in accent: Option<Accent>): boolean;
+  function cornerRadius(): f32;          // a card's, on this system
 }
 
 // The system's light or dark look, which Adaptive colors follow.
@@ -262,6 +268,24 @@ export struct Rgb {
 export struct Adaptive {
   light: Rgb;
   dark: Rgb;
+}
+
+// An app's accent and what's drawn on it.
+export struct Accent {
+  color: Adaptive;
+  on: Adaptive;
+}
+
+export function isClear(in color: Color): boolean {
+  match (in color) {
+    clear => return true;
+    _ => return false;
+  }
+}
+
+// Whether black reads better on `color` than white.
+export function isLight(color: Rgb): boolean {
+  return color.red * 0.299 + color.green * 0.587 + color.blue * 0.114 > 0.6;
 }
 
 // How a container is painted. The border draws inside its frame and the
@@ -467,6 +491,8 @@ export trait NativeWindow {
   // Keyboard navigation on). False: the window takes it back.
   function setFocus(view: ViewId, focused: boolean): void;
   function content(): ViewId;
+  // Before any text: the family of text without one of its own.
+  function setFontFamily(inout this, in family: String): void;
   // The sidebar or inspector the spec asked for: a view laid out on its own,
   // `resized` after its size changes. The user can hide it; state() says
   // whether it shows.
@@ -634,7 +660,8 @@ export trait NativeWindow {
   // A choice's options, when they differ; whether they did.
   function setOptions(view: ViewId, in options: Array<String>): boolean;
   function setSelection(view: ViewId, index: usize): void;      // a choice's, a list's or a tab view's; past its options or rows, none (a tab view keeps its tab)
-  // A container's paint. With an animation, its opacity changes over it.
+  // A container's paint, or the content's: then only the window's background,
+  // the platform's when clear. With an animation, its opacity changes over it.
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void;
   function setFont(view: ViewId, in font: Font): void;           // a text's, or an image's symbol's size and weight
   function setTextColor(view: ViewId, in color: Color): void;    // a text's
@@ -644,9 +671,9 @@ export trait NativeWindow {
   function setLines(view: ViewId, lines: u32): void;
   function setButtonKind(view: ViewId, kind: ButtonKind): void;  // a button's
   function setControlSize(view: ViewId, size: ControlSize): void;   // a control's
-  // A button's bezel color, a plain button's title color, or an image's
-  // symbol's color.
-  function setTint(view: ViewId, in color: Color): void;
+  // A button's bezel color, a plain button's title color, a slider's filled
+  // part, or an image's symbol's color; none for the platform's.
+  function setTint(view: ViewId, in color: Option<Color>): void;
   // What an image shows. One that can't be found shows nothing and logs a
   // line.
   function setImage(view: ViewId, in source: ImageSource): void;

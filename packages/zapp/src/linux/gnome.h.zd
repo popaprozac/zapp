@@ -18,7 +18,6 @@ declare module "gnome.h" {
   export type WebKitUserScript { share webkit_user_script_ref; deinit webkit_user_script_unref; }
   export function GTK_INVALID_LIST_POSITION(): _;
   export function G_TYPE_INT(): _;
-  export function adw_accent_color_to_rgba(self: _, out rgba: _): _;
   export function adw_alert_dialog_add_response(in self: _, in id: _, in label: _): _;
   export function adw_alert_dialog_choose_finish(in self: _, in result: _): _ { borrowed; }
   export function adw_alert_dialog_choose_then(in self: _, in parent: _ | null, cancellable: null, move callback: _, user_data: _, release: _): _ {
@@ -50,10 +49,13 @@ declare module "gnome.h" {
   export function adw_header_bar_set_decoration_layout(in self: _, in layout: _): _;
   export function adw_init(): _;
   export function adw_spinner_new(): _ { unclaimed; }
-  export function adw_style_manager_get_accent_color(in self: _): _;
   export function adw_style_manager_get_dark(in self: _): _;
   export function adw_style_manager_get_default(): _ { borrowed; }
+  export function adw_style_manager_get_high_contrast(in self: _): _;
   export function adw_style_manager_on_notify_dark(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, in what: _, data: _) => _; }
+  }
+  export function adw_style_manager_on_notify_high_contrast(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, in what: _, data: _) => _; }
   }
   export function adw_toggle_group_add(in self: _, move toggle: _): _;

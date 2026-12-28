@@ -130,6 +130,7 @@ static void *win_present_make(win_window *w, int32_t view, int32_t kind);
 static void win_present_close(win_window *w, int32_t view);
 static int32_t win_sheet_front(win_window *w);
 static void *win_load(const wchar_t *xaml);
+static void *win_read_style(const char *xaml);
 static ICanvasStatics *win_canvas;
 static IXamlReaderStatics *win_reader;
 static BOOL (WINAPI *win_translate)(const MSG *);
@@ -156,6 +157,16 @@ static bool win_runtime(void) {
     if (SUCCEEDED(look(NULL, families[i], 0, 0, 0, NULL, 0, &dependency)) && SUCCEEDED(use(dependency, 0, 0, &context, &name))) return true;
   }
   return false;
+}
+
+// App.theme's accent: a ResourceDictionary, the last of the app's, which WinUI
+// looks in first.
+static char *win_accent;
+static void *win_looks;       // the app's dictionaries, once WinUI has started
+static void win_accent_add(void) {
+  void *look = win_accent && *win_accent ? win_read_style(win_accent) : NULL;
+  if (look) win_list(win_looks)->append(win_looks, win_as(look, &ID_IResourceDictionary));
+  win_release(look);
 }
 
 static void win_xaml_start(void) {
@@ -200,6 +211,8 @@ static void win_xaml_start(void) {
   win_failed("load WinUI's styles", win_list(merged)->append(merged, win_as(styles, &ID_IResourceDictionary)));
   win_canvas = win_factory(L"Microsoft.UI.Xaml.Controls.Canvas", &ID_ICanvasStatics);
   win_reader = win_factory(L"Microsoft.UI.Xaml.Markup.XamlReader", &ID_IXamlReaderStatics);
+  win_looks = merged;
+  win_accent_add();
   win_translate = (void *)GetProcAddress(LoadLibraryW(L"Microsoft.UI.Windowing.Core.dll"), "ContentPreTranslateMessage");
 }
 

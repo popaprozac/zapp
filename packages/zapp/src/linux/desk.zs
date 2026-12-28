@@ -180,6 +180,7 @@ internal class Desk {
   readonly loop: gnome.GMainLoop;
   readonly sheet: gnome.GObject;         // the style sheet with every rule
   rules: Array<String>;
+  accent: String;                        // zapp_accent's, or ""
   said: Array<String>;
   token: String;                         // the desktop's leave to come to the front, from the last click
   begun: boolean;                        // the desktop knows the app has started
@@ -210,7 +211,7 @@ internal function openDesk(): void {
   const sheet = gnome.gtk_css_provider_new();
   const tray = new LinuxTray({ connection: Option.none, shown: false, menu: new LinuxServed({ menu: 0, opens: true, changes: 1, marks: true }), icon: "", drawn: false, tip: "", title: "" });
   const icon = new LinuxIcon({ menu: new LinuxServed({ menu: 0, opens: false, changes: 1, marks: false }), badge: "", told: false });
-  const made = new Desk({ windows: Array<Option<LinuxWindow>>(Option.none), listener: Option.none, told: "", number: 0, place: 0, got: "", rows: Array<Option<LinuxRow>>(), waiting: Array<i32>(), filling: -1, dragged: -1, menus: Array<Option<LinuxMenu>>(Option.none), bar: 0, showing: Option.none, popped: 0, picked: -1, waits: false, dialog: Option.none, dialogs: 0, stores: Array<Store>(), request: Option.none, server: Option.none, quiet: 0, loop: loop, sheet: sheet, rules: Array<String>(), said: Array<String>(), token: "", begun: false, bus: Option.none, notices: Array<Notice>(), hears: false, portal: false, globals: Array<Global>(), sessions: 0, session: "", asked: "", client: "", leaves: 0, leaving: false, tray: tray, icon: icon, life: Option.none });
+  const made = new Desk({ windows: Array<Option<LinuxWindow>>(Option.none), listener: Option.none, told: "", number: 0, place: 0, got: "", rows: Array<Option<LinuxRow>>(), waiting: Array<i32>(), filling: -1, dragged: -1, menus: Array<Option<LinuxMenu>>(Option.none), bar: 0, showing: Option.none, popped: 0, picked: -1, waits: false, dialog: Option.none, dialogs: 0, stores: Array<Store>(), request: Option.none, server: Option.none, quiet: 0, loop: loop, sheet: sheet, rules: Array<String>(), accent: "", said: Array<String>(), token: "", begun: false, bus: Option.none, notices: Array<Notice>(), hears: false, portal: false, globals: Array<Global>(), sessions: 0, session: "", asked: "", client: "", leaves: 0, leaving: false, tray: tray, icon: icon, life: Option.none });
   let kept = made;
   kept.life = Option.some(root.initialize(move made));
   loadRules();
@@ -345,12 +346,14 @@ internal function partsOf(in text: String, separator: u8): Array<String> {
 
 // Every style is one rule, by a class named for its place. The same style is
 // the same class, so an app has few.
-function loadRules(): void {
+internal function loadRules(): void {
   const all = desk();
   let sheet = TextBuffer();
+  sheet.append(all.accent);
   sheet.append(".zapp-line{background-image:linear-gradient(@borders,@borders);background-size:1px 100%;background-position:center;background-repeat:no-repeat;}");
   sheet.append(".zapp-list{background:transparent;}.zapp-list>row{padding:0 14px;min-height:0;border-radius:6px;}");
-  sheet.append(".zapp-focus:focus-visible{outline:2px solid alpha(@accent_color,0.6);outline-offset:-2px;}");
+  sheet.append(".zapp-focus:focus-visible{outline:2px solid alpha(var(--accent-color),0.6);outline-offset:-2px;}");
+  sheet.append(".zapp-ring{color:var(--accent-bg-color);}");
   let index: usize = 0;
   while (index < all.rules.length) {
     sheet.append(`\n.z${index}{${all.rules[index]}}`);

@@ -7,7 +7,7 @@ import objc from "std/objc";
 import { thread } from "std/thread";
 import UN from "UserNotifications/UserNotifications.h";
 import WebKit from "WebKit/WebKit.h";
-import { Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
+import { Accent, Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
 import { NotificationClick } from "../platform.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { addFontFile } from "./font.zs";
@@ -33,6 +33,7 @@ export class MacHost implements Host {
   private sleepObserver: objc.Object | null;
   private wakeObserver: objc.Object | null;
   private themeObserver: objc.Object | null;
+  private contrastObserver: objc.Object | null;
 
   constructor() {
     this.bar = Option.none;
@@ -45,6 +46,7 @@ export class MacHost implements Host {
     this.sleepObserver = null;
     this.wakeObserver = null;
     this.themeObserver = null;
+    this.contrastObserver = null;
     // A bare executable, as z build makes, has no Dock icon until this.
     const application = WebKit.NSApplication.sharedApplication;
     if (!agentApp()) application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
@@ -119,6 +121,8 @@ export class MacHost implements Host {
     const workspace = WebKit.NSWorkspace.sharedWorkspace.notificationCenter;
     this.sleepObserver = workspace.addObserverForName(WebKit.NSWorkspaceWillSleepNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => sleeping());
     this.wakeObserver = workspace.addObserverForName(WebKit.NSWorkspaceDidWakeNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => woke());
+    const contrasts = changed;
+    this.contrastObserver = workspace.addObserverForName(WebKit.NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => contrasts());
     // shortcut: AppKit has no notification for effectiveAppearance changing,
     // only KVO, which Z can't observe yet; this is the system's own, by its
     // undocumented name. NSApp's appearance updates after it, so read on the
@@ -137,6 +141,20 @@ export class MacHost implements Host {
 
   function appearance(): Appearance {
     return currentAppearance();
+  }
+
+  function highContrast(): boolean {
+    return WebKit.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+  }
+
+  // AppKit reads an app's accent from its bundle alone, and uses it only for
+  // a user who chose no accent of their own.
+  function setAccent(inout this, in accent: Option<Accent>): boolean {
+    return false;
+  }
+
+  function cornerRadius(): f32 {
+    return 10;
   }
 
   function screens(): Array<Screen> {

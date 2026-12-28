@@ -21,6 +21,7 @@ declare module "native.h" {
   export function zapp_screen_name(screen: _): _ {
     borrowed;
   }
+  export function zapp_accent(in look: _): _;
   export function zapp_title(window: _, in title: _): _;
   export function zapp_text(window: _, view: _, in text: _): _;
   export function zapp_placeholder(window: _, view: _, in text: _): _;

@@ -40,6 +40,13 @@ function familyFont(in spec: CustomFont): WebKit.NSFont {
   return WebKit.NSFont.systemFontOfSize(size);
 }
 
+// `font` in another family, as close to its weight as that has; `font` itself
+// when the family isn't installed or added (App.fonts).
+@thread(main)
+export function inFamily(font: WebKit.NSFont, in family: String): WebKit.NSFont {
+  return WebKit.NSFontManager.sharedFontManager.convertFont(font, toFamily: copy family);
+}
+
 // AppKit's 26, 22, 17, 13 bold, 13, 12, and 10 point styles.
 function nsTextStyle(style: TextStyle): WebKit.NSString {
   match (style) {

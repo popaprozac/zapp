@@ -12,6 +12,8 @@ git ignores.
 - `components/` has the views those use as tags (`<Card>`, `<FormRow>`).
 - `web/` is the page, with a `<section>` for each of its cards.
 - `state.zs` is plain Z for the state the whole app shares.
+- `themes.zs` has the looks the Themes topic offers, and `web/style.css` the
+  page's half of each.
 
 On macOS it keeps running with no windows: its Dock icon then opens the main
 window again, rebuilt from its named window with the values its signals kept,
@@ -44,6 +46,11 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   whose Fade and Spread use `animate`, text in the bundled Space Grotesk font, and
   a color for each appearance. The page has its own native context menus, and
   a drag region that moves the window.
+- **Themes**: the app as the platform looks, or in one of two themes of its
+  own, given to `app.theme`. The picker and the page's buttons share a signal,
+  so every open window and the page change together. The cards below show the
+  platform's own controls in the theme's accent, and the color names a theme
+  gives new values. It starts as the platform looks.
 - **Windows**: opens the windows below by the names `app.windows()` gave them,
   with `openWindow` from `zapp/window` on one side and from
   `@zapp/client/window` on the other. The page's Sticky Note button is refused:

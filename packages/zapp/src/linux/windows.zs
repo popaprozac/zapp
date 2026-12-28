@@ -5,7 +5,7 @@ import { build } from "std/build";
 import math from "std/math";
 import names from "../shared/names.h";
 import { appId, zapp_app_name } from "./app.zs";
-import { VIEW, Key, LinuxView, LinuxWindow, desk, later, openDesk, presenterOf, say, tell, tellNumber, viewAt, viewOf, windowAt } from "./desk.zs";
+import { Key, LinuxView, LinuxWindow, VIEW, desk, later, loadRules, openDesk, presenterOf, say, tell, tellNumber, viewAt, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 import { menuKey, modifiersFrom, showBar } from "./menus.zs";
 import { givenLeave, onlyCopy } from "./opened.zs";
@@ -25,6 +25,7 @@ export function zapp_start(): void {
   gnome.gtk_style_context_add_provider_for_display(display, all.sheet, u32(gnome.GTK_STYLE_PROVIDER_PRIORITY_APPLICATION));
   const style = gnome.adw_style_manager_get_default();
   gnome.adw_style_manager_on_notify_dark(style, move (self, what) => systemChanged());
+  gnome.adw_style_manager_on_notify_high_contrast(style, move (self, what) => systemChanged());
   const monitors = gnome.gdk_display_get_monitors(display);
   gnome.g_list_model_on_items_changed(monitors, move (self, at, gone, come) => systemChanged());
 }
@@ -710,4 +711,15 @@ export function zapp_scale(number: i32): f32 {
 
 export function zapp_dark(): i32 {
   return gnome.adw_style_manager_get_dark(gnome.adw_style_manager_get_default());
+}
+
+export function zapp_contrast(): i32 {
+  return gnome.adw_style_manager_get_high_contrast(gnome.adw_style_manager_get_default());
+}
+
+export function zapp_accent(in look: String): void {
+  let all = desk();
+  if (all.accent == look) return;
+  all.accent = copy look;
+  loadRules();
 }

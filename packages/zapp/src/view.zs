@@ -810,7 +810,7 @@ export struct List<T> implements View {
         success(live) => {
           let window = live;
           let state = shown;
-          state.show(inout window, rt, build, index, container);
+          state.show(inout window, rt, build, index, container, selectable);
         }
         failure(error) => {}
       }
@@ -1002,11 +1002,13 @@ class ListRows<T> {
   // scrolls, outside any flush, so the row flushes to fill its views before
   // it's laid out. Within a flush, that flush fills them and the settle after
   // it lays the row out.
-  function show(inout this, inout tree: WindowTree, rt: Runtime, build: @thread(main) (item: @thread(main) () => T) => View, index: usize, container: ViewId): void {
+  function show(inout this, inout tree: WindowTree, rt: Runtime, build: @thread(main) (item: @thread(main) () => T) => View, index: usize, container: ViewId, selectable: boolean): void {
     if (this.closed || index >= this.items.length) return;
     const item = rt.signal<T>(copy this.items[index]);
     const reads = item;
+    tree.inRow = selectable;
     const mounted = tree.mountRow(move (): View => build(move (): T => reads.get()), container);
+    tree.inRow = false;
     this.shown.push(new ListRow<T>({ key: copy this.keys[index], container: container, item: item, mounted: mounted }));
     rt.flush();
     tree.arrangeRoot(container);
@@ -1108,7 +1110,7 @@ export struct Text implements View {
     }
     match (this.color) {
       some(color) => tree.bindTextColor(label, color);
-      none => {}
+      none => tree.bindLabelColor(label);
     }
     match (this.align) {
       some(align) => tree.bindTextAlign(label, align);
@@ -1193,7 +1195,10 @@ export struct Button implements View {
     }
     match (this.tint) {
       some(tint) => tree.bindTint(control, tint);
-      none => {}
+      none => match (this.kind) {
+        some(kind) => tree.bindAccent(control, kind);
+        none => {}
+      }
     }
     tree.bindFocus(control, this.focused);
     return node;
@@ -1474,6 +1479,7 @@ export struct Slider implements View {
     const shown = this.value;
     tree.bindValue(control, move (): f64 => shown.get());
     tree.bindControl(control, node, this.enabled, this.size);
+    tree.bindAccent(control, (): ButtonKind => ButtonKind.primary);
     tree.bindFocus(control, this.focused);
     return node;
   }
@@ -1612,6 +1618,7 @@ function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean,
   const node = tree.leaf(control, tree.native.measure(control), style);
   tree.bindChoice(control, node, options, selection);
   tree.bindControl(control, node, enabled, size);
+  if (segmented) tree.bindAccent(control, () => ButtonKind.primary);
   tree.bindFocus(control, focused);
   return node;
 }

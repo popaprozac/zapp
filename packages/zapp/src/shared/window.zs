@@ -181,6 +181,7 @@ export class SharedWindow implements NativeWindow {
   private toolbar: Option<Toolbar>;
   private floats: boolean;         // it has no title bar: the content is up to its top edge
   private stacks: Array<usize>;    // the last added has the window's Back and titles
+  private family: String;          // text's without one of its own, or ""
   private title: String;           // setTitle's, shown while no stack's is
   private ticks: Ticks;
   private shortcut: Option<@thread(main) (index: usize) => boolean>;
@@ -199,6 +200,7 @@ export class SharedWindow implements NativeWindow {
     this.inspectorWidth = spec.inspectorWidth;
     this.toolbar = Option.none;
     this.stacks = Array<usize>();
+    this.family = "";
     this.title = "";
     this.ticks = new Ticks({ run: Option.none });
     this.shortcut = Option.none;
@@ -795,8 +797,9 @@ export class SharedWindow implements NativeWindow {
     const color = copy view.color;
     let look = "";
     if (view.kind == names.ZAPP_TEXT) {
+      const family = copy this.family;
       const shipped = withFiles(in font);
-      look = textLook(in shipped, in color, native.zapp_dark() != 0);
+      look = textLook(in shipped, in color, native.zapp_dark() != 0, in family);
     }
     if (view.kind == names.ZAPP_GLYPH) look = iconLook(in font, in color, native.zapp_dark() != 0, view.side);
     if (view.kind == names.ZAPP_BUTTON) look = view.icon ? iconButtonLook() : buttonLook(view.button, view.size);
@@ -1713,14 +1716,23 @@ export class SharedWindow implements NativeWindow {
     this.style(view.index);
   }
 
-  function setTint(view: ViewId, in color: Color): void {
-    let tinted = this.views[view.index];
-    if (tinted.kind != names.ZAPP_BUTTON) {
-      this.setTextColor(view, in color);   // an icon's
-      return;
+  function setTint(view: ViewId, in color: Option<Color>): void {
+    match (in color) {
+      some(shade) => {
+        let tinted = this.views[view.index];
+        if (tinted.kind != names.ZAPP_BUTTON) {
+          this.setTextColor(view, in shade);   // an icon's
+          return;
+        }
+        tinted.tint = Option.some(copy shade);
+        this.style(view.index);
+      }
+      none => {}   // only where setAccent answers false
     }
-    tinted.tint = Option.some(copy color);
-    this.style(view.index);
+  }
+
+  function setFontFamily(inout this, in family: String): void {
+    this.family = fontFamily(in family);
   }
 
   function setAccessibilityLabel(view: ViewId, in label: String): void {

@@ -12,11 +12,11 @@ import timing from "QuartzCore/CAMediaTimingFunction.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, Shadow, TextAlign, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
-import { nsColor } from "./color.zs";
+import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
-import { nsFont, symbolConfiguration } from "./font.zs";
+import { inFamily, nsFont, symbolConfiguration } from "./font.zs";
 import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
 import { paneFloor, paneWidths } from "../split.zs";
@@ -41,6 +41,7 @@ export class MacWindow implements NativeWindow {
   private ticks: ViewTicks;   // what the window's view display link calls
   private root: HostView;
   private views: Array<WebKit.NSView>;        // by ViewId; the content view first
+  private family: String;                     // text's without one of its own; "" for the system's
   private wraps: Array<boolean>;              // by ViewId: a text, measured wrapped
   private containers: Array<Option<FlippedView>>;   // by ViewId: a container, which setBox paints
   private images: Array<Option<ImageParts>>;        // by ViewId: an image's NSImageView, inside its view
@@ -130,6 +131,7 @@ export class MacWindow implements NativeWindow {
       this.window.contentView = this.root;
     }
     this.views = Array<WebKit.NSView>();
+    this.family = "";
     this.views.push(this.root);
     this.wraps = Array<boolean>(false);
     this.containers = Array<Option<FlippedView>>(Option.none);
@@ -632,6 +634,7 @@ export class MacWindow implements NativeWindow {
   function addText(inout this, parent: ViewId): ViewId {
     const label = WebKit.NSTextField.wrappingLabelWithString("");
     label.selectable = false;
+    if (this.family != "") label.font = this.fontOf(Font.text(TextStyle.body));
     return this.add(parent, label, true);
   }
 
@@ -1298,6 +1301,10 @@ export class MacWindow implements NativeWindow {
   }
 
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
+    if (view.index == 0) {   // the content: AppKit draws a window's own background behind it and its title bar
+      this.window.backgroundColor = isClear(in box.background) ? WebKit.NSColor.windowBackgroundColor : nsColor(in box.background);
+      return;
+    }
     match (this.containers[view.index]) {
       some(container) => match (animation) {
         some(how) => {
@@ -1312,11 +1319,27 @@ export class MacWindow implements NativeWindow {
 
   function setFont(view: ViewId, in font: Font): void {
     const native = this.views[view.index];
-    if (native instanceof WebKit.NSTextField) native.font = nsFont(in font);
+    if (native instanceof WebKit.NSTextField) native.font = this.fontOf(copy font);
     const shown = this.imageOf(view);
     if (shown != null) {
       shown.symbolConfiguration = symbolConfiguration(in font);
       this.placeImage(view);
+    }
+  }
+
+  function setFontFamily(inout this, in family: String): void {
+    this.family = copy family;
+  }
+
+  // The font in the theme's family, unless it names its own.
+  private function fontOf(font: Font): WebKit.NSFont {
+    const own = nsFont(in font);
+    const family = copy this.family;
+    if (family == "") return own;
+    match (font) {
+      text(style) => return inFamily(own, in family);
+      system(face) => return inFamily(own, in family);
+      _ => return own;
     }
   }
 
@@ -1350,11 +1373,14 @@ export class MacWindow implements NativeWindow {
     if (native instanceof WebKit.NSControl) native.controlSize = nsControlSize(size);
   }
 
-  function setTint(view: ViewId, in color: Color): void {
+  function setTint(view: ViewId, in color: Option<Color>): void {
     const native = this.views[view.index];
-    if (native instanceof WebKit.NSButton) tintButton(native, nsColor(in color));
+    const tint = tintColor(in color);
+    if (native instanceof WebKit.NSButton) tintButton(native, tint);
+    if (native instanceof WebKit.NSSlider) native.trackFillColor = tint;
+    if (native instanceof WebKit.NSSegmentedControl) native.selectedSegmentBezelColor = tint;
     const shown = this.imageOf(view);
-    if (shown != null) shown.contentTintColor = nsColor(in color);
+    if (shown != null) shown.contentTintColor = tint;
   }
 
   function size(view: ViewId): Size {

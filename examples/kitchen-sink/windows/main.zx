@@ -15,6 +15,7 @@ import { dialogsTopic } from "../topics/dialogs.zs";
 import { notificationsTopic } from "../topics/notifications.zs";
 import { overviewTopic } from "../topics/overview.zs";
 import { systemTopic } from "../topics/system.zs";
+import { themesTopic } from "../topics/themes.zs";
 import { updatesTopic } from "../topics/updates.zs";
 import { viewsTopic } from "../topics/views.zs";
 import { webViewTopic } from "../topics/web-view.zs";
@@ -64,6 +65,7 @@ export function mainWindow(bridge: Bridge): Window {
           <Column>
             <Show when={topic.get() == "Overview"}>{overviewTopic()}</Show>
             <Show when={topic.get() == "Views"}>{viewsTopic()}</Show>
+            <Show when={topic.get() == "Themes"}>{themesTopic()}</Show>
             <Show when={topic.get() == "Windows"}>{windowsTopic()}</Show>
             <Show when={topic.get() == "Dialogs and Files"}>{dialogsTopic()}</Show>
             <Show when={topic.get() == "Notifications"}>{notificationsTopic()}</Show>
@@ -88,6 +90,7 @@ function topicRows(): Array<TopicRow> {
   return Array<TopicRow>(
     TopicRow({ name: "Overview", icon: ImageSource.icon(Icon.home) }),
     TopicRow({ name: "Views", icon: ImageSource.icon(Icon.grid) }),
+    TopicRow({ name: "Themes", icon: ImageSource.symbol(Symbol({ apple: "paintpalette", windows: 0xE790, linux: "applications-graphics-symbolic" })) }),
     TopicRow({ name: "Windows", icon: ImageSource.symbol(Symbol({ apple: "macwindow", windows: 0xE737, linux: "window-new-symbolic" })) }),
     TopicRow({ name: "Dialogs and Files", icon: ImageSource.icon(Icon.document) }),
     TopicRow({ name: "Notifications", icon: ImageSource.icon(Icon.bell) }),

@@ -8,6 +8,7 @@ import { NotReady, Owner, Runtime, Signal } from "signals";
 import { Host, ImageSource, NativeTray, PopoverEdge } from "./host.zs";
 import { Menu } from "./menu.zs";
 import { View, WindowTree } from "./mount.zs";
+import { Theming } from "./theme.zs";
 import { presentPopover } from "./view.zs";
 
 // The app's icon in the menu bar. Its closures are read again whenever a
@@ -122,7 +123,7 @@ internal class TrayState {
 
 // Shows `tray` through `native` and keeps it current.
 @thread(main)
-internal function makeTray(native: NativeTray, rt: Runtime, tray: Tray, settle: @thread(main) () => void, quit: @thread(main) () => void): TrayState {
+internal function makeTray(native: NativeTray, rt: Runtime, tray: Tray, theming: Option<Theming>, settle: @thread(main) () => void, quit: @thread(main) () => void): TrayState {
   let onClick = tray.onClick;
   let hasPanel = false;
   match (in tray.panel) {
@@ -182,6 +183,8 @@ internal function makeTray(native: NativeTray, rt: Runtime, tray: Tray, settle: 
       const host = state.native.panel();
       const { window, anchor } = move host;
       let tree = WindowTree.create(window, rt, settle, quit);
+      tree.theming = theming;
+      tree.useFont();
       presentPopover(inout tree, anchor, PopoverEdge.bottom, Option.none, Option.none, build, shown);
       tree.listen(move (closing: WindowTree): void => {}, Option.none, Option.none);   // its window is never shown, so never closes
       tree.start();
