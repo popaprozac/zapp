@@ -1234,7 +1234,7 @@ export struct Button implements View {
   kind?: @thread(main) () => ButtonKind throws NotReady;      // standard when unset
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   tint?: @thread(main) () => Color throws NotReady;           // the platform's when unset
-  box?: @thread(main) (state: PressState) => Box throws NotReady;   // one that doesn't read the state gets Zapp's hover and press
+  box?: @thread(main) (state: PressState) => Box throws NotReady;   // as it says, whatever the pointer does; dimmed while disabled
   color?: @thread(main) () => Color throws NotReady;          // the title's
   focused?: Signal<boolean>;   // two-way, as a TextField's
   style?: @thread(main) () => Style throws NotReady;
@@ -1343,14 +1343,9 @@ function drawnButton(inout tree: WindowTree, parent: ViewId, in button: Button):
       lines: () => 1,
     }),
     box: move (state: PressState): Box => {
-      let asked = state.asked;
-      asked.yes = false;
       let box = Box();
       match (in paint) {
-        some(own) => {
-          box = try own(state);
-          if (asked.yes) asked.ever = true;   // it may not read it each time
-        }
+        some(own) => box = try own(state);
         none => {
           let shade: Option<Color> = Option.none;
           match (in tint) {
@@ -1364,9 +1359,8 @@ function drawnButton(inout tree: WindowTree, parent: ViewId, in button: Button):
           box = boxOf(shape, in shade, look.cornerRadius(), state);
         }
       }
-      const follows = asked.yes || asked.ever;
       const on = try enabled();
-      return feltBox(box, follows, on, state);
+      return on ? box : Box({ ...box, opacity: box.opacity * 0.4 });
     },
     label: button.title,
     enabled: button.enabled,
@@ -1428,35 +1422,22 @@ function titleOn(tint: Color, kind: ButtonKind): Color {
   };
 }
 
-// How each kind looks in a theme. A small part, it takes a share of the
-// corner of a card.
+// How each kind looks in a theme. Under the pointer one with a color of its
+// own fades a little and the others get a fill; pressed, all fade more. A
+// small part, it takes a share of the corner of a card.
 @thread(main)
 function boxOf(kind: ButtonKind, in tint: Option<Color>, corner: f32, state: PressState): Box {
-  const radius = math.floor(corner * 0.6 + 0.5);
-  if (kind == ButtonKind.plain) return Box({ background: state.hovered() ? Color.fill : Color.clear, radius: radius });
+  const over = state.hovered();
+  const down = state.pressed();
+  const base = Box({ radius: math.floor(corner * 0.6 + 0.5), opacity: down ? f32(0.75) : f32(1), transition: Animation({ duration: 0.12 }) });
+  if (kind == ButtonKind.plain) return Box({ ...base, background: over ? Color.fill : Color.clear });
+  const filled = Box({ ...base, opacity: down ? f32(0.75) : over ? f32(0.88) : f32(1) });
   match (in tint) {
-    some(shade) => return Box({ background: copy shade, radius: radius });
+    some(shade) => return Box({ ...filled, background: copy shade });
     none => {}
   }
-  if (kind == ButtonKind.primary) return Box({ background: Color.accent, radius: radius });
-  return Box({ background: state.hovered() ? Color.fill : Color.surface, border: Border({ width: 1 }), radius: radius });
-}
-
-// A button's box as it's used: faint while it's disabled. One that doesn't
-// follow the state (`follows`) itself fades a little under the pointer, and
-// more while it's pressed.
-@thread(main)
-function feltBox(box: Box, follows: boolean, enabled: boolean, state: PressState): Box {
-  const down = state.pressed();
-  const over = state.hovered();
-  let shown = box.opacity;
-  let scale = box.scale;
-  if (!follows) {
-    shown = shown * (down ? f32(0.75) : over ? f32(0.88) : f32(1));
-    scale = scale * (down ? f32(0.97) : f32(1));
-  }
-  if (!enabled) shown = shown * 0.4;
-  return Box({ ...box, opacity: shown, scale: scale, transition: Option.some(box.transition ?? Animation({ duration: 0.12 })) });
+  if (kind == ButtonKind.primary) return Box({ ...filled, background: Color.accent });
+  return Box({ ...base, background: over ? Color.fill : Color.surface, border: Border({ width: 1 }) });
 }
 
 // A container that takes every click inside it, for a look Button doesn't
@@ -1511,13 +1492,6 @@ export struct Pressable implements View {
   }
 }
 
-// Set when `hovered` or `pressed` is read: a class, so reading may set it.
-@thread(main)
-class Asked {
-  yes: boolean;
-  ever: boolean;   // by the app's own box, at some time
-}
-
 // A Pressable's state, which its view sets. Reading it in the box or the
 // content subscribes them to it.
 @thread(main)
@@ -1525,24 +1499,18 @@ export class PressState {
   private hoveredSignal: Signal<boolean>;
   private pressedSignal: Signal<boolean>;
   private focusedSignal: Signal<boolean>;
-  internal asked: Asked;             // whether a Button's box follows it
 
   constructor(rt: Runtime) {
     this.hoveredSignal = rt.signal(false);
     this.pressedSignal = rt.signal(false);
     this.focusedSignal = rt.signal(false);
-    this.asked = new Asked({ yes: false, ever: false });
   }
 
   function hovered(): boolean {      // the pointer is over it
-    let asked = this.asked;
-    asked.yes = true;
     return this.hoveredSignal.get();
   }
 
   function pressed(): boolean {      // the mouse is down on it, and inside it
-    let asked = this.asked;
-    asked.yes = true;
     return this.pressedSignal.get();
   }
 

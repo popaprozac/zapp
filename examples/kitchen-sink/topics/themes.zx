@@ -2,7 +2,7 @@
 
 import { Align, Length, Style } from "layout";
 import { target } from "std/target";
-import { Box, Button, ButtonKind, Checkbox, Color, Column, Font, PressState, Progress, Rgb, Row, Segmented, Slider, Switch, Text, TextField, TextStyle, View, cornerRadius, effect, signal } from "zapp";
+import { Animation, Box, Button, ButtonKind, Checkbox, Color, Column, Font, PressState, Progress, Rgb, Row, Segmented, Slider, Switch, Text, TextField, TextStyle, View, cornerRadius, effect, signal } from "zapp";
 import { Card } from "../components/card.zs";
 import { Topic } from "../components/topic.zs";
 import { outline } from "../look.zs";
@@ -55,11 +55,17 @@ export function themesTopic(): View {
           <Button enabled={false} onPress={published.set(0)}>Disabled</Button>
         </Row>
       </Card>
-      <Card title="One button with a look of its own" detail={`A box and a color on a Button, whatever the theme. Pressed ${published.get()} times.`}>
+      <Card title="One button with a look of its own" detail={`Each looks as its box says, whatever the theme. Outline's also says what hover and press do. Pressed ${published.get()} times.`}>
         <Row style={{ width: Length.grow(1), gap: 8, wrap: true, alignY: Align.center }}>
           <Button box={{ background: Color.success, radius: 99 }} color={Color.rgb(Rgb({ red: 1, green: 1, blue: 1 }))} onPress={published.set(published.get() + 1)}>Publish</Button>
           <Button
-            box={(button: PressState) => Box({ background: button.hovered() ? Color.selection : Color.clear, border: outline(), radius: cornerRadius() })}
+            box={(button: PressState) => Box({
+              background: button.hovered() ? Color.selection : Color.clear,
+              border: outline(),
+              radius: cornerRadius(),
+              scale: button.pressed() ? 0.95 : 1,
+              transition: Animation({ duration: 0.12 }),
+            })}
             onPress={published.set(published.get() + 1)}
           >Outline</Button>
         </Row>

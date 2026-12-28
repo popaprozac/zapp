@@ -142,7 +142,7 @@ test "a component's corner is the platform's own, or the theme's" {
 }
 
 @thread(main)
-test "a button with a box is Zapp's own: its title in a pressable, which answers the pointer" {
+test "a button with a box is Zapp's own: its title in a pressable, which looks as the box says" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -159,20 +159,18 @@ test "a button with a box is Zapp's own: its title in a pressable, which answers
   })) }));
   expect(log.takeStarting(Array<String>("button", "pressable", "label", "kind", "color", "box"))).toEqual("pressable 2 in 1\nbox 3 = success, border 0 separator, radius 9, shadow none\nlabel 2 = Save\ncolor 4 = warning\nkind 2 = primary");
   let window = host.windows[0];
-  window.interact(2, true, false, false);
-  expect(log.takeStarting(Array<String>("box"))).toEqual("box 3 = success, border 0 separator, radius 9, shadow none, opacity 88%, animated 120ms ease in out");
   window.interact(2, true, true, false);
-  expect(log.takeStarting(Array<String>("box"))).toEqual("box 3 = success, border 0 separator, radius 9, shadow none, opacity 75%, scale 97%, animated 120ms ease in out");
+  expect(log.takeStarting(Array<String>("box"))).toEqual("");
   window.press(2);
   expect(saved.get()).toEqual(1);
   window.interact(2, false, false, false);
   ready.set(false);
   app.settle();
-  expect(log.takeStarting(Array<String>("box", "enabled"))).toEqual("box 3 = success, border 0 separator, radius 9, shadow none, animated 120ms ease in out\nenabled 2 = false\nbox 3 = success, border 0 separator, radius 9, shadow none, opacity 40%, animated 120ms ease in out");
+  expect(log.takeStarting(Array<String>("box", "enabled"))).toEqual("box 3 = success, border 0 separator, radius 9, shadow none, opacity 40%\nenabled 2 = false");
 }
 
 @thread(main)
-test "a button's box can follow the state and an app's signal, with no look of Zapp's on top" {
+test "a button's box can follow the state and an app's signal" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -193,7 +191,7 @@ test "a button's box can follow the state and an app's signal, with no look of Z
   }
   log.clear();
   window.press(2);
-  expect(log.takeStarting(Array<String>("box"))).toEqual("box 3 = danger, border 0 separator, radius 0, shadow none, animated 120ms ease in out");
+  expect(log.takeStarting(Array<String>("box"))).toEqual("box 3 = danger, border 0 separator, radius 0, shadow none");
 }
 
 @thread(main)
@@ -212,6 +210,12 @@ test "a theme with Controls.themed draws the buttons, live, and the platform doe
   own.set(true);
   app.settle();
   expect(log.takeStarting(Array<String>("button", "pressable", "box 5", "box 8", "remove"))).toEqual("remove 2\npressable 4 in 1\nremove 3\npressable 7 in 1\nbox 5 = accent, border 0 separator, radius 12, shadow none\nbox 8 = surface, border 1 separator, radius 12, shadow none");
+  let window = host.windows[0];
+  window.interact(4, true, false, false);
+  window.interact(4, true, true, false);
+  window.interact(7, true, false, false);
+  window.interact(7, true, true, false);
+  expect(log.takeStarting(Array<String>("box"))).toEqual("box 5 = accent, border 0 separator, radius 12, shadow none, opacity 88%, animated 120ms ease in out\nbox 5 = accent, border 0 separator, radius 12, shadow none, opacity 75%, animated 120ms ease in out\nbox 8 = fill, border 1 separator, radius 12, shadow none, animated 120ms ease in out\nbox 8 = fill, border 1 separator, radius 12, shadow none, opacity 75%, animated 120ms ease in out");
   host.changeContrast(true);
   expect(log.takeStarting(Array<String>("button", "pressable", "box 1", "remove"))).toEqual("remove 4 5 6\nbutton 10 in 1\nremove 7 8 9\nbutton 11 in 1");
 }

@@ -1147,16 +1147,18 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `Controls.themed` for every button in the app: the theme's accent for a
   primary one, its surface and a border for the others, its corner, scaled
   down. Everything else stays: the kind and Return, the size, the tint,
-  focus, the context menu, a popover on it. A box that doesn't read the state
-  gets a look for it, a little fainter under the pointer and a little smaller
-  when pressed; one that does has the say. A disabled button is dimmed. While
-  the user has the system's contrast setting on, every button is the
-  platform's. The switch happens in open windows, as the theme does.
+  focus, the context menu, a popover on it. A box shows what it says, as CSS
+  does: for a look under the pointer or while pressed it reads the state, and
+  its `transition` is how that comes in. In the theme's look a button fades a
+  little or gets a fill under the pointer, and fades when pressed. A disabled
+  button is dimmed. While the user has the system's contrast setting on, every
+  button is the platform's. The switch happens in open windows, as the theme
+  does.
 
   ```z
   Button({ title: () => "Save", kind: () => ButtonKind.primary, onPress: save })
   Button({ title: () => "Delete", kind: () => ButtonKind.destructive, tint: () => Color.danger, onPress: remove })
-  Button({ title: () => "Publish", box: (state: PressState) => Box({ background: Color.success, radius: 99 }), color: () => Color.onAccent, onPress: publish })
+  Button({ title: () => "Publish", box: (state: PressState) => Box({ background: Color.success, radius: 99, opacity: state.pressed() ? 0.8 : 1 }), color: () => Color.onAccent, onPress: publish })
   ```
 
 - `Pressable` is a container you press, for a look `Button` doesn't give: a
