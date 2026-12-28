@@ -284,6 +284,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   who owns each argument and result, from GNOME's own `.gir` files. After using
   another `gnome.<name>`, run `scripts/linux-headers.ts`; it says where the files
   come from and what names it adds. GTK's own headers aren't used.
+- Nothing animates while the desktop has animations off, which is also what
+  GNOME says when it draws without a GPU, as in a virtual machine. To see an
+  app's animations there, start it with `GDK_DEBUG=default-settings`.
 - An app's id is the text of a file `app-id` beside its executable. The desktop
   finds the app's name and icon by it, in the `.desktop` file of that name in
   `~/.local/share/applications` or `/usr/share/applications`. `zapp dev` and
