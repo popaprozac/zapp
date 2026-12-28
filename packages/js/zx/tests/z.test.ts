@@ -3,7 +3,7 @@
 // repository's packages, and the output passing `z check`. A golden .zs that differs here means
 // fixtures/metadata.json is out of date; see README.md.
 import { afterAll, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { generate } from "../src/zx.ts";
@@ -96,23 +96,46 @@ export function Card(props: CardProps): View {
 `,
     );
     const target = { name: "kit-app", entry: "main.zs", platform: "macos", minimumVersion: "14.0" };
-    writeFileSync(join(kitApp, "z.json"), JSON.stringify({ dependencies: { ...dependencies, kit: { path: kit } }, target }));
+    writeFileSync(join(kitApp, "z.json"), JSON.stringify({ dependencies: { kit: { path: kit }, ...dependencies }, target }));
     writeFileSync(
       join(kitApp, "main.zx"),
       `@thread(main);
 import { App, Text, View } from "zapp";
 import { Window } from "zapp/window";
-import { Card, CardProps } from "kit";
+import { Card } from "kit";
+import { other } from "./other.zs";
 function main(): i32 {
   let app = App.create();
-  app.open(<Window title="Kit"><Card title="Hello"><Text>Inside</Text></Card></Window>);
+  app.open(<Window title="Kit"><Card title="Hello">{other()}</Card></Window>);
   return app.run();
 }
 `,
     );
+    // Zapp has a Card too, whose title is a closure: each file's is the one it imports.
+    writeFileSync(
+      join(kitApp, "other.zx"),
+      `@thread(main);
+import { Text, View } from "zapp";
+import { Badge, Card } from "zapp/components";
+export function other(): View {
+  return <Card title="Zapp's"><Badge>Pro</Badge></Card>;
+}
+`,
+    );
     const { written } = await generate(kitApp);
-    expect(written).toEqual([join(kit, "kit.zs"), join(kitApp, "main.zs")]);
+    expect(written).toEqual([join(kit, "kit.zs"), join(kitApp, "main.zs"), join(kitApp, "other.zs")]);
     expect(await check(kitApp, "main")).toEqual({ name: "main", code: 0, output: "" });
+  },
+  180_000,
+);
+
+// z needs every file z.json's exports lead to, also for an app without zx.
+test.concurrent.skipIf(!z)(
+  "the .zs of Zapp's own components are what zx makes of their .zx",
+  async () => {
+    const copy = join(root, "packages");
+    for (const name of ["layout", "signals", "zapp"]) cpSync(join(packages, name), join(copy, name), { recursive: true, filter: (path) => !path.endsWith(".z-cache") });
+    expect((await generate(join(copy, "zapp"))).written).toEqual([]);
   },
   180_000,
 );

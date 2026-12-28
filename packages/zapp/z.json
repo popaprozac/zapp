@@ -12,6 +12,7 @@
     "exports": {
       "./bridge": "src/bridge.zs",
       "./clipboard": "src/clipboard.zs",
+      "./components": "src/components.zs",
       "./dialog": "src/dialog.zs",
       "./grants": "src/grants.zs",
       "./menu": "src/menu.zs",

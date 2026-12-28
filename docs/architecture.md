@@ -21,6 +21,7 @@ packages/
     src/host.zs        what it implements for the app's native side (Host, NativeWindow)
     src/target.zs      the one file that picks the backend
     src/view.zs        the view kinds (Row, Text, WebView, ...); each mounts itself
+    src/components/    zapp/components, in .zx, with the .zs zx makes of it
     src/mount.zs       the View trait and WindowTree, a window's mounted views
     src/navigation.zs  where a page may go: navigationPolicy
     src/macos/         the macOS backend
@@ -1651,6 +1652,51 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 - `packages/zapp/smoke` drives a window through AppKit (layout, a button, a
   text edit, a divider drag, a resize, close): `cd packages/zapp/smoke && z
   run main.zs` exits 0 when every check passes.
+
+### Components (`zapp/components`)
+
+A view such as `Button` or `Switch` is one control, which most platforms have.
+A component is put together from several views, for something most platforms
+don't have. Zapp's own are in `zapp/components`:
+
+```zx
+import { Badge, Card, Disclosure, FormRow, ToastArea, Toasts } from "zapp/components";
+
+const toasts = new Toasts();
+<ToastArea toasts={toasts}>
+  <Card title="Profile" detail="What other people see.">
+    <FormRow label="Name"><TextField value={name} /></FormRow>
+    <Disclosure title="Advanced" open={advanced}><TextField value={handle} /></Disclosure>
+    <Badge tint={Color.success}>Live</Badge>
+    <Button onPress={toasts.show("Deleted 3 files", "Undo", () => restore())}>Delete</Button>
+  </Card>
+</ToastArea>
+```
+
+| Component | Props |
+|---|---|
+| `Card` | `title` and `detail`, both optional, over its children in a column |
+| `FormRow` | `label`, in a column of `labelWidth` (90), beside its children, which wrap |
+| `Disclosure` | `title`, and `open`, an optional two-way signal; its child is made each time it opens |
+| `Badge` | its text, and `tint`: solid with one, quiet without |
+| `ToastArea` | `toasts`, a `Toasts`, shown over its children at the bottom |
+
+- `toasts.show(message, action, onAction)` shows a message for four seconds,
+  with a button when `action` names one, and has a screen reader say it. The
+  button runs `onAction` and takes the message away. Put a `ToastArea` around a
+  window's content, or a part of it. One `Toasts` can be in several.
+- They take every color, corner and font from the theme and write none
+  themselves, so `app.theme` reaches them, and without one they look like the
+  platform. They are ordinary `.zx` that uses what `zapp` exports: to change one
+  beyond its props, copy its file from `packages/zapp/src/components` into the
+  app.
+- Their `.zs` is in the repository beside the `.zx`. z reads every file
+  `z.json`'s `exports` lead to, also for an app that has no `.zx`. After a
+  change run `bun ../js/zx/src/cli.ts` in `packages/zapp`; a test in
+  `packages/js/zx` fails when the two differ.
+- `announce(message)` in `zapp` has the screen reader say something, for what
+  shows up away from where the user is. It does nothing with no screen reader
+  on. On Windows it needs a window of the app in front.
 
 ## Markup (`.zx`, `packages/js/zx`)
 
