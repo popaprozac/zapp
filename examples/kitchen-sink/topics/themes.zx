@@ -38,7 +38,7 @@ export function themesTopic(): View {
         <Slider value={level} max={100.0} />
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <TextField value={name} placeholder="Click here for the focus ring" />
-          <Button kind={ButtonKind.primary} onPress={at.set((at.get() + 1) % 3)}>Next Theme</Button>
+          <Button kind={ButtonKind.primary} onPress={at.set((at.get() + 1) % themeNames().length)}>Next Theme</Button>
         </Row>
       </Card>
       <Card title="Color names" detail="A theme gives these new values, so views that use them follow it unchanged.">

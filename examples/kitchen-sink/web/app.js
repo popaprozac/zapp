@@ -7,7 +7,7 @@ import { openURL } from "@zapp/client/shell";
 import { currentWindow, openWindow } from "@zapp/client/window";
 
 const zapp = connect("demo");
-const { topic, count, note, person, fullName, fullscreen, minimized, zoomed, focused, link, notificationClick, updates, theme } = zapp.signals;
+const { topic, count, note, person, fullName, fullscreen, minimized, zoomed, focused, link, notificationClick, updates, theme, accent, pageTheme } = zapp.signals;
 const $ = (id) => document.getElementById(id);
 
 // The bar under the page shows the last line.
@@ -41,14 +41,26 @@ topic.subscribe((name) => {
   $("topic").textContent = name;
   for (const section of document.querySelectorAll("section")) section.hidden = !section.dataset.topic.split(", ").includes(name);
 });
-// style.css has each theme's colors. The sidebar's Themes topic picks one, or
-// these buttons do.
+// The sidebar's Themes topic picks a theme, or these buttons do. Its colors
+// come from Z as CSS that sets style.css's variables.
 const themeButtons = document.querySelectorAll("[data-pick]");
 theme.subscribe((name) => {
-  document.documentElement.dataset.theme = name;
   for (const button of themeButtons) button.setAttribute("aria-pressed", button.dataset.pick === name);
 });
 for (const button of themeButtons) button.onclick = () => theme.set(button.dataset.pick);
+const themeSheet = new CSSStyleSheet();
+document.adoptedStyleSheets = [themeSheet];
+pageTheme.subscribe((css) => themeSheet.replaceSync(css));
+
+// A color input's value is "#rrggbb"; Z's Rgb has each part from 0 to 1.
+$("accent").oninput = () => {
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt($("accent").value.slice(at, at + 2), 16) / 255);
+  accent.set({ red, green, blue, alpha: 1 });
+  theme.set("Custom");
+};
+accent.subscribe(({ red, green, blue }) => {
+  $("accent").value = "#" + [red, green, blue].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("");
+});
 updates.subscribe((text) => ($("updates").textContent = text));
 
 const showCount = (value) => ($("count").textContent = value);
