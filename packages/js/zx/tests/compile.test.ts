@@ -116,9 +116,10 @@ test("{{ }} is the struct a closure returns, made each time it's read", () => {
   expect(zx("<Row style={{ gap: wide.get() ? 8 : 4 }} />")).toBe("Row({ style: move () => Style({ gap: wide.get() ? 8 : 4 }) })");
   expect(zx("<Row style={narrow} />")).toBe("Row({ style: move () => zxRead(copy narrow) })");
   expect(zx("<Row style={() => pick(a)} />")).toBe("Row({ style: move () => pick(a) })");
-  // One that takes something is written as a closure.
+  // One that takes something doesn't read it; written as a closure, it can.
   const own = owned({ "tile.zs": { functions: { Tile: ["TileProps", "View"] }, structs: { TileProps: [["look", "@thread(main) (id: i32) => Style"]] } } });
-  expect(() => withOwn("<Tile look={{ gap: 4 }} />", own)).toThrow("look takes (id: i32); write it as a closure");
+  expect(withOwn("<Tile look={{ gap: 4 }} />", own)).toBe("Tile({ look: move (zx1) => Style({ gap: 4 }) })");
+  expect(() => withOwn("<Tile look={narrow} />", own)).toThrow("look takes (id: i32); write it as a closure");
 });
 
 test("text children follow JSX's whitespace rule and fill the first required String field", () => {

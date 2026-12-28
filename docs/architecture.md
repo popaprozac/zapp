@@ -1636,7 +1636,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
     when it's a Signal.
   - For a closure that takes nothing and returns a struct, `style={{ gap: 8 }}`
     is `style: move () => Style({ gap: 8 })`, and `box={{ radius: 6 }}` the
-    same with `Box`. A signal is read inside it, `{{ gap: gap.get() }}`. For a
+    same with `Box`; for one that takes something, as a `Button`'s `box` takes
+    its state, `{{ ... }}` is the struct whatever it's given. A signal is read
+    inside it, `{{ gap: gap.get() }}`. For a
     struct-typed field, `{{ ... }}` is the struct itself. The file imports
     `Style`, as written Z would.
   - Any other field gets the value as written: `value={draft}` for a

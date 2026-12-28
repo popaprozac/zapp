@@ -129,7 +129,7 @@ function typeBase(type: string): string {
 function bracesOf(typeName: string, structs: Set<string>): string | undefined {
   const type = unwrap(typeName, "Option");
   const fn = closureType(type);
-  const made = fn && fn.params.length === 0 && !fn.async ? fn.returns : type;
+  const made = fn && !fn.async ? fn.returns : type;
   return structs.has(made) ? made : undefined;
 }
 
