@@ -215,7 +215,7 @@ static void win_web_add(win_window *w, int32_t view) {
 // Puts each page's window over its view, and cuts it out of the island,
 // which would take its clicks. `changed`: what shows may have, not only where.
 static void win_webs_place(win_window *w, bool changed) {
-  if (w->webs == 0 && !changed) return;
+  if (w->leads || (w->webs == 0 && !changed)) return;   // they move with the window
   for (int32_t i = 0; i < w->webs; i++) {
     win_view *v = &w->views[w->web_views[i]];
     win_web *p = v->web;
@@ -262,12 +262,11 @@ static void win_webs_place(win_window *w, bool changed) {
     win_page_tell(p, WIN_PAGE_SHOWS, !hidden, 0);
   }
   if (!changed || !w->bridge) return;
-  RECT all;
-  GetClientRect(w->handle, &all);
-  HRGN region = CreateRectRgnIndirect(&all);
+  HRGN region = CreateRectRgn(0, 0, INT16_MAX, INT16_MAX);   // cuts nothing off at any size
   for (int32_t i = 0; i < w->webs; i++) {
     if (win_covered(w, w->web_views[i], false)) continue;
     HRGN hole = CreateRectRgnIndirect(&w->views[w->web_views[i]].web->shows);
+    OffsetRgn(hole, w->inset.x, w->inset.y);
     CombineRgn(region, region, hole, RGN_DIFF);
     DeleteObject(hole);
   }

@@ -1,0 +1,19 @@
+// What the headers can't say: which results are borrowed, which parameters are
+// filled in, and how the listener is kept.
+declare module "resize.h" {
+  export function win_edge_listen(move listener: _, context: _, drop: _): _ {
+    callback listener {
+      context context;
+      deinit drop;
+      invoked repeatedly;
+      thread caller;
+    }
+  }
+  export function win_window_handle(window: _): _ | null {
+    borrowed;
+  }
+  export function win_refresh(window: _, out left: _, out every: _): _;
+  export function GetWindowRect(in hWnd: _, out lpRect: _): _;
+  export function GetClientRect(in hWnd: _, out lpRect: _): _;
+  export function SetWindowPos(in hWnd: _, hWndInsertAfter: null, X: _, Y: _, cx: _, cy: _, uFlags: _): _;
+}

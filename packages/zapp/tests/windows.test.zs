@@ -14,6 +14,7 @@ import { ListedItem, isLineOf, listOf } from "../src/shared/listed.zs";
 import names from "../src/shared/names.h";
 import { byteOf } from "../src/shared/color.zs";
 import { clickOn, partName } from "../src/shared/notice.zs";
+import { Edges, Inner, innerAt, isBehind, isNearRefresh, stillGoes } from "../src/windows/edges.zs";
 import { iconText } from "../src/windows/icons.zs";
 import { accentLook, boxLook, buttonLook, iconLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
 import { noticeOf } from "../src/windows/toast.zs";
@@ -277,4 +278,42 @@ test "a line from an older menu runs only the item it was" {
   expect(isLineOf("1 New Note", 2, "New Note")).toEqual(false);
   expect(isLineOf("1 New Note", 1, "Delete All")).toEqual(false);
   expect(isLineOf("5 ", 5, "")).toEqual(false);
+}
+
+test "a window's content is laid out for the size its dragged edge gives it" {
+  const now = Edges({ left: 100, top: 200, right: 700, bottom: 600 });
+  const inner = Inner({ left: 0, top: 0, width: 584, height: 361 });
+  const taller = innerAt(Edges({ left: 100, top: 120, right: 700, bottom: 600 }), now, inner);
+  expect(taller.top).toEqual(-80);
+  expect(taller.width).toEqual(584);
+  expect(taller.height).toEqual(441);
+  const corner = innerAt(Edges({ left: 150, top: 200, right: 700, bottom: 590 }), now, inner);
+  expect(corner.left).toEqual(50);
+  expect(corner.width).toEqual(534);
+  expect(corner.height).toEqual(351);
+}
+
+test "Windows asking for the last size it was told is turned down, unless Escape was pressed" {
+  const held = Edges({ left: 100, top: 200, right: 700, bottom: 600 });
+  const put = Edges({ left: 100, top: 200, right: 709, bottom: 600 });
+  expect(isBehind(held, held, put, false)).toEqual(true);
+  expect(isBehind(held, held, put, true)).toEqual(false);
+  expect(isBehind(held, held, held, false)).toEqual(false);   // the mouse came back to it
+  expect(isBehind(Edges({ left: 100, top: 0, right: 700, bottom: 728 }), held, put, false)).toEqual(false);
+}
+
+test "a let go edge goes where the mouse had it, unless Windows has moved the window" {
+  const put = Edges({ left: 100, top: 200, right: 700, bottom: 600 });
+  expect(stillGoes(put, put, false)).toEqual(true);
+  expect(stillGoes(put, put, true)).toEqual(false);
+  expect(stillGoes(Edges({ left: 100, top: 0, right: 700, bottom: 728 }), put, false)).toEqual(false);
+}
+
+test "a step waits for a refresh that's close, and never for long on a fast screen" {
+  expect(isNearRefresh(10, 16.7)).toEqual(false);
+  expect(isNearRefresh(5, 16.7)).toEqual(true);
+  expect(isNearRefresh(16.5, 16.7)).toEqual(true);    // Windows may still be drawing it
+  expect(isNearRefresh(5, 6.9)).toEqual(false);
+  expect(isNearRefresh(3, 6.9)).toEqual(true);
+  expect(isNearRefresh(0, 0)).toEqual(false);         // Windows doesn't say
 }

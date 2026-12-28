@@ -37,6 +37,9 @@ export { deleteUpdateFolder, download, prepareUpdate, readListing, replaceApp, u
 export { deleteUpdateFolder, download, prepareUpdate, readListing, replaceApp, updateFolder, updateSource } from "../linux/updates.zs";
 
 @if(target.windows)
+export { startSystem } from "../windows/resize.zs";
+
+@if(target.windows)
 export { noticeOf } from "../windows/toast.zs";
 
 @if(target.linux)
@@ -52,4 +55,4 @@ export { badgeText, keyCode, quitTitle, roleKeys, systemName, trashName } from "
 export { answerText, appName, appVersion, eventText, fontFamily, resourceFolder, screenName, serverUrl, showNotice } from "../windows/texts.zs";
 
 @if(target.linux)
-export { zapp_got as answerText, zapp_app_name as appName, zapp_app_version as appVersion, zapp_event_text as eventText, zapp_font_family as fontFamily, zapp_folder as resourceFolder, zapp_screen_name as screenName, zapp_dev_url as serverUrl, zapp_notice_show as showNotice } from "../linux/native.zs";
+export { zapp_got as answerText, zapp_app_name as appName, zapp_app_version as appVersion, zapp_event_text as eventText, zapp_font_family as fontFamily, zapp_folder as resourceFolder, zapp_screen_name as screenName, zapp_dev_url as serverUrl, zapp_notice_show as showNotice, zapp_start as startSystem } from "../linux/native.zs";
