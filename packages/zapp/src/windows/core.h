@@ -122,6 +122,10 @@ static inline int32_t zapp_dark(void) {
   RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light, &size);
   return light == 0;
 }
+static inline int32_t zapp_contrast(void) {
+  HIGHCONTRASTW contrast = { .cbSize = sizeof contrast };
+  return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof contrast, &contrast, 0) && contrast.dwFlags & HCF_HIGHCONTRASTON ? 1 : 0;
+}
 // WinUI's window color, which shows until something is drawn.
 static COLORREF win_backdrop(void) { return zapp_dark() ? RGB(32, 32, 32) : RGB(243, 243, 243); }
 
@@ -379,7 +383,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       win_tell(ZAPP_GLOBAL, 0, (int32_t)wide, NULL);
       return 0;
     case WM_SETTINGCHANGE:
-      if (!long_ || wcscmp((const wchar_t *)long_, L"ImmersiveColorSet")) break;
+      if (wide != SPI_SETHIGHCONTRAST && (!long_ || wcscmp((const wchar_t *)long_, L"ImmersiveColorSet"))) break;
       for (int32_t i = 1; i < win_count; i++) {
         if (!win_all[i]) continue;
         win_paint_title(win_all[i]->handle);

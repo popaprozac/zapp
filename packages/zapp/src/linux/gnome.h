@@ -18,7 +18,6 @@ typedef struct GdkRectangle { int32_t x; int32_t y; int32_t width; int32_t heigh
 typedef int32_t GtkAccessibleRole;
 typedef int32_t GtkOrientation;
 typedef struct WebKitScriptDialog WebKitScriptDialog;
-typedef int32_t AdwAccentColor;
 typedef int32_t AdwResponseAppearance;
 typedef struct GParamSpec GParamSpec;
 typedef struct cairo_t cairo_t;
@@ -301,7 +300,6 @@ GObject *webkit_uri_scheme_request_get_http_body(GObject *request);
 static inline GObject *webkit_web_view_new_with(GObject *context, GObject *session, GObject *content) {
   return g_object_new(webkit_web_view_get_type(), "web-context", context, "network-session", session, "user-content-manager", content, (void *)0);
 }
-void adw_accent_color_to_rgba(AdwAccentColor self, GdkRGBA *rgba);
 void adw_alert_dialog_add_response(GObject *self, const char *id, const char *label);
 const char *adw_alert_dialog_choose_finish(GObject *self, GObject *result);
 void adw_alert_dialog_choose(GObject *self, GObject *parent, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
@@ -340,11 +338,14 @@ void adw_header_bar_remove(GObject *self, GObject *child);
 void adw_header_bar_set_decoration_layout(GObject *self, const char *layout);
 void adw_init(void);
 GObject *adw_spinner_new(void);
-AdwAccentColor adw_style_manager_get_accent_color(GObject *self);
 int32_t adw_style_manager_get_dark(GObject *self);
 GObject *adw_style_manager_get_default(void);
+int32_t adw_style_manager_get_high_contrast(GObject *self);
 static inline void adw_style_manager_on_notify_dark(GObject *self, void (*handler)(GObject *self, GParamSpec *what, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "notify::dark", (void (*)(void))handler, data, release, 0);
+}
+static inline void adw_style_manager_on_notify_high_contrast(GObject *self, void (*handler)(GObject *self, GParamSpec *what, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "notify::high-contrast", (void (*)(void))handler, data, release, 0);
 }
 void adw_toggle_group_add(GObject *self, GObject *toggle);
 uint32_t adw_toggle_group_get_active(GObject *self);

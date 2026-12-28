@@ -12,6 +12,7 @@ import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
+import { Theming } from "./theme.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
 
 // What an app describes a window's content with. A kind makes its native
@@ -193,6 +194,8 @@ export class WindowTree {
   asking: boolean;                                      // closeRequest is running
   requests: TaskScope;                                  // runs it for the close button
   onClosed: Option<@thread(main) () => void>;          // Window.onClosed
+  theming: Option<Theming>;                            // App.theme's, set before the content mounts
+  inRow: boolean;                                      // mounting a selectable List's row
 
   static function create(native: NativeWindow, rt: Runtime, settle: @thread(main) () => void, quit: @thread(main) () => void): WindowTree {
     return new WindowTree({
@@ -227,12 +230,35 @@ export class WindowTree {
       asking: false,
       requests: new TaskScope(),
       onClosed: Option.none,
+      theming: Option.none,
+      inRow: false,
     });
+  }
+
+  // Before any text is made.
+  function useFont(inout this): void {
+    const themes = this.theming;
+    match (themes) {
+      some(theming) => {
+        const own = theming.theme();
+        match (in own.font) {
+          some(family) => this.native.setFontFamily(in family);
+          none => {}
+        }
+      }
+      none => {}
+    }
   }
 
   // The window's content fills it: its fit axes grow.
   function mountContent(inout this, in view: View): void {
     const content = this.native.content();
+    this.useFont();
+    const themes = this.theming;
+    match (themes) {
+      some(theming) => this.bindBox(content, move (): Box => Box({ background: theming.windowBackground() }));
+      none => {}
+    }
     const root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
     this.roots.push(LayoutRoot({ node: root, view: content, scroll: Option.none }));
     let top = view.mount(inout this, content);
@@ -1263,7 +1289,7 @@ export class WindowTree {
   // A container's first paint shows at once, as its first frame does.
   function bindBox(inout this, view: ViewId, box: @thread(main) () => Box throws NotReady): void {
     const painted = new Painted({ yet: false });
-    this.bindProp(box, move (tree: WindowTree, paint: Box): void => {
+    this.bindProp(this.themedBox(box), move (tree: WindowTree, paint: Box): void => {
       let marked = painted;
       if (marked.yet) tree.native.setBox(view, in paint, tree.animation);
       else tree.native.setBox(view, in paint, Option.none);
@@ -1291,7 +1317,38 @@ export class WindowTree {
   }
 
   function bindTextColor(inout this, view: ViewId, color: @thread(main) () => Color throws NotReady): void {
-    this.bindProp(color, move (tree: WindowTree, value: Color): void => tree.native.setTextColor(view, in value));
+    const kept = this.inRow;
+    this.bindProp(this.themed(color, kept), move (tree: WindowTree, value: Color): void => tree.native.setTextColor(view, in value));
+  }
+
+  // A text without a color of its own: the platform's, or the theme's label.
+  function bindLabelColor(inout this, view: ViewId): void {
+    const themes = this.theming;
+    match (themes) {
+      some(theming) => this.bindTextColor(view, (): Color => Color.label);
+      none => {}
+    }
+  }
+
+  private function themedBox(box: @thread(main) () => Box throws NotReady): @thread(main) () => Box throws NotReady {
+    match (this.theming) {
+      some(theming) => return move (): Box => theming.box(try box());
+      none => return box;
+    }
+  }
+
+  // `color` as the theme has it. In a selectable List's row the label colors
+  // stay the platform's: macOS turns only its own white on a selected row.
+  // shortcut: a Show or Each in a row mounts its text later and takes the
+  // theme's, ask each row's views where they are when that text reads badly.
+  private function themed(color: @thread(main) () => Color throws NotReady, inRow: boolean): @thread(main) () => Color throws NotReady {
+    match (this.theming) {
+      some(theming) => return move (): Color => {
+        const own = try color();
+        return inRow && isLabel(in own) ? own : theming.color(in own);
+      };
+      none => return color;
+    }
   }
 
   function bindTextAlign(inout this, view: ViewId, align: @thread(main) () => TextAlign throws NotReady): void {
@@ -1338,7 +1395,27 @@ export class WindowTree {
   }
 
   function bindTint(inout this, view: ViewId, color: @thread(main) () => Color throws NotReady): void {
-    this.bindProp(color, move (tree: WindowTree, value: Color): void => tree.native.setTint(view, in value));
+    this.bindProp(this.themed(color, false), move (tree: WindowTree, value: Color): void => {
+      const tint = Option.some(value);
+      tree.native.setTint(view, in tint);
+    });
+  }
+
+  // A slider or, when `kind` is primary, a button in the theme's accent, on a
+  // platform whose controls don't take it by themselves.
+  function bindAccent(inout this, view: ViewId, kind: @thread(main) () => ButtonKind throws NotReady): void {
+    const themes = this.theming;
+    match (themes) {
+      some(theming) => {
+        if (!theming.tints) return;
+        this.bindProp(move (): Option<Color> => {
+          const primary = isPrimary(try kind());
+          const own = theming.theme();
+          return primary ? own.accent : Option.none;
+        }, move (tree: WindowTree, value: Option<Color>): void => tree.native.setTint(view, in value));
+      }
+      none => {}
+    }
   }
 
   // One effect that hands each value `read` gives to `apply`, with this tree,
@@ -1776,5 +1853,21 @@ export async function agreesToClose(tree: WindowTree): boolean {
       return agreed;
     }
     none => return true;
+  }
+}
+
+function isLabel(in color: Color): boolean {
+  match (in color) {
+    label => return true;
+    secondaryLabel => return true;
+    tertiaryLabel => return true;
+    _ => return false;
+  }
+}
+
+function isPrimary(kind: ButtonKind): boolean {
+  match (kind) {
+    primary => return true;
+    _ => return false;
   }
 }

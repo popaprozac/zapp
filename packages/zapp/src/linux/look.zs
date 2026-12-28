@@ -3,16 +3,20 @@
 // follow light, dark and the user's accent by themselves. Plain text, no GTK
 // calls.
 
-import { Box, ButtonKind, Color, ControlSize, Font, FontWeight, Rgb, Shadow, SystemFont, TextStyle } from "../host.zs";
+import { Accent, Box, ButtonKind, Color, ControlSize, Font, FontWeight, Rgb, Shadow, SystemFont, TextStyle, isClear, isLight } from "../host.zs";
 import { byteOf } from "../shared/color.zs";
 
 // `dark` picks an adaptive color's side: make the style again when it changes.
-export function textLook(in font: Font, in color: Color, dark: boolean): String {
+// `family` is the app's own, for text without one; "" for the desktop's.
+export function textLook(in font: Font, in color: Color, dark: boolean, in family: String): String {
   let classes = "body";
   let css = "";
   match (in font) {
-    text(style) => classes = styleName(style);
-    system(face) => css = faceCss(face);
+    text(style) => {
+      classes = styleName(style);
+      css = familyCss(in family);
+    }
+    system(face) => css = `${familyCss(in family)}${faceCss(face)}`;
     monospaced(face) => css = `font-family: monospace; ${faceCss(face)}`;
     custom(face) => css = `font-family: "${face.family}"; font-size: ${f64(face.size)}px; `;
   }
@@ -29,6 +33,9 @@ export function buttonLook(kind: ButtonKind, size: ControlSize): String {
   return `${name}|${sizeCss(size)}`;
 }
 
+// libadwaita's .card.
+export const cardCorner: f32 = 12;
+
 // Names in GNOME's icon theme, but for the last two, which views.zs draws.
 export const backIcon: String = "go-previous-symbolic";
 export const sidebarIcon: String = "sidebar";
@@ -43,7 +50,7 @@ export function iconButtonLook(): String {
 // have one weight.
 export function iconLook(in font: Font, in color: Color, dark: boolean, side: f32): String {
   const size = side == 0 ? "1.1em" : `${f64(side)}px`;   // 16 pixels beside GNOME's own text
-  return `${textLook(in font, in color, dark)} -gtk-icon-size: ${size};`;
+  return `${textLook(in font, in color, dark, "")} -gtk-icon-size: ${size};`;
 }
 
 // GNOME's buttons mark hover and press over whatever color they have.
@@ -53,6 +60,14 @@ export function buttonTint(kind: ButtonKind, in color: Color, dark: boolean): St
     plain => return `color: ${tint};`;
     _ => return `background-color: ${tint}; color: ${onTint(in color, dark)};`;
   }
+}
+
+// App.theme's accent, for libadwaita's own controls: a rule by itself. The
+// shade for text and focus rings is worked out as libadwaita does its own.
+export function accentLook(in accent: Accent, dark: boolean): String {
+  const color = rgba(dark ? accent.color.dark : accent.color.light);
+  const on = rgba(dark ? accent.on.dark : accent.on.light);
+  return `:root{--accent-bg-color:${color};--accent-fg-color:${on};--accent-color:oklab(from ${color} var(--standalone-color-oklab));}`;
 }
 
 export function plainTint(): String {
@@ -71,10 +86,6 @@ function onTint(in color: Color, dark: boolean): String {
     secondaryLabel => return "@window_bg_color";
     _ => return "@window_fg_color";
   }
-}
-
-function isLight(color: Rgb): boolean {
-  return color.red * 0.299 + color.green * 0.587 + color.blue * 0.114 > 0.6;
 }
 
 export function fieldLook(size: ControlSize): String {
@@ -118,13 +129,6 @@ export function shadowRise(shadow: Shadow): f32 {
   }
 }
 
-function isClear(in color: Color): boolean {
-  match (in color) {
-    clear => return true;
-    _ => return false;
-  }
-}
-
 // A color an area is filled with: the accent has another shade for text.
 function paint(in color: Color, dark: boolean): String {
   match (in color) {
@@ -151,6 +155,10 @@ function styleName(style: TextStyle): String {
     callout => return "body";
     caption => return "caption";
   }
+}
+
+function familyCss(in family: String): String {
+  return family == "" ? "" : `font-family: "${family}"; `;
 }
 
 function faceCss(face: SystemFont): String {

@@ -210,6 +210,24 @@ static inline int32_t zapp_tick(int32_t window, int32_t on) {
   return 1;
 }
 
+static inline void zapp_accent(const char *look) {
+  if (win_accent && !strcmp(win_accent, look)) return;
+  bool had = win_accent && *win_accent;
+  free(win_accent);
+  win_accent = _strdup(look);
+  if (!win_looks) return;
+  if (had) win_list(win_looks)->remove_at(win_looks, win_count_of(win_looks) - 1);
+  win_accent_add();
+  // What's shown looks again only when its theme changes.
+  for (int32_t i = 1; i < win_count; i++) {
+    IFrameworkElement *e = win_all[i] && win_all[i]->whole ? WIN_AS(IFrameworkElement, win_all[i]->whole) : NULL;
+    if (!e) continue;
+    e->v->put_RequestedTheme(e, zapp_dark() ? 1 : 2);
+    e->v->put_RequestedTheme(e, 0 /* the app's */);
+    win_release(e);
+  }
+}
+
 // A button's colors in place of WinUI's: a ResourceDictionary its template
 // looks in first.
 static inline void zapp_tint(int32_t window, int32_t view, const char *look) {

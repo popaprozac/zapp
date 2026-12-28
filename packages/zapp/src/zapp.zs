@@ -22,6 +22,7 @@ import { Screening, publishScreening, sameScreens } from "./screen.zs";
 import { Updating, publishUpdating } from "./updates.zs";
 import { NotificationClick } from "./platform.zs";
 import { NavigationPath, OpenPlace } from "./stack.zs";
+import { Theme, Theming } from "./theme.zs";
 
 // The view DSL: the View trait (mount.zs) and its kinds (view.zs).
 export { View } from "./mount.zs";
@@ -92,6 +93,7 @@ export {
   TextStyle,
   WebStorage,
 } from "./host.zs";
+export { Theme } from "./theme.zs";
 export { Icon, Symbol } from "./icon.zs";
 export { Dock, Tray } from "./tray.zs";
 export { Position, Size } from "layout";
@@ -309,6 +311,16 @@ export function appActive(): boolean {
   }
 }
 
+// Tracked: the corner of a card and the like, App.theme's or else the
+// platform's own, for a component's box: `radius: cornerRadius()`.
+@thread(main)
+export function cornerRadius(): f32 {
+  match (liveApp()) {
+    some(app) => return app.corner();
+    none => return 0;
+  }
+}
+
 // Tracked: the system's light or dark look. Light before App.create().
 @thread(main)
 export function appearance(): Appearance {
@@ -420,6 +432,9 @@ export class App {
   private active: Signal<boolean>;         // the app is in front, for appActive()
   private look: Signal<Appearance>;        // for appearance()
   private displays: Signal<Array<Screen>>; // for zapp/screen's allScreens()
+  private contrast: Signal<boolean>;       // the user asked for more contrast, for the theme
+  private theming: Option<Theming>;        // theme()'s
+  private themeOwner: Option<Owner>;       // its memo and effect
   private screenLifetime: Option<OnceLifetime<Screening>>;   // set when this app published its screens
   private updateLifetime: Option<OnceLifetime<Updating>>;    // and its updates
   private sleepHandler: Option<@thread(main) () => void>;
@@ -452,6 +467,9 @@ export class App {
     this.active = rt.signal(this.host.isActive());
     this.look = rt.signal(this.host.appearance());
     this.displays = rt.signal(this.host.screens());
+    this.contrast = rt.signal(this.host.highContrast());
+    this.theming = Option.none;
+    this.themeOwner = Option.none;
     this.screenLifetime = Option.none;
     this.updateLifetime = Option.none;
     this.sleepHandler = Option.none;
@@ -638,6 +656,57 @@ export class App {
     tree.show();
   }
 
+  // Gives the app its own colors, corner and font, as Theme says, instead of
+  // the platform's: in the windows and the tray made after it, so call it
+  // before those. `read` may read signals, and the colors follow them.
+  //
+  //   app.theme(() => Theme({ accent: brand(), cornerRadius: 12 }));
+  //
+  // The platform's own controls keep their look, in the theme's accent. On
+  // macOS only primary buttons and sliders take it: AppKit gives an app no
+  // other way.
+  function theme(inout this, read: @thread(main) () => Theme): void {
+    match (this.themeOwner) {
+      some(owner) => owner.dispose();
+      none => {}
+    }
+    const rt = this.rt;
+    const contrast = this.contrast;
+    const made = new MadeTheme({ theming: Option.none });
+    const accents = weak this;
+    this.themeOwner = Option.some(rt.root(move (): void => {
+      const theming = new Theming({ chosen: rt.memo<Theme>(read), contrast: contrast, tints: false });
+      let into = made;
+      into.theming = Option.some(theming);
+      rt.effect(move (): void => accentApp(in accents, theming));
+    }));
+    this.theming = made.theming;
+    this.settle();
+  }
+
+  // The accent again when the theme, light or dark, or the contrast changes.
+  internal function setAccent(inout this, theming: Theming): void {
+    this.look.get();
+    const accent = theming.accent();
+    let live = theming;
+    live.tints = !this.host.setAccent(in accent);
+  }
+
+  internal function currentTheming(): Option<Theming> {
+    return this.theming;
+  }
+
+  internal function corner(): f32 {
+    const own = this.host.cornerRadius();
+    match (this.theming) {
+      some(theming) => {
+        const theme = theming.theme();
+        return theme.cornerRadius ?? own;
+      }
+      none => return own;
+    }
+  }
+
   // Sets the menu bar; the last call wins. An app that sets none gets the
   // default when it runs. Items settle the app after they run; Quit quits it,
   // so run() returns.
@@ -664,7 +733,7 @@ export class App {
     const native = this.host.addTray(move (secondary: boolean): void => trayClickedApp(in clicks, secondary));
     const settles = weak this;
     const quits = weak this;
-    this.trayState = Option.some(makeTray(native, this.rt, tray, move (): void => settleApp(in settles), move (): void => quitApp(in quits)));
+    this.trayState = Option.some(makeTray(native, this.rt, tray, this.theming, move (): void => settleApp(in settles), move (): void => quitApp(in quits)));
     this.settle();
   }
 
@@ -799,6 +868,11 @@ export class App {
     const look = this.host.appearance();
     if (look != this.look.peek()) {
       this.look.set(look);
+      changed = true;
+    }
+    const contrast = this.host.highContrast();
+    if (contrast != this.contrast.peek()) {
+      this.contrast.set(contrast);
       changed = true;
     }
     const screens = this.host.screens();
@@ -1176,6 +1250,12 @@ function clickedApp(in link: Weak<App>, in click: NotificationClick): void {
   }
 }
 
+// What App.theme's owner makes, out of it.
+@thread(main)
+class MadeTheme {
+  theming: Option<Theming>;
+}
+
 @thread(main)
 class DockEffects {
   items: Array<@thread(main) () => void throws NotReady>;
@@ -1223,6 +1303,18 @@ function dockBadgeApp(in link: Weak<App>, in label: String): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(app) => app.badgeDock(in label);
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function accentApp(in link: Weak<App>, theming: Theming): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.setAccent(theming);
+    }
     failure(error) => {}
   }
 }
@@ -1303,6 +1395,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   const settles = weak app;
   const quits = weak app;
   let tree = WindowTree.create(native, rt, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
+  tree.theming = app.currentTheming();
   tree.mountContent(in window.content);
   let sidebarOpen = Option<Signal<boolean>>.none;
   match (in window.sidebar) {

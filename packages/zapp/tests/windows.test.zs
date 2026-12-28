@@ -3,7 +3,7 @@
 // and what menus and file dialogs say.
 import { expect } from "std/test";
 import { TextBuffer } from "std/text";
-import { Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, ImageSource, Rgb, SystemFont, TextStyle } from "../src/host.zs";
+import { Accent, Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, ImageSource, Rgb, SystemFont, TextStyle } from "../src/host.zs";
 import { Icon, Symbol } from "../src/icon.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { NavigationTarget } from "../src/navigation.zs";
@@ -15,7 +15,7 @@ import names from "../src/shared/names.h";
 import { byteOf } from "../src/shared/color.zs";
 import { clickOn, partName } from "../src/shared/notice.zs";
 import { iconText } from "../src/windows/icons.zs";
-import { boxLook, buttonLook, iconLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
+import { accentLook, boxLook, buttonLook, iconLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
 import { noticeOf } from "../src/windows/toast.zs";
 import { badgeText, keyCode } from "../src/windows/words.zs";
 
@@ -80,13 +80,28 @@ const opening = "<Style xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/pre
 test "a text's style names Windows' own font and color" {
   const font = Font.text(TextStyle.headline);
   const color = Color.secondaryLabel;
-  expect(textLook(in font, in color, false)).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>`);
+  expect(textLook(in font, in color, false, "")).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>`);
 }
 
 test "an exact color is written out, and an app's font name can't break the style" {
   const font = Font.custom(CustomFont({ family: "A\" & <B>", size: 12.5 }));
   const color = Color.rgb(Rgb({ red: 1, green: 0.5, blue: 0, alpha: 2 }));
-  expect(textLook(in font, in color, false)).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"><Setter Property="FontFamily" Value="{}A&quot; &amp; &lt;B>"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FFFF8000"/></Style>`);
+  expect(textLook(in font, in color, false, "")).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"><Setter Property="FontFamily" Value="{}A&quot; &amp; &lt;B>"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FFFF8000"/></Style>`);
+}
+
+test "a theme's font is for text that names none" {
+  const plain = Font.text(TextStyle.body);
+  expect(textLook(in plain, Color.label, false, "Georgia")).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"><Setter Property="FontFamily" Value="{}Georgia"/><Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/></Style>`);
+}
+
+test "a theme's accent has a side for light and dark, and leaves contrast themes alone" {
+  const black = Rgb({ red: 0, green: 0, blue: 0 });
+  const white = Rgb({ red: 1, green: 1, blue: 1 });
+  const accent = Accent({ color: Adaptive({ light: black, dark: white }), on: Adaptive({ light: white, dark: black }) });
+  const look = accentLook(in accent, false);
+  const names = `<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">`;
+  expect(look.startsWith(`${names}<ResourceDictionary.ThemeDictionaries><ResourceDictionary x:Key="Light"><Color x:Key="SystemAccentColor">#FF000000</Color>`)).toEqual(true);
+  expect(look.endsWith(`<ResourceDictionary x:Key="HighContrast"/></ResourceDictionary.ThemeDictionaries></ResourceDictionary>`)).toEqual(true);
 }
 
 test "a standard button is WinUI's own" {

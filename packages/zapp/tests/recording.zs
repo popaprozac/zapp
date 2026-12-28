@@ -5,7 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -92,6 +92,8 @@ export class RecordingHost implements Host {
       woke: Option.none,
       active: true,
       look: Appearance.light,
+      contrast: false,
+      appAccent: true,
       displays: Array<Screen>(testScreen(1, "Built-in", 0, 0, 1440, 900, true)),
     });
   }
@@ -100,6 +102,13 @@ export class RecordingHost implements Host {
   function activate(active: boolean): void {
     let system = this.system;
     system.active = active;
+    this.systemChanged();
+  }
+
+  // As the user turning the system's contrast setting on or off.
+  function changeContrast(more: boolean): void {
+    let system = this.system;
+    system.contrast = more;
     this.systemChanged();
   }
 
@@ -323,6 +332,23 @@ export class RecordingHost implements Host {
     return this.system.look;
   }
 
+  function highContrast(): boolean {
+    return this.system.contrast;
+  }
+
+  function cornerRadius(): f32 {
+    return 7;
+  }
+
+  function setAccent(inout this, in accent: Option<Accent>): boolean {
+    const line = match (in accent) {
+      some(own) => `accent ${parts(own.color.light)} under ${parts(own.on.light)}, dark ${parts(own.color.dark)} under ${parts(own.on.dark)}`;
+      none => "accent the user's";
+    };
+    this.log.add(line);
+    return this.system.appAccent;
+  }
+
   function screens(): Array<Screen> {
     return copy this.system.displays;
   }
@@ -432,6 +458,8 @@ class SystemHooks {
   woke: Option<@thread(main) () => void>;
   active: boolean;
   look: Appearance;
+  contrast: boolean;
+  appAccent: boolean;   // the controls take the app's accent by themselves
   displays: Array<Screen>;
 }
 
@@ -1483,8 +1511,16 @@ export class RecordingWindow implements NativeWindow {
     this.record(`size ${view.index} = ${sizeName(size)}`);
   }
 
-  function setTint(view: ViewId, in color: Color): void {
-    this.record(`tint ${view.index} = ${colorName(in color)}`);
+  function setTint(view: ViewId, in color: Option<Color>): void {
+    const name = match (in color) {
+      some(tint) => colorName(in tint);
+      none => "none";
+    };
+    this.record(`tint ${view.index} = ${name}`);
+  }
+
+  function setFontFamily(inout this, in family: String): void {
+    this.record(`font family ${family}`);
   }
 
   function size(view: ViewId): Size {
@@ -1577,6 +1613,11 @@ export class RecordingWindow implements NativeWindow {
     let log = this.log;
     log.add(line);
   }
+}
+
+// Each part as a percentage.
+function parts(color: Rgb): String {
+  return `${i32(color.red * 100)}-${i32(color.green * 100)}-${i32(color.blue * 100)}`;
 }
 
 function colorName(in color: Color): String {

@@ -2,9 +2,9 @@
 // anywhere: nothing here calls GNOME.
 
 import { expect } from "std/test";
-import { Color, Font, TextStyle } from "../src/host.zs";
+import { Accent, Adaptive, Color, Font, Rgb, SystemFont, TextStyle } from "../src/host.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
-import { iconLook, textLook } from "../src/linux/look.zs";
+import { accentLook, iconLook, textLook } from "../src/linux/look.zs";
 import { actionIn, busName, noticeOf, objectPath, plain, portalNotice, quoted, quotedList } from "../src/linux/notice.zs";
 import { badgeText } from "../src/linux/words.zs";
 
@@ -51,9 +51,21 @@ test "an id with a digit first in a part still makes a D-Bus name" {
 
 test "an icon is as tall as its text, or as the room it fills" {
   const font = Font.text(TextStyle.body);
-  const text = textLook(in font, Color.label, false);
+  const text = textLook(in font, Color.label, false, "");
   expect(iconLook(in font, Color.label, false, 0)).toEqual(`${text} -gtk-icon-size: 1.1em;`);
   expect(iconLook(in font, Color.label, false, 48)).toEqual(`${text} -gtk-icon-size: 48px;`);
+}
+
+test "a theme's font is for text that names none, and its accent has a side for dark" {
+  const plain = Font.text(TextStyle.body);
+  expect(textLook(in plain, Color.label, false, "Georgia")).toEqual("body|font-family: \"Georgia\"; color: @window_fg_color;");
+  const fixed = Font.monospaced(SystemFont({ size: 12 }));
+  expect(textLook(in fixed, Color.label, false, "Georgia")).toEqual(textLook(in fixed, Color.label, false, ""));
+  const black = Rgb({ red: 0, green: 0, blue: 0 });
+  const white = Rgb({ red: 1, green: 1, blue: 1 });
+  const accent = Accent({ color: Adaptive({ light: black, dark: white }), on: Adaptive({ light: white, dark: black }) });
+  expect(accentLook(in accent, false)).toEqual(":root{--accent-bg-color:rgba(0,0,0,1);--accent-fg-color:rgba(255,255,255,1);--accent-color:oklab(from rgba(0,0,0,1) var(--standalone-color-oklab));}");
+  expect(accentLook(in accent, true)).toEqual(":root{--accent-bg-color:rgba(255,255,255,1);--accent-fg-color:rgba(0,0,0,1);--accent-color:oklab(from rgba(255,255,255,1) var(--standalone-color-oklab));}");
 }
 
 test "a dock's badge is a whole number" {

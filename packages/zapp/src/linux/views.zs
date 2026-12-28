@@ -140,11 +140,12 @@ function busyBar(window: i32, view: i32): gnome.GObject {
 function ring(window: i32, view: i32): gnome.GObject {
   const made = gnome.gtk_drawing_area_new();
   gnome.gtk_widget_set_size_request(made, 24, 24);
+  gnome.gtk_widget_add_css_class(made, "zapp-ring");
   gnome.gtk_drawing_area_set_draw_func(made, move (self, cairo, width, height) => {
     match (viewAt(window, view)) {
       some(own) => {
         let accent;
-        gnome.adw_accent_color_to_rgba(gnome.adw_style_manager_get_accent_color(gnome.adw_style_manager_get_default()), out accent);
+        gnome.gtk_widget_get_color(self, out accent);
         const x = f64(width) / 2;
         const y = f64(height) / 2;
         const radius = (x < y ? x : y) - 2;

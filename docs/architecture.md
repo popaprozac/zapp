@@ -182,7 +182,13 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   gives it. A control has its whole style from the moment it's made, since
   WinUI measures one without a style as empty until its window shows.
   `look.zs` writes that style as XAML that names Windows' own fonts and
-  brushes, so it follows light, dark and contrast themes.
+  brushes, so it follows light, dark and contrast themes. A theme's accent is
+  one more `ResourceDictionary` among the app's, with a brush for each name the
+  controls Zapp shows look up: the brushes WinUI shares between controls keep
+  the color they were first shown with, so replacing `SystemAccentColor` alone
+  doesn't reach a running app. A new control needs its names there, in
+  `accentSide`. WinUI looks again when a view's theme changes, so `zapp_accent`
+  switches each window's and back.
 - Sizes and positions are in points, and at a display scale such as 125% a
   whole pixel is a fraction of one. Z's `i32(x)` and `f32(x)` end the app when
   `x` doesn't fit exactly, so round first: `i32(math.floor(x + 0.5))`,
@@ -328,7 +334,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 - Layout stays Zapp's, as on Windows: a view's children sit in a canvas at the
   frames the tree gives them. `look.zs` writes a control's look as GNOME's
   style classes and a little CSS, so it follows light, dark and the user's
-  accent color.
+  accent color. A theme's accent replaces libadwaita's `--accent-bg-color` and
+  the two that go with it, in the app's one style sheet.
 - GTK's loop doesn't know about Z's own: `Host.run` gives it the descriptor Z's
   main thread is woken by, and each time it can be read the listener runs what
   Z has waiting.
@@ -971,7 +978,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   (0 to 1) fades the container, its shadow, and its children as one, like
   CSS's `opacity`; at 0 it still takes clicks. Without a box, a container
   paints nothing and gets no effect. Native controls take no box: they keep
-  the platform's own drawing.
+  the platform's own drawing, in the accent of the app's theme if it has one.
 
   ```z
   const card = Box({ background: Color.surface, border: Border({ width: 1 }), radius: 10, shadow: Shadow.small, clip: true });
@@ -994,6 +1001,39 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   later, by a `Show`, an `Async` or an `Each`, goes into that view too.
   Opacity is the container's `alphaValue`, which a layer-backed view applies
   to its subviews as one group.
+- `app.theme(() => Theme({ ... }))` gives an app its own look: a color for any
+  of the roles above (but `clear`), a `cornerRadius`, and a `font` family.
+  Whatever Zapp paints by a role, a box, a text or an icon, then takes the
+  theme's color, a text without a color is the theme's `label`, and
+  `background` is also behind each window's content. What a theme leaves unset
+  stays the platform's, and so do title bars, menus, dialogs, side panes, and
+  the shape of every control. It's read like any prop, so a signal in it
+  changes open windows, but for the font, which a window keeps from when it
+  opened. Call it before opening the windows and the tray it's for; a second
+  call only reaches the ones opened after it.
+
+  ```z
+  app.theme(() => Theme({
+    accent: Color.adaptive(Adaptive({ light: violet, dark: lightViolet })),
+    surface: Color.adaptive(Adaptive({ light: white, dark: night })),
+    cornerRadius: 16,
+  }));
+  Column({ box: () => Box({ background: Color.surface, radius: cornerRadius() }), children: ... })
+  ```
+
+  An exact `accent` also colors the platform's own controls: primary buttons,
+  switches, checkboxes, sliders, progress, selected text and focus rings on
+  Windows and Linux. AppKit takes an app's accent only from its bundle, so on
+  macOS it colors primary buttons and sliders, and the rest keep the user's.
+  Without an `onAccent`, what's drawn on it is black or white, whichever reads
+  better. Give a color both sides with `Color.adaptive`: controls follow the
+  system's light and dark mode whatever the theme does. While the user has the
+  system's contrast setting on, its colors replace the theme's. In a list that
+  takes a selection, rows keep the platform's `label` colors, which it changes
+  on the selected row. `cornerRadius()` is the theme's corner or else the
+  platform's for a card (10 on macOS, 8 on Windows, 12 on Linux), for a
+  component's box. Web pages have styles of their own, which a theme doesn't
+  reach.
 - `Text` takes an optional `font: () => Font` and `color: () => Color`;
   unset, it is body text in `Color.label`. A `Font` is a text style
   (`largeTitle`, `title`, `subtitle`, `headline`, `body`, `callout`,

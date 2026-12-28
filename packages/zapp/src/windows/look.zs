@@ -3,16 +3,20 @@
 // follows light, dark and contrast themes by itself. Plain text, no Windows
 // calls.
 
-import { Box, ButtonKind, Color, ControlSize, Font, FontWeight, Rgb, Shadow, SystemFont, TextStyle } from "../host.zs";
+import { Accent, Box, ButtonKind, Color, ControlSize, Font, FontWeight, Rgb, Shadow, SystemFont, TextStyle, isClear, isLight } from "../host.zs";
 import { byteOf } from "../shared/color.zs";
 
 // `dark` picks an adaptive color's side: make the style again when it changes.
-export function textLook(in font: Font, in color: Color, dark: boolean): String {
+// `family` is the app's own, for text without one; "" for Windows'.
+export function textLook(in font: Font, in color: Color, dark: boolean, in family: String): String {
   let base = "BodyTextBlockStyle";
   let setters = "";
   match (in font) {
-    text(style) => base = styleName(style);
-    system(face) => setters = faceSetters(face);
+    text(style) => {
+      base = styleName(style);
+      setters = familySetter(in family);
+    }
+    system(face) => setters = `${familySetter(in family)}${faceSetters(face)}`;
     monospaced(face) => setters = `${setter("FontFamily", "Cascadia Mono, Consolas")}${faceSetters(face)}`;
     custom(face) => setters = `${setter("FontFamily", escaped(in face.family))}${setter("FontSize", `${f64(face.size)}`)}`;
   }
@@ -33,6 +37,9 @@ export function buttonLook(kind: ButtonKind, size: ControlSize): String {
     plain => return style("Button", "DefaultButtonStyle", `${sized}${setter("Background", "Transparent")}${setter("BorderBrush", "Transparent")}`);
   }
 }
+
+// Windows 11's, for what lies on a page: a dialog's and a card's.
+export const cardCorner: f32 = 8;
 
 // Letters of Windows' icon font: U+E72B Back, U+E90C DockLeft, U+E90D DockRight.
 export const backIcon: String = "";
@@ -74,6 +81,51 @@ export function buttonTint(kind: ButtonKind, in color: Color, dark: boolean): St
   }
 }
 
+// App.theme's accent, in place of the user's, for the WinUI controls Zapp shows.
+// Each control has names of its own for it, and for what's on it: the brushes
+// they share keep the color they were first shown with. SystemAccentColor is
+// for what has none, such as text. Contrast themes keep their colors.
+export function accentLook(in accent: Accent, dark: boolean): String {
+  const light = accentSide("Light", accent.color.light, accent.on.light);
+  const other = accentSide("Default", accent.color.dark, accent.on.dark);
+  return dictionary(`<ResourceDictionary.ThemeDictionaries>${light}${other}<ResourceDictionary x:Key="HighContrast"/></ResourceDictionary.ThemeDictionaries>`);
+}
+
+function accentSide(side: String, color: Rgb, on: Rgb): String {
+  const shade = hex(color);
+  const ink = hex(on);
+  let entries = "";
+  const shades = Array<String>("", "Light1", "Light2", "Light3", "Dark1", "Dark2", "Dark3");
+  for (const name of shades) {
+    entries = `${entries}<Color x:Key="SystemAccentColor${name}">${shade}</Color>`;
+  }
+  const fills = Array<String>(
+    "AccentButtonBackground", "CheckBoxCheckBackgroundFillChecked", "CheckBoxCheckBackgroundStrokeChecked",
+    "RadioButtonOuterEllipseCheckedFill", "RadioButtonOuterEllipseCheckedStroke", "SliderThumbBackground", "SliderTrackValueFill",
+    "ToggleButtonBackgroundChecked", "ToggleSwitchFillOn", "ToggleSwitchStrokeOn"
+  );
+  for (const name of fills) {
+    entries = `${entries}${states(copy name, in shade)}`;
+  }
+  const marks = Array<String>(
+    "AccentTextFillColorPrimaryBrush", "CalendarViewSelectedBorderBrush", "CalendarViewSelectedForeground", "CalendarViewSelectedHoverBorderBrush",
+    "CalendarViewSelectedHoverForeground", "CalendarViewSelectedPressedForeground", "CalendarViewTodayBackground", "CalendarViewTodayHoverBackground",
+    "CalendarViewTodayPressedBackground", "ComboBoxItemPillFillBrush", "ListViewItemSelectionIndicatorBrush", "ListViewItemSelectionIndicatorPointerOverBrush",
+    "ListViewItemSelectionIndicatorPressedBrush", "ProgressBarForeground", "ProgressRingForegroundThemeBrush", "SelectorBarItemPillFill",
+    "TextControlSelectionHighlightColor"
+  );
+  for (const name of marks) {
+    entries = `${entries}${solid(copy name, in shade, "1")}`;
+  }
+  const inks = Array<String>("AccentButtonForeground", "CheckBoxCheckGlyphForegroundChecked", "RadioButtonCheckGlyphFill", "ToggleButtonForegroundChecked", "ToggleSwitchKnobFillOn");
+  for (const name of inks) {
+    entries = `${entries}${states(copy name, in ink)}`;
+  }
+  // A focused field's: the accent along its bottom edge, as WinUI draws it.
+  const focused = `<LinearGradientBrush x:Key="TextControlBorderBrushFocused" MappingMode="Absolute" StartPoint="0,0" EndPoint="0,2"><LinearGradientBrush.RelativeTransform><ScaleTransform ScaleY="-1" CenterY="0.5"/></LinearGradientBrush.RelativeTransform><GradientStop Offset="1" Color="${shade}"/><GradientStop Offset="1" Color="{ThemeResource ControlStrokeColorDefault}"/></LinearGradientBrush>`;
+  return `<ResourceDictionary x:Key="${side}">${entries}${focused}${solid("TextOnAccentFillColorPrimaryBrush", in ink, "1")}${solid("CalendarViewTodayForeground", in ink, "1")}</ResourceDictionary>`;
+}
+
 // A plain button's: no box when it's off either.
 export function plainTint(): String {
   return dictionary(unboxed());
@@ -112,10 +164,6 @@ export function onTint(in color: Color, dark: boolean): String {
     secondaryLabel => return dark ? "#FF000000" : "#FFFFFFFF";
     _ => return theme("TextFillColorPrimaryBrush");
   }
-}
-
-function isLight(color: Rgb): boolean {
-  return color.red * 0.299 + color.green * 0.587 + color.blue * 0.114 > 0.6;
 }
 
 export function fieldLook(size: ControlSize): String {
@@ -159,13 +207,6 @@ export function shadowRise(shadow: Shadow): f32 {
     small => return 8;
     medium => return 16;
     large => return 32;
-  }
-}
-
-function isClear(in color: Color): boolean {
-  match (in color) {
-    clear => return true;
-    _ => return false;
   }
 }
 
@@ -213,6 +254,10 @@ function textSize(style: TextStyle): f32 {
     caption => 12;
     _ => 14;
   };
+}
+
+function familySetter(in family: String): String {
+  return family == "" ? "" : setter("FontFamily", escaped(in family));
 }
 
 function faceSetters(face: SystemFont): String {

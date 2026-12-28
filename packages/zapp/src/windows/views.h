@@ -123,6 +123,7 @@ static inline void zapp_box(int32_t window, int32_t view, const char *look, floa
   if (!v) return;
   if (!w->island) {
     if (!*look && !cuts) return;   // nothing WinUI has to load for
+    if (view == 0 && win_plain()) return;   // the theme's, behind a page
     win_island_open(w);
   }
   if (*look && !v->paint) {
