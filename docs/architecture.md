@@ -524,7 +524,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   (a box's shadow too); the views around it move in step. A `Show` shown
   again while its child shrinks out puts a new child in its place, growing
   from that height. Views inside one that is leaving stay until it's gone.
-  A box's `opacity` fades on the platform's compositor.
+  A box's `opacity`, `scale` and `rotate` change on the platform's compositor.
   Text, a page's content, and anything else a write changes show at once;
   a `List` animates its own rows. `Animation` gives the `duration` in
   seconds (0.25 by default) and the `curve`, one of CoreAnimation's:
@@ -978,10 +978,12 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   border, like CSS's `overflow: hidden`; the shadow isn't cut. `opacity`
   (0 to 1) fades the container, its shadow, and its children as one, like
   CSS's `opacity`; at 0 it still takes clicks. `scale` draws all of it bigger
-  or smaller around its middle, like CSS's `transform: scale()`. A `radius`
+  or smaller around its middle, like CSS's `transform: scale()`, and `rotate`
+  turns it that many degrees clockwise around its middle, like `rotate()`.
+  Layout keeps the size it had without them. A `radius`
   over half the box's smaller side is that half, so 99 is a pill.
-  `transition: Animation({ ... })` is how the next background, opacity and
-  scale come in when they change outside `animate()`; unset, at once. Without
+  `transition: Animation({ ... })` is how the next background, opacity, scale
+  and turn come in when they change outside `animate()`; unset, at once. Without
   a box, a container paints nothing and gets no effect. A `Button` takes a box
   too, below; the other native controls keep the platform's own drawing, in
   the accent of the app's theme if it has one.

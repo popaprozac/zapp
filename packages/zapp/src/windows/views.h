@@ -86,7 +86,7 @@ static void win_round(void *border, float radius) {
 // As in CSS, a corner is at most half of it: WinUI draws an oval for more.
 static void win_box_size(win_view *v) {
   float round = fminf(v->round, fminf(v->width, v->height) / 2);
-  if (v->scales) win_center(v);
+  if (v->turns) win_center(v);
   if (v->paint) {
     win_size(v->paint, 0, 0, v->width, v->height);
     win_round(v->paint, round);
@@ -208,9 +208,10 @@ static inline void zapp_box(int32_t window, int32_t view, const char *look, floa
   }
   win_box_size(v);
 }
-// An animation of a view's opacity, or of its scale, to `to`, which the
+// An animation of a view's Opacity, Scale or Rotation to `to`, which the
 // system's compositor runs.
-static void *win_easing(bool scales, double to, double seconds, int32_t curve) {
+static void *win_easing(const wchar_t *what, double to, double seconds, int32_t curve) {
+  bool scales = !wcscmp(what, L"Scale");
   static ICompositor *compositor;
   void *made = NULL, *eases = NULL;
   if (!compositor) {
@@ -233,7 +234,7 @@ static void *win_easing(bool scales, double to, double seconds, int32_t curve) {
   IKeyFrameAnimation *frames = WIN_AS(IKeyFrameAnimation, made);
   ICompositionAnimation2 *aimed = WIN_AS(ICompositionAnimation2, made);
   if ((fade || grow) && frames && aimed) {
-    HSTRING target = win_string(scales ? L"Scale" : L"Opacity");
+    HSTRING target = win_string(what);
     if (fade) fade->v->InsertKeyFrame2(fade, 1, (float)to, eases);
     if (grow) grow->v->InsertKeyFrame2(grow, 1, (Windows_Foundation_Numerics_Vector3){ (float)to, (float)to, 1 }, eases);
     frames->v->put_Duration(frames, (Windows_Foundation_TimeSpan){ (int64_t)(seconds * 1e7) });
@@ -247,24 +248,28 @@ static void *win_easing(bool scales, double to, double seconds, int32_t curve) {
   win_release(eases);
   return made;
 }
-// How much of the view shows, from 0 to 1, and how big it's drawn, over
-// `seconds` along `curve`.
-static inline void zapp_fade(int32_t window, int32_t view, double opacity, double scale, double seconds, int32_t curve) {
+// How much of the view shows, from 0 to 1, how big it's drawn and how far it's
+// turned, over `seconds` along `curve`.
+static inline void zapp_fade(int32_t window, int32_t view, double opacity, double scale, double degrees, double seconds, int32_t curve) {
   win_view *v = win_at(win_find(window), view);
   IUIElement *e = v ? WIN_AS(IUIElement, v->element) : NULL;
   if (!e) return;
   bool moves = seconds > 0 && win_moves();
-  void *fade = moves ? win_easing(false, opacity, seconds, curve) : NULL;
+  void *fade = moves ? win_easing(L"Opacity", opacity, seconds, curve) : NULL;
   if (fade) win_failed("fade a view", e->v->StartAnimation(e, fade));
   else e->v->put_Opacity(e, opacity);
   win_release(fade);
-  if (scale != 1 || v->scales) {
-    v->scales = true;
+  if (scale != 1 || degrees != 0 || v->turns) {
+    v->turns = true;
     win_center(v);
-    void *grow = moves ? win_easing(true, scale, seconds, curve) : NULL;
+    void *grow = moves ? win_easing(L"Scale", scale, seconds, curve) : NULL;
     if (grow) win_failed("scale a view", e->v->StartAnimation(e, grow));
     else e->v->put_Scale(e, (Windows_Foundation_Numerics_Vector3){ (float)scale, (float)scale, 1 });
     win_release(grow);
+    void *turn = moves ? win_easing(L"Rotation", degrees, seconds, curve) : NULL;
+    if (turn) win_failed("turn a view", e->v->StartAnimation(e, turn));
+    else e->v->put_Rotation(e, (float)degrees);
+    win_release(turn);
   }
   win_release(e);
 }

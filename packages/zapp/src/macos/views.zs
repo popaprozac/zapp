@@ -1314,9 +1314,13 @@ export class MacWindow implements NativeWindow {
         some(how) => {
           const paint = copy box;
           const fade = how;
+          const before = container.turn();
+          const shown = turnOnScreen(container);
           animated(how, move (): void => {
             fadeBackdrop(container, fade);
             paintContainer(container, in paint);
+            const after = container.turn();
+            if (after.scale != before.scale || after.degrees != before.degrees) turnAroundMiddle(container, shown, fade);
           });
         }
         none => paintContainer(container, in box);
@@ -2099,6 +2103,12 @@ class HostView extends WebKit.NSView {
   }
 }
 
+// How a box is drawn around its middle.
+struct Turn {
+  scale: f64;
+  degrees: f64;
+}
+
 // A container's view: top-left origin; layout places its children. A painted
 // one has a backdrop below its children: a custom NSBox, which paints with
 // layer properties and resolves its colors for the view's appearance, light
@@ -2111,6 +2121,8 @@ internal class FlippedView extends WebKit.NSView {
   private radius: f64;      // its box's
   private edge: f64;        // its box's border
   private scale: f64;       // its box's
+  private rotate: f64;      // its box's
+  private turnedFrom: f64;  // the degrees its last turn started at
   private clips: boolean;
 
   constructor(frame: WebKit.NSRect) {
@@ -2120,6 +2132,8 @@ internal class FlippedView extends WebKit.NSView {
     this.radius = 0;
     this.edge = 0;
     this.scale = 1;
+    this.rotate = 0;
+    this.turnedFrom = 0;
     this.clips = false;
   }
 
@@ -2145,7 +2159,20 @@ internal class FlippedView extends WebKit.NSView {
     this.radius = f64(box.radius);
     this.edge = f64(box.border.width);
     this.scale = f64(box.scale);
+    this.rotate = f64(box.rotate);
     this.clips = box.clip;
+  }
+
+  function turn(): Turn {
+    return Turn({ scale: this.scale, degrees: this.rotate });
+  }
+
+  function turnStart(): f64 {
+    return this.turnedFrom;
+  }
+
+  function turnsFrom(inout this, degrees: f64): void {
+    this.turnedFrom = degrees;
   }
 
   override function isFlipped(): boolean as "isFlipped" {
@@ -2183,17 +2210,78 @@ internal class FlippedView extends WebKit.NSView {
       if (shape != null) shape.cornerRadius = radius > inset ? radius - inset : 0;
       clipper.clipsToBounds = this.clips;   // last: a radius change turns it back on
     }
-    // Its layers scale around its middle. AppKit puts a layer's anchor, which
-    // they'd scale around otherwise, at its corner.
+    // A new view gets its layer only as it's first drawn, too late for this.
+    if (this.scale != 1 || this.rotate != 0) this.wantsLayer = true;
     const layer = this.layer;
     if (layer != null) {
-      const scale = this.scale;
-      layer.sublayerTransform = transforms.CATransform3DConcat(
-        transforms.CATransform3DMakeScale(scale, scale, 1),
-        transforms.CATransform3DMakeTranslation(size.width / 2 * (1 - scale), size.height / 2 * (1 - scale), 0)
-      );
+      const turned = this.around(this.turn());
+      // Setting the same again would cut a running turn short.
+      if (!transforms.CATransform3DEqualToTransform(layer.sublayerTransform, turned)) layer.sublayerTransform = turned;
     }
   }
+
+  // Scales and turns its layers around its middle. AppKit puts a layer's
+  // anchor, which they'd do it around otherwise, at its corner.
+  function around(turn: Turn): transforms.CATransform3D {
+    const size = this.bounds.size;
+    const x = size.width / 2;
+    const y = size.height / 2;
+    const turned = transforms.CATransform3DConcat(
+      transforms.CATransform3DMakeScale(turn.scale, turn.scale, 1),
+      transforms.CATransform3DMakeRotation(turn.degrees * 3.14159265358979 / 180, 0, 0, 1)
+    );
+    return transforms.CATransform3DConcat(
+      transforms.CATransform3DConcat(transforms.CATransform3DMakeTranslation(0 - x, 0 - y, 0), turned),
+      transforms.CATransform3DMakeTranslation(x, y, 0)
+    );
+  }
+}
+
+// How `view` is drawn right now, partway through a turn too.
+@thread(main)
+function turnOnScreen(view: FlippedView): Turn {
+  const set = view.turn();
+  const layer = view.layer;
+  if (layer == null || layer.animationForKey("sublayerTransform") == null) return set;
+  const shown = layer.presentationLayer();
+  if (shown == null) return set;
+  const scale = shown.valueForKeyPath("sublayerTransform.scale.x");
+  const radians = shown.valueForKeyPath("sublayerTransform.rotation.z");
+  if (!(scale instanceof WebKit.NSNumber) || !(radians instanceof WebKit.NSNumber)) return set;
+  // A layer only knows its angle within a full turn: take the one on the way.
+  const halfway = (view.turnStart() + set.degrees) / 2;
+  let degrees = radians.doubleValue * 180 / 3.14159265358979;
+  while (degrees < halfway - 180) { degrees = degrees + 360; }
+  while (degrees > halfway + 180) { degrees = degrees - 360; }
+  return Turn({ scale: scale.doubleValue, degrees: degrees });
+}
+
+// Core Animation moves from one transform to another in a straight line, which
+// takes a turning box off its middle on the way. Steps of 5 degrees keep it
+// there, to a hundredth of its size.
+@thread(main)
+function turnAroundMiddle(view: FlippedView, start: Turn, how: Animation): void {
+  if (movesLess()) return;
+  const layer = view.layer;
+  if (layer == null) return;
+  const to = view.turn();
+  const more = to.scale - start.scale;
+  const angle = to.degrees - start.degrees;
+  const steps = 1 + math.floor((angle < 0 ? 0 - angle : angle) / 5);
+  let frames = WebKit.NSMutableArray.array();
+  let step: f64 = 0;
+  while (step <= steps) {
+    const part = step / steps;
+    frames.addObject(transforms.NSValue.valueWithCATransform3D(view.around(Turn({ scale: start.scale + more * part, degrees: start.degrees + angle * part }))));
+    step = step + 1;
+  }
+  const turning = transitions.CAKeyframeAnimation.animationWithKeyPath("sublayerTransform");
+  turning.values = frames;
+  turning.duration = how.duration;
+  turning.timingFunction = timingOf(how.curve);
+  layer.addAnimation(turning, forKey: "sublayerTransform");   // in place of the straight one
+  let owner = view;
+  owner.turnsFrom(start.degrees);
 }
 
 // Paints `view` with `box`, adding its backdrop the first time.

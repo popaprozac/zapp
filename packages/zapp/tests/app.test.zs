@@ -228,7 +228,7 @@ test "a callback's own settle leaves nothing for the late one" {
 }
 
 @thread(main)
-test "under animate, views move a step each tick, Show's view grows in and shrinks out, and opacity fades" {
+test "under animate, views move a step each tick, Show's view grows in and shrinks out, and opacity fades as its box turns" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -236,7 +236,7 @@ test "under animate, views move a step each tick, Show's view grows in and shrin
   const open = rt.signal(false);
   const faded = rt.signal(false);
   const content: View = Column({
-    box: move (): Box => Box({ opacity: faded.get() ? 0.5 : 1 }),
+    box: move (): Box => Box({ opacity: faded.get() ? 0.5 : 1, rotate: faded.get() ? 90 : 0 }),
     children: Array<View>(
       Show({ when: move () => open.get(), child: (): View => Column({ box: () => Box({ radius: 4 }), children: Array<View>(Text({ value: () => "Details" })) }) }),
       Text({ value: () => "Below" })
@@ -251,7 +251,7 @@ test "under animate, views move a step each tick, Show's view grows in and shrin
   }, Animation({ duration: 0.4, curve: Curve.linear }));
   host.runLater();
   // The new box starts closed where it goes, cut to its bounds; its text is in place inside it.
-  expect(log.takeStarting(Array<String>("box", "frame", "clip", "ticks"))).toEqual("box 1 = clear, border 0 separator, radius 0, shadow none, opacity 50%, animated 400ms linear\nbox 3 = clear, border 0 separator, radius 4, shadow none\nframe 3 = 0,0 100x0\nclip 3 on\nframe 4 = 0,0 100x20\nticks");
+  expect(log.takeStarting(Array<String>("box", "frame", "clip", "ticks"))).toEqual("box 1 = clear, border 0 separator, radius 0, shadow none, opacity 50%, turned 90, animated 400ms linear\nbox 3 = clear, border 0 separator, radius 4, shadow none\nframe 3 = 0,0 100x0\nclip 3 on\nframe 4 = 0,0 100x20\nticks");
   let window = host.windows[0];
   window.tick(10);
   window.tick(10.2);

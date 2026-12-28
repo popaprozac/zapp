@@ -1731,7 +1731,7 @@ export class SharedWindow implements NativeWindow {
     container.box = copy box;
     const how = animation ?? Animation({ duration: 0 });
     this.paint(view.index, how.duration);
-    native.zapp_fade(this.window, i32(view.index), f64(box.opacity), f64(box.scale), how.duration, match (how.curve) {
+    native.zapp_fade(this.window, i32(view.index), f64(box.opacity), f64(box.scale), f64(box.rotate), how.duration, match (how.curve) {
       linear => names.ZAPP_LINEAR;
       easeIn => names.ZAPP_EASE_IN;
       easeOut => names.ZAPP_EASE_OUT;
