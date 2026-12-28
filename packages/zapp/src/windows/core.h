@@ -157,6 +157,7 @@ static void win_bar_open(win_window *w);
 static void win_caption_draw(win_window *w);
 static void win_caption_place(win_window *w);
 static bool win_title_holds(win_window *w, float y);
+static void CALLBACK win_pull(HWND handle, UINT message, UINT_PTR id, DWORD now);
 static void win_title_pressed(win_window *w, float y);
 static bool win_menu_key(MSG *message);
 static bool win_bar_leave(win_window *w);
@@ -216,6 +217,12 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
   if (win_plain() && win_classic_heard(w, message, wide, long_)) return 0;
   win_badge_heard(w, message);
   switch (message) {
+    case WM_INPUT: {   // the mouse, while it moves the window; it can be faster than that is
+      MSG more;
+      while (PeekMessageW(&more, handle, WM_INPUT, WM_INPUT, PM_REMOVE)) DefWindowProcW(handle, more.message, more.wParam, more.lParam);
+      win_pull(handle, WM_INPUT, 1, 0);
+      break;
+    }
     case WM_NCCALCSIZE: {   // without a title bar the content takes its place
       RECT *own = (RECT *)long_;
       LONG top = own->top;
