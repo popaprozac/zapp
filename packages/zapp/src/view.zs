@@ -1618,6 +1618,7 @@ function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean,
   const node = tree.leaf(control, tree.native.measure(control), style);
   tree.bindChoice(control, node, options, selection);
   tree.bindControl(control, node, enabled, size);
+  if (segmented) tree.bindAccent(control, () => ButtonKind.primary);
   tree.bindFocus(control, focused);
   return node;
 }

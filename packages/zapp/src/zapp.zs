@@ -663,8 +663,8 @@ export class App {
   //   app.theme(() => Theme({ accent: brand(), cornerRadius: 12 }));
   //
   // The platform's own controls keep their look, in the theme's accent. On
-  // macOS only primary buttons and sliders take it: AppKit gives an app no
-  // other way.
+  // macOS only primary buttons, sliders and segmented controls take it: AppKit
+  // gives an app no other way.
   function theme(inout this, read: @thread(main) () => Theme): void {
     match (this.themeOwner) {
       some(owner) => owner.dispose();

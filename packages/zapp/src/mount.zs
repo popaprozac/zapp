@@ -1401,8 +1401,8 @@ export class WindowTree {
     });
   }
 
-  // A slider or, when `kind` is primary, a button in the theme's accent, on a
-  // platform whose controls don't take it by themselves.
+  // A slider, a segmented control or, when `kind` is primary, a button in the
+  // theme's accent, on a platform whose controls don't take it by themselves.
   function bindAccent(inout this, view: ViewId, kind: @thread(main) () => ButtonKind throws NotReady): void {
     const themes = this.theming;
     match (themes) {

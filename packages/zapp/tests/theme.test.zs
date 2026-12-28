@@ -3,7 +3,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { View } from "../src/mount.zs";
-import { Button, Column, List, Slider, Text } from "../src/view.zs";
+import { Button, Column, List, Picker, Segmented, Slider, Text } from "../src/view.zs";
 import { Adaptive, Border, Box, ButtonKind, Color, Rgb } from "../src/host.zs";
 import { App, Theme, cornerRadius, signal } from "../src/zapp.zs";
 import { Window } from "../src/window.zs";
@@ -77,7 +77,7 @@ test "what's drawn on an accent is black or white, whichever reads better, unles
 }
 
 @thread(main)
-test "where controls take no accent for the whole app, primary buttons and sliders are tinted" {
+test "where controls take no accent for the whole app, primary buttons, sliders and segmented controls are tinted" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let system = host.system;
@@ -86,14 +86,17 @@ test "where controls take no accent for the whole app, primary buttons and slide
   const rt = app.runtime();
   const kind = rt.signal(ButtonKind.primary);
   const level = rt.signal<f64>(0);
+  const chosen = rt.signal(usize(0));
   app.theme(() => Theme({ accent: Color.success }));
   open(inout app, Column({ children: Array<View>(
     Button({ title: () => "Save", onPress: () => {}, kind: move () => kind.get() }),
     Button({ title: () => "Cancel", onPress: () => {} }),
     Button({ title: () => "Own", onPress: () => {}, kind: () => ButtonKind.primary, tint: () => Color.warning }),
-    Slider({ value: level })
+    Slider({ value: level }),
+    Segmented({ selection: chosen, options: () => Array<String>("Day", "Week") }),
+    Picker({ selection: chosen, options: () => Array<String>("Day", "Week") })
   ) }));
-  expect(log.takeStarting(Array<String>("tint"))).toEqual("tint 2 = success\ntint 4 = warning\ntint 5 = success");
+  expect(log.takeStarting(Array<String>("tint"))).toEqual("tint 2 = success\ntint 4 = warning\ntint 5 = success\ntint 6 = success");
   kind.set(ButtonKind.standard);
   app.settle();
   expect(log.takeStarting(Array<String>("tint"))).toEqual("tint 2 = none");

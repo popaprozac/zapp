@@ -28,7 +28,7 @@ export function themesTopic(): View {
       </Card>
       <Card
         title="The platform's own controls"
-        detail={target.macos ? "Primary buttons and sliders take the theme's accent; the rest keep the one in System Settings." : "They take the theme's accent and keep their shape."}
+        detail={target.macos ? "Primary buttons, sliders and segmented controls take the theme's accent; the rest keep the one in System Settings." : "They take the theme's accent and keep their shape."}
       >
         <Row style={{ width: Length.grow(1), gap: 14, alignY: Align.center }}>
           <Switch value={on} label="On" />

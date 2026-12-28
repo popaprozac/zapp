@@ -1378,6 +1378,7 @@ export class MacWindow implements NativeWindow {
     const tint = tintColor(in color);
     if (native instanceof WebKit.NSButton) tintButton(native, tint);
     if (native instanceof WebKit.NSSlider) native.trackFillColor = tint;
+    if (native instanceof WebKit.NSSegmentedControl) native.selectedSegmentBezelColor = tint;
     const shown = this.imageOf(view);
     if (shown != null) shown.contentTintColor = tint;
   }

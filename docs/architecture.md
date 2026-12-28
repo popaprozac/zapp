@@ -1024,9 +1024,10 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   An exact `accent` also colors the platform's own controls: primary buttons,
   switches, checkboxes, sliders, progress, selected text and focus rings on
   Windows and Linux. AppKit takes an app's accent only from its bundle, so on
-  macOS it colors primary buttons and sliders, and the rest keep the user's.
-  Without an `onAccent`, what's drawn on it is black or white, whichever reads
-  better. Give a color both sides with `Color.adaptive`: controls follow the
+  macOS it colors primary buttons, sliders and segmented controls, and the rest
+  keep the user's. Without an `onAccent`, what's drawn on it is black or white,
+  whichever reads better; on macOS AppKit always draws white on these controls,
+  so a light accent reads poorly there. Give a color both sides with `Color.adaptive`: controls follow the
   system's light and dark mode whatever the theme does. While the user has the
   system's contrast setting on, its colors replace the theme's. In a list that
   takes a selection, rows keep the platform's `label` colors, which it changes

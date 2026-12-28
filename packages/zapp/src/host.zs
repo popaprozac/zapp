@@ -69,7 +69,7 @@ export trait Host {
   function highContrast(): boolean;      // the user asked for more contrast; `changed` hears it too
   // The accent of the platform's own controls, in place of the user's; none
   // for the user's. False: the platform has none for a whole app (macOS), so
-  // Zapp tints each primary button and slider.
+  // Zapp tints each primary button, slider and segmented control.
   function setAccent(inout this, in accent: Option<Accent>): boolean;
   function cornerRadius(): f32;          // a card's, on this system
 }
