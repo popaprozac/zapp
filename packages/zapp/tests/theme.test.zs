@@ -2,8 +2,9 @@
 // to the platform.
 import { expect } from "std/test";
 import { thread } from "std/thread";
+import { Insets, Length, Style } from "layout";
 import { View } from "../src/mount.zs";
-import { Button, Column, List, Picker, Popover, PressState, Segmented, Slider, Text } from "../src/view.zs";
+import { Button, Checkbox, Column, FieldState, List, Picker, Popover, PressState, Segmented, Slider, Switch, Text, TextArea, TextField } from "../src/view.zs";
 import { Adaptive, Border, Box, ButtonKind, Color, Rgb } from "../src/host.zs";
 import { App, Controls, Theme, cornerRadius, signal } from "../src/zapp.zs";
 import { Window } from "../src/window.zs";
@@ -232,4 +233,69 @@ test "a popover points at a button that Zapp draws" {
     Popover({ open: shown, content: () => Text({ value: () => "Inside" }), anchor: Button({ title: () => "More", onPress: () => {} }) })
   ) }));
   expect(log.takeStarting(Array<String>("popover"))).toEqual("popover 6 at 3 bottom");
+}
+
+@thread(main)
+test "a themed field keeps the platform's own inside a box, whose edge follows the focus" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const name = rt.signal("Ada");
+  const focused = rt.signal(false);
+  app.theme(() => Theme({ cornerRadius: 10, controls: Controls.themed }));
+  open(inout app, TextField({ value: name, focused: focused, placeholder: () => "Name" }));
+  expect(log.takeStarting(Array<String>("field 2 in", "bare", "color", "box 1", "placeholder"))).toEqual("field 2 in 1\nbare 2 inside 6 10 6 10\nbox 1 = surface, border 1 separator, radius 6, shadow none\ncolor 2 = label\nplaceholder 2 = Name");
+  focused.set(true);
+  app.settle();
+  expect(log.takeStarting(Array<String>("box 1"))).toEqual("box 1 = surface, border 2 accent, radius 6, shadow none, animated 120ms ease in out");
+  let window = host.windows[0];
+  window.edit(2, "Grace");
+  expect(name.peek()).toEqual("Grace");
+}
+
+@thread(main)
+test "a field's own box is all it gets, with the style's padding, and none while the user wants contrast" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const notes = rt.signal("");
+  const enabled = rt.signal(true);
+  open(inout app, TextArea({
+    value: notes,
+    enabled: move () => enabled.get(),
+    box: (field: FieldState) => Box({ background: field.focused() ? Color.fill : Color.clear, radius: 3 }),
+    style: () => Style({ width: Length.fixed(120), height: Length.fixed(80), padding: Insets.axes(4, 2) }),
+  }));
+  expect(log.takeStarting(Array<String>("text area", "bare", "box 1", "frame 2"))).toEqual("text area 2 in 1\nbare 2 inside 8 10 8 10\nbox 1 = clear, border 0 separator, radius 3, shadow none\nbare 2 inside 2 4 2 4\nframe 2 = 0,0 120x80");
+  enabled.set(false);
+  app.settle();
+  expect(log.takeStarting(Array<String>("box 1", "enabled"))).toEqual("box 1 = clear, border 0 separator, radius 3, shadow none, opacity 40%\nenabled 2 = false");
+  host.changeContrast(true);
+  expect(log.takeStarting(Array<String>("text area", "bare"))).toEqual("text area 3 in 0");
+}
+
+@thread(main)
+test "a themed switch and checkbox turn on when pressed, and say so to a screen reader" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const beta = rt.signal(false);
+  const mail = rt.signal(true);
+  app.theme(() => Theme({ controls: Controls.themed }));
+  open(inout app, Column({ children: Array<View>(
+    Switch({ value: beta, label: () => "Beta" }),
+    Checkbox({ value: mail, title: () => "Mail", tint: () => Color.success })
+  ) }));
+  expect(log.takeStarting(Array<String>("pressable", "on ", "label", "frame 4", "box 3", "box 8"))).toEqual("pressable switch 2 in 1\npressable checkbox 5 in 1\nbox 3 = tertiaryLabel, border 0 separator, radius 99, shadow none\nlabel 2 = Beta\non 2 = false\nlabel 5 = Mail\nbox 8 = success, border 1 success, radius 3, shadow none\non 5 = true\nframe 4 = 2,2 18x18");
+  let window = host.windows[0];
+  window.press(2);
+  expect(beta.peek()).toEqual(true);
+  expect(log.takeStarting(Array<String>("on ", "box 3", "frame 4"))).toEqual("box 3 = accent, border 0 separator, radius 99, shadow none, animated 150ms ease in out\non 2 = true");
+  window.tick(1);
+  window.tick(1.075);
+  window.tick(1.15);
+  expect(log.takeStarting(Array<String>("frame 4"))).toEqual("frame 4 = 2,2 18x18\nframe 4 = 11,2 18x18\nframe 4 = 20,2 18x18");   // the knob slides
 }

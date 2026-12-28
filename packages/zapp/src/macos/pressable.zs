@@ -7,7 +7,7 @@
 
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { Interaction } from "../host.zs";
+import { Interaction, PressableRole } from "../host.zs";
 
 // What a PressListener changes from calls that aren't inout, so a callback it
 // makes can call it again: a press that disables the pressable, say.
@@ -299,15 +299,21 @@ internal function isReturn(event: WebKit.NSEvent): boolean {
 }
 
 // A pressable for `listener`: hovered across its visible part while the app
-// is active and while the mouse is dragged, and a button to accessibility.
+// is active and while the mouse is dragged, and to accessibility what `role` says.
 @thread(main)
-internal function makePressable(listener: PressListener): PressableView {
+internal function makePressable(listener: PressListener, role: PressableRole): PressableView {
   let view = new PressableView(WebKit.NSMakeRect(0, 0, 0, 0));
   view.listen(listener);
   const options = WebKit.NSTrackingMouseEnteredAndExited | WebKit.NSTrackingActiveInActiveApp | WebKit.NSTrackingInVisibleRect | WebKit.NSTrackingEnabledDuringMouseDrag;
   const area = WebKit.NSTrackingArea.alloc().initWithRect(WebKit.NSMakeRect(0, 0, 0, 0), options: options, owner: view, userInfo: null);
   view.addTrackingArea(area);
   view.accessibilityElement = true;
-  view.accessibilityRole = WebKit.NSAccessibilityButtonRole;
+  if (role == PressableRole.button) {
+    view.accessibilityRole = WebKit.NSAccessibilityButtonRole;
+    return view;
+  }
+  view.accessibilityRole = WebKit.NSAccessibilityCheckBoxRole;
+  if (role == PressableRole.toggle) view.accessibilitySubrole = WebKit.NSAccessibilitySwitchSubrole;
+  view.accessibilityValue = WebKit.NSNumber.numberWithBool(false);
   return view;
 }

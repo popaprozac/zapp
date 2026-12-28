@@ -5,7 +5,8 @@
 import { Memo, Signal } from "signals";
 import { Accent, Adaptive, Border, Box, Color, Rgb, isLight } from "./host.zs";
 
-// Who draws the controls that Zapp can draw too: buttons, so far.
+// Who draws the controls that Zapp can draw too: buttons, text fields and
+// areas, checkboxes and switches.
 export enum Controls {
   platform,   // the platform, in the theme's accent
   themed,     // Zapp, from the theme's colors and corner, nearly the same on every platform

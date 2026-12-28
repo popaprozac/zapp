@@ -109,6 +109,7 @@ static void win_element_add(win_window *w, int32_t view);
 static void win_element_hide(win_view *v, bool hidden);
 static void win_element_drop(win_view *v);
 static void win_element_place(win_view *v);
+static void win_check(void *element, bool on);
 static void win_element_menu(win_window *w, int32_t view);
 static int32_t win_island_focus(win_window *w);
 static void *win_control_make(win_window *w, int32_t view, int32_t kind);
@@ -602,6 +603,10 @@ static void win_element_set(win_view *v, int32_t what, int32_t value) {
     v->fills = value;
     if (image) image->v->put_Stretch(image, value == 2 ? 2 : 1);   // win_image_size keeps the shape of the others
     win_release(image);
+    return;
+  }
+  if (what == ZAPP_CHECKED) {
+    win_check(v->element, value != 0);
     return;
   }
   ITextBlock *text = WIN_AS(ITextBlock, v->element);

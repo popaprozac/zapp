@@ -87,7 +87,9 @@ enum {
   GSK_MASK_MODE_ALPHA = 0,
   GTK_ACCESSIBLE_PROPERTY_LABEL = 4,
   GTK_ACCESSIBLE_ROLE_BUTTON = 3,
+  GTK_ACCESSIBLE_ROLE_CHECKBOX = 6,
   GTK_ACCESSIBLE_ROLE_GENERIC = 15,
+  GTK_ACCESSIBLE_ROLE_SWITCH = 63,
   GTK_ALIGN_CENTER = 3,
   GTK_ALIGN_END = 2,
   GTK_ALIGN_START = 1,
@@ -240,6 +242,10 @@ GdkFileList *g_value_get_boxed(const GValue *value);
 GObject *gdk_content_provider_new_typed(size_t type, ...);
 static inline GObject *gdk_content_provider_new_int(int32_t value) {
   return gdk_content_provider_new_typed(6 << 2, value);
+}
+void gtk_accessible_update_state(GObject *self, int32_t state, ...);
+static inline void gtk_accessible_update_checked(GObject *self, int32_t checked) {
+  gtk_accessible_update_state(self, 1 /* GTK_ACCESSIBLE_STATE_CHECKED */, checked, -1);
 }
 void gtk_accessible_update_property(GObject *self, int32_t property, ...);
 static inline void gtk_accessible_update_text(GObject *self, int32_t property, const char *text) {
@@ -779,8 +785,6 @@ static inline void gtk_text_buffer_on_changed(GObject *self, void (*handler)(GOb
 void gtk_text_buffer_set_text(GObject *buffer, const char *text, int32_t len);
 GObject *gtk_text_view_get_buffer(GObject *text_view);
 GObject *gtk_text_view_new(void);
-void gtk_text_view_set_left_margin(GObject *text_view, int32_t left_margin);
-void gtk_text_view_set_top_margin(GObject *text_view, int32_t top_margin);
 void gtk_text_view_set_wrap_mode(GObject *text_view, GtkWrapMode wrap_mode);
 int32_t gtk_widget_activate_action_variant(GObject *widget, const char *name, GVariant *args);
 void gtk_widget_add_controller(GObject *widget, GObject *controller);

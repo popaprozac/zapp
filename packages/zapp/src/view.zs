@@ -9,10 +9,11 @@ import { thread } from "std/thread";
 import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PopoverEdge, RowChange, RowMove, RowSpan, ScriptAnswer, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
+import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Mounted, Presentation, View, WindowTree } from "./mount.zs";
 import { inkOn } from "./theme.zs";
+import { Icon } from "./icon.zs";
 
 // Children left to right.
 @thread(main)
@@ -1223,6 +1224,23 @@ export struct Image implements View {
   }
 }
 
+// A control that Zapp draws while the theme says so or it has a look of its
+// `own`, and the platform otherwise. `build` makes either one.
+@thread(main)
+function mountControl(inout tree: WindowTree, parent: ViewId, own: boolean, build: @thread(main) (drawn: boolean) => View): Node {
+  const look = tree.look;
+  match (look.theming) {
+    some(theming) => {}
+    none => {
+      if (!own) {
+        const plain = build(false);
+        return plain.mount(inout tree, parent);
+      }
+    }
+  }
+  return mountEither(inout tree, parent, move (): boolean => look.draws(own), build);
+}
+
 // The platform's button. One with a `box` or a `color`, and any button under a
 // theme with Controls.themed, is drawn by Zapp instead: the same button, with
 // the look they give.
@@ -1250,15 +1268,8 @@ export struct Button implements View {
       some(color) => own = true;
       none => {}
     }
-    const look = tree.look;
-    match (look.theming) {
-      some(theming) => {}
-      none => {
-        if (!own) return platformButton(inout tree, parent, in this);
-      }
-    }
     const button = copy this;
-    return mountEither(inout tree, parent, move (): boolean => look.draws(own), move (drawn: boolean): View => ButtonLook({ button: copy button, drawn: drawn }));
+    return mountControl(inout tree, parent, own, move (drawn: boolean): View => ButtonLook({ button: copy button, drawn: drawn }));
   }
 }
 
@@ -1371,10 +1382,8 @@ function drawnButton(inout tree: WindowTree, parent: ViewId, in button: Button):
         some(read) => own = try read();
         none => {}
       }
-      const inside = own.padding;
-      const padded = inside.top != 0 || inside.right != 0 || inside.bottom != 0 || inside.left != 0;
       const asked = try sizeOf();
-      return Style({ ...own, padding: padded ? inside : paddingOf(asked), alignX: Align.center, alignY: Align.center });
+      return Style({ ...own, padding: isPadded(own.padding) ? own.padding : paddingOf(asked), alignX: Align.center, alignY: Align.center });
     },
     contextMenu: button.contextMenu,
   });
@@ -1422,14 +1431,18 @@ function titleOn(tint: Color, kind: ButtonKind): Color {
   };
 }
 
+// The corner of a control, beside a card's.
+function partCorner(corner: f32): f32 {
+  return math.floor(corner * 0.6 + 0.5);
+}
+
 // How each kind looks in a theme. Under the pointer one with a color of its
-// own fades a little and the others get a fill; pressed, all fade more. A
-// small part, it takes a share of the corner of a card.
+// own fades a little and the others get a fill; pressed, all fade more.
 @thread(main)
 function boxOf(kind: ButtonKind, in tint: Option<Color>, corner: f32, state: PressState): Box {
   const over = state.hovered();
   const down = state.pressed();
-  const base = Box({ radius: math.floor(corner * 0.6 + 0.5), opacity: down ? f32(0.75) : f32(1), transition: Animation({ duration: 0.12 }) });
+  const base = Box({ radius: partCorner(corner), opacity: down ? f32(0.75) : f32(1), transition: Animation({ duration: 0.12 }) });
   if (kind == ButtonKind.plain) return Box({ ...base, background: over ? Color.fill : Color.clear });
   const filled = Box({ ...base, opacity: down ? f32(0.75) : over ? f32(0.88) : f32(1) });
   match (in tint) {
@@ -1456,12 +1469,16 @@ export struct Pressable implements View {
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
+    return this.mountAs(inout tree, parent, PressableRole.button);
+  }
+
+  internal function mountAs(inout tree: WindowTree, parent: ViewId, role: PressableRole): Node {
     const state = new PressState(tree.runtime());
     const reported = state;
     const press = this.onPress;
     const settle = tree.settle;
     const settles = tree.settle;
-    const pressable = tree.native.addPressable(parent, move (): void => {
+    const pressable = tree.native.addPressable(parent, role, move (): void => {
       press();
       settle();
     }, move (interaction: Interaction): void => {
@@ -1605,9 +1622,16 @@ export struct TextField implements View {
   placeholder?: @thread(main) () => String throws NotReady;   // shown while it's empty
   onSubmit?: @thread(main) () => void;   // Return in the field; unset, Return presses the window's primary button
   focused?: Signal<boolean>;   // two-way: true while it has keyboard focus; set true to take focus, false to give it back
+  box?: @thread(main) (field: FieldState) => Box throws NotReady;   // as it says, in place of the platform's frame
+  color?: @thread(main) () => Color throws NotReady;   // its text's
   style?: @thread(main) () => Style throws NotReady;   // unset: as wide as it can be
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const field = copy this;
+    return mountControl(inout tree, parent, isStyled(in this.box, in this.color), move (drawn: boolean): View => FieldLook({ field: copy field, drawn: drawn }));
+  }
+
+  internal function add(inout tree: WindowTree, parent: ViewId): ViewId {
     const edits = this.value;
     const settle = tree.settle;
     let submitted: Option<@thread(main) () => void> = Option.none;
@@ -1621,19 +1645,132 @@ export struct TextField implements View {
       }
       none => {}
     }
-    const control = tree.native.addTextField(parent, move (in text: String): void => {
+    return tree.native.addTextField(parent, move (in text: String): void => {
       edits.set(copy text);
       settle();
     }, submitted);
-    const node = tree.leaf(control, tree.native.measure(control), this.style, Style({ width: Length.grow(1) }));
+  }
+
+  internal function fill(inout tree: WindowTree, control: ViewId, node: Node): void {
     match (this.placeholder) {
       some(read) => tree.bindPlaceholder(control, node, read);
       none => {}
     }
     tree.bindField(control, this.value);
-    tree.bindFocus(control, this.focused);
+  }
+}
+
+@thread(main)
+struct FieldLook implements View {
+  field: TextField;
+  drawn: boolean;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const unset = Style({ width: Length.grow(1) });
+    if (this.drawn) {
+      const surface = tree.native.addContainer(parent);
+      const control = this.field.add(inout tree, surface);
+      const framed = frameField(inout tree, surface, control, this.field.box, this.field.color, this.field.style, unset, Insets.axes(10, 6), (): boolean => true, this.field.focused);
+      this.field.fill(inout tree, control, framed.text);
+      return framed.node;
+    }
+    const control = this.field.add(inout tree, parent);
+    const node = tree.leaf(control, tree.native.measure(control), this.field.style, unset);
+    this.field.fill(inout tree, control, node);
+    tree.bindFocus(control, this.field.focused);
     return node;
   }
+}
+
+// What a text field's or a text area's `box` can follow.
+@thread(main)
+export class FieldState {
+  private focusedSignal: Signal<boolean>;
+
+  constructor(focused: Signal<boolean>) {
+    this.focusedSignal = focused;
+  }
+
+  function focused(): boolean {      // it has keyboard focus
+    return this.focusedSignal.get();
+  }
+}
+
+@thread(main)
+function isStyled(in box: Option<@thread(main) (field: FieldState) => Box throws NotReady>, in color: Option<@thread(main) () => Color throws NotReady>): boolean {
+  match (in box) {
+    some(own) => return true;
+    none => {}
+  }
+  match (in color) {
+    some(own) => return true;
+    none => return false;
+  }
+}
+
+struct Framed {
+  node: Node;
+  text: Node;   // the platform's field, inside
+}
+
+// Paints `surface` around `control`, the platform's field or area in it without
+// its own frame. What the user does in it stays the platform's. The style's
+// padding, or `inside`, goes to the field, so a click there is in it.
+@thread(main)
+function frameField(inout tree: WindowTree, surface: ViewId, control: ViewId, box: Option<@thread(main) (field: FieldState) => Box throws NotReady>, color: Option<@thread(main) () => Color throws NotReady>, style: Option<@thread(main) () => Style throws NotReady>, unset: Style, inside: Insets, enabled: @thread(main) () => boolean throws NotReady, focused: Option<Signal<boolean>>): Framed {
+  const look = tree.look;
+  const rt = tree.runtime();
+  const focus = focused ?? rt.signal(false);
+  const state = new FieldState(focus);
+  tree.bindBox(surface, move (): Box => {
+    let paint = Box();
+    match (in box) {
+      some(own) => paint = try own(state);
+      none => paint = fieldBox(look.cornerRadius(), state.focused());
+    }
+    const on = try enabled();
+    return on ? paint : Box({ ...paint, opacity: paint.opacity * 0.4 });
+  });
+  const given = style;
+  const padding = style;
+  let node = Node.container(Style({ stack: Direction.overlay }));
+  tree.bindStyle(node, Option.some(move (): Style => {
+    let own = unset;
+    match (in given) {
+      some(read) => own = try read();
+      none => {}
+    }
+    return Style({ ...own, padding: Insets() });
+  }));
+  tree.place(node, surface);
+  tree.native.setBare(control, in inside);
+  const text = tree.leaf(control, tree.native.measure(control), Option.none, Style({ width: Length.grow(1), height: Length.grow(1) }));
+  match (padding) {
+    some(read) => tree.bindBare(control, text, move (): Insets => {
+      const own = try read();
+      return isPadded(own.padding) ? own.padding : inside;
+    });
+    none => {}
+  }
+  tree.bindTextColor(control, color ?? (): Color => Color.label);
+  tree.bindFocus(control, Option.some(focus));
+  node.append(text);
+  return Framed({ node: node, text: text });
+}
+
+function isPadded(inside: Insets): boolean {
+  return inside.top != 0 || inside.right != 0 || inside.bottom != 0 || inside.left != 0;
+}
+
+// A field in a theme: its edge takes the accent while the keyboard is in it.
+@thread(main)
+function fieldBox(corner: f32, focused: boolean): Box {
+  return Box({
+    background: Color.surface,
+    radius: partCorner(corner),
+    border: focused ? Border({ width: 2, color: Color.accent }) : Border({ width: 1 }),
+    transition: Animation({ duration: 0.12 }),
+  });
 }
 
 // A checkbox with its title. Two-way, as a text field's value is: the user's
@@ -1644,23 +1781,125 @@ export struct Checkbox implements View {
   title: @thread(main) () => String throws NotReady;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  tint?: @thread(main) () => Color throws NotReady;           // while it's on; Zapp draws one with a tint
   focused?: Signal<boolean>;   // two-way, as a TextField's
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    const value = this.value;
+    const checkbox = copy this;
+    return mountControl(inout tree, parent, isTinted(in this.tint), move (drawn: boolean): View => CheckboxLook({ checkbox: copy checkbox, drawn: drawn }));
+  }
+}
+
+@thread(main)
+struct CheckboxLook implements View {
+  checkbox: Checkbox;
+  drawn: boolean;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    if (this.drawn) return drawnCheckbox(inout tree, parent, in this.checkbox);
+    const value = this.checkbox.value;
     const settle = tree.settle;
     const control = tree.native.addToggle(parent, false, move (checked: boolean): void => {
       value.set(checked);
       settle();
     });
-    const node = tree.leaf(control, tree.native.measure(control), this.style);
-    tree.bindText(control, node, this.title);
-    tree.bindOn(control, this.value);
-    tree.bindControl(control, node, this.enabled, this.size);
-    tree.bindFocus(control, this.focused);
+    const node = tree.leaf(control, tree.native.measure(control), this.checkbox.style);
+    tree.bindText(control, node, this.checkbox.title);
+    tree.bindOn(control, this.checkbox.value);
+    tree.bindControl(control, node, this.checkbox.enabled, this.checkbox.size);
+    tree.bindFocus(control, this.checkbox.focused);
     return node;
   }
+}
+
+@thread(main)
+function isTinted(in tint: Option<@thread(main) () => Color throws NotReady>): boolean {
+  match (in tint) {
+    some(own) => return true;
+    none => return false;
+  }
+}
+
+// A checkbox in a theme: a square that fills with the accent, or its tint,
+// and the title beside it.
+@thread(main)
+function drawnCheckbox(inout tree: WindowTree, parent: ViewId, in checkbox: Checkbox): Node {
+  const look = tree.look;
+  const value = checkbox.value;
+  const filled = checkbox.value;
+  const marked = checkbox.value;
+  const shade = checkbox.tint ?? (): Color => Color.accent;
+  const under = shade;
+  const size = checkbox.size ?? (): ControlSize => ControlSize.regular;
+  const sizeOf = size;
+  const markSize = size;
+  const title = checkbox.title;
+  const enabled = checkbox.enabled;
+  const given = checkbox.style;
+  const pressable = Pressable({
+    onPress: move (): void => value.set(!value.peek()),
+    content: move (state: PressState): View => Row({
+      style: () => Style({ gap: 8, alignY: Align.center }),
+      children: Array<View>(
+        Column({
+          style: move (): Style => {
+            const asked = try size();
+            const side = markOf(asked);
+            return Style({ width: Length.fixed(side), height: Length.fixed(side), alignX: Align.center, alignY: Align.center });
+          },
+          box: move (): Box => {
+            const corner = math.floor(look.cornerRadius() * 0.4 + 0.5);
+            const base = Box({ background: Color.surface, border: Border({ width: 1, color: Color.tertiaryLabel }), radius: corner > 6 ? f32(6) : corner, transition: Animation({ duration: 0.12 }) });
+            if (!filled.get()) return base;
+            const fill = try shade();
+            return Box({ ...base, background: copy fill, border: Border({ width: 1, color: copy fill }) });
+          },
+          children: Array<View>(Image({
+            source: () => ImageSource.icon(Icon.check),
+            font: move (): Font => {
+              const asked = try markSize();
+              return Font.system(SystemFont({ size: math.floor(markOf(asked) * 0.65 + 0.5), weight: FontWeight.bold }));
+            },
+            color: move (): Color => {
+              if (!marked.get()) return Color.clear;
+              const behind = try under();
+              return inkOn(behind);
+            },
+          })),
+        }),
+        Text({
+          value: title,
+          font: move (): Font => {
+            const asked = try sizeOf();
+            return Font.text(textOf(asked));
+          },
+        })
+      ),
+    }),
+    box: move (state: PressState): Box => {
+      const on = try enabled();
+      return Box({ radius: 4, opacity: on ? (state.pressed() ? f32(0.75) : f32(1)) : f32(0.4) });
+    },
+    label: checkbox.title,
+    enabled: checkbox.enabled,
+    focused: checkbox.focused,
+    style: given,
+  });
+  const node = pressable.mountAs(inout tree, parent, PressableRole.checkbox);
+  match (tree.viewOf(node)) {
+    some(view) => tree.bindOn(view, checkbox.value);
+    none => {}
+  }
+  return node;
+}
+
+function markOf(size: ControlSize): f32 {
+  return match (size) {
+    small => 14;
+    regular => 18;
+    large => 22;
+  };
 }
 
 // An on/off switch, two-way as a checkbox is. It shows no title: put a Text
@@ -1671,21 +1910,101 @@ export struct Switch implements View {
   label: @thread(main) () => String throws NotReady;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
+  tint?: @thread(main) () => Color throws NotReady;           // as a Checkbox's
   focused?: Signal<boolean>;   // two-way, as a TextField's
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    const value = this.value;
+    const toggle = copy this;
+    return mountControl(inout tree, parent, isTinted(in this.tint), move (drawn: boolean): View => SwitchLook({ toggle: copy toggle, drawn: drawn }));
+  }
+}
+
+@thread(main)
+struct SwitchLook implements View {
+  toggle: Switch;
+  drawn: boolean;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    if (this.drawn) return drawnSwitch(inout tree, parent, in this.toggle);
+    const value = this.toggle.value;
     const settle = tree.settle;
     const control = tree.native.addToggle(parent, true, move (checked: boolean): void => {
       value.set(checked);
       settle();
     });
-    const node = tree.leaf(control, tree.native.measure(control), this.style);
-    tree.bindLabel(control, this.label);
-    tree.bindOn(control, this.value);
-    tree.bindControl(control, node, this.enabled, this.size);
-    tree.bindFocus(control, this.focused);
+    const node = tree.leaf(control, tree.native.measure(control), this.toggle.style);
+    tree.bindLabel(control, this.toggle.label);
+    tree.bindOn(control, this.toggle.value);
+    tree.bindControl(control, node, this.toggle.enabled, this.toggle.size);
+    tree.bindFocus(control, this.toggle.focused);
+    return node;
+  }
+}
+
+// A switch in a theme: a track that fills with the accent, or its tint, and a
+// knob that slides along it.
+@thread(main)
+function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch): Node {
+  const value = toggle.value;
+  const filled = toggle.value;
+  const along = toggle.value;
+  const shade = toggle.tint ?? (): Color => Color.accent;
+  const size = toggle.size ?? (): ControlSize => ControlSize.regular;
+  const sizeOf = size;
+  const enabled = toggle.enabled;
+  const given = toggle.style;
+  const pressable = Pressable({
+    onPress: move (): void => value.set(!value.peek()),
+    content: move (state: PressState): View => Knob({ size: size }),
+    box: move (state: PressState): Box => {
+      const base = Box({ background: Color.tertiaryLabel, radius: 99, transition: Animation({ duration: slideTime }) });
+      const on = try enabled();
+      const opacity = on ? (state.pressed() ? f32(0.75) : f32(1)) : f32(0.4);
+      if (!filled.get()) return Box({ ...base, opacity: opacity });
+      const fill = try shade();
+      return Box({ ...base, background: copy fill, opacity: opacity });
+    },
+    label: toggle.label,
+    enabled: toggle.enabled,
+    focused: toggle.focused,
+    style: move (): Style => {
+      let own = Style();
+      match (in given) {
+        some(read) => own = try read();
+        none => {}
+      }
+      const asked = try sizeOf();
+      const side = markOf(asked);
+      return Style({ ...own, width: Length.fixed(side * 2 + 4), height: Length.fixed(side + 4), padding: Insets.all(2), alignX: along.get() ? Align.end : Align.start });
+    },
+  });
+  const node = pressable.mountAs(inout tree, parent, PressableRole.toggle);
+  match (tree.viewOf(node)) {
+    some(view) => tree.bindOn(view, toggle.value);
+    none => {}
+  }
+  return node;
+}
+
+const slideTime: f64 = 0.15;
+
+@thread(main)
+struct Knob implements View {
+  size: @thread(main) () => ControlSize throws NotReady;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const size = this.size;
+    const view = tree.native.addContainer(parent);
+    tree.bindBox(view, (): Box => Box({ background: Color.rgb(Rgb({ red: 1, green: 1, blue: 1 })), radius: 99, shadow: Shadow.small }));
+    const node = Node.container(Style());
+    tree.bindStyle(node, Option.some(move (): Style => {
+      const asked = try size();
+      const side = markOf(asked);
+      return Style({ width: Length.fixed(side), height: Length.fixed(side) });
+    }));
+    tree.place(node, view);
+    tree.slide(Animation({ duration: slideTime }));
     return node;
   }
 }
@@ -1728,19 +2047,45 @@ export struct TextArea implements View {
   value: Signal<String>;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   focused?: Signal<boolean>;   // two-way, as a TextField's
+  box?: @thread(main) (field: FieldState) => Box throws NotReady;   // as a TextField's; dimmed while disabled
+  color?: @thread(main) () => Color throws NotReady;   // its text's
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const area = copy this;
+    return mountControl(inout tree, parent, isStyled(in this.box, in this.color), move (drawn: boolean): View => AreaLook({ area: copy area, drawn: drawn }));
+  }
+
+  internal function add(inout tree: WindowTree, parent: ViewId): ViewId {
     const edits = this.value;
     const settle = tree.settle;
-    const control = tree.native.addTextArea(parent, move (in text: String): void => {
+    return tree.native.addTextArea(parent, move (in text: String): void => {
       edits.set(copy text);
       settle();
     });
-    const node = tree.leaf(control, tree.native.measure(control), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
-    tree.bindField(control, this.value);
-    tree.bindEnabled(control, this.enabled);
-    tree.bindFocus(control, this.focused);
+  }
+}
+
+@thread(main)
+struct AreaLook implements View {
+  area: TextArea;
+  drawn: boolean;
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const unset = Style({ width: Length.grow(1), height: Length.grow(1) });
+    if (this.drawn) {
+      const surface = tree.native.addContainer(parent);
+      const control = this.area.add(inout tree, surface);
+      const framed = frameField(inout tree, surface, control, this.area.box, this.area.color, this.area.style, unset, Insets.axes(10, 8), this.area.enabled, this.area.focused);
+      tree.bindField(control, this.area.value);
+      tree.bindEnabled(control, this.area.enabled);
+      return framed.node;
+    }
+    const control = this.area.add(inout tree, parent);
+    const node = tree.leaf(control, tree.native.measure(control), this.area.style, unset);
+    tree.bindField(control, this.area.value);
+    tree.bindEnabled(control, this.area.enabled);
+    tree.bindFocus(control, this.area.focused);
     return node;
   }
 }

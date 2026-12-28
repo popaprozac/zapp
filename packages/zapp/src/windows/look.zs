@@ -3,6 +3,7 @@
 // follows light, dark and contrast themes by itself. Plain text, no Windows
 // calls.
 
+import { Insets } from "layout";
 import { Accent, Box, ButtonKind, Color, ControlSize, Font, FontWeight, Rgb, Shadow, SystemFont, TextStyle, isClear, isLight } from "../host.zs";
 import { byteOf } from "../shared/color.zs";
 
@@ -168,6 +169,24 @@ export function onTint(in color: Color, dark: boolean): String {
 
 export function fieldLook(size: ControlSize): String {
   return controlLook("TextBox", size);
+}
+
+// A field with nothing of Windows' around its text, which has no line under it
+// while the keyboard is in it either.
+export function bareLook(in inside: Insets, in color: Color, dark: boolean, in family: String): String {
+  const padding = `${f64(inside.left)},${f64(inside.top)},${f64(inside.right)},${f64(inside.bottom)}`;
+  return style("TextBox", "DefaultTextBoxStyle", `${familySetter(in family)}${setter("Foreground", brush(in color, dark))}${setter("Padding", padding)}${setter("MinHeight", "0")}${setter("MinWidth", "0")}${setter("BorderThickness", "0")}${setter("Background", "Transparent")}`);
+}
+
+// What its template looks up as the pointer and the keyboard come and go.
+export function bareTint(in color: Color, dark: boolean): String {
+  const ink = brush(in color, dark);
+  let entries = `<Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>`;
+  const states = Array<String>("", "PointerOver", "Focused", "Disabled");
+  for (const state of states) {
+    entries = `${entries}${solid(`TextControlBackground${state}`, "Transparent", "1")}${solid(`TextControlBorderBrush${state}`, "Transparent", "1")}${solid(`TextControlForeground${state}`, in ink, "1")}`;
+  }
+  return dictionary(entries);
 }
 
 export function choiceLook(size: ControlSize): String {

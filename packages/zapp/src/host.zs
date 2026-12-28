@@ -3,7 +3,7 @@
 // Host; target.zs makes it. platform.zs has the calls that need no state.
 
 import { thread } from "std/thread";
-import { Frame, Measure, Position, Size } from "layout";
+import { Frame, Insets, Measure, Position, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
 import { Icon, Symbol } from "./icon.zs";
 import { Menu, MenuItem, Shortcut } from "./menu.zs";
@@ -425,6 +425,9 @@ export struct Interaction {
   focused: boolean;
 }
 
+// What a pressable is to a screen reader.
+export enum PressableRole { button, checkbox, toggle }
+
 export struct WindowState {
   fullscreen: boolean;
   minimized: boolean;
@@ -621,8 +624,9 @@ export trait NativeWindow {
   // A view that takes every click inside it and holds one container, which
   // fills it: `pressed` on a press (a click released inside it, Space while
   // it has keyboard focus, or a screen reader's), `changed` when what it
-  // reports changes. Disabled, it takes no press, hover, or focus.
-  function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId;
+  // reports changes. Disabled, it takes no press, hover, or focus. With a role
+  // that's on or off, setOn says which.
+  function addPressable(inout this, parent: ViewId, role: PressableRole, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId;
   // A view that takes files dragged onto it and holds one container, which
   // fills it: `over` true when a drag carrying files comes over it, false
   // when it leaves or drops; `dropped` with the files' paths on a drop.
@@ -641,7 +645,7 @@ export trait NativeWindow {
   function setLayerHidden(inout this, layer: ViewId, hidden: boolean): void;
   function setAccessibilityLabel(view: ViewId, in label: String): void;   // a pressable's or an image's
   function setFieldText(view: ViewId, in text: String): void;   // a text field's or a text area's, when it differs
-  function setOn(view: ViewId, checked: boolean): void;              // a toggle's, when it differs
+  function setOn(view: ViewId, checked: boolean): void;              // a toggle's or a pressable's, when it differs
   function setRange(view: ViewId, min: f64, max: f64): void;    // a slider's or a stepper's
   function setStep(view: ViewId, step: f64): void;              // a stepper's
   function setPlaceholder(view: ViewId, in placeholder: String): void;   // a text field's
@@ -666,7 +670,10 @@ export trait NativeWindow {
   // the platform's when clear. With an animation, its opacity changes over it.
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void;
   function setFont(view: ViewId, in font: Font): void;           // a text's, or an image's symbol's size and weight
-  function setTextColor(view: ViewId, in color: Color): void;    // a text's
+  function setTextColor(view: ViewId, in color: Color): void;    // a text's, or a bare field's
+  // Takes the frame, the background and the focus ring off a text field or a
+  // text area, whose text then starts `padding` inside its edges.
+  function setBare(view: ViewId, in padding: Insets): void;
   function setTextAlign(view: ViewId, align: TextAlign): void;   // a text's
   function setSelectable(view: ViewId, selectable: boolean): void;   // a text's
   // A text's most lines, the last cut short with an ellipsis; 0: no limit.

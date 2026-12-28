@@ -7,9 +7,9 @@ import console from "std/console";
 import math from "std/math";
 import { target } from "std/target";
 import { thread } from "std/thread";
-import { Frame, Measure, Position, Proposal, Size } from "layout";
+import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, PressableRole, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
 import { NavigationTarget } from "../navigation.zs";
 import { dragPane, paneWidths } from "../split.zs";
@@ -24,7 +24,11 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { SharedPage } from "./page.zs";
-import { backIcon, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, shadowRise, sidebarIcon, textLook } from "./system.zs";
+import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, shadowRise, sidebarIcon, textLook } from "./system.zs";
+
+function isPressable(kind: i32): boolean {
+  return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH;
+}
 
 // One view, by its ViewId.
 @thread(main)
@@ -43,6 +47,7 @@ class View {
   own: f32;             // an icon's side at its font's size
   side: f32;            // an icon's side when its frame sets it, or 0
   size: ControlSize;
+  bare: Option<Insets>; // a field's without a frame: how far in its text starts
   value: f64;           // a control's, as native.h gives it
   least: f64;           // a stepper's limits, and how far an arrow takes it
   most: f64;
@@ -426,7 +431,7 @@ export class SharedWindow implements NativeWindow {
     let index: usize = 0;
     while (index < this.views.length) {
       const view = this.views[index];
-      const presses = view.kind == names.ZAPP_BUTTON || view.kind == names.ZAPP_PRESSABLE;
+      const presses = view.kind == names.ZAPP_BUTTON || isPressable(view.kind);
       if (presses && view.enabled && isPrimary(view.button) && !this.covered(index) && this.presenter(index) == around) {
         run(view.run);
         return;
@@ -768,6 +773,7 @@ export class SharedWindow implements NativeWindow {
       own: 0,
       side: 0,
       size: ControlSize.regular,
+      bare: Option.none,
       value: -1,
       least: 0,
       most: 1,
@@ -817,7 +823,18 @@ export class SharedWindow implements NativeWindow {
         }
       }
     }
-    if (view.kind == names.ZAPP_FIELD || view.kind == names.ZAPP_AREA) look = fieldLook(view.size);
+    if (view.kind == names.ZAPP_FIELD || view.kind == names.ZAPP_AREA) {
+      const bare = copy view.bare;
+      match (bare) {
+        some(inside) => {
+          const family = copy this.family;
+          const colors = bareTint(in color, native.zapp_dark() != 0);
+          native.zapp_tint(this.window, i32(index), colors);
+          look = bareLook(in inside, in color, native.zapp_dark() != 0, in family);
+        }
+        none => look = fieldLook(view.size);
+      }
+    }
     if (view.kind == names.ZAPP_COMBO) look = choiceLook(view.size);
     if (view.kind == names.ZAPP_CHECKBOX) look = checkboxLook(view.size);
     if (look != "") native.zapp_style(this.window, i32(index), look);
@@ -1292,7 +1309,7 @@ export class SharedWindow implements NativeWindow {
   function addContainer(inout this, parent: ViewId): ViewId {
     const id = this.add(i32(parent.index), names.ZAPP_CONTAINER);
     let around = this.views[parent.index];
-    if (around.kind == names.ZAPP_PRESSABLE || around.kind == names.ZAPP_DROP) around.filled = i32(id.index);
+    if (isPressable(around.kind) || around.kind == names.ZAPP_DROP) around.filled = i32(id.index);
     return id;
   }
 
@@ -1600,8 +1617,13 @@ export class SharedWindow implements NativeWindow {
     }
   }
 
-  function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
-    const id = this.control(parent, names.ZAPP_PRESSABLE, move (value: f64): void => {
+  function addPressable(inout this, parent: ViewId, role: PressableRole, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
+    const kind = match (role) {
+      button => names.ZAPP_PRESSABLE;
+      checkbox => names.ZAPP_PRESS_CHECK;
+      toggle => names.ZAPP_PRESS_SWITCH;
+    };
+    const id = this.control(parent, kind, move (value: f64): void => {
       const bits = i32(value);
       changed(Interaction({
         hovered: (bits & names.ZAPP_OVER) != 0,
@@ -1667,6 +1689,12 @@ export class SharedWindow implements NativeWindow {
       this.setFont(inside, in font);
       if (this.views[inside.index].kind == names.ZAPP_GLYPH) this.sizeIcon(inside.index);
     }
+  }
+
+  function setBare(view: ViewId, in padding: Insets): void {
+    let field = this.views[view.index];
+    field.bare = Option.some(copy padding);
+    this.style(view.index);
   }
 
   function setTextColor(view: ViewId, in color: Color): void {
@@ -1744,7 +1772,8 @@ export class SharedWindow implements NativeWindow {
   }
 
   function setOn(view: ViewId, checked: boolean): void {
-    this.setValue(view, checked ? 1 : 0);
+    if (isPressable(this.views[view.index].kind)) this.set(view, names.ZAPP_CHECKED, checked ? 1 : 0);   // its value is what the pointer does
+    else this.setValue(view, checked ? 1 : 0);
   }
 
   function setRange(view: ViewId, min: f64, max: f64): void {

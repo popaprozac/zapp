@@ -12,9 +12,9 @@ import timing from "QuartzCore/CAMediaTimingFunction.h";
 import transitions from "QuartzCore/CAAnimation.h";
 import transforms from "QuartzCore/CATransform3D.h";
 import WebKit from "WebKit/WebKit.h";
-import { Frame, Measure, Position, Proposal, Size } from "layout";
+import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PopoverEdge, PressableRole, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -32,7 +32,7 @@ import { NativeTabs, makeTabs } from "./tabs.zs";
 import { FocusReport, focusMoved } from "./focus.zs";
 import { appKitPoint, screenId, topLeft } from "./screen.zs";
 import { DropListener, makeDropTarget } from "./drop.zs";
-import { PressListener, isReturn, makePressable } from "./pressable.zs";
+import { PressListener, PressableView, isReturn, makePressable } from "./pressable.zs";
 import { limitLines, nsTextAlignment } from "./text.zs";
 import { NativeToolbar, makeToolbar } from "./toolbar.zs";
 import { destroy as destroyWindow, minimize as minimizeWindow } from "./window.zs";
@@ -747,10 +747,10 @@ export class MacWindow implements NativeWindow {
     return this.add(parent, control, false);
   }
 
-  function addPressable(inout this, parent: ViewId, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
+  function addPressable(inout this, parent: ViewId, role: PressableRole, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
     const listener = PressListener.create(this.views.length, pressed, changed);
     this.presses.push(listener);
-    return this.add(parent, makePressable(listener), false);
+    return this.add(parent, makePressable(listener, role), false);
   }
 
   function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId {
@@ -1095,7 +1095,8 @@ export class MacWindow implements NativeWindow {
     const area = textViewIn(native);
     if (area != null) {
       area.editable = enabled;
-      if (enabled) area.textColor = WebKit.NSColor.textColor;
+      if (!area.drawsBackground) {}   // bare: its box dims it
+      else if (enabled) area.textColor = WebKit.NSColor.textColor;
       else area.textColor = WebKit.NSColor.disabledControlTextColor;
     }
     let index: usize = 0;
@@ -1148,6 +1149,7 @@ export class MacWindow implements NativeWindow {
     if (native instanceof WebKit.NSSwitch) {
       if (native.state != state) native.state = state;
     }
+    if (native instanceof PressableView) native.accessibilityValue = WebKit.NSNumber.numberWithBool(checked);
   }
 
   function setRange(view: ViewId, min: f64, max: f64): void {
@@ -1352,6 +1354,27 @@ export class MacWindow implements NativeWindow {
   function setTextColor(view: ViewId, in color: Color): void {
     const native = this.views[view.index];
     if (native instanceof WebKit.NSTextField) native.textColor = nsColor(in color);
+    const area = textViewIn(native);
+    if (area != null) area.textColor = nsColor(in color);
+  }
+
+  function setBare(view: ViewId, in padding: Insets): void {
+    const native = this.views[view.index];
+    if (native instanceof EditableField) {
+      native.bare(in padding);
+      native.font = this.fontOf(Font.text(TextStyle.body));
+    }
+    const area = textViewIn(native);
+    if (area == null) return;
+    if (native instanceof WebKit.NSScrollView) {
+      native.borderType = WebKit.NSNoBorder;
+      native.drawsBackground = false;
+    }
+    area.drawsBackground = false;
+    area.font = this.fontOf(Font.text(TextStyle.body));
+    const container = area.textContainer;
+    if (container != null) container.lineFragmentPadding = 0;
+    area.textContainerInset = WebKit.NSMakeSize(f64(padding.left), f64(padding.top));   // the same on both sides
   }
 
   function setTextAlign(view: ViewId, align: TextAlign): void {
@@ -2848,6 +2871,29 @@ class EditableField extends WebKit.NSTextField {
     this.edited = Option.some(weak edited);
   }
 
+  // Without its frame, its text `padding` inside it.
+  function bare(in padding: Insets): void {
+    const now = this.cell;
+    if (now instanceof PaddedCell) {
+      let own = now;
+      own.pad(in padding);
+      this.invalidateIntrinsicContentSize();
+      this.needsDisplay = true;
+      return;
+    }
+    let cell = new PaddedCell();
+    cell.pad(in padding);
+    if (now instanceof WebKit.NSTextFieldCell) {
+      cell.wraps = now.wraps;
+      cell.scrollable = now.scrollable;
+      cell.target = now.target;
+      cell.action = now.action;
+    }
+    cell.editable = true;
+    cell.focusRingType = WebKit.NSFocusRingTypeNone;
+    this.cell = cell;
+  }
+
   override function textDidChange(in notification: WebKit.NSNotification): void as "textDidChange:" {
     super.textDidChange(notification);
     match (in this.edited) {
@@ -2863,6 +2909,53 @@ class EditableField extends WebKit.NSTextField {
       }
       none => {}
     }
+  }
+}
+
+// A text field's cell with room around its text.
+@thread(main)
+class PaddedCell extends WebKit.NSTextFieldCell {
+  private left: f64;
+  private top: f64;
+  private right: f64;
+  private bottom: f64;
+
+  constructor() {
+    super.initTextCell("");
+    this.left = 0;
+    this.top = 0;
+    this.right = 0;
+    this.bottom = 0;
+  }
+
+  // AppKit starts a field's text 2 points inside its own rectangle.
+  function pad(inout this, in padding: Insets): void {
+    this.left = padding.left > 2 ? f64(padding.left) - 2 : f64(0);
+    this.top = f64(padding.top);
+    this.right = padding.right > 2 ? f64(padding.right) - 2 : f64(0);
+    this.bottom = f64(padding.bottom);
+  }
+
+  private function inner(rect: WebKit.NSRect): WebKit.NSRect {
+    return WebKit.NSMakeRect(rect.origin.x + this.left, rect.origin.y + this.top, rect.size.width - this.left - this.right, rect.size.height - this.top - this.bottom);
+  }
+
+  override function drawingRectForBounds(rect: WebKit.NSRect): WebKit.NSRect as "drawingRectForBounds:" {
+    return super.drawingRectForBounds(this.inner(rect));
+  }
+
+  // The text being typed is AppKit's shared editor, put over the field.
+  override function editWithFrame(rect: WebKit.NSRect, in view: WebKit.NSView, in editor: WebKit.NSText, in delegate: objc.Object | null, in event: WebKit.NSEvent | null): void as "editWithFrame:inView:editor:delegate:event:" {
+    super.editWithFrame(this.inner(rect), inView: view, editor: editor, delegate: delegate, event: event);
+  }
+
+  override function selectWithFrame(rect: WebKit.NSRect, in view: WebKit.NSView, in editor: WebKit.NSText, in delegate: objc.Object | null, start: isize, length: isize): void as "selectWithFrame:inView:editor:delegate:start:length:" {
+    super.selectWithFrame(this.inner(rect), inView: view, editor: editor, delegate: delegate, start: start, length: length);
+  }
+
+  override function cellSizeForBounds(rect: WebKit.NSRect): WebKit.NSSize as "cellSizeForBounds:" {
+    const text = super.cellSizeForBounds(rect);
+    return WebKit.NSMakeSize(text.width + this.left + this.right, text.height + this.top + this.bottom);
   }
 }
 

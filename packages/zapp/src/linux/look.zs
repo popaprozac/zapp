@@ -3,6 +3,7 @@
 // follow light, dark and the user's accent by themselves. Plain text, no GTK
 // calls.
 
+import { Insets } from "layout";
 import { Accent, Box, ButtonKind, Color, ControlSize, Font, FontWeight, Rgb, Shadow, SystemFont, TextStyle, isClear, isLight } from "../host.zs";
 import { byteOf } from "../shared/color.zs";
 
@@ -90,6 +91,16 @@ function onTint(in color: Color, dark: boolean): String {
 
 export function fieldLook(size: ControlSize): String {
   return `|${sizeCss(size)}`;
+}
+
+// A field with nothing of GNOME's around its text: desk.zs has the rule.
+export function bareLook(in inside: Insets, in color: Color, dark: boolean, in family: String): String {
+  return `zapp-bare|${familyCss(in family)}color: ${brush(in color, dark)}; --zapp-inside: ${f64(inside.top)}px ${f64(inside.right)}px ${f64(inside.bottom)}px ${f64(inside.left)}px;`;
+}
+
+// Nor around a text area's scroller, which has the frame there.
+export function bareTint(in color: Color, dark: boolean): String {
+  return "zapp-bare|";
 }
 
 export function choiceLook(size: ControlSize): String {
