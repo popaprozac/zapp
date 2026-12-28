@@ -211,6 +211,8 @@ declare module "gnome.h" {
   export function gsk_renderer_realize(in renderer: _, in surface: _ | null, error: null): _;
   export function gsk_renderer_render_texture(in renderer: _, in root: _, in viewport: _): _ { owned; }
   export function gsk_renderer_unrealize(in renderer: _): _;
+  export function gsk_transform_rotate(move next: _ | null, angle: _): _ | null { owned; }
+  export function gsk_transform_scale(move next: _ | null, factor_x: _, factor_y: _): _ | null { owned; }
   export function gsk_transform_translate(move next: _ | null, in point: _): _ | null { owned; }
   export function gtk_accelerator_get_label(accelerator_key: _, accelerator_mods: _): _ { deinit g_free; }
   export function gtk_accelerator_name(accelerator_key: _, accelerator_mods: _): _ { deinit g_free; }

@@ -2,6 +2,7 @@
 // per call, and lets a test act as the user (press, edit, submit, resize,
 // close, change the window's state). Nothing here touches AppKit.
 
+import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
@@ -1462,9 +1463,11 @@ export class RecordingWindow implements NativeWindow {
 
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
     const faded = box.opacity < 1 ? `, opacity ${i32(box.opacity * 100)}%` : "";
-    const scaled = box.scale != 1 ? `, scale ${i32(box.scale * 100)}%` : "";
-    const turned = box.rotate != 0 ? `, turned ${i32(box.rotate)}` : "";
-    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}${faded}${scaled}${turned}${animated(in animation)}`);
+    this.record(`box ${view.index} = ${colorName(in box.background)}, border ${i32(box.border.width)} ${colorName(in box.border.color)}, radius ${i32(box.radius)}, shadow ${shadowName(box.shadow)}${faded}${animated(in animation)}`);
+  }
+
+  function setTurn(view: ViewId, scale: f32, degrees: f32): void {
+    this.record(`turn ${view.index} = ${i32(math.floor(scale * 100 + 0.5))}%, ${i32(math.floor(degrees + 0.5))}`);
   }
 
   function setFont(view: ViewId, in font: Font): void {
@@ -1783,6 +1786,7 @@ function curveName(curve: Curve): String {
     easeIn => return "ease in";
     easeOut => return "ease out";
     easeInOut => return "ease in out";
+    spring(bounce) => return `spring ${i32(math.floor(bounce * 100 + 0.5))}%`;
   }
 }
 

@@ -511,6 +511,8 @@ GObject *gsk_cairo_renderer_new(void);
 int32_t gsk_renderer_realize(GObject *renderer, GObject *surface, void **error);
 GObject *gsk_renderer_render_texture(GObject *renderer, GskRenderNode *root, const graphene_rect_t *viewport);
 void gsk_renderer_unrealize(GObject *renderer);
+GskTransform *gsk_transform_rotate(GskTransform *next, float angle);
+GskTransform *gsk_transform_scale(GskTransform *next, float factor_x, float factor_y);
 GskTransform *gsk_transform_translate(GskTransform *next, const graphene_point_t *point);
 char *gtk_accelerator_get_label(uint32_t accelerator_key, GdkModifierType accelerator_mods);
 char *gtk_accelerator_name(uint32_t accelerator_key, GdkModifierType accelerator_mods);

@@ -11,7 +11,7 @@ import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
-import { Mounted, Presentation, View, WindowTree } from "./mount.zs";
+import { Mounted, Presentation, Slide, View, WindowTree } from "./mount.zs";
 import { inkOn } from "./theme.zs";
 import { Icon } from "./icon.zs";
 
@@ -2017,7 +2017,7 @@ struct Knob implements View {
       return Style({ width: Length.fixed(side), height: Length.fixed(side) });
     }));
     tree.place(node, view);
-    tree.slide(Animation({ duration: slideTime }));
+    tree.slide(new Slide({ how: Animation({ duration: slideTime }), held: false, speed: 0 }));
     return node;
   }
 }

@@ -28,6 +28,8 @@ internal class LinuxView {
   width: f32;
   height: f32;
   edge: f32;                       // its border
+  scale: f32;                      // how it's drawn around its middle
+  degrees: f32;
   style: Array<String>;            // its CSS classes, from each
   tint: Array<String>;
   box: Array<String>;

@@ -208,10 +208,8 @@ static inline void zapp_box(int32_t window, int32_t view, const char *look, floa
   }
   win_box_size(v);
 }
-// An animation of a view's Opacity, Scale or Rotation to `to`, which the
-// system's compositor runs.
-static void *win_easing(const wchar_t *what, double to, double seconds, int32_t curve) {
-  bool scales = !wcscmp(what, L"Scale");
+// An animation of a view's Opacity to `to`, which the system's compositor runs.
+static void *win_easing(double to, double seconds, int32_t curve) {
   static ICompositor *compositor;
   void *made = NULL, *eases = NULL;
   if (!compositor) {
@@ -223,54 +221,47 @@ static void *win_easing(const wchar_t *what, double to, double seconds, int32_t 
     win_release(target);
   }
   if (!compositor) return NULL;
-  // CoreAnimation's curves, as mount.zs's eased has them.
+  // CoreAnimation's curves, as motion.zs's eased has them.
   float leaves = curve == ZAPP_EASE_IN || curve == ZAPP_EASE_IN_OUT ? 0.42f : 0;
   float arrives = curve == ZAPP_EASE_OUT || curve == ZAPP_EASE_IN_OUT ? 0.58f : 1;
   compositor->v->CreateCubicBezierEasingFunction(compositor, (Windows_Foundation_Numerics_Vector2){ leaves, 0 }, (Windows_Foundation_Numerics_Vector2){ arrives, 1 }, &eases);
-  if (scales) compositor->v->CreateVector3KeyFrameAnimation(compositor, &made);
-  else compositor->v->CreateScalarKeyFrameAnimation(compositor, &made);
+  compositor->v->CreateScalarKeyFrameAnimation(compositor, &made);
   IScalarKeyFrameAnimation *fade = WIN_AS(IScalarKeyFrameAnimation, made);
-  IVector3KeyFrameAnimation *grow = WIN_AS(IVector3KeyFrameAnimation, made);
   IKeyFrameAnimation *frames = WIN_AS(IKeyFrameAnimation, made);
   ICompositionAnimation2 *aimed = WIN_AS(ICompositionAnimation2, made);
-  if ((fade || grow) && frames && aimed) {
-    HSTRING target = win_string(what);
-    if (fade) fade->v->InsertKeyFrame2(fade, 1, (float)to, eases);
-    if (grow) grow->v->InsertKeyFrame2(grow, 1, (Windows_Foundation_Numerics_Vector3){ (float)to, (float)to, 1 }, eases);
+  if (fade && frames && aimed) {
+    HSTRING target = win_string(L"Opacity");
+    fade->v->InsertKeyFrame2(fade, 1, (float)to, eases);
     frames->v->put_Duration(frames, (Windows_Foundation_TimeSpan){ (int64_t)(seconds * 1e7) });
     aimed->v->put_Target(aimed, target);
     win_ro.drop(target);
   }
   win_release(fade);
-  win_release(grow);
   win_release(frames);
   win_release(aimed);
   win_release(eases);
   return made;
 }
-// How much of the view shows, from 0 to 1, how big it's drawn and how far it's
-// turned, over `seconds` along `curve`.
-static inline void zapp_fade(int32_t window, int32_t view, double opacity, double scale, double degrees, double seconds, int32_t curve) {
+// How much of the view shows, from 0 to 1, over `seconds` along `curve`.
+static inline void zapp_fade(int32_t window, int32_t view, double opacity, double seconds, int32_t curve) {
   win_view *v = win_at(win_find(window), view);
   IUIElement *e = v ? WIN_AS(IUIElement, v->element) : NULL;
   if (!e) return;
-  bool moves = seconds > 0 && win_moves();
-  void *fade = moves ? win_easing(L"Opacity", opacity, seconds, curve) : NULL;
+  void *fade = seconds > 0 && win_moves() ? win_easing(opacity, seconds, curve) : NULL;
   if (fade) win_failed("fade a view", e->v->StartAnimation(e, fade));
   else e->v->put_Opacity(e, opacity);
   win_release(fade);
-  if (scale != 1 || degrees != 0 || v->turns) {
-    v->turns = true;
-    win_center(v);
-    void *grow = moves ? win_easing(L"Scale", scale, seconds, curve) : NULL;
-    if (grow) win_failed("scale a view", e->v->StartAnimation(e, grow));
-    else e->v->put_Scale(e, (Windows_Foundation_Numerics_Vector3){ (float)scale, (float)scale, 1 });
-    win_release(grow);
-    void *turn = moves ? win_easing(L"Rotation", degrees, seconds, curve) : NULL;
-    if (turn) win_failed("turn a view", e->v->StartAnimation(e, turn));
-    else e->v->put_Rotation(e, (float)degrees);
-    win_release(turn);
-  }
+  win_release(e);
+}
+// How big a view is drawn and how far it's turned, around its middle.
+static inline void zapp_turn(int32_t window, int32_t view, double scale, double degrees) {
+  win_view *v = win_at(win_find(window), view);
+  IUIElement *e = v ? WIN_AS(IUIElement, v->element) : NULL;
+  if (!e) return;
+  v->turns = true;
+  win_center(v);
+  e->v->put_Scale(e, (Windows_Foundation_Numerics_Vector3){ (float)scale, (float)scale, 1 });
+  e->v->put_Rotation(e, (float)degrees);
   win_release(e);
 }
 

@@ -531,25 +531,32 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   isn't cut, so a container with a `clip: true` box hides what is outside.
   It goes only that way even when its parent moves, as a centered stack does
   when it grows for it; a parent further up still carries it along. A box's
-  `opacity`, `scale` and `rotate` change on the platform's compositor.
-  Text, a page's content, and anything else a write changes show at once;
+  `scale` and `rotate` step with the frames, and its `opacity` and colors
+  change on the platform's compositor. Text, a page's content, and anything else a write changes show at once;
   a `List` animates its own rows. `Animation` gives the `duration` in
-  seconds (0.25 by default) and the `curve`, one of CoreAnimation's:
-  `Curve.linear`, `easeIn`, `easeOut`, or `easeInOut` (the default). `run`
-  is a non-escaping parameter, so a plain closure that captures signals
+  seconds (0.25 by default) and the `curve`: `Curve.linear`, `easeIn`,
+  `easeOut`, or `easeInOut` (the default), which are CoreAnimation's, or
+  `Curve.spring(bounce)`. A spring gets there around the `duration`. At 0 it
+  settles without passing its place, and the closer `bounce` is to 1, the
+  more it passes it first. A spring turned back on its way keeps the speed it
+  has. An opacity or a color can't bounce, so it ends slow over the same
+  time, and what shrinks out goes the first time it shuts. `run` is a
+  non-escaping parameter, so a plain closure that captures signals
   needs no `move`. Writes that change nothing animate nothing later. With
   Reduce Motion on, or in a hidden window, changes show at once.
 
   Frames step on the main thread: the host calls back at each refresh
   (`startTicks`; on macOS a `CADisplayLink` on the window's screen) and
-  core code sets each moving view's frame (`setFrame`), so a platform
-  animates with nothing more. A motion ends on time however busy the main
-  thread is, in fewer steps when frames drop. On a 120 Hz MacBook Pro, 200
+  core code sets each moving view's frame (`setFrame`) and turn (`setTurn`),
+  so a platform animates with nothing more. Where a motion is depends only on
+  the time since it started, so it ends on time however busy the main thread
+  is, in fewer steps when frames drop. On a 120 Hz MacBook Pro, 200
   moving views took about 0.5 ms a refresh and 1,000 about 2.3 ms.
 
   ```zx
   <Button onPress={animate(() => open.set(!open.get()))}>Details</Button>
   <Button onPress={animate(() => faded.set(true), Animation({ duration: 0.4, curve: Curve.easeOut }))}>Fade</Button>
+  <Button onPress={animate(() => open.set(!open.get()), Animation({ duration: 0.4, curve: Curve.spring(0.3) }))}>Bounce</Button>
   <Show when={open} enter={{ opacity: 0, y: 8 }}><Text>Rises into place, fading in</Text></Show>
   <Each<Toast> enter={{ opacity: 0, edge: Edge.bottom }} items={toasts} key={...} view={...} />
   ```

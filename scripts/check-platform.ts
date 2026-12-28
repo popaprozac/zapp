@@ -2,9 +2,10 @@
 // reaches the operating system only from src/linux/, src/macos/, src/shared/ or
 // src/windows/, or through target.zs: anywhere else, a native header import,
 // std/objc, a raw native body, or an import or re-export of a backend's folder
-// is an error. In src/shared/, which several platforms use, only system.zs
-// names a platform's folder, but for linux/native.zs, which stands in for
-// native.h there. Run from the repository root:
+// is an error, but for C's own math.h, the same everywhere. In src/shared/,
+// which several platforms use, only system.zs names a platform's folder, but
+// for linux/native.zs, which stands in for native.h there. Run from the
+// repository root:
 //   bun scripts/check-platform.ts
 
 import { Glob } from "bun";
@@ -17,7 +18,7 @@ const moduleStatement = /^[ \t]*(?:import|export)\s+[\w$*,\s]*(?:\{[^}]*\}\s*)?f
 const rawBody = /^[ \t]*@raw\((?:c|cpp|objc)\)/gm; // a raw native body
 const shared = (path: string) => /\/src\/shared\//.test(path) && !path.endsWith("/system.zs");
 const platformModule = (module: string) =>
-  module.endsWith(".h") || module === "std/objc" || /\/(linux|macos|shared|windows)\//.test(module);
+  (module.endsWith(".h") && module !== "math.h") || module === "std/objc" || /\/(linux|macos|shared|windows)\//.test(module);
 
 // Each piece of platform code in `text`, with the line it starts on.
 function platformCode(text: string): { line: number; code: string }[] {

@@ -345,6 +345,11 @@ export enum Curve {
   easeIn,       // starts slow
   easeOut,      // ends slow
   easeInOut,    // starts and ends slow
+  // Like a weight on a spring: it gets there around `duration`, and passes it
+  // by more the closer this is to 1 before it settles. At 0 it doesn't pass
+  // it. Turned back on its way, it keeps its speed. What can't bounce, an
+  // opacity or a color, ends slow instead.
+  spring f64,
 }
 
 // A text style, which each platform sizes its own way, the system font at a
@@ -699,7 +704,12 @@ export trait NativeWindow {
   function setSelection(view: ViewId, index: usize): void;      // a choice's, a list's or a tab view's; past its options or rows, none (a tab view keeps its tab)
   // A container's paint, or the content's: then only the window's background,
   // the platform's when clear. With an animation, its opacity changes over it.
+  // All of a box but its scale and turn, which core steps with setTurn. No
+  // animation given here or to setOpacity is a spring.
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void;
+  // Draws a painted container `scale` its size and turned that many degrees
+  // clockwise, around its middle.
+  function setTurn(view: ViewId, scale: f32, degrees: f32): void;
   function setFont(view: ViewId, in font: Font): void;           // a text's, or an image's symbol's size and weight
   function setTextColor(view: ViewId, in color: Color): void;    // a text's, or a bare field's
   // Takes the frame, the background and the focus ring off a text field or a

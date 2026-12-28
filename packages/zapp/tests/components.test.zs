@@ -48,8 +48,11 @@ test "each component draws its parts in the theme's look" {
   expect(log.takeStarting(Array<String>("pressable", "label", "on", "text"))).toEqual("pressable disclosure 2 in 1\ntext 7 in 4\nlabel 2 = Advanced\non 2 = false\ntext 7 = Advanced");
   host.windows[1].press(2);
   host.runLater();
-  expect(log.takeStarting(Array<String>("on", "text", "box", "remove"))).toEqual("on 2 = true\nbox 5 = clear, border 0 separator, radius 0, shadow none, turned 90, animated 250ms ease in out\ntext 8 in 1\ntext 8 = Handle");
+  expect(log.takeStarting(Array<String>("on", "text", "box", "remove"))).toEqual("on 2 = true\nbox 5 = clear, border 0 separator, radius 0, shadow none, animated 250ms ease in out\ntext 8 in 1\ntext 8 = Handle");
   expect(open.peek()).toEqual(true);
+  host.windows[1].tick(1);
+  host.windows[1].tick(1.3);
+  expect(log.takeStarting(Array<String>("turn 5"))).toEqual("turn 5 = 100%, 0\nturn 5 = 100%, 90");   // its arrow
   open.set(false);
   host.runLater();
   expect(log.takeStarting(Array<String>("on", "text", "box", "remove"))).toEqual("on 2 = false\nbox 5 = clear, border 0 separator, radius 0, shadow none\nremove 8");

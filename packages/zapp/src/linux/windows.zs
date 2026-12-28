@@ -154,7 +154,15 @@ function placeOne(in child: gnome.GObject, in view: LinuxView, edge: f32): void 
   const wide = layer ? 1 : whole(nearest(view.x + view.width) - left);
   const tall = layer ? 1 : whole(nearest(view.y + view.height) - top);
   const at = gnome.graphene_point_t({ x: left - edge, y: top - edge });
-  const moved = gnome.gsk_transform_translate(null, at);
+  let moved = gnome.gsk_transform_translate(null, at);
+  if (view.scale != 1 || view.degrees != 0) {
+    const middle = gnome.graphene_point_t({ x: f32(wide) / 2, y: f32(tall) / 2 });
+    const back = gnome.graphene_point_t({ x: 0 - middle.x, y: 0 - middle.y });
+    const centered = gnome.gsk_transform_translate(move moved, middle);
+    const turned = gnome.gsk_transform_rotate(move centered, view.degrees);
+    const sized = gnome.gsk_transform_scale(move turned, view.scale, view.scale);
+    moved = gnome.gsk_transform_translate(move sized, back);
+  }
   gnome.gtk_widget_allocate(child, wide > 0 ? wide : 0, tall > 0 ? tall : 0, -1, move moved);
 }
 
