@@ -1728,7 +1728,9 @@ const toasts = new Toasts();
 
 - `toasts.show(message, action, onAction)` shows a message for four seconds,
   with a button when `action` names one, and has a screen reader say it. The
-  button runs `onAction` and takes the message away. Put a `ToastArea` around a
+  button runs `onAction` and takes the message away. So does pressing the
+  message or pulling it down, without `onAction`; while the user holds it, it
+  stays. Put a `ToastArea` around a
   window's content, or a part of it. One `Toasts` can be in several.
 - They take every color, corner and font from the theme and write none
   themselves, so `app.theme` reaches them, and without one they look like the

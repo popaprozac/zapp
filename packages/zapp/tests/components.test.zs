@@ -69,14 +69,28 @@ test "each component draws its parts in the theme's look" {
   toasts.show("Saved");
   toasts.show("Deleted 3 files", "Undo", move (): void => undone.set(undone.peek() + 1));
   host.runLater();
-  expect(log.takeStarting(Array<String>("announce", "text 8 =", "text 12 =", "button", "box 6", "box 7", "frame 5", "frame 9"))).toEqual("announce Saved\nannounce Deleted 3 files\nbutton 13 in 11\nbox 6 = background, border 0 separator, radius 12, shadow medium\nbox 7 = selection, border 1 separator, radius 12, shadow none\ntext 8 = Saved\ntext 12 = Deleted 3 files\nframe 5 = -80,-50 160x50\nframe 9 = -136,0 272x50");
+  expect(log.takeStarting(Array<String>("announce", "text 10 =", "text 16 =", "button", "box 6", "box 7", "frame 5", "frame 11"))).toEqual("announce Saved\nannounce Deleted 3 files\nbutton 18 in 17\nbox 6 = background, border 0 separator, radius 12, shadow medium\nbox 7 = selection, border 1 separator, radius 12, shadow none\ntext 10 = Saved\ntext 16 = Deleted 3 files\nframe 5 = -80,-50 160x50\nframe 11 = -137,0 274x50");
   let window = host.windows[2];
-  window.press(13);
+  window.press(18);
   host.runLater();
   window.tick(10);
   window.tick(11);
   expect(undone.peek()).toEqual(1);
-  expect(log.takeStarting(Array<String>("remove"))).toEqual("remove 9 10 11 12 13");
+  expect(log.takeStarting(Array<String>("remove"))).toEqual("remove 11 12 13 14 15 16 17 18");
+  // Pulled up it hardly moves, and let go it stays; pulled down it goes.
+  window.dragPress(8, 0, 20, false);
+  window.dragPress(8, 0, 20.5, false, -30);
+  expect(log.takeStarting(Array<String>("frame 6"))).toEqual("frame 6 = 16,-6 128x38");
+  window.dragPress(8, 0, 21, true, -30);
+  window.tick(22);
+  window.tick(24);
+  expect(log.takeStarting(Array<String>("remove"))).toEqual("");
+  window.dragPress(8, 0, 30, false);
+  window.dragPress(8, 0, 30.5, false, 30);
+  window.dragPress(8, 0, 31, true, 30);
+  window.tick(32);
+  window.tick(34);
+  expect(log.takeStarting(Array<String>("remove"))).toEqual("remove 5 6 7 8 9 10");
   // One that comes after its window closed shows nowhere.
   window.close();
   toasts.show("Late");
