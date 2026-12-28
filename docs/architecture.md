@@ -531,15 +531,15 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   isn't cut, so a container with a `clip: true` box hides what is outside.
   It goes only that way even when its parent moves, as a centered stack does
   when it grows for it; a parent further up still carries it along. A box's
-  `scale` and `rotate` step with the frames, and its `opacity` and colors
-  change on the platform's compositor. Text, a page's content, and anything else a write changes show at once;
+  `x`, `y`, `scale` and `rotate` step with the frames, and its `opacity` and
+  colors change on the platform's compositor. Text, a page's content, and anything else a write changes show at once;
   a `List` animates its own rows. `Animation` gives the `duration` in
   seconds (0.25 by default) and the `curve`: `Curve.linear`, `easeIn`,
   `easeOut`, or `easeInOut` (the default), which are CoreAnimation's, or
   `Curve.spring(bounce)`. A spring gets there around the `duration`. At 0 it
   settles without passing its place, and the closer `bounce` is to 1, the
   more it passes it first. A spring turned back on its way keeps the speed it
-  has. An opacity or a color can't bounce, so it ends slow over the same
+  has, and one that starts as a drag ends has the speed the drag gave it. An opacity or a color can't bounce, so it ends slow over the same
   time, and what shrinks out goes the first time it shuts. `run` is a
   non-escaping parameter, so a plain closure that captures signals
   needs no `move`. Writes that change nothing animate nothing later. With
@@ -996,10 +996,15 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   CSS's `opacity`; at 0 it still takes clicks. `scale` draws all of it bigger
   or smaller around its middle, like CSS's `transform: scale()`, and `rotate`
   turns it that many degrees clockwise around its middle, like `rotate()`.
-  Layout keeps the size it had without them. A `radius`
+  `x` and `y` show it that many points to the right of its place and below
+  it, like `translate()`, and its clicks go along. While it's off its place it
+  is drawn over the views beside it, and so is what it's in over those beside
+  that, but an `Overlay` keeps its views' order. On macOS the part past the
+  edges of what it's in shows and takes no clicks. Layout keeps the size and
+  the place it had without them. A `radius`
   over half the box's smaller side is that half, so 99 is a pill.
-  `transition: Animation({ ... })` is how the next background, opacity, scale
-  and turn come in when they change outside `animate()`; unset, at once. Without
+  `transition: Animation({ ... })` is how the next background, opacity, place,
+  scale and turn come in when they change outside `animate()`; unset, at once. Without
   a box, a container paints nothing and gets no effect. A `Button` takes a box
   too, below; the other native controls keep the platform's own drawing, in
   the accent of the app's theme if it has one.
@@ -1199,8 +1204,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   screen reader still meets a checkbox or a switch that's on or off. The
   switch's knob can be dragged as well as clicked. It follows the pointer, and
   let go, it springs to the end it was thrown towards, or to the nearer one
-  after a slow release. The platform tells where the pointer is while it holds
-  a pressable (`trackPointer`), and a press becomes a drag after 4 points.
+  after a slow release, on the spring macOS's own switch has.
 - As with a button, all four are the platform's while the user has the
   system's contrast setting on, and change in open windows with the theme.
 
@@ -1247,6 +1251,36 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
     }),
   })
   ```
+
+  `onDrag` follows the pointer while it holds the pressable. A press becomes a
+  drag after 4 points, and letting go then doesn't press it. Each move gives a
+  `DragState`: `x` and `y`, how far it has gone; `speedX` and `speedY`, in
+  points a second, 0 once it has rested; and `ended`, once, as it lets go.
+  Nothing moves by itself: the app writes what it wants to its own signals, so
+  it also decides which way a thing goes, how hard it is to pull, and where it
+  comes to rest. What an `animate()` then sends off on a spring leaves with the
+  speed it had. A pressable caught on its way counts from where it is, so it
+  doesn't jump. `state.dragged()` is true meanwhile. Dragging has no key or
+  screen reader's equivalent, so give `onPress` the same result.
+
+  ```zx
+  const y = signal(f32(0));
+  <Pressable
+    label="Panel"
+    onPress={animate(() => open.set(false))}
+    onDrag={(drag: DragState) => {
+      if (!drag.ended) y.set(drag.y > 0 ? drag.y : drag.y * 0.2);   // up, it resists
+      else if (drag.y > 80 || drag.speedY > 500) animate(() => open.set(false));
+      else animate(() => y.set(0), Animation({ curve: Curve.spring(0.3) }));
+    }}
+    box={(state: PressState) => Box({ y: y.get(), background: Color.surface, radius: 12 })}
+  >
+    {(state: PressState) => <Text>Pull me down</Text>}
+  </Pressable>
+  ```
+
+  A backend tells where the pointer is, in the window, while it holds a
+  pressable (`trackPointer`), and puts a view over the others (`setAbove`).
 
 - `DropTarget` is a container that takes files dragged onto it from Finder
   or another app. Its `DropState` has `over` (a drag carrying files is over
@@ -1694,7 +1728,9 @@ const toasts = new Toasts();
 
 - `toasts.show(message, action, onAction)` shows a message for four seconds,
   with a button when `action` names one, and has a screen reader say it. The
-  button runs `onAction` and takes the message away. Put a `ToastArea` around a
+  button runs `onAction` and takes the message away. So does pressing the
+  message or pulling it down, without `onAction`; while the user holds it, it
+  stays. Put a `ToastArea` around a
   window's content, or a part of it. One `Toasts` can be in several.
 - They take every color, corner and font from the theme and write none
   themselves, so `app.theme` reaches them, and without one they look like the

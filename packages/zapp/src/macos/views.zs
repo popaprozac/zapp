@@ -51,6 +51,7 @@ export class MacWindow implements NativeWindow {
   private children: Array<Array<usize>>;      // by ViewId: the views added to it, still there
   private layers: Array<Option<boolean>>;     // by ViewId: a layer, and whether it's hidden
   private vacant: WebKit.NSView;              // in a removed view's place
+  private raised: Set<usize>;                 // by ViewId: what setAbove has over the views beside it
   // What each view keeps alive, by its ViewId, so removing it drops them.
   private connections: Array<Kept<objc.Connection>>;
   private menus: Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>;   // context menus hold theirs weakly
@@ -142,6 +143,7 @@ export class MacWindow implements NativeWindow {
     this.children = Array<Array<usize>>(Array<usize>());
     this.layers = Array<Option<boolean>>(Option.none);
     this.vacant = WebKit.NSView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
+    this.raised = Set<usize>();
     this.connections = Array<Kept<objc.Connection>>();
     this.menus = Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>();
     this.listeners = Array<Kept<Listener>>();
@@ -565,6 +567,7 @@ export class MacWindow implements NativeWindow {
         removed.push(ViewId({ index: child }));
       }
       gone.add(id);
+      this.raised.delete(id);
       this.views[id] = this.vacant;
       this.containers[id] = Option.none;
       this.images[id] = Option.none;
@@ -1442,6 +1445,29 @@ export class MacWindow implements NativeWindow {
     ticks.run = tick;
     let window = this.window;
     return window.startViewTicks(ticks);
+  }
+
+  function setAbove(inout this, view: ViewId, above: boolean): void {
+    const native = this.views[view.index];
+    const around = native.superview;
+    if (around == null) return;
+    // Its place among AppKit's own subviews decides its clicks too, which a
+    // layer's zPosition doesn't.
+    if (above) {
+      this.raised.add(view.index);
+      around.addSubview(native, positioned: WebKit.NSWindowAbove, relativeTo: null);
+      return;
+    }
+    this.raised.delete(view.index);
+    let under: WebKit.NSView | null = null;   // the one added before it, or what the box draws
+    if (around instanceof FlippedView) under = around.backdropView();
+    for (const child of this.children[this.parents[view.index]]) {
+      if (child == view.index) break;
+      const sibling = this.views[child];
+      if (sibling.superview == around && !this.raised.has(child)) under = sibling;
+    }
+    if (under == null) around.addSubview(native, positioned: WebKit.NSWindowBelow, relativeTo: null);
+    else around.addSubview(native, positioned: WebKit.NSWindowAbove, relativeTo: under);
   }
 
   function setClipped(view: ViewId, clipped: boolean): void {

@@ -34,6 +34,7 @@ export {
   Column,
   DatePicker,
   DatePickerKind,
+  DragState,
   DropState,
   DropTarget,
   Errored,

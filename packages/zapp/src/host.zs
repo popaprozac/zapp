@@ -298,9 +298,11 @@ export struct Box {
   shadow: Shadow = Shadow.none;
   clip: boolean = false;           // cuts the children to its shape inside the border; the shadow stays
   opacity: f32 = 1;                // 0 to 1, for the container and its children as one
+  x: f32 = 0;                      // shown this far right of its place, over the views beside it; layout keeps its place
+  y: f32 = 0;                      // and this far below it
   scale: f32 = 1;                  // drawn this much bigger, around its middle; layout keeps its size
   rotate: f32 = 0;                 // drawn turned this many degrees clockwise, around its middle; layout keeps its size
-  transition?: Animation;          // how a new background, opacity, scale or turn comes in without animate(); at once when unset
+  transition?: Animation;          // how a new background, opacity, place, scale or turn comes in without animate(); at once when unset
 }
 
 // How a view that Show or Each adds looks before it has come in, under
@@ -704,7 +706,8 @@ export trait NativeWindow {
   function setSelection(view: ViewId, index: usize): void;      // a choice's, a list's or a tab view's; past its options or rows, none (a tab view keeps its tab)
   // A container's paint, or the content's: then only the window's background,
   // the platform's when clear. With an animation, its opacity changes over it.
-  // All of a box but its scale and turn, which core steps with setTurn. No
+  // All of a box but its scale and turn, which core steps with setTurn, and
+  // its x and y, which are in the frames core sets. No
   // animation given here or to setOpacity is a spring.
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void;
   // Draws a painted container `scale` its size and turned that many degrees
@@ -737,6 +740,9 @@ export trait NativeWindow {
   function startTicks(tick: @thread(main) (time: f64) => boolean): boolean;
   // Cuts `view`'s children to its bounds, while it grows in or shrinks out.
   function setClipped(view: ViewId, clipped: boolean): void;
+  // Has `view` draw and take clicks over the views beside it, or in the order
+  // they were added again.
+  function setAbove(inout this, view: ViewId, above: boolean): void;
   // How much of `view` shows, of what its own box lets show, as it comes in
   // or goes. Under an animation it fades there.
   function setOpacity(view: ViewId, opacity: f32, animation: Option<Animation>): void;

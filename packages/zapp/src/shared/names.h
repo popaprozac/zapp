@@ -70,8 +70,9 @@ enum {
 // shape kept, 3 over the whole frame. ZAPP_DRAGS is a list's rows. ZAPP_EDGE is
 // the side of its parent a popover opens on: 0 above, 1 below, 2 left, 3 right.
 // ZAPP_CHECKED is what a screen reader says of a ZAPP_PRESS_CHECK or _SWITCH,
-// and whether what a ZAPP_PRESS_OPENS opens is open.
-enum { ZAPP_ENABLED = 1, ZAPP_HIDDEN, ZAPP_ALIGN, ZAPP_LINES, ZAPP_SELECTABLE, ZAPP_SUBMITS, ZAPP_CLIPPED, ZAPP_FILLS, ZAPP_DRAGS, ZAPP_EDGE, ZAPP_CHECKED };
+// and whether what a ZAPP_PRESS_OPENS opens is open. ZAPP_ABOVE has a view over
+// those beside it, and at 0 in the order they were added again.
+enum { ZAPP_ENABLED = 1, ZAPP_HIDDEN, ZAPP_ALIGN, ZAPP_LINES, ZAPP_SELECTABLE, ZAPP_SUBMITS, ZAPP_CLIPPED, ZAPP_FILLS, ZAPP_DRAGS, ZAPP_EDGE, ZAPP_CHECKED, ZAPP_ABOVE };
 
 // How a zapp_fade's speed changes: evenly, or slow at its start, its end or both.
 enum { ZAPP_LINEAR = 0, ZAPP_EASE_IN, ZAPP_EASE_OUT, ZAPP_EASE_IN_OUT };

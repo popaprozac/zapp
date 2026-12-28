@@ -107,7 +107,7 @@ test "under a spring, a box's scale and turn step to it, and its opacity and col
   window.tick(10.25);
   window.tick(10.3);
   window.tick(12);
-  expect(log.takeStarting(Array<String>("box", "turn", "ticks"))).toEqual("box 1 = clear, border 0 separator, radius 0, shadow none, opacity 50%, animated 400ms ease out\nticks\nturn 1 = 100%, 0\nturn 1 = 165%, 58\nturn 1 = 216%, 104\nbox 1 = clear, border 0 separator, radius 0, shadow none, animated 400ms ease out\nturn 1 = 216%, 104\nturn 1 = 187%, 78\nturn 1 = 100%, 0\nticks end");
+  expect(log.takeStarting(Array<String>("box", "turn", "ticks"))).toEqual("box 1 = clear, border 0 separator, radius 0, shadow none, opacity 50%, animated 400ms ease out\nticks\nturn 1 = 165%, 58\nturn 1 = 216%, 104\nbox 1 = clear, border 0 separator, radius 0, shadow none, animated 400ms ease out\nturn 1 = 187%, 78\nturn 1 = 100%, 0\nticks end");
 }
 
 @thread(main)

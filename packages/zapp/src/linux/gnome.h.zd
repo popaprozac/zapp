@@ -9,6 +9,7 @@ declare module "gnome.h" {
   export type WebKitScriptDialog { share webkit_script_dialog_ref; deinit webkit_script_dialog_unref; }
   export type GDBusNodeInfo { share g_dbus_node_info_ref; deinit g_dbus_node_info_unref; }
   export type GMainContext { share g_main_context_ref; deinit g_main_context_unref; }
+  export type GdkEvent { share gdk_event_ref; deinit gdk_event_unref; }
   export type GskRenderNode { share gsk_render_node_ref; deinit gsk_render_node_unref; }
   export type GskTransform { share gsk_transform_ref; deinit gsk_transform_unref; }
   export type GtkExpression { share gtk_expression_ref; deinit gtk_expression_unref; }
@@ -192,6 +193,7 @@ declare module "gnome.h" {
   export function gdk_display_get_default_seat(in display: _): _ | null { borrowed; }
   export function gdk_display_get_monitors(in self: _): _ { borrowed; }
   export function gdk_display_translate_key(in display: _, keycode: _, state: _, group: _, out keyval: _, out effective_group: _, out level: _, out consumed: _): _;
+  export function gdk_event_get_position(in event: _, out x: _, out y: _): _;
   export function gdk_file_list_get_files(in file_list: _): _ { deinit g_slist_free; }
   export function gdk_file_list_get_type(): _;
   export function gdk_frame_clock_get_frame_time(in frame_clock: _): _;
@@ -298,6 +300,7 @@ declare module "gnome.h" {
   export function gtk_event_controller_focus_on_leave(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
   }
+  export function gtk_event_controller_get_current_event(in controller: _): _ | null { borrowed; }
   export function gtk_event_controller_get_current_event_time(in controller: _): _;
   export function gtk_event_controller_get_widget(in controller: _): _ | null { borrowed; }
   export function gtk_event_controller_key_new(): _ { owned; }
@@ -505,6 +508,7 @@ declare module "gnome.h" {
   export function gtk_widget_grab_focus(in widget: _): _;
   export function gtk_widget_has_css_class(in widget: _, in css_class: _): _;
   export function gtk_widget_insert_action_group(in widget: _, in name: _, in group: _ | null): _;
+  export function gtk_widget_insert_before(in widget: _, in parent: _, in next_sibling: _ | null): _;
   export function gtk_widget_measure(in widget: _, orientation: _, for_size: _, out minimum: _, out natural: _, out minimum_baseline: _, out natural_baseline: _): _;
   export function gtk_widget_paintable_new(in widget: _ | null): _ { owned; }
   export function gtk_widget_queue_allocate(in widget: _): _;

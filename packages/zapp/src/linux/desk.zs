@@ -39,6 +39,11 @@ internal class LinuxView {
   most: f64;
   side: i32;                       // a popover's, or how a pressable is pressed
   grabbed: f32;                    // where in a divider the user has it, or a list's rows' height
+  above: boolean;                  // it's over the views beside it
+  fromX: f64;                      // where in the window the pointer took it
+  fromY: f64;
+  goneX: f64;                      // and how far it has gone since
+  goneY: f64;
 }
 
 internal class LinuxPage {

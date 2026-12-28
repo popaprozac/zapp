@@ -298,7 +298,7 @@ test "a themed switch and checkbox turn on when pressed, and say so to a screen 
   window.tick(1.05);
   window.tick(1.15);
   window.tick(2);
-  expect(log.takeStarting(Array<String>("frame 4"))).toEqual("frame 4 = 2,2 18x18\nframe 4 = 8,2 18x18\nframe 4 = 18,2 18x18\nframe 4 = 20,2 18x18");   // the knob slides
+  expect(log.takeStarting(Array<String>("frame 4"))).toEqual("frame 4 = 2,2 18x18\nframe 4 = 5,2 18x18\nframe 4 = 15,2 18x18\nframe 4 = 20,2 18x18");   // the knob slides
 }
 
 @thread(main)
@@ -335,7 +335,7 @@ test "a themed switch's knob follows the pointer, and goes on to the end it was 
   window.tick(6);
   window.tick(6.05);
   window.tick(8);
-  expect(log.takeStarting(Array<String>("frame 4", "on "))).toEqual("on 2 = true\nframe 4 = 14,2 18x18\nframe 4 = 16,2 18x18\nframe 4 = 20,2 18x18");
+  expect(log.takeStarting(Array<String>("frame 4", "on "))).toEqual("on 2 = true\nframe 4 = 14,2 18x18\nframe 4 = 15,2 18x18\nframe 4 = 20,2 18x18");
   // Short of the middle it goes back.
   window.dragPress(2, 0, 9, false);
   window.dragPress(2, -8, 9.2, false);
@@ -354,7 +354,7 @@ test "a themed switch's knob follows the pointer, and goes on to the end it was 
   window.tick(14.05);
   window.tick(14.1);
   window.tick(16);
-  expect(log.takeStarting(Array<String>("frame 4"))).toEqual("frame 4 = 15,2 18x18\nframe 4 = 15,2 18x18\nframe 4 = 12,2 18x18\nframe 4 = 6,2 18x18\nframe 4 = 3,2 18x18\nframe 4 = 2,2 18x18");
+  expect(log.takeStarting(Array<String>("frame 4"))).toEqual("frame 4 = 15,2 18x18\nframe 4 = 15,2 18x18\nframe 4 = 14,2 18x18\nframe 4 = 9,2 18x18\nframe 4 = 5,2 18x18\nframe 4 = 2,2 18x18");
   // It can't go past an end, and a key works after it.
   window.dragPress(2, 0, 17, false);
   window.dragPress(2, -40, 17.1, false);

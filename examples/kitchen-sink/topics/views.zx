@@ -1,7 +1,8 @@
 @thread(main);
 
-import { Align, Insets, Length, Style } from "layout";
-import { Adaptive, Animation, Border, Box, Button, ButtonKind, Color, Column, ControlSize, Curve, CustomFont, Enter, Font, Icon, Image, ImageSource, PressState, Pressable, Rgb, Row, Segmented, Show, Text, View, animate, signal } from "zapp";
+import { Align, Insets, Length, Position, Style } from "layout";
+import { Signal } from "signals";
+import { Adaptive, Animation, Border, Box, Button, ButtonKind, Color, Column, ControlSize, Curve, CustomFont, DragState, Enter, Font, Icon, Image, ImageSource, Overlay, PressState, Pressable, Rgb, Row, Segmented, Shadow, Show, Text, View, animate, signal } from "zapp";
 import { Card } from "zapp/components";
 import { PaintedCard } from "../components/painted-card.zs";
 import { Topic } from "../components/topic.zs";
@@ -61,6 +62,12 @@ export function viewsTopic(): View {
         </Show>
         <PaintedCard title="A painted card" />
       </Card>
+      <Card title="Dragging" detail="Throw the card, and it leaves with the speed you gave it and springs home. Pull the panel down or click it: it won't go far up.">
+        <Row style={{ gap: 12, alignY: Align.center, width: Length.grow(1) }}>
+          {thrownCard()}
+          {pulledPanel()}
+        </Row>
+      </Card>
       <Card title="Fonts and colors" detail="A font the app ships, cut short after two lines, and a color for each appearance.">
         <Text lines={2} font={Font.custom(CustomFont({ family: "Space Grotesk", size: 24 }))}>
           Space Grotesk comes with the app. It wraps to two lines, then cuts itself short with an ellipsis, however much more there is to read.
@@ -77,6 +84,60 @@ export function viewsTopic(): View {
       </Card>
     </Topic>
   );
+}
+
+function thrownCard(): View {
+  const at = signal(Position({ x: 0, y: 0 }));
+  return (
+    <Pressable
+      label="Card to throw"
+      onPress={() => {}}
+      onDrag={(drag: DragState) => {
+        if (!drag.ended) at.set(Position({ x: drag.x, y: drag.y }));
+        else animate(() => at.set(Position({ x: 0, y: 0 })), Animation({ duration: 0.5, curve: Curve.spring(0.4) }));
+      }}
+      style={{ padding: Insets.all(16) }}
+      box={(state: PressState) => Box({
+        x: at.get().x,
+        y: at.get().y,
+        rotate: at.get().x / 20,
+        scale: state.dragged() ? 1.05 : 1,
+        background: Color.accent,
+        radius: 12,
+        shadow: Shadow.medium,
+      })}
+    >
+      {(state: PressState) => <Text color={Color.onAccent}>Throw me</Text>}
+    </Pressable>
+  );
+}
+
+// It rests up or down: at the nearer one, or where it's thrown.
+function pulledPanel(): View {
+  const y = signal(f32(0));
+  const low = signal(false);
+  return (
+    <Overlay style={{ width: Length.grow(1), height: Length.fixed(110), alignY: Align.end }} box={{ background: Color.background, radius: 8, clip: true }}>
+      <Pressable
+        label="Panel to pull down"
+        onPress={() => rest(y, low, !low.peek())}
+        onDrag={(drag: DragState) => {
+          const at = drag.y + (low.peek() ? 60 : 0);
+          if (!drag.ended) y.set(at > 0 ? at : at * 0.2);
+          else rest(y, low, drag.speedY > 500 || (drag.speedY > -500 && at > 30));
+        }}
+        style={{ width: Length.grow(1), height: Length.fixed(84), padding: Insets.all(12) }}
+        box={(state: PressState) => Box({ y: y.get(), background: Color.surface, border: Border({ width: 1 }), radius: 12 })}
+      >
+        {(state: PressState) => <Text>Pull me down, or click</Text>}
+      </Pressable>
+    </Overlay>
+  );
+}
+
+function rest(y: Signal<f32>, low: Signal<boolean>, down: boolean): void {
+  low.set(down);
+  animate(() => y.set(down ? 60 : 0), Animation({ duration: 0.4, curve: Curve.spring(0.2) }));
 }
 
 function motionOf(feel: usize): Animation {

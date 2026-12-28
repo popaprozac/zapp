@@ -195,9 +195,24 @@ function pressable(window: i32, view: i32, role: gnome.GtkAccessibleRole): gnome
   gnome.gtk_widget_add_controller(made, move over);
   // GTK asks the last one added first, and this tells of the end after the click.
   const drag = gnome.gtk_gesture_drag_new();
-  gnome.gtk_gesture_drag_on_drag_begin(drag, move (self, x, y) => pointed(window, view, 0, 0, self, false));
-  gnome.gtk_gesture_drag_on_drag_update(drag, move (self, x, y) => pointed(window, view, x, y, self, false));
-  gnome.gtk_gesture_drag_on_drag_end(drag, move (self, x, y) => pointed(window, view, x, y, self, true));
+  gnome.gtk_gesture_drag_on_drag_begin(drag, move (self, x, y) => {
+    match (viewAt(window, view)) {
+      some(found) => {
+        let own = found;
+        own.fromX = 0;
+        own.fromY = 0;
+        own.goneX = 0;
+        own.goneY = 0;
+        const at = pointer(self, found);
+        own.fromX = at.x;
+        own.fromY = at.y;
+      }
+      none => {}
+    }
+    pointed(window, view, self, false);
+  });
+  gnome.gtk_gesture_drag_on_drag_update(drag, move (self, x, y) => pointed(window, view, self, false));
+  gnome.gtk_gesture_drag_on_drag_end(drag, move (self, x, y) => pointed(window, view, self, true));
   gnome.gtk_widget_add_controller(made, move drag);
   const click = gnome.gtk_gesture_click_new();
   gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => {
@@ -234,12 +249,38 @@ function pressable(window: i32, view: i32, role: gnome.GtkAccessibleRole): gnome
   return made;
 }
 
-// Tells how far the pointer that holds a pressable has gone.
-function pointed(window: i32, view: i32, x: f64, y: f64, in gesture: gnome.GObject, ended: boolean): void {
-  let all = desk();
-  all.place = y;
-  all.time = f64(gnome.gtk_event_controller_get_current_event_time(gesture)) / 1000;
-  tellNumber(ended ? names.ZAPP_LET_GO : names.ZAPP_POINTED, window, view, x);
+// Tells how far the pointer that holds a pressable has gone. In the window: the
+// gesture's own numbers are from the pressable, which may move with it.
+function pointed(window: i32, view: i32, in gesture: gnome.GObject, ended: boolean): void {
+  match (viewAt(window, view)) {
+    some(found) => {
+      let own = found;
+      const at = pointer(gesture, own);
+      own.goneX = at.x;
+      own.goneY = at.y;
+      let all = desk();
+      all.place = at.y;
+      all.time = f64(gnome.gtk_event_controller_get_current_event_time(gesture)) / 1000;
+      tellNumber(ended ? names.ZAPP_LET_GO : names.ZAPP_POINTED, window, view, at.x);
+    }
+    none => {}
+  }
+}
+
+struct Place {
+  x: f64;
+  y: f64;
+}
+
+// How far the pointer is from where it took a pressable: where it last was, for
+// a gesture that ends without an event.
+function pointer(in gesture: gnome.GObject, in view: LinuxView): Place {
+  const event = gnome.gtk_event_controller_get_current_event(gesture);
+  if (event == null) return Place({ x: view.goneX, y: view.goneY });
+  let x: f64 = 0;
+  let y: f64 = 0;
+  if (gnome.gdk_event_get_position(event, out x, out y) == 0) return Place({ x: view.goneX, y: view.goneY });
+  return Place({ x: x - view.fromX, y: y - view.fromY });
 }
 
 function mark(window: i32, view: i32, bit: i32, on: boolean): void {
@@ -344,7 +385,7 @@ function scroller(inner: gnome.GObject): gnome.GObject {
 }
 
 function newView(kind: i32, parent: i32, outer: gnome.GObject, inner: gnome.GObject): LinuxView {
-  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0 });
+  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
 }
 
 function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
@@ -722,8 +763,33 @@ function setPart(window: i32, number: i32, view: LinuxView, what: i32, value: i3
   if (what == names.ZAPP_SUBMITS) own.submits = value != 0;
   if (what == names.ZAPP_DRAGS) own.drags = value != 0;
   if (what == names.ZAPP_CLIPPED) clip(in own, value);
+  if (what == names.ZAPP_ABOVE) stack(window, number, own, value != 0);
   if (what == names.ZAPP_EDGE) own.side = value;
   if (what == names.ZAPP_FILLS) gnome.gtk_picture_set_content_fit(outer, value == 1 ? gnome.GTK_CONTENT_FIT_FILL : value == 2 ? gnome.GTK_CONTENT_FIT_CONTAIN : value == 3 ? gnome.GTK_CONTENT_FIT_COVER : gnome.GTK_CONTENT_FIT_SCALE_DOWN);
+}
+
+// GTK draws a widget's children in order, and asks the last one first where a
+// click goes.
+function stack(window: i32, number: i32, view: LinuxView, above: boolean): void {
+  let own = view;
+  own.above = above;
+  const around = gnome.gtk_widget_get_parent(own.outer);
+  if (around == null) return;
+  let next = gnome.gtk_widget_get_first_child(around);
+  if (above) next = null;   // after the last
+  while (true) {
+    const child = next;
+    if (child == null) break;
+    const beside = i32(gnome.g_object_get_data(child, VIEW)) - 1;
+    let after = beside > number;
+    match (viewAt(window, beside)) {
+      some(sibling) => after = beside != number && (after || sibling.above);
+      none => {}
+    }
+    if (after) break;
+    next = gnome.gtk_widget_get_next_sibling(child);
+  }
+  gnome.gtk_widget_insert_before(own.outer, around, next);
 }
 
 export function zapp_number(window: i32, view: i32, what: i32, value: f64): void {
