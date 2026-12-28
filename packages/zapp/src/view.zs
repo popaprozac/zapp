@@ -2018,7 +2018,7 @@ function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch):
   const taken = toggle.enabled;
   const given = toggle.style;
   const dragged = toggle.value;
-  const slide = new Slide({ how: Animation({ duration: slideTime, curve: Curve.spring(0) }), held: false, speed: 0 });
+  const slide = new Slide({ how: Animation({ duration: slideTime, curve: Curve.spring(slideBounce) }), held: false, speed: 0 });
   const knob = slide;
   const rt = tree.runtime();
   const held = rt.signal(f32(-1));   // how far along the knob is while it's dragged; -1 while it isn't
@@ -2049,7 +2049,7 @@ function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch):
       };
       const on = free ? at + drag.speedX * 0.15 > side / 2 : dragged.peek();
       const left = (on ? side : f32(0)) - at;
-      const most = mostSpeed(left, slideTime);   // any faster, and it would leave the track
+      const most = mostSpeed(left, slideTime) * math.toF32(1 - slideBounce);   // any faster, and it would leave the track
       sliding.speed = left * drag.speedX <= 0 ? f32(0) : (left > 0 ? drag.speedX > most : drag.speedX < most) ? most : drag.speedX;
       held.set(-1);
       if (dragged.peek() != on) dragged.set(on);
@@ -2090,7 +2090,9 @@ function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch):
   return node;
 }
 
-const slideTime: f64 = 0.25;
+// Those of Apple's own switch, as measured on macOS 27.
+const slideTime: f64 = 0.45;
+const slideBounce: f64 = 0.28;
 
 @thread(main)
 struct Knob implements View {
