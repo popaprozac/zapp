@@ -7,7 +7,7 @@ import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, picked, presenterOf, t
 import gnome from "./gnome.h";
 import { askMenu, modifiersFrom } from "./menus.zs";
 import { dropPage } from "./pages.zs";
-import { changeRows, fillRow, leaveRow, makeList, selectRows } from "./rows.zs";
+import { changeRows, fillRow, leaveRow, makeList, nameRow, selectRows } from "./rows.zs";
 import { pathOf } from "./system.zs";
 import { canvas, measure, whole } from "./windows.zs";
 
@@ -85,10 +85,12 @@ function area(window: i32, view: i32): gnome.GObject {
 }
 
 function stepper(window: i32, view: i32): gnome.GObject {
-  const made = gnome.gtk_box_new(gnome.GTK_ORIENTATION_HORIZONTAL, 0);
+  const made = gnome.gtk_box_new_with_role(gnome.GTK_ACCESSIBLE_ROLE_GROUP);
   gnome.gtk_widget_add_css_class(made, "linked");
   const less = gnome.gtk_button_new_from_icon_name("list-remove-symbolic");
   const more = gnome.gtk_button_new_from_icon_name("list-add-symbolic");
+  gnome.gtk_accessible_update_text(less, gnome.GTK_ACCESSIBLE_PROPERTY_LABEL, "Decrease");
+  gnome.gtk_accessible_update_text(more, gnome.GTK_ACCESSIBLE_PROPERTY_LABEL, "Increase");
   gnome.gtk_button_on_clicked(less, move (self) => picked(window, view, -1));
   gnome.gtk_button_on_clicked(more, move (self) => picked(window, view, 1));
   gnome.gtk_box_append(made, less);
@@ -117,6 +119,7 @@ function showDay(window: i32, view: i32, date: gnome.GDateTime): void {
       if (text == null) return;
       const day = String.from(text);
       gnome.gtk_menu_button_set_label(own.outer, day);
+      if (own.label != "") nameShown(in own);
     }
     none => {}
   }
@@ -385,7 +388,7 @@ function scroller(inner: gnome.GObject): gnome.GObject {
 }
 
 function newView(kind: i32, parent: i32, outer: gnome.GObject, inner: gnome.GObject): LinuxView {
-  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
+  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, label: "", submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
 }
 
 function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
@@ -406,7 +409,13 @@ function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
   if (kind == names.ZAPP_COMBO) {
     const model = gnome.gtk_string_list_new(null);
     const outer = gnome.gtk_drop_down_new(copy model, null);
-    gnome.gtk_drop_down_on_notify_selected(outer, move (self, what) => chosen(window, view, gnome.gtk_drop_down_get_selected(self)));
+    gnome.gtk_drop_down_on_notify_selected(outer, move (self, what) => {
+      match (viewAt(window, view)) {
+        some(own) => if (own.label != "") nameShown(in own);
+        none => {}
+      }
+      chosen(window, view, gnome.gtk_drop_down_get_selected(self));
+    });
     let made = newView(kind, parent, outer, outer);
     made.model = Option.some(model);
     return made;
@@ -882,10 +891,46 @@ export function zapp_options_drop(window: i32, view: i32): void {
   }
 }
 
+// GTK calls these by the day or the choice they show, so theirs goes before it.
+function nameShown(in own: LinuxView): void {
+  let shown = "";
+  if (own.kind == names.ZAPP_DATE) {
+    const day = gnome.gtk_menu_button_get_label(own.outer);
+    if (day != null) shown = String.from(day);
+  }
+  match (in own.model) {
+    some(options) => {
+      const choice = gnome.gtk_string_list_get_string(options, gnome.gtk_drop_down_get_selected(own.outer));
+      if (choice != null) shown = String.from(choice);
+    }
+    none => {}
+  }
+  const name = own.label == "" ? copy shown : shown == "" ? copy own.label : `${own.label}, ${shown}`;
+  nameOver(own.outer, in name);
+  const button = gnome.gtk_widget_get_first_child(own.outer);   // which has the keyboard's focus
+  if (button != null) nameOver(button, in name);
+}
+
+function nameOver(widget: gnome.GObject, in name: String): void {
+  gnome.gtk_accessible_reset_relation(widget, gnome.GTK_ACCESSIBLE_RELATION_LABELLED_BY);
+  gnome.gtk_accessible_update_text(widget, gnome.GTK_ACCESSIBLE_PROPERTY_LABEL, name);
+}
+
 export function zapp_label(window: i32, view: i32, in text: String): void {
   match (viewAt(window, view)) {
     some(own) => {
-      gnome.gtk_accessible_update_text(own.inner, gnome.GTK_ACCESSIBLE_PROPERTY_LABEL, text);
+      if (own.row >= 0) {
+        nameRow(own.row, text);
+        return;
+      }
+      if (own.kind == names.ZAPP_DATE || own.kind == names.ZAPP_COMBO) {
+        let named = own;
+        named.label = copy text;
+        nameShown(in named);
+        return;
+      }
+      if (text == "") gnome.gtk_accessible_reset_property(own.inner, gnome.GTK_ACCESSIBLE_PROPERTY_LABEL);
+      else gnome.gtk_accessible_update_text(own.inner, gnome.GTK_ACCESSIBLE_PROPERTY_LABEL, text);
       if (own.kind != names.ZAPP_BUTTON) return;
       const tip = isIcon(in own) ? copy text : "";
       gnome.gtk_widget_set_tooltip_text_or_null(own.outer, tip);

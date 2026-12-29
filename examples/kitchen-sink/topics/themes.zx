@@ -43,10 +43,10 @@ export function themesTopic(): View {
         </Row>
         <Slider value={level} max={100.0} />
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <TextField value={name} placeholder="Click here for the focus ring" />
+          <TextField value={name} label="Name" placeholder="Click here for the focus ring" />
           <Button kind={ButtonKind.primary} onPress={at.set((at.get() + 1) % themeNames().length)}>Next Theme</Button>
         </Row>
-        <TextArea value={notes} style={{ width: Length.grow(1), height: Length.fixed(64) }} />
+        <TextArea value={notes} label="Notes" style={{ width: Length.grow(1), height: Length.fixed(64) }} />
         <Row style={{ width: Length.grow(1), gap: 8, wrap: true, alignY: Align.center }}>
           <Button kind={ButtonKind.primary} onPress={published.set(published.get() + 1)}>Primary</Button>
           <Button onPress={published.set(published.get() + 1)}>Standard</Button>

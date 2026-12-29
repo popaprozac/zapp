@@ -976,6 +976,11 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `label` is for screen readers, and a Text beside it shows one. `Progress`
   only displays: `value: () => f64` from 0 to 1, or, without one, an
   indeterminate bar or spinner (`kind`) that animates.
+- Every form control but `Checkbox`, whose `title` is its name, has a `label`,
+  what a screen reader calls it. One without takes the `label` of the nearest
+  `Row` or `Column` around it that has one, also when it's mounted later, as
+  in a `Show`. `FormRow` gives its row the label it shows, so a control in one
+  needs none. A placeholder isn't a name: it goes once there's text.
 - `style: () => Style` is how a view is laid out: its size, and a container's
   padding, gap and alignment. It is reactive like the other props: when a
   signal it reads changes, the views that move get new frames, a step at a
@@ -1148,7 +1153,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   shape kept), `fill` (covers the frame, its shape kept, and what overflows
   is cut), `stretch` (its shape changed), or `none` (its own size, centered,
   and what overflows is cut). A new source, or a new font for an icon,
-  remeasures it. A screen reader skips an image until it has a `label`. A
+  remeasures it. A screen reader skips an image until it has a `label`; GTK
+  has no way to say that, so on Linux one without is read as an image with no
+  name. A
   file that's missing or isn't an image, or a name the platform doesn't have,
   shows nothing and logs a line; a `Symbol` with no name for the platform
   shows nothing. On macOS an image is an `NSImageView`
@@ -1757,7 +1764,7 @@ const toasts = new Toasts();
 | Component | Props |
 |---|---|
 | `Card` | `title` and `detail`, both optional, over its children in a column |
-| `FormRow` | `label`, in a column of `labelWidth` (90), beside its children, which wrap |
+| `FormRow` | `label`, in a column of `labelWidth` (90), beside its children, which wrap; a screen reader calls the controls in it by that label |
 | `Disclosure` | `title`, and `open`, an optional two-way signal; its child is made each time it opens |
 | `Badge` | its text, and `tint`: solid with one, quiet without |
 | `ToastArea` | `toasts`, a `Toasts`, shown over its children at the bottom |

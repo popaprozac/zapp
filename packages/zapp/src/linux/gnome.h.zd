@@ -222,6 +222,8 @@ declare module "gnome.h" {
   export function gtk_accelerator_name(accelerator_key: _, accelerator_mods: _): _ { deinit g_free; }
   export function gtk_accelerator_parse(in accelerator: _, out accelerator_key: _, out accelerator_mods: _): _;
   export function gtk_accessible_announce(in self: _, in message: _, priority: _): _;
+  export function gtk_accessible_reset_property(in self: _, property: _): _;
+  export function gtk_accessible_reset_relation(in self: _, relation: _): _;
   export function gtk_accessible_update_flag(in self: _, state: _, on: _): _;
   export function gtk_accessible_update_text(in self: _, property: _, in text: _): _;
   export function gtk_adjustment_get_value(in adjustment: _): _;
@@ -229,6 +231,7 @@ declare module "gnome.h" {
   export function gtk_adjustment_set_value(in adjustment: _, value: _): _;
   export function gtk_box_append(in box: _, in child: _): _;
   export function gtk_box_new(orientation: _, spacing: _): _ { unclaimed; }
+  export function gtk_box_new_with_role(role: _): _ { unclaimed; }
   export function gtk_box_prepend(in box: _, in child: _): _;
   export function gtk_box_remove(in box: _, in child: _): _;
   export function gtk_button_new(): _ { unclaimed; }
@@ -395,11 +398,13 @@ declare module "gnome.h" {
   export function gtk_label_set_yalign(in self: _, yalign: _): _;
   export function gtk_list_item_get_child(in self: _): _ | null { borrowed; }
   export function gtk_list_item_get_position(in self: _): _;
+  export function gtk_list_item_set_accessible_label(in self: _, in label: _): _;
   export function gtk_list_item_set_child(in self: _, in child: _ | null): _;
   export function gtk_list_view_get_model(in self: _): _ | null { borrowed; }
   export function gtk_list_view_new(move model: _ | null, move factory: _ | null): _ { unclaimed; }
   export function gtk_list_view_scroll_to(in self: _, pos: _, flags: _, move scroll: _ | null): _;
   export function gtk_list_view_set_model(in self: _, in model: _ | null): _;
+  export function gtk_menu_button_get_label(in menu_button: _): _ | null { borrowed; }
   export function gtk_menu_button_new(): _ { unclaimed; }
   export function gtk_menu_button_set_create_popup_func(in menu_button: _, move func: _, user_data: _, destroy_notify: _): _ {
     callback func { context user_data; deinit destroy_notify; thread caller; invoked repeatedly; type (in menu_button: _, data: _) => _; }
@@ -472,6 +477,7 @@ declare module "gnome.h" {
   export function gtk_snapshot_pop(in snapshot: _): _;
   export function gtk_snapshot_push_mask(in snapshot: _, mask_mode: _): _;
   export function gtk_snapshot_to_node(in snapshot: _): _ | null { owned; }
+  export function gtk_string_list_get_string(in self: _, position: _): _ | null { borrowed; }
   export function gtk_string_list_new(strings: null): _ { owned; }
   export function gtk_string_list_splice_same(in self: _, position: _, removed: _, in text: _, added: _): _;
   export function gtk_style_context_add_provider_for_display(in display: _, in provider: _, priority: _): _;

@@ -1133,7 +1133,10 @@ export class MacWindow implements NativeWindow {
       }
       return;
     }
-    this.views[view.index].accessibilityLabel = copy label;
+    const native = this.views[view.index];
+    const area = textViewIn(native);
+    if (area != null) nameView(area, in label);   // not its scroll view
+    else nameView(native, in label);
   }
 
   function setFieldText(view: ViewId, in text: String): void {
@@ -2985,6 +2988,7 @@ class EditableField extends WebKit.NSTextField {
       cell.scrollable = now.scrollable;
       cell.target = now.target;
       cell.action = now.action;
+      cell.accessibilityLabel = now.accessibilityLabel;
     }
     cell.editable = true;
     cell.focusRingType = WebKit.NSFocusRingTypeNone;
@@ -3007,6 +3011,22 @@ class EditableField extends WebKit.NSTextField {
       none => {}
     }
   }
+}
+
+// Most AppKit controls are their cell to a screen reader, which doesn't take
+// the view's label.
+@thread(main)
+function nameView(view: WebKit.NSView, in label: String): void {
+  if (view instanceof WebKit.NSControl) {
+    const shown = WebKit.NSAccessibilityUnignoredDescendant(view);
+    if (shown instanceof WebKit.NSCell) {
+      if (label == "") shown.accessibilityLabel = null;
+      else shown.accessibilityLabel = copy label;
+      return;
+    }
+  }
+  if (label == "") view.accessibilityLabel = null;
+  else view.accessibilityLabel = copy label;
 }
 
 // A text field's cell with room around its text.

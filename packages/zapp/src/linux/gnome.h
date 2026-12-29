@@ -41,6 +41,8 @@ typedef struct graphene_rect_t { graphene_point_t origin; graphene_size_t size; 
 typedef struct GskRenderNode GskRenderNode;
 typedef struct GskTransform GskTransform;
 typedef int32_t GtkAccessibleAnnouncementPriority;
+typedef int32_t GtkAccessibleProperty;
+typedef int32_t GtkAccessibleRelation;
 typedef int32_t GdkDragAction;
 typedef struct GtkExpression GtkExpression;
 typedef int32_t GtkPropagationPhase;
@@ -89,9 +91,11 @@ enum {
   GSK_MASK_MODE_ALPHA = 0,
   GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM = 1,
   GTK_ACCESSIBLE_PROPERTY_LABEL = 4,
+  GTK_ACCESSIBLE_RELATION_LABELLED_BY = 10,
   GTK_ACCESSIBLE_ROLE_BUTTON = 3,
   GTK_ACCESSIBLE_ROLE_CHECKBOX = 6,
   GTK_ACCESSIBLE_ROLE_GENERIC = 15,
+  GTK_ACCESSIBLE_ROLE_GROUP = 18,
   GTK_ACCESSIBLE_ROLE_SWITCH = 63,
   GTK_ACCESSIBLE_STATE_CHECKED = 1,
   GTK_ACCESSIBLE_STATE_EXPANDED = 3,
@@ -185,6 +189,7 @@ void *g_object_new(size_t type, const char *first, ...);
 void g_object_get(void *object, const char *first, ...);
 void g_object_set_data_full(void *object, const char *key, void *data, void (*release)(void *data));
 size_t gtk_fixed_get_type(void);
+size_t gtk_box_get_type(void);
 size_t webkit_web_view_get_type(void);
 void gtk_widget_set_layout_manager(GObject *widget, void *layout);
 void *gtk_custom_layout_new(void *mode, void (*measure)(GObject *, int32_t, int32_t, int32_t *, int32_t *, int32_t *, int32_t *), void (*allocate)(GObject *, int32_t, int32_t, int32_t));
@@ -265,6 +270,9 @@ static inline void gtk_accessible_update_flag(GObject *self, int32_t state, int3
 void gtk_accessible_update_property(GObject *self, int32_t property, ...);
 static inline void gtk_accessible_update_text(GObject *self, int32_t property, const char *text) {
   gtk_accessible_update_property(self, property, text, -1);
+}
+static inline GObject *gtk_box_new_with_role(int32_t role) {
+  return g_object_new(gtk_box_get_type(), "accessible-role", role, (void *)0);
 }
 static inline GObject *gtk_fixed_new_with_role(int32_t role) {
   return g_object_new(gtk_fixed_get_type(), "accessible-role", role, (void *)0);
@@ -531,6 +539,8 @@ char *gtk_accelerator_get_label(uint32_t accelerator_key, GdkModifierType accele
 char *gtk_accelerator_name(uint32_t accelerator_key, GdkModifierType accelerator_mods);
 int32_t gtk_accelerator_parse(const char *accelerator, uint32_t *accelerator_key, GdkModifierType *accelerator_mods);
 void gtk_accessible_announce(GObject *self, const char *message, GtkAccessibleAnnouncementPriority priority);
+void gtk_accessible_reset_property(GObject *self, GtkAccessibleProperty property);
+void gtk_accessible_reset_relation(GObject *self, GtkAccessibleRelation relation);
 double gtk_adjustment_get_value(GObject *adjustment);
 void gtk_adjustment_set_upper(GObject *adjustment, double upper);
 void gtk_adjustment_set_value(GObject *adjustment, double value);
@@ -718,11 +728,13 @@ void gtk_label_set_xalign(GObject *self, float xalign);
 void gtk_label_set_yalign(GObject *self, float yalign);
 GObject *gtk_list_item_get_child(GObject *self);
 uint32_t gtk_list_item_get_position(GObject *self);
+void gtk_list_item_set_accessible_label(GObject *self, const char *label);
 void gtk_list_item_set_child(GObject *self, GObject *child);
 GObject *gtk_list_view_get_model(GObject *self);
 GObject *gtk_list_view_new(GObject *model, GObject *factory);
 void gtk_list_view_scroll_to(GObject *self, uint32_t pos, GtkListScrollFlags flags, GtkScrollInfo *scroll);
 void gtk_list_view_set_model(GObject *self, GObject *model);
+const char *gtk_menu_button_get_label(GObject *menu_button);
 GObject *gtk_menu_button_new(void);
 void gtk_menu_button_set_create_popup_func(GObject *menu_button, void (*func)(GObject *menu_button, void *data), void *user_data, void (*destroy_notify)(void *data));
 void gtk_menu_button_set_icon_name(GObject *menu_button, const char *icon_name);
@@ -796,6 +808,7 @@ GObject *gtk_snapshot_new(void);
 void gtk_snapshot_pop(GObject *snapshot);
 void gtk_snapshot_push_mask(GObject *snapshot, GskMaskMode mask_mode);
 GskRenderNode *gtk_snapshot_to_node(GObject *snapshot);
+const char *gtk_string_list_get_string(GObject *self, uint32_t position);
 GObject *gtk_string_list_new(const void *strings);
 void gtk_style_context_add_provider_for_display(GObject *display, GObject *provider, uint32_t priority);
 int32_t gtk_switch_get_active(GObject *self);

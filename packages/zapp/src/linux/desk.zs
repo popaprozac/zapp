@@ -17,6 +17,7 @@ internal class LinuxView {
   model: Option<gnome.GObject>;    // a list's or a choice's
   web: Option<LinuxPage>;
   row: i32;                        // the row it is in, or -1
+  label: String;                   // a date's or a drop-down's, said before what it shows
   submits: boolean;
   menu: boolean;
   open: boolean;

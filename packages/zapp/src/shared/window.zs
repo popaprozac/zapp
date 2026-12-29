@@ -1276,6 +1276,7 @@ export class SharedWindow implements NativeWindow {
       gone.kind = 0;
       gone.drop();
     }
+    this.nameRow(outer);
     let stacks = Array<usize>();
     for (const stack of this.stacks) {
       if (this.views[stack].kind != 0) stacks.push(stack);
@@ -1675,7 +1676,33 @@ export class SharedWindow implements NativeWindow {
     if (shown.text == text) return false;
     shown.text = copy text;
     native.zapp_text(this.window, i32(view.index), text);
+    if (shown.kind == names.ZAPP_TEXT) this.nameRow(view.index);
     return true;
+  }
+
+  // A list's row is called by its texts, and by its images' labels. Does
+  // nothing outside of one.
+  private function nameRow(changed: usize): void {
+    let row = changed;
+    while (!this.isRow(row)) {
+      const around = this.views[row].parent;
+      if (around < 0) return;
+      row = usize(around);
+    }
+    let name = "";
+    let index = row + 1;   // what's in it was added after it
+    while (index < this.views.length) {
+      const view = this.views[index];
+      const says = view.kind == names.ZAPP_TEXT ? copy view.text : this.isImage(index) ? copy view.label : "";
+      if (says != "" && this.within(index, row)) name = name == "" ? says : `${name}, ${says}`;
+      index = index + 1;
+    }
+    native.zapp_label(this.window, i32(row), name);
+  }
+
+  private function isRow(index: usize): boolean {
+    const around = this.views[index].parent;
+    return this.views[index].kind != 0 && around >= 0 && this.views[usize(around)].kind == names.ZAPP_LIST;
   }
 
   function setFieldText(view: ViewId, in text: String): void {
@@ -1805,7 +1832,10 @@ export class SharedWindow implements NativeWindow {
     let named = this.views[view.index];
     named.label = copy label;
     if (!this.isImage(view.index)) native.zapp_label(this.window, i32(view.index), label);
-    else if (named.filled >= 0) native.zapp_label(this.window, named.filled, label);
+    else {
+      if (named.filled >= 0) native.zapp_label(this.window, named.filled, label);
+      this.nameRow(view.index);
+    }
   }
 
   function setOn(view: ViewId, checked: boolean): void {

@@ -91,7 +91,7 @@ export function libraryWindow(): Window {
           <Sheet open={renaming} width={320}>
             <Column style={{ padding: Insets.all(20), gap: 12 }}>
               <Text font={Font.text(TextStyle.headline)}>Rename folder</Text>
-              <TextField value={draft} placeholder="Folder name" />
+              <TextField value={draft} label="Folder name" placeholder="Folder name" />
               <Row style={{ gap: 8 }}>
                 <Spacer />
                 <Button onPress={renaming.set(false)}>Cancel</Button>

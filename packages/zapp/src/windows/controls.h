@@ -501,13 +501,36 @@ static inline void zapp_announce(const char *message) {
   win_release(from);
   win_release(peer);
 }
+// Its two buttons, by what they change: a screen reader skips the panel around
+// them.
+static void win_name_stepper(IAutomationPropertiesStatics *properties, win_view *v, const char *text) {
+  static const char *const does[] = { "Increase", "Decrease" };
+  void *buttons = win_children(v->element);
+  for (uint32_t i = 0; i < 2; i++) {
+    char name[256];
+    snprintf(name, sizeof name, *text ? "%s %s" : "%s", does[i], text);
+    void *button = win_nth(buttons, i);
+    void *object = WIN_AS(IDependencyObject, button);
+    HSTRING value = win_string_utf8(name);
+    properties->v->SetName(properties, object, value);
+    win_ro.drop(value);
+    win_release(object);
+    win_release(button);
+  }
+  win_release(buttons);
+}
+
 // What a screen reader calls the view.
 static inline void zapp_label(int32_t window, int32_t view, const char *text) {
   static IAutomationPropertiesStatics *properties;
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
   if (!properties) properties = win_factory(L"Microsoft.UI.Xaml.Automation.AutomationProperties", &ID_IAutomationPropertiesStatics);
-  void *object = WIN_AS(IDependencyObject, v->element);
+  if (v->kind == ZAPP_STEPPER) {
+    win_name_stepper(properties, v, text);
+    return;
+  }
+  void *object = WIN_AS(IDependencyObject, v->item ? v->item : v->element);   // a list's row, which the list calls by its number
   HSTRING value = win_string_utf8(text);
   properties->v->SetName(properties, object, value);
   properties->v->SetAccessibilityView(properties, object, 2 /* Content */);   // an image without one is skipped

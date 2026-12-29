@@ -34,6 +34,20 @@ internal function makeList(window: i32, list: i32, model: gnome.GObject): gnome.
   return made;
 }
 
+// What a screen reader calls the row.
+internal function nameRow(number: i32, in text: String): void {
+  match (rowAt(number)) {
+    some(row) => {
+      const item = copy row.item;
+      match (item) {
+        some(shown) => gnome.gtk_list_item_set_accessible_label(shown, text);
+        none => {}
+      }
+    }
+    none => {}
+  }
+}
+
 function setUp(window: i32, list: i32, item: gnome.GObject): void {
   let all = desk();
   let number: usize = 0;

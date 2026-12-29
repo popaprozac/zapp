@@ -22,7 +22,7 @@ export function stickyWindow(): Window {
     <Window title="Sticky note" width={300} height={220} minWidth={260} minHeight={180} ref={window} position={at}
       titleBar={TitleBar.none} alwaysOnTop={onTop} closable={!locked.get()} minimizable={false} zoomable={false}>
       <Column style={{ gap: 8, padding: Insets.all(12) }}>
-        <TextArea value={note} />
+        <TextArea value={note} label="Note" />
         <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
           <Checkbox value={onTop} title="Keep on top" />
           <Checkbox value={locked} title="Lock" />

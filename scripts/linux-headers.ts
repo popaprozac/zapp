@@ -66,6 +66,12 @@ static inline GObject *gdk_content_provider_new_int(int32_t value) {
 }`,
     "(role: _): _ { unclaimed; }",
   ],
+  gtk_box_new_with_role: [
+    `static inline GObject *gtk_box_new_with_role(int32_t role) {
+  return g_object_new(gtk_box_get_type(), "accessible-role", role, (void *)0);
+}`,
+    "(role: _): _ { unclaimed; }",
+  ],
   webkit_web_view_new_with: [
     `static inline GObject *webkit_web_view_new_with(GObject *context, GObject *session, GObject *content) {
   return g_object_new(webkit_web_view_get_type(), "web-context", context, "network-session", session, "user-content-manager", content, (void *)0);
@@ -208,6 +214,7 @@ const under = `void *g_object_new(size_t type, const char *first, ...);
 void g_object_get(void *object, const char *first, ...);
 void g_object_set_data_full(void *object, const char *key, void *data, void (*release)(void *data));
 size_t gtk_fixed_get_type(void);
+size_t gtk_box_get_type(void);
 size_t webkit_web_view_get_type(void);
 void gtk_widget_set_layout_manager(GObject *widget, void *layout);
 void *gtk_custom_layout_new(void *mode, void (*measure)(GObject *, int32_t, int32_t, int32_t *, int32_t *, int32_t *, int32_t *), void (*allocate)(GObject *, int32_t, int32_t, int32_t));`;

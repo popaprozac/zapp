@@ -531,7 +531,7 @@ static void win_element_add(win_window *w, int32_t view) {
   void *element = NULL;
   Windows_Foundation_EventRegistrationToken token;
   if (kind == ZAPP_CONTAINER) element = win_new_canvas();
-  if (kind == ZAPP_TEXT || kind == ZAPP_GLYPH) {
+  if (kind == ZAPP_TEXT) {
     element = win_new(L"Microsoft.UI.Xaml.Controls.TextBlock");
     ITextBlock *text = WIN_AS(ITextBlock, element);
     text->v->put_TextWrapping(text, 2 /* Wrap */);

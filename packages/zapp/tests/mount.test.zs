@@ -1210,6 +1210,38 @@ test "a text field's placeholder, a tab's label and a page's zoom change with th
 }
 
 @thread(main)
+test "a control is called by its own label, or by the row's around it, also when it's mounted later" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const name = rt.signal("Volume");
+  const more = rt.signal(false);
+  const level = rt.signal(f64(1));
+  const content: View = Column({
+    children: Array<View>(
+      Row({
+        label: Option.some(move (): String => name.get()),
+        children: Array<View>(
+          Slider({ value: level }),
+          Stepper({ value: level, label: Option.some((): String => "Fine volume") }),
+          Show({ when: move () => more.get(), child: move (): View => TextField({ value: rt.signal("") }) }),
+        ),
+      }),
+      Slider({ value: level }),
+    ),
+  });
+  let tree = started(window, log, rt, in content);
+  const watched = Array<String>("label");
+  expect(log.takeStarting(in watched)).toEqual("label 3 = Volume\nlabel 4 = Fine volume");
+  more.set(true);
+  rt.flush();
+  expect(log.takeStarting(in watched)).toEqual("label 6 = Volume");
+  name.set("Loudness");
+  rt.flush();
+  expect(log.takeStarting(in watched)).toEqual("label 3 = Loudness\nlabel 6 = Loudness");
+}
+
+@thread(main)
 test "a date picker shows its day; picking one sets it and settles; a calendar is the other kind" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
