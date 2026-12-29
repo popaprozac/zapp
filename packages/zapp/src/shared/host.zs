@@ -11,6 +11,7 @@ import { NotificationClick } from "../platform.zs";
 import { Dialogs, publishDialogs } from "./dialog.zs";
 import { schemeOf } from "./files.zs";
 import { modifiersOf } from "./keys.zs";
+import { startedAtLogin } from "./login.zs";
 import { SharedMenu, isStandard } from "./menu.zs";
 import { missing } from "./missing.zs";
 import names from "./names.h";
@@ -19,7 +20,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { clickOn } from "./notice.zs";
-import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, screenName, settingsFolder, startSystem, stateFolder } from "./system.zs";
+import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, opensAtLogin, screenName, setOpensAtLogin, settingsFolder, startSystem, stateFolder } from "./system.zs";
 import { SharedTray } from "./tray.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -174,6 +175,18 @@ export class SharedHost implements Host {
     events.sleeping = Option.some(sleeping);
     events.woke = Option.some(woke);
     native.zapp_listen_sleep();
+  }
+
+  function opensAtLogin(): Option<boolean> {
+    return opensAtLogin();
+  }
+
+  function setOpensAtLogin(on: boolean): void {
+    setOpensAtLogin(on);
+  }
+
+  function startedAtLogin(): boolean {
+    return startedAtLogin();
   }
 
   function isActive(): boolean {

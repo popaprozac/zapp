@@ -69,6 +69,13 @@ export trait Host {
   // Calls `sleeping` before the computer sleeps, which waits a moment for it,
   // and `woke` after it wakes. Called once, by an app that hears either.
   function listenSleep(inout this, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void;
+  // Whether the system opens the app when the user logs in; none for an app in
+  // development, which it never does. setOpensAtLogin asks it to, or not to, and
+  // where the user said no in the system's settings, opens those instead.
+  function opensAtLogin(): Option<boolean>;
+  function setOpensAtLogin(on: boolean): void;
+  // Before run(), after listenApp: whether the system started the app for that.
+  function startedAtLogin(): boolean;
   function isActive(): boolean;          // the app is in front
   function appearance(): Appearance;
   function screens(): Array<Screen>;     // the primary one first

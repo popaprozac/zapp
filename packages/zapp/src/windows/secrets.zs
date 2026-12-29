@@ -7,7 +7,7 @@ import fs from "std/fs";
 import { SecretError } from "../platform.zs";
 import { bytesOf, deleteSecretFile, readSecretFile, textIn, writeSecretFile } from "../secretfiles.zs";
 import win from "./secrets.h";
-import { settingsFolder } from "./texts.zs";
+import { ownName, settingsFolder } from "./texts.zs";
 
 @thread(main)
 export async function keepSecret(name: String, secret: String): void throws SecretError {
@@ -41,9 +41,7 @@ function folder(): String {
 // Another app of the user's could ask Windows to open the file; it would need
 // this too. No protection, but no accident either.
 function keyFor(in name: String): String {
-  const all = settingsFolder();   // its last part is the app's id
-  const at = all.lastByteIndexOf("\\") ?? 0;
-  return `${all.copyBytes(at + 1, all.byteLength)}:${name}`;
+  return `${ownName()}:${name}`;
 }
 
 function keep(in name: String, secret: String): void throws String {

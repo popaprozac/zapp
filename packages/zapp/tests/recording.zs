@@ -97,6 +97,9 @@ export class RecordingHost implements Host {
       appAccent: true,
       displays: Array<Screen>(testScreen(1, "Built-in", 0, 0, 1440, 900, true)),
       folder: "",
+      opensAtLogin: Option.some(false),
+      refusesLogin: false,
+      atLogin: false,
     });
   }
 
@@ -364,6 +367,21 @@ export class RecordingHost implements Host {
     return true;
   }
 
+  function opensAtLogin(): Option<boolean> {
+    return this.system.opensAtLogin;
+  }
+
+  function setOpensAtLogin(on: boolean): void {
+    let system = this.system;
+    let log = this.log;
+    log.add(on && system.refusesLogin ? "login settings" : `login ${on}`);
+    if (!system.refusesLogin) system.opensAtLogin = Option.some(on);
+  }
+
+  function startedAtLogin(): boolean {
+    return this.system.atLogin;
+  }
+
   function settingsFolder(): String {
     return copy this.system.folder;
   }
@@ -507,6 +525,9 @@ class SystemHooks {
   appAccent: boolean;   // the controls take the app's accent by themselves
   displays: Array<Screen>;
   folder: String;       // where the app keeps its files; "" for nowhere
+  opensAtLogin: Option<boolean>;   // none for an app in development
+  refusesLogin: boolean;           // the user turned it off in the system's settings
+  atLogin: boolean;                // the system opened the app
 }
 
 // A display for tests: its visible frame leaves 25 points at the top for a

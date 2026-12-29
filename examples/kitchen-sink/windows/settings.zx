@@ -2,9 +2,10 @@
 
 import math from "std/math";
 import { Align, Insets, Length, Style } from "layout";
-import { Button, Color, Column, FieldKind, Row, Slider, Switch, Tab, Tabs, Text, TextField, View, focusOn, setting, signal } from "zapp";
+import { Button, Checkbox, Color, Column, FieldKind, Row, Slider, Switch, Tab, Tabs, Text, TextField, View, focusOn, setting, signal } from "zapp";
 import { Window } from "zapp/window";
 import { FormRow } from "zapp/components";
+import { openAtLogin } from "zapp/login";
 
 enum Field {
   name,
@@ -15,7 +16,8 @@ enum Field {
 // after. Next tab selects from code; the text reads what both tabs set. One
 // signal names the General field with focus: Name when the window opens, and
 // Edit email moves it. What's set here is there again when the app next runs,
-// but for the password: settings are saved as plain text.
+// but for the password: settings are saved as plain text. The system keeps
+// whether it opens the app at log-in.
 export function settingsWindow(): Window {
   const page = signal(usize(0));
   const name = setting("name", "Zapp");
@@ -25,7 +27,7 @@ export function settingsWindow(): Window {
   const sync = setting("sync", true);
   const volume = setting("volume", f64(0.5));
   return (
-    <Window title="Settings" width={460} height={340} minWidth={360} minHeight={280}>
+    <Window title="Settings" width={460} height={390} minWidth={360} minHeight={330}>
       <Column style={{ gap: 12, padding: Insets.all(16) }}>
         <Tabs selection={page}>
           <Tab label={sync.get() ? "General" : "General (sync off)"}>
@@ -41,6 +43,9 @@ export function settingsWindow(): Window {
               </FormRow>
               <FormRow label="Sync">
                 <Switch value={sync} label="Sync" />
+              </FormRow>
+              <FormRow label="Startup">
+                <Checkbox value={openAtLogin()} title="Open when you log in" />
               </FormRow>
             </Column>
           </Tab>

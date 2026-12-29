@@ -317,12 +317,16 @@ static void win_install(win_product *p, HRSRC packed) {
   CloseHandle(win_product_start(p, exe));
 }
 
+// What login.zs has Windows open as the user logs in, and what they said of it.
+#define WIN_RUN L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+#define WIN_RUN_SAID L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
+
 // Whether a key's text, a command, starts the app that's being removed. One
 // that starts another copy of it stays.
-static bool win_starts(const wchar_t *key, const wchar_t *exe) {
+static bool win_starts(const wchar_t *key, const wchar_t *name, const wchar_t *exe) {
   wchar_t text[2100];
   DWORD size = sizeof text;
-  if (RegGetValueW(HKEY_CURRENT_USER, key, NULL, RRF_RT_REG_SZ, NULL, text, &size)) return false;
+  if (RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ, NULL, text, &size)) return false;
   return *text == L'"' && !_wcsnicmp(text + 1, exe, wcslen(exe)) && text[1 + wcslen(exe)] == L'"';
 }
 static void win_file_forgotten(const wchar_t *end, const wchar_t *id, const wchar_t *name, bool own, const wchar_t *exe) {
@@ -330,7 +334,7 @@ static void win_file_forgotten(const wchar_t *end, const wchar_t *id, const wcha
   wchar_t key[1400], is[1200];
   DWORD size = sizeof is;
   swprintf(key, 1400, L"Software\\Classes\\%ls\\shell\\open\\command", id);
-  if (!win_starts(key, exe)) return;
+  if (!win_starts(key, NULL, exe)) return;
   swprintf(key, 1400, L"Software\\Classes\\%ls", id);
   RegDeleteTreeW(HKEY_CURRENT_USER, key);
   swprintf(key, 1400, L"Software\\Classes\\.%ls", end);
@@ -348,19 +352,23 @@ static void win_app_forgotten(const wchar_t *exe) {
   for (const wchar_t *at = win_app_schemes(); *at; at += wcsspn(at, L" ")) {
     size_t length = wcscspn(at, L" ");
     swprintf(key, 1200, L"Software\\Classes\\%.*ls\\shell\\open\\command", (int)length, at);
-    if (win_starts(key, exe)) {
+    if (win_starts(key, NULL, exe)) {
       swprintf(key, 1200, L"Software\\Classes\\%.*ls", (int)length, at);
       RegDeleteTreeW(HKEY_CURRENT_USER, key);
     }
     at += length;
   }
   win_file_kinds(win_file_forgotten, exe);
+  if (win_starts(WIN_RUN, win_app_id(), exe)) {
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, WIN_RUN, win_app_id());
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, WIN_RUN_SAID, win_app_id());
+  }
   SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
   DWORD size = sizeof id;
   win_toast_key(key);
   if (RegGetValueW(HKEY_CURRENT_USER, key, L"CustomActivator", RRF_RT_REG_SZ, NULL, id, &size)) return;
   swprintf(class, 1200, L"Software\\Classes\\CLSID\\%ls\\LocalServer32", id);
-  if (!win_starts(class, exe)) return;
+  if (!win_starts(class, NULL, exe)) return;
   swprintf(class, 1200, L"Software\\Classes\\CLSID\\%ls", id);
   RegDeleteTreeW(HKEY_CURRENT_USER, class);
   RegDeleteTreeW(HKEY_CURRENT_USER, key);

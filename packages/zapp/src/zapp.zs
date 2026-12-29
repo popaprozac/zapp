@@ -21,6 +21,7 @@ import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 import { NamedWindow, OpenWindow, Window, WindowRef, WindowShortcut, Windowing, publishWindowing } from "./window.zs";
 import { Recents, publishRecents, remaining } from "./files.zs";
+import { Login, publishLogin } from "./login.zs";
 import { SavedValues } from "./saved.zs";
 import { Placement, fitted, reachable, samePlacement, withPlacement } from "./placement.zs";
 import { Screening, publishScreening, sameScreens } from "./screen.zs";
@@ -378,6 +379,25 @@ export function appearance(): Appearance {
 }
 
 @thread(main)
+function openAtLoginLive(): Signal<boolean> {
+  match (liveApp()) {
+    some(app) => {
+      let live = app;
+      return live.openAtLogin();
+    }
+    none => return signal(false);
+  }
+}
+
+@thread(main)
+function startedAtLoginLive(): boolean {
+  match (liveApp()) {
+    some(app) => return app.startedAtLogin();
+    none => return false;
+  }
+}
+
+@thread(main)
 function allScreensLive(): Array<Screen> {
   match (liveApp()) {
     some(app) => return app.currentScreens();
@@ -390,6 +410,15 @@ function systemChanged(in link: Weak<App>): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(app) => app.systemChanged();
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function chooseLoginApp(in link: Weak<App>, on: boolean): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.chooseLogin(on);
     failure(error) => {}
   }
 }
@@ -493,6 +522,9 @@ export class App {
   private recent: Option<Signal<Array<String>>>;             // and zapp/files' list
   private recentLifetime: Option<OnceLifetime<Recents>>;     // its functions'
   private settingsLifetime: Option<OnceLifetime<SavedValues>>;
+  private login: Option<Signal<boolean>>;                    // openAtLogin()'s, once the app asks for it
+  private loginOwner: Option<Owner>;                         // what tells the system
+  private loginLifetime: Option<OnceLifetime<Login>>;
   private hearsSleep: boolean;   // the host has been asked to say so
   private sleepHandler: Option<@thread(main) () => void>;
   private wakeHandler: Option<@thread(main) () => void>;
@@ -538,6 +570,9 @@ export class App {
     this.recent = Option.none;
     this.recentLifetime = Option.none;
     this.settingsLifetime = Option.none;
+    this.login = Option.none;
+    this.loginOwner = Option.none;
+    this.loginLifetime = Option.none;
     this.hearsSleep = false;
     this.sleepHandler = Option.none;
     this.wakeHandler = Option.none;
@@ -614,6 +649,10 @@ export class App {
       leave: move (): void => stopApp(in leaves),
     });
     app.updateLifetime = Option.some(publishUpdating(updates));
+    app.loginLifetime = Option.some(publishLogin(new Login({
+      signal: (): Signal<boolean> => openAtLoginLive(),
+      started: (): boolean => startedAtLoginLive(),
+    })));
     const settings = app.settings;
     match (settings) {
       some(values) => {
@@ -1090,7 +1129,56 @@ export class App {
       this.displays.set(screens);
       changed = true;
     }
+    match (this.login) {
+      some(login) => {
+        match (this.host.opensAtLogin()) {
+          some(opens) => {
+            if (opens != login.peek()) {
+              login.set(opens);
+              changed = true;
+            }
+          }
+          none => {}
+        }
+      }
+      none => {}
+    }
     if (changed) this.settle();
+  }
+
+  // openAtLogin()'s signal, and the effect that tells the system what it's set
+  // to. The system may refuse, so it's then set to what the system says.
+  internal function openAtLogin(inout this): Signal<boolean> {
+    match (this.login) {
+      some(login) => return login;
+      none => {}
+    }
+    const login = this.rt.signal(this.host.opensAtLogin() ?? false);
+    this.login = Option.some(login);
+    const rt = this.rt;
+    const tells = weak this;
+    this.loginOwner = Option.some(rt.root(move (): void => rt.effect(move (): void => chooseLoginApp(in tells, login.get()))));
+    return login;
+  }
+
+  internal function chooseLogin(on: boolean): void {
+    match (this.host.opensAtLogin()) {
+      some(opens) => {
+        if (opens == on) return;
+        this.host.setOpensAtLogin(on);
+        match (this.login) {
+          some(login) => login.set(this.host.opensAtLogin() ?? on);
+          none => {}
+        }
+      }
+      none => {
+        if (on) console.log("While developing, the system won't open the app when you log in. It opens a built one.");
+      }
+    }
+  }
+
+  internal function startedAtLogin(): boolean {
+    return this.host.startedAtLogin();
   }
 
   internal function sleeping(): void {

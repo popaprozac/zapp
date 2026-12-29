@@ -141,7 +141,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onLoad`, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), opening at log-in (`zapp/login`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
 
 - `core.h` defines the functions `src/shared/native.h` declares, `island.h`
   has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
@@ -155,6 +155,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   and requests, and runs its scripts. `updates.zs` downloads, checks and
   prepares an update. `secrets.zs` keeps the secrets' files, which `secrets.h`
   has Windows encrypt: the struct that takes holds a pointer, which Z can't fill in yet.
+  `login.zs` opens the app at log-in; `login.h` reads the registry for it.
   `resize.zs` decides where a dragged window edge goes, and
   `edges.zs` has its arithmetic. `pages.h` has the few calls between `pages.zs`
   and `page.h`, and `resize.h` those between `resize.zs` and `core.h`. What Z can't write yet stays in C: a COM object with properties,
@@ -299,7 +300,7 @@ opens in the screen's top left corner.
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onLoad`, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), opening at log-in (`zapp/login`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
 | `zapp dev`, `zapp build`, `zapp package` | Updates |
 
 - It is all Z. `desk.zs` keeps the windows and their views by number,
@@ -310,6 +311,7 @@ opens in the screen's top left corner.
   dock's badge and menu, `dbusmenu.zs` the menus both hand the desktop, `notices.zs` the notifications,
   `globals.zs` the global shortcuts, `opened.zs` links, files and the app's one copy,
   `session.zs` logging out, `sleep.zs` sleeping and waking, `secrets.zs` the keyring,
+  `login.zs` opening the app at log-in,
   `answers.zs` what a page's requests get, from the app's files or a dev server,
   and `app.zs` the app's id, link schemes, name and folder.
   `native.zs` exports what `src/shared/native.h` lists. `look.zs`, `notice.zs`,
@@ -2528,6 +2530,46 @@ only through grants (below).
   folder, and the terminal says so when it makes that folder. The keychain goes by an app's signature,
   which each build without a certificate changes, so it would ask for the Mac's
   password after every build. A release has none of that code.
+- `zapp/login`: `openAtLogin()` is a signal for whether the system opens the app
+  when the user logs in, and `startedAtLogin()` says whether it just did. Pages
+  have no grant for either.
+
+  ```z
+  <Checkbox value={openAtLogin()} title="Open when you log in" />
+  if (!startedAtLogin()) openWindow("main");   // in main(): in the tray alone at log-in
+  ```
+
+  Setting the signal tells the system, which keeps the answer: the app has no
+  copy of its own. It's read when the app first asks for the signal and each
+  time the app comes to the front, so what the user changes in the system's
+  settings shows. Nothing is asked for an app that never calls these.
+
+  | | What turns it on | How the app knows |
+  |---|---|---|
+  | macOS | `SMAppService.mainAppService`, listed in System Settings under Login Items | the Apple event that launched it |
+  | Windows | a command under the user's `Run` key, listed in Settings under Startup and in Task Manager | its argument `--at-login` |
+  | Linux | `<id>.desktop` in `$XDG_CONFIG_HOME/autostart/`, or `~/.config` | the same argument |
+
+  On macOS and Windows an app can't undo the user's no. Setting the signal then
+  opens the page of the system's settings where they can allow it, and it goes
+  back to false. On Windows that no is in `StartupApproved`, which Microsoft
+  doesn't document: Zapp reads it and never writes it. On Linux the file is the
+  one a desktop's own page changes, so the app may write it again. Anything else
+  that goes wrong is logged, and the signal goes back to false.
+
+  On Windows and Linux the signal is true only while the system opens this copy
+  of the app: a command for one in another folder doesn't count. On Linux the
+  file is passed over once the app is gone (`TryExec`), and an AppImage's opens
+  the AppImage. The uninstaller on Windows takes the app's command away.
+
+  macOS says what launched an app only while it finishes launching, which takes
+  its event loop. So the first `startedAtLogin()` before `app.run()` runs the loop
+  until then, a few hundredths of a second. A link or a file that comes
+  meanwhile waits for its handler, as before.
+
+  In `zapp dev`, and in any build that isn't a release, the system hears
+  nothing: the signal holds what it's set to until the app quits, and turning it
+  on says so in the terminal. Otherwise a build folder would open at each log-in.
 - `zapp/dialog`: async `openFile`, `openFiles`, and `openDirectory` take
   `OpenDialogOptions { title, defaultPath, filters }`; `saveFile` takes
   `SaveDialogOptions`, which adds `defaultName`, and writes nothing. Each

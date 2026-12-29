@@ -4,7 +4,7 @@ import { build } from "std/build";
 import fs from "std/fs";
 import gnome from "./gnome.h";
 
-function executable(): String {
+internal function executable(): String {
   const path = gnome.g_file_read_link("/proc/self/exe", null);
   return path == null ? "./App" : String.from(path);
 }

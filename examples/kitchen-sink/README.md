@@ -149,7 +149,8 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   time it's selected and kept after. Next tab selects from code, and the
   text under the tabs reads what both set. One `focusOn` signal names the
   General field with focus: Name when the window opens, Email after Edit
-  email, and whichever the user moves to.
+  email, and whichever the user moves to. "Open when you log in" is
+  `openAtLogin()`, and the app then starts in the tray, with no window.
 - **Private page** and **Work page**: the main window's page in a window of
   its own, with the same bridge, so it follows the topic picked in the main
   window. Its Storage card counts the page's visits in `localStorage`. Private

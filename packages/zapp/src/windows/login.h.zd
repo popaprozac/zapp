@@ -1,0 +1,8 @@
+declare module "login.h" {
+  export function win_own_exe(): _ {
+    borrowed;
+  }
+  export function win_registry_text(in key: _, in name: _): _ {
+    borrowed;
+  }
+}

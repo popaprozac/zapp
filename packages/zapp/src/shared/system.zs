@@ -43,6 +43,12 @@ export { dropSecret, keepSecret, keptSecret } from "../windows/secrets.zs";
 export { dropSecret, keepSecret, keptSecret } from "../linux/secrets.zs";
 
 @if(target.windows)
+export { opensAtLogin, setOpensAtLogin } from "../windows/login.zs";
+
+@if(target.linux)
+export { opensAtLogin, setOpensAtLogin } from "../linux/login.zs";
+
+@if(target.windows)
 export { startSystem } from "../windows/resize.zs";
 
 @if(target.windows)

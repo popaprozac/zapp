@@ -65,7 +65,7 @@ static void win_numbers(const wchar_t *text, uint64_t numbers[2]) {
   for (; *text; text++) for (int i = 0; i < 2; i++) numbers[i] = (numbers[i] ^ *text) * 1099511628211u;
 }
 
-static void win_registry(const wchar_t *key, const wchar_t *name, const wchar_t *value) {
+static void win_registry(LPCWSTR key, LPCWSTR name, LPCWSTR value) {
   RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ, value, (DWORD)((wcslen(value) + 1) * sizeof *value));
 }
 static void win_toast_key(wchar_t *key) { swprintf(key, 1200, L"Software\\Classes\\AppUserModelId\\%ls", win_app_id()); }
