@@ -753,6 +753,63 @@ test "a read that fails in a Loading passes it for the Errored around it, which 
 }
 
 @thread(main)
+test "a WebView's onLoad runs and settles once its page has loaded and drawn" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const loads = rt.signal(0);
+  const counts = loads;
+  const content: View = WebView({ entry: "web/index.html", onLoad: move () => counts.update((in was: i32) => was + 1) });
+  const settles = log;
+  let tree = mount(window, rt, in content, move (): void => {
+    let lines = settles;
+    lines.add("settle");
+  });
+  log.clear();
+  window.loadPage(1);
+  rt.flush();
+  expect(loads.peek()).toEqual(1);
+  expect(log.takeStarting(Array<String>("settle"))).toEqual("settle");
+  window.loadPage(1);   // loaded again
+  rt.flush();
+  expect(loads.peek()).toEqual(2);
+}
+
+@thread(main)
+test "a page that can't load fails into the Errored around it, and retry makes it again; one that has loaded stays" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const saved = new Retry({ run: Option.none });
+  const kept = saved;
+  const content: View = Column({
+    children: Array<View>(
+      Errored({
+        child: (): View => WebView({ entry: "web/index.html" }),
+        fallback: move (reason: String, retry: @thread(main) () => void): View => {
+          let keeps = kept;
+          keeps.run = Option.some(retry);
+          return Text({ value: move () => `failed: ${reason}` });
+        },
+      })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const kinds = Array<String>("text", "page", "remove");
+  expect(log.takeStarting(in kinds)).toEqual("page 2 in 1: web/index.html");
+  window.failPage(2, "It isn't there");
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("remove 2\ntext 3 in 1\ntext 3 = failed: It isn't there");
+  saved.call();
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("remove 3\npage 4 in 1: web/index.html");
+  window.loadPage(4);
+  window.failPage(4, "Gone since");
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("");
+}
+
+@thread(main)
 test "an async view's ready branch reads with try and keeps its text while it reloads" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);

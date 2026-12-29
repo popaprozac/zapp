@@ -29,6 +29,8 @@ enum {
   ZAPP_POPUP,         // the user opened zapp_event_text in a new window
   ZAPP_RETURNED,      // what zapp_page_ask's `number`, zapp_event_number, gave: JSON, "" for nothing
   ZAPP_ENDED,         // the page's process ended, which leaves it blank
+  ZAPP_LOADED,        // the page has loaded
+  ZAPP_UNLOADED,      // or couldn't start or load, for zapp_event_text
   ZAPP_LATER,         // after zapp_wake
   ZAPP_AWAKE,         // Z has work ready: call thread.drainMain. Only where zapp_watch gets a descriptor
   ZAPP_SYSTEM,        // the app in front, light or dark, or a display changed

@@ -55,6 +55,8 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
     navigation: Option.none,
     ui: Option.none,
     ended: Option.none,
+    loaded: Option.none,
+    failed: Option.none,
     covered: Covered(),
   });
   match (session) {
@@ -150,7 +152,16 @@ internal class Page {
   navigation: Option<objc.Adapter<WebKit.WKNavigationDelegate>>;
   ui: Option<objc.Adapter<WebKit.WKUIDelegate>>;
   ended: Option<@thread(main) () => void>;   // the app's onProcessEnded, in place of loading again
+  loaded: Option<@thread(main) () => void>;
+  failed: Option<@thread(main) (in reason: String) => void>;
   covered: Covered;   // by the window's buttons, as the page was told
+
+  function fail(in reason: String): void {
+    match (this.failed) {
+      some(tell) => tell(in reason);
+      none => {}
+    }
+  }
 
   // Gives the page its bridge session and the message handler.
   function connect(inout this, session: BridgeSession, settle: @thread(main) () => void): void {
@@ -291,7 +302,11 @@ class Navigation implements WebKit.WKNavigationDelegate {
       failure(error) => {}
     }
     let restart = this.restart;
-    if (restart.reloading) return;
+    if (restart.reloading) {
+      const reason = "Its web process keeps ending.";
+      this.fail(in reason);
+      return;
+    }
     restart.reloading = true;
     webView.reload();
   }
@@ -299,6 +314,42 @@ class Navigation implements WebKit.WKNavigationDelegate {
   function finished(in webView: WebKit.WKWebView, in navigation: WebKit.WKNavigation): void as "webView:didFinishNavigation:" {
     let restart = this.restart;
     restart.reloading = false;
+    const link = this.page;
+    const upgraded = attempt link.upgrade();
+    match (upgraded) {
+      success(page) => match (page.loaded) {
+        some(tell) => tell();
+        none => {}
+      }
+      failure(error) => {}
+    }
+  }
+
+  function refused(in webView: WebKit.WKWebView, in navigation: WebKit.WKNavigation, in error: WebKit.NSError): void as "webView:didFailProvisionalNavigation:withError:" {
+    this.stopped(in error);
+  }
+
+  function broke(in webView: WebKit.WKWebView, in navigation: WebKit.WKNavigation, in error: WebKit.NSError): void as "webView:didFailNavigation:withError:" {
+    this.stopped(in error);
+  }
+
+  private function stopped(in error: WebKit.NSError): void {
+    const domain: String = error.domain;
+    const code = error.code;
+    // Another load took its place, or navigationPolicy sent it elsewhere.
+    if (code == -999 || (domain == "WebKitErrorDomain" && code == 102)) return;
+    const said: String = error.localizedDescription;
+    const reason = domain == "zapp" && code == 404 ? "The app has no such file." : said;
+    this.fail(in reason);
+  }
+
+  private function fail(in reason: String): void {
+    const link = this.page;
+    const upgraded = attempt link.upgrade();
+    match (upgraded) {
+      success(page) => page.fail(in reason);
+      failure(error) => {}
+    }
   }
 
   function decide(

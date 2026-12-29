@@ -93,6 +93,13 @@ export function placeOf(in address: String): Place throws String {
   return Place({ secure: secure, host: address.copyBytes(start, colon), port: u16(port), path: path });
 }
 
+// Why a page didn't load, from the status it was answered with.
+export function refusal(status: i32): String {
+  if (status == 404) return "The app has no such file.";
+  if (status == 502) return "The dev server didn't answer.";
+  return `The answer was an error, ${status}.`;
+}
+
 // The Content-Type a file is served with. Module scripts and stylesheets need
 // theirs exact; the browser works the rest out from the bytes.
 export function contentType(in path: String): String {

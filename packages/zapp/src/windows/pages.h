@@ -31,7 +31,7 @@ uint32_t win_page_backdrop(void);
 int32_t win_page_made(int32_t window, int32_t view, int32_t made);
 void win_page_drop(int32_t handle);
 int32_t win_page_told(int32_t kind, int32_t window, int32_t view, double number, const char *text);
-void win_page_says(int32_t window, int32_t view, const char *text);
+void win_page_says(int32_t kind, int32_t window, int32_t view, const char *text);
 void win_page_ended(int32_t window, int32_t view);
 int32_t win_page_leaving(void);
 void win_page_focused(int32_t window, int32_t view);

@@ -32,6 +32,9 @@ const written: Record<string, [c: string, z: string]> = {
   g_object_set_data: ["void g_object_set_data(GObject *object, const char *key, intptr_t data);", "(in object: _, in key: _, data: _): _;"],
   g_value_get_boxed: ["GdkFileList *g_value_get_boxed(const GValue *value);", "(in value: _): _ | null { borrowed; }"],
   g_ascii_strtod: ["double g_ascii_strtod(const char *text, void **end);", "(in text: _, end: null): _;"],
+  // Its fields. Z would take a struct it can see by value, and this one has a text.
+  g_error_get_code: ["typedef struct { uint32_t domain; int32_t code; const char *message; } gnome_error;\nstatic inline int32_t g_error_get_code(const GError *error) { return ((const gnome_error *)error)->code; }", "(in error: _): _;"],
+  g_error_get_text: ["static inline const char *g_error_get_text(const GError *error) { return ((const gnome_error *)error)->message; }", "(in error: _): _ { borrowed; }"],
   g_slist_nth_data: ["GObject *g_slist_nth_data(GSList *list, uint32_t n);", "(in list: _, n: _): _ | null { borrowed; }"],
   GTK_INVALID_LIST_POSITION: ["static inline uint32_t GTK_INVALID_LIST_POSITION(void) { return UINT32_MAX; }", "(): _;"],
   G_TYPE_INT: ["static inline size_t G_TYPE_INT(void) { return 6 << 2; }", "(): _;"],

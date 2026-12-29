@@ -107,9 +107,9 @@ static inline int32_t win_page_told(int32_t kind, int32_t window, int32_t view, 
   return answer;
 }
 // The two that are told once the current event is over.
-static inline void win_page_says(int32_t window, int32_t view, const char *text) {
+static inline void win_page_says(int32_t kind, int32_t window, int32_t view, const char *text) {
   win_note *note = malloc(sizeof *note);
-  *note = (win_note){ window, view, win_wide(text) };
+  *note = (win_note){ kind, window, view, win_wide(text) };
   PostMessageW(win_app, WM_APP, ZAPP_MESSAGE, (LPARAM)note);
 }
 static inline void win_page_ended(int32_t window, int32_t view) {
@@ -194,9 +194,10 @@ static inline HRESULT win_browser_start(ICoreWebView2CreateCoreWebView2Environme
   if (!create) {
     // Told from a thread of its own: this one is in the middle of making a window.
     static const win_part browser = { L"Microsoft Edge WebView2", L"https://go.microsoft.com/fwlink/p/?LinkId=2124703" };
-    fprintf(stderr, "This PC has no WebView2, so pages stay empty\n");
-    CloseHandle(CreateThread(NULL, 0, win_lacks, (void *)&browser, 0, NULL));
-    return S_OK;
+    static bool told;   // once: each page tries again
+    if (!told) CloseHandle(CreateThread(NULL, 0, win_lacks, (void *)&browser, 0, NULL));
+    told = true;
+    return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
   }
   wchar_t data[2048];
   win_data_folder(data);

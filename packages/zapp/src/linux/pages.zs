@@ -10,7 +10,7 @@
 
 import names from "../shared/names.h";
 import { NavigationPolicy, NavigationTarget, navigationPolicy } from "../navigation.zs";
-import { navigationTo, schemeOf } from "../shared/files.zs";
+import { navigationTo, refusal, schemeOf } from "../shared/files.zs";
 import { zapp_app_name } from "./app.zs";
 import { wholeBodies } from "./answers.zs";
 import { VIEW, LinuxPage, LinuxView, Store, desk, tell, tellNumber, viewAt, windowAt } from "./desk.zs";
@@ -85,7 +85,46 @@ function responded(window: i32, view: i32, in decision: gnome.GObject): void {
   const request = gnome.webkit_response_policy_decision_get_request(decision);
   const address = gnome.webkit_uri_request_get_uri(request);
   const text = String.from(address);
+  const response = gnome.webkit_response_policy_decision_get_response(decision);
+  const status = i32(gnome.webkit_uri_response_get_status_code(response));
+  if (main && status >= 400) {
+    match (pageAt(window, view)) {
+      some(found) => {
+        let page = found;
+        page.trouble = refusal(status);
+      }
+      none => {}
+    }
+  }
   use(in decision, !main || goes(window, view, in text));
+}
+
+// A load that fails finishes too, right after.
+function loads(window: i32, view: i32, state: i32): void {
+  match (pageAt(window, view)) {
+    some(found) => {
+      let page = found;
+      if (state == gnome.WEBKIT_LOAD_STARTED) {
+        page.trouble = "";
+        page.stopped = false;
+      }
+      if (state != gnome.WEBKIT_LOAD_FINISHED || page.stopped) return;
+      if (page.trouble == "") tell(names.ZAPP_LOADED, window, view, "");
+      else tell(names.ZAPP_UNLOADED, window, view, copy page.trouble);
+    }
+    none => {}
+  }
+}
+
+function fails(window: i32, view: i32, code: i32, in reason: String): void {
+  match (pageAt(window, view)) {
+    some(found) => {
+      let page = found;
+      page.stopped = code == gnome.WEBKIT_NETWORK_ERROR_CANCELLED || code == gnome.WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE;
+      page.trouble = copy reason;
+    }
+    none => {}
+  }
 }
 
 function navigated(window: i32, view: i32, in decision: gnome.GObject): void {
@@ -302,7 +341,7 @@ export function zapp_page(window: i32, view: i32, in address: String, in start: 
       const context = browser();
       const web = gnome.webkit_web_view_new_with(context, storeOf(in store, alone != 0), content);
       own.inner = web;
-      own.web = Option.some(new LinuxPage({ content: content, clicked: "", saves: false }));
+      own.web = Option.some(new LinuxPage({ content: content, clicked: "", saves: false, trouble: "", stopped: false }));
       gnome.g_object_set_data(web, WINDOW, isize(window));
       gnome.g_object_set_data(web, VIEW, isize(view) + 1);
       gnome.webkit_web_view_on_decide_policy(web, move (self, decision, kind) => {
@@ -316,6 +355,13 @@ export function zapp_page(window: i32, view: i32, in address: String, in start: 
         return 1;
       });
       gnome.webkit_web_view_on_web_process_terminated(web, move (self, reason) => { tell(names.ZAPP_ENDED, window, view, ""); });
+      gnome.webkit_web_view_on_load_changed(web, move (self, state) => loads(window, view, state));
+      gnome.webkit_web_view_on_load_failed(web, move (self, state, address, error) => {
+        const text = gnome.g_error_get_text(error);
+        const reason = String.from(text);
+        fails(window, view, gnome.g_error_get_code(error), in reason);
+        return 1;   // else WebKit loads a page that says so, which would count as loaded
+      });
       const settings = gnome.webkit_web_view_get_settings(web);
       gnome.webkit_settings_set_enable_developer_extras(settings, tools);
       if (agent != "") {

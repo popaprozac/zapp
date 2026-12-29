@@ -434,7 +434,7 @@ static void win_paint_title(HWND handle) {
 
 // A page's message, told once WebView2's own event is over: until then no
 // event of any page comes, and a menu the message opens stays up for a while.
-typedef struct { int32_t window, view; wchar_t *text; } win_note;
+typedef struct { int32_t kind, window, view; wchar_t *text; } win_note;
 
 static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, LPARAM long_) {
   if (win_tray_heard(message, long_)) return 0;
@@ -457,7 +457,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       }
       else if (wide == ZAPP_MESSAGE) {
         win_note *note = (win_note *)long_;
-        win_tell(ZAPP_MESSAGE, note->window, note->view, note->text);
+        win_tell(note->kind, note->window, note->view, note->text);
         free(note->text);
         free(note);
       } else win_tell(ZAPP_LATER, 0, 0, NULL);

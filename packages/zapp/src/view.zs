@@ -3,13 +3,14 @@
 // zapp.zs exports them.
 
 import { Channel, OneshotSender } from "std/channel";
+import console from "std/console";
 import { Map } from "std/collections";
 import math from "std/math";
 import { thread } from "std/thread";
 import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
+import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Drag } from "./drag.zs";
 import { mostSpeed } from "./motion.zs";
@@ -2389,6 +2390,10 @@ export struct WebView implements View {
   userAgentSuffix?: String;        // added to the end of WebKit's: "MyApp/1.0"
   storage: WebStorage = WebStorage.shared;   // cookies, localStorage, IndexedDB and cache; set when it's made
   ref?: WebViewRef;                // reload, back, forward and scripts, from native code
+  // Runs each time the page has loaded and drawn; then Zapp settles. A page
+  // that can't start or load, and never has, fails as a read in it would: an
+  // Errored around it shows its fallback, whose retry() loads it again.
+  onLoad?: @thread(main) () => void;
   // Runs when the page's web process ends (it crashed, or macOS reclaimed
   // it), which leaves the view blank; then Zapp settles. Without it, Zapp
   // loads the page again. With it, the app chooses: ref.reload(), or other
@@ -2417,6 +2422,7 @@ export struct WebView implements View {
     const node = tree.leaf(page, measureNothing(), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     tree.bindPageZoom(page, this.zoom);
     tree.bindFocus(page, this.focused);
+    this.followLoads(inout tree, page);
     match (this.onProcessEnded) {
       some(ended) => {
         const run = ended;
@@ -2445,6 +2451,61 @@ export struct WebView implements View {
     }
     return node;
   }
+
+  // Runs onLoad, and has a page that couldn't load fail as a read does.
+  private function followLoads(inout tree: WindowTree, page: ViewId): void {
+    const rt = tree.runtime();
+    const loads = new Loads({ once: false, gone: false });
+    const trouble = rt.signal("");
+    const link = weak tree;
+    const settle = tree.settle;
+    const onLoad = this.onLoad;
+    const entry = copy this.entry;
+    const seen = loads;
+    tree.native.setPageLoads(page, move (): void => {
+      let now = seen;
+      now.once = true;
+      match (onLoad) {
+        some(run) => {
+          const script = drawnScript;
+          const upgraded = attempt link.upgrade();
+          match (upgraded) {
+            success(window) => window.native.evaluateScript(page, in script, move (answer: ScriptAnswer): void => {
+              if (now.gone) return;   // whatever it answers, the page has loaded
+              run();
+              settle();
+            });
+            failure(error) => {}
+          }
+        }
+        none => {}
+      }
+    }, move (in reason: String): void => {
+      if (loads.once) return;   // what it showed stays
+      console.error(`Couldn't load ${entry}: ${reason}`);
+      trouble.set(copy reason);
+      settle();
+    });
+    tree.addEffect(move (): void => {
+      const reason = trouble.get();
+      if (reason != "") throw NotReady.failed(copy reason);
+    });
+    // Never re-runs: its cleanup runs when the views around it go.
+    const ends = loads;
+    tree.addEffect(move (): void => {
+      rt.onCleanup(move (): void => {
+        let now = ends;
+        now.gone = true;
+      });
+    });
+  }
+}
+
+// Whether a page has loaded, and whether its view is gone.
+@thread(main)
+class Loads {
+  once: boolean;
+  gone: boolean;
 }
 
 // What a page's script threw, or why it didn't run.

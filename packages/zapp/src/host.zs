@@ -240,6 +240,10 @@ export function scriptBody(in script: String): String {
   return `try {\n  const value = await (async () => {\n${script}\n  })();\n  return "=" + (JSON.stringify(value) ?? "null");\n} catch (error) {\n  return "!" + String(error);\n}`;
 }
 
+// Answers once the page has drawn, or at once in a document that isn't on
+// screen, which gets no frames.
+export const drawnScript: String = "if (document.visibilityState == 'visible') await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));";
+
 // What scriptBody's string says.
 export function scriptAnswer(in text: String): ScriptAnswer {
   if (text.startsWith("=")) return ScriptAnswer.returned(text.copyBytes(1, text.byteLength));
@@ -709,6 +713,9 @@ export trait NativeWindow {
   // Calls `ended` when a WebView's web process ends (it crashed, or the
   // system reclaimed it), in place of loading the page again.
   function setProcessEnded(inout this, view: ViewId, ended: @thread(main) () => void): void;
+  // Calls `loaded` each time a WebView's page has loaded, and `failed` with
+  // why when one couldn't start or couldn't load.
+  function setPageLoads(inout this, view: ViewId, loaded: @thread(main) () => void, failed: @thread(main) (in reason: String) => void): void;
   function setValue(view: ViewId, value: f64): void;            // a slider's, a stepper's or a progress's, when it differs
   // A date picker's, when it differs. A day past its month's end rolls into
   // the next month, as the calendar counts it.

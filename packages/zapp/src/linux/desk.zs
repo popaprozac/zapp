@@ -51,6 +51,8 @@ internal class LinuxPage {
   readonly content: gnome.GObject;   // its scripts, and what they post
   clicked: String;                   // the link just clicked in the page itself, not in a frame
   saves: boolean;                    // and that link has `download`
+  trouble: String;                   // why what it loads failed, or ""
+  stopped: boolean;                  // or it was stopped, or went elsewhere
 }
 
 // A row GTK has made for a list. It shows one of the list's rows at a time.

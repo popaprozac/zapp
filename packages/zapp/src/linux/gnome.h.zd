@@ -107,6 +107,8 @@ declare module "gnome.h" {
     callback callback { context user_data; deinit user_data_free_func; thread caller; invoked repeatedly; type (in connection: _, sender_name: _, object_path: _, interface_name: _, signal_name: _, in parameters: _, data: _) => _; }
   }
   export function g_dbus_method_invocation_return_value(move invocation: _, in parameters: _ | null): _;
+  export function g_error_get_code(in error: _): _;
+  export function g_error_get_text(in error: _): _ { borrowed; }
   export function g_file_delete(in file: _, cancellable: null, error: null): _;
   export function g_file_get_path(in file: _): _ | null { deinit g_free; }
   export function g_file_icon_new(in file: _): _ { owned; }
@@ -655,6 +657,7 @@ declare module "gnome.h" {
   export function webkit_settings_set_user_agent_or_null(in settings: _, in user_agent: _): _;
   export function webkit_uri_request_get_uri(in request: _): _ { borrowed; }
   export function webkit_uri_response_get_http_headers(in response: _): _ { borrowed; }
+  export function webkit_uri_response_get_status_code(in response: _): _;
   export function webkit_uri_scheme_request_finish_with_response(in request: _, in response: _): _;
   export function webkit_uri_scheme_request_get_http_body(in request: _): _ | null { owned; }
   export function webkit_uri_scheme_request_get_http_headers(in request: _): _ { borrowed; }
@@ -694,6 +697,12 @@ declare module "gnome.h" {
   export function webkit_web_view_new_with(in context: _, in session: _, in content: _): _ { unclaimed; }
   export function webkit_web_view_on_decide_policy(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, in decision: _, decision_type: _, data: _) => _; }
+  }
+  export function webkit_web_view_on_load_changed(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, load_event: _, data: _) => _; }
+  }
+  export function webkit_web_view_on_load_failed(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, load_event: _, failing_uri: _, in error: _, data: _) => _; }
   }
   export function webkit_web_view_on_script_dialog(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, in dialog: _, data: _) => _; }
