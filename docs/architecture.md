@@ -141,7 +141,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, asking its windows before the user logs out, and updates (`zapp/updates`) | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
 
 - `core.h` defines the functions `src/shared/native.h` declares, `island.h`
   has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
@@ -282,7 +282,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 | `WebView` with its bridge, storage, zoom, scripts, reload, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
 | `zapp dev`, `zapp build`, `zapp package` | Updates |
 
 - It is all Z. `desk.zs` keeps the windows and their views by number,
@@ -292,7 +292,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   other programs over D-Bus, `tray.zs` the tray, `dock.zs` the
   dock's badge and menu, `dbusmenu.zs` the menus both hand the desktop, `notices.zs` the notifications,
   `globals.zs` the global shortcuts, `opened.zs` links and the app's one copy,
-  `session.zs` logging out,
+  `session.zs` logging out, `sleep.zs` sleeping and waking,
   `answers.zs` what a page's requests get, from the app's files or a dev server,
   and `app.zs` the app's id, link schemes, name and folder.
   `native.zs` exports what `src/shared/native.h` lists. `look.zs`, `notice.zs`,
@@ -701,15 +701,23 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   front, and `appearance()`, `Appearance.light` or `.dark`, are tracked like
   the screens. `app.onSleep(() => ...)` runs before the computer sleeps and
   `app.onWake(() => ...)` after it wakes; the last call of each wins and the
-  app settles after. The host reports all of them through
+  app settles after. The host reports the first two through
   `Host.listenSystem`. The macOS backend hears active and inactive from the
-  app delegate, sleep and wake from `NSWorkspace`'s notification center,
-  and the appearance from the system's `AppleInterfaceThemeChangedNotification`
+  app delegate, and the appearance from the system's
+  `AppleInterfaceThemeChangedNotification`
   on the distributed center, reading `NSApp.effectiveAppearance` on the next
   pass of the main queue, since AppKit's own change has no notification
   (only KVO, which Z can't observe yet). A page has these from the web
   platform already: `prefers-color-scheme`, focus and blur, and
   `window.screen`.
+- Sleep and wake come through `Host.listenSleep`, which is called once, by an
+  app that sets a handler for either. macOS tells them through `NSWorkspace`'s
+  notification center and Windows with `WM_POWERBROADCAST`. On Linux it is
+  logind, on the system bus: the app holds one of its delay locks while the
+  computer is awake, so that `onSleep` runs before it sleeps, and lets go when
+  the handler returns. logind waits five seconds at most, unless it's set
+  otherwise. Without logind neither handler is called, and the app logs that
+  once.
 - A window can have a `Sidebar` and an `Inspector`, panes before and after
   its content, and a `toolbar`. In markup they are the window's first and
   last children; in Z, `Window({ sidebar: Sidebar({ ... }), inspector:

@@ -921,10 +921,10 @@ test "onSleep and onWake run as the computer sleeps and wakes, and settle after"
   const heard = rt.signal("");
   const content: View = Text({ value: move () => heard.get() });
   app.open(Window({ title: () => "Main", content: content }));
-  host.sleep();   // no handler yet: nothing happens
+  expect(log.takeStarting(Array<String>("listen sleep"))).toEqual("");   // no handler yet: not asked for
   app.onSleep(move (): void => heard.set("sleeping"));
   app.onWake(move (): void => heard.set("awake"));
-  log.clear();
+  expect(log.takeStarting(Array<String>("listen sleep"))).toEqual("listen sleep");   // once
   host.sleep();
   expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = sleeping");
   host.wake();

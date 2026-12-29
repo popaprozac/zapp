@@ -32,6 +32,7 @@ enum {
   ZAPP_LATER,         // after zapp_wake
   ZAPP_AWAKE,         // Z has work ready: call thread.drainMain. Only where zapp_watch gets a descriptor
   ZAPP_SYSTEM,        // the app in front, light or dark, or a display changed
+  ZAPP_SLEEPS,        // the computer is about to sleep, `view` 1, or woke, 0: after zapp_listen_sleep
   ZAPP_ICON,          // a click on the tray's icon; `view` is 1 for the right button
   ZAPP_GLOBAL,        // the key of the zapp_global with number `view` was pressed, in any app
   ZAPP_CLICKED,       // a click on a notification: zapp_event_text is its part's name, zapp_got what was typed

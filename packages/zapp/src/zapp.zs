@@ -458,6 +458,7 @@ export class App {
   private themeOwner: Option<Owner>;       // its memo and effect
   private screenLifetime: Option<OnceLifetime<Screening>>;   // set when this app published its screens
   private updateLifetime: Option<OnceLifetime<Updating>>;    // and its updates
+  private hearsSleep: boolean;   // the host has been asked to say so
   private sleepHandler: Option<@thread(main) () => void>;
   private wakeHandler: Option<@thread(main) () => void>;
 
@@ -493,6 +494,7 @@ export class App {
     this.themeOwner = Option.none;
     this.screenLifetime = Option.none;
     this.updateLifetime = Option.none;
+    this.hearsSleep = false;
     this.sleepHandler = Option.none;
     this.wakeHandler = Option.none;
   }
@@ -523,13 +525,7 @@ export class App {
       move (answer: @thread(main) (agreed: boolean) => void): void => systemQuitting(in quits, answer)
     );
     const changes = weak app;
-    const sleeps = weak app;
-    const wakes = weak app;
-    app.host.listenSystem(
-      move (): void => systemChanged(in changes),
-      move (): void => systemSleeping(in sleeps),
-      move (): void => systemWoke(in wakes)
-    );
+    app.host.listenSystem(move (): void => systemChanged(in changes));
     return app;
   }
 
@@ -868,12 +864,23 @@ export class App {
   // connection. The last call wins; the app settles after.
   function onSleep(inout this, handle: @thread(main) () => void): void {
     this.sleepHandler = Option.some(handle);
+    this.listenSleep();
   }
 
   // Calls `handle` after the computer wakes from sleep. The last call wins;
   // the app settles after.
   function onWake(inout this, handle: @thread(main) () => void): void {
     this.wakeHandler = Option.some(handle);
+    this.listenSleep();
+  }
+
+  private function listenSleep(inout this): void {
+    if (this.hearsSleep) return;
+    this.hearsSleep = true;
+    const app = this;
+    const sleeps = weak app;
+    const wakes = weak app;
+    this.host.listenSleep(move (): void => systemSleeping(in sleeps), move (): void => systemWoke(in wakes));
   }
 
   // Reads the system's state again, and sets what changed.

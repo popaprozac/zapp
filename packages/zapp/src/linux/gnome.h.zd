@@ -93,6 +93,7 @@ declare module "gnome.h" {
   export function g_date_time_get_year(in datetime: _): _;
   export function g_date_time_new_local(year: _, month: _, day: _, hour: _, minute: _, seconds: _): _ | null { owned; }
   export function g_dbus_address_get_for_bus_sync(bus_type: _, cancellable: null, error: null): _ | null { deinit g_free; }
+  export function g_dbus_connection_call_for_files(in connection: _, in bus_name: _, in object_path: _, in interface_name: _, in method_name: _, in parameters: _): _ | null { owned; }
   export function g_dbus_connection_call_sync_or_null(in connection: _, in bus_name: _, in object_path: _, in interface_name: _, in method_name: _, in parameters: _ | null, in reply_type: _ | null, flags: _, timeout_msec: _, cancellable: null, error: null): _ | null { owned; }
   export function g_dbus_connection_close(in connection: _, cancellable: null, callback: null, user_data: null): _;
   export function g_dbus_connection_emit_signal_or_null(in connection: _, in destination_bus_name: _, in object_path: _, in interface_name: _, in signal_name: _, in parameters: _ | null, error: null): _;
@@ -168,6 +169,7 @@ declare module "gnome.h" {
     callback function { context user_data; deinit notify; thread caller; invoked repeatedly; type (fd: _, condition: _, data: _) => _; }
   }
   export function g_value_get_boxed(in value: _): _ | null { borrowed; }
+  export function g_variant_get_boolean(in value: _): _;
   export function g_variant_get_child_value(in value: _, index_: _): _ { owned; }
   export function g_variant_get_int32(in value: _): _;
   export function g_variant_get_string(in value: _, out length: _): _ { borrowed; }

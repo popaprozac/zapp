@@ -116,6 +116,8 @@ void zapp_tray_holds(int32_t menu, int32_t clicks);   // its menu, or 0, and whe
 void zapp_tray_show(int32_t on);
 void zapp_tray_menu(int32_t menu);
 
+void zapp_listen_sleep(void);
+
 // The app's icon in the taskbar or the desktop's dock.
 void zapp_badge(const char *shown, const char *label);   // what badgeText made of `label`; "" for none
 // Its menu, or 0; again after each change. `list` is that menu as listed.zs

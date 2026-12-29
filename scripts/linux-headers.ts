@@ -145,6 +145,18 @@ static inline void g_dbus_connection_register_called(GObject *connection, const 
     callback called { context data; deinit release; thread caller; invoked repeatedly; type (method: _, in given: _, in reply: _, data: _) => _; }
   }`,
   ],
+  // The files a service answers with, by a pointer to a pointer. They close with
+  // the list.
+  g_dbus_connection_call_for_files: [
+    `GVariant *g_dbus_connection_call_with_unix_fd_list_sync(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters, const GVariantType *reply_type, GDBusCallFlags flags, int32_t timeout_msec, GObject *fd_list, GObject **out_fd_list, GObject *cancellable, void **error);
+static inline GObject *g_dbus_connection_call_for_files(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters) {
+  GObject *files = 0;
+  GVariant *reply = g_dbus_connection_call_with_unix_fd_list_sync(connection, bus_name, object_path, interface_name, method_name, parameters, 0, G_DBUS_CALL_FLAGS_NONE, 5000, 0, &files, 0, 0);
+  if (reply) g_variant_unref(reply);
+  return files;
+}`,
+    "(in connection: _, in bus_name: _, in object_path: _, in interface_name: _, in method_name: _, in parameters: _): _ | null { owned; }",
+  ],
   // GtkCustomLayout's functions get no data of the caller's, so the widget has it.
   gtk_widget_set_layout: [
     `typedef struct {

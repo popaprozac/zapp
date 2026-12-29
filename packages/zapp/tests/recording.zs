@@ -77,7 +77,7 @@ export class RecordingHost implements Host {
   queued: Later;
   app: AppHooks;   // what listenApp gave it
   trays: Array<RecordingTray>;       // in the order added
-  system: SystemHooks;               // what listenSystem gave it, and what it answers
+  system: SystemHooks;               // what listenSystem and listenSleep gave it, and what it answers
   private dockTitles: Array<@thread(main) () => String>;
 
   constructor(log: Log) {
@@ -318,9 +318,14 @@ export class RecordingHost implements Host {
 
   // Refuses a key the list already named, as macOS refuses a key the app
   // already registered.
-  function listenSystem(inout this, changed: @thread(main) () => void, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void {
+  function listenSystem(inout this, changed: @thread(main) () => void): void {
     let system = this.system;
     system.changed = Option.some(changed);
+  }
+
+  function listenSleep(inout this, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void {
+    this.log.add("listen sleep");
+    let system = this.system;
     system.sleeping = Option.some(sleeping);
     system.woke = Option.some(woke);
   }

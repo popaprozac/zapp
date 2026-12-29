@@ -492,11 +492,18 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       win_badge_again();
       win_tell(ZAPP_SYSTEM, 0, 0, NULL);
       return 0;
+    case WM_POWERBROADCAST:
+      if (wide == PBT_APMSUSPEND) win_tell(ZAPP_SLEEPS, 0, 1, NULL);
+      if (wide == PBT_APMRESUMEAUTOMATIC) win_tell(ZAPP_SLEEPS, 0, 0, NULL);   // each time, unlike PBT_APMRESUMESUSPEND
+      return TRUE;
     case WM_ACTIVATEAPP:
     case WM_DISPLAYCHANGE: win_tell(ZAPP_SYSTEM, 0, 0, NULL); break;
   }
   return DefWindowProcW(handle, message, wide, long_);
 }
+
+// A PC that stays connected as it sleeps tells only those who asked.
+static inline void zapp_listen_sleep(void) { RegisterSuspendResumeNotification(win_app, DEVICE_NOTIFY_WINDOW_HANDLE); }
 
 static inline void zapp_start(void) {
   if (win_app) return;

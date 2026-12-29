@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 struct GClosure;
+typedef int32_t GBusType;
 typedef struct GDateTime GDateTime;
 typedef struct GMainLoop GMainLoop;
 typedef struct GObject GObject;
@@ -21,7 +22,6 @@ typedef struct WebKitScriptDialog WebKitScriptDialog;
 typedef int32_t AdwResponseAppearance;
 typedef struct GParamSpec GParamSpec;
 typedef struct cairo_t cairo_t;
-typedef int32_t GBusType;
 typedef struct GVariantType GVariantType;
 typedef int32_t GDBusCallFlags;
 typedef int32_t GDBusConnectionFlags;
@@ -123,6 +123,7 @@ enum {
   GTK_WRAP_WORD_CHAR = 3,
   G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE = 4,
   G_BUS_TYPE_SESSION = 2,
+  G_BUS_TYPE_SYSTEM = 1,
   G_DBUS_CALL_FLAGS_NONE = 0,
   G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT = 1,
   G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION = 8,
@@ -212,6 +213,13 @@ void cairo_set_line_width(cairo_t *cairo, double width);
 void cairo_set_source_rgba(cairo_t *cairo, double red, double green, double blue, double alpha);
 void cairo_stroke(cairo_t *cairo);
 double g_ascii_strtod(const char *text, void **end);
+GVariant *g_dbus_connection_call_with_unix_fd_list_sync(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters, const GVariantType *reply_type, GDBusCallFlags flags, int32_t timeout_msec, GObject *fd_list, GObject **out_fd_list, GObject *cancellable, void **error);
+static inline GObject *g_dbus_connection_call_for_files(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters) {
+  GObject *files = 0;
+  GVariant *reply = g_dbus_connection_call_with_unix_fd_list_sync(connection, bus_name, object_path, interface_name, method_name, parameters, 0, G_DBUS_CALL_FLAGS_NONE, 5000, 0, &files, 0, 0);
+  if (reply) g_variant_unref(reply);
+  return files;
+}
 typedef struct { void (*called)(const char *method, GVariant *given, GObject *reply, void *data); void *data; void (*release)(void *data); } gnome_object;
 typedef struct { void (*call)(GObject *, const char *, const char *, const char *, const char *, GVariant *, GObject *, void *); void *get, *set, *padding[8]; } gnome_methods;
 typedef struct { int32_t references; char *path; void **interfaces; } gnome_node;
@@ -467,6 +475,7 @@ static inline void g_simple_action_on_activate(GObject *self, void (*handler)(GO
 void g_simple_action_set_enabled(GObject *simple, int32_t enabled);
 uint32_t g_timeout_add_full(int32_t priority, uint32_t interval, int32_t (*function)(void *data), void *data, void (*notify)(void *data));
 uint32_t g_unix_fd_add_full(int32_t priority, int32_t fd, GIOCondition condition, int32_t (*function)(int32_t fd, GIOCondition condition, void *data), void *user_data, void (*notify)(void *data));
+int32_t g_variant_get_boolean(GVariant *value);
 GVariant *g_variant_get_child_value(GVariant *value, size_t index_);
 int32_t g_variant_get_int32(GVariant *value);
 const char *g_variant_get_string(GVariant *value, size_t *length);

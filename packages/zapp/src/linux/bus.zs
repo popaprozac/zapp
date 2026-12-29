@@ -10,11 +10,12 @@ import { quoted } from "./notice.zs";
 
 // A connection of the app's own. By the time Zapp can say which app this is,
 // GTK has used the shared one; and a tray icon lasts as long as its connection.
-internal function connect(): gnome.GObject | null {
-  const address = gnome.g_dbus_address_get_for_bus_sync(gnome.G_BUS_TYPE_SESSION, null, null);
+// The computer's services are on a bus of their own.
+internal function connect(kind: gnome.GBusType = gnome.G_BUS_TYPE_SESSION): gnome.GObject | null {
+  const address = gnome.g_dbus_address_get_for_bus_sync(kind, null, null);
   if (address == null) return null;
-  const session = String.from(address);
-  return gnome.g_dbus_connection_new_for_address_sync(session, gnome.G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT | gnome.G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION, null, null, null);
+  const place = String.from(address);
+  return gnome.g_dbus_connection_new_for_address_sync(place, gnome.G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT | gnome.G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION, null, null, null);
 }
 
 // The one that has the app's name, and for notifications and shortcuts.

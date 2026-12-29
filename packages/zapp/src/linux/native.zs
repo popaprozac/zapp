@@ -12,3 +12,4 @@ export { zapp_notice_allowed, zapp_notice_listen, zapp_notice_remove, zapp_notic
 export { zapp_panel, zapp_panel_close, zapp_tray_holds, zapp_tray_icon, zapp_tray_menu, zapp_tray_show, zapp_tray_tip, zapp_tray_title } from "./tray.zs";
 export { zapp_app_name, zapp_app_version, zapp_folder } from "./app.zs";
 export { zapp_quits } from "./session.zs";
+export { zapp_listen_sleep } from "./sleep.zs";
