@@ -174,6 +174,10 @@ export class SharedHost implements Host {
     return native.zapp_dark() != 0 ? Appearance.dark : Appearance.light;
   }
 
+  function placesWindows(): boolean {
+    return !target.linux;
+  }
+
   function settingsFolder(): String {
     return settingsFolder();
   }

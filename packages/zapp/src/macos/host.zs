@@ -148,6 +148,10 @@ export class MacHost implements Host {
     return currentAppearance();
   }
 
+  function placesWindows(): boolean {
+    return true;
+  }
+
   function settingsFolder(): String {
     return dataFolder();
   }

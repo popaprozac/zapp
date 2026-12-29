@@ -892,6 +892,80 @@ test "a window's position is two-way: it opens there, the user's drag writes it,
 }
 
 @thread(main)
+function placing(host: RecordingHost): App {
+  let app = App.withHost(host);
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "main", single: true, savePlacement: true, window: (key: String): Window => Window({ title: () => "Main", width: 500, height: 400, minWidth: 300, content: Text({ value: () => "Main" }) }) }),
+    NamedWindow({ name: "other", window: (key: String): Window => Window({ title: () => "Other", width: 200, height: 100, content: Text({ value: () => "Other" }) }) })
+  ));
+  return app;
+}
+
+@thread(main)
+test "a window with savePlacement opens where the user left it, also when the app runs again" {
+  const folder = "/tmp/zapp-placement-test";
+  if (fs.exists(folder)) try fs.deleteTree(folder);
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let system = host.system;
+  system.folder = copy folder;
+  const opens = Array<String>("open", "at", "zoomed");
+  let app = placing(host);
+  app.openName("main", "");
+  app.openName("other", "");
+  expect(log.takeStarting(in opens)).toEqual("open 500x400\nopen 200x100");
+  // Only the user's changes are saved, and only for a window that asks.
+  host.windows[1].drag(10, 60);
+  app.settle();
+  app.save();
+  expect(fs.exists(folder)).toEqual(false);
+  host.windows[0].drag(300, 200);
+  host.windows[0].resize(640, 480);
+  app.settle();
+  host.windows[0].close();
+  app.openName("main", "");
+  expect(log.takeStarting(in opens)).toEqual("open 640x480\nat 300,200");
+  // Zoomed, it's saved with the size and place it goes back to.
+  host.windows[2].change(WindowState({ fullscreen: false, minimized: false, zoomed: true, focused: true }));
+  host.windows[2].resize(1440, 843);
+  app.settle();
+  app.save();
+  const saved = try fs.readText(`${folder}/windows.json`);
+  expect(saved).toEqual("{\n  \"windows\": [{\"name\":\"main\",\"x\":300,\"y\":200,\"width\":640,\"height\":480,\"zoomed\":true}]\n}\n");
+  const later = new RecordingHost(log);
+  let again = later.system;
+  again.folder = copy folder;
+  let next = placing(later);
+  next.openName("main", "");
+  expect(log.takeStarting(in opens)).toEqual("open 640x480\nat 300,200\nzoomed true");
+  try fs.deleteTree(folder);
+}
+
+@thread(main)
+test "windows with a key take only the saved size, which the app's own size signal gets, and a smaller display limits it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  const opens = Array<String>("open", "at");
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const size = rt.signal(Size({ width: 200, height: 100 }));
+  const shown = size;
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "note", savePlacement: true, window: move (key: String): Window => Window({ title: () => "Note", size: shown, content: Text({ value: () => "Note" }) }) })
+  ));
+  app.openName("note", "a");
+  host.windows[0].drag(300, 200);
+  host.windows[0].resize(640, 480);
+  app.settle();
+  app.openName("note", "b");
+  expect(log.takeStarting(in opens)).toEqual("open 200x100\nopen 640x480");
+  host.changeScreens(Array<Screen>(testScreen(1, "Small", 0, 0, 400, 300, true)));
+  app.openName("note", "c");
+  expect(log.takeStarting(in opens)).toEqual("open 400x243");
+  expect(sized(size.get())).toEqual("400x243");
+}
+
+@thread(main)
 test "under animate, a window steps to its new position each tick" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);

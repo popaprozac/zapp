@@ -350,6 +350,10 @@ export class RecordingHost implements Host {
     return this.system.look;
   }
 
+  function placesWindows(): boolean {
+    return true;
+  }
+
   function settingsFolder(): String {
     return copy this.system.folder;
   }

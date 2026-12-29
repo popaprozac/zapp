@@ -69,6 +69,7 @@ export trait Host {
   function isActive(): boolean;          // the app is in front
   function appearance(): Appearance;
   function screens(): Array<Screen>;     // the primary one first
+  function placesWindows(): boolean;     // false where the desktop does, and a window's position says nothing
   function highContrast(): boolean;      // the user asked for more contrast; `changed` hears it too
   // Where the app keeps what the user chose, and what it noted itself: the
   // same folder but on Linux. It may not be there yet; "" to keep nothing.

@@ -11,6 +11,7 @@ import { Align, Frame, Insets, Length, Measure, Node, Position, Proposal, Size, 
 import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
 import { Swing, plain } from "./motion.zs";
+import { Placement } from "./placement.zs";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { ControlLook, Theming } from "./theme.zs";
@@ -328,6 +329,8 @@ export class WindowTree {
   wasFocused: boolean;             // it was the key window at the last state change
   wasOn: u32;                      // the screen it was on at the last state change
   focusMoved: Option<@thread(main) () => void>;   // called as it becomes or stops being the key window, or changes screen
+  placement: Option<Placement>;    // as it was last normal; none for one that doesn't save it
+  placementMoved: Option<@thread(main) (tree: WindowTree) => void>;   // called as it may have moved, for one that does
   closeRequest: Option<@thread(main) async () => boolean>;   // Window.onCloseRequest
   asking: boolean;                                      // closeRequest is running
   requests: TaskScope;                                  // runs it for the close button
@@ -367,6 +370,8 @@ export class WindowTree {
       wasFocused: false,
       wasOn: 0,
       focusMoved: Option.none,
+      placement: Option.none,
+      placementMoved: Option.none,
       closeRequest: Option.none,
       asking: false,
       requests: new TaskScope(),
@@ -816,6 +821,10 @@ export class WindowTree {
         some(moved) => moved();
         none => {}
       }
+    }
+    match (in this.placementMoved) {
+      some(moved) => moved(this);
+      none => {}
     }
     let changed = false;
     match (in this.fullscreen) {
