@@ -1020,6 +1020,25 @@ test "a scroll's content is as wide as the scroll and as tall as it needs; scrol
   expect(log.takeStarting(in watched)).toEqual("frame 2 = 0,0 400x420\nframe 3 = 0,0 400x420\nframe 4 = 0,20 100x20");
 }
 
+@thread(main)
+test "a scroll's content leaves room for a scroll bar beside it while there's more than fits" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 390);
+  window.showScrollBars(24);
+  const rt = new Runtime(RuntimeOptions());
+  const older = rt.signal(true);
+  const content: View = Scroll({ content: Column({ children: history(older) }) });
+  let tree = mount(window, rt, in content, (): void => {});
+  const watched = Array<String>("frame 3 ");
+  expect(log.takeStarting(in watched)).toEqual("frame 3 = 0,0 376x420");
+  window.resize(400, 420);
+  tree.arrange();
+  expect(log.takeStarting(in watched)).toEqual("frame 3 = 0,0 400x420");
+  window.resize(400, 300);
+  tree.arrange();
+  expect(log.takeStarting(in watched)).toEqual("frame 3 = 0,0 376x420");
+}
+
 // Up to 25 messages, the first `count` shown, under an "older" text shown
 // while `older` is.
 @thread(main)

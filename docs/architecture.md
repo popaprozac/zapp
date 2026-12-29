@@ -1570,7 +1570,9 @@ window forward, since KDE sends no activation token with it.
   layout root; after each pass Zapp reads how far it's scrolled and scrolls
   to hold the anchor, so the user's scrolling needs no callback. On macOS it
   is an NSScrollView whose document view is a flipped NSView, with the
-  system's scrollers and no automatic insets under a hidden title bar.
+  system's scrollers and no automatic insets under a hidden title bar. Where the
+  system's scroll bars aren't over the content, as Cinnamon's and a Mac's set to
+  always show, the content is laid out beside the bar, and a `List`'s rows are too.
 
   ```z
   Scroll({

@@ -985,6 +985,28 @@ export function zapp_scroll(window: i32, view: i32): f32 {
   }
 }
 
+// None on a desktop whose bars are over the content, as GNOME's are, or where
+// everything fits.
+// shortcut: turning that setting on or off shows at the next layout, listen for it when someone asks
+export function zapp_scroll_bar(window: i32, view: i32): f32 {
+  const settings = gnome.gtk_settings_get_default();
+  if (settings == null || gnome.g_object_get_flag(settings, "gtk-overlay-scrolling") != 0) return 0;
+  match (viewAt(window, view)) {
+    some(own) => {
+      let tall = gnome.gtk_adjustment_get_upper(scrollOf(in own));
+      const rows = copy own.model;
+      match (rows) {
+        some(model) => tall = f64(gnome.g_list_model_get_n_items(model)) * f64(whole(own.grabbed));   // GTK finds out later
+        none => {}
+      }
+      if (tall < f64(own.height) + 1) return 0;
+      const bar = gnome.gtk_scrolled_window_get_vscrollbar(own.outer);
+      return f32(measure(bar, gnome.GTK_ORIENTATION_HORIZONTAL, -1).least);
+    }
+    none => return 0;
+  }
+}
+
 export function zapp_scroll_to(window: i32, view: i32, down: f32): void {
   match (viewAt(window, view)) {
     some(own) => gnome.gtk_adjustment_set_value(scrollOf(in own), f64(down));

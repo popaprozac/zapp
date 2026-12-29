@@ -373,6 +373,12 @@ static inline float zapp_scroll(int32_t window, int32_t view) {
   win_view *v = win_at(win_find(window), view);
   return v ? v->down : 0;
 }
+// WinUI's bars are over the content.
+static inline float zapp_scroll_bar(int32_t window, int32_t view) {
+  (void)window;
+  (void)view;
+  return 0;
+}
 static inline void zapp_scroll_to(int32_t window, int32_t view, float down) {
   win_view *v = win_at(win_find(window), view);
   IScrollViewer *scroll = v ? WIN_AS(IScrollViewer, v->element) : NULL;

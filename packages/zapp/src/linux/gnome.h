@@ -251,6 +251,11 @@ static inline void g_dbus_connection_register_called(GObject *connection, const 
   g_dbus_node_info_unref(node);
 }
 intptr_t g_object_get_data(GObject *object, const char *key);
+static inline int32_t g_object_get_flag(GObject *object, const char *key) {
+  int32_t on = 0;
+  g_object_get(object, key, &on, (void *)0);
+  return on;
+}
 static inline char *g_object_get_text(GObject *object, const char *key) {
   char *text = 0;
   g_object_get(object, key, &text, (void *)0);
@@ -546,6 +551,7 @@ int32_t gtk_accelerator_parse(const char *accelerator, uint32_t *accelerator_key
 void gtk_accessible_announce(GObject *self, const char *message, GtkAccessibleAnnouncementPriority priority);
 void gtk_accessible_reset_property(GObject *self, GtkAccessibleProperty property);
 void gtk_accessible_reset_relation(GObject *self, GtkAccessibleRelation relation);
+double gtk_adjustment_get_upper(GObject *adjustment);
 double gtk_adjustment_get_value(GObject *adjustment);
 void gtk_adjustment_set_upper(GObject *adjustment, double upper);
 void gtk_adjustment_set_value(GObject *adjustment, double value);
@@ -789,6 +795,7 @@ void gtk_range_set_range(GObject *range, double min, double max);
 void gtk_range_set_value(GObject *range, double value);
 GObject *gtk_scale_new_with_range(GtkOrientation orientation, double min, double max, double step);
 GObject *gtk_scrolled_window_get_vadjustment(GObject *scrolled_window);
+GObject *gtk_scrolled_window_get_vscrollbar(GObject *scrolled_window);
 GObject *gtk_scrolled_window_new(void);
 void gtk_scrolled_window_set_child(GObject *scrolled_window, GObject *child);
 void gtk_scrolled_window_set_policy(GObject *scrolled_window, GtkPolicyType hscrollbar_policy, GtkPolicyType vscrollbar_policy);

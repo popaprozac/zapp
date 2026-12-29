@@ -605,7 +605,7 @@ export class SharedWindow implements NativeWindow {
         const shown = copy rows.shown;
         for (const row of shown) {
           const before = this.views[row].frame.width;
-          this.placeRow(rows, row, frame.width);
+          this.placeRow(rows, row, index);
           const resized = rows.resized;
           if (this.views[row].frame.width != before) resized(ViewId({ index: row }));
         }
@@ -706,9 +706,15 @@ export class SharedWindow implements NativeWindow {
     }
   }
 
-  private function placeRow(rows: ListRows, row: usize, width: f32): void {
-    const inside = width - rowPadding;
+  private function placeRow(rows: ListRows, row: usize, list: usize): void {
+    const inside = this.widthIn(list) - rowPadding;
     this.place(row, Frame({ x: 0, y: 0, width: inside > 0 ? inside : 0, height: rows.height }));
+  }
+
+  // How wide what a scroll or a list holds is: all of it, but for a scroll bar
+  // that isn't over the content.
+  private function widthIn(scrolls: usize): f32 {
+    return this.views[scrolls].frame.width - native.zapp_scroll_bar(this.window, i32(scrolls));
   }
 
   // Row `index` of the list came on screen.
@@ -719,7 +725,7 @@ export class SharedWindow implements NativeWindow {
         let rows = shown;
         const container = this.add(i32(list), names.ZAPP_CONTAINER);
         rows.shown.push(container.index);
-        this.placeRow(rows, container.index, this.views[list].frame.width);
+        this.placeRow(rows, container.index, list);
         const row = rows.row;
         row(index, container);
       }
@@ -1585,8 +1591,8 @@ export class SharedWindow implements NativeWindow {
   }
 
   function visibleRect(scroll: ViewId): Frame {
-    const frame = this.views[scroll.index].frame;
-    return Frame({ x: 0, y: native.zapp_scroll(this.window, i32(scroll.index)), width: frame.width, height: frame.height });
+    const y = native.zapp_scroll(this.window, i32(scroll.index));
+    return Frame({ x: 0, y: y, width: this.widthIn(scroll.index), height: this.views[scroll.index].frame.height });
   }
 
   function scrollTo(scroll: ViewId, y: f32): void {
@@ -1625,6 +1631,10 @@ export class SharedWindow implements NativeWindow {
             }
             moved(step) => native.zapp_rows_move(this.window, view, i32(step.row), i32(step.to));
           }
+        }
+        const shown = copy rows.shown;   // a scroll bar may have come or gone
+        for (const row of shown) {
+          this.placeRow(rows, row, list.index);
         }
       }
       none => {}
