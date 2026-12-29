@@ -64,6 +64,7 @@ void zapp_tool(int32_t window, int32_t view, int32_t place);   // or the toolbar
 void zapp_shortcut(int32_t window, int32_t key, int32_t modifiers);
 int32_t zapp_tick(int32_t window, int32_t on);
 void zapp_center(int32_t window);
+int32_t zapp_middle(int32_t window, float *x, float *y);   // where zapp_center puts it; 0 if that also changes its size, or does nothing
 float zapp_width(int32_t window);
 float zapp_height(int32_t window);
 void zapp_resize(int32_t window, float width, float height);

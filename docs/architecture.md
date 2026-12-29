@@ -556,7 +556,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   Reduce Motion on, or in a hidden window, changes show at once.
 
   Frames step on the main thread: the host calls back at each refresh
-  (`startTicks`; on macOS a `CADisplayLink` on the window's screen) and
+  (`startTicks`; on macOS a `CADisplayLink` on the window's screen, on Windows
+  WinUI's own frames, or the screen's in a window with only pages) and
   core code sets each moving view's frame (`setFrame`) and turn (`setTurn`),
   so a platform animates with nothing more. Where a motion is depends only on
   the time since it started, so it ends on time however busy the main thread
@@ -815,8 +816,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `center()` moves it to the middle of its screen's area outside the menu bar
   and Dock, like Window > Center (a new window opens a little above the
   middle, where AppKit puts Mac windows). It jumps there unless `animate` is
-  true: `mainWindow.center({ animate: true })`. The ref holds the window
-  weakly. Its async `openFile`, `openFiles`, `openDirectory`, `saveFile`,
+  true: `mainWindow.center({ animate: true })`. AppKit slides it on the Mac; on
+  Windows it steps there like a `position` set under `animate()`. The ref holds
+  the window weakly. Its async `openFile`, `openFiles`, `openDirectory`, `saveFile`,
   and `message` show `zapp/dialog`'s dialogs as sheets on the window: the
   user answers without leaving it, and other windows keep working. Each is
   none when the user cancels or the window isn't open. A button's handler

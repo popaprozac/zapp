@@ -31,6 +31,7 @@ declare module "native.h" {
   export function zapp_image(window: _, view: _, in path: _): _;
   export function zapp_style(window: _, view: _, in look: _): _;
   export function zapp_tint(window: _, view: _, in look: _): _;
+  export function zapp_middle(window: _, out x: _, out y: _): _;
   export function zapp_measure(window: _, view: _, available: _, out width: _, out height: _): _;
   export function zapp_font_add(in path: _): _;
   export function zapp_font_family(in family: _): _ {

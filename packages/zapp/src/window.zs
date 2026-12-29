@@ -143,7 +143,11 @@ export class WindowRef {
   // bar and Dock. (A new window opens a little above the middle, as Mac
   // windows do.)
   function center(options: CenterOptions = CenterOptions()): void {
-    platform().centerWindow(this.number(), options.animate);
+    const middle = platform().centerWindow(this.number(), options.animate);
+    match (middle) {
+      some(position) => this.slideTo(position);
+      none => {}
+    }
   }
 
   // Brings the window, and the app, to the front. macOS may keep another
@@ -185,6 +189,22 @@ export class WindowRef {
     const window = this.number();
     if (window == 0) return Option.none;
     return await messageOn(in options, window);
+  }
+
+  internal function slideTo(position: Position): void {
+    match (in this.tree) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(tree) => {
+            let live = tree;
+            live.slideTo(position);
+          }
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
   }
 
   // The platform's number for the window; 0, which names none, when it isn't

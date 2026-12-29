@@ -704,6 +704,14 @@ export class WindowTree {
     }
   }
 
+  // As the Mac slides a window to the middle.
+  function slideTo(inout this, position: Position): void {
+    const animation = copy this.animation;
+    this.animation = Option.some(Animation({ duration: 0.2 }));
+    this.moveTo(position);
+    this.animation = animation;
+  }
+
   // Lays the tree out when the platform resizes it, updates the state
   // signals when the window changes, asks `request` before the user's close,
   // and when it closes runs `onClosed` and then calls `closed`.
