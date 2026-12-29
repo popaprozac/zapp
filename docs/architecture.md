@@ -2146,7 +2146,8 @@ const placed = search.frame();
   their minimum and the `fit` children shrink: each is offered a share of
   the space left, by its ideal size, and text wraps to its share. A child
   whose content can't fit its share, such as a button, keeps its content
-  size and the rest share again. `fixed` children never shrink; what still
+  size and the rest share again, and so does a container after `keepSize()`,
+  as a button that Zapp draws. `fixed` children never shrink; what still
   doesn't fit overflows at the end, and the host clips.
 - A `fit` child larger than the space across its row or column, or in an
   overlay, is offered that space the same way.

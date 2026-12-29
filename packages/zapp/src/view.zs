@@ -1393,7 +1393,8 @@ function drawnButton(inout tree: WindowTree, parent: ViewId, in button: Button):
     },
     contextMenu: button.contextMenu,
   });
-  const node = pressable.mount(inout tree, parent);
+  let node = pressable.mount(inout tree, parent);
+  node.keepSize();   // so its title isn't cut in a narrow row, as the platform's isn't
   match (button.kind) {
     some(own) => match (tree.viewOf(node)) {
       some(view) => tree.bindButtonKind(view, node, own);   // Return presses a primary one
