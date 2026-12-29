@@ -6,7 +6,7 @@
 import { build } from "std/build";
 import names from "../shared/names.h";
 import { partName } from "../shared/notice.zs";
-import { appId, zapp_app_name } from "./app.zs";
+import { appIcon, appId, onDesktop, zapp_app_name } from "./app.zs";
 import { PORTAL, PORTALS, bus, call, countIn, portal, textIn, variant } from "./bus.zs";
 import { Notice, desk, has, tell } from "./desk.zs";
 import gnome from "./gnome.h";
@@ -31,7 +31,9 @@ export function zapp_notice_show(in id: String, in notice: String): String {
   const text = textIn(in said, 1);
   const actions = textsIn(in said, 2);
   if (starts()) {
-    const given = portalNotice(in id, in title, in text, in actions);
+    // KDE shows its own logo for one without a picture. GNOME shows the app's icon anyway.
+    const picture = onDesktop("KDE") ? appIcon() : "";
+    const given = portalNotice(in id, in title, in text, in actions, in picture);
     const asks = portal();
     if (asks != null) {
       const kept = call(in asks, PORTAL, PORTALS, KEEPS, "AddNotification", in given);

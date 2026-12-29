@@ -23,8 +23,9 @@ export function noticeOf(in notification: Notification): String {
   return `${quoted(in notification.title)}, ${quoted(in text)}, [${actions}]`;
 }
 
-// The same for the desktop's portal, which hands a part's name back.
-export function portalNotice(in id: String, in title: String, in text: String, in actions: Array<String>): String {
+// The same for the desktop's portal, which hands a part's name back. `icon` is
+// a picture's file, or "" for none.
+export function portalNotice(in id: String, in title: String, in text: String, in actions: Array<String>, in icon: String): String {
   let buttons = "";
   let index: usize = 2;
   while (index + 1 < actions.length) {
@@ -34,7 +35,7 @@ export function portalNotice(in id: String, in title: String, in text: String, i
     index = index + 2;
   }
   const whole = partName(in id, "");
-  return `(${quoted(in id)}, {'title': <${quoted(in title)}>, 'body': <${quoted(in text)}>, 'default-action': <'app.${CLICK}'>, 'default-action-target': <${quoted(in whole)}>${buttons == "" ? "" : `, 'buttons': <[${buttons}]>`}})`;
+  return `(${quoted(in id)}, {'title': <${quoted(in title)}>, 'body': <${quoted(in text)}>, 'default-action': <'app.${CLICK}'>, 'default-action-target': <${quoted(in whole)}>${icon == "" ? "" : `, 'icon': <('themed', <[${quoted(in icon)}]>)>`}${buttons == "" ? "" : `, 'buttons': <[${buttons}]>`}})`;
 }
 export const CLICK: String = "notification";   // what the desktop then calls the app with
 
