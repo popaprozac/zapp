@@ -94,7 +94,21 @@ internal function chosen(menu: i32, item: i32): void {
     all.picked = item;
     return;
   }
-  later(move () => { tell(names.ZAPP_CHOSEN, menu, item, ""); });   // once the menu has closed
+  all.token = leaveNow();
+  later(move () => {   // once the menu has closed
+    tell(names.ZAPP_CHOSEN, menu, item, "");
+    let after = desk();
+    after.token = "";
+  });
+}
+
+// The desktop's leave for the item to bring a window forward. It has to be
+// asked for while the menu is there, or the click no longer counts.
+function leaveNow(): String {
+  const display = gnome.gdk_display_get_default();
+  if (display == null || String.from(gnome.gdk_display_get_name(display)).startsWith(":")) return "";   // X11 needs none
+  const leave = gnome.g_app_launch_context_get_startup_notify_id(gnome.gdk_display_get_app_launch_context(display), null, null);
+  return leave == null ? "" : String.from(leave);
 }
 
 // The items under `parent`, as GTK's. `ask` lets Z change each before it shows.
