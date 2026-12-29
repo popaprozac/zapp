@@ -52,9 +52,15 @@ export function settingsWindow(): Window {
           </Tab>
         </Tabs>
         <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
-          <Button onPress={page.set((page.get() + 1) % 2)}>Next tab</Button>
-          <Button onPress={editing.set(Option.some(Field.email))}>Edit email</Button>
-          <Text color={Color.secondaryLabel}>{`Tab ${page.get() + 1} of 2: ${name.get()}, sync ${sync.get() ? "on" : "off"}, volume ${i32(math.trunc(volume.get() * 100 + 0.5))}, editing ${fieldName(editing.get())}`}</Text>
+          <Column>
+            <Row style={{ gap: 10 }}>
+              <Button onPress={page.set((page.get() + 1) % 2)}>Next tab</Button>
+              <Button onPress={editing.set(Option.some(Field.email))}>Edit email</Button>
+            </Row>
+          </Column>
+          <Column>
+            <Text color={Color.secondaryLabel}>{`Tab ${page.get() + 1} of 2: ${name.get()}, sync ${sync.get() ? "on" : "off"}, volume ${i32(math.trunc(volume.get() * 100 + 0.5))}, editing ${fieldName(editing.get())}`}</Text>
+          </Column>
         </Row>
       </Column>
     </Window>
