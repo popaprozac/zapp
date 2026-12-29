@@ -187,13 +187,18 @@ async function windowsApp(folder: string, settings: Settings, target: Target, lo
   const args = [join(import.meta.dir, "windows-run.ts"), folder, join(folder, "build", `${target.name}.exe`), exe, ...link];
   return {
     start: (env) => start(process.execPath, args, folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
-    // The app has its links open it as it starts, which it can't do without
-    // zapp dev: take back each scheme that still opens this .exe.
+    // The app has its links and files open it as it starts, which it can't do
+    // without zapp dev: take back each that still opens this .exe.
     finish: () => {
-      for (const scheme of app.urlSchemes ?? []) {
-        const key = `HKCU\\Software\\Classes\\${scheme}`;
-        const reg = (...args: string[]) => Bun.spawnSync(["reg", ...args], { env: process.env }).exitCode === 0;
-        if (reg("query", `${key}\\shell\\open\\command`, "/f", exe, "/d")) reg("delete", key, "/f");
+      const reg = (...args: string[]) => Bun.spawnSync(["reg", ...args], { env: process.env }).exitCode === 0;
+      const classes = "HKCU\\Software\\Classes\\";
+      const forget = (name: string) => reg("query", `${classes}${name}\\shell\\open\\command`, "/f", exe, "/d") && reg("delete", `${classes}${name}`, "/f");
+      for (const scheme of app.urlSchemes ?? []) forget(scheme);
+      for (const end of (app.fileTypes ?? []).flatMap((type) => type.extensions)) {
+        const name = `${app.id}.${end}`;
+        if (!forget(name)) continue;
+        reg("delete", `${classes}.${end}\\OpenWithProgids`, "/v", name, "/f");
+        if (reg("query", `${classes}.${end}`, "/f", name, "/d", "/e")) reg("delete", `${classes}.${end}`, "/ve", "/f");
       }
     },
   };
@@ -204,7 +209,7 @@ async function linuxApp(folder: string, settings: Settings, target: Target, log:
   const name = settings.app?.name ?? target.name;
   const dev = resolve(folder, "build", "dev");
   mkdirSync(dev, { recursive: true });
-  const urlSchemes = settings.app?.urlSchemes;
+  const { urlSchemes, fileTypes } = settings.app ?? {};
   writeFacts(dev, { id, version: settings.app?.version, urlSchemes });
   let icon: string | undefined;
   try {
@@ -219,7 +224,7 @@ async function linuxApp(folder: string, settings: Settings, target: Target, log:
   const args = [folder, join(folder, "build", target.name), program];
   return {
     start: (env) => start("sh", ["-c", run, "sh", ...args], folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
-    finish: introduce({ id, name, program, icon, urlSchemes }),
+    finish: introduce({ id, name, program, icon, urlSchemes, fileTypes }),
   };
 }
 

@@ -15,9 +15,16 @@ export type AppSettings = {
   windows?: WindowsSettings;
   linux?: LinuxSettings;
   urlSchemes?: string[]; // links like notes://open/1 open the app and reach app.onOpenURL
+  fileTypes?: FileType[]; // files the app opens, which reach app.onOpenFile
   dock?: boolean; // false: the app starts with no Dock icon or menu bar, as a menu bar app does
   updates?: string; // the web folder that serves what zapp package puts in build/updates
   updateKey?: string; // the public half of the key that signs updates on Windows; zapp update-key makes it
+};
+
+export type FileType = {
+  name: string; // what the system calls such a file, like "Note"
+  extensions: string[]; // like "note"
+  own?: boolean; // true: the app's own format, so it opens those files itself; else the user finds it among the others that do
 };
 
 // What macOS takes in place of the fields above, or beside them.
@@ -81,7 +88,7 @@ export const bundleID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 export const urlScheme = /^[a-z][a-z0-9+.-]*$/;
 
 function parseApp(app: Record<string, unknown>): AppSettings {
-  only(app, ["id", "name", "version", "icon", "macos", "windows", "linux", "urlSchemes", "dock", "updates", "updateKey"], "app.");
+  only(app, ["id", "name", "version", "icon", "macos", "windows", "linux", "urlSchemes", "fileTypes", "dock", "updates", "updateKey"], "app.");
   if (typeof app.id !== "string" || !bundleID.test(app.id)) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
@@ -114,6 +121,7 @@ function parseApp(app: Record<string, unknown>): AppSettings {
     }
     parsed.urlSchemes = [...new Set(schemes as string[])];
   }
+  if (app.fileTypes !== undefined) parsed.fileTypes = parseFileTypes(app.fileTypes);
   if (app.dock !== undefined) {
     if (typeof app.dock !== "boolean") throw new SettingsError(`zapp.json: "app.dock" must be true or false`);
     parsed.dock = app.dock;
@@ -131,6 +139,28 @@ function parseApp(app: Record<string, unknown>): AppSettings {
     parsed.updateKey = app.updateKey;
   }
   return parsed;
+}
+
+function parseFileTypes(types: unknown): FileType[] {
+  if (!Array.isArray(types)) throw new SettingsError(`zapp.json: "app.fileTypes" must be a list, like [{ "name": "Note", "extensions": ["note"], "own": true }]`);
+  const seen = new Set<string>();
+  return types.map((type, index) => {
+    const at = `app.fileTypes[${index}]`;
+    const { name, extensions, own } = record(type, at);
+    only(type as Record<string, unknown>, ["name", "extensions", "own"], `${at}.`);
+    if (typeof name !== "string" || name.trim() === "" || /[\x00-\x1f]/.test(name)) {
+      throw new SettingsError(`zapp.json: "${at}.name" must be what the system calls such a file, like "Note"`);
+    }
+    if (!Array.isArray(extensions) || extensions.length === 0 || !extensions.every((end) => typeof end === "string" && /^[a-z0-9][a-z0-9-]*$/.test(end))) {
+      throw new SettingsError(`zapp.json: "${at}.extensions" must list what such files' names end in, like "note": lowercase letters, digits and "-", without the "."`);
+    }
+    for (const end of extensions as string[]) {
+      if (seen.has(end)) throw new SettingsError(`zapp.json: "app.fileTypes" has the extension "${end}" twice`);
+      seen.add(end);
+    }
+    if (own !== undefined && typeof own !== "boolean") throw new SettingsError(`zapp.json: "${at}.own" must be true or false`);
+    return { name, extensions: extensions as string[], ...(own === undefined ? {} : { own }) };
+  });
 }
 
 function parseMacOS(macos: Record<string, unknown>): MacOSSettings {

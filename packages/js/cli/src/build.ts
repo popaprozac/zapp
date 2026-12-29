@@ -17,7 +17,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
 import { desktopEntry, writeFacts } from "./linux.ts";
-import { type AppSettings, SettingsError, readManifest, readSettings } from "./settings.ts";
+import { type AppSettings, type FileType, SettingsError, readManifest, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
 import { checkTarget, exeName, linkArguments } from "./windows.ts";
 import type { WinUI } from "./winui.ts";
@@ -73,11 +73,11 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   }
   if (windows) return app;
   if (linux) {
-    const { id, icon, urlSchemes } = settings.app;
+    const { id, icon, urlSchemes, fileTypes } = settings.app;
     const inside = (file: string) => join(resolve(app), file);
     if (icon !== undefined) cpSync(iconSource(folder, icon), inside(`${id}.png`));
     writeFacts(app, settings.app);
-    writeFileSync(inside(`${id}.desktop`), desktopEntry({ id, name, program: inside(name), icon: icon && inside(`${id}.png`), urlSchemes }));
+    writeFileSync(inside(`${id}.desktop`), desktopEntry({ id, name, program: inside(name), icon: icon && inside(`${id}.png`), urlSchemes, fileTypes }));
     return app;
   }
   const icon = await makeIcon(folder, settings.app, target, resources, log);
@@ -189,52 +189,62 @@ export type PlistApp = {
   icon?: Icon;
   minimumVersion?: string;
   urlSchemes?: string[];
+  fileTypes?: FileType[];
   dock?: boolean;
   updates?: string;
 };
 
 export function infoPlist(app: PlistApp): string {
-  const strings: [string, string][] = [
-    ["CFBundleExecutable", app.executable],
-    ["CFBundleIdentifier", app.id],
-    ["CFBundleInfoDictionaryVersion", "6.0"],
-    ["CFBundleName", app.name],
-    ["CFBundlePackageType", "APPL"],
-  ];
-  if (app.version) strings.push(["CFBundleShortVersionString", app.version], ["CFBundleVersion", app.version]);
-  if (app.icon) strings.push(["CFBundleIconFile", app.icon.file]);
-  if (app.icon?.layered) strings.push(["CFBundleIconName", app.icon.layered]);
-  if (app.minimumVersion) strings.push(["LSMinimumSystemVersion", app.minimumVersion]);
-  if (app.updates) strings.push(["ZappUpdates", app.updates]); // zapp/updates reads it
-  const entries = strings.map(([key, value]) => `  <key>${key}</key>\n  <string>${xml(value)}</string>\n`).join("");
-  // The schemes LaunchServices sends to this app, which hands them to app.onOpenURL.
-  const schemes = app.urlSchemes?.length
-    ? `  <key>CFBundleURLTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleURLName</key>
-      <string>${xml(app.id)}</string>
-      <key>CFBundleURLSchemes</key>
-      <array>
-${app.urlSchemes.map((scheme) => `        <string>${xml(scheme)}</string>\n`).join("")}      </array>
-    </dict>
-  </array>
-`
-    : "";
-  // An agent app: no Dock icon or menu bar from launch, until app.dock shows them.
-  const agent = app.dock === false ? `  <key>LSUIElement</key>\n  <true/>\n` : "";
+  const kind = (type: FileType) => `${app.id}.${type.extensions[0]}`;
+  const own = app.fileTypes?.filter((type) => type.own);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict>
-${entries}${schemes}${agent}  <key>NSHighResolutionCapable</key>
-  <true/>
-</dict>
-</plist>
+${plist({
+    CFBundleExecutable: app.executable,
+    CFBundleIdentifier: app.id,
+    CFBundleInfoDictionaryVersion: "6.0",
+    CFBundleName: app.name,
+    CFBundlePackageType: "APPL",
+    CFBundleShortVersionString: app.version,
+    CFBundleVersion: app.version,
+    CFBundleIconFile: app.icon?.file,
+    CFBundleIconName: app.icon?.layered,
+    LSMinimumSystemVersion: app.minimumVersion,
+    ZappUpdates: app.updates, // zapp/updates reads it
+    // The schemes LaunchServices sends to this app, which hands them to app.onOpenURL.
+    CFBundleURLTypes: app.urlSchemes?.length ? [{ CFBundleURLName: app.id, CFBundleURLSchemes: app.urlSchemes }] : undefined,
+    // The files it opens, for app.onOpenFile. As an Alternate it's only offered for them.
+    CFBundleDocumentTypes: app.fileTypes?.map((type) => ({
+      CFBundleTypeName: type.name,
+      CFBundleTypeRole: "Editor",
+      ...(type.own ? { LSHandlerRank: "Owner", LSItemContentTypes: [kind(type)] } : { LSHandlerRank: "Alternate", CFBundleTypeExtensions: type.extensions }),
+    })),
+    UTExportedTypeDeclarations: own?.map((type) => ({
+      UTTypeIdentifier: kind(type),
+      UTTypeDescription: type.name,
+      UTTypeConformsTo: ["public.data"],
+      UTTypeTagSpecification: { "public.filename-extension": type.extensions },
+    })),
+    LSUIElement: app.dock === false || undefined, // an agent app: no Dock icon or menu bar from launch, until app.dock shows them
+    NSHighResolutionCapable: true,
+  })}</plist>
 `;
 }
 
-function xml(text: string): string {
+type Plist = string | true | Plist[] | { [key: string]: Plist | undefined };
+
+// A property list's XML, without what's undefined.
+function plist(value: Plist, indent = ""): string {
+  const inner = `${indent}  `;
+  if (value === true) return `${indent}<true/>\n`;
+  if (typeof value === "string") return `${indent}<string>${xml(value)}</string>\n`;
+  if (Array.isArray(value)) return `${indent}<array>\n${value.map((item) => plist(item, inner)).join("")}${indent}</array>\n`;
+  const entries = Object.entries(value).map(([key, item]) => (item === undefined ? "" : `${inner}<key>${key}</key>\n${plist(item, inner)}`));
+  return `${indent}<dict>\n${entries.join("")}${indent}</dict>\n`;
+}
+
+export function xml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
