@@ -2,7 +2,7 @@
 
 import math from "std/math";
 import { Align, Insets, Length, Style } from "layout";
-import { Button, Color, Column, Row, Slider, Switch, Tab, Tabs, Text, TextField, View, focusOn, signal } from "zapp";
+import { Button, Color, Column, FieldKind, Row, Slider, Switch, Tab, Tabs, Text, TextField, View, focusOn, signal } from "zapp";
 import { Window } from "zapp/window";
 import { FormRow } from "zapp/components";
 
@@ -19,6 +19,7 @@ export function settingsWindow(): Window {
   const page = signal(usize(0));
   const name = signal("Zapp");
   const email = signal("zapp@example.com");
+  const password = signal("");
   const editing = signal<Option<Field>>(Option.some(Field.name));
   const sync = signal(true);
   const volume = signal(f64(0.5));
@@ -32,7 +33,10 @@ export function settingsWindow(): Window {
                 <TextField value={name} focused={focusOn(editing, Field.name)} />
               </FormRow>
               <FormRow label="Email">
-                <TextField value={email} focused={focusOn(editing, Field.email)} />
+                <TextField value={email} enabled={sync.get()} focused={focusOn(editing, Field.email)} />
+              </FormRow>
+              <FormRow label="Password">
+                <TextField value={password} kind={FieldKind.password} enabled={sync.get()} placeholder="Hidden as you type" />
               </FormRow>
               <FormRow label="Sync">
                 <Switch value={sync} label="Sync" />
@@ -48,9 +52,15 @@ export function settingsWindow(): Window {
           </Tab>
         </Tabs>
         <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
-          <Button onPress={page.set((page.get() + 1) % 2)}>Next tab</Button>
-          <Button onPress={editing.set(Option.some(Field.email))}>Edit email</Button>
-          <Text color={Color.secondaryLabel}>{`Tab ${page.get() + 1} of 2: ${name.get()}, sync ${sync.get() ? "on" : "off"}, volume ${i32(math.trunc(volume.get() * 100 + 0.5))}, editing ${fieldName(editing.get())}`}</Text>
+          <Column>
+            <Row style={{ gap: 10 }}>
+              <Button onPress={page.set((page.get() + 1) % 2)}>Next tab</Button>
+              <Button onPress={editing.set(Option.some(Field.email))}>Edit email</Button>
+            </Row>
+          </Column>
+          <Column>
+            <Text color={Color.secondaryLabel}>{`Tab ${page.get() + 1} of 2: ${name.get()}, sync ${sync.get() ? "on" : "off"}, volume ${i32(math.trunc(volume.get() * 100 + 0.5))}, editing ${fieldName(editing.get())}`}</Text>
+          </Column>
         </Row>
       </Column>
     </Window>

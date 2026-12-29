@@ -30,7 +30,7 @@ export class SharedHost implements Host {
   constructor() {
     startSystem();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none });
+    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none, sleeping: Option.none, woke: Option.none, asleep: false });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
     native.zapp_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
@@ -152,9 +152,16 @@ export class SharedHost implements Host {
     return refused;
   }
 
-  function listenSystem(inout this, changed: @thread(main) () => void, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void {
+  function listenSystem(inout this, changed: @thread(main) () => void): void {
     let events = this.events;
     events.changed = Option.some(changed);
+  }
+
+  function listenSleep(inout this, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void {
+    let events = this.events;
+    events.sleeping = Option.some(sleeping);
+    events.woke = Option.some(woke);
+    native.zapp_listen_sleep();
   }
 
   function isActive(): boolean {
@@ -230,6 +237,9 @@ internal class Events {
   clicked: Option<@thread(main) (in click: NotificationClick) => void>;
   quitting: Option<@thread(main) (answer: @thread(main) (agreed: boolean) => void) => void>;
   pressed: Option<@thread(main) (index: usize) => void>;                  // setGlobalShortcuts'
+  sleeping: Option<@thread(main) () => void>;   // listenSleep's, as the next
+  woke: Option<@thread(main) () => void>;
+  asleep: boolean;
 
   // 1 to refuse what's about to happen.
   function heard(kind: i32, number: i32, view: i32): i32 {
@@ -243,6 +253,10 @@ internal class Events {
     }
     if (kind == names.ZAPP_SYSTEM) {
       this.systemChanged();
+      return 0;
+    }
+    if (kind == names.ZAPP_SLEEPS) {
+      this.sleeps(view != 0);
       return 0;
     }
     if (kind == names.ZAPP_ICON) {
@@ -360,6 +374,18 @@ internal class Events {
     }
     const changed = this.changed;
     match (changed) {
+      some(run) => run();
+      none => {}
+    }
+  }
+
+  // Windows can say either one twice.
+  private function sleeps(asleep: boolean): void {
+    let events = this;
+    if (asleep == events.asleep) return;
+    events.asleep = asleep;
+    const told = asleep ? events.sleeping : events.woke;
+    match (told) {
       some(run) => run();
       none => {}
     }

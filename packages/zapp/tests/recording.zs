@@ -77,7 +77,7 @@ export class RecordingHost implements Host {
   queued: Later;
   app: AppHooks;   // what listenApp gave it
   trays: Array<RecordingTray>;       // in the order added
-  system: SystemHooks;               // what listenSystem gave it, and what it answers
+  system: SystemHooks;               // what listenSystem and listenSleep gave it, and what it answers
   private dockTitles: Array<@thread(main) () => String>;
 
   constructor(log: Log) {
@@ -318,9 +318,14 @@ export class RecordingHost implements Host {
 
   // Refuses a key the list already named, as macOS refuses a key the app
   // already registered.
-  function listenSystem(inout this, changed: @thread(main) () => void, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void {
+  function listenSystem(inout this, changed: @thread(main) () => void): void {
     let system = this.system;
     system.changed = Option.some(changed);
+  }
+
+  function listenSleep(inout this, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void {
+    this.log.add("listen sleep");
+    let system = this.system;
     system.sleeping = Option.some(sleeping);
     system.woke = Option.some(woke);
   }
@@ -567,6 +572,7 @@ class Shown {
   offsets: Array<f32>;       // by view: a scroll's
   contents: Array<usize>;    // by view: a scroll's content view
   options: Array<String>;    // by view: a choice's, joined with ", "
+  cut: Array<usize>;         // the texts with one line, which take less than their width
   state: WindowState;
   focus: Option<usize>;      // the view with keyboard focus
   position: Position;           // the window's top-left corner
@@ -618,6 +624,7 @@ export class RecordingWindow implements NativeWindow {
       focus: Option.none,
       position: Position({ x: 0, y: 0 }),
       screen: 1,
+      cut: Array<usize>(),
       scale: 1,
     });
     this.hooks = Array<Hook>();
@@ -1186,8 +1193,9 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
-  function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
+  function addTextField(inout this, parent: ViewId, password: boolean, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
     const view = this.add(parent);
+    if (password) this.record(`password ${view.index}`);
     this.edits.push(EditHook({ view: view.index, run: edited }));
     match (submitted) {
       some(submit) => this.hooks.push(Hook({ event: "submit", view: view.index, run: submit }));
@@ -1545,6 +1553,8 @@ export class RecordingWindow implements NativeWindow {
   }
 
   function setLines(view: ViewId, lines: u32): void {
+    let shown = this.shown;
+    if (lines == 1) shown.cut.push(view.index);
     this.record(`lines ${view.index} = ${lines}`);
   }
 
@@ -1626,7 +1636,15 @@ export class RecordingWindow implements NativeWindow {
 
   function measure(view: ViewId): Measure {
     const shown = this.shown;
-    return Measure.create(move (proposal: Proposal): Size => Size({ width: 100 * shown.scale, height: 20 * shown.scale }));
+    return Measure.create(move (proposal: Proposal): Size => {
+      const whole = 100 * shown.scale;
+      let width = whole;
+      for (const text of shown.cut) {
+        const offered = proposal.width ?? whole;
+        if (text == view.index && offered < whole) width = offered;
+      }
+      return Size({ width: width, height: 20 * shown.scale });
+    });
   }
 
   function sendPages(): void {}

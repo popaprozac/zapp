@@ -66,6 +66,12 @@ static inline GObject *gdk_content_provider_new_int(int32_t value) {
 }`,
     "(role: _): _ { unclaimed; }",
   ],
+  gtk_box_new_with_role: [
+    `static inline GObject *gtk_box_new_with_role(int32_t role) {
+  return g_object_new(gtk_box_get_type(), "accessible-role", role, (void *)0);
+}`,
+    "(role: _): _ { unclaimed; }",
+  ],
   webkit_web_view_new_with: [
     `static inline GObject *webkit_web_view_new_with(GObject *context, GObject *session, GObject *content) {
   return g_object_new(webkit_web_view_get_type(), "web-context", context, "network-session", session, "user-content-manager", content, (void *)0);
@@ -90,6 +96,13 @@ static inline GObject *soup_session_new_with_room(void) {
   return text;
 }`,
     "(in object: _, in key: _): _ | null { deinit g_free; }",
+  ],
+  g_object_set_text: [
+    `void g_object_set(void *object, const char *first, ...);
+static inline void g_object_set_text(GObject *object, const char *key, const char *text) {
+  g_object_set(object, key, text, (void *)0);
+}`,
+    "(in object: _, in key: _, in text: _): _;",
   ],
   gtk_text_buffer_get_all_text: [
     `static inline char *gtk_text_buffer_get_all_text(GObject *buffer) {
@@ -145,6 +158,18 @@ static inline void g_dbus_connection_register_called(GObject *connection, const 
     callback called { context data; deinit release; thread caller; invoked repeatedly; type (method: _, in given: _, in reply: _, data: _) => _; }
   }`,
   ],
+  // The files a service answers with, by a pointer to a pointer. They close with
+  // the list.
+  g_dbus_connection_call_for_files: [
+    `GVariant *g_dbus_connection_call_with_unix_fd_list_sync(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters, const GVariantType *reply_type, GDBusCallFlags flags, int32_t timeout_msec, GObject *fd_list, GObject **out_fd_list, GObject *cancellable, void **error);
+static inline GObject *g_dbus_connection_call_for_files(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters) {
+  GObject *files = 0;
+  GVariant *reply = g_dbus_connection_call_with_unix_fd_list_sync(connection, bus_name, object_path, interface_name, method_name, parameters, 0, G_DBUS_CALL_FLAGS_NONE, 5000, 0, &files, 0, 0);
+  if (reply) g_variant_unref(reply);
+  return files;
+}`,
+    "(in connection: _, in bus_name: _, in object_path: _, in interface_name: _, in method_name: _, in parameters: _): _ | null { owned; }",
+  ],
   // GtkCustomLayout's functions get no data of the caller's, so the widget has it.
   gtk_widget_set_layout: [
     `typedef struct {
@@ -196,6 +221,7 @@ const under = `void *g_object_new(size_t type, const char *first, ...);
 void g_object_get(void *object, const char *first, ...);
 void g_object_set_data_full(void *object, const char *key, void *data, void (*release)(void *data));
 size_t gtk_fixed_get_type(void);
+size_t gtk_box_get_type(void);
 size_t webkit_web_view_get_type(void);
 void gtk_widget_set_layout_manager(GObject *widget, void *layout);
 void *gtk_custom_layout_new(void *mode, void (*measure)(GObject *, int32_t, int32_t, int32_t *, int32_t *, int32_t *, int32_t *), void (*allocate)(GObject *, int32_t, int32_t, int32_t));`;

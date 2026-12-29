@@ -52,7 +52,7 @@ export function datesWindow(): Window {
             <Button onPress={notes.set("")}>Clear</Button>
             <Button onPress={saved.set(notes.get())}>Save</Button>
           </Row>
-          <TextArea value={notes} enabled={editable} focused={notesFocused} style={{ width: Length.grow(1), height: Length.grow(1), minHeight: 120 }} />
+          <TextArea value={notes} label="Notes" enabled={editable} focused={notesFocused} style={{ width: Length.grow(1), height: Length.grow(1), minHeight: 120 }} />
         </Column>
       </Scroll>
     </Window>

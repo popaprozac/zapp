@@ -410,7 +410,7 @@ static inline int32_t zapp_menu_pop(int32_t menu, int32_t window, int32_t placed
 static inline int32_t zapp_edits(int32_t window) {
   win_window *w = win_find(window);
   win_view *v = w ? win_at(w, w->acting) : NULL;
-  return v && (v->kind == ZAPP_FIELD || v->kind == ZAPP_WEB);
+  return v && (v->kind == ZAPP_FIELD || v->kind == ZAPP_PASSWORD || v->kind == ZAPP_WEB);
 }
 static inline void zapp_edit(int32_t window, int32_t what) {
   if (!zapp_edits(window)) return;
@@ -422,6 +422,13 @@ static inline void zapp_edit(int32_t window, int32_t what) {
     return;
   }
   win_element_focus(v);
+  IPasswordBox *hidden = WIN_AS(IPasswordBox, v->element);
+  if (hidden) {   // which has no others
+    if (what == ZAPP_PASTE) hidden->v->PasteFromClipboard(hidden);
+    if (what == ZAPP_SELECT_ALL) hidden->v->SelectAll(hidden);
+    win_release(hidden);
+    return;
+  }
   ITextBox *field = WIN_AS(ITextBox, v->element);
   if (what == ZAPP_UNDO) field->v->Undo(field);
   if (what == ZAPP_REDO) field->v->Redo(field);

@@ -23,10 +23,11 @@ export struct Row implements View {
   style?: @thread(main) () => Style throws NotReady;   // Zapp sets style.stack
   children: Array<View> = Array<View>();
   box?: @thread(main) () => Box throws NotReady;   // paint; layout stays in style
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader calls the controls in it without a label of their own
   contextMenu?: @thread(main) () => Array<MenuItem>;   // built each time it opens
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.row, parent);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.row, parent, this.label);
   }
 }
 
@@ -36,10 +37,11 @@ export struct Column implements View {
   style?: @thread(main) () => Style throws NotReady;
   children: Array<View> = Array<View>();
   box?: @thread(main) () => Box throws NotReady;
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader calls the controls in it without a label of their own
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.column, parent);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.column, parent, this.label);
   }
 }
 
@@ -1393,7 +1395,8 @@ function drawnButton(inout tree: WindowTree, parent: ViewId, in button: Button):
     },
     contextMenu: button.contextMenu,
   });
-  const node = pressable.mount(inout tree, parent);
+  let node = pressable.mount(inout tree, parent);
+  node.keepSize();   // so its title isn't cut in a narrow row, as the platform's isn't
   match (button.kind) {
     some(own) => match (tree.viewOf(node)) {
       some(view) => tree.bindButtonKind(view, node, own);   // Return presses a primary one
@@ -1674,13 +1677,21 @@ export class DropState {
   }
 }
 
+export enum FieldKind {
+  text,
+  password,   // hides what's typed, and won't copy it
+}
+
 @thread(main)
 export struct TextField implements View {
   value: Signal<String>;           // two-way: edits set it, sets show up
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader calls it; unset, its Row's or Column's label
   placeholder?: @thread(main) () => String throws NotReady;   // shown while it's empty
+  kind: FieldKind = FieldKind.text;   // set once: a password's is another control on each platform
+  enabled: @thread(main) () => boolean throws NotReady = () => true;
   onSubmit?: @thread(main) () => void;   // Return in the field; unset, Return presses the window's primary button
   focused?: Signal<boolean>;   // two-way: true while it has keyboard focus; set true to take focus, false to give it back
-  box?: @thread(main) (field: FieldState) => Box throws NotReady;   // as it says, in place of the platform's frame
+  box?: @thread(main) (field: FieldState) => Box throws NotReady;   // as it says, in place of the platform's frame; dimmed while disabled
   color?: @thread(main) () => Color throws NotReady;   // its text's
   style?: @thread(main) () => Style throws NotReady;   // unset: as wide as it can be
 
@@ -1703,10 +1714,16 @@ export struct TextField implements View {
       }
       none => {}
     }
-    return tree.native.addTextField(parent, move (in text: String): void => {
+    const password = match (this.kind) {
+      text => false;
+      password => true;
+    };
+    const control = tree.native.addTextField(parent, password, move (in text: String): void => {
       edits.set(copy text);
       settle();
     }, submitted);
+    tree.bindName(control, this.label);
+    return control;
   }
 
   internal function fill(inout tree: WindowTree, control: ViewId, node: Node): void {
@@ -1715,6 +1732,7 @@ export struct TextField implements View {
       none => {}
     }
     tree.bindField(control, this.value);
+    tree.bindEnabled(control, this.enabled);
   }
 }
 
@@ -1728,7 +1746,7 @@ struct FieldLook implements View {
     if (this.drawn) {
       const surface = tree.native.addContainer(parent);
       const control = this.field.add(inout tree, surface);
-      const framed = frameField(inout tree, surface, control, this.field.box, this.field.color, this.field.style, unset, Insets.axes(10, 6), (): boolean => true, this.field.focused);
+      const framed = frameField(inout tree, surface, control, this.field.box, this.field.color, this.field.style, unset, Insets.axes(10, 6), this.field.enabled, this.field.focused);
       this.field.fill(inout tree, control, framed.text);
       return framed.node;
     }
@@ -2122,6 +2140,7 @@ export struct Slider implements View {
   value: Signal<f64>;
   min: @thread(main) () => f64 throws NotReady = () => 0.0;
   max: @thread(main) () => f64 throws NotReady = () => 1.0;
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader calls it; unset, its Row's or Column's label
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
@@ -2140,6 +2159,7 @@ export struct Slider implements View {
     tree.bindValue(control, move (): f64 => shown.get());
     tree.bindControl(control, node, this.enabled, this.size);
     tree.bindAccent(control, (): ButtonKind => ButtonKind.primary);
+    tree.bindName(control, this.label);
     tree.bindFocus(control, this.focused);
     return node;
   }
@@ -2151,6 +2171,7 @@ export struct Slider implements View {
 @thread(main)
 export struct TextArea implements View {
   value: Signal<String>;
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader calls it; unset, its Row's or Column's label
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   focused?: Signal<boolean>;   // two-way, as a TextField's
   box?: @thread(main) (field: FieldState) => Box throws NotReady;   // as a TextField's; dimmed while disabled
@@ -2165,10 +2186,12 @@ export struct TextArea implements View {
   internal function add(inout tree: WindowTree, parent: ViewId): ViewId {
     const edits = this.value;
     const settle = tree.settle;
-    return tree.native.addTextArea(parent, move (in text: String): void => {
+    const control = tree.native.addTextArea(parent, move (in text: String): void => {
       edits.set(copy text);
       settle();
     });
+    tree.bindName(control, this.label);
+    return control;
   }
 }
 
@@ -2205,6 +2228,7 @@ export struct Stepper implements View {
   min: @thread(main) () => f64 throws NotReady = () => 0.0;
   max: @thread(main) () => f64 throws NotReady = () => 100.0;
   step: @thread(main) () => f64 throws NotReady = () => 1.0;
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader calls it; unset, its Row's or Column's label
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
@@ -2223,6 +2247,7 @@ export struct Stepper implements View {
     const shown = this.value;
     tree.bindValue(control, move (): f64 => shown.get());
     tree.bindControl(control, node, this.enabled, this.size);
+    tree.bindName(control, this.label);
     tree.bindFocus(control, this.focused);
     return node;
   }
@@ -2233,6 +2258,7 @@ export struct Stepper implements View {
 export struct DatePicker implements View {
   value: Signal<CalendarDate>;
   kind: DatePickerKind = DatePickerKind.field;
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader calls it; unset, its Row's or Column's label
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
@@ -2252,6 +2278,7 @@ export struct DatePicker implements View {
     const node = tree.leaf(control, tree.native.measure(control), this.style);
     tree.bindDate(control, this.value);
     tree.bindControl(control, node, this.enabled, this.size);
+    tree.bindName(control, this.label);
     tree.bindFocus(control, this.focused);
     return node;
   }
@@ -2268,13 +2295,14 @@ export enum DatePickerKind {
 export struct Picker implements View {
   selection: Signal<usize>;
   options: @thread(main) () => Array<String> throws NotReady;
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader calls it; unset, its Row's or Column's label
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return mountChoice(inout tree, parent, false, this.selection, this.options, this.enabled, this.size, this.focused, this.style);
+    return mountChoice(inout tree, parent, false, this.selection, this.options, this.enabled, this.size, this.focused, this.style, this.label);
   }
 }
 
@@ -2283,18 +2311,19 @@ export struct Picker implements View {
 export struct Segmented implements View {
   selection: Signal<usize>;
   options: @thread(main) () => Array<String> throws NotReady;
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader calls it; unset, its Row's or Column's label
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return mountChoice(inout tree, parent, true, this.selection, this.options, this.enabled, this.size, this.focused, this.style);
+    return mountChoice(inout tree, parent, true, this.selection, this.options, this.enabled, this.size, this.focused, this.style, this.label);
   }
 }
 
 @thread(main)
-function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: @thread(main) () => Array<String> throws NotReady, enabled: @thread(main) () => boolean throws NotReady, size: Option<@thread(main) () => ControlSize throws NotReady>, focused: Option<Signal<boolean>>, style: Option<@thread(main) () => Style throws NotReady>): Node {
+function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: @thread(main) () => Array<String> throws NotReady, enabled: @thread(main) () => boolean throws NotReady, size: Option<@thread(main) () => ControlSize throws NotReady>, focused: Option<Signal<boolean>>, style: Option<@thread(main) () => Style throws NotReady>, label: Option<@thread(main) () => String throws NotReady>): Node {
   const chosen = selection;
   const settle = tree.settle;
   const control = tree.native.addChoice(parent, segmented, move (index: usize): void => {
@@ -2305,6 +2334,7 @@ function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean,
   tree.bindChoice(control, node, options, selection);
   tree.bindControl(control, node, enabled, size);
   if (segmented) tree.bindAccent(control, () => ButtonKind.primary);
+  tree.bindName(control, label);
   tree.bindFocus(control, focused);
   return node;
 }
@@ -2315,6 +2345,7 @@ function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean,
 export struct Progress implements View {
   value?: @thread(main) () => f64 throws NotReady;
   kind: ProgressKind = ProgressKind.bar;
+  label?: @thread(main) () => String throws NotReady;   // what a screen reader calls it; unset, its Row's or Column's label
   style?: @thread(main) () => Style throws NotReady;   // unset: a bar grows across, a spinner takes its own size
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -2330,6 +2361,7 @@ export struct Progress implements View {
     };
     const control = tree.native.addProgress(parent, spinner, indeterminate);
     const node = tree.leaf(control, tree.native.measure(control), this.style, spinner ? Style() : Style({ width: Length.grow(1) }));
+    tree.bindName(control, this.label);
     match (value) {
       some(read) => tree.bindValue(control, read);
       none => {}

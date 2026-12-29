@@ -4,7 +4,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Insets, Length, Style } from "layout";
 import { View } from "../src/mount.zs";
-import { Button, Checkbox, Column, FieldState, List, Picker, Popover, PressState, Segmented, Slider, Switch, Text, TextArea, TextField } from "../src/view.zs";
+import { Button, Checkbox, Column, FieldState, List, Picker, Popover, PressState, Row, Segmented, Slider, Switch, Text, TextArea, TextField } from "../src/view.zs";
 import { Adaptive, Border, Box, ButtonKind, Color, Rgb } from "../src/host.zs";
 import { App, Controls, Theme, cornerRadius, signal } from "../src/zapp.zs";
 import { Window } from "../src/window.zs";
@@ -219,6 +219,19 @@ test "a theme with Controls.themed draws the buttons, live, and the platform doe
   expect(log.takeStarting(Array<String>("box"))).toEqual("box 5 = accent, border 0 separator, radius 12, shadow none, opacity 88%, animated 120ms ease in out\nbox 5 = accent, border 0 separator, radius 12, shadow none, opacity 75%, animated 120ms ease in out\nbox 8 = fill, border 1 separator, radius 12, shadow none, animated 120ms ease in out\nbox 8 = fill, border 1 separator, radius 12, shadow none, opacity 75%, animated 120ms ease in out");
   host.changeContrast(true);
   expect(log.takeStarting(Array<String>("button", "pressable", "box 1", "remove"))).toEqual("remove 4 5 6\nbutton 10 in 1\nremove 7 8 9\nbutton 11 in 1");
+}
+
+@thread(main)
+test "a button that Zapp draws keeps its title whole in a row too narrow for it, as the platform's does" {
+  let log = new Log({ lines: Array<String>() });
+  let app = App.withHost(new RecordingHost(log));
+  app.theme(() => Theme({ controls: Controls.themed }));
+  open(inout app, Row({ children: Array<View>(
+    Button({ title: () => "Next", onPress: () => {} }),
+    Button({ title: () => "Edit", onPress: () => {} }),
+    Text({ value: () => "Beside them" })
+  ) }));
+  expect(log.takeStarting(Array<String>("pressable", "frame 2 ", "frame 5 "))).toEqual("pressable 2 in 1\npressable 5 in 1\nframe 2 = 0,0 128x32\nframe 5 = 128,0 128x32");
 }
 
 @thread(main)

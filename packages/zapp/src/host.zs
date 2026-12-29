@@ -60,9 +60,11 @@ export trait Host {
   function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, in titles: Array<String>, pressed: @thread(main) (index: usize) => void): Array<usize>;
   // Before run(), after listenApp: calls `changed` when the app comes to the
   // front or leaves it, the system's appearance changes, or a display is
-  // added, removed, rearranged or rescaled; `sleeping` before the computer
-  // sleeps and `woke` after it wakes.
-  function listenSystem(inout this, changed: @thread(main) () => void, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void;
+  // added, removed, rearranged or rescaled.
+  function listenSystem(inout this, changed: @thread(main) () => void): void;
+  // Calls `sleeping` before the computer sleeps, which waits a moment for it,
+  // and `woke` after it wakes. Called once, by an app that hears either.
+  function listenSleep(inout this, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void;
   function isActive(): boolean;          // the app is in front
   function appearance(): Appearance;
   function screens(): Array<Screen>;     // the primary one first
@@ -584,8 +586,8 @@ export trait NativeWindow {
   function addText(inout this, parent: ViewId): ViewId;   // wraps to its width; not selectable
   function addButton(inout this, parent: ViewId, pressed: @thread(main) () => void): ViewId;
   // Return in it calls `submitted`; without one, Return presses the window's
-  // primary button.
-  function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId;
+  // primary button. A `password` one hides its text.
+  function addTextField(inout this, parent: ViewId, password: boolean, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId;
   // A checkbox, which setText titles, or a switch: `toggled` when the user
   // turns it on or off.
   function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: @thread(main) (checked: boolean) => void): ViewId;

@@ -558,6 +558,7 @@ static void win_hear_pointer(IUIElement *e, win_window *w, int32_t view, void *e
 static const wchar_t *win_view_xaml(int32_t kind) {
   switch (kind) {
     case ZAPP_IMAGE: return L"<Image AutomationProperties.AccessibilityView=\"Raw\"/>";
+    case ZAPP_GLYPH: return L"<TextBlock AutomationProperties.AccessibilityView=\"Raw\"/>";
     case ZAPP_SCROLL: return L"<ScrollViewer HorizontalScrollMode=\"Disabled\" HorizontalScrollBarVisibility=\"Disabled\" VerticalScrollBarVisibility=\"Auto\" VerticalContentAlignment=\"Top\"/>";
     case ZAPP_LIST: return L"<ListView SelectionMode=\"None\"><ListView.ItemTemplate><DataTemplate><Canvas/></DataTemplate></ListView.ItemTemplate></ListView>";
     // A line in the middle of what can be dragged.

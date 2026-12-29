@@ -21,7 +21,7 @@ export function overviewTopic(): View {
         </Row>
       </Card>
       <Card title="Note" detail={`The page reads it as you type. Return submits it: ${submits.get()} so far.`}>
-        <TextField value={note} placeholder="Type something" onSubmit={submits.set(submits.get() + 1)} style={{ width: Length.grow(1) }} />
+        <TextField value={note} label="Note" placeholder="Type something" onSubmit={submits.set(submits.get() + 1)} style={{ width: Length.grow(1) }} />
       </Card>
       <Card title="Shortcuts" detail="Right-click the sidebar for a menu, and click the tray icon for a panel.">
         <Row style={{ gap: 8, alignY: Align.center }}>

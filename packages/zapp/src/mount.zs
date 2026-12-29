@@ -335,6 +335,7 @@ export class WindowTree {
   theming: Option<Theming>;                            // App.theme's; wear sets it before the content mounts
   look: ControlLook;                                   // what the buttons follow
   inRow: boolean;                                      // mounting a selectable List's row
+  naming: Option<@thread(main) () => String throws NotReady>;   // the label of the Row or Column being mounted, or one around it
 
   static function create(native: NativeWindow, rt: Runtime, settle: @thread(main) () => void, quit: @thread(main) () => void): WindowTree {
     return new WindowTree({
@@ -373,6 +374,7 @@ export class WindowTree {
       theming: Option.none,
       look: new ControlLook({ theming: Option.none, contrast: rt.signal(false), corner: 0 }),
       inRow: false,
+      naming: Option.none,
     });
   }
 
@@ -1569,7 +1571,7 @@ export class WindowTree {
     this.native.sendPages();
   }
 
-  function mountStack(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId): Node {
+  function mountStack(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId, label: Option<@thread(main) () => String throws NotReady> = Option.none): Node {
     const container = this.native.addContainer(parent);
     this.attachMenu(container, contextMenu);
     match (box) {
@@ -1579,12 +1581,18 @@ export class WindowTree {
     let node = Node.container(Style({ stack: direction }));
     this.bindStyle(node, style);
     this.place(node, container);
+    const around = this.naming;
+    match (label) {
+      some(read) => this.naming = Option.some(read);
+      none => {}
+    }
     let index: usize = 0;
     while (index < children.length) {
       const child = children[index].mount(inout this, container);
       node.append(child);
       index = index + 1;
     }
+    this.naming = around;
     return node;
   }
 
@@ -1840,6 +1848,19 @@ export class WindowTree {
     this.bindProp(label, move (tree: WindowTree, value: String): void => tree.native.setAccessibilityLabel(view, in value));
   }
 
+  // The same for a control that shows no text of its own: its label, or the
+  // one of the row it's in. An empty one is none.
+  function bindName(inout this, view: ViewId, label: Option<@thread(main) () => String throws NotReady>): void {
+    const around = this.naming;
+    match (label) {
+      some(read) => this.bindLabel(view, read);
+      none => match (around) {
+        some(read) => this.bindLabel(view, read);
+        none => {}
+      }
+    }
+  }
+
   // A line limit changes the text's measured size.
   function bindLines(inout this, view: ViewId, node: Node, lines: @thread(main) () => u32 throws NotReady): void {
     this.bindProp(lines, move (tree: WindowTree, value: u32): void => {
@@ -1904,9 +1925,33 @@ export class WindowTree {
     });
   }
 
-  // An effect created with the window's, under its root owner.
+  // An effect created with the window's, under its root owner. What it mounts
+  // later has the label around it now.
   function addEffect(inout this, effect: @thread(main) () => void throws NotReady): void {
-    this.effects.items.push(effect);
+    const around = this.naming;
+    match (in around) {
+      none => this.effects.items.push(effect);
+      some(label) => {
+        const link = weak this;
+        this.effects.items.push(move (): void => {
+          const upgraded = attempt link.upgrade();
+          match (upgraded) {
+            success(live) => {
+              let tree = live;
+              const before = tree.naming;
+              tree.naming = around;
+              const ran = attempt effect();
+              tree.naming = before;
+              match (ran) {
+                success => {}
+                failure(error) => throw error;
+              }
+            }
+            failure(error) => {}
+          }
+        });
+      }
+    }
   }
 
   // Mounts what `build` makes into `parent` while the window is open, at

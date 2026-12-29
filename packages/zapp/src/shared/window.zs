@@ -835,7 +835,7 @@ export class SharedWindow implements NativeWindow {
         }
       }
     }
-    if (view.kind == names.ZAPP_FIELD || view.kind == names.ZAPP_AREA) {
+    if (view.kind == names.ZAPP_FIELD || view.kind == names.ZAPP_PASSWORD || view.kind == names.ZAPP_AREA) {
       const bare = copy view.bare;
       match (bare) {
         some(inside) => {
@@ -1019,7 +1019,7 @@ export class SharedWindow implements NativeWindow {
       const at = index;
       const view = match (items[at].kind) {
         button => this.addTool(bar, move (): void => pressed(at));
-        search => i32(this.addTextField(bar, move (in text: String): void => edited(at, in text), Option.some(move (): void => submitted(at))).index);
+        search => i32(this.addTextField(bar, false, move (in text: String): void => edited(at, in text), Option.some(move (): void => submitted(at))).index);
         toggleSidebar => this.addPaneToggle(bar, WindowPane.sidebar);
         toggleInspector => this.addPaneToggle(bar, WindowPane.inspector);
         _ => -1;
@@ -1276,6 +1276,7 @@ export class SharedWindow implements NativeWindow {
       gone.kind = 0;
       gone.drop();
     }
+    this.nameRow(outer);
     let stacks = Array<usize>();
     for (const stack of this.stacks) {
       if (this.views[stack].kind != 0) stacks.push(stack);
@@ -1341,8 +1342,8 @@ export class SharedWindow implements NativeWindow {
     return id;
   }
 
-  function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
-    const id = this.add(i32(parent.index), names.ZAPP_FIELD);
+  function addTextField(inout this, parent: ViewId, password: boolean, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
+    const id = this.add(i32(parent.index), password ? names.ZAPP_PASSWORD : names.ZAPP_FIELD);
     let field = this.views[id.index];
     field.edited = Option.some(edited);
     match (in submitted) {
@@ -1675,7 +1676,33 @@ export class SharedWindow implements NativeWindow {
     if (shown.text == text) return false;
     shown.text = copy text;
     native.zapp_text(this.window, i32(view.index), text);
+    if (shown.kind == names.ZAPP_TEXT) this.nameRow(view.index);
     return true;
+  }
+
+  // A list's row is called by its texts, and by its images' labels. Does
+  // nothing outside of one.
+  private function nameRow(changed: usize): void {
+    let row = changed;
+    while (!this.isRow(row)) {
+      const around = this.views[row].parent;
+      if (around < 0) return;
+      row = usize(around);
+    }
+    let name = "";
+    let index = row + 1;   // what's in it was added after it
+    while (index < this.views.length) {
+      const view = this.views[index];
+      const says = view.kind == names.ZAPP_TEXT ? copy view.text : this.isImage(index) ? copy view.label : "";
+      if (says != "" && this.within(index, row)) name = name == "" ? says : `${name}, ${says}`;
+      index = index + 1;
+    }
+    native.zapp_label(this.window, i32(row), name);
+  }
+
+  private function isRow(index: usize): boolean {
+    const around = this.views[index].parent;
+    return this.views[index].kind != 0 && around >= 0 && this.views[usize(around)].kind == names.ZAPP_LIST;
   }
 
   function setFieldText(view: ViewId, in text: String): void {
@@ -1805,7 +1832,10 @@ export class SharedWindow implements NativeWindow {
     let named = this.views[view.index];
     named.label = copy label;
     if (!this.isImage(view.index)) native.zapp_label(this.window, i32(view.index), label);
-    else if (named.filled >= 0) native.zapp_label(this.window, named.filled, label);
+    else {
+      if (named.filled >= 0) native.zapp_label(this.window, named.filled, label);
+      this.nameRow(view.index);
+    }
   }
 
   function setOn(view: ViewId, checked: boolean): void {
@@ -2126,7 +2156,7 @@ function measured(window: i32, view: i32, kind: i32, offered: Option<f32>): Size
   let height: f32;
   native.zapp_measure(window, view, available, out width, out height);
   if (kind == names.ZAPP_AREA) return Size({ width: 0, height: 0 });   // it scrolls
-  if (kind == names.ZAPP_FIELD) return Size({ width: 0, height: height });   // as wide as its row lets it be
+  if (kind == names.ZAPP_FIELD || kind == names.ZAPP_PASSWORD) return Size({ width: 0, height: height });   // as wide as its row lets it be
   if (kind != names.ZAPP_TEXT) return Size({ width: width, height: height });
   // A text exactly as wide as its line can wrap once it's drawn.
   const roomy = width + 1;

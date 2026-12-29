@@ -17,6 +17,7 @@ internal class LinuxView {
   model: Option<gnome.GObject>;    // a list's or a choice's
   web: Option<LinuxPage>;
   row: i32;                        // the row it is in, or -1
+  label: String;                   // a date's or a drop-down's, said before what it shows
   submits: boolean;
   menu: boolean;
   open: boolean;
@@ -193,6 +194,8 @@ internal class Desk {
   token: String;                         // the desktop's leave to come to the front, from the last click
   begun: boolean;                        // the desktop knows the app has started
   bus: Option<gnome.GObject>;            // bus.zs's connection
+  system: Option<gnome.GObject>;         // sleep.zs's connection, and its lock
+  lock: Option<gnome.GObject>;
   notices: Array<Notice>;
   hears: boolean;                        // about them
   portal: boolean;                       // it knows which app this is
@@ -219,7 +222,7 @@ internal function openDesk(): void {
   const sheet = gnome.gtk_css_provider_new();
   const tray = new LinuxTray({ connection: Option.none, shown: false, menu: new LinuxServed({ menu: 0, opens: true, changes: 1, marks: true }), icon: "", drawn: false, tip: "", title: "" });
   const icon = new LinuxIcon({ menu: new LinuxServed({ menu: 0, opens: false, changes: 1, marks: false }), badge: "", told: false });
-  const made = new Desk({ windows: Array<Option<LinuxWindow>>(Option.none), listener: Option.none, told: "", number: 0, place: 0, time: 0, got: "", rows: Array<Option<LinuxRow>>(), waiting: Array<i32>(), filling: -1, dragged: -1, menus: Array<Option<LinuxMenu>>(Option.none), bar: 0, showing: Option.none, popped: 0, picked: -1, waits: false, dialog: Option.none, dialogs: 0, stores: Array<Store>(), request: Option.none, server: Option.none, quiet: 0, loop: loop, sheet: sheet, rules: Array<String>(), accent: "", said: Array<String>(), token: "", begun: false, bus: Option.none, notices: Array<Notice>(), hears: false, portal: false, globals: Array<Global>(), sessions: 0, session: "", asked: "", client: "", leaves: 0, leaving: false, tray: tray, icon: icon, life: Option.none });
+  const made = new Desk({ windows: Array<Option<LinuxWindow>>(Option.none), listener: Option.none, told: "", number: 0, place: 0, time: 0, got: "", rows: Array<Option<LinuxRow>>(), waiting: Array<i32>(), filling: -1, dragged: -1, menus: Array<Option<LinuxMenu>>(Option.none), bar: 0, showing: Option.none, popped: 0, picked: -1, waits: false, dialog: Option.none, dialogs: 0, stores: Array<Store>(), request: Option.none, server: Option.none, quiet: 0, loop: loop, sheet: sheet, rules: Array<String>(), accent: "", said: Array<String>(), token: "", begun: false, bus: Option.none, system: Option.none, lock: Option.none, notices: Array<Notice>(), hears: false, portal: false, globals: Array<Global>(), sessions: 0, session: "", asked: "", client: "", leaves: 0, leaving: false, tray: tray, icon: icon, life: Option.none });
   let kept = made;
   kept.life = Option.some(root.initialize(move made));
   loadRules();
@@ -363,6 +366,7 @@ internal function loadRules(): void {
   sheet.append(".zapp-press:focus-visible>*{outline:2px solid alpha(var(--accent-color),0.6);outline-offset:1px;}");   // its box, which has the corners
   sheet.append(".zapp-area{padding:8px 0 0 8px;}.zapp-bare,.zapp-bare>text{min-height:0;padding:0;background:none;border:none;box-shadow:none;outline:none;}.zapp-bare:disabled{filter:none;}");
   sheet.append("entry.zapp-bare>text,textview.zapp-bare{padding:var(--zapp-inside);}");   // not on the entry, whose padding takes no click
+  sheet.append("entry.zapp-bare>image{margin:0 8px 0 0;}");   // a password's eye, inside the box
   sheet.append(".zapp-ring{color:var(--accent-bg-color);}");
   sheet.append(".zapp-press:disabled label{filter:none;}");   // its box dims it, as on macOS and Windows; so a bare field
   let index: usize = 0;

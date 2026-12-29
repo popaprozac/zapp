@@ -651,10 +651,9 @@ export class MacWindow implements NativeWindow {
     return id;
   }
 
-  function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
-    let control = new EditableField(WebKit.NSMakeRect(0, 0, 0, 0));
+  function addTextField(inout this, parent: ViewId, password: boolean, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
     const listener = new EditListener({ run: edited });
-    control.listen(listener);
+    const control = password ? hiddenField(listener) : editableField(listener);
     const id = this.add(parent, control, false);
     this.edits.push(new Kept<EditListener>({ view: id.index, item: listener }));
     // AppKit sends a field's action on Return only. Without onSubmit, Return
@@ -1133,7 +1132,10 @@ export class MacWindow implements NativeWindow {
       }
       return;
     }
-    this.views[view.index].accessibilityLabel = copy label;
+    const native = this.views[view.index];
+    const area = textViewIn(native);
+    if (area != null) nameView(area, in label);   // not its scroll view
+    else nameView(native, in label);
   }
 
   function setFieldText(view: ViewId, in text: String): void {
@@ -1380,8 +1382,8 @@ export class MacWindow implements NativeWindow {
 
   function setBare(view: ViewId, in padding: Insets): void {
     const native = this.views[view.index];
-    if (native instanceof EditableField) {
-      native.bare(in padding);
+    if (native instanceof WebKit.NSTextField) {
+      bareField(native, in padding);
       native.font = this.fontOf(Font.text(TextStyle.body));
     }
     const area = textViewIn(native);
@@ -2959,8 +2961,8 @@ function pressPrimary(field: WebKit.NSTextField): void {
 class EditableField extends WebKit.NSTextField {
   private edited: Option<Weak<EditListener>>;
 
-  constructor(frame: WebKit.NSRect) {
-    super.initWithFrame(frame);
+  constructor() {
+    super.initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
     this.edited = Option.none;
   }
 
@@ -2968,91 +2970,196 @@ class EditableField extends WebKit.NSTextField {
     this.edited = Option.some(weak edited);
   }
 
-  // Without its frame, its text `padding` inside it.
-  function bare(in padding: Insets): void {
-    const now = this.cell;
-    if (now instanceof PaddedCell) {
-      let own = now;
-      own.pad(in padding);
-      this.invalidateIntrinsicContentSize();
-      this.needsDisplay = true;
-      return;
-    }
-    let cell = new PaddedCell();
-    cell.pad(in padding);
-    if (now instanceof WebKit.NSTextFieldCell) {
-      cell.wraps = now.wraps;
-      cell.scrollable = now.scrollable;
-      cell.target = now.target;
-      cell.action = now.action;
-    }
-    cell.editable = true;
-    cell.focusRingType = WebKit.NSFocusRingTypeNone;
-    this.cell = cell;
+  override function textDidChange(in notification: WebKit.NSNotification): void as "textDidChange:" {
+    super.textDidChange(notification);
+    const edited = copy this.edited;
+    const text: String = this.stringValue;
+    tellEdit(in edited, in text);
+  }
+}
+
+// The same for a password. AppKit's class for one shows dots in place of its
+// text, and won't copy it.
+@thread(main)
+class HiddenField extends WebKit.NSSecureTextField {
+  private edited: Option<Weak<EditListener>>;
+
+  constructor() {
+    super.initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
+    this.edited = Option.none;
+  }
+
+  function listen(inout this, edited: EditListener): void {
+    this.edited = Option.some(weak edited);
   }
 
   override function textDidChange(in notification: WebKit.NSNotification): void as "textDidChange:" {
     super.textDidChange(notification);
-    match (in this.edited) {
-      some(link) => {
-        const upgraded = attempt link.upgrade();
-        match (upgraded) {
-          success(listener) => {
-            const text: String = this.stringValue;
-            listener.call(in text);
-          }
-          failure(error) => {}
-        }
-      }
-      none => {}
-    }
+    const edited = copy this.edited;
+    const text: String = this.stringValue;
+    tellEdit(in edited, in text);
   }
 }
 
-// A text field's cell with room around its text.
+@thread(main)
+function editableField(edited: EditListener): WebKit.NSTextField {
+  let field = new EditableField();
+  field.listen(edited);
+  return field;
+}
+
+@thread(main)
+function hiddenField(edited: EditListener): WebKit.NSTextField {
+  let field = new HiddenField();
+  field.listen(edited);
+  return field;
+}
+
+@thread(main)
+function tellEdit(in edited: Option<Weak<EditListener>>, in text: String): void {
+  match (in edited) {
+    some(link) => {
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(listener) => listener.call(in text);
+        failure(error) => {}
+      }
+    }
+    none => {}
+  }
+}
+
+// The field without its frame, its text `padding` inside it.
+@thread(main)
+function bareField(field: WebKit.NSTextField, in padding: Insets): void {
+  const now = field.cell;
+  if (now instanceof PaddedCell) {
+    let own = now;
+    own.pad(in padding);
+  } else if (now instanceof HiddenCell) {
+    let own = now;
+    own.pad(in padding);
+  } else if (field instanceof HiddenField) {
+    let cell = new HiddenCell();
+    cell.pad(in padding);
+    changeCell(field, cell);
+  } else {
+    let cell = new PaddedCell();
+    cell.pad(in padding);
+    changeCell(field, cell);
+  }
+  field.invalidateIntrinsicContentSize();
+  field.needsDisplay = true;
+}
+
+@thread(main)
+function changeCell(field: WebKit.NSTextField, cell: WebKit.NSTextFieldCell): void {
+  const now = field.cell;
+  if (now instanceof WebKit.NSTextFieldCell) {
+    cell.wraps = now.wraps;
+    cell.scrollable = now.scrollable;
+    cell.target = now.target;
+    cell.action = now.action;
+    cell.accessibilityLabel = now.accessibilityLabel;
+  }
+  cell.editable = true;
+  cell.focusRingType = WebKit.NSFocusRingTypeNone;
+  field.cell = cell;
+}
+
+// Most AppKit controls are their cell to a screen reader, which doesn't take
+// the view's label.
+@thread(main)
+function nameView(view: WebKit.NSView, in label: String): void {
+  if (view instanceof WebKit.NSControl) {
+    const shown = WebKit.NSAccessibilityUnignoredDescendant(view);
+    if (shown instanceof WebKit.NSCell) {
+      if (label == "") shown.accessibilityLabel = null;
+      else shown.accessibilityLabel = copy label;
+      return;
+    }
+  }
+  if (label == "") view.accessibilityLabel = null;
+  else view.accessibilityLabel = copy label;
+}
+
+// The room around a field's text. AppKit starts the text 2 points inside its
+// own rectangle.
+function roomFor(in padding: Insets): WebKit.NSEdgeInsets {
+  const left = padding.left > 2 ? f64(padding.left) - 2 : f64(0);
+  const right = padding.right > 2 ? f64(padding.right) - 2 : f64(0);
+  return WebKit.NSEdgeInsetsMake(f64(padding.top), left, f64(padding.bottom), right);
+}
+
+function inside(rect: WebKit.NSRect, room: WebKit.NSEdgeInsets): WebKit.NSRect {
+  return WebKit.NSMakeRect(rect.origin.x + room.left, rect.origin.y + room.top, rect.size.width - room.left - room.right, rect.size.height - room.top - room.bottom);
+}
+
+function around(text: WebKit.NSSize, room: WebKit.NSEdgeInsets): WebKit.NSSize {
+  return WebKit.NSMakeSize(text.width + room.left + room.right, text.height + room.top + room.bottom);
+}
+
+// A text field's cell with that room.
 @thread(main)
 class PaddedCell extends WebKit.NSTextFieldCell {
-  private left: f64;
-  private top: f64;
-  private right: f64;
-  private bottom: f64;
+  private room: WebKit.NSEdgeInsets;
 
   constructor() {
     super.initTextCell("");
-    this.left = 0;
-    this.top = 0;
-    this.right = 0;
-    this.bottom = 0;
+    this.room = WebKit.NSEdgeInsetsMake(0, 0, 0, 0);
   }
 
-  // AppKit starts a field's text 2 points inside its own rectangle.
   function pad(inout this, in padding: Insets): void {
-    this.left = padding.left > 2 ? f64(padding.left) - 2 : f64(0);
-    this.top = f64(padding.top);
-    this.right = padding.right > 2 ? f64(padding.right) - 2 : f64(0);
-    this.bottom = f64(padding.bottom);
-  }
-
-  private function inner(rect: WebKit.NSRect): WebKit.NSRect {
-    return WebKit.NSMakeRect(rect.origin.x + this.left, rect.origin.y + this.top, rect.size.width - this.left - this.right, rect.size.height - this.top - this.bottom);
+    this.room = roomFor(in padding);
   }
 
   override function drawingRectForBounds(rect: WebKit.NSRect): WebKit.NSRect as "drawingRectForBounds:" {
-    return super.drawingRectForBounds(this.inner(rect));
+    return super.drawingRectForBounds(inside(rect, this.room));
   }
 
   // The text being typed is AppKit's shared editor, put over the field.
   override function editWithFrame(rect: WebKit.NSRect, in view: WebKit.NSView, in editor: WebKit.NSText, in delegate: objc.Object | null, in event: WebKit.NSEvent | null): void as "editWithFrame:inView:editor:delegate:event:" {
-    super.editWithFrame(this.inner(rect), inView: view, editor: editor, delegate: delegate, event: event);
+    super.editWithFrame(inside(rect, this.room), inView: view, editor: editor, delegate: delegate, event: event);
   }
 
   override function selectWithFrame(rect: WebKit.NSRect, in view: WebKit.NSView, in editor: WebKit.NSText, in delegate: objc.Object | null, start: isize, length: isize): void as "selectWithFrame:inView:editor:delegate:start:length:" {
-    super.selectWithFrame(this.inner(rect), inView: view, editor: editor, delegate: delegate, start: start, length: length);
+    super.selectWithFrame(inside(rect, this.room), inView: view, editor: editor, delegate: delegate, start: start, length: length);
   }
 
   override function cellSizeForBounds(rect: WebKit.NSRect): WebKit.NSSize as "cellSizeForBounds:" {
-    const text = super.cellSizeForBounds(rect);
-    return WebKit.NSMakeSize(text.width + this.left + this.right, text.height + this.top + this.bottom);
+    return around(super.cellSizeForBounds(rect), this.room);
+  }
+}
+
+// The same for a password, whose cell is a class of AppKit's own.
+@thread(main)
+class HiddenCell extends WebKit.NSSecureTextFieldCell {
+  private room: WebKit.NSEdgeInsets;
+
+  constructor() {
+    super.initTextCell("");
+    this.room = WebKit.NSEdgeInsetsMake(0, 0, 0, 0);
+  }
+
+  function pad(inout this, in padding: Insets): void {
+    this.room = roomFor(in padding);
+  }
+
+  override function drawingRectForBounds(rect: WebKit.NSRect): WebKit.NSRect as "drawingRectForBounds:" {
+    return super.drawingRectForBounds(inside(rect, this.room));
+  }
+
+  // The text being typed is AppKit's shared editor, put over the field.
+  override function editWithFrame(rect: WebKit.NSRect, in view: WebKit.NSView, in editor: WebKit.NSText, in delegate: objc.Object | null, in event: WebKit.NSEvent | null): void as "editWithFrame:inView:editor:delegate:event:" {
+    super.editWithFrame(inside(rect, this.room), inView: view, editor: editor, delegate: delegate, event: event);
+  }
+
+  override function selectWithFrame(rect: WebKit.NSRect, in view: WebKit.NSView, in editor: WebKit.NSText, in delegate: objc.Object | null, start: isize, length: isize): void as "selectWithFrame:inView:editor:delegate:start:length:" {
+    super.selectWithFrame(inside(rect, this.room), inView: view, editor: editor, delegate: delegate, start: start, length: length);
+  }
+
+  override function cellSizeForBounds(rect: WebKit.NSRect): WebKit.NSSize as "cellSizeForBounds:" {
+    return around(super.cellSizeForBounds(rect), this.room);
   }
 }
 

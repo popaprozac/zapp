@@ -335,6 +335,28 @@ test "a fit row in an overflowing row shrinks its own children" {
   expect(got).toEqual("0,0,70,30 0,0,70,30 70,0,30,10");
 }
 
+test "a container that keeps its size doesn't give way, also in a fit row; its maximum still cuts it" {
+  const outer = Node.container(Style({ stack: Stack.row, width: Length.fixed(100) }));
+  const inner = Node.container(Style({ stack: Stack.row }));
+  let button = Node.container(Style({ stack: Stack.row, padding: Insets.axes(5, 0) }));
+  const title = wrapping(50, 10);
+  const text = wrapping(120, 10);
+  button.append(title);
+  inner.append(button);
+  outer.append(inner);
+  outer.append(text);
+  layout(outer, Proposal(), 1);
+  const before = `${framed(button)} ${framed(text)}`;
+  expect(before).toEqual("0,0,33,30 33,0,67,20");
+  button.keepSize();
+  layout(outer, Proposal(), 1);
+  const kept = `${framed(button)} ${framed(text)}`;
+  expect(kept).toEqual("0,0,60,10 60,0,40,30");
+  button.setStyle(Style({ stack: Stack.row, padding: Insets.axes(5, 0), maxWidth: 35 }));
+  layout(outer, Proposal(), 1);
+  expect(framed(button)).toEqual("0,0,35,20");
+}
+
 test "a fit child wider than its column wraps to the column's width" {
   const column = Node.container(Style({ stack: Stack.column, width: Length.fixed(100) }));
   const long = wrapping(250, 10);

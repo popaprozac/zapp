@@ -9,11 +9,12 @@ export struct FormRowProps {
   children: Array<View>;
 }
 
-// A label, then its field or controls, on as many lines as they need.
+// A label, then its field or controls, on as many lines as they need. A screen
+// reader calls them by the label too.
 export function FormRow(props: FormRowProps): View {
   const { label, labelWidth, children } = move props;
   return (
-    Row({ style: move () => Style({ width: Length.grow(1), gap: 10, alignY: Align.center }), children: Array<View>(
+    Row({ label: move () => zxRead(label()), style: move () => Style({ width: Length.grow(1), gap: 10, alignY: Align.center }), children: Array<View>(
       Text({ style: move () => Style({ width: Length.fixed(labelWidth) }), value: move () => zxRead(label()) }),
       Row({ style: move () => Style({ width: Length.grow(1), gap: 10, wrap: true, alignY: Align.center }), children: children }),
     ) })

@@ -141,7 +141,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, asking its windows before the user logs out, and updates (`zapp/updates`) | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
 
 - `core.h` defines the functions `src/shared/native.h` declares, `island.h`
   has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
@@ -282,7 +282,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 | `WebView` with its bridge, storage, zoom, scripts, reload, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, and asking its windows before the user logs out | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
 | `zapp dev`, `zapp build`, `zapp package` | Updates |
 
 - It is all Z. `desk.zs` keeps the windows and their views by number,
@@ -292,7 +292,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   other programs over D-Bus, `tray.zs` the tray, `dock.zs` the
   dock's badge and menu, `dbusmenu.zs` the menus both hand the desktop, `notices.zs` the notifications,
   `globals.zs` the global shortcuts, `opened.zs` links and the app's one copy,
-  `session.zs` logging out,
+  `session.zs` logging out, `sleep.zs` sleeping and waking,
   `answers.zs` what a page's requests get, from the app's files or a dev server,
   and `app.zs` the app's id, link schemes, name and folder.
   `native.zs` exports what `src/shared/native.h` lists. `look.zs`, `notice.zs`,
@@ -701,15 +701,23 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   front, and `appearance()`, `Appearance.light` or `.dark`, are tracked like
   the screens. `app.onSleep(() => ...)` runs before the computer sleeps and
   `app.onWake(() => ...)` after it wakes; the last call of each wins and the
-  app settles after. The host reports all of them through
+  app settles after. The host reports the first two through
   `Host.listenSystem`. The macOS backend hears active and inactive from the
-  app delegate, sleep and wake from `NSWorkspace`'s notification center,
-  and the appearance from the system's `AppleInterfaceThemeChangedNotification`
+  app delegate, and the appearance from the system's
+  `AppleInterfaceThemeChangedNotification`
   on the distributed center, reading `NSApp.effectiveAppearance` on the next
   pass of the main queue, since AppKit's own change has no notification
   (only KVO, which Z can't observe yet). A page has these from the web
   platform already: `prefers-color-scheme`, focus and blur, and
   `window.screen`.
+- Sleep and wake come through `Host.listenSleep`, which is called once, by an
+  app that sets a handler for either. macOS tells them through `NSWorkspace`'s
+  notification center and Windows with `WM_POWERBROADCAST`. On Linux it is
+  logind, on the system bus: the app holds one of its delay locks while the
+  computer is awake, so that `onSleep` runs before it sleeps, and lets go when
+  the handler returns. logind waits five seconds at most, unless it's set
+  otherwise. Without logind neither handler is called, and the app logs that
+  once.
 - A window can have a `Sidebar` and an `Inspector`, panes before and after
   its content, and a `toolbar`. In markup they are the window's first and
   last children; in Z, `Window({ sidebar: Sidebar({ ... }), inspector:
@@ -947,7 +955,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   what it last showed (nothing, the first time), and a closure that can't
   throw is accepted too. Handlers (`onPress`), builders (`Show`'s `child`),
   and `contextMenu` don't take `try`. `TextField` takes a
-  `Signal<String>`: edits set it, and sets show in the field. The form
+  `Signal<String>`: edits set it, and sets show in the field. With `kind:
+  FieldKind.password` it shows dots in place of its text; Windows and Linux
+  add an eye that shows it. The form
   controls are two-way the same way: `Checkbox` and `Switch` take a
   `Signal<boolean>`, `Slider` a `Signal<f64>` between its reactive `min`
   and `max` (0 to 1 by default) that updates as the knob drags, and `Picker` (a pop-up
@@ -968,6 +978,13 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `label` is for screen readers, and a Text beside it shows one. `Progress`
   only displays: `value: () => f64` from 0 to 1, or, without one, an
   indeterminate bar or spinner (`kind`) that animates.
+- Every form control but `Checkbox`, whose `title` is its name, has a `label`,
+  what a screen reader calls it. One without takes the `label` of the nearest
+  `Row` or `Column` around it that has one, also when it's mounted later, as
+  in a `Show`. `FormRow` gives its row the label it shows, so a control in one
+  needs none. A placeholder isn't a name: it goes once there's text.
+- `enabled` turns a control off, reactively: it's dimmed, and takes no click,
+  typing or focus.
 - `style: () => Style` is how a view is laid out: its size, and a container's
   padding, gap and alignment. It is reactive like the other props: when a
   signal it reads changes, the views that move get new frames, a step at a
@@ -1140,7 +1157,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   shape kept), `fill` (covers the frame, its shape kept, and what overflows
   is cut), `stretch` (its shape changed), or `none` (its own size, centered,
   and what overflows is cut). A new source, or a new font for an icon,
-  remeasures it. A screen reader skips an image until it has a `label`. A
+  remeasures it. A screen reader skips an image until it has a `label`; GTK
+  has no way to say that, so on Linux one without is read as an image with no
+  name. A
   file that's missing or isn't an image, or a name the platform doesn't have,
   shows nothing and logs a line; a `Symbol` with no name for the platform
   shows nothing. On macOS an image is an `NSImageView`
@@ -1575,7 +1594,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   | `Button` | push NSButton; borderless when plain; a `Pressable` when Zapp draws it | fit |
   | `Pressable` | NSView holding a flipped NSView that fills it | fit (layout) |
   | `DropTarget` | NSView registered for file URLs, holding a flipped NSView that fills it | fit (layout) |
-  | `TextField` | NSTextField; without its frame, in a painted flipped NSView, when it has a box | grow in width, fit in height |
+  | `TextField` | NSTextField, for a password NSSecureTextField; without its frame, in a painted flipped NSView, when it has a box | grow in width, fit in height |
   | `Checkbox` | NSButton, switch type; a `Pressable` when Zapp draws it | fit |
   | `Switch` | NSSwitch; a `Pressable` when Zapp draws it | fit |
   | `Slider` | horizontal, continuous NSSlider | grow in width, fit in height |
@@ -1749,7 +1768,7 @@ const toasts = new Toasts();
 | Component | Props |
 |---|---|
 | `Card` | `title` and `detail`, both optional, over its children in a column |
-| `FormRow` | `label`, in a column of `labelWidth` (90), beside its children, which wrap |
+| `FormRow` | `label`, in a column of `labelWidth` (90), beside its children, which wrap; a screen reader calls the controls in it by that label |
 | `Disclosure` | `title`, and `open`, an optional two-way signal; its child is made each time it opens |
 | `Badge` | its text, and `tint`: solid with one, quiet without |
 | `ToastArea` | `toasts`, a `Toasts`, shown over its children at the bottom |
@@ -2146,7 +2165,8 @@ const placed = search.frame();
   their minimum and the `fit` children shrink: each is offered a share of
   the space left, by its ideal size, and text wraps to its share. A child
   whose content can't fit its share, such as a button, keeps its content
-  size and the rest share again. `fixed` children never shrink; what still
+  size and the rest share again, and so does a container after `keepSize()`,
+  as a button that Zapp draws. `fixed` children never shrink; what still
   doesn't fit overflows at the end, and the host clips.
 - A `fit` child larger than the space across its row or column, or in an
   overlay, is offered that space the same way.

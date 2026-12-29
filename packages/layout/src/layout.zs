@@ -124,6 +124,7 @@ export class Node {
   internal fillWidth: Length;   // fill's
   internal fillHeight: Length;
   internal wholeWidth: boolean;
+  internal keeps: boolean;      // keepSize's
   internal measure: Option<Measure>;
   internal children: Array<Node>;
   // What layout places: the children, with each fragment's children in its
@@ -153,6 +154,7 @@ export class Node {
     this.fillWidth = Length.fit;
     this.fillHeight = Length.fit;
     this.wholeWidth = false;
+    this.keeps = false;
     this.measure = measure;
     this.children = Array<Node>();
     this.laid = Array<Node>();
@@ -206,6 +208,13 @@ export class Node {
     this.fillHeight = height;
     this.wholeWidth = wholeWidth;
     this.restyle();
+  }
+
+  // Keeps the node's content size on its fit axes in a parent too small for it,
+  // as a leaf does whose content can't shrink, such as a platform's button.
+  function keepSize(inout this): void {
+    this.keeps = true;
+    this.markDirty();
   }
 
   private function restyle(inout this): void {
@@ -644,6 +653,7 @@ function sizeChild(child: Node, row: boolean, main: Option<f32>, innerCross: Opt
 @thread(main)
 function sizeWithin(child: Node, proposal: Proposal, space: Proposal): Size {
   const size = sizeOf(child, proposal);
+  if (child.keeps) return size;
   const style = child.styled;
   const width = overflowed(style.width, size.width, space.width);
   const height = overflowed(style.height, size.height, space.height);
@@ -670,7 +680,7 @@ function shrinkFits(
   let index: usize = 0;
   while (index < count) {
     const childStyle = children[index].styled;
-    frozen.push(growing[index] || !isFit(row ? childStyle.width : childStyle.height));
+    frozen.push(growing[index] || children[index].keeps || !isFit(row ? childStyle.width : childStyle.height));
     index = index + 1;
   }
   let available: f32 = 0;

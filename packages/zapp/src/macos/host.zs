@@ -106,10 +106,17 @@ export class MacHost implements Host {
     return new MacTray(clicked);
   }
 
-  // Active and the displays come to the app delegate listenApp set; sleep
-  // and wake to the workspace's center; the appearance to the distributed
+  function listenSleep(inout this, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void {
+    const queue = WebKit.NSOperationQueue.mainQueue;
+    const workspace = WebKit.NSWorkspace.sharedWorkspace.notificationCenter;
+    this.sleepObserver = workspace.addObserverForName(WebKit.NSWorkspaceWillSleepNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => sleeping());
+    this.wakeObserver = workspace.addObserverForName(WebKit.NSWorkspaceDidWakeNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => woke());
+  }
+
+  // Active and the displays come to the app delegate listenApp set; the
+  // contrast to the workspace's center; the appearance to the distributed
   // center.
-  function listenSystem(inout this, changed: @thread(main) () => void, sleeping: @thread(main) () => void, woke: @thread(main) () => void): void {
+  function listenSystem(inout this, changed: @thread(main) () => void): void {
     match (in this.events) {
       some(events) => {
         let live = events;
@@ -119,8 +126,6 @@ export class MacHost implements Host {
     }
     const queue = WebKit.NSOperationQueue.mainQueue;
     const workspace = WebKit.NSWorkspace.sharedWorkspace.notificationCenter;
-    this.sleepObserver = workspace.addObserverForName(WebKit.NSWorkspaceWillSleepNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => sleeping());
-    this.wakeObserver = workspace.addObserverForName(WebKit.NSWorkspaceDidWakeNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => woke());
     const contrasts = changed;
     this.contrastObserver = workspace.addObserverForName(WebKit.NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => contrasts());
     // shortcut: AppKit has no notification for effectiveAppearance changing,

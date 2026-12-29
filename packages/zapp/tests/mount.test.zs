@@ -9,7 +9,7 @@ import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageS
 import { Icon } from "../src/icon.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Errored, Image, List, Loading, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView, WebViewRef } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Errored, FieldKind, Image, List, Loading, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView, WebViewRef } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 import { focusOnIn } from "../src/zapp.zs";
 
@@ -430,7 +430,7 @@ test "a view that goes keeps its focused signal, and takes focus when it comes b
   expect(log.take()).toEqual("remove 2");
   open.set(true);
   rt.flush();
-  expect(log.take()).toEqual("field 3 in 1\nfield 3 = \nfocus 3 true");
+  expect(log.take()).toEqual("field 3 in 1\nfield 3 = \nenabled 3 = true\nfocus 3 true");
 }
 
 enum Field {
@@ -1207,6 +1207,58 @@ test "a text field's placeholder, a tab's label and a page's zoom change with th
   zoom.set(1.25);
   rt.flush();
   expect(log.takeStarting(in watched)).toEqual("placeholder 2 = Search 4 notes\ntab label 4 = Inbox (4)\nzoom 5 = 1.25");
+}
+
+@thread(main)
+test "a control is called by its own label, or by the row's around it, also when it's mounted later" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const name = rt.signal("Volume");
+  const more = rt.signal(false);
+  const level = rt.signal(f64(1));
+  const content: View = Column({
+    children: Array<View>(
+      Row({
+        label: Option.some(move (): String => name.get()),
+        children: Array<View>(
+          Slider({ value: level }),
+          Stepper({ value: level, label: Option.some((): String => "Fine volume") }),
+          Show({ when: move () => more.get(), child: move (): View => TextField({ value: rt.signal("") }) }),
+        ),
+      }),
+      Slider({ value: level }),
+    ),
+  });
+  let tree = started(window, log, rt, in content);
+  const watched = Array<String>("label");
+  expect(log.takeStarting(in watched)).toEqual("label 3 = Volume\nlabel 4 = Fine volume");
+  more.set(true);
+  rt.flush();
+  expect(log.takeStarting(in watched)).toEqual("label 6 = Volume");
+  name.set("Loudness");
+  rt.flush();
+  expect(log.takeStarting(in watched)).toEqual("label 3 = Loudness\nlabel 6 = Loudness");
+}
+
+@thread(main)
+test "a password field is another control, and a field can be turned off" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const open = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      TextField({ value: rt.signal("ada"), enabled: move () => open.get() }),
+      TextField({ value: rt.signal("secret"), kind: FieldKind.password }),
+    ),
+  });
+  let tree = started(window, log, rt, in content);
+  const watched = Array<String>("password", "enabled");
+  expect(log.takeStarting(in watched)).toEqual("password 3\nenabled 2 = false\nenabled 3 = true");
+  open.set(true);
+  rt.flush();
+  expect(log.takeStarting(in watched)).toEqual("enabled 2 = true");
 }
 
 @thread(main)

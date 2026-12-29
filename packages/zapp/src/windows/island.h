@@ -282,8 +282,11 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
   }
   if (h->kind == ZAPP_EDITED) {
     ITextBox *field = WIN_AS(ITextBox, sender);
+    IPasswordBox *hidden = WIN_AS(IPasswordBox, sender);
     HSTRING text = NULL;
-    field->v->get_Text(field, &text);
+    if (field) field->v->get_Text(field, &text);
+    if (hidden) hidden->v->get_Password(hidden, &text);
+    win_release(hidden);
     win_release(field);
     wchar_t *lines = _wcsdup(win_ro.read(text, NULL));
     win_ro.drop(text);
@@ -531,7 +534,7 @@ static void win_element_add(win_window *w, int32_t view) {
   void *element = NULL;
   Windows_Foundation_EventRegistrationToken token;
   if (kind == ZAPP_CONTAINER) element = win_new_canvas();
-  if (kind == ZAPP_TEXT || kind == ZAPP_GLYPH) {
+  if (kind == ZAPP_TEXT) {
     element = win_new(L"Microsoft.UI.Xaml.Controls.TextBlock");
     ITextBlock *text = WIN_AS(ITextBlock, element);
     text->v->put_TextWrapping(text, 2 /* Wrap */);
@@ -563,7 +566,14 @@ static void win_element_add(win_window *w, int32_t view) {
     win_handler_drop(edited);
     win_release(field);
   }
-  if (kind == ZAPP_FIELD) {
+  if (kind == ZAPP_PASSWORD) {
+    IPasswordBox *field = WIN_AS(IPasswordBox, element);
+    win_handler *edited = win_handler_make(&win_control_table, &ID_RoutedEventHandler, ZAPP_EDITED, w->number, view);
+    field->v->add_PasswordChanged(field, edited, &token);
+    win_handler_drop(edited);
+    win_release(field);
+  }
+  if (kind == ZAPP_FIELD || kind == ZAPP_PASSWORD) {
     IUIElement *item = WIN_AS(IUIElement, element);
     win_handler *key = win_handler_make(&win_control_table, &ID_KeyEventHandler, ZAPP_SUBMITTED, w->number, view);
     item->v->add_KeyDown(item, key, &token);
@@ -761,6 +771,10 @@ static inline void zapp_text(int32_t window, int32_t view, const char *text) {
     ITextBox *field = WIN_AS(ITextBox, v->element);
     field->v->put_Text(field, value);
     win_release(field);
+  } else if (v->kind == ZAPP_PASSWORD) {
+    IPasswordBox *field = WIN_AS(IPasswordBox, v->element);
+    field->v->put_Password(field, value);
+    win_release(field);
   } else {
     void *title = NULL;
     IContentControl *button = WIN_AS(IContentControl, v->element);
@@ -781,11 +795,14 @@ static inline void zapp_text(int32_t window, int32_t view, const char *text) {
 }
 static inline void zapp_placeholder(int32_t window, int32_t view, const char *text) {
   win_view *v = win_at(win_find(window), view);
-  ITextBox *field = v ? WIN_AS(ITextBox, v->element) : NULL;
-  if (!field) return;
+  if (!v || !v->element) return;
+  ITextBox *field = WIN_AS(ITextBox, v->element);
+  IPasswordBox *hidden = WIN_AS(IPasswordBox, v->element);
   HSTRING value = win_string_utf8(text);
-  field->v->put_PlaceholderText(field, value);
+  if (field) field->v->put_PlaceholderText(field, value);
+  if (hidden) hidden->v->put_PlaceholderText(hidden, value);
   win_ro.drop(value);
+  win_release(hidden);
   win_release(field);
 }
 // The size it wants when `available` wide; 0 for any width.
