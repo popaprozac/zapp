@@ -31,8 +31,8 @@ export function zapp_notice_show(in id: String, in notice: String): String {
   const text = textIn(in said, 1);
   const actions = textsIn(in said, 2);
   if (starts()) {
-    // KDE shows its own logo for one without a picture. GNOME shows the app's icon anyway.
-    const picture = onDesktop("KDE") ? appIcon() : "";
+    // GNOME shows the app's icon anyway. Others show their own picture for one without: KDE's logo, Cinnamon's light bulb.
+    const picture = onDesktop("GNOME") ? "" : appIcon();
     const given = portalNotice(in id, in title, in text, in actions, in picture);
     const asks = portal();
     if (asks != null) {
