@@ -1998,7 +1998,7 @@ test "onCloseRequest keeps a window open until it answers, for a close, a quit a
   let app = App.withHost(host);
   const rt = app.runtime();
   const closes = rt.signal(0);
-  let asked = new Asked({ senders: Array<OneshotSender<boolean>>() });
+  let asked = new Asked({ senders: Array<OneshotSender<boolean>>(), heard: 0 });
   const asks = asked;
   const draft: View = Text({ value: () => "Draft" });
   const other: View = Text({ value: () => "Other" });
@@ -2048,15 +2048,23 @@ test "onCloseRequest keeps a window open until it answers, for a close, a quit a
 @thread(main)
 class Asked {
   senders: Array<OneshotSender<boolean>>;
+  heard: usize;   // how many answers have arrived
 
   function answer(agreed: boolean): void {
+    const before = this.heard;
     const sent = attempt this.senders[this.senders.length - 1].send(agreed);
     match (sent) {
       success => {}
       failure(_) => {}
     }
-    // shortcut: a short run of the run loop resumes the ask, as main's work
-    // runs there; use thread.drainMain() once it works under z test.
+    // shortcut: runs the run loop, where main's work runs, until the ask has
+    // resumed and a little longer for what follows it; use thread.drainMain()
+    // once it works under z test.
+    let turns = 0;
+    while (this.heard == before && turns < 250) {
+      AppKit.NSRunLoop.currentRunLoop.runUntilDate(AppKit.NSDate.dateWithTimeIntervalSinceNow(0.02));
+      turns = turns + 1;
+    }
     AppKit.NSRunLoop.currentRunLoop.runUntilDate(AppKit.NSDate.dateWithTimeIntervalSinceNow(0.02));
   }
 }
@@ -2068,6 +2076,7 @@ async function waitFor(asked: Asked): boolean {
   let live = asked;
   live.senders.push(sender);
   const got = await receiver.receive();
+  live.heard = live.heard + 1;
   return got ?? false;
 }
 
