@@ -27,9 +27,10 @@ test "a notification's buttons can't pass for a click on it" {
 
 test "the portal hands back the part that was clicked" {
   const none = Array<String>("default", "");
-  expect(portalNotice("a", "T", "", in none)).toEqual("('a', {'title': <'T'>, 'body': <''>, 'default-action': <'app.notification'>, 'default-action-target': <'1:a'>})");
+  expect(portalNotice("a", "T", "", in none, "")).toEqual("('a', {'title': <'T'>, 'body': <''>, 'default-action': <'app.notification'>, 'default-action-target': <'1:a'>})");
   const one = Array<String>("default", "", "=done", "It's done");
-  expect(portalNotice("a", "T", "", in one)).toEqual("('a', {'title': <'T'>, 'body': <''>, 'default-action': <'app.notification'>, 'default-action-target': <'1:a'>, 'buttons': <[{'label': <'It\\'s done'>, 'action': <'app.notification'>, 'target': <'1:adone'>}]>})");
+  expect(portalNotice("a", "T", "", in one, "")).toEqual("('a', {'title': <'T'>, 'body': <''>, 'default-action': <'app.notification'>, 'default-action-target': <'1:a'>, 'buttons': <[{'label': <'It\\'s done'>, 'action': <'app.notification'>, 'target': <'1:adone'>}]>})");
+  expect(portalNotice("a", "T", "", in none, "/opt/a's/a.png")).toEqual("('a', {'title': <'T'>, 'body': <''>, 'default-action': <'app.notification'>, 'default-action-target': <'1:a'>, 'icon': <('themed', <['/opt/a\\'s/a.png']>)>})");
   expect(quotedList(in one)).toEqual("['default', '', '=done', 'It\\'s done']");
   expect(actionIn("default")).toEqual("");
   expect(actionIn("=default")).toEqual("default");

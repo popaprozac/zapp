@@ -99,8 +99,8 @@ function area(window: i32, view: i32): gnome.GObject {
 function stepper(window: i32, view: i32): gnome.GObject {
   const made = gnome.gtk_box_new_with_role(gnome.GTK_ACCESSIBLE_ROLE_GROUP);
   gnome.gtk_widget_add_css_class(made, "linked");
-  const less = gnome.gtk_button_new_from_icon_name("list-remove-symbolic");
-  const more = gnome.gtk_button_new_from_icon_name("list-add-symbolic");
+  const less = gnome.gtk_button_new_from_icon_name("value-decrease-symbolic");
+  const more = gnome.gtk_button_new_from_icon_name("value-increase-symbolic");
   gnome.gtk_accessible_update_text(less, gnome.GTK_ACCESSIBLE_PROPERTY_LABEL, "Decrease");
   gnome.gtk_accessible_update_text(more, gnome.GTK_ACCESSIBLE_PROPERTY_LABEL, "Increase");
   gnome.gtk_button_on_clicked(less, move (self) => picked(window, view, -1));

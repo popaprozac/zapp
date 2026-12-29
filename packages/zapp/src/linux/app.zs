@@ -46,6 +46,18 @@ internal function appSchemes(): String {
   return said("url-schemes");
 }
 
+// Its icon, app.icon in zapp.json, which zapp puts there too, or "".
+internal function appIcon(): String {
+  const file = `${beside()}/${appId()}.png`;
+  return gnome.g_file_test(file, gnome.G_FILE_TEST_EXISTS) != 0 ? file : "";
+}
+
+// Whether the desktop is `name`: "GNOME", which Ubuntu's is too, or "KDE".
+internal function onDesktop(in name: String): boolean {
+  const known = gnome.g_getenv("XDG_CURRENT_DESKTOP");
+  return known != null && String.from(known).endsWith(name);
+}
+
 // What zapp wrote in a file beside the executable, or "".
 function said(in file: String): String {
   match (attempt fs.readText(`${beside()}/${file}`)) {

@@ -205,10 +205,11 @@ declare module "gnome.h" {
   export function gdk_monitor_get_geometry(in monitor: _, out geometry: _): _;
   export function gdk_monitor_get_model(in monitor: _): _ | null { borrowed; }
   export function gdk_monitor_get_scale(in monitor: _): _;
+  export function gdk_paintable_get_intrinsic_height(in paintable: _): _;
+  export function gdk_paintable_get_intrinsic_width(in paintable: _): _;
+  export function gdk_paintable_snapshot(in paintable: _, in snapshot: _, width: _, height: _): _;
   export function gdk_seat_get_pointer(in seat: _): _ | null { borrowed; }
   export function gdk_surface_get_device_position(in surface: _, in device: _, out x: _, out y: _, out mask: _): _;
-  export function gdk_texture_get_height(in texture: _): _;
-  export function gdk_texture_get_width(in texture: _): _;
   export function gdk_texture_new_from_filename(in path: _, error: null): _ | null { owned; }
   export function gdk_texture_save_to_png(in texture: _, in filename: _): _;
   export function gdk_toplevel_begin_move(in toplevel: _, in device: _, button: _, x: _, y: _, timestamp: _): _;
@@ -377,7 +378,9 @@ declare module "gnome.h" {
   export function gtk_gesture_set_state(in gesture: _, state: _): _;
   export function gtk_gesture_single_set_button(in gesture: _, button: _): _;
   export function gtk_icon_paintable_get_file(in self: _): _ | null { owned; }
+  export function gtk_icon_paintable_new_for_file(in file: _, size: _, scale: _): _ { owned; }
   export function gtk_icon_theme_get_for_display(in display: _): _ { borrowed; }
+  export function gtk_icon_theme_get_theme_name(in self: _): _ { deinit g_free; }
   export function gtk_icon_theme_has_icon(in self: _, in icon_name: _): _;
   export function gtk_icon_theme_lookup_icon(in self: _, in icon_name: _, fallbacks: null, size: _, scale: _, direction: _, flags: _): _ { owned; }
   export function gtk_icon_theme_new(): _ { owned; }
@@ -478,7 +481,6 @@ declare module "gnome.h" {
   export function gtk_single_selection_set_can_unselect(in self: _, can_unselect: _): _;
   export function gtk_single_selection_set_selected(in self: _, position: _): _;
   export function gtk_snapshot_append_color(in snapshot: _, in color: _, in bounds: _): _;
-  export function gtk_snapshot_append_texture(in snapshot: _, in texture: _, in bounds: _): _;
   export function gtk_snapshot_new(): _ { owned; }
   export function gtk_snapshot_pop(in snapshot: _): _;
   export function gtk_snapshot_push_mask(in snapshot: _, mask_mode: _): _;
