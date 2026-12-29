@@ -19,6 +19,12 @@ export function stateFolder(): String {
   return String.from(native.zapp_data_folder());
 }
 
+// The app's id, or its .exe's name without one: what its folder is called.
+export function ownName(): String {
+  const all = settingsFolder();
+  return all.copyBytes((all.lastByteIndexOf("\\") ?? 0) + 1, all.byteLength);
+}
+
 export function serverUrl(): String {
   return String.from(native.zapp_dev_url());
 }

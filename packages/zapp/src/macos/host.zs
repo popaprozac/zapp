@@ -12,6 +12,7 @@ import { NotificationClick } from "../platform.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { addFontFile } from "./font.zs";
 import { HotKeys } from "./hotkey.zs";
+import { launchedAtLogin, opensAtLogin, setOpensAtLogin } from "./login.zs";
 import { NativeMenu, buildMenu, installMenuBar } from "./menu.zs";
 import { NotificationEvents, listen as listenToNotifications } from "./notification.zs";
 import { appearance as currentAppearance, screens as allScreens } from "./screen.zs";
@@ -70,17 +71,8 @@ export class MacHost implements Host {
     WebKit.NSApplication.sharedApplication.run();
   }
 
-  // app.stop takes effect after the current event, so post one to end the loop.
   function stop(): void {
-    const application = WebKit.NSApplication.sharedApplication;
-    application.stop(null);
-    const noModifiers = WebKit.NSEventModifierFlagCapsLock ^ WebKit.NSEventModifierFlagCapsLock;
-    const wake = WebKit.NSEvent.otherEventWithType(
-      WebKit.NSEventTypeApplicationDefined,
-      location: WebKit.NSMakePoint(0, 0), modifierFlags: noModifiers,
-      timestamp: 0, windowNumber: 0, context: null, subtype: 0, data1: 0, data2: 0
-    );
-    if (wake != null) application.postEvent(wake, atStart: true);
+    stopRunning();
   }
 
   function later(run: @thread(main) () => void): void {
@@ -90,7 +82,7 @@ export class MacHost implements Host {
   // The application's delegate. Set before run(), so a link that launches
   // the app, which AppKit hands over while it finishes launching, reaches it.
   function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
-    const events = new AppEvents({ opened: opened, openedFile: openedFile, reopened: reopened, quitting: quitting, dockMenu: null, changed: (): void => {} });
+    const events = new AppEvents({ opened: opened, openedFile: openedFile, reopened: reopened, quitting: quitting, dockMenu: null, changed: (): void => {}, launched: false, atLogin: false, awaited: false });
     const delegate = objc.adapt<WebKit.NSApplicationDelegate>(events);
     WebKit.NSApplication.sharedApplication.delegate = delegate;
     this.events = Option.some(events);
@@ -138,6 +130,32 @@ export class MacHost implements Host {
       const later = themes;
       WebKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => later());
     });
+  }
+
+  function opensAtLogin(): Option<boolean> {
+    return opensAtLogin();
+  }
+
+  function setOpensAtLogin(on: boolean): void {
+    setOpensAtLogin(on);
+  }
+
+  // macOS says so only as the app finishes launching, which takes its event
+  // loop: so that runs until then, and again in run(). What launches the app
+  // meanwhile, such as a link, waits in App.
+  function startedAtLogin(): boolean {
+    match (in this.events) {
+      some(events) => {
+        let live = events;
+        if (!live.launched) {
+          live.awaited = true;
+          this.run();
+          live.awaited = false;
+        }
+        return live.atLogin;
+      }
+      none => return false;
+    }
   }
 
   function isActive(): boolean {
@@ -261,6 +279,20 @@ internal function ownName(): String {
   return WebKit.NSProcessInfo.processInfo.processName;
 }
 
+// app.stop takes effect after the current event, so post one to end the loop.
+@thread(main)
+function stopRunning(): void {
+  const application = WebKit.NSApplication.sharedApplication;
+  application.stop(null);
+  const noModifiers = WebKit.NSEventModifierFlagCapsLock ^ WebKit.NSEventModifierFlagCapsLock;
+  const wake = WebKit.NSEvent.otherEventWithType(
+    WebKit.NSEventTypeApplicationDefined,
+    location: WebKit.NSMakePoint(0, 0), modifierFlags: noModifiers,
+    timestamp: 0, windowNumber: 0, context: null, subtype: 0, data1: 0, data2: 0
+  );
+  if (wake != null) application.postEvent(wake, atStart: true);
+}
+
 // Whether the bundle's Info.plist says LSUIElement: an app with no Dock
 // icon, which macOS starts as an accessory.
 @thread(main)
@@ -277,6 +309,17 @@ class AppEvents implements WebKit.NSApplicationDelegate {
   quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void;
   dockMenu: WebKit.NSMenu | null;   // setDockMenu's
   changed: @thread(main) () => void;   // listenSystem's
+  launched: boolean;                   // the app has finished launching
+  atLogin: boolean;                    // and macOS launched it because the user logged in
+  awaited: boolean;                    // startedAtLogin waits for that
+
+  // What launched the app is the event being handled now, and at no other time.
+  function didFinishLaunching(in notification: WebKit.NSNotification): void as "applicationDidFinishLaunching:" {
+    let events = this;
+    events.launched = true;
+    events.atLogin = launchedAtLogin();
+    if (this.awaited) stopRunning();
+  }
 
   function didBecomeActive(in notification: WebKit.NSNotification): void as "applicationDidBecomeActive:" {
     this.changed();

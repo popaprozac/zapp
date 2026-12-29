@@ -145,7 +145,7 @@ export function hexDigit(byte: u8): u8 {
   return 16;
 }
 
-function lower(text: String): String {
+internal function lower(text: String): String {
   let bytes = Array<u8>();
   let index: usize = 0;
   while (index < text.byteLength) {
