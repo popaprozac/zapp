@@ -453,13 +453,16 @@ export struct Async implements View {
 // like Solid's <Loading>. The child is built at once, hidden: a read in it
 // that waits for a value (`try x.get()` of an AsyncValue or AsyncMemo still
 // loading) holds the fallback up. A read whose load failed doesn't; put an
-// Errored around the Loading for that. Only the first load waits: after it
-// the child stays, and `pending`, if given, is true while a read in it waits
-// again. Adds no view, like Show.
+// Errored around the Loading for that. With `until`, the child waits for that
+// to be true too, for what isn't a read, such as a page. Only the first load
+// waits: after it the child stays, and `pending`, if given, is true while a
+// read in it waits again. Adds no view, like Show.
 @thread(main)
 export struct Loading implements View {
   child: @thread(main) () => View;
   fallback: @thread(main) () => View;
+  until?: @thread(main) () => boolean;
+  enter?: Enter;                         // how the fallback goes, under animate(), from over the child; at once when unset
   pending?: Signal<boolean>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -471,15 +474,21 @@ export struct Loading implements View {
     const inner = Node.fragment();
     const child = tree.mountUnder(boundary, this.child, layer, inner, 0);
     const state = new Waiting({ fallback: new Showing({ mounted: Option.none, left: Option.none }), shown: false, quiet: false });
-    const look = rt.signal<u64>(0);
+    const looks = rt.signal<u64>(0);
     const link = weak tree;
     const fallback = this.fallback;
+    const until = this.until;
+    const look = copy this.enter;
     const pending = this.pending;
     const holder = fragment;
     const waiting = state;
     tree.addEffect(move (): void => {
-      const loading = boundary.isLoading();
-      const looked = look.get();
+      const met = match (until) {
+        some(says) => says();
+        none => true;
+      };
+      const loading = boundary.isLoading() || !(met || waiting.shown);
+      const looked = looks.get();
       let now = waiting;
       if (now.shown) {
         match (in pending) {
@@ -495,19 +504,30 @@ export struct Loading implements View {
         success(live) => {
           let window = live;
           let shows = now.fallback;
+          // The child fills what the Loading does, as its fallback will.
+          const filled = holder.style();
+          let first = child.node;
+          first.fill(filled.width, filled.height);
           if (loading) {
             now.quiet = false;
-            if (!shows.shown()) shows.mounted = Option.some(window.mountLater(fallback, parent, holder, 0));
+            if (shows.shown()) return;
+            const stands = window.mountLater(fallback, parent, holder, 0);
+            window.wait(holder, stands.node, inner);
+            shows.mounted = Option.some(stands);
             return;
           }
           // Nothing waits: look once more, after the effects this look's flush
           // made, since what the child mounts as it runs may wait too.
           if (!now.quiet) {
             now.quiet = true;
-            look.update((in count: u64): u64 => count + 1);
+            looks.update((in count: u64): u64 => count + 1);
             return;
           }
-          shows.hide(inout window);
+          window.endWait(inner);
+          match (in look) {
+            some(goes) => shows.leave(inout window, Option.some(copy goes));
+            none => shows.hide(inout window);
+          }
           let into = holder;
           into.append(inner);
           window.native.setLayerHidden(layer, false);
@@ -526,6 +546,7 @@ export struct Loading implements View {
           success(live) => {
             let window = live;
             let shows = gone.fallback;
+            window.endWait(inner);
             shows.hide(inout window);
             window.unmount(in child);
             window.removeViews(layer);
@@ -2422,6 +2443,7 @@ export struct WebView implements View {
     const node = tree.leaf(page, measureNothing(), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     tree.bindPageZoom(page, this.zoom);
     tree.bindFocus(page, this.focused);
+    tree.paged = true;
     this.followLoads(inout tree, page);
     match (this.onProcessEnded) {
       some(ended) => {

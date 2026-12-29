@@ -14,7 +14,7 @@ import transforms from "QuartzCore/CATransform3D.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -24,7 +24,7 @@ import { MenuItem, Shortcut } from "../menu.zs";
 import { paneFloor, paneWidths } from "../split.zs";
 import { Covered, coveredPart } from "../titlebar.zs";
 import { ShortcutMenu, attachContextMenu, shortcutMenu, shortcutRan } from "./menu.zs";
-import { Page, openPage } from "./page.zs";
+import { Page, PageWebView, holdPage, openPage, putOff } from "./page.zs";
 import { NativePopover, makePopover } from "./popover.zs";
 import { NativeSheet, makeSheet } from "./sheet.zs";
 import { BackControls, NativeStack, makeBackControls } from "./stack.zs";
@@ -1071,6 +1071,7 @@ export class MacWindow implements NativeWindow {
     const view = page.view;
     const id = this.add(parent, view, false);
     this.pages.push(new Kept<Page>({ view: id.index, item: page }));
+    this.keepDrawing(id.index);
     return id;
   }
 
@@ -1489,7 +1490,7 @@ export class MacWindow implements NativeWindow {
 
   function setOpacity(view: ViewId, opacity: f32, animation: Option<Animation>): void {
     const native = this.views[view.index];
-    const own = native instanceof FlippedView ? native.boxOpacity() : 1.0;
+    const own = native instanceof FlippedView ? native.boxOpacity() : native instanceof PageWebView ? native.shows() : 1.0;
     const shows = f64(opacity) * own;
     native.wantsLayer = true;   // a new view gets its layer only as it's first drawn, too late to fade
     match (animation) {
@@ -1621,8 +1622,53 @@ export class MacWindow implements NativeWindow {
     for (const child of this.children[id]) {
       match (in this.layers[child]) {
         some(own) => this.showIn(child, hidden || own);
-        none => this.views[child].hidden = hidden;
+        none => this.showView(child, hidden);
       }
+    }
+  }
+
+  // What holds a page stays, unseen, with the rest of it hidden.
+  private function showView(id: usize, hidden: boolean): void {
+    const native = this.views[id];
+    const paged = this.holdsPage(id);
+    native.hidden = hidden && !paged;
+    if (!paged) return;
+    if (native instanceof PageWebView) {
+      holdPage(native, hidden);
+      return;
+    }
+    if (native instanceof FlippedView) {
+      let box = native;
+      box.wait(hidden);
+      native.alphaValue = native.boxOpacity();
+    } else native.alphaValue = hidden ? unseen : 1.0;
+    this.showIn(id, hidden);
+  }
+
+  private function holdsPage(id: usize): boolean {
+    if (this.views[id] instanceof PageWebView) return true;
+    for (const child of this.children[id]) {
+      if (this.holdsPage(child)) return true;
+    }
+    return false;
+  }
+
+  // Has a page just added draw unseen if a layer around it is hidden.
+  private function keepDrawing(id: usize): void {
+    let at = this.parents[id];
+    let hides: Option<usize> = Option.none;   // the outermost
+    while (at != 0) {
+      match (in this.layers[at]) {
+        some(hidden) => {
+          if (hidden) hides = Option.some(at);
+        }
+        none => {}
+      }
+      at = this.parents[at];
+    }
+    match (hides) {
+      some(layer) => this.showIn(layer, true);
+      none => {}
     }
   }
 
@@ -2182,6 +2228,7 @@ internal class FlippedView extends WebKit.NSView {
   private scale: f64;       // and how it's drawn around its middle
   private degrees: f64;
   private clips: boolean;
+  private waits: boolean;   // it holds a page in a hidden layer
 
   constructor(frame: WebKit.NSRect) {
     super.initWithFrame(frame);
@@ -2193,6 +2240,7 @@ internal class FlippedView extends WebKit.NSView {
     this.scale = 1;
     this.degrees = 0;
     this.clips = false;
+    this.waits = false;
   }
 
   function backdropView(): WebKit.NSBox | null {
@@ -2221,7 +2269,11 @@ internal class FlippedView extends WebKit.NSView {
   }
 
   function boxOpacity(): f64 {
-    return this.opacity;
+    return this.waits ? this.opacity * unseen : this.opacity;
+  }
+
+  function wait(inout this, waits: boolean): void {
+    this.waits = waits;
   }
 
   function setTurn(inout this, scale: f64, degrees: f64): void {
@@ -2308,10 +2360,10 @@ internal function paintContainer(view: FlippedView, in box: Box): void {
     backdrop.borderWidth = f64(box.border.width);
     backdrop.shadow = shadowOf(box.shadow);
   }
-  view.alphaValue = f64(box.opacity);   // a layer-backed view fades its children as one group
   if (box.clip) clipChildren(view);
   let shaped = view;
   shaped.setBox(in box);
+  view.alphaValue = view.boxOpacity();   // a layer-backed view fades its children as one group
   view.fit();
 }
 
@@ -2593,6 +2645,7 @@ class AppWindow extends WebKit.NSWindow {
   // Shared, so AppKit can call it while the window runs other code: removing
   // a view with focus calls it.
   override function makeFirstResponder(in responder: WebKit.NSResponder | null): boolean as "makeFirstResponder:" {
+    if (putOff(in responder)) return false;
     const made = super.makeFirstResponder(responder);
     focusMoved(copy this.focus);
     return made;

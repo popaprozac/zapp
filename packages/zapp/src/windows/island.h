@@ -730,7 +730,7 @@ static int32_t win_island_focus(win_window *w) {
 // Whether the view can't take the focus yet: it isn't on screen, or its page
 // isn't made.
 static bool win_waits(win_view *v) {
-  if (v->web) return !win_web_made(v);
+  if (v->web) return !win_web_ready(v);
   uint8_t loaded = 1;
   IFrameworkElement *e = WIN_AS(IFrameworkElement, v->element);
   if (e) e->v->get_IsLoaded(e, &loaded);

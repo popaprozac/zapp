@@ -547,6 +547,8 @@ declare module "gnome.h" {
   export function gtk_widget_queue_resize(in widget: _): _;
   export function gtk_widget_remove_css_class(in widget: _, in css_class: _): _;
   export function gtk_widget_remove_tick_callback(in widget: _, id: _): _;
+  export function gtk_widget_set_can_focus(in widget: _, can_focus: _): _;
+  export function gtk_widget_set_can_target(in widget: _, can_target: _): _;
   export function gtk_widget_set_cursor_from_name_or_null(in widget: _, in name: _): _;
   export function gtk_widget_set_focusable(in widget: _, focusable: _): _;
   export function gtk_widget_set_halign(in widget: _, align: _): _;
@@ -556,6 +558,7 @@ declare module "gnome.h" {
   }
   export function gtk_widget_set_margin_end(in widget: _, margin: _): _;
   export function gtk_widget_set_margin_top(in widget: _, margin: _): _;
+  export function gtk_widget_set_opacity(in widget: _, opacity: _): _;
   export function gtk_widget_set_overflow(in widget: _, overflow: _): _;
   export function gtk_widget_set_parent(in widget: _, in parent: _): _;
   export function gtk_widget_set_sensitive(in widget: _, sensitive: _): _;

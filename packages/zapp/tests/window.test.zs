@@ -194,6 +194,46 @@ test "zooming goes to AppKit's frame within the maximum, and back to where it wa
   }
 }
 
+// What shows of each view of a window's content, outer first.
+@thread(main)
+function showing(in view: WebKit.NSView): String {
+  let all = view.hidden ? "hidden" : view.alphaValue < 0.01 ? "unseen" : view.alphaValue < 1 ? "faint" : "shown";
+  if (view instanceof WebKit.WKWebView) return `page ${all}${view.acceptsFirstResponder ? "" : " unfocusable"}${view.accessibilityHidden ? " silent" : ""}`;
+  let index: usize = 0;
+  while (index < view.subviews.count) {
+    const child = view.subviews.objectAtIndex(index);
+    if (child instanceof WebKit.NSView && !(child instanceof WebKit.NSBox)) all = `${all} (${showing(in child)})`;
+    index = index + 1;
+  }
+  return all;
+}
+
+@thread(main)
+test "in a hidden layer what holds a page stays, unseen and without the keyboard, and the rest hides" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  const content = native.contentView;
+  expect(content != null).toEqual(true);
+  if (content == null) return;
+  const page = pageSpecOf(WebView({ entry: "web/missing.html" }));
+  const layer = window.addLayer(window.content());
+  window.setLayerHidden(layer, true);
+  const box = window.addContainer(layer);
+  const beside = window.addContainer(layer);
+  const view = window.addWebView(box, in page, Option.none, (): void => {});
+  expect(showing(in content)).toEqual("shown (unseen (page unseen unfocusable silent)) (hidden)");
+  window.setBox(box, Box({ opacity: 0.5 }), Option.none);   // a look doesn't show it early
+  expect(showing(in content)).toEqual("shown (unseen (page unseen unfocusable silent)) (hidden)");
+  window.setFocus(view, true);   // it gets the keyboard as it shows
+  expect(window.isFocused(view)).toEqual(false);
+  window.setLayerHidden(layer, false);
+  expect(showing(in content)).toEqual("shown (faint (page unseen)) (shown)");   // until the page's first frame
+  expect(window.isFocused(view)).toEqual(true);
+}
+
 @thread(main)
 test "always on top floats the window, and back" {
   const options = Window({ title: () => "", content: Spacer() });

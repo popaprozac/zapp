@@ -104,6 +104,7 @@ enum {
   GTK_ACCESSIBLE_ROLE_SWITCH = 63,
   GTK_ACCESSIBLE_STATE_CHECKED = 1,
   GTK_ACCESSIBLE_STATE_EXPANDED = 3,
+  GTK_ACCESSIBLE_STATE_HIDDEN = 4,
   GTK_ALIGN_CENTER = 3,
   GTK_ALIGN_END = 2,
   GTK_ALIGN_START = 1,
@@ -893,6 +894,8 @@ void gtk_widget_queue_draw(GObject *widget);
 void gtk_widget_queue_resize(GObject *widget);
 void gtk_widget_remove_css_class(GObject *widget, const char *css_class);
 void gtk_widget_remove_tick_callback(GObject *widget, uint32_t id);
+void gtk_widget_set_can_focus(GObject *widget, int32_t can_focus);
+void gtk_widget_set_can_target(GObject *widget, int32_t can_target);
 void gtk_widget_set_cursor_from_name(GObject *widget, const char *name);
 static inline void gtk_widget_set_cursor_from_name_or_null(GObject *widget, const char *name) {
   gtk_widget_set_cursor_from_name(widget, *name ? name : 0);
@@ -901,6 +904,7 @@ void gtk_widget_set_focusable(GObject *widget, int32_t focusable);
 void gtk_widget_set_halign(GObject *widget, GtkAlign align);
 void gtk_widget_set_margin_end(GObject *widget, int32_t margin);
 void gtk_widget_set_margin_top(GObject *widget, int32_t margin);
+void gtk_widget_set_opacity(GObject *widget, double opacity);
 void gtk_widget_set_overflow(GObject *widget, GtkOverflow overflow);
 void gtk_widget_set_parent(GObject *widget, GObject *parent);
 void gtk_widget_set_sensitive(GObject *widget, int32_t sensitive);

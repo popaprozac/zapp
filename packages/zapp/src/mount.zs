@@ -323,6 +323,8 @@ export class WindowTree {
   animation: Option<Animation>;    // how this settle's frame and opacity changes animate: animate()'s
   motions: Motions;                // views moving, a step each display tick
   entering: Array<Entering>;       // views Show or Each added this settle, which grow in
+  waits: Array<Wait>;              // Loadings whose child doesn't show yet
+  paged: boolean;                  // it has had a WebView
   rt: Runtime;                     // the app's: views that keep state make their signals in it
   name: String;                    // the name the app opened it by, or ""
   key: String;                     // and the key, or ""
@@ -364,6 +366,8 @@ export class WindowTree {
       animation: Option.none,
       motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), shifts: Array<Shift>(), above: Array<ViewId>(), restack: false, last: -1, pointer: -1, window: Option.none, place: Option.none, ticking: false }),
       entering: Array<Entering>(),
+      waits: Array<Wait>(),
+      paged: false,
       rt: rt,
       name: "",
       key: "",
@@ -913,7 +917,9 @@ export class WindowTree {
           some(presenting) => this.arrangePresented(root, presenting, scale);
           none => {
             const size = this.native.size(this.roots[index].view);
-            layout(root, Proposal({ width: size.width, height: size.height }), scale);
+            const proposal = Proposal({ width: size.width, height: size.height });
+            this.arrangeWaits(root, proposal, scale);
+            layout(root, proposal, scale);
             this.applyFrames();
           }
         }
@@ -923,6 +929,54 @@ export class WindowTree {
     this.entering = Array<Entering>();
     this.stack();
     this.arranging = false;
+  }
+
+  // Gives what waits in a Loading in `root` the frames it will have as it
+  // shows, so a page loads at its size: lays out once with each child in its
+  // fallback's place.
+  // shortcut: not in a scroll, a popover or a sheet, where a page gets its size as it shows; do it there once a page waits in one.
+  private function arrangeWaits(inout this, root: Node, proposal: Proposal, scale: f32): void {
+    if (!this.paged) return;
+    let waits = Array<Wait>();
+    for (const wait of this.waits) {
+      if (isWithin(wait.place, root)) waits.push(wait);
+    }
+    if (waits.length == 0) return;
+    for (const wait of waits) {
+      trade(wait.place, wait.stand, wait.child);
+    }
+    layout(root, proposal, scale);
+    let index: usize = 0;
+    while (index < this.placed.length) {
+      const node = this.placed[index].node;
+      let waiting = false;
+      for (const wait of waits) {
+        if (isWithin(node, wait.child)) waiting = true;
+      }
+      const frame = node.frame();
+      if (waiting && !sameFrame(frame, this.placed[index].target)) {
+        this.seat(this.placed[index].view, frame);
+        this.placed[index].target = frame;
+        this.placed[index].applied = frame;
+      }
+      index = index + 1;
+    }
+    for (const wait of waits) {
+      trade(wait.place, wait.child, wait.stand);
+    }
+  }
+
+  // `child` waits to show in `place`, where `stand` shows until then.
+  function wait(inout this, place: Node, stand: Node, child: Node): void {
+    this.waits.push(new Wait({ place: place, stand: stand, child: child }));
+  }
+
+  function endWait(inout this, child: Node): void {
+    let left = Array<Wait>();
+    for (const wait of this.waits) {
+      if (wait.child != child) left.push(wait);
+    }
+    this.waits = move left;
   }
 
   // Lays out a popover's or a sheet's content at its own size and gives
@@ -2240,6 +2294,38 @@ export class WindowTree {
     this.placed[this.placed.length - 1].slide = Option.some(how);
   }
 
+}
+
+// A Loading whose child doesn't show yet: where it will, and the fallback that
+// is there until then.
+@thread(main)
+class Wait {
+  place: Node;
+  stand: Node;
+  child: Node;
+}
+
+@thread(main)
+function trade(place: Node, gone: Node, child: Node): void {
+  let into = place;
+  into.remove(gone);
+  into.append(child);
+}
+
+// Whether `node` is `root` or in it.
+@thread(main)
+function isWithin(node: Node, root: Node): boolean {
+  let at = Option.some(node);
+  while (true) {
+    match (at) {
+      some(here) => {
+        if (here == root) return true;
+        at = here.owner();
+      }
+      none => return false;
+    }
+  }
+  return false;
 }
 
 // A presented root's length: the size asked for, else its content's.

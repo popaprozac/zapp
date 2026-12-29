@@ -1736,7 +1736,7 @@ export class SharedWindow implements NativeWindow {
   function setLayerHidden(inout this, layer: ViewId, hidden: boolean): void {
     let changed = this.views[layer.index];
     changed.hidden = hidden;
-    this.set(layer, names.ZAPP_HIDDEN, hidden ? 1 : 0);
+    this.set(layer, names.ZAPP_HIDDEN, hidden ? names.ZAPP_UNSEEN : 0);
   }
 
   function setPlaceholder(view: ViewId, in placeholder: String): void {

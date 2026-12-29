@@ -244,6 +244,9 @@ export function scriptBody(in script: String): String {
 // screen, which gets no frames.
 export const drawnScript: String = "if (document.visibilityState == 'visible') await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));";
 
+// How much of a page shows that must draw unseen: at 0, GTK gives it no frames.
+export const unseen: f64 = 0.005;
+
 // What scriptBody's string says.
 export function scriptAnswer(in text: String): ScriptAnswer {
   if (text.startsWith("=")) return ScriptAnswer.returned(text.copyBytes(1, text.byteLength));
@@ -694,8 +697,9 @@ export trait NativeWindow {
   // A text's value or a button's title; whether it changed.
   function setText(view: ViewId, in text: String): boolean;
   function setEnabled(view: ViewId, enabled: boolean): void;      // a control's, a text area's or a pressable's
-  // While a layer is hidden, what's in it doesn't draw, take clicks or focus,
-  // or show to accessibility. A layer starts shown.
+  // While a layer is hidden, what's in it doesn't show, take clicks or focus,
+  // or show to accessibility. A page in it keeps drawing at its size, unseen,
+  // so its scripts get their frames. A layer starts shown.
   function setLayerHidden(inout this, layer: ViewId, hidden: boolean): void;
   function setAccessibilityLabel(view: ViewId, in label: String): void;   // a pressable's or an image's
   function setFieldText(view: ViewId, in text: String): void;   // a text field's or a text area's, when it differs

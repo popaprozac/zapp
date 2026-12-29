@@ -8,12 +8,13 @@
 // which WebKit does say the frame of.
 @thread(main);
 
+import { unseen } from "../host.zs";
 import names from "../shared/names.h";
 import { NavigationPolicy, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { navigationTo, refusal, schemeOf } from "../shared/files.zs";
 import { zapp_app_name } from "./app.zs";
 import { wholeBodies } from "./answers.zs";
-import { VIEW, LinuxPage, LinuxView, Store, desk, tell, tellNumber, viewAt, windowAt } from "./desk.zs";
+import { VIEW, LinuxPage, LinuxView, LinuxWindow, Store, desk, tell, tellNumber, viewAt, viewIn, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 
 const WINDOW: String = "zapp-window";   // on a web view, which has VIEW too
@@ -321,6 +322,78 @@ export function zapp_page_start(window: i32, view: i32, in start: String): void 
   }
 }
 
+// Shows or hides a layer. In a Loading, one with a page in it stays, unseen and
+// out of reach: GTK gives a hidden page no size and no frames.
+internal function hideLayer(window: i32, number: i32, layer: LinuxView, hidden: boolean): void {
+  const outer = layer.outer;
+  const pages = pagesIn(window, number);
+  const waits = layer.unseen && pages.length > 0;
+  gnome.gtk_widget_set_visible(outer, hidden && !waits ? 0 : 1);
+  gnome.gtk_widget_set_opacity(outer, waits ? unseen : 1.0);
+  gnome.gtk_widget_set_can_target(outer, waits ? 0 : 1);
+  gnome.gtk_widget_set_can_focus(outer, waits ? 0 : 1);
+  gnome.gtk_accessible_update_flag(outer, gnome.GTK_ACCESSIBLE_STATE_HIDDEN, waits ? 1 : 0);
+  if (waits) return;
+  for (const page of pages) {
+    match (page.web) {
+      some(web) => {
+        let own = web;
+        if (own.wants && gnome.gtk_widget_grab_focus(page.inner) != 0) own.wants = false;
+      }
+      none => {}
+    }
+  }
+}
+
+function pagesIn(number: i32, layer: i32): Array<LinuxView> {
+  let pages = Array<LinuxView>();
+  match (windowAt(number)) {
+    some(window) => {
+      for (const one of window.views) {
+        match (one) {
+          some(view) => {
+            if (view.kind != names.ZAPP_WEB) continue;
+            let at = view.parent;
+            while (at >= 0) {
+              if (at == layer) pages.push(view);
+              at = parentOf(in window, at);
+            }
+          }
+          none => {}
+        }
+      }
+    }
+    none => {}
+  }
+  return pages;
+}
+
+function parentOf(in window: LinuxWindow, view: i32): i32 {
+  match (viewIn(in window, view)) {
+    some(own) => return own.parent;
+    none => return -1;
+  }
+}
+
+// Has a page just made draw on in a Loading.
+function keepDrawing(number: i32, page: i32): void {
+  match (windowAt(number)) {
+    some(window) => {
+      let at = parentOf(in window, page);
+      while (at >= 0) {
+        match (viewIn(in window, at)) {
+          some(own) => {
+            if (own.unseen) hideLayer(number, at, own, true);
+          }
+          none => {}
+        }
+        at = parentOf(in window, at);
+      }
+    }
+    none => {}
+  }
+}
+
 export function zapp_page(window: i32, view: i32, in address: String, in start: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, tools: i32, pinch: i32): void {   // pinch is WebKitGTK's own, always on
   match (viewAt(window, view)) {
     some(found) => {
@@ -341,7 +414,7 @@ export function zapp_page(window: i32, view: i32, in address: String, in start: 
       const context = browser();
       const web = gnome.webkit_web_view_new_with(context, storeOf(in store, alone != 0), content);
       own.inner = web;
-      own.web = Option.some(new LinuxPage({ content: content, clicked: "", saves: false, trouble: "", stopped: false }));
+      own.web = Option.some(new LinuxPage({ content: content, clicked: "", saves: false, trouble: "", stopped: false, wants: false }));
       gnome.g_object_set_data(web, WINDOW, isize(window));
       gnome.g_object_set_data(web, VIEW, isize(view) + 1);
       gnome.webkit_web_view_on_decide_policy(web, move (self, decision, kind) => {
@@ -374,6 +447,7 @@ export function zapp_page(window: i32, view: i32, in address: String, in start: 
       gnome.webkit_web_view_set_background_color(web, gnome.GdkRGBA({ red: part(background >> 24), green: part(background >> 16), blue: part(background >> 8), alpha: part(background) }));
       zapp_page_start(window, view, in start);
       gnome.adw_bin_set_child(own.outer, web);
+      keepDrawing(window, view);
       gnome.webkit_web_view_load_uri(web, address);
     }
     none => {}
