@@ -499,7 +499,7 @@ class AppHooks {
 // A callback core code gave the window: what fires it, and for which view
 // (its ViewId's index; 0 for the window's own).
 struct Hook {
-  event: String;    // "press", "submit", "resize", "close", "change", "dismiss", or "ended"
+  event: String;    // "press", "submit", "resize", "close", "change", "dismiss", "closing", or "ended"
   view: usize;
   run: @thread(main) () => void;
 }
@@ -1091,6 +1091,13 @@ export class RecordingWindow implements NativeWindow {
 
   function closePresented(inout this, content: ViewId): void {
     this.record(`close ${content.index}`);
+    this.fire("closing", content.index);
+  }
+
+  // Runs `run` as `content` closes, as a desktop that tells the app at once
+  // what hiding a window changed.
+  function onClosing(inout this, content: usize, run: @thread(main) () => void): void {
+    this.hooks.push(Hook({ event: "closing", view: content, run: run }));
   }
 
   function setPresentedSize(content: ViewId, size: Size): void {

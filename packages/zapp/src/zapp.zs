@@ -437,6 +437,7 @@ export class App {
   private menuSet: boolean;
   private lifetime: Option<OnceLifetime<Runtime>>;   // set when this app published rt
   private later: SettleLater;                        // rt's scheduler
+  private flushing: boolean;                         // a settle is running effects
   private spawner: Spawner;
   private spawnLifetime: Option<OnceLifetime<Spawner>>;   // set when this app published spawner
   private openLifetime: Option<OnceLifetime<AppLink>>;   // set when this app published itself
@@ -473,6 +474,7 @@ export class App {
     this.menuSet = false;
     this.lifetime = Option.none;
     this.later = later;
+    this.flushing = false;
     this.spawner = new Spawner();
     this.spawnLifetime = Option.none;
     this.openLifetime = Option.none;
@@ -1076,8 +1078,13 @@ export class App {
     this.host.later(move (): void => later.fire());
   }
 
-  // Applies queued signal writes, runs effects, and lays out every window.
+  // Applies queued signal writes, runs effects, and lays out every window. An
+  // effect that hides a window can have the desktop call back here at once: the
+  // settle it's in applies those writes too, and lays out when its effects are
+  // through, not a panel that's half closed.
   internal function settle(): void {
+    if (this.flushing) return;
+    let app = this;
     let later = this.later;
     later.owed = false;
     const animation = later.animation;
@@ -1094,7 +1101,9 @@ export class App {
       }
       none => {}
     }
+    app.flushing = true;
     this.rt.flush();
+    app.flushing = false;
     let index: usize = 0;
     while (index < this.trees.length) {
       let tree = this.trees[index];

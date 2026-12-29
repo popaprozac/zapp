@@ -3,7 +3,7 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { View } from "../src/mount.zs";
-import { Text } from "../src/view.zs";
+import { Column, Show, Text } from "../src/view.zs";
 import { ImageSource } from "../src/host.zs";
 import { Icon, Symbol } from "../src/icon.zs";
 import { Key, Menu, MenuEntry, MenuItem, Shortcut } from "../src/menu.zs";
@@ -73,6 +73,44 @@ test "a click opens and closes a tray's panel, and a right-click opens its menu"
   host.trays[0].click(false);
   expect(shown.peek()).toEqual(false);
   expect(log.takeStarting(Array<String>("close"))).toEqual("close 2");
+}
+
+// As GTK does in the middle of hiding the panel's window. Laying the panel out
+// there opened it again.
+@thread(main)
+test "what the desktop says while a tray's panel closes lays out once the panel is out" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const shown = rt.signal(false);
+  const front = rt.signal(true);
+  const beside = shown;   // a move closure takes what it captures
+  const read = front;
+  const content: View = Column({
+    children: Array<View>(
+      Show({ when: move () => beside.get(), child: (): View => Text({ value: () => "Open" }) }),
+      Text({ value: move () => read.get() ? "In front" : "Behind" })
+    ),
+  });
+  app.open(Window({ title: () => "Main", content: content }));
+  app.tray(Tray({ icon: () => ImageSource.icon(Icon.bolt), panel: () => Text({ value: () => "Hi" }), panelOpen: shown }));
+  host.trays[0].click(false);
+  const deactivates = host;
+  match (host.trays[0].window) {
+    some(window) => {
+      let panel = window;
+      panel.onClosing(2, move (): void => {
+        let desktop = deactivates;
+        front.set(false);
+        desktop.activate(false);
+      });
+      log.clear();
+      panel.dismiss(2);
+    }
+    none => expect("no window").toEqual("the panel's");
+  }
+  expect(log.take()).toEqual("remove 3\nclose 2\nremove 2 3\ntext 2 = Behind\nframe 2 = 0,0 100x20");
 }
 
 @thread(main)
