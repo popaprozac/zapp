@@ -6,7 +6,7 @@ import { Signal } from "signals";
 import { Button, Row, View, signal, spawn } from "zapp";
 import { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions, openFile } from "zapp/dialog";
 import { reveal } from "zapp/shell";
-import { WindowRef } from "zapp/window";
+import { WindowRef, openWindow } from "zapp/window";
 import { Card } from "zapp/components";
 import { dropZone } from "../components/drop-zone.zs";
 import { Topic } from "../components/topic.zs";
@@ -28,7 +28,7 @@ export function dialogsTopic(): View {
           <Button onPress={openOnItsOwn(answered)}>Open File…</Button>
         </Row>
       </Card>
-      <Card title="A file of the app's own" detail="Make a note, then open it from its folder. A .sink file opens this app, and a .txt file can.">
+      <Card title="A file of the app's own" detail="Make a note, then open it from its folder or with a dialog above. A .sink file opens this app, and a .txt file can.">
         <Row>
           <Button onPress={makeNote(window, answered)}>Make a Note…</Button>
         </Row>
@@ -46,7 +46,7 @@ function openOnWindow(window: WindowRef, answer: Signal<String>): void {
   spawn(async move (): void => {
     const options = OpenDialogOptions({ title: "Pick a file (a sheet on this window)" });
     const path = await window.openFile(in options) ?? "Canceled";
-    answer.set(path);
+    picked(path, answer);
   });
 }
 
@@ -65,8 +65,14 @@ function openOnItsOwn(answer: Signal<String>): void {
   spawn(async move (): void => {
     const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
     const path = await openFile(in options) ?? "Canceled";
-    answer.set(path);
+    picked(path, answer);
   });
+}
+
+// A note opens in its window, as it does from its folder.
+function picked(path: String, answer: Signal<String>): void {
+  if (path.endsWith(".sink")) openWindow("document", copy path);
+  answer.set(path);
 }
 
 // Saves a note and shows it in its folder. Opening it there reaches
