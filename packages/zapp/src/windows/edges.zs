@@ -40,11 +40,12 @@ export function stillGoes(now: Edges, put: Edges, escaped: boolean): boolean {
 }
 
 // Whether the screen refreshes too soon to move a window's top left corner
-// first, `left` ms from now and `every` so many: a step takes up to 6 ms, and a
-// fast screen can only be asked for half of its time. Just after a refresh
-// Windows may still be drawing it.
+// first, `left` ms from now and `every` so many. Windows takes 1 to 2 ms on a
+// fast PC and up to 6 on a slow one, and just after a refresh it may still be
+// drawing it. At 240 Hz that leaves 1 ms to begin in; past 500 Hz nothing, so
+// there it never waits.
 export function isNearRefresh(left: f64, every: f64): boolean {
-  if (every <= 0) return false;
-  const step: f64 = every < 12 ? every / 2 : 6;
+  if (every < 2) return false;
+  const step: f64 = every < 9.7 ? every * 0.62 : 6;
   return left < step || every - left < 0.5;
 }

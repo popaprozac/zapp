@@ -1615,8 +1615,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   title bar, WinUI's surface also stays still on the screen while the left or top
   edge is dragged (`win_island_hold`), so what's at the right or the bottom
   doesn't move. Windows first moves the surface along with the window, and a
-  screen refresh before it's put back would show everything out of place, so a
-  step that's close to a refresh waits for it (`passRefresh`). With Windows'
+  screen refresh before it's put back would show everything out of place. So it's
+  put back at the first message after the move, and a step that's close to a
+  refresh waits for it right before Windows moves the window (`passRefresh`). With Windows'
   title bar, Windows shows the window's new place before its new size, and the
   far edge can jump for a frame. Windows without a
   native view aren't touched, and a page still redraws in its own time. A signal write made anywhere else (a

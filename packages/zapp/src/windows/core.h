@@ -264,16 +264,14 @@ static inline int32_t win_drags_outline(void) {
 }
 
 // How long until the screen's next refresh, and from one to the next, in ms. 0
-// when Windows doesn't say, and for a window whose island moves with it
-// (win_island_hold): waiting would only make that one's edge late. In C, as Z
-// has no way to make a DWM_TIMING_INFO but to name its 40 fields.
+// when Windows doesn't say. In C, as Z has no way to make a DWM_TIMING_INFO but
+// to name its 40 fields.
 // shortcut: the main screen's, until a window on another one jumps.
-static inline void win_refresh(int32_t window, double *left, double *every) {
-  win_window *w = win_find(window);
+static inline void win_refresh(double *left, double *every) {
   DWM_TIMING_INFO info = { .cbSize = sizeof info };
   LARGE_INTEGER now, second;
   *left = *every = 0;
-  if (!w || !w->title || FAILED(DwmGetCompositionTimingInfo(NULL, &info)) || !info.qpcRefreshPeriod) return;
+  if (FAILED(DwmGetCompositionTimingInfo(NULL, &info)) || !info.qpcRefreshPeriod) return;
   QueryPerformanceCounter(&now);
   QueryPerformanceFrequency(&second);
   int64_t period = info.qpcRefreshPeriod, since = (now.QuadPart - (int64_t)info.qpcVBlank) % period;
@@ -285,6 +283,7 @@ static inline void win_refresh(int32_t window, double *left, double *every) {
 static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARAM long_) {
   win_window *w = (win_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
   if (!w) return DefWindowProcW(handle, message, wide, long_);
+  if (w->following || message == WM_WINDOWPOSCHANGED) win_island_hold(w);   // as soon as Windows has moved it, which it says in WM_NCPAINT first
   if (win_plain() && win_classic_heard(w, message, wide, long_)) return 0;
   win_badge_heard(w, message);
   switch (message) {
@@ -298,9 +297,11 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       RECT *own = (RECT *)long_;
       LONG top = own->top;
       if (!w->title || w->full || !wide) break;
+      RECT to = *own;
       DefWindowProcW(handle, message, wide, long_);
       UINT dpi = GetDpiForWindow(handle);
       own->top = top + (IsZoomed(handle) ? GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) : 0);   // that much of a zoomed window is off the screen
+      if (w->following) win_edge_tell(w, WIN_EDGE_GOES, &to);
       return 0;
     }
     case WM_NCHITTEST: {   // where no control and no page is
@@ -319,9 +320,6 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       if (w->following && !(to->flags & (SWP_NOMOVE | SWP_NOSIZE)) && win_edge_tell(w, WIN_EDGE_MOVES, &there)) to->flags |= SWP_NOMOVE | SWP_NOSIZE;
       break;
     }
-    case WM_WINDOWPOSCHANGED:
-      win_island_hold(w);   // before anything else, so nobody sees it move
-      break;
     case WM_EXITSIZEMOVE:
       win_edge_tell(w, WIN_EDGE_LEFT, NULL);
       break;

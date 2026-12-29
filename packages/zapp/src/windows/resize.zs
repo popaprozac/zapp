@@ -38,6 +38,7 @@ function heard(drag: Drag, what: i32, window: i32, at: Edges): i32 {
   if (window != drag.window) return 0;
   if (what == win.WIN_EDGE_MOVES) return !drag.left && isBehind(at, drag.held, drag.put, escaped()) ? 1 : 0;
   if (what == win.WIN_EDGE_DRAWS) follow(drag);
+  if (what == win.WIN_EDGE_GOES) passRefresh(window, at);
   if (what == win.WIN_EDGE_LEFT) letGo(drag);
   return 0;
 }
@@ -97,8 +98,6 @@ function end(drag: Drag): void {
 function put(drag: Drag, to: Edges): void {
   const handle = win.win_window_handle(drag.window);
   if (handle == null) return;
-  const at = edgesOf(drag.window);
-  if (to.left != at.left || to.top != at.top) passRefresh(drag.window);
   let now = drag;
   now.put = to;
   win.SetWindowPos(in handle, null, to.left, to.top, to.right - to.left, to.bottom - to.top, SIZE_ONLY);
@@ -107,12 +106,16 @@ function put(drag: Drag, to: Edges): void {
 
 // Windows moves a window with all that's in it, and only then can island.h put
 // WinUI's surface back where it was on the screen. A refresh in between shows
-// everything out of place, so a step close to one waits until it's over.
-function passRefresh(window: i32): void {
+// everything out of place, so a step close to one waits until it's over. It
+// waits right before Windows moves the window, as what comes before that takes
+// time too, and at 240 Hz there are 4 ms in all.
+function passRefresh(window: i32, to: Edges): void {
+  const at = edgesOf(window);
+  if (to.left == at.left && to.top == at.top) return;
   let left: f64 = 0;
   let every: f64 = 0;
-  win.win_refresh(window, out left, out every);
-  while (isNearRefresh(left, every)) { win.win_refresh(window, out left, out every); }
+  win.win_refresh(out left, out every);
+  while (isNearRefresh(left, every)) { win.win_refresh(out left, out every); }
 }
 
 function escaped(): boolean {

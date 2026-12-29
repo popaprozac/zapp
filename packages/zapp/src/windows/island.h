@@ -388,8 +388,17 @@ static void win_island_place(win_window *w) {
   IDesktopSiteBridge *bridge = w->bridge;
   bridge->v->MoveAndResize(bridge, (Windows_Graphics_RectInt32){ -w->inset.x, -w->inset.y, size.cx, size.cy });
 }
+// WinUI's own window, inside this one.
+static HWND win_island_handle(win_window *w) {
+  IDesktopSiteBridge *bridge = w->bridge;
+  Microsoft_UI_WindowId id = {0};
+  bridge->v->get_WindowId(bridge, &id);
+  return (HWND)(uintptr_t)id.Value;
+}
 // While the user drags the left or top edge, the island stays where it is on
-// the screen, and so does a row along the bottom, however late WinUI draws.
+// the screen, and so does a row along the bottom, however late WinUI draws. Its
+// size stays too (win_island_place), so its handle is enough: MoveAndResize
+// takes 1.3 ms, in which the screen could show it out of place.
 static void win_island_hold(win_window *w) {
   POINT corner = {0};
   ClientToScreen(w->handle, &corner);
@@ -398,7 +407,7 @@ static void win_island_hold(win_window *w) {
   if (!w->bridge || !w->following || !w->title || (!by.x && !by.y)) return;
   w->inset.x += by.x;
   w->inset.y += by.y;
-  win_island_place(w);
+  SetWindowPos(win_island_handle(w), NULL, -w->inset.x, -w->inset.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS | SWP_NOSENDCHANGING);
 }
 // Enough of the island outside the window to drag its left and top edges to
 // the end of the screens. A window that has used it up starts again, which may
@@ -479,13 +488,6 @@ static void win_island_open(win_window *w) {
   for (int32_t i = 0; i < w->count; i++) if (w->views[i].kind == ZAPP_CONTAINER) win_element_add(w, i);
 }
 // Keyboard focus into the first control, or the last. False: none takes it.
-// WinUI's own window, inside this one.
-static HWND win_island_handle(win_window *w) {
-  IDesktopSiteBridge *bridge = w->bridge;
-  Microsoft_UI_WindowId id = {0};
-  bridge->v->get_WindowId(bridge, &id);
-  return (HWND)(uintptr_t)id.Value;
-}
 static bool win_island_enter(win_window *w, bool last) {
   IXamlSourceFocusNavigationRequestFactory *requests = win_factory(L"Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationRequest", &ID_IXamlSourceFocusNavigationRequestFactory);
   void *request = NULL, *result = NULL;

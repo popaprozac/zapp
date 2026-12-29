@@ -315,5 +315,9 @@ test "a step waits for a refresh that's close, and never for long on a fast scre
   expect(isNearRefresh(16.5, 16.7)).toEqual(true);    // Windows may still be drawing it
   expect(isNearRefresh(5, 6.9)).toEqual(false);
   expect(isNearRefresh(3, 6.9)).toEqual(true);
+  expect(isNearRefresh(3, 4.17)).toEqual(false);      // 240 Hz
+  expect(isNearRefresh(2.5, 4.17)).toEqual(true);
+  expect(isNearRefresh(3.8, 4.17)).toEqual(true);
+  expect(isNearRefresh(0.5, 1)).toEqual(false);       // too fast to wait for: every moment is close to one
   expect(isNearRefresh(0, 0)).toEqual(false);         // Windows doesn't say
 }

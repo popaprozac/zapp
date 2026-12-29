@@ -12,7 +12,7 @@ declare module "resize.h" {
   export function win_window_handle(window: _): _ | null {
     borrowed;
   }
-  export function win_refresh(window: _, out left: _, out every: _): _;
+  export function win_refresh(out left: _, out every: _): _;
   export function GetWindowRect(in hWnd: _, out lpRect: _): _;
   export function GetClientRect(in hWnd: _, out lpRect: _): _;
   export function SetWindowPos(in hWnd: _, hWndInsertAfter: null, X: _, Y: _, cx: _, cy: _, uFlags: _): _;
