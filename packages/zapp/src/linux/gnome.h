@@ -10,6 +10,7 @@
 struct GClosure;
 typedef int32_t GBusType;
 typedef struct GDateTime GDateTime;
+typedef struct GError GError;
 typedef struct GMainLoop GMainLoop;
 typedef struct GObject GObject;
 typedef struct GVariant GVariant;
@@ -28,7 +29,6 @@ typedef int32_t GDBusCallFlags;
 typedef int32_t GDBusConnectionFlags;
 typedef struct GDBusNodeInfo GDBusNodeInfo;
 typedef int32_t GDBusSignalFlags;
-typedef struct GError GError;
 typedef int32_t GFileQueryInfoFlags;
 typedef int32_t GFileType;
 typedef int32_t GFileTest;
@@ -69,6 +69,9 @@ typedef int32_t GtkAlign;
 typedef int32_t GtkOverflow;
 typedef int32_t GtkPackType;
 typedef struct PangoFontDescription PangoFontDescription;
+typedef struct GHashTable GHashTable;
+typedef struct SecretSchema SecretSchema;
+typedef int32_t SecretSearchFlags;
 typedef struct SoupMessageHeaders SoupMessageHeaders;
 typedef int32_t SoupStatus;
 typedef struct WebKitNavigationAction WebKitNavigationAction;
@@ -148,6 +151,7 @@ enum {
   PANGO_ELLIPSIZE_END = 3,
   PANGO_ELLIPSIZE_NONE = 0,
   PANGO_WRAP_WORD_CHAR = 2,
+  SECRET_SEARCH_NONE = 0,
   WEBKIT_LOAD_FINISHED = 3,
   WEBKIT_LOAD_STARTED = 0,
   WEBKIT_NETWORK_ERROR_CANCELLED = 302,
@@ -190,6 +194,10 @@ void *pango_attr_list_ref(void *object);
 void pango_attr_list_unref(void *object);
 void *gtk_scroll_info_ref(void *object);
 void gtk_scroll_info_unref(void *object);
+void *g_hash_table_ref(void *object);
+void g_hash_table_unref(void *object);
+void *secret_schema_ref(void *object);
+void secret_schema_unref(void *object);
 void *soup_message_headers_ref(void *object);
 void soup_message_headers_unref(void *object);
 void *webkit_user_script_ref(void *object);
@@ -345,6 +353,35 @@ static inline void gtk_widget_set_layout(GObject *self, int32_t (*measure)(GObje
   g_object_set_data_full(self, "gnome-layout", layout, gnome_layout_drop);
   gtk_widget_set_layout_manager(self, gtk_custom_layout_new(0, gnome_layout_measure, gnome_layout_allocate));
 }
+GHashTable *g_hash_table_new_full(uint32_t (*hash)(const void *), int32_t (*same)(const void *, const void *), void (*key)(void *), void (*value)(void *));
+int32_t g_hash_table_insert(GHashTable *table, void *key, void *value);
+uint32_t g_str_hash(const void *text);
+int32_t g_str_equal(const void *one, const void *other);
+char *g_strdup(const char *text);
+static inline GHashTable *secret_names_new(const char *app, const char *name) {
+  GHashTable *names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  g_hash_table_insert(names, g_strdup("app"), g_strdup(app));
+  g_hash_table_insert(names, g_strdup("name"), g_strdup(name));
+  return names;
+}
+int32_t secret_password_clear_finish(GObject *result, GError **error);
+char *g_strdup(const char *text);
+void g_error_free(GError *error);
+void secret_password_free(char *password);
+char *secret_password_lookup_finish(GObject *result, GError **error);
+static inline char *secret_password_lookup_copy(GObject *result, GError **error) {
+  char *kept = secret_password_lookup_finish(result, error), *text = g_strdup(kept);
+  secret_password_free(kept);
+  return text;
+}
+void *secret_password_search_finish(GObject *result, void **error);
+void g_list_free_full(void *list, void (*release)(void *object));
+static inline int32_t secret_password_search_found(GObject *result) {
+  void *all = secret_password_search_finish(result, 0);
+  g_list_free_full(all, g_object_unref);
+  return all != 0;
+}
+int32_t secret_password_store_finish(GObject *result, GError **error);
 GObject *soup_session_new_with_options(const char *first, ...);
 static inline GObject *soup_session_new_with_room(void) {
   return soup_session_new_with_options("max-conns", 64, "max-conns-per-host", 64, (void *)0);
@@ -446,6 +483,7 @@ uint32_t g_dbus_connection_signal_subscribe(GObject *connection, const char *sen
 static inline uint32_t g_dbus_connection_signal_subscribe_or_null(GObject *connection, const char *sender, const char *interface_name, const char *member, const char *object_path, const char *arg0, GDBusSignalFlags flags, void (*callback)(GObject *connection, const char *sender_name, const char *object_path, const char *interface_name, const char *signal_name, GVariant *parameters, void *data), void *user_data, void (*user_data_free_func)(void *data)) {
   return g_dbus_connection_signal_subscribe(connection, *sender ? sender : 0, *interface_name ? interface_name : 0, *member ? member : 0, *object_path ? object_path : 0, *arg0 ? arg0 : 0, flags, callback, user_data, user_data_free_func);
 }
+char *g_dbus_error_get_remote_error(const GError *error);
 void g_dbus_method_invocation_return_value(GObject *invocation, GVariant *parameters);
 int32_t g_file_delete(GObject *file, GObject *cancellable, void **error);
 char *g_file_get_path(GObject *file);
@@ -961,6 +999,22 @@ GObject *pango_cairo_font_map_get_default(void);
 PangoFontDescription *pango_context_get_font_description(GObject *context);
 void pango_context_set_font_description(GObject *context, const PangoFontDescription *desc);
 int32_t pango_font_map_add_font_file(GObject *fontmap, const char *filename, void **error);
+void secret_password_clearv(SecretSchema *schema, GHashTable *attributes, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
+static inline void secret_password_clearv_then(SecretSchema *schema, GHashTable *attributes, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
+  secret_password_clearv(schema, attributes, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
+}
+void secret_password_lookupv(SecretSchema *schema, GHashTable *attributes, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
+static inline void secret_password_lookupv_then(SecretSchema *schema, GHashTable *attributes, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
+  secret_password_lookupv(schema, attributes, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
+}
+void secret_password_searchv(SecretSchema *schema, GHashTable *attributes, SecretSearchFlags flags, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
+static inline void secret_password_searchv_then(SecretSchema *schema, GHashTable *attributes, SecretSearchFlags flags, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
+  secret_password_searchv(schema, attributes, flags, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
+}
+void secret_password_storev(SecretSchema *schema, GHashTable *attributes, const char *collection, const char *label, const char *password, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
+static inline void secret_password_storev_then_or_null(SecretSchema *schema, GHashTable *attributes, const char *collection, const char *label, const char *password, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
+  secret_password_storev(schema, attributes, *collection ? collection : 0, label, password, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
+}
 SoupMessageHeaders *soup_message_get_request_headers(GObject *msg);
 SoupMessageHeaders *soup_message_get_response_headers(GObject *msg);
 SoupStatus soup_message_get_status(GObject *msg);

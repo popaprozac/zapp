@@ -37,6 +37,12 @@ export { deleteUpdateFolder, download, prepareUpdate, readListing, replaceApp, u
 export { deleteUpdateFolder, download, prepareUpdate, readListing, replaceApp, updateFolder, updateSource } from "../linux/updates.zs";
 
 @if(target.windows)
+export { dropSecret, keepSecret, keptSecret } from "../windows/secrets.zs";
+
+@if(target.linux)
+export { dropSecret, keepSecret, keptSecret } from "../linux/secrets.zs";
+
+@if(target.windows)
 export { startSystem } from "../windows/resize.zs";
 
 @if(target.windows)

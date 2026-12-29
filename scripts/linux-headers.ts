@@ -7,8 +7,8 @@
 //
 //   bun scripts/linux-headers.ts <folder of .gir files>
 //
-// On Ubuntu the files come with libgtk-4-dev, libadwaita-1-dev and
-// libwebkitgtk-6.0-dev, in /usr/share/gir-1.0 and /usr/lib/<arch>/gir-1.0.
+// On Ubuntu the files come with libgtk-4-dev, libadwaita-1-dev, libsecret-1-dev
+// and libwebkitgtk-6.0-dev, in /usr/share/gir-1.0 and /usr/lib/<arch>/gir-1.0.
 //
 // A name is GNOME's, or one of these, which C needs a line or two for:
 //   gtk_button_on_clicked        connects to GtkButton's "clicked"
@@ -35,6 +35,48 @@ const written: Record<string, [c: string, z: string]> = {
   // Its fields. Z would take a struct it can see by value, and this one has a text.
   g_error_get_code: ["typedef struct { uint32_t domain; int32_t code; const char *message; } gnome_error;\nstatic inline int32_t g_error_get_code(const GError *error) { return ((const gnome_error *)error)->code; }", "(in error: _): _;"],
   g_error_get_text: ["static inline const char *g_error_get_text(const GError *error) { return ((const gnome_error *)error)->message; }", "(in error: _): _ { borrowed; }"],
+  // Why these failed matters. They're the only ones whose GError Z is given.
+  secret_password_clear_finish: ["int32_t secret_password_clear_finish(GObject *result, GError **error);", "(in result: _, out error: _ | null { deinit g_error_free; }): _;"],
+  // As a copy: Z frees every `char *` one way, and this one has its own.
+  secret_password_lookup_copy: [
+    `char *g_strdup(const char *text);
+void g_error_free(GError *error);
+void secret_password_free(char *password);
+char *secret_password_lookup_finish(GObject *result, GError **error);
+static inline char *secret_password_lookup_copy(GObject *result, GError **error) {
+  char *kept = secret_password_lookup_finish(result, error), *text = g_strdup(kept);
+  secret_password_free(kept);
+  return text;
+}`,
+    "(in result: _, out error: _ | null { deinit g_error_free; }): _ | null { deinit g_free; }",
+  ],
+  secret_password_store_finish: ["int32_t secret_password_store_finish(GObject *result, GError **error);", "(in result: _, out error: _ | null { deinit g_error_free; }): _;"],
+  // Of its list only whether there's anything in it, locked or not.
+  secret_password_search_found: [
+    `void *secret_password_search_finish(GObject *result, void **error);
+void g_list_free_full(void *list, void (*release)(void *object));
+static inline int32_t secret_password_search_found(GObject *result) {
+  void *all = secret_password_search_finish(result, 0);
+  g_list_free_full(all, g_object_unref);
+  return all != 0;
+}`,
+    "(in result: _): _;",
+  ],
+  // What a secret is found by. Its texts are copies, which the table frees.
+  secret_names_new: [
+    `GHashTable *g_hash_table_new_full(uint32_t (*hash)(const void *), int32_t (*same)(const void *, const void *), void (*key)(void *), void (*value)(void *));
+int32_t g_hash_table_insert(GHashTable *table, void *key, void *value);
+uint32_t g_str_hash(const void *text);
+int32_t g_str_equal(const void *one, const void *other);
+char *g_strdup(const char *text);
+static inline GHashTable *secret_names_new(const char *app, const char *name) {
+  GHashTable *names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  g_hash_table_insert(names, g_strdup("app"), g_strdup(app));
+  g_hash_table_insert(names, g_strdup("name"), g_strdup(name));
+  return names;
+}`,
+    "(in app: _, in name: _): _ { owned; }",
+  ],
   g_slist_nth_data: ["GObject *g_slist_nth_data(GSList *list, uint32_t n);", "(in list: _, n: _): _ | null { borrowed; }"],
   GTK_INVALID_LIST_POSITION: ["static inline uint32_t GTK_INVALID_LIST_POSITION(void) { return UINT32_MAX; }", "(): _;"],
   G_TYPE_INT: ["static inline size_t G_TYPE_INT(void) { return 6 << 2; }", "(): _;"],
@@ -338,7 +380,8 @@ function keep(node: Node): string {
     });
     kept.set(c, [`typedef struct ${c} { ${fields.join(" ")} } ${c};`, ""]);
   } else {
-    const method = (name: string) => all(node, "method").find((one) => one.attributes.name === name)?.attributes["c:identifier"];
+    // A hash table's are plain functions.
+    const method = (name: string) => [...all(node, "method"), ...all(node, "function")].find((one) => one.attributes.name === name)?.attributes["c:identifier"];
     const share = method("ref"), claim = method("ref_sink"), release = method("unref");
     kept.set(c, [`typedef struct ${c} ${c};`, share && release ? `export type ${c} { share ${share};${claim ? ` claim ${claim};` : ""} deinit ${release}; }` : ""]);
   }
@@ -406,14 +449,14 @@ const givenOf = (node: Node, one: Node) => {
 };
 
 // A callback: its C type around a name, and its line for Z. With no `drop`
-// it's only lent, for the length of the call.
-function callback(node: Node, name: string, data: string, drop: string, once: boolean): { c: string; z: string } {
+// it's only lent, for the length of the call. `owner` is whether an async
+// function is an object's, which its callback is then given.
+function callback(node: Node, name: string, data: string, drop: string, once: boolean, owner = true): { c: string; z: string } {
   const parameters = parametersOf(node).filter((one) => find(one, "type")?.attributes.name !== "gpointer").map((one) => givenOf(node, one));
   const result = valueOf(node, find(node, "return-value")!);
   return {
     c: `${result.c.trim()} (*${name})(${[...parameters.map((one) => `${one.c}${one.name}`), "void *data"].join(", ")})`,
-    // An async function's object is never NULL for its callback.
-    z: `callback ${name} { context ${data};${drop && ` deinit ${drop}; thread caller;`} invoked ${once ? "once" : "repeatedly"}; type (${[...parameters.map((one) => `${one.mode === "out " ? "" : one.mode}${one.name}: ${once ? "_" : one.type}`), "data: _"].join(", ")}) => _; }`,
+    z: `callback ${name} { context ${data};${drop && ` deinit ${drop}; thread caller;`} invoked ${once ? "once" : "repeatedly"}; type (${[...parameters.map((one) => `${one.mode === "out " ? "" : one.mode}${one.name}: ${once ? (owner || one.name !== "source_object" ? "_" : "_ | null") : one.type}`), "data: _"].join(", ")}) => _; }`,
   };
 }
 
@@ -455,7 +498,7 @@ function declare(called: string): void {
       real.push(`void (*${name})(GObject *, GObject *, void *)`, `void *${context}`);
       if (then) {
         keep(types.get("GObject.Object")!);
-        const one = callback(other, name, context, "release", true);
+        const one = callback(other, name, context, "release", true, node.tag === "method");
         c.push(one.c.replaceAll("void *data)", "void *data)"), `void *${context}`, "void (*release)(void *data)");
         z.push(`move ${name}: _`, `${context}: _`, "release: _");
         blocks.push(one.z);
@@ -539,6 +582,12 @@ if (!girs) {
   process.exit(1);
 }
 for (const path of [...new Glob("*.gir").scanSync({ cwd: girs, absolute: true })].sort()) read(find(parse(await Bun.file(path).text()), "repository")!, "");
+// libsecret's file says these take over the names they're given, but each only
+// reads them.
+for (const [name, node] of functions) {
+  if (!/^secret_password_\w+v$/.test(name)) continue;
+  for (const one of parametersOf(node)) if (one.attributes.name === "attributes") one.attributes["transfer-ownership"] = "none";
+}
 
 const used = new Set<string>();
 for (const path of [...new Glob("*.zs").scanSync({ cwd: folder, absolute: true })].sort()) {

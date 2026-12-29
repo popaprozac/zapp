@@ -69,9 +69,9 @@ doesn't compile, so a new platform's work list is the traits, its
 `backend.zs`, and one `@if` re-export line in `target.zs`.
 
 - `Platform` holds calls that need no state of Zapp's: the clipboard, shell,
-  dialogs, notifications, and window actions by the platform's number for a
+  secrets, dialogs, notifications, and window actions by the platform's number for a
   window (`NSWindow.windowNumber` on macOS). `zapp/clipboard`, `zapp/shell`,
-  `zapp/dialog`, `zapp/notification`, `zapp/grants`, and `WindowRef` call it.
+  `zapp/secrets`, `zapp/dialog`, `zapp/notification`, `zapp/grants`, and `WindowRef` call it.
   Its types (`ClipboardError`, `ShellError`, `FileFilter`, the dialog
   options, `Notification`, a page's pop-up menu) are declared in
   `platform.zs`, and the public modules export them under the
@@ -141,7 +141,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onLoad`, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
 
 - `core.h` defines the functions `src/shared/native.h` declares, `island.h`
   has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
@@ -153,7 +153,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   and `words.zs` are Windows' part of `src/shared/system.zs`.
 - `pages.zs` is WebView2's part, in Z: it opens each page, answers its events
   and requests, and runs its scripts. `updates.zs` downloads, checks and
-  prepares an update. `resize.zs` decides where a dragged window edge goes, and
+  prepares an update. `secrets.zs` keeps the secrets' files, which `secrets.h`
+  has Windows encrypt: the struct that takes holds a pointer, which Z can't fill in yet.
+  `resize.zs` decides where a dragged window edge goes, and
   `edges.zs` has its arithmetic. `pages.h` has the few calls between `pages.zs`
   and `page.h`, and `resize.h` those between `resize.zs` and `core.h`. What Z can't write yet stays in C: a COM object with properties,
   which WebView2 needs to know the `zapp` scheme, and a request answered from
@@ -297,7 +299,7 @@ opens in the screen's top left corner.
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onLoad`, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
 | `zapp dev`, `zapp build`, `zapp package` | Updates |
 
 - It is all Z. `desk.zs` keeps the windows and their views by number,
@@ -307,7 +309,7 @@ opens in the screen's top left corner.
   other programs over D-Bus, `tray.zs` the tray, `dock.zs` the
   dock's badge and menu, `dbusmenu.zs` the menus both hand the desktop, `notices.zs` the notifications,
   `globals.zs` the global shortcuts, `opened.zs` links, files and the app's one copy,
-  `session.zs` logging out, `sleep.zs` sleeping and waking,
+  `session.zs` logging out, `sleep.zs` sleeping and waking, `secrets.zs` the keyring,
   `answers.zs` what a page's requests get, from the app's files or a dev server,
   and `app.zs` the app's id, link schemes, name and folder.
   `native.zs` exports what `src/shared/native.h` lists. `look.zs`, `notice.zs`,
@@ -353,8 +355,8 @@ opens in the screen's top left corner.
 - A new window waits until the one before it is up, or for half a second.
   GNOME gives the focus to windows that come in one moment last to first, so
   the first one would end up in front.
-- An app links GTK, libadwaita and WebKitGTK through `pkg-config`, so building
-  one needs `libadwaita-1-dev` and `libwebkitgtk-6.0-dev`. Running one needs only
+- An app links GTK, libadwaita, WebKitGTK and libsecret through `pkg-config`, so building
+  one needs `libadwaita-1-dev`, `libwebkitgtk-6.0-dev` and `libsecret-1-dev`. Running one needs only
   the libraries, which Ubuntu's desktop has.
 - A dev server's answers come through libsoup, which WebKitGTK itself uses, and
   its stream goes to WebKit as it is, so a page gets a long answer piece by
@@ -554,8 +556,8 @@ opens in the screen's top left corner.
   for a saved value of another type, which stays in the file until the setting
   is set. A setting that was never changed isn't in the file, so a later
   version of the app can start it at something else. Save what the user picks
-  and use `memo` for what follows from it. The file is plain text: it is no
-  place for a password.
+  and use `memo` for what follows from it. The file is plain text: keep
+  a password with `zapp/secrets` (below).
 - Both are kept in the app's own folders, as JSON: `settings.json` for the
   settings, `windows.json` for the windows and the recent files (`zapp/files`,
   below).
@@ -2501,6 +2503,31 @@ only through grants (below).
   `app.fileTypes`; and the desktop's recent files on Linux. Clearing takes the
   same files out of it. On Linux that list is one for all apps, so a file taken
   out is gone for the others as well.
+- `zapp/secrets`: async `saveSecret(name, secret)`, `readSecret(name)`, which
+  returns none when there is none, and `deleteSecret(name)`, for a password or a
+  sign-in token. Each throws `SecretError { message }`. They're functions and not
+  a signal, since the system may stop to ask the user, which takes a while and can
+  fail: give the text to an `asyncValue` to show it. Pages have no grant for
+  them, so a page gets a secret only from a command the app writes.
+
+  | | Where a secret is | Who else can read it |
+  |---|---|---|
+  | macOS | the login keychain, as `<app's name>: <name>` | no other app, unless the user allows it |
+  | Windows | a file in `%LOCALAPPDATA%\<id>\secrets\`, encrypted for the Windows user | other programs the user runs, if they mean to |
+  | Linux | the desktop's keyring, through the Secret Service | other programs the user runs, while it's unlocked |
+
+  Nothing is kept unprotected instead. All three throw on a Linux desktop without
+  the Secret Service, and when the user doesn't unlock the keyring. Saving also
+  throws when there is no keyring yet and the user doesn't make one. A Windows file that
+  Windows can't decrypt, such as one copied from another PC, is logged and counts
+  as none. A secret stays when the app is deleted, except on Windows when the
+  user has the uninstaller delete what the app saved.
+
+  In `zapp dev` on a Mac, and in any build that isn't a release, secrets are
+  plain files that only the user can read, in `secrets-dev` in the app's own
+  folder, and the terminal says so when it makes that folder. The keychain goes by an app's signature,
+  which each build without a certificate changes, so it would ask for the Mac's
+  password after every build. A release has none of that code.
 - `zapp/dialog`: async `openFile`, `openFiles`, and `openDirectory` take
   `OpenDialogOptions { title, defaultPath, filters }`; `saveFile` takes
   `SaveDialogOptions`, which adds `defaultName`, and writes nothing. Each
@@ -2701,7 +2728,8 @@ only through grants (below).
   use `@thread(main)` tests, and `navigation.test.zs` tests the policy
   without WebKit. None touch the user's clipboard, open an app, show a panel, or
   show a window, and menus are built without being installed; downloads
-  works in a temporary folder. Dialog sheets go on windows that are never
+  works in a temporary folder. `secrets.test.zs` tests the files secrets are in,
+  not the keychain. Dialog sheets go on windows that are never
   ordered front, and the tests end them.
 - `mount.test.zs`, `windowstate.test.zs`, and `app.test.zs` test core code
   without AppKit, against `RecordingHost` and `RecordingWindow` in

@@ -141,7 +141,7 @@ export overload function signal<T>(value: T, equals: @thread(main) (in previous:
 // T is what a bridge can carry: a String, a boolean, a whole number, f64, a
 // struct of those, or an Array or Option of them. When what was saved doesn't
 // read as T, it's `first`. The file is settings.json in the app's own folder,
-// as plain text: no place for a password.
+// as plain text: a password goes to saveSecret in "zapp/secrets".
 @thread(main)
 export function setting<T>(name: String, first: T): Signal<T> {
   let settings = saving.get();

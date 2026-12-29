@@ -246,14 +246,19 @@ export class MacHost implements Host {
   }
 }
 
-// Its bundle's id names the folder, or the program's name when it has no bundle.
 @thread(main)
-function dataFolder(): String {
-  const id = WebKit.NSBundle.mainBundle.bundleIdentifier;
+internal function dataFolder(): String {
   const home: String = WebKit.NSHomeDirectory();
-  let own: String = WebKit.NSProcessInfo.processInfo.processName;
-  if (id != null) own = id;
-  return `${home}/Library/Application Support/${own}`;
+  return `${home}/Library/Application Support/${ownName()}`;
+}
+
+// What the app's files and secrets are by: its bundle's id, or the program's
+// name when it has no bundle.
+@thread(main)
+internal function ownName(): String {
+  const id = WebKit.NSBundle.mainBundle.bundleIdentifier;
+  if (id != null) return id;
+  return WebKit.NSProcessInfo.processInfo.processName;
 }
 
 // Whether the bundle's Info.plist says LSUIElement: an app with no Dock
