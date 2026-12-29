@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { whereUsed, withoutCopies } from "./columns.ts";
 import { type ClosingTag, ZxError, compile, declarations } from "./compile.ts";
 import { type Contract, type Metadata, contract, isOwn } from "./contract.ts";
 
@@ -100,6 +101,7 @@ export function projectFolder(file: string): string | undefined {
 // (/app/main.zs:9:4)`: the lines match, the columns don't. It looks for the
 // generated files' own paths, so a path with a space in it maps too. z prints
 // real paths, so /tmp/app is /private/tmp/app; a path may also be relative.
+// What z says of a copy zx made is about the line that uses the name.
 export function sourceLocations(line: string, files: Map<string, string>, folder: string): string {
   if (files.size === 0 || !line.includes(".zs:")) return line;
   const paths = new Set<string>();
@@ -107,7 +109,14 @@ export function sourceLocations(line: string, files: Map<string, string>, folder
   const names = [...paths].sort((a, b) => b.length - a.length).map((path) => slashes(path).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("/", "[\\\\/]"));
   // Not preceded by part of a longer path, so other/main.zs isn't main.zs.
   const pattern = new RegExp(`(?<![^\\s:(])(${names.join("|")}):(\\d+):(\\d+)`, "g");
-  return line.replace(pattern, (all, path: string, row: string) => `${path.slice(0, -3)}.zx:${row} (${all})`);
+  return withoutCopies(line.replace(pattern, (all, path: string, row: string, column: string) => `${path.slice(0, -3)}.zx:${usedOn(resolve(folder, path), +row, +column)} (${all})`));
+}
+
+function usedOn(zs: string, row: number, column: number): number {
+  if (!existsSync(zs)) return row;
+  const z = readFileSync(zs, "utf8");
+  const before = z.split("\n").slice(0, row - 1).join("\n").length + (row > 1 ? 1 : 0);
+  return row + z.slice(before, whereUsed(z, before + column - 1)).split("\n").length - 1;
 }
 
 // z writes Windows paths with either slash.

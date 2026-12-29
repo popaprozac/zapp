@@ -1901,6 +1901,11 @@ const toasts = new Toasts();
     given by name, `title` or `props.title`, is copied, since the closure runs
     again and must keep its own; the copy of a Signal is the same signal.
     Inside a longer expression z asks for the copy: `on ? copy title : ""`.
+    A closure around that one, such as a `Show`'s child, starts with a copy
+    for each `copy` inside it, `const zx1_title = copy title;`, since it runs
+    again too. So `copy` is all a value needs, however deep it's used. Only
+    outside a closure can't two props copy one String: give the second its
+    own first, `const again = copy title;`.
     `enabled={flag}` and `enabled={flag.get()}` both work, and so does text,
     `<Text>{count} items</Text>`. A literal (`200`, `"Save"`, `true`,
     `Option.none`, `{ ... }`, `[ ... ]`) stays as written: none is a signal,

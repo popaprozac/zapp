@@ -14,7 +14,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import { columnMaps } from "./columns.ts";
+import { columnMaps, whereCopied, whereUsed, withoutCopies } from "./columns.ts";
 import { completions, hover } from "./editor.ts";
 import { type ClosingTag, type Component, type Contract, ZxError, cachedContract, emit, loadContract, projectFolder, write } from "./zx.ts";
 
@@ -345,7 +345,12 @@ async function startZ(rootUri: string | null): Promise<void> {
 // match.
 async function askZ(document: Document, method: string, position: Position): Promise<any> {
   if (!zServer || document.zVersion === 0 || document.zSource !== document.text) return undefined;
-  return requestZ(method, { textDocument: { uri: zsUri(document) }, position: toGenerated(document, position) });
+  const z = document.z ?? "";
+  const at = offsetAt(z, toGenerated(document, position));
+  const name = whereCopied(z, at);
+  const answer = await requestZ(method, { textDocument: { uri: zsUri(document) }, position: positionAt(z, name) });
+  if (name !== at && answer.result && "contents" in (answer.result as object)) delete (answer.result as { range?: Range }).range;   // it's the copy's
+  return answer;
 }
 
 function requestZ(method: string, params: unknown): Promise<Message> {
@@ -361,10 +366,14 @@ function fromZDiagnostics(uri: string, diagnostics: Diagnostic[]): void {
   const document = documents.get(uri.replace(/\.zs$/, ".zx"));
   if (!document) return;
   document.checked = diagnostics.map((d) => {
-    const range = toSourceRange(document, d.range);
+    const z = document.z ?? "";
+    const at = offsetAt(z, d.range.start);
+    const used = whereUsed(z, at);
+    const name = /^\w+/.exec(z.slice(used))?.[0] ?? "";
+    const range = toSourceRange(document, used === at ? d.range : { start: positionAt(z, used), end: positionAt(z, used + name.length) });
     const { start, end } = range;
     if (end.line === start.line && end.character <= start.character) range.end = { ...start, character: start.character + 1 };
-    return { ...d, range, message: withHint(document, d.message, start) };
+    return { ...d, range, message: withHint(document, withoutCopies(d.message), start) };
   });
   publish(document);
 }
