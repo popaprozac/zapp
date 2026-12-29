@@ -323,7 +323,7 @@ internal function attachContextMenu(
 // The bundle's name when the app runs from a .app, as the menu bar shows it;
 // else the process name.
 @thread(main)
-function appName(): String {
+internal function appName(): String {
   const key: WebKit.NSString = "CFBundleName";
   const bundled = WebKit.NSBundle.mainBundle.objectForInfoDictionaryKey(key);
   if (bundled instanceof WebKit.NSString) {

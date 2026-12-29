@@ -33,7 +33,7 @@ Windows App Runtime puts it; `zapp package` puts it in the setup.
 On Linux it also takes clang and the headers of GTK's libraries, on Ubuntu:
 
 ```sh
-sudo apt install clang pkg-config libadwaita-1-dev libwebkitgtk-6.0-dev
+sudo apt install clang pkg-config libadwaita-1-dev libwebkitgtk-6.0-dev libsecret-1-dev
 ```
 
 Zapp is written for Ubuntu 26.04 on Wayland, and its Linux side

@@ -51,7 +51,7 @@ export function zapp_state_folder(): String {
   return `${String.from(gnome.g_get_user_state_dir())}/${ownName()}`;
 }
 
-function ownName(): String {
+internal function ownName(): String {
   const id = appId();
   return id == "" ? zapp_app_name() : id;
 }

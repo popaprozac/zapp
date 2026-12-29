@@ -15,6 +15,8 @@ declare module "gnome.h" {
   export type GtkExpression { share gtk_expression_ref; deinit gtk_expression_unref; }
   export type PangoAttrList { share pango_attr_list_ref; deinit pango_attr_list_unref; }
   export type GtkScrollInfo { share gtk_scroll_info_ref; deinit gtk_scroll_info_unref; }
+  export type GHashTable { share g_hash_table_ref; deinit g_hash_table_unref; }
+  export type SecretSchema { share secret_schema_ref; deinit secret_schema_unref; }
   export type SoupMessageHeaders { share soup_message_headers_ref; deinit soup_message_headers_unref; }
   export type WebKitUserScript { share webkit_user_script_ref; deinit webkit_user_script_unref; }
   export function GTK_INVALID_LIST_POSITION(): _;
@@ -106,6 +108,7 @@ declare module "gnome.h" {
   export function g_dbus_connection_signal_subscribe_or_null(in connection: _, in sender: _, in interface_name: _, in member: _, in object_path: _, in arg0: _, flags: _, move callback: _, user_data: _, user_data_free_func: _): _ {
     callback callback { context user_data; deinit user_data_free_func; thread caller; invoked repeatedly; type (in connection: _, sender_name: _, object_path: _, interface_name: _, signal_name: _, in parameters: _, data: _) => _; }
   }
+  export function g_dbus_error_get_remote_error(in error: _): _ | null { deinit g_free; }
   export function g_dbus_method_invocation_return_value(move invocation: _, in parameters: _ | null): _;
   export function g_error_get_code(in error: _): _;
   export function g_error_get_text(in error: _): _ { borrowed; }
@@ -612,6 +615,23 @@ declare module "gnome.h" {
   export function pango_context_get_font_description(in context: _): _ | null { borrowed; }
   export function pango_context_set_font_description(in context: _, in desc: _ | null): _;
   export function pango_font_map_add_font_file(in fontmap: _, in filename: _, error: null): _;
+  export function secret_names_new(in app: _, in name: _): _ { owned; }
+  export function secret_password_clear_finish(in result: _, out error: _ | null { deinit g_error_free; }): _;
+  export function secret_password_clearv_then(in schema: _ | null, in attributes: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
+    callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _ | null, in res: _, data: _) => _; }
+  }
+  export function secret_password_lookup_copy(in result: _, out error: _ | null { deinit g_error_free; }): _ | null { deinit g_free; }
+  export function secret_password_lookupv_then(in schema: _ | null, in attributes: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
+    callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _ | null, in res: _, data: _) => _; }
+  }
+  export function secret_password_search_found(in result: _): _;
+  export function secret_password_searchv_then(in schema: _ | null, in attributes: _, flags: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
+    callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _ | null, in res: _, data: _) => _; }
+  }
+  export function secret_password_store_finish(in result: _, out error: _ | null { deinit g_error_free; }): _;
+  export function secret_password_storev_then_or_null(in schema: _ | null, in attributes: _, in collection: _, in label: _, in password: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
+    callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _ | null, in res: _, data: _) => _; }
+  }
   export function soup_message_get_request_headers(in msg: _): _ { borrowed; }
   export function soup_message_get_response_headers(in msg: _): _ { borrowed; }
   export function soup_message_get_status(in msg: _): _;

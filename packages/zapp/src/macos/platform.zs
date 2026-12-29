@@ -4,11 +4,12 @@ import { Position } from "layout";
 import { OneshotSender } from "std/channel";
 import fs from "std/fs";
 import { thread } from "std/thread";
-import { ClipboardError, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
+import { ClipboardError, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
 import { popUpPageMenu } from "./menu.zs";
 import { permission as notificationsAllowed, post as postToCenter, remove as removeFromCenter, requestPermission as askToNotify } from "./notification.zs";
 import { clear as clearText, readText, writeText } from "./clipboard.zs";
 import { message as alert, openDirectory as pickDirectory, openFile as pickFile, openFiles as pickFiles, saveFile as pickSave } from "./dialog.zs";
+import { dropSecret, keepSecret, keptSecret } from "./secrets.zs";
 import { openPath as openFileAt, openURL as openAddress, reveal as revealPath, trash as trashPath, urlScheme as schemeOf } from "./shell.zs";
 import { appVersion as bundleVersion, deleteFolder, download as downloadFile, prepare, replace, source as updatesFrom, workFolder } from "./updates.zs";
 import { center, close, doubleClickTitleBar as doubleClick, focus, minimize, startDragging, zoom } from "./window.zs";
@@ -114,6 +115,18 @@ export struct MacPlatform implements Platform {
 
   function removeNotification(in id: String): void {
     removeFromCenter(in id);
+  }
+
+  async function saveSecret(move this, name: String, secret: String): void throws SecretError {
+    try await keepSecret(name, secret);
+  }
+
+  async function readSecret(move this, name: String): Option<String> throws SecretError {
+    return try await keptSecret(name);
+  }
+
+  async function deleteSecret(move this, name: String): void throws SecretError {
+    try await dropSecret(name);
   }
 
   function appVersion(): String {

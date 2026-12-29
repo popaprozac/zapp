@@ -16,6 +16,10 @@ export struct ShellError {
   message: String;
 }
 
+export struct SecretError {
+  message: String;
+}
+
 // `name` keeps the shape pages send; macOS panels don't show it.
 export struct FileFilter {
   name: String = "";
@@ -186,6 +190,13 @@ export trait Platform {
   // Takes the app's notification `id` out of the system's list, and one not
   // shown yet; an id it doesn't have is left alone.
   function removeNotification(in id: String): void;
+  // Keeps a text where the system protects it, by the app's id and `name`. Each
+  // may wait while the system asks the user, and throws when it can't be done
+  // or the user says no.
+  async function saveSecret(move this, name: String, secret: String): void throws SecretError;
+  // None when there is none.
+  async function readSecret(move this, name: String): Option<String> throws SecretError;
+  async function deleteSecret(move this, name: String): void throws SecretError;
   // zapp.json's app.version, or "".
   function appVersion(): String;
   // None when this copy takes no updates: only a signed `zapp package` does.
