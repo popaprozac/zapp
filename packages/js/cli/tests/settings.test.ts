@@ -34,6 +34,8 @@ test("app and build, for zapp build", () => {
   expect(parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["notes", "x-notes+v2", "notes"] } }`)).toEqual({
     app: { id: "com.example.notes", urlSchemes: ["notes", "x-notes+v2"] },
   });
+  const fileTypes = [{ name: "Note", extensions: ["note"], own: true }, { name: "Markdown", extensions: ["md", "markdown"] }];
+  expect(parseSettings(JSON.stringify({ app: { id: "com.example.notes", fileTypes } }))).toEqual({ app: { id: "com.example.notes", fileTypes } });
   expect(parseSettings(`{ "app": { "id": "com.example.notes", "dock": false } }`)).toEqual({ app: { id: "com.example.notes", dock: false } });
   expect(parseSettings(`{ "app": { "id": "com.example.notes", "updates": "https://example.com/notes/" } }`)).toEqual({ app: { id: "com.example.notes", updates: "https://example.com/notes" } });
   const app = { id: "com.example.notes", version: "1.2.0", icon: "art/icon.png", macos: { icon: "art/Notes.icon" }, windows: { winui: "shared" } };
@@ -64,6 +66,13 @@ test("a bad bundle identifier, name, or resource path is an error", () => {
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["Notes"] } }`)).toThrow(`"app.urlSchemes"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["notes://"] } }`)).toThrow(`"app.urlSchemes"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["2notes"] } }`)).toThrow(`"app.urlSchemes"`);
+  const types = (fileTypes: unknown) => () => parseSettings(JSON.stringify({ app: { id: "com.example.notes", fileTypes } }));
+  expect(types({ name: "Note" })).toThrow(`"app.fileTypes" must be a list`);
+  expect(types([{ extensions: ["note"] }])).toThrow(`"app.fileTypes[0].name"`);
+  for (const extensions of [undefined, "note", [], [".note"], ["Note"], ["a b"]]) expect(types([{ name: "Note", extensions }])).toThrow(`"app.fileTypes[0].extensions"`);
+  expect(types([{ name: "Note", extensions: ["note"] }, { name: "Memo", extensions: ["memo", "note"] }])).toThrow(`"note" twice`);
+  expect(types([{ name: "Note", extensions: ["note"], own: "yes" }])).toThrow(`"app.fileTypes[0].own"`);
+  expect(types([{ name: "Note", extensions: ["note"], icon: "note.png" }])).toThrow(`unknown field "app.fileTypes[0].icon"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "dock": "no" } }`)).toThrow(`"app.dock"`);
   expect(() => parseSettings(`{ "app": { "id": "com.example.notes", "updateKey": "short" } }`)).toThrow(`"app.updateKey" must be the key that zapp update-key puts there`);
   for (const updates of ["http://example.com/notes", "https://", "https://example.com/notes?a=1", 1]) {

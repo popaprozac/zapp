@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { appRun, readRuntime } from "../src/appimage.ts";
 import { BuildError, build } from "../src/build.ts";
 import { makeUpdateKey } from "../src/key.ts";
-import { desktopEntry, serviceEntry } from "../src/linux.ts";
+import { desktopEntry, mimeTypes, serviceEntry } from "../src/linux.ts";
 import { packageApp } from "../src/package.ts";
 import { SettingsError } from "../src/settings.ts";
 import { appHash } from "../src/update.ts";
@@ -75,6 +75,45 @@ test("app.urlSchemes become the bundle's URL types", async () => {
   const bundle = await build(folder, { log: () => {} });
   expect(plist(bundle).CFBundleURLTypes).toEqual([{ CFBundleURLName: "dev.zapp.notes", CFBundleURLSchemes: ["notes", "x-notes"] }]);
   expect(Bun.spawnSync(["codesign", "--verify", "--strict", bundle]).exitCode).toBe(0);
+});
+
+const fileTypes = [{ name: "Note & Co", extensions: ["note", "memo"], own: true }, { name: "Markdown", extensions: ["md", "markdown"] }];
+
+test("app.fileTypes become the bundle's document types, and the app's own format a type of its own", async () => {
+  app({ app: { id: "dev.zapp.notes", fileTypes } });
+  const bundle = await build(folder, { log: () => {} });
+  expect(plist(bundle).CFBundleDocumentTypes).toEqual([
+    { CFBundleTypeName: "Note & Co", CFBundleTypeRole: "Editor", LSHandlerRank: "Owner", LSItemContentTypes: ["dev.zapp.notes.note"] },
+    { CFBundleTypeName: "Markdown", CFBundleTypeRole: "Editor", LSHandlerRank: "Alternate", CFBundleTypeExtensions: ["md", "markdown"] },
+  ]);
+  expect(plist(bundle).UTExportedTypeDeclarations).toEqual([
+    { UTTypeIdentifier: "dev.zapp.notes.note", UTTypeDescription: "Note & Co", UTTypeConformsTo: ["public.data"], UTTypeTagSpecification: { "public.filename-extension": ["note", "memo"] } },
+  ]);
+  expect(Bun.spawnSync(["codesign", "--verify", "--strict", bundle]).exitCode).toBe(0);
+});
+
+test("on Linux, app.fileTypes take the desktop's names for common files, and make the others", () => {
+  app({});
+  const list = join(folder, "globs2");
+  // As on a computer that has the app installed already.
+  writeFileSync(list, "# made by update-mime-database\n50:text/markdown:*.md\n50:text/x-c++src:*.C:cs\n50:application/x-dev.zapp.notes.note:*.note\n");
+  expect(mimeTypes({ id: "dev.zapp.Notes", fileTypes }, list)).toEqual({
+    names: ["application/x-dev.zapp.notes.note", "text/markdown", "application/x-dev.zapp.notes.markdown"],
+    made: `<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-dev.zapp.notes.note">
+    <comment>Note &amp; Co</comment>
+    <glob pattern="*.note"/>
+    <glob pattern="*.memo"/>
+  </mime-type>
+  <mime-type type="application/x-dev.zapp.notes.markdown">
+    <comment>Markdown</comment>
+    <glob pattern="*.markdown"/>
+  </mime-type>
+</mime-info>
+`,
+  });
+  expect(mimeTypes({ id: "dev.zapp.notes", fileTypes: [{ name: "Markdown", extensions: ["md"] }] }, list)).toEqual({ names: ["text/markdown"], made: undefined });
 });
 
 test("app.dock false makes an agent app, with no Dock icon from launch", async () => {
@@ -447,7 +486,7 @@ SingleMainWindow=true
 });
 
 test("on Linux, zapp package makes a .deb that installs the app in /opt, and an AppImage if zapp.json asks", async () => {
-  const settings = { id: "dev.zapp.Notes", name: "My Notes", version: "1.2.0", icon: "icon.png", urlSchemes: ["notes", "my-notes"], linux: { appImage: true } };
+  const settings = { id: "dev.zapp.Notes", name: "My Notes", version: "1.2.0", icon: "icon.png", urlSchemes: ["notes", "my-notes"], fileTypes: fileTypes.slice(0, 1), linux: { appImage: true } };
   app({ app: settings, build: { command: "mkdir -p dist && echo hi > dist/index.html && chmod 600 dist/index.html", resources: { web: "dist" } } });
   writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs" } }));
   writeFileSync(join(folder, "icon.png"), png(1024, 1024));
@@ -496,14 +535,15 @@ Description: My Notes
   expect(statSync(join(home, "web", "index.html")).mode & 0o777).toBe(0o644); // others can read it
   expect(readFileSync(join(root, "usr", "share", "dbus-1", "services", "dev.zapp.Notes.service"), "utf8")).toBe('[D-BUS Service]\nName=dev.zapp.Notes\nExec="/opt/dev.zapp.Notes/My Notes"\n');
   expect(readFileSync(join(root, "usr", "share", "applications", "dev.zapp.Notes.desktop"), "utf8")).toBe(
-    `[Desktop Entry]\nType=Application\nName=My Notes\nExec="/opt/dev.zapp.Notes/My Notes" %u\nStartupNotify=true\nSingleMainWindow=true\nIcon=/opt/dev.zapp.Notes/dev.zapp.Notes.png\nMimeType=x-scheme-handler/notes;x-scheme-handler/my-notes;\n`,
+    `[Desktop Entry]\nType=Application\nName=My Notes\nExec="/opt/dev.zapp.Notes/My Notes" %U\nStartupNotify=true\nSingleMainWindow=true\nIcon=/opt/dev.zapp.Notes/dev.zapp.Notes.png\nMimeType=x-scheme-handler/notes;x-scheme-handler/my-notes;application/x-dev.zapp.notes.note;\n`,
   );
+  expect(readFileSync(join(root, "usr", "share", "mime", "packages", "dev.zapp.Notes.xml"), "utf8")).toBe(mimeTypes({ id: "dev.zapp.Notes", fileTypes: fileTypes.slice(0, 1) }).made!);
 
   expect(statSync(image).mode & 0o111).toBe(0o111);
   expect(readFileSync(image).subarray(0, 7).toString()).toBe("runtime");
   const inside = unpack(image, 7);
   expect(readdirSync(inside).sort()).toEqual([".DirIcon", "AppRun", "My Notes", "app-id", "app-version", "dev.zapp.Notes.desktop", "dev.zapp.Notes.png", "url-schemes", "web"]);
-  expect(readFileSync(join(inside, "dev.zapp.Notes.desktop"), "utf8")).toContain(`Exec="AppRun" %u\nStartupNotify=true\nSingleMainWindow=true\nIcon=dev.zapp.Notes\n`);
+  expect(readFileSync(join(inside, "dev.zapp.Notes.desktop"), "utf8")).toContain(`Exec="AppRun" %U\nStartupNotify=true\nSingleMainWindow=true\nIcon=dev.zapp.Notes\n`);
 
   // A failed run leaves neither, not even the last ones, and says what the tool did.
   tool("dpkg-shlibdeps", "echo 'no dependency information found' >&2; exit 2");
@@ -541,6 +581,7 @@ test("a Windows app's resources quote its name, and its file name leaves out wha
   expect(script).not.toContain("ICON");
   expect(script).not.toContain("  3, ");
   expect(resourceScript({ id: "dev.zapp.notes", name: "Notes", urlSchemes: ["notes", "memo"] })).toContain('  2, "Notes"\n  3, "notes memo"\nEND');
+  expect(resourceScript({ id: "dev.zapp.notes", name: "Notes", fileTypes })).toContain('  2, "Notes"\n  100, "*note memo|Note & Co"\n  101, "md markdown|Markdown"\nEND');
   // The app reads 6 to know that it has no WinUI.
   expect(resourceScript({ id: "dev.zapp.notes", name: "Notes", windows: { winui: "none" } })).toContain('  2, "Notes"\n  6, "none"\nEND');
   expect(resourceScript({ id: "dev.zapp.notes", name: "Notes", windows: { winui: "shared" } })).toContain('  2, "Notes"\nEND');

@@ -237,6 +237,7 @@ the pages, [for this computer](#on-linux).
 | `app.icon` | The app's icon: a square `.png`, at least 1024 by 1024 pixels, for any platform. On macOS it becomes an `.icns`. macOS 26 and later round its corners; for older ones, draw the rounded shape in the image. Optional. |
 | `app.macos.icon` | The icon on macOS, in place of `app.icon`: a `.png`, or a `.icon` from Apple's Icon Composer, whose layers macOS 26 and later draw as glass and in the user's light, dark or tinted style. A `.icon` takes Xcode 26 or later to build; older macOS gets a flat `.icns` made from it. Optional. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
+| `app.fileTypes` | The kinds of files the app opens, such as `[{ "name": "Note", "extensions": ["note"], "own": true }]`. `name` is what the user sees, and `extensions` have lowercase letters, digits and `-`. The app is offered for them in Open With. `"own": true` is for the app's own format: the app opens it by default. The app gets each file's path from `app.onOpenFile`. Optional. |
 | `app.dock` | `false` starts the app with no Dock icon or menu bar, as a menu bar app with a tray does (`LSUIElement` in `Info.plist`); `app.dock(Dock({ shown }))` can show them later. macOS only: elsewhere an app without a window has no icon to hide. Optional; the Dock icon shows by default. |
 | `app.windows.winui` | `"none"`, for an app whose windows hold only pages, or `"shared"`, to use the PC's, keeps WinUI out of the setup `zapp package` makes; see [On Windows](#on-windows). Optional. |
 | `app.linux.appImage` | `true` has `zapp package` make an AppImage beside the `.deb`; see [On Linux](#on-linux-1). Optional. |
@@ -250,26 +251,32 @@ It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
 runs from anywhere on this Mac, or on Windows and Linux from beside the
 executable. To give it to others, use `zapp package`.
 
-On Windows, links go to the copy of the app that started last. An
+On macOS, Finder offers the app for its file types once the app is in a folder
+that isn't temporary. On Windows, links and files go to the copy of the app that
+started last. An
 app whose `z.json` has `"platform": "macos"` can't build there: take
 `"platform"` and `"minimumVersion"` out of its `"target"`. `zapp create` leaves
 them out when it runs on Windows. All of that is so on Linux too, except for
-links, which go to the copy the app list has.
+links and files, which go to the copy the app list has.
 
 ### On Linux
 
 The app runs from its folder as it is. To have it in the app list, with its name
-and icon, and to let it have global shortcuts and links, copy its `.desktop` file:
+and icon, and to let it have global shortcuts, links and files, copy its `.desktop` file:
 
 ```sh
 cp "build/linux/Notes/com.example.notes.desktop" ~/.local/share/applications/
 ```
 
-For links (`app.urlSchemes`), have the desktop read it too:
+For links (`app.urlSchemes`) and files (`app.fileTypes`), have the desktop read it too:
 
 ```sh
 update-desktop-database ~/.local/share/applications
 ```
+
+The app's own file types also need the `.deb`, which tells the desktop about
+them. For a kind of file where neither the user nor the system has picked an app
+to open it with, the desktop picks one, and that can be yours.
 
 The file has the folder's full path, so build again after moving the app's
 folder. To give the app to others, use [`zapp package`](#on-linux-1).

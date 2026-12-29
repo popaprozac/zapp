@@ -2,11 +2,14 @@
 // file app-id beside the executable has the app's id, and <id>.desktop, once
 // it's in one of the folders the desktop looks in, gives that id its name, its
 // icon, what starts it, and the schemes of the links that do. The app reads
-// those from url-schemes, beside app-id.
+// those from url-schemes, beside app-id. The same .desktop file has the files
+// the app opens, by the names mimeTypes finds or makes for them.
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { xml } from "./build.ts";
+import type { FileType } from "./settings.ts";
 
 export type LinuxApp = {
   id: string;
@@ -15,6 +18,7 @@ export type LinuxApp = {
   version?: string;
   icon?: string;
   urlSchemes?: string[];
+  fileTypes?: FileType[];
 };
 
 // In a .desktop file that zapp dev wrote, so that it never touches another.
@@ -23,15 +27,41 @@ const dev = "X-Zapp-Dev=true\n";
 // StartupNotify has the desktop let a second copy bring the first one forward,
 // and SingleMainWindow has it offer no "New Window", since that's all it'd do.
 export function desktopEntry(app: LinuxApp): string {
-  const schemes = app.urlSchemes ?? [];
-  const command = `${quoted(app.program).replaceAll("%", "%%")}${schemes.length ? " %u" : ""}`; // % is what's opened with it
+  const types = [...(app.urlSchemes ?? []).map((scheme) => `x-scheme-handler/${scheme}`), ...mimeTypes(app).names];
+  const command = `${quoted(app.program).replaceAll("%", "%%")}${types.length ? " %U" : ""}`; // % is what's opened with it
   return `[Desktop Entry]
 Type=Application
 Name=${text(app.name)}
 Exec=${text(command)}
 StartupNotify=true
 SingleMainWindow=true
-${app.icon === undefined ? "" : `Icon=${text(app.icon)}\n`}${schemes.length ? `MimeType=${schemes.map((scheme) => `x-scheme-handler/${scheme};`).join("")}\n` : ""}`;
+${app.icon === undefined ? "" : `Icon=${text(app.icon)}\n`}${types.length ? `MimeType=${types.join(";")};\n` : ""}`;
+}
+
+// What the desktop calls the files the app opens. `list` has its names for
+// common ones, in lines like 50:text/markdown:*.md. The rest, and the app's own
+// formats, get names from here, in the file `made`, which the desktop reads
+// once it's in a folder mime/packages of its own.
+export function mimeTypes({ id, fileTypes = [] }: Pick<LinuxApp, "id" | "fileTypes">, list = "/usr/share/mime/globs2"): { names: string[]; made?: string } {
+  const prefix = `application/x-${id}.`.toLowerCase();
+  // Without what an installed copy of the app added, or this one would lack it.
+  const known = (existsSync(list) ? readFileSync(list, "utf8") : "").split("\n").map((line) => line.split(":")).filter(([, type]) => type && !type.startsWith(prefix));
+  const names = new Set<string>();
+  let made = "";
+  for (const { name, extensions, own } of fileTypes) {
+    const rest = extensions.filter((end) => {
+      const found = own ? [] : known.filter(([, , pattern]) => pattern === `*.${end}`);
+      for (const [, type] of found) names.add(type!);
+      return found.length === 0;
+    });
+    if (rest.length === 0) continue;
+    names.add(prefix + rest[0]);
+    made += `  <mime-type type="${prefix}${rest[0]}">\n    <comment>${xml(name)}</comment>\n${rest.map((end) => `    <glob pattern="*.${end}"/>\n`).join("")}  </mime-type>\n`;
+  }
+  return {
+    names: [...names],
+    made: made === "" ? undefined : `<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n${made}</mime-info>\n`,
+  };
 }
 
 // The file that has D-Bus start an installed app by its id, as the desktop does
@@ -57,17 +87,29 @@ export function writeFacts(folder: string, { id, version, urlSchemes }: Pick<Lin
 // apps, and returns what takes that back. The app may be installed too: then
 // its own .desktop file has the same id, and stays as it is.
 export function introduce(app: LinuxApp): () => void {
-  const file = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "applications", `${app.id}.desktop`);
+  const data = process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
+  const file = join(data, "applications", `${app.id}.desktop`);
   const ours = () => !existsSync(file) || readFileSync(file, "utf8").includes(dev);
   if (!ours()) return () => {};
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${desktopEntry(app)}NoDisplay=true\n${dev}`);
-  // Links are looked up in a list made from the folder's files.
-  const list = () => app.urlSchemes?.length && Bun.which("update-desktop-database") && Bun.spawnSync(["update-desktop-database", dirname(file)]);
+  const { made } = mimeTypes(app);
+  const types = join(data, "mime", "packages", `${app.id}.dev.xml`);
+  if (made) {
+    mkdirSync(dirname(types), { recursive: true });
+    writeFileSync(types, made);
+  }
+  // Links and files are looked up in lists made from the folders' files.
+  const update = (tool: string, folder: string) => Bun.which(tool) && Bun.spawnSync([tool, folder]);
+  const list = () => {
+    if (made) update("update-mime-database", join(data, "mime"));
+    if (app.urlSchemes?.length || app.fileTypes?.length) update("update-desktop-database", dirname(file));
+  };
   list();
   return () => {
     if (!ours()) return;
     rmSync(file, { force: true });
+    rmSync(types, { force: true });
     list();
   };
 }

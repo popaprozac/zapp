@@ -325,7 +325,24 @@ static bool win_starts(const wchar_t *key, const wchar_t *exe) {
   if (RegGetValueW(HKEY_CURRENT_USER, key, NULL, RRF_RT_REG_SZ, NULL, text, &size)) return false;
   return *text == L'"' && !_wcsnicmp(text + 1, exe, wcslen(exe)) && text[1 + wcslen(exe)] == L'"';
 }
-// What the app wrote about itself as it ran: for its links and notifications.
+static void win_file_forgotten(const wchar_t *end, const wchar_t *id, const wchar_t *name, bool own, const wchar_t *exe) {
+  (void)name;
+  wchar_t key[1400], is[1200];
+  DWORD size = sizeof is;
+  swprintf(key, 1400, L"Software\\Classes\\%ls\\shell\\open\\command", id);
+  if (!win_starts(key, exe)) return;
+  swprintf(key, 1400, L"Software\\Classes\\%ls", id);
+  RegDeleteTreeW(HKEY_CURRENT_USER, key);
+  swprintf(key, 1400, L"Software\\Classes\\.%ls", end);
+  if (own && !RegGetValueW(HKEY_CURRENT_USER, key, NULL, RRF_RT_REG_SZ, NULL, is, &size) && !wcscmp(is, id)) RegDeleteKeyValueW(HKEY_CURRENT_USER, key, NULL);
+  wcscat(key, L"\\OpenWithProgids");
+  RegDeleteKeyValueW(HKEY_CURRENT_USER, key, id);
+  SHDeleteEmptyKeyW(HKEY_CURRENT_USER, key);   // both stay if another app is in them
+  *wcsrchr(key, L'\\') = 0;
+  SHDeleteEmptyKeyW(HKEY_CURRENT_USER, key);
+}
+// What the app wrote about itself as it ran: for its links, files and
+// notifications.
 static void win_app_forgotten(const wchar_t *exe) {
   wchar_t key[1200], class[1200], id[64];
   for (const wchar_t *at = win_app_schemes(); *at; at += wcsspn(at, L" ")) {
@@ -337,6 +354,8 @@ static void win_app_forgotten(const wchar_t *exe) {
     }
     at += length;
   }
+  win_file_kinds(win_file_forgotten, exe);
+  SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
   DWORD size = sizeof id;
   win_toast_key(key);
   if (RegGetValueW(HKEY_CURRENT_USER, key, L"CustomActivator", RRF_RT_REG_SZ, NULL, id, &size)) return;

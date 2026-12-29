@@ -41,12 +41,12 @@ export async function readRuntime(log: (line: string) => void, from = "https://g
 }
 
 // Makes the AppImage `to` from the app's folder `app`, in the folder `work`.
-export async function makeAppImage(app: string, { id, icon, urlSchemes }: AppSettings, runtime: string, work: string, to: string, log: (line: string) => void): Promise<void> {
+export async function makeAppImage(app: string, { id, icon, urlSchemes, fileTypes }: AppSettings, runtime: string, work: string, to: string, log: (line: string) => void): Promise<void> {
   const name = basename(app);
   const root = join(work, "image");
   cpSync(app, root, { recursive: true });
   // As programs that list AppImages read them: the icon by its name, beside the .desktop file.
-  writeFileSync(join(root, `${id}.desktop`), desktopEntry({ id, name, program: "AppRun", icon: icon && id, urlSchemes }));
+  writeFileSync(join(root, `${id}.desktop`), desktopEntry({ id, name, program: "AppRun", icon: icon && id, urlSchemes, fileTypes }));
   if (icon) symlinkSync(`${id}.png`, join(root, ".DirIcon"));
   writeFileSync(join(root, "AppRun"), appRun(name), { mode: 0o755 });
   const packed = join(work, "image.squashfs");

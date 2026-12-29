@@ -1,0 +1,64 @@
+@thread(main);
+
+import fs from "std/fs";
+import { Align, Insets, Length, Style } from "layout";
+import { Signal } from "signals";
+import { Button, Color, Column, Row, Text, TextArea, View, signal } from "zapp";
+import { Window } from "zapp/window";
+
+// The text file at `path`, to edit and save. The path is the window's key, so
+// opening the file again brings its window forward.
+export function documentWindow(path: String): Window {
+  const name = nameOf(in path);
+  return (
+    <Window title={name} width={420} height={300} minWidth={260} minHeight={180}>
+      {editor(path)}
+    </Window>
+  );
+}
+
+function editor(path: String): View {
+  match (attempt fs.readText(path)) {
+    success(read) => {
+      const saved = signal(copy read);   // what's in the file
+      const text = signal(read);
+      const said = signal(copy path);
+      return (
+        <Column style={{ gap: 8, padding: Insets.all(12) }}>
+          <TextArea value={text} label="Text" />
+          <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+            <Text color={Color.secondaryLabel} lines={1} style={{ width: Length.grow(1) }}>{said}</Text>
+            <Button enabled={text.get() != saved.get()} onPress={save(in path, text, saved, said)}>Save</Button>
+          </Row>
+        </Column>
+      );
+    }
+    failure(error) => {
+      const problem = `It can't be shown as text: ${error}`;
+      return <Text style={{ padding: Insets.all(12) }}>{problem}</Text>;
+    }
+  }
+}
+
+function save(in path: String, text: Signal<String>, saved: Signal<String>, said: Signal<String>): void {
+  const now = text.get();
+  match (attempt fs.writeText(path, now)) {
+    success => {
+      saved.set(now);
+      said.set("Saved");
+    }
+    failure(error) => said.set(error);
+  }
+}
+
+// The file's name, from its full path on any platform.
+function nameOf(in path: String): String {
+  let start: usize = 0;
+  let index: usize = 0;
+  while (index < path.byteLength) {
+    const byte = path.byteAt(index);
+    if (byte == 47 || byte == 92) start = index + 1;   // "/" and "\"
+    index = index + 1;
+  }
+  return path.copyBytes(start, path.byteLength);
+}

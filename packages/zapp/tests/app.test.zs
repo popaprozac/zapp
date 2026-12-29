@@ -77,6 +77,26 @@ test "each URL the app is asked to open goes to onOpenURL, and ones that come fi
 }
 
 @thread(main)
+test "each file the user opens with the app goes to onOpenFile alone, and ones that come first wait for it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const files = rt.signal("");
+  const links = rt.signal("");
+  const content: View = Text({ value: move () => `${files.get()}${links.get()}` });
+  app.open(Window({ title: () => "Main", content: content }));
+  app.onOpenURL(move (url: String): void => links.set(url));
+  host.openFile("/a b.note");   // it launches the app
+  host.openFile("/c.note");
+  log.clear();
+  app.onOpenFile(move (path: String): void => files.set(`${files.get()} ${path}`));
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 =  /a b.note\ntext 1 =  /a b.note /c.note");
+  host.openFile("/d.note");   // while it runs; settled at once
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 =  /a b.note /c.note /d.note");
+}
+
+@thread(main)
 test "a notification click, its button and typed text go to onNotificationClick, and one that started the app waits for it" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);

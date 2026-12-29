@@ -71,9 +71,9 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   windows, so Center and the sticky note's corners aren't there. The page has
   commands for the window it is in, and its state as two-way signals.
 - **Dialogs and Files**: from Z, two sheets on the window through its
-  `WindowRef`, the app's own panel through `zapp/dialog`, and a `DropTarget`
-  that takes files from Finder. From the page, the same dialogs as sheets, the
-  browser's own, and downloads.
+  `WindowRef`, the app's own panel through `zapp/dialog`, a note to make and
+  open from its folder, and a `DropTarget` that takes files from Finder. From
+  the page, the same dialogs as sheets, the browser's own, and downloads.
 - **Notifications**: Notify posts one with Mark Done, Reply (a text field) and
   Delete (in red), and Remove Last takes the newest away. The card below, and
   the bar, show the last one clicked with its button and text, also one
@@ -120,6 +120,10 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   and Save or Don't Save lets the close or the quit go on. ⌘S, a
   `WindowShortcut` of this window alone, saves them while they're unsaved;
   once they're saved it does nothing, and the key goes on.
+- **A file's window**: the text of a `.sink` or `.txt` file opened with the app,
+  to edit and save. The file types are in `zapp.json`, and `app.onOpenFile` in
+  `main.zx` opens the window. The file's path is its key, so opening the same
+  file again brings it forward.
 - **Sticky note**: a small window with `TitleBar.none`, moved by dragging
   an empty spot. Keep on top sets `alwaysOnTop`. Lock sets `closable` false,
   so ⌘W and Close in the menu do nothing while its own Close button, the

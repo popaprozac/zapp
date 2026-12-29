@@ -10,7 +10,7 @@ import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } fro
 import { basename, join } from "node:path";
 import { makeAppImage, readRuntime } from "./appimage.ts";
 import { BuildError, build, run } from "./build.ts";
-import { desktopEntry, serviceEntry } from "./linux.ts";
+import { desktopEntry, mimeTypes, serviceEntry } from "./linux.ts";
 import type { PackageOptions } from "./package.ts";
 import { SettingsError, readSettings } from "./settings.ts";
 
@@ -24,7 +24,7 @@ export async function packageDeb(folder: string, options: PackageOptions): Promi
   const runtime = settings?.linux?.appImage ? (need("mksquashfs", "squashfs-tools"), await readRuntime(log)) : undefined;
 
   const app = await build(folder, options);
-  const { id, version, icon, urlSchemes } = settings!; // build stops without an app.id
+  const { id, version, icon, urlSchemes, fileTypes } = settings!; // build stops without an app.id
   const name = basename(app);
   const deb = join(folder, "build", `${name} ${version}.deb`);
   const image = join(folder, "build", `${name} ${version}.AppImage`);
@@ -39,7 +39,13 @@ export async function packageDeb(folder: string, options: PackageOptions): Promi
     rmSync(join(root, home, `${id}.desktop`)); // for the app in build/
     const entries = join(root, "usr", "share", "applications");
     mkdirSync(entries, { recursive: true });
-    writeFileSync(join(entries, `${id}.desktop`), desktopEntry({ id, name, program: `${home}/${name}`, icon: icon && `${home}/${id}.png`, urlSchemes }));
+    writeFileSync(join(entries, `${id}.desktop`), desktopEntry({ id, name, program: `${home}/${name}`, icon: icon && `${home}/${id}.png`, urlSchemes, fileTypes }));
+    const types = mimeTypes({ id, fileTypes }).made;
+    if (types) {
+      const kinds = join(root, "usr", "share", "mime", "packages");
+      mkdirSync(kinds, { recursive: true });
+      writeFileSync(join(kinds, `${id}.xml`), types);
+    }
     const service = serviceEntry({ id, program: `${home}/${name}` });
     if (service) {
       const services = join(root, "usr", "share", "dbus-1", "services");

@@ -111,8 +111,10 @@ declare module "gnome.h" {
   export function g_file_icon_new(in file: _): _ { owned; }
   export function g_file_info_get_size(in info: _): _;
   export function g_file_input_stream_query_info(in stream: _, in attributes: _, cancellable: null, error: null): _ | null { owned; }
+  export function g_file_new_for_commandline_arg(in arg: _): _ { owned; }
   export function g_file_new_for_path(in path: _): _ { owned; }
   export function g_file_peek_path(in file: _): _ | null { borrowed; }
+  export function g_file_query_file_type(in file: _, flags: _, cancellable: null): _;
   export function g_file_read(in file: _, cancellable: null, error: null): _ | null { owned; }
   export function g_file_read_link(in filename: _, error: null): _ | null { deinit g_free; }
   export function g_file_test(in filename: _, test: _): _;

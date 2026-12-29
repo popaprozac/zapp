@@ -84,7 +84,7 @@ export class RecordingHost implements Host {
     this.log = log;
     this.windows = Array<RecordingWindow>();
     this.queued = new Later({ runs: Array<@thread(main) () => void>() });
-    this.app = new AppHooks({ opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, globalPressed: Option.none });
+    this.app = new AppHooks({ opened: Option.none, openedFile: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, globalPressed: Option.none });
     this.trays = Array<RecordingTray>();
     this.dockTitles = Array<@thread(main) () => String>();
     this.system = new SystemHooks({
@@ -158,6 +158,16 @@ export class RecordingHost implements Host {
     const opened = hooks.opened;
     match (opened) {
       some(open) => open(in url);
+      none => {}
+    }
+  }
+
+  // As the user opening the file at `path` with the app.
+  function openFile(in path: String): void {
+    const hooks = this.app;
+    const opened = hooks.openedFile;
+    match (opened) {
+      some(open) => open(in path);
       none => {}
     }
   }
@@ -263,9 +273,10 @@ export class RecordingHost implements Host {
     queued.add(run);
   }
 
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
     let hooks = this.app;
     hooks.opened = Option.some(opened);
+    hooks.openedFile = Option.some(openedFile);
     hooks.reopened = Option.some(reopened);
     hooks.clicked = Option.some(clicked);
     hooks.quitting = Option.some(quitting);
@@ -490,6 +501,7 @@ export function testScreen(id: u32, name: String, x: f32, y: f32, width: f32, he
 @thread(main)
 class AppHooks {
   opened: Option<@thread(main) (in url: String) => void>;
+  openedFile: Option<@thread(main) (in path: String) => void>;
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
   clicked: Option<@thread(main) (in click: NotificationClick) => void>;
   quitting: Option<@thread(main) (answer: @thread(main) (agreed: boolean) => void) => void>;

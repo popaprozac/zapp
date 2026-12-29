@@ -141,14 +141,14 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
 
 - `core.h` defines the functions `src/shared/native.h` declares, `island.h`
   has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
   and scrolling, `rows.h` a list's rows, `present.h` popovers and sheets,
   `page.h` the windows pages are in, `devserver.h` pages from a dev server, `menu.h`
   the menus, `classic.h` the menus of an app without WinUI, `tray.h` the tray, `system.h` the dialogs, clipboard and files,
-  `toast.h` the notifications, `opened.h` links and the app's one copy, `taskbar.h` the
+  `toast.h` the notifications, `opened.h` links, files and the app's one copy, `taskbar.h` the
   taskbar button's badge and menu, and `setup.h` installing the app. `look.zs`, `page.zs`, `texts.zs`, `toast.zs`
   and `words.zs` are Windows' part of `src/shared/system.zs`.
 - `pages.zs` is WebView2's part, in Z: it opens each page, answers its events
@@ -163,16 +163,22 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   imports as COM classes, and `webview2.h.zd` corrects what the header can't say. To call another interface, add its
   name to `scripts/windows-headers.ts` and run that with Microsoft's files,
   which aren't in the repository; the script says where they come from.
-- Each start of an app writes its URL schemes under `HKCU\Software\Classes`, so
-  links work before the app is installed and go to the copy that started last. Windows starts
-  that .exe with the link, also when the app runs. Then the new copy finds the
-  first by a mutex and its hidden window, both named from the .exe's path, sends
-  it the link with `WM_COPYDATA`, and ends; without a link, `onReopen` hears it.
-  A link counts only with one of the app's own schemes, whether it comes on the
-  command line or from another program. Copies in different folders are
+- Each start of an app writes its URL schemes and file types under
+  `HKCU\Software\Classes`, so links and files work before the app is installed
+  and go to the copy that started last. Windows starts that .exe with the link
+  or the file's path, once for each file, also when the app runs. Then the new
+  copy finds the first by a mutex and its hidden window, both named from the
+  .exe's path, sends it what it was given with `WM_COPYDATA`, and ends; without
+  a link or a file, `onReopen` hears it. A link counts only with one of the
+  app's own schemes, and a path only when a file is there, whether it comes on
+  the command line or from another program. Copies in different folders are
   different apps, so `zapp dev` runs beside an installed one. A second copy runs
   too when the first doesn't answer for ten seconds, or runs as administrator.
   Deleting the app leaves its keys in the registry.
+- A file type is a class `<app.id>.<extension>`, which each extension names in
+  its `OpenWithProgids`, so the app is in Open With. One with `own` is the
+  extension's default too, unless the user chose another app. The .exe has the
+  types as its texts 100 and up, such as `*note memo|Note`, with `*` for `own`.
 - WinUI loads when a window gets its first native view, or a menu bar, and
   when a page first shows a menu. An app whose windows hold only pages and that
   has no menu of its own never loads it. It comes from the .exe's folder when
@@ -287,7 +293,7 @@ opens in the screen's top left corner.
 | `WebView` with its bridge, storage, zoom, scripts, reload, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
 | `zapp dev`, `zapp build`, `zapp package` | Updates |
 
 - It is all Z. `desk.zs` keeps the windows and their views by number,
@@ -296,7 +302,7 @@ opens in the screen's top left corner.
   `system.zs` the dialogs, clipboard, files and displays, `bus.zs` calls to
   other programs over D-Bus, `tray.zs` the tray, `dock.zs` the
   dock's badge and menu, `dbusmenu.zs` the menus both hand the desktop, `notices.zs` the notifications,
-  `globals.zs` the global shortcuts, `opened.zs` links and the app's one copy,
+  `globals.zs` the global shortcuts, `opened.zs` links, files and the app's one copy,
   `session.zs` logging out, `sleep.zs` sleeping and waking,
   `answers.zs` what a page's requests get, from the app's files or a dev server,
   and `app.zs` the app's id, link schemes, name and folder.
@@ -314,12 +320,12 @@ opens in the screen's top left corner.
   `~/.local/share/applications` or `/usr/share/applications`. `zapp dev` and
   `zapp build` make both. `zapp dev` puts the second one in the first folder, and
   the `.deb` from `zapp package` in the other. Without them the app runs, with no global
-  shortcuts, no links and its file name as its name.
+  shortcuts, no links, no files and its file name as its name.
 - One copy of an app runs, by its id: the first owns that name on D-Bus (with
   `.Dev` after it in a debug build, so `zapp dev` runs beside the installed app).
-  A second copy, which is what the desktop starts for a link too, calls the
-  first one's `org.freedesktop.Application.Open` with the link, if it has one,
-  and ends. It passes on the desktop's activation token as well, without which
+  A second copy, which is what the desktop starts for a link or files too, calls
+  the first one's `org.freedesktop.Application.Open` with what it was given, if
+  anything, and ends. It passes on the desktop's activation token as well, without which
   Wayland keeps the first one's window behind. A first copy that doesn't answer
   for 10 seconds is left alone, and the second runs. An app without an `app-id`
   runs as many copies as are started.
@@ -334,7 +340,15 @@ opens in the screen's top left corner.
   out anyway.
 - `app.urlSchemes` are in the `.desktop` file, for the desktop, and in a file
   `url-schemes` beside `app-id`, one on each line: any program can call `Open`,
-  so the app takes only links with those.
+  so the app takes only links with those, and paths where a file is.
+- `app.fileTypes` are in the `.desktop` file by their MIME types. An extension
+  the computer that builds the app knows, such as `txt`, has the type it has
+  there. Any other, and each of a type with `own`, gets one of the app's,
+  `application/x-<app.id>.<extension>`, which an XML file in the `.deb` tells
+  the desktop about, and which `zapp dev` puts in `~/.local/share/mime` while it runs.
+- A new window waits until the one before it is up, or for half a second.
+  GNOME gives the focus to windows that come in one moment last to first, so
+  the first one would end up in front.
 - An app links GTK, libadwaita and WebKitGTK through `pkg-config`, so building
   one needs `libadwaita-1-dev` and `libwebkitgtk-6.0-dev`. Running one needs only
   the libraries, which Ubuntu's desktop has.
@@ -386,7 +400,10 @@ opens in the screen's top left corner.
   is `zapp.json`'s, since the system reads those from the bundle.
 - `app.onOpenURL((url) => ...)` gets each link with one of `zapp.json`'s
   `app.urlSchemes`, at launch or while the app runs; links that come before
-  a handler wait for it, and the app settles after each. `app.onReopen((visibleWindows)
+  a handler wait for it, and the app settles after each. `app.onOpenFile((path)
+  => ...)` gets the full path of each file the user opens with the app, in the
+  same way: of a kind in `app.fileTypes`, or any other the user picks the app
+  for. Several opened at once come one after another. `app.onReopen((visibleWindows)
   => ...)` hears the user ask for the running app again: its Dock icon, or a
   second launch, which goes to the running copy rather than starting another
   (so an app is one instance without more code). macOS does that itself; on
@@ -395,7 +412,7 @@ opens in the screen's top left corner.
   { id, action, text }` for each of the app's notifications the user clicks
   or answers with a button (`zapp/notification`, below); a click on one
   while the app isn't running starts it, and that click waits for a handler
-  like an early link. The host gets all three through `Host.listenApp`,
+  like an early link. The host gets all of them through `Host.listenApp`,
   which the macOS backend answers with an `NSApplicationDelegate` and a
   `UNUserNotificationCenterDelegate` set before `run()`, since macOS hands a
   click that started the app to the delegate the center has when launching
@@ -2729,15 +2746,16 @@ only through grants (below).
   `web/dist/index.html`. `Info.plist` gets `app.id`, `app.name` (z.json's
   target name when left out; the menu bar and the app menu use it),
   `app.version` as both version keys, the icon's names,
-  `app.urlSchemes` as `CFBundleURLTypes`, `app.dock: false` as
-  `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
+  `app.urlSchemes` as `CFBundleURLTypes`, `app.fileTypes` as
+  `CFBundleDocumentTypes` (with an exported type for each with `own`),
+  `app.dock: false` as `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
   Anyone can still read the files by opening the bundle.
 - On Windows, `zapp build` makes a folder, `build/<name>`, with `<name>.exe`
   and each `build.resources` folder beside it. The .exe's resources, made in
   `build/.windows` and compiled by `windres`, have the icon at the sizes
-  Windows shows, `app.name` and `app.version` for Explorer, the names and URL
-  schemes the backend reads, and a manifest that asks for the common controls dialogs need
+  Windows shows, `app.name` and `app.version` for Explorer, the names, URL
+  schemes and file types the backend reads, and a manifest that asks for the common controls dialogs need
   and for Windows 10, and that runs the app as the user. They reach the linker through `z build`'s own arguments,
   in a file named for its contents: z reuses its last build while its arguments
   and the code are the same, without looking in what's only linked.

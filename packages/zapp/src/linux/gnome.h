@@ -27,6 +27,8 @@ typedef int32_t GDBusCallFlags;
 typedef int32_t GDBusConnectionFlags;
 typedef struct GDBusNodeInfo GDBusNodeInfo;
 typedef int32_t GDBusSignalFlags;
+typedef int32_t GFileQueryInfoFlags;
+typedef int32_t GFileType;
 typedef int32_t GFileTest;
 typedef int32_t GUserDirectory;
 typedef struct GMainContext GMainContext;
@@ -132,7 +134,9 @@ enum {
   G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT = 1,
   G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION = 8,
   G_DBUS_SIGNAL_FLAGS_NONE = 0,
+  G_FILE_QUERY_INFO_NONE = 0,
   G_FILE_TEST_EXISTS = 16,
+  G_FILE_TYPE_REGULAR = 1,
   G_IO_IN = 1,
   G_PRIORITY_DEFAULT_IDLE = 200,
   G_PRIORITY_HIGH = -100,
@@ -436,8 +440,10 @@ char *g_file_get_path(GObject *file);
 GObject *g_file_icon_new(GObject *file);
 int64_t g_file_info_get_size(GObject *info);
 GObject *g_file_input_stream_query_info(GObject *stream, const char *attributes, GObject *cancellable, void **error);
+GObject *g_file_new_for_commandline_arg(const char *arg);
 GObject *g_file_new_for_path(const char *path);
 const char *g_file_peek_path(GObject *file);
+GFileType g_file_query_file_type(GObject *file, GFileQueryInfoFlags flags, GObject *cancellable);
 GObject *g_file_read(GObject *file, GObject *cancellable, void **error);
 char *g_file_read_link(const char *filename, void **error);
 int32_t g_file_test(const char *filename, GFileTest test);

@@ -1,9 +1,11 @@
 @thread(main);
 
+import fs from "std/fs";
 import { Style } from "layout";
 import { Signal } from "signals";
 import { Button, Row, View, signal, spawn } from "zapp";
-import { MessageOptions, OpenDialogOptions, openFile } from "zapp/dialog";
+import { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions, openFile } from "zapp/dialog";
+import { reveal } from "zapp/shell";
 import { WindowRef } from "zapp/window";
 import { Card } from "zapp/components";
 import { dropZone } from "../components/drop-zone.zs";
@@ -24,6 +26,11 @@ export function dialogsTopic(): View {
       <Card title="The app's own panel" detail="It belongs to no window, so it works with none open. Its answer shows above.">
         <Row>
           <Button onPress={openOnItsOwn(answered)}>Open File…</Button>
+        </Row>
+      </Card>
+      <Card title="A file of the app's own" detail="Make a note, then open it from its folder. A .sink file opens this app, and a .txt file can.">
+        <Row>
+          <Button onPress={makeNote(window, answered)}>Make a Note…</Button>
         </Row>
       </Card>
       <Card title="Drop files" detail="A native view that takes files dragged from other apps and lights up while one is over it.">
@@ -59,5 +66,26 @@ function openOnItsOwn(answer: Signal<String>): void {
     const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
     const path = await openFile(in options) ?? "Canceled";
     answer.set(path);
+  });
+}
+
+// Saves a note and shows it in its folder. Opening it there reaches
+// app.onOpenFile in main.zx.
+function makeNote(window: WindowRef, answer: Signal<String>): void {
+  spawn(async move (): void => {
+    const options = SaveDialogOptions({ title: "Make a note", defaultName: "Note.sink", filters: Array<FileFilter>(FileFilter({ name: "Kitchen Sink Note", extensions: Array<String>("sink") })) });
+    const path = await window.saveFile(in options) ?? "";
+    if (path == "") return;
+    match (attempt fs.writeText(path, "A note from the kitchen sink.")) {
+      success => {}
+      failure(error) => {
+        answer.set(error);
+        return;
+      }
+    }
+    match (attempt reveal(path)) {
+      success => answer.set(path);
+      failure(error) => answer.set(copy error.message);
+    }
   });
 }

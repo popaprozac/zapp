@@ -30,7 +30,7 @@ export function zapp_start(): void {
   gnome.g_list_model_on_items_changed(monitors, move (self, at, gone, come) => systemChanged());
 }
 
-// With a link, or "" when the user only opened the app again.
+// With a link or a file's path, or "" when the user only opened the app again.
 function opened(link: String): void {
   const all = desk();
   let shows: i32 = 0;
@@ -282,7 +282,10 @@ export function zapp_open(width: f32, height: f32, resizable: i32, tray: i32): i
     match (windowAt(number)) {
       some(found) => {
         let window = found;
-        if (gnome.gtk_window_is_active(self) != 0) window.looked = true;
+        if (gnome.gtk_window_is_active(self) != 0) {
+          window.looked = true;
+          cameUp(window.number);
+        }
         else if (window.looked) leavePanel(number);   // a click elsewhere
       }
       none => {}
@@ -444,9 +447,39 @@ function leavePanel(number: i32): boolean {
 // the app of; else it says that the window is ready.
 internal function present(window: LinuxWindow): void {
   let all = desk();
+  if (gnome.gtk_widget_get_mapped(window.handle) == 0) {
+    for (const each of all.coming) {
+      if (each == window.number) return;
+    }
+    all.coming.push(window.number);
+    if (all.coming.length > 1) return;
+    const number = window.number;
+    gnome.g_timeout_add_full(0, 500, move () => {   // the desktop may not let it be the active one
+      cameUp(number);
+      return 0;
+    });
+  }
   if (all.token != "") gnome.gtk_window_set_startup_id(window.handle, all.token);
   all.token = "";
   gnome.gtk_window_present(window.handle);
+}
+
+// The new window `number` is up, or took too long: the next one's turn. GNOME
+// gives the focus to windows that come in one moment last to first, which would
+// put the first of them in front.
+function cameUp(number: i32): void {
+  let all = desk();
+  if (all.coming.length == 0 || all.coming[0] != number) return;
+  const waiting = copy all.coming;
+  all.coming = Array<i32>();
+  for (const each of waiting) {
+    match (windowAt(each)) {
+      some(window) => {
+        if (each != number && window.shown) present(window);
+      }
+      none => {}
+    }
+  }
 }
 
 export function zapp_close(number: i32): void {

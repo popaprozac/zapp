@@ -89,8 +89,8 @@ export class MacHost implements Host {
 
   // The application's delegate. Set before run(), so a link that launches
   // the app, which AppKit hands over while it finishes launching, reaches it.
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
-    const events = new AppEvents({ opened: opened, reopened: reopened, quitting: quitting, dockMenu: null, changed: (): void => {} });
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
+    const events = new AppEvents({ opened: opened, openedFile: openedFile, reopened: reopened, quitting: quitting, dockMenu: null, changed: (): void => {} });
     const delegate = objc.adapt<WebKit.NSApplicationDelegate>(events);
     WebKit.NSApplication.sharedApplication.delegate = delegate;
     this.events = Option.some(events);
@@ -236,6 +236,7 @@ function agentApp(): boolean {
 @thread(main)
 class AppEvents implements WebKit.NSApplicationDelegate {
   opened: @thread(main) (in url: String) => void;
+  openedFile: @thread(main) (in path: String) => void;
   reopened: @thread(main) (visibleWindows: boolean) => void;
   quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void;
   dockMenu: WebKit.NSMenu | null;   // setDockMenu's
@@ -254,17 +255,19 @@ class AppEvents implements WebKit.NSApplicationDelegate {
     this.changed();
   }
 
-  // Links with one of the app's schemes (Info.plist's CFBundleURLTypes), at
-  // launch or while it runs.
+  // Links with one of the app's schemes (Info.plist's CFBundleURLTypes), and
+  // files the user opens with it, at launch or while it runs.
   function openURLs(in application: WebKit.NSApplication, in urls: WebKit.NSArray): void as "application:openURLs:" {
     let index: usize = 0;
     while (index < urls.count) {
       const url = urls.objectAtIndex(index);
       if (url instanceof WebKit.NSURL) {
-        const link = url.absoluteString;
-        if (link != null) {
-          const text: String = link;
-          this.opened(in text);
+        const file = url.fileURL;
+        const given = file ? url.path : url.absoluteString;
+        if (given != null) {
+          const text: String = given;
+          if (file) this.openedFile(in text);
+          else this.opened(in text);
         }
       }
       index = index + 1;
