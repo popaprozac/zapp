@@ -7,7 +7,7 @@
 @thread(main);
 
 import names from "../shared/names.h";
-import { appId, zapp_app_name } from "./app.zs";
+import { appId, onDesktop, zapp_app_name } from "./app.zs";
 import { call, connect, emit, property, reply, textIn } from "./bus.zs";
 import { menuChanged, serveMenu } from "./dbusmenu.zs";
 import { desk, later, say, tell, viewAt, windowAt } from "./desk.zs";
@@ -134,33 +134,68 @@ export function zapp_tray_title(in title: String): void {
 
 export function zapp_tray_icon(in shown: String, icon: i32): i32 {
   let tray = desk().tray;
+  tray.source = copy shown;
+  tray.named = icon != 0;
+  return draw() ? 1 : 0;
+}
+
+// False when the image can't be read.
+function draw(): boolean {
+  let tray = desk().tray;
   const before = tray.drawn ? copy tray.icon : "";
-  tray.icon = shown == "" || icon != 0 ? copy shown : drawn(in shown);
-  tray.drawn = icon == 0 && tray.icon != "";
+  const source = copy tray.source;
+  const image = tray.named || source == "" ? iconToDraw(in source) : gnome.gdk_texture_new_from_filename(source, null);
+  const file = image == null ? "" : drawn(in image);
+  tray.drawn = file != "";
+  tray.icon = tray.drawn ? file : tray.named ? copy source : "";
   if (before != "") {
     const old = gnome.g_file_new_for_path(before);
     const gone = gnome.g_file_delete(old, null, null);
   }
   changed("NewIcon", "()");
-  return shown == "" || tray.icon != "" ? 1 : 0;
+  if (tray.drawn && !tray.follows) {
+    tray.follows = true;
+    const style = gnome.adw_style_manager_get_default();
+    gnome.adw_style_manager_on_notify_dark(style, move (self, what) => {
+      if (desk().tray.drawn) draw();
+    });
+  }
+  return source == "" || tray.icon != "";
 }
 
-// Where the image is in the panel's color, or "" when it can't be read. GNOME's
-// panel is dark in a light system too; the others' go with the system.
-function drawn(in path: String): String {
-  const image = gnome.gdk_texture_new_from_filename(path, null);
-  if (image == null) return "";
+// An icon the desktop wouldn't show well by itself, or null. GNOME colors any
+// of its own. The others draw a file as it is, in black, and may have no icon
+// of the name when GTK's theme isn't theirs.
+function iconToDraw(in shown: String): gnome.GObject | null {
+  const display = gnome.gdk_display_get_default();
+  if (display == null || onDesktop("GNOME")) return null;
+  if (shown.endsWith("-symbolic.svg")) {
+    const file = gnome.g_file_new_for_path(shown);
+    return gnome.gtk_icon_paintable_new_for_file(file, DRAWN, 1);
+  }
+  const theme = gnome.gtk_icon_theme_get_for_display(display);
+  const name = gnome.gtk_icon_theme_get_theme_name(theme);
+  if (!shown.endsWith("-symbolic") || String.from(name) != "Adwaita") return null;
+  const direction = gnome.gtk_widget_get_default_direction();
+  return gnome.gtk_icon_theme_lookup_icon(theme, shown, null, DRAWN, 1, direction, 0);
+}
+const DRAWN: i32 = 64;   // pixels: enough for a panel at twice the scale
+
+// The file with the image in the panel's color, or "". GNOME's panel is dark in
+// a light system too; the others' go with the system.
+// shortcut: KDE's Breeze Twilight has a dark panel in a light system, draw for it when someone asks
+function drawn(in image: gnome.GObject): String {
   const style = gnome.adw_style_manager_get_default();
-  const known = gnome.g_getenv("XDG_CURRENT_DESKTOP");
-  const desktop = known == null ? "" : String.from(known);
-  const dark = desktop.endsWith("GNOME") || gnome.adw_style_manager_get_dark(style) != 0;
+  const dark = onDesktop("GNOME") || gnome.adw_style_manager_get_dark(style) != 0;
   const shade: f32 = dark ? 1 : 0;
-  const size = gnome.graphene_size_t({ width: f32(gnome.gdk_texture_get_width(image)), height: f32(gnome.gdk_texture_get_height(image)) });
+  const width = gnome.gdk_paintable_get_intrinsic_width(image);
+  const height = gnome.gdk_paintable_get_intrinsic_height(image);
+  const size = gnome.graphene_size_t({ width: f32(width), height: f32(height) });
   const whole = gnome.graphene_rect_t({ origin: gnome.graphene_point_t({ x: 0, y: 0 }), size: size });
   const color = gnome.GdkRGBA({ red: shade, green: shade, blue: shade, alpha: 1 });
   const shot = gnome.gtk_snapshot_new();
   gnome.gtk_snapshot_push_mask(shot, gnome.GSK_MASK_MODE_ALPHA);
-  gnome.gtk_snapshot_append_texture(shot, image, whole);
+  gnome.gdk_paintable_snapshot(image, shot, f64(width), f64(height));
   gnome.gtk_snapshot_pop(shot);
   gnome.gtk_snapshot_append_color(shot, color, whole);
   gnome.gtk_snapshot_pop(shot);

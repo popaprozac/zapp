@@ -46,6 +46,12 @@ internal function appSchemes(): String {
   return said("url-schemes");
 }
 
+// Whether the desktop is `name`: "GNOME", which Ubuntu's is too, or "KDE".
+internal function onDesktop(in name: String): boolean {
+  const known = gnome.g_getenv("XDG_CURRENT_DESKTOP");
+  return known != null && String.from(known).endsWith(name);
+}
+
 // What zapp wrote in a file beside the executable, or "".
 function said(in file: String): String {
   match (attempt fs.readText(`${beside()}/${file}`)) {

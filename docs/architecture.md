@@ -417,7 +417,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   icon and the menu. On Ubuntu a click opens the menu and a double click does
   what a click does elsewhere, so for a tray with a panel or `onClick` the menu
   starts with "Open" and the app's name, which does the same. The icon is
-  drawn in the top bar's color, and `title` shows beside it. Ubuntu shows no
+  in the top bar's color, and `title` shows beside it. Zapp draws an image in
+  that color, and on KDE an icon its theme lacks. Ubuntu shows no
   tooltip. The panel is a small window the desktop places, since Wayland lets no
   app put one by its icon; Esc or a click elsewhere closes it.
 - `app.dock(Dock({ shown, badge, menu }))` sets the Dock icon, and the last
