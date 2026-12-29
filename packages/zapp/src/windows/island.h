@@ -269,7 +269,9 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
     void *point = NULL, *properties = NULL;
     uint8_t left = 0;
     Windows_Foundation_Point at = {0};
-    pointer->v->GetCurrentPoint(pointer, NULL, &point);
+    void *whole = win_as(w->whole, &ID_IUIElement);
+    pointer->v->GetCurrentPoint(pointer, whole, &point);   // the island's own corner is outside the window
+    win_release(whole);
     ((IPointerPoint *)point)->v->get_Position(point, &at);
     ((IPointerPoint *)point)->v->get_Properties(point, &properties);
     ((IPointerPointProperties *)properties)->v->get_IsLeftButtonPressed(properties, &left);
@@ -371,17 +373,68 @@ static void win_append(void *panel, void *element) {
   win_release(p);
 }
 
+static SIZE win_screens(void) { return (SIZE){ GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN) }; }
+// The island begins `inset` up and to the left of the window. While the user
+// drags an edge it reaches to the end of the screens, and only moves: at a new
+// size WinUI cuts its views off a frame after it draws them.
+static void win_island_place(win_window *w) {
+  SIZE size = w->following ? win_screens() : win_inner(w);
+  size.cx += w->inset.x;
+  size.cy += w->inset.y;
+  if (w->following && w->title) {   // which holds still, so this is the same at each step
+    size.cx += GetSystemMetrics(SM_XVIRTUALSCREEN) - w->corner.x;
+    size.cy += GetSystemMetrics(SM_YVIRTUALSCREEN) - w->corner.y;
+  }
+  IDesktopSiteBridge *bridge = w->bridge;
+  bridge->v->MoveAndResize(bridge, (Windows_Graphics_RectInt32){ -w->inset.x, -w->inset.y, size.cx, size.cy });
+}
+// WinUI's own window, inside this one.
+static HWND win_island_handle(win_window *w) {
+  IDesktopSiteBridge *bridge = w->bridge;
+  Microsoft_UI_WindowId id = {0};
+  bridge->v->get_WindowId(bridge, &id);
+  return (HWND)(uintptr_t)id.Value;
+}
+// While the user drags the left or top edge, the island stays where it is on
+// the screen, and so does a row along the bottom, however late WinUI draws. Its
+// size stays too (win_island_place), so its handle is enough: MoveAndResize
+// takes 1.3 ms, in which the screen could show it out of place.
+static void win_island_hold(win_window *w) {
+  POINT corner = {0};
+  ClientToScreen(w->handle, &corner);
+  POINT by = { corner.x - w->corner.x, corner.y - w->corner.y };
+  w->corner = corner;
+  if (!w->bridge || !w->following || !w->title || (!by.x && !by.y)) return;
+  w->inset.x += by.x;
+  w->inset.y += by.y;
+  SetWindowPos(win_island_handle(w), NULL, -w->inset.x, -w->inset.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS | SWP_NOSENDCHANGING);
+}
+// Enough of the island outside the window to drag its left and top edges to
+// the end of the screens. A window that has used it up starts again, which may
+// show for a frame. With Windows' own title bar there's none: Windows shows
+// such a window at its new place before its new size, so its far edge jumps
+// whatever the island does, and what's by the dragged edge would shake too.
+static void win_island_room(win_window *w) {
+  SIZE all = win_screens();
+  LONG left = w->corner.x - GetSystemMetrics(SM_XVIRTUALSCREEN), top = w->corner.y - GetSystemMetrics(SM_YVIRTUALSCREEN);
+  if (!w->title) w->inset = (POINT){0};
+  else {
+    if (w->inset.x < left || w->inset.x > 2 * all.cx) w->inset.x = all.cx;
+    if (w->inset.y < top || w->inset.y > 2 * all.cy) w->inset.y = all.cy;
+  }
+}
 static void win_island_size(win_window *w) {
   if (!w->bridge) return;
-  RECT r;
-  GetClientRect(w->handle, &r);
-  Windows_Graphics_RectInt32 all = { 0, 0, r.right, r.bottom };
-  IDesktopSiteBridge *bridge = w->bridge;
-  bridge->v->MoveAndResize(bridge, all);
+  if (!w->following) win_island_room(w);
+  SIZE inner = win_inner(w), room = w->following ? win_screens() : inner;
+  POINT at = w->inset;
+  if (w->leads && w->title) at = (POINT){ at.x + w->shift.x, at.y + w->shift.y };
+  win_island_place(w);
+  win_size(w->whole, at.x / w->scale, at.y / w->scale, room.cx / w->scale, room.cy / w->scale);
   IFrameworkElement *bar = WIN_AS(IFrameworkElement, w->bar);
-  if (bar) bar->v->put_Width(bar, r.right / w->scale);
+  if (bar) bar->v->put_Width(bar, inner.cx / w->scale);
   win_release(bar);
-  win_webs_place(w, true);   // its outline, which cuts off whatever is outside it
+  win_webs_place(w, true);
 }
 
 // The window's island, with every container it has so far.
@@ -400,9 +453,11 @@ static void win_island_open(win_window *w) {
   // one that draws nothing.
   w->whole = win_load(L"<Canvas Background=\"Transparent\"/>");
   w->root = win_new_canvas();
-  void *content = win_as(w->whole, &ID_IUIElement);
+  void *around = win_new_canvas(), *content = win_as(around, &ID_IUIElement);
   win_failed("fill an island", island->v->put_Content(island, content));
   win_release(content);
+  win_append(around, w->whole);
+  win_release(around);
   win_append(w->whole, w->root);
   win_hear_mouse(w);
   content = win_as(w->root, &ID_IUIElement);
@@ -433,13 +488,6 @@ static void win_island_open(win_window *w) {
   for (int32_t i = 0; i < w->count; i++) if (w->views[i].kind == ZAPP_CONTAINER) win_element_add(w, i);
 }
 // Keyboard focus into the first control, or the last. False: none takes it.
-// WinUI's own window, inside this one.
-static HWND win_island_handle(win_window *w) {
-  IDesktopSiteBridge *bridge = w->bridge;
-  Microsoft_UI_WindowId id = {0};
-  bridge->v->get_WindowId(bridge, &id);
-  return (HWND)(uintptr_t)id.Value;
-}
 static bool win_island_enter(win_window *w, bool last) {
   IXamlSourceFocusNavigationRequestFactory *requests = win_factory(L"Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationRequest", &ID_IXamlSourceFocusNavigationRequestFactory);
   void *request = NULL, *result = NULL;

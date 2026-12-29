@@ -18,7 +18,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { clickOn } from "./notice.zs";
-import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, screenName } from "./system.zs";
+import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, screenName, startSystem } from "./system.zs";
 import { SharedTray } from "./tray.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -28,7 +28,7 @@ export class SharedHost implements Host {
   private dialogs: OnceLifetime<Dialogs>;
 
   constructor() {
-    native.zapp_start();
+    startSystem();
     const dialogs = new Dialogs();
     this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none });
     this.dialogs = publishDialogs(dialogs);

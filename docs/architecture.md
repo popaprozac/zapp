@@ -153,8 +153,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   and `words.zs` are Windows' part of `src/shared/system.zs`.
 - `pages.zs` is WebView2's part, in Z: it opens each page, answers its events
   and requests, and runs its scripts. `updates.zs` downloads, checks and
-  prepares an update. `pages.h` has the few calls between it and
-  `page.h`. What Z can't write yet stays in C: a COM object with properties,
+  prepares an update. `resize.zs` decides where a dragged window edge goes, and
+  `edges.zs` has its arithmetic. `pages.h` has the few calls between `pages.zs`
+  and `page.h`, and `resize.h` those between `resize.zs` and `core.h`. What Z can't write yet stays in C: a COM object with properties,
   which WebView2 needs to know the `zapp` scheme, and a request answered from
   another thread, in `devserver.h`.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
@@ -1606,7 +1607,20 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   panes equal widths. Unset, a divider can drag a pane out of sight.
 - After each callback Zapp dispatches (a button action, a text edit, Return
   in a field, `open`, `run`), it runs `rt.flush()` and lays out every window.
-  A resize lays out synchronously. A signal write made anywhere else (a
+  A resize lays out synchronously. On Windows, where WinUI draws a frame after
+  the window's edge has moved, dragging an edge works the other way round:
+  `resize.zs` lays the views out for the size the mouse asks for, and moves the
+  edge there once they're drawn. A row along the bottom then stays in its place,
+  and the edge is about two frames behind the mouse. In a window without Windows'
+  title bar, WinUI's surface also stays still on the screen while the left or top
+  edge is dragged (`win_island_hold`), so what's at the right or the bottom
+  doesn't move. Windows first moves the surface along with the window, and a
+  screen refresh before it's put back would show everything out of place. So it's
+  put back at the first message after the move, and a step that's close to a
+  refresh waits for it right before Windows moves the window (`passRefresh`). With Windows'
+  title bar, Windows shows the window's new place before its new size, and the
+  far edge can jump for a frame. Windows without a
+  native view aren't touched, and a page still redraws in its own time. A signal write made anywhere else (a
   task resolving an `asyncValue`, a timer) makes the app ask its host to do
   the same after the current event; if a callback's flush got there first,
   that late turn does nothing.

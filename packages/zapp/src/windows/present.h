@@ -1,7 +1,7 @@
 // native.h's popovers and sheets, each a view that holds one container, in a
 // window of WinUI's own: so they show over pages too. And animation ticks.
 
-enum { WIN_ESCAPED = 400, WIN_SHUT, WIN_DRAWN };
+enum { WIN_ESCAPED = 400, WIN_SHUT, WIN_DRAWN, WIN_FOLLOWS };
 
 static bool win_presents(int32_t kind) { return kind == ZAPP_POPOVER || kind == ZAPP_SHEET; }
 
@@ -10,6 +10,10 @@ static HRESULT win_present_event(void *self, void *sender, void *details) {
   win_handler *h = self;
   win_window *w = win_find(h->window);
   if (!w) return S_OK;
+  if (h->kind == WIN_FOLLOWS) {
+    win_edge_tell(w, WIN_EDGE_DRAWS, NULL);
+    return S_OK;
+  }
   if (h->kind == WIN_DRAWN) {
     LARGE_INTEGER now, second;
     QueryPerformanceCounter(&now);
@@ -192,21 +196,42 @@ static void win_present_close(win_window *w, int32_t view) {
   if (open && v->kind == ZAPP_SHEET && win_at(w, v->before) && w->views[v->before].kind) zapp_focus(w->number, v->before, 1);
 }
 
+// Tells win_present_event `kind` before each frame WinUI draws, until
+// win_frames_end has the token this answers.
+static ICompositionTargetStatics *win_composition(void) {
+  static ICompositionTargetStatics *frames;
+  if (!frames) frames = win_factory(L"Microsoft.UI.Xaml.Media.CompositionTarget", &ID_ICompositionTargetStatics);
+  return frames;
+}
+static int64_t win_frames_hear(int32_t window, int32_t kind) {
+  win_handler *drawn = win_handler_make(&win_present_table, &win_object_event, kind, window, 0);
+  Windows_Foundation_EventRegistrationToken token = {0};
+  win_composition()->v->add_Rendering(win_composition(), drawn, &token);
+  win_handler_drop(drawn);
+  return token.Value;
+}
+static void win_frames_end(int64_t *token) {
+  if (*token) win_composition()->v->remove_Rendering(win_composition(), (Windows_Foundation_EventRegistrationToken){ *token });
+  *token = 0;
+}
+// WIN_EDGE_DRAWS before the next frame, and those that follow for as long as
+// something changes, until it's off. 0: the window has no WinUI.
+static inline int32_t win_frames(int32_t window, int32_t on) {
+  win_window *w = win_find(window);
+  if (!w || !w->island) return 0;
+  win_frames_end(&w->following);
+  if (on) w->following = win_frames_hear(window, WIN_FOLLOWS);
+  return 1;
+}
+
 // Tells ZAPP_TICK before each frame WinUI draws, until it's off. 0: the window
 // can't tick now, or the user has turned animations off.
 static inline int32_t zapp_tick(int32_t window, int32_t on) {
-  static ICompositionTargetStatics *frames;
   win_window *w = win_find(window);
   if (!w || !w->island) return 0;
-  if (!frames) frames = win_factory(L"Microsoft.UI.Xaml.Media.CompositionTarget", &ID_ICompositionTargetStatics);
-  if (w->ticking) frames->v->remove_Rendering(frames, (Windows_Foundation_EventRegistrationToken){ w->ticking });
-  w->ticking = 0;
+  win_frames_end(&w->ticking);
   if (!on || !win_moves() || !IsWindowVisible(w->handle) || IsIconic(w->handle)) return 0;
-  win_handler *drawn = win_handler_make(&win_present_table, &win_object_event, WIN_DRAWN, window, 0);
-  Windows_Foundation_EventRegistrationToken token = {0};
-  frames->v->add_Rendering(frames, drawn, &token);
-  win_handler_drop(drawn);
-  w->ticking = token.Value;
+  w->ticking = win_frames_hear(window, WIN_DRAWN);
   return 1;
 }
 

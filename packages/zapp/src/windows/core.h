@@ -23,6 +23,7 @@ enum { WIN_FETCHED = 200 };   // the dev server answered a page: devserver.h's, 
 #include <stdio.h>
 #include <stdlib.h>
 #include <wchar.h>
+#include "resize.h"
 
 typedef struct win_web win_web;   // page.h's
 typedef struct {
@@ -71,6 +72,12 @@ typedef struct {
   LONG style;
   WINDOWPLACEMENT place;
   int64_t ticking;         // WinUI's token while it ticks
+  int64_t following;       // and while the user drags an edge (resize.zs)
+  bool leads;              // its views are laid out for `next`, the inner size it's about to have,
+  SIZE next;               // once its inner corner has moved by `shift`
+  POINT shift;
+  POINT inset;             // where its views begin in the island, whose own corner is that far outside the window (win_island_room)
+  POINT corner;            // its inner corner, on the screen
   struct { int32_t key, modifiers; } *keys;   // its shortcuts
   int32_t key_count;
   void *island, *bridge;   // WinUI's, once it has a native control
@@ -201,6 +208,8 @@ static void win_panel_leave(win_window *w, bool clicked);
 static bool win_presents(int32_t kind);
 static void win_sheets_place(win_window *w);
 static void win_present_all(win_window *w);
+static void win_island_hold(win_window *w);
+static void win_frames_end(int64_t *token);
 static void win_present_open(win_window *w, int32_t view);
 static inline int32_t zapp_tick(int32_t window, int32_t on);
 
@@ -211,9 +220,70 @@ static RECT win_outer(win_window *w, float width, float height) {
   return outer;
 }
 
+// The size its views are laid out for, in pixels.
+static SIZE win_inner(win_window *w) {
+  RECT r = {0};
+  if (w->leads) return w->next;
+  GetClientRect(w->handle, &r);
+  return (SIZE){ r.right, r.bottom };
+}
+static void win_sized(win_window *w) {
+  win_island_size(w);
+  win_caption_place(w);
+  win_sheets_place(w);
+  win_tell(ZAPP_RESIZED, w->number, 0, NULL);
+}
+
+// resize.h's, but for WinUI's frames, which present.h has.
+static win_edge_listener win_edges;
+static void *win_edges_context;
+static inline void win_edge_listen(win_edge_listener listener, void *context, void (*drop)(void *context)) {
+  (void)drop;   // it listens until the process ends
+  win_edges = listener;
+  win_edges_context = context;
+}
+static bool win_edge_tell(win_window *w, int32_t what, const RECT *at) {
+  RECT r = at ? *at : (RECT){0};
+  return win_edges && win_edges(win_edges_context, what, w->number, r.left, r.top, r.right, r.bottom);
+}
+static inline HWND win_window_handle(int32_t window) { win_window *w = win_find(window); return w ? w->handle : NULL; }
+// Lays a window's views out for an inner size it's about to have, once its
+// inner corner has moved by `left` and `top`, or with 0 for the one it has.
+static inline void win_lay_out(int32_t window, int32_t left, int32_t top, int32_t width, int32_t height) {
+  win_window *w = win_find(window);
+  if (!w) return;
+  w->leads = width > 0;
+  w->next = (SIZE){ width, height };
+  w->shift = (POINT){ left, top };
+  win_sized(w);
+}
+static inline int32_t win_drags_outline(void) {
+  BOOL whole = TRUE;
+  SystemParametersInfoW(SPI_GETDRAGFULLWINDOWS, 0, &whole, 0);
+  return !whole;
+}
+
+// How long until the screen's next refresh, and from one to the next, in ms. 0
+// when Windows doesn't say. In C, as Z has no way to make a DWM_TIMING_INFO but
+// to name its 40 fields.
+// shortcut: the main screen's, until a window on another one jumps.
+static inline void win_refresh(double *left, double *every) {
+  DWM_TIMING_INFO info = { .cbSize = sizeof info };
+  LARGE_INTEGER now, second;
+  *left = *every = 0;
+  if (FAILED(DwmGetCompositionTimingInfo(NULL, &info)) || !info.qpcRefreshPeriod) return;
+  QueryPerformanceCounter(&now);
+  QueryPerformanceFrequency(&second);
+  int64_t period = info.qpcRefreshPeriod, since = (now.QuadPart - (int64_t)info.qpcVBlank) % period;
+  if (since < 0) since += period;
+  *left = 1000.0 * (period - since) / second.QuadPart;
+  *every = 1000.0 * period / second.QuadPart;
+}
+
 static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARAM long_) {
   win_window *w = (win_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
   if (!w) return DefWindowProcW(handle, message, wide, long_);
+  if (w->following || message == WM_WINDOWPOSCHANGED) win_island_hold(w);   // as soon as Windows has moved it, which it says in WM_NCPAINT first
   if (win_plain() && win_classic_heard(w, message, wide, long_)) return 0;
   win_badge_heard(w, message);
   switch (message) {
@@ -227,9 +297,11 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       RECT *own = (RECT *)long_;
       LONG top = own->top;
       if (!w->title || w->full || !wide) break;
+      RECT to = *own;
       DefWindowProcW(handle, message, wide, long_);
       UINT dpi = GetDpiForWindow(handle);
       own->top = top + (IsZoomed(handle) ? GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) : 0);   // that much of a zoomed window is off the screen
+      if (w->following) win_edge_tell(w, WIN_EDGE_GOES, &to);
       return 0;
     }
     case WM_NCHITTEST: {   // where no control and no page is
@@ -238,13 +310,22 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       ScreenToClient(handle, &at);
       return hit == HTCLIENT && win_title_holds(w, at.y / w->scale) ? HTCAPTION : hit;
     }
+    case WM_SIZING:
+      if (!win_edge_tell(w, WIN_EDGE_ASKED, (RECT *)long_)) break;
+      GetWindowRect(handle, (RECT *)long_);
+      return TRUE;
+    case WM_WINDOWPOSCHANGING: {
+      WINDOWPOS *to = (WINDOWPOS *)long_;
+      RECT there = { to->x, to->y, to->x + to->cx, to->y + to->cy };
+      if (w->following && !(to->flags & (SWP_NOMOVE | SWP_NOSIZE)) && win_edge_tell(w, WIN_EDGE_MOVES, &there)) to->flags |= SWP_NOMOVE | SWP_NOSIZE;
+      break;
+    }
+    case WM_EXITSIZEMOVE:
+      win_edge_tell(w, WIN_EDGE_LEFT, NULL);
+      break;
     case WM_SIZE:
-      if (wide != SIZE_MINIMIZED) {
-        win_island_size(w);
-        win_caption_place(w);
-        win_sheets_place(w);
-        win_tell(ZAPP_RESIZED, w->number, 0, NULL);
-      }
+      w->leads = false;
+      if (wide != SIZE_MINIMIZED) win_sized(w);
       win_tell(ZAPP_CHANGED, w->number, 0, NULL);
       return 0;
     case WM_KEYDOWN: {   // nothing in it has the focus, as when it has just opened
@@ -319,6 +400,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       return 0;
     case WM_DESTROY:
       zapp_tick(w->number, 0);
+      win_frames_end(&w->following);
       win_dialogs_close(handle);
       if (win_plain()) win_classic_bar(w, false);
       win_tell(ZAPP_CLOSED, w->number, 0, NULL);
@@ -668,8 +750,8 @@ static inline void zapp_shortcut(int32_t window, int32_t key, int32_t modifiers)
 }
 static inline void zapp_minimize(int32_t window, int32_t on) { win_window *w = win_find(window); if (w) ShowWindow(w->handle, on ? SW_MINIMIZE : SW_RESTORE); }
 static inline void zapp_zoom(int32_t window, int32_t on) { win_window *w = win_find(window); if (w) ShowWindow(w->handle, on ? SW_MAXIMIZE : SW_RESTORE); }
-static inline float zapp_width(int32_t window) { win_window *w = win_find(window); RECT r = {0}; if (w) GetClientRect(w->handle, &r); return w ? r.right / w->scale : 0; }
-static inline float zapp_height(int32_t window) { win_window *w = win_find(window); RECT r = {0}; if (w) GetClientRect(w->handle, &r); return w && r.bottom > 0 ? r.bottom / w->scale - w->top : 0; }
+static inline float zapp_width(int32_t window) { win_window *w = win_find(window); return w ? win_inner(w).cx / w->scale : 0; }
+static inline float zapp_height(int32_t window) { win_window *w = win_find(window); LONG tall = w ? win_inner(w).cy : 0; return tall > 0 ? tall / w->scale - w->top : 0; }
 static inline void zapp_resize(int32_t window, float width, float height) {
   win_window *w = win_find(window);
   if (!w) return;

@@ -1204,7 +1204,8 @@ export class SharedWindow implements NativeWindow {
   }
 
   function openSheet(inout this, over: ViewId, closed: @thread(main) () => void): ViewId {
-    return this.presented(this.add(i32(over.index), names.ZAPP_SHEET), closed);
+    const sheet = this.add(i32(over.index), names.ZAPP_SHEET);
+    return this.presented(sheet, closed);
   }
 
   private function presented(inout this, view: ViewId, closed: @thread(main) () => void): ViewId {
