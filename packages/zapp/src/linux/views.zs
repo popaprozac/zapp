@@ -72,6 +72,18 @@ function field(window: i32, view: i32): gnome.GObject {
   return made;
 }
 
+// With a button that shows the password.
+function password(window: i32, view: i32): gnome.GObject {
+  const made = gnome.gtk_password_entry_new();
+  gnome.gtk_password_entry_set_show_peek_icon(made, 1);
+  gnome.gtk_editable_on_changed(made, move (self) => {
+    const text = gnome.gtk_editable_get_text(self);
+    edited(window, view, String.from(text));
+  });
+  gnome.gtk_password_entry_on_activate(made, move (self) => done(window, view));
+  return made;
+}
+
 function area(window: i32, view: i32): gnome.GObject {
   const made = gnome.gtk_text_view_new();
   gnome.gtk_text_view_set_wrap_mode(made, gnome.GTK_WRAP_WORD_CHAR);
@@ -435,6 +447,7 @@ function control(window: i32, view: i32, kind: i32): gnome.GObject {
   if (kind == names.ZAPP_TEXT) return label();
   if (kind == names.ZAPP_BUTTON) return button(window, view);
   if (kind == names.ZAPP_FIELD) return field(window, view);
+  if (kind == names.ZAPP_PASSWORD) return password(window, view);
   if (kind == names.ZAPP_CHECKBOX) {
     const made = gnome.gtk_check_button_new();
     gnome.gtk_check_button_on_toggled(made, move (self) => picked(window, view, f64(gnome.gtk_check_button_get_active(self))));
@@ -610,7 +623,7 @@ function setText(in view: LinuxView, in text: String): void {
     else gnome.gtk_button_set_label(view.outer, text);
   }
   if (view.kind == names.ZAPP_CHECKBOX) gnome.gtk_check_button_set_label_or_null(view.outer, text);
-  if (view.kind == names.ZAPP_FIELD) {
+  if (view.kind == names.ZAPP_FIELD || view.kind == names.ZAPP_PASSWORD) {
     gnome.gtk_editable_set_text(view.outer, text);
     gnome.gtk_editable_set_position(view.outer, -1);
   }
@@ -639,6 +652,7 @@ export function zapp_placeholder(window: i32, view: i32, in text: String): void 
   match (viewAt(window, view)) {
     some(own) => {
       if (own.kind == names.ZAPP_FIELD) gnome.gtk_entry_set_placeholder_text_or_null(own.outer, text);
+      if (own.kind == names.ZAPP_PASSWORD) gnome.g_object_set_text(own.outer, "placeholder-text", text);
     }
     none => {}
   }

@@ -998,6 +998,52 @@ typedef struct IPanelTable {
 } IPanelTable;
 typedef struct IPanel { const IPanelTable *v; } IPanel;
 
+static const GUID ID_IPasswordBox = {0x6d3ccff7, 0xaaee, 0x5adc, {0x82, 0x98, 0x33, 0x30, 0xf, 0xa1, 0x19, 0xda}};
+typedef struct IPasswordBoxTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Password)(void *, HSTRING *);
+  HRESULT (*put_Password)(void *, HSTRING);
+  HRESULT (*get_PasswordChar)(void *, HSTRING *);
+  HRESULT (*put_PasswordChar)(void *, HSTRING);
+  HRESULT (*get_IsPasswordRevealButtonEnabled)(void *, uint8_t *);
+  HRESULT (*put_IsPasswordRevealButtonEnabled)(void *, uint8_t);
+  HRESULT (*get_MaxLength)(void *, int32_t *);
+  HRESULT (*put_MaxLength)(void *, int32_t);
+  HRESULT (*get_Header)(void *, void * *);
+  HRESULT (*put_Header)(void *, void *);
+  HRESULT (*get_HeaderTemplate)(void *, void * *);
+  HRESULT (*put_HeaderTemplate)(void *, void *);
+  HRESULT (*get_PlaceholderText)(void *, HSTRING *);
+  HRESULT (*put_PlaceholderText)(void *, HSTRING);
+  HRESULT (*get_SelectionHighlightColor)(void *, void * *);
+  HRESULT (*put_SelectionHighlightColor)(void *, void *);
+  HRESULT (*get_PreventKeyboardDisplayOnProgrammaticFocus)(void *, uint8_t *);
+  HRESULT (*put_PreventKeyboardDisplayOnProgrammaticFocus)(void *, uint8_t);
+  HRESULT (*get_PasswordRevealMode)(void *, int32_t *);
+  HRESULT (*put_PasswordRevealMode)(void *, int32_t);
+  HRESULT (*get_TextReadingOrder)(void *, int32_t *);
+  HRESULT (*put_TextReadingOrder)(void *, int32_t);
+  HRESULT (*get_InputScope)(void *, void * *);
+  HRESULT (*put_InputScope)(void *, void *);
+  HRESULT (*get_CanPasteClipboardContent)(void *, uint8_t *);
+  HRESULT (*get_SelectionFlyout)(void *, void * *);
+  HRESULT (*put_SelectionFlyout)(void *, void *);
+  HRESULT (*get_Description)(void *, void * *);
+  HRESULT (*put_Description)(void *, void *);
+  HRESULT (*add_PasswordChanged)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_PasswordChanged)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_ContextMenuOpening)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_ContextMenuOpening)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_Paste)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Paste)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_PasswordChanging)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_PasswordChanging)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*SelectAll)(void *);
+  HRESULT (*PasteFromClipboard)(void *);
+} IPasswordBoxTable;
+typedef struct IPasswordBox { const IPasswordBoxTable *v; } IPasswordBox;
+
 static const GUID ID_IProgressRing = {0x2670d03f, 0xe28c, 0x5652, {0xbe, 0xe2, 0xb5, 0x21, 0x2e, 0xbd, 0xf7, 0xff}};
 typedef struct IProgressRingTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);

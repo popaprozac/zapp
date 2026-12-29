@@ -586,8 +586,8 @@ export trait NativeWindow {
   function addText(inout this, parent: ViewId): ViewId;   // wraps to its width; not selectable
   function addButton(inout this, parent: ViewId, pressed: @thread(main) () => void): ViewId;
   // Return in it calls `submitted`; without one, Return presses the window's
-  // primary button.
-  function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId;
+  // primary button. A `password` one hides its text.
+  function addTextField(inout this, parent: ViewId, password: boolean, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId;
   // A checkbox, which setText titles, or a switch: `toggled` when the user
   // turns it on or off.
   function addToggle(inout this, parent: ViewId, isSwitch: boolean, toggled: @thread(main) (checked: boolean) => void): ViewId;

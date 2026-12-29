@@ -1193,8 +1193,9 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
-  function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
+  function addTextField(inout this, parent: ViewId, password: boolean, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
     const view = this.add(parent);
+    if (password) this.record(`password ${view.index}`);
     this.edits.push(EditHook({ view: view.index, run: edited }));
     match (submitted) {
       some(submit) => this.hooks.push(Hook({ event: "submit", view: view.index, run: submit }));

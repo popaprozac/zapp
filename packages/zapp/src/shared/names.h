@@ -51,6 +51,7 @@ enum {
 // What zapp_add adds.
 enum {
   ZAPP_CONTAINER = 1, ZAPP_LAYER, ZAPP_TEXT, ZAPP_BUTTON, ZAPP_FIELD, ZAPP_WEB,
+  ZAPP_PASSWORD,                // a field that hides its text
   ZAPP_AREA, ZAPP_CHECKBOX, ZAPP_SWITCH, ZAPP_SLIDER, ZAPP_STEPPER,
   ZAPP_DATE, ZAPP_CALENDAR,      // a field that opens a calendar, and one always open
   ZAPP_COMBO, ZAPP_SEGMENTS,

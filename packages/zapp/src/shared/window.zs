@@ -835,7 +835,7 @@ export class SharedWindow implements NativeWindow {
         }
       }
     }
-    if (view.kind == names.ZAPP_FIELD || view.kind == names.ZAPP_AREA) {
+    if (view.kind == names.ZAPP_FIELD || view.kind == names.ZAPP_PASSWORD || view.kind == names.ZAPP_AREA) {
       const bare = copy view.bare;
       match (bare) {
         some(inside) => {
@@ -1019,7 +1019,7 @@ export class SharedWindow implements NativeWindow {
       const at = index;
       const view = match (items[at].kind) {
         button => this.addTool(bar, move (): void => pressed(at));
-        search => i32(this.addTextField(bar, move (in text: String): void => edited(at, in text), Option.some(move (): void => submitted(at))).index);
+        search => i32(this.addTextField(bar, false, move (in text: String): void => edited(at, in text), Option.some(move (): void => submitted(at))).index);
         toggleSidebar => this.addPaneToggle(bar, WindowPane.sidebar);
         toggleInspector => this.addPaneToggle(bar, WindowPane.inspector);
         _ => -1;
@@ -1342,8 +1342,8 @@ export class SharedWindow implements NativeWindow {
     return id;
   }
 
-  function addTextField(inout this, parent: ViewId, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
-    const id = this.add(i32(parent.index), names.ZAPP_FIELD);
+  function addTextField(inout this, parent: ViewId, password: boolean, edited: @thread(main) (in text: String) => void, submitted: Option<@thread(main) () => void>): ViewId {
+    const id = this.add(i32(parent.index), password ? names.ZAPP_PASSWORD : names.ZAPP_FIELD);
     let field = this.views[id.index];
     field.edited = Option.some(edited);
     match (in submitted) {
@@ -2156,7 +2156,7 @@ function measured(window: i32, view: i32, kind: i32, offered: Option<f32>): Size
   let height: f32;
   native.zapp_measure(window, view, available, out width, out height);
   if (kind == names.ZAPP_AREA) return Size({ width: 0, height: 0 });   // it scrolls
-  if (kind == names.ZAPP_FIELD) return Size({ width: 0, height: height });   // as wide as its row lets it be
+  if (kind == names.ZAPP_FIELD || kind == names.ZAPP_PASSWORD) return Size({ width: 0, height: height });   // as wide as its row lets it be
   if (kind != names.ZAPP_TEXT) return Size({ width: width, height: height });
   // A text exactly as wide as its line can wrap once it's drawn.
   const roomy = width + 1;

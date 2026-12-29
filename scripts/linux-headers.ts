@@ -97,6 +97,13 @@ static inline GObject *soup_session_new_with_room(void) {
 }`,
     "(in object: _, in key: _): _ | null { deinit g_free; }",
   ],
+  g_object_set_text: [
+    `void g_object_set(void *object, const char *first, ...);
+static inline void g_object_set_text(GObject *object, const char *key, const char *text) {
+  g_object_set(object, key, text, (void *)0);
+}`,
+    "(in object: _, in key: _, in text: _): _;",
+  ],
   gtk_text_buffer_get_all_text: [
     `static inline char *gtk_text_buffer_get_all_text(GObject *buffer) {
   char *text = 0;

@@ -150,6 +150,7 @@ declare module "gnome.h" {
   export function g_object_get_data(in object: _, in key: _): _;
   export function g_object_get_text(in object: _, in key: _): _ | null { deinit g_free; }
   export function g_object_set_data(in object: _, in key: _, data: _): _;
+  export function g_object_set_text(in object: _, in key: _, in text: _): _;
   export function g_path_get_basename(in file_name: _): _ { deinit g_free; }
   export function g_path_get_dirname(in file_name: _): _ { deinit g_free; }
   export function g_random_int(): _;
@@ -419,6 +420,11 @@ declare module "gnome.h" {
   export function gtk_overlay_add_overlay(in overlay: _, in widget: _): _;
   export function gtk_overlay_new(): _ { unclaimed; }
   export function gtk_overlay_set_child(in overlay: _, in child: _ | null): _;
+  export function gtk_password_entry_new(): _ { unclaimed; }
+  export function gtk_password_entry_on_activate(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
+  }
+  export function gtk_password_entry_set_show_peek_icon(in entry: _, show_peek_icon: _): _;
   export function gtk_picture_get_paintable(in self: _): _ | null { borrowed; }
   export function gtk_picture_new(): _ { unclaimed; }
   export function gtk_picture_set_content_fit(in self: _, content_fit: _): _;

@@ -955,7 +955,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   what it last showed (nothing, the first time), and a closure that can't
   throw is accepted too. Handlers (`onPress`), builders (`Show`'s `child`),
   and `contextMenu` don't take `try`. `TextField` takes a
-  `Signal<String>`: edits set it, and sets show in the field. The form
+  `Signal<String>`: edits set it, and sets show in the field. With `kind:
+  FieldKind.password` it shows dots in place of its text; Windows and Linux
+  add an eye that shows it. The form
   controls are two-way the same way: `Checkbox` and `Switch` take a
   `Signal<boolean>`, `Slider` a `Signal<f64>` between its reactive `min`
   and `max` (0 to 1 by default) that updates as the knob drags, and `Picker` (a pop-up
@@ -981,6 +983,8 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `Row` or `Column` around it that has one, also when it's mounted later, as
   in a `Show`. `FormRow` gives its row the label it shows, so a control in one
   needs none. A placeholder isn't a name: it goes once there's text.
+- `enabled` turns a control off, reactively: it's dimmed, and takes no click,
+  typing or focus.
 - `style: () => Style` is how a view is laid out: its size, and a container's
   padding, gap and alignment. It is reactive like the other props: when a
   signal it reads changes, the views that move get new frames, a step at a
@@ -1590,7 +1594,7 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   | `Button` | push NSButton; borderless when plain; a `Pressable` when Zapp draws it | fit |
   | `Pressable` | NSView holding a flipped NSView that fills it | fit (layout) |
   | `DropTarget` | NSView registered for file URLs, holding a flipped NSView that fills it | fit (layout) |
-  | `TextField` | NSTextField; without its frame, in a painted flipped NSView, when it has a box | grow in width, fit in height |
+  | `TextField` | NSTextField, for a password NSSecureTextField; without its frame, in a painted flipped NSView, when it has a box | grow in width, fit in height |
   | `Checkbox` | NSButton, switch type; a `Pressable` when Zapp draws it | fit |
   | `Switch` | NSSwitch; a `Pressable` when Zapp draws it | fit |
   | `Slider` | horizontal, continuous NSSlider | grow in width, fit in height |

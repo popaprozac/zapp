@@ -257,6 +257,10 @@ static inline char *g_object_get_text(GObject *object, const char *key) {
   return text;
 }
 void g_object_set_data(GObject *object, const char *key, intptr_t data);
+void g_object_set(void *object, const char *first, ...);
+static inline void g_object_set_text(GObject *object, const char *key, const char *text) {
+  g_object_set(object, key, text, (void *)0);
+}
 GObject *g_slist_nth_data(GSList *list, uint32_t n);
 GdkFileList *g_value_get_boxed(const GValue *value);
 GObject *gdk_content_provider_new_typed(size_t type, ...);
@@ -747,6 +751,11 @@ GObject *gtk_no_selection_new(GObject *model);
 void gtk_overlay_add_overlay(GObject *overlay, GObject *widget);
 GObject *gtk_overlay_new(void);
 void gtk_overlay_set_child(GObject *overlay, GObject *child);
+GObject *gtk_password_entry_new(void);
+static inline void gtk_password_entry_on_activate(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "activate", (void (*)(void))handler, data, release, 0);
+}
+void gtk_password_entry_set_show_peek_icon(GObject *entry, int32_t show_peek_icon);
 GObject *gtk_picture_get_paintable(GObject *self);
 GObject *gtk_picture_new(void);
 void gtk_picture_set_content_fit(GObject *self, GtkContentFit content_fit);

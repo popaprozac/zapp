@@ -51,7 +51,7 @@ const winrtTypes: Record<string, string> = {
     ICanvasStatics IContainerContentChangingEventArgs IContentControl IControl IDragItemsStartingEventArgs
     IFlyout IImage IItemsControl IListViewBase IMenuBar IMenuBarFactory IMenuBarItem IMenuBarItemFactory
     IMenuFlyout IMenuFlyoutFactory IMenuFlyoutItem IMenuFlyoutItemBase IMenuFlyoutItemFactory
-    IMenuFlyoutSeparatorFactory IMenuFlyoutSubItem IPanel IProgressRing IScrollViewer ISelectorBar
+    IMenuFlyoutSeparatorFactory IMenuFlyoutSubItem IPanel IPasswordBox IProgressRing IScrollViewer ISelectorBar
     ISelectorBarItem ISlider ISliderFactory ITextBlock ITextBox ITextBoxFactory IToggleMenuFlyoutItem
     IToggleMenuFlyoutItemFactory IToggleSwitch IToolTipServiceStatics IXamlControlsResources
     SelectionChangedEventHandler TextChangedEventHandler`,

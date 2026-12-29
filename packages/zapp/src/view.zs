@@ -1677,14 +1677,21 @@ export class DropState {
   }
 }
 
+export enum FieldKind {
+  text,
+  password,   // hides what's typed, and won't copy it
+}
+
 @thread(main)
 export struct TextField implements View {
   value: Signal<String>;           // two-way: edits set it, sets show up
   label?: @thread(main) () => String throws NotReady;   // what a screen reader calls it; unset, its Row's or Column's label
   placeholder?: @thread(main) () => String throws NotReady;   // shown while it's empty
+  kind: FieldKind = FieldKind.text;   // set once: a password's is another control on each platform
+  enabled: @thread(main) () => boolean throws NotReady = () => true;
   onSubmit?: @thread(main) () => void;   // Return in the field; unset, Return presses the window's primary button
   focused?: Signal<boolean>;   // two-way: true while it has keyboard focus; set true to take focus, false to give it back
-  box?: @thread(main) (field: FieldState) => Box throws NotReady;   // as it says, in place of the platform's frame
+  box?: @thread(main) (field: FieldState) => Box throws NotReady;   // as it says, in place of the platform's frame; dimmed while disabled
   color?: @thread(main) () => Color throws NotReady;   // its text's
   style?: @thread(main) () => Style throws NotReady;   // unset: as wide as it can be
 
@@ -1707,7 +1714,11 @@ export struct TextField implements View {
       }
       none => {}
     }
-    const control = tree.native.addTextField(parent, move (in text: String): void => {
+    const password = match (this.kind) {
+      text => false;
+      password => true;
+    };
+    const control = tree.native.addTextField(parent, password, move (in text: String): void => {
       edits.set(copy text);
       settle();
     }, submitted);
@@ -1721,6 +1732,7 @@ export struct TextField implements View {
       none => {}
     }
     tree.bindField(control, this.value);
+    tree.bindEnabled(control, this.enabled);
   }
 }
 
@@ -1734,7 +1746,7 @@ struct FieldLook implements View {
     if (this.drawn) {
       const surface = tree.native.addContainer(parent);
       const control = this.field.add(inout tree, surface);
-      const framed = frameField(inout tree, surface, control, this.field.box, this.field.color, this.field.style, unset, Insets.axes(10, 6), (): boolean => true, this.field.focused);
+      const framed = frameField(inout tree, surface, control, this.field.box, this.field.color, this.field.style, unset, Insets.axes(10, 6), this.field.enabled, this.field.focused);
       this.field.fill(inout tree, control, framed.text);
       return framed.node;
     }

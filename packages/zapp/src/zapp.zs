@@ -39,6 +39,7 @@ export {
   DropTarget,
   Errored,
   Each,
+  FieldKind,
   FieldState,
   Image,
   List,

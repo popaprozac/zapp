@@ -883,10 +883,10 @@ test "Return in a field submits it; in a field without onSubmit, it presses the 
     tally.primary = tally.primary + 1;
   });
   window.setButtonKind(button, ButtonKind.primary);
-  const own = window.addTextField(window.content(), (in text: String): void => {}, Option.some(move (): void => {
+  const own = window.addTextField(window.content(), false, (in text: String): void => {}, Option.some(move (): void => {
     tally.submits = tally.submits + 1;
   }));
-  const plain = window.addTextField(window.content(), (in text: String): void => {}, Option.none);
+  const plain = window.addTextField(window.content(), false, (in text: String): void => {}, Option.none);
   const submitting = viewAt(window, Array<usize>(1));
   const passing = viewAt(window, Array<usize>(2));
   expect(submitting != null && passing != null).toEqual(true);
@@ -1259,7 +1259,7 @@ test "a bare field has no frame, makes room around its text, and still submits o
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const tally = new Returns({ primary: 0, submits: 0 });
-  const field = window.addTextField(window.content(), (in text: String): void => {}, Option.some(move (): void => {
+  const field = window.addTextField(window.content(), false, (in text: String): void => {}, Option.some(move (): void => {
     tally.submits = tally.submits + 1;
   }));
   const name = "Ada";
@@ -1766,6 +1766,11 @@ test "a toolbar button's label and icon, and a search field's placeholder, chang
   }
 }
 
+@thread(main)
+class Typed {
+  text: String;
+}
+
 // What a screen reader calls the view, "" for nothing.
 @thread(main)
 function spoken(in view: WebKit.NSView): String {
@@ -1788,7 +1793,8 @@ test "a control's label reaches the part of it a screen reader meets" {
   let window = new MacWindow(specOf(in options));
   const root = window.content();
   const views = Array<ViewId>(
-    window.addTextField(root, (in text: String): void => {}, Option.none),
+    window.addTextField(root, false, (in text: String): void => {}, Option.none),
+    window.addTextField(root, true, (in text: String): void => {}, Option.none),
     window.addSlider(root, (value: f64): void => {}),
     window.addStepper(root, (value: f64): void => {}),
     window.addDatePicker(root, false, (in date: CalendarDate): void => {}),
@@ -1813,10 +1819,46 @@ test "a control's label reaches the part of it a screen reader meets" {
 }
 
 @thread(main)
+test "a password field hides its text, also without its frame, tells what's typed, and can be turned off" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const typed = new Typed({ text: "" });
+  const field = window.addTextField(window.content(), true, move (in text: String): void => {
+    let now = typed;
+    now.text = copy text;
+  }, Option.none);
+  const found = viewAt(window, Array<usize>(0));
+  expect(found instanceof WebKit.NSTextField).toEqual(true);
+  if (found instanceof WebKit.NSTextField) {
+    expect(found.cell instanceof WebKit.NSSecureTextFieldCell).toEqual(true);
+    expect(found.bezeled).toEqual(true);
+    const inside = Insets.axes(10, 6);
+    window.setBare(field, in inside);
+    window.setFieldText(field, "old");
+    window.setFrame(field, Frame({ x: 0, y: 0, width: 200, height: 30 }));
+    const cell = found.cell;
+    expect(cell instanceof WebKit.NSSecureTextFieldCell).toEqual(true);
+    expect(found.bezeled).toEqual(false);
+    if (cell != null) expect(cell.drawingRectForBounds(found.bounds).origin.x).toEqual(8);
+    const host = found.window;
+    if (host != null) expect(host.makeFirstResponder(found)).toEqual(true);
+    const editor = found.currentEditor();
+    expect(editor instanceof WebKit.NSTextView).toEqual(true);
+    if (editor instanceof WebKit.NSTextView) {
+      const word: WebKit.NSString = "secret";   // over all of it, which focus selected
+      editor.insertText(word, replacementRange: editor.selectedRange);
+    }
+    expect(typed.text).toEqual("secret");
+    window.setEnabled(field, false);
+    expect(found.enabled).toEqual(false);
+  }
+}
+
+@thread(main)
 test "a field's placeholder and each tab's label change in AppKit" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
-  const field = window.addTextField(window.content(), (in text: String): void => {}, Option.none);
+  const field = window.addTextField(window.content(), false, (in text: String): void => {}, Option.none);
   window.setPlaceholder(field, "Name");
   const tabs = window.addTabs(window.content(), (index: usize): void => {});
   const first = window.addTab(tabs);

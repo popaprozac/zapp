@@ -366,6 +366,7 @@ internal function loadRules(): void {
   sheet.append(".zapp-press:focus-visible>*{outline:2px solid alpha(var(--accent-color),0.6);outline-offset:1px;}");   // its box, which has the corners
   sheet.append(".zapp-area{padding:8px 0 0 8px;}.zapp-bare,.zapp-bare>text{min-height:0;padding:0;background:none;border:none;box-shadow:none;outline:none;}.zapp-bare:disabled{filter:none;}");
   sheet.append("entry.zapp-bare>text,textview.zapp-bare{padding:var(--zapp-inside);}");   // not on the entry, whose padding takes no click
+  sheet.append("entry.zapp-bare>image{margin:0 8px 0 0;}");   // a password's eye, inside the box
   sheet.append(".zapp-ring{color:var(--accent-bg-color);}");
   sheet.append(".zapp-press:disabled label{filter:none;}");   // its box dims it, as on macOS and Windows; so a bare field
   let index: usize = 0;

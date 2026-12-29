@@ -226,7 +226,7 @@ test "the macOS window shows the last screen, its title, and a Back button and C
   expect(backEnabled(native)).toEqual(false);
   expect(commandBracket(native)).toEqual(false);
 
-  const field = window.addTextField(root, (in text: String): void => {}, Option.none);
+  const field = window.addTextField(root, false, (in text: String): void => {}, Option.none);
   window.setFocus(field, true);
   const note = window.addStackScreen(stack, (): void => {});
   const both = Array<ViewId>(root, note);

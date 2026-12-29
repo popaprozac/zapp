@@ -17,6 +17,7 @@ static const GUID win_tab_changed = { 0x058bfd44, 0xae51, 0x5b80, { 0xb2, 0x28, 
 #define WIN_STYLED(name) L" Style=\"{StaticResource Default" name L"Style}\""
 static const wchar_t *const win_made_of[] = {
   [ZAPP_AREA] = L"<TextBox" WIN_STYLED(L"TextBox") L" AcceptsReturn=\"True\" TextWrapping=\"Wrap\" ScrollViewer.VerticalScrollBarVisibility=\"Auto\"/>",
+  [ZAPP_PASSWORD] = L"<PasswordBox" WIN_STYLED(L"PasswordBox") L"/>",
   [ZAPP_CHECKBOX] = L"<CheckBox" WIN_STYLED(L"CheckBox") L" MinWidth=\"0\"><TextBlock/></CheckBox>",
   [ZAPP_SWITCH] = L"<ToggleSwitch" WIN_STYLED(L"ToggleSwitch") L" MinWidth=\"0\" OnContent=\"\" OffContent=\"\"/>",
   [ZAPP_SLIDER] = L"<Slider" WIN_STYLED(L"Slider") L" IsThumbToolTipEnabled=\"False\"/>",
