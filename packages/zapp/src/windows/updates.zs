@@ -10,6 +10,7 @@ import json from "std/json";
 import { thread } from "std/thread";
 import { applyPatch } from "../patch.zs";
 import { UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
+import { bytesOf, hexOf } from "../secretfiles.zs";
 import { hexDigit, linesOf, placeOf } from "../shared/files.zs";
 import win from "./updates.h";
 
@@ -327,25 +328,6 @@ function hashed(bytes: Slice<u8>): Array<u8> throws String {
   hash.appendRepeated(0, 32);
   try checked(attempt win.BCryptHash(sha, null, bytes, inout hash));
   return hash;
-}
-
-function bytesOf(text: String): Array<u8> {
-  let bytes = Array<u8>.withCapacity(text.byteLength);
-  let index: usize = 0;
-  while (index < text.byteLength) {
-    bytes.push(text.byteAt(index));
-    index = index + 1;
-  }
-  return bytes;
-}
-
-internal function hexOf(bytes: Slice<u8>): String {
-  const digits = "0123456789abcdef";
-  let text = "";
-  for (const byte of bytes) {
-    text = `${text}${digits.copyBytes(usize(byte / 16), usize(byte / 16) + 1)}${digits.copyBytes(usize(byte % 16), usize(byte % 16) + 1)}`;
-  }
-  return text;
 }
 
 internal function bytesOfHex(in text: String): Array<u8> throws String {
