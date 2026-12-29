@@ -219,6 +219,10 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   of a scroll or of a box that clips, so Zapp does, with square corners. Tab
   goes from the last native control into the first page, through the pages, and
   back.
+- WinUI doesn't fade a page's window with the view it's in, so `pages.zs` steps
+  its opacity beside that, about 60 times a second. While any of what's under
+  a page shows through, WinUI's views have no hole there. This too needs the
+  `supportedOS` below; without it a page shows or goes at once.
 - Windows moves keyboard focus after the call that asks for it returns, and a
   control takes none until it's on screen. A view that was given the focus
   counts as focused from then on, and takes it once it can.

@@ -242,12 +242,17 @@ static void *win_easing(double to, double seconds, int32_t curve) {
   win_release(eases);
   return made;
 }
+static void win_webs_fade(win_window *w, int32_t view, double seconds, int32_t curve);
 // How much of the view shows, from 0 to 1, over `seconds` along `curve`.
 static inline void zapp_fade(int32_t window, int32_t view, double opacity, double seconds, int32_t curve) {
   win_view *v = win_at(win_find(window), view);
-  IUIElement *e = v ? WIN_AS(IUIElement, v->element) : NULL;
+  if (!v) return;
+  if (seconds > 0 && !win_moves()) seconds = 0;
+  v->faint = 1 - opacity;
+  win_webs_fade(win_find(window), view, seconds, curve);
+  IUIElement *e = WIN_AS(IUIElement, v->element);
   if (!e) return;
-  void *fade = seconds > 0 && win_moves() ? win_easing(opacity, seconds, curve) : NULL;
+  void *fade = seconds > 0 ? win_easing(opacity, seconds, curve) : NULL;
   if (fade) win_failed("fade a view", e->v->StartAnimation(e, fade));
   else e->v->put_Opacity(e, opacity);
   win_release(fade);

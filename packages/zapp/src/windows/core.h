@@ -37,6 +37,7 @@ typedef struct {
   void *paint, *cut, *inside;   // a container's: its paint, and what cuts its views, with their canvas
   float edge, round;       // its border's width, and its corners
   bool cuts, clipped, turns;
+  double faint;            // how much of it doesn't show: 0 none, 1 all
   float own_width, own_height;   // an image's
   int32_t fills;           // and how it fills its frame
   float down;              // how far a scroll is
