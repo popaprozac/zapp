@@ -73,7 +73,9 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 - **Dialogs and Files**: from Z, two sheets on the window through its
   `WindowRef`, the app's own panel through `zapp/dialog`, a note to make and
   open from its folder, and a `DropTarget` that takes files from Finder. From
-  the page, the same dialogs as sheets, the browser's own, and downloads.
+  the page, the same dialogs as sheets, the browser's own, and downloads. A
+  `.sink` note picked in one of Z's opens in its window. The page only gets the
+  path: a page that may open that window could show any file in it.
 - **Notifications**: Notify posts one with Mark Done, Reply (a text field) and
   Delete (in red), and Remove Last takes the newest away. The card below, and
   the bar, show the last one clicked with its button and text, also one
