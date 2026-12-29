@@ -4,6 +4,7 @@ import fs from "std/fs";
 import { Align, Insets, Length, Style } from "layout";
 import { Signal } from "signals";
 import { Button, Color, Column, Row, Text, TextArea, View, signal } from "zapp";
+import { addRecentFile } from "zapp/files";
 import { Window } from "zapp/window";
 
 // The text file at `path`, to edit and save. The path is the window's key, so
@@ -20,6 +21,7 @@ export function documentWindow(path: String): Window {
 function editor(path: String): View {
   match (attempt fs.readText(path)) {
     success(read) => {
+      addRecentFile(in path);   // for File > Open Recent
       const saved = signal(copy read);   // what's in the file
       const text = signal(read);
       const said = signal(copy path);
