@@ -237,7 +237,7 @@ export class MacWindow implements NativeWindow {
     return WindowState({
       fullscreen: isFullscreen(in window),
       minimized: window.miniaturized,
-      zoomed: window.zoomed,
+      zoomed: window.zoomed && hasStyle(window, WebKit.NSWindowStyleMaskResizable),   // AppKit says it of every window that isn't resizable
       focused: window.keyWindow,
       sidebarShown: shows(this.sidebarItem),
       inspectorShown: shows(this.inspectorItem),
@@ -442,7 +442,7 @@ export class MacWindow implements NativeWindow {
 
   function setZoomed(value: boolean): void {
     const window = this.window;
-    if (value != window.zoomed) window.zoom(null);
+    if (value != window.zoomed && hasStyle(window, WebKit.NSWindowStyleMaskResizable)) window.zoom(null);
   }
 
   function contentSize(): Size {

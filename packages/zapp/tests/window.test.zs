@@ -7,7 +7,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
 import WebKit from "WebKit/WebKit.h";
-import { Frame, Insets, Length, Node, Proposal, Size, Stack, Style, layout } from "layout";
+import { Frame, Insets, Length, Node, Position, Proposal, Size, Stack, Style, layout } from "layout";
 import { makeWebView, pageFolder } from "../src/macos/page.zs";
 import { storeId } from "../src/storage.zs";
 import { pageSpecOf } from "../src/view.zs";
@@ -2069,4 +2069,22 @@ async function waitFor(asked: Asked): boolean {
   live.senders.push(sender);
   const got = await receiver.receive();
   return got ?? false;
+}
+
+@thread(main)
+test "a window zooms and goes back to its place and size, and a fixed-size one is never zoomed" {
+  const options = Window({ title: () => "", width: 500, height: 350, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  window.setPosition(Position({ x: 200, y: 150 }));
+  window.setZoomed(true);
+  expect(window.state().zoomed).toEqual(true);
+  window.setZoomed(false);
+  expect(window.state().zoomed).toEqual(false);
+  expect(window.position().x).toEqual(f32(200));
+  expect(window.contentSize().width).toEqual(f32(500));
+  const fixed = Window({ title: () => "", width: 300, height: 200, resizable: false, content: Spacer() });
+  let small = new MacWindow(specOf(in fixed));
+  expect(small.state().zoomed).toEqual(false);
+  small.setZoomed(true);
+  expect(small.contentSize().width).toEqual(f32(300));
 }

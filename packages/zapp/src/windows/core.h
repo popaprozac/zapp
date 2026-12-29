@@ -782,11 +782,26 @@ static inline void zapp_minimize(int32_t window, int32_t on) { win_window *w = w
 static inline void zapp_zoom(int32_t window, int32_t on) { win_window *w = win_find(window); if (w) ShowWindow(w->handle, on ? SW_MAXIMIZE : SW_RESTORE); }
 static inline float zapp_width(int32_t window) { win_window *w = win_find(window); return w ? win_inner(w).cx / w->scale : 0; }
 static inline float zapp_height(int32_t window) { win_window *w = win_find(window); LONG tall = w ? win_inner(w).cy : 0; return tall > 0 ? tall / w->scale - w->top : 0; }
+// A maximized window's new place or size is what it goes back to: moved, it
+// would hang off the display.
+static bool win_zoomed_put(win_window *w, const POINT *corner, const SIZE *size) {
+  if (!IsZoomed(w->handle)) return false;
+  WINDOWPLACEMENT place = { .length = sizeof place };
+  MONITORINFO about = { .cbSize = sizeof about };
+  GetWindowPlacement(w->handle, &place);
+  GetMonitorInfoW(MonitorFromWindow(w->handle, MONITOR_DEFAULTTONEAREST), &about);
+  RECT *normal = &place.rcNormalPosition;   // counted from inside a taskbar at the left or top
+  if (corner) OffsetRect(normal, corner->x - (about.rcWork.left - about.rcMonitor.left) - normal->left, corner->y - (about.rcWork.top - about.rcMonitor.top) - normal->top);
+  if (size) { normal->right = normal->left + size->cx; normal->bottom = normal->top + size->cy; }
+  SetWindowPlacement(w->handle, &place);
+  return true;
+}
 static inline void zapp_resize(int32_t window, float width, float height) {
   win_window *w = win_find(window);
   if (!w) return;
   RECT outer = win_outer(w, width, height);
-  SetWindowPos(w->handle, NULL, 0, 0, outer.right - outer.left, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+  SIZE size = { outer.right - outer.left, outer.bottom - outer.top };
+  if (!win_zoomed_put(w, NULL, &size)) SetWindowPos(w->handle, NULL, 0, 0, size.cx, size.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 static inline float zapp_x(int32_t window) { win_window *w = win_find(window); RECT r = {0}; if (w) GetWindowRect(w->handle, &r); return r.left / win_main_scale; }
 static inline float zapp_y(int32_t window) { win_window *w = win_find(window); RECT r = {0}; if (w) GetWindowRect(w->handle, &r); return r.top / win_main_scale; }
@@ -794,7 +809,8 @@ static inline void zapp_move(int32_t window, float x, float y) {
   win_window *w = win_find(window);
   if (!w) return;
   w->placed = true;
-  SetWindowPos(w->handle, NULL, (int)lroundf(x * win_main_scale), (int)lroundf(y * win_main_scale), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  POINT corner = { lroundf(x * win_main_scale), lroundf(y * win_main_scale) };
+  if (!win_zoomed_put(w, &corner, NULL)) SetWindowPos(w->handle, NULL, corner.x, corner.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 static inline float zapp_scale(int32_t window) { win_window *w = win_find(window); return w ? w->scale : 1; }
 static inline int32_t zapp_screen(int32_t window) {
