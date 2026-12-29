@@ -3,6 +3,7 @@
 import console from "std/console";
 import { ImageSource } from "../host.zs";
 import { Icon } from "../icon.zs";
+import { onDesktop } from "./app.zs";
 import gnome from "./gnome.h";
 
 // The icon's name in the desktop's theme, or the path of GNOME's own icon when
@@ -38,7 +39,7 @@ export function iconText(in source: ImageSource): String {
 function iconName(icon: Icon): String {
   return match (icon) {
     add => "list-add";
-    remove => "list-remove";
+    remove => onDesktop("KDE") ? "value-decrease" : "list-remove";   // which is a cross there
     close => "window-close";
     check => "object-select";
     search => "edit-find";
