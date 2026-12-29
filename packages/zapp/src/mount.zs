@@ -956,13 +956,9 @@ export class WindowTree {
       }));
       state.visible = visible.height;
     }
-    const size = layout(root, Proposal({ width: visible.width }), scale);
-    if (size.width != scrolling.width || size.height != scrolling.height) {
-      // At once: the scroll position is set against the new size below.
-      this.native.setFrame(scrolling.content, Frame({ x: 0, y: 0, width: size.width, height: size.height }));
-      state.width = size.width;
-      state.height = size.height;
-    }
+    let size = this.sizeScroll(root, scrolling, visible.width, scale);
+    const beside = this.native.visibleRect(scrolling.scroll).width;
+    if (beside != visible.width) size = this.sizeScroll(root, scrolling, beside, scale);   // a scroll bar came or went
     this.applyFrames();
     const most: f32 = size.height > visible.height ? size.height - visible.height : f32(0);
     let target = visible.y;
@@ -978,6 +974,19 @@ export class WindowTree {
     if (target < 0) target = 0;
     const now = this.native.visibleRect(scrolling.scroll).y;
     if (target - now > 0.5 || now - target > 0.5) this.native.scrollTo(scrolling.scroll, target);
+  }
+
+  // Lays out a scroll's content `width` wide. Its size is set at once: what
+  // shows beside a scroll bar, and the scroll position, are read against it.
+  private function sizeScroll(root: Node, scrolling: Scrolling, width: f32, scale: f32): Size {
+    const size = layout(root, Proposal({ width: width }), scale);
+    if (size.width != scrolling.width || size.height != scrolling.height) {
+      this.native.setFrame(scrolling.content, Frame({ x: 0, y: 0, width: size.width, height: size.height }));
+      let state = scrolling;
+      state.width = size.width;
+      state.height = size.height;
+    }
+    return size;
   }
 
   // Frames are relative to the parent node, and every node with children has

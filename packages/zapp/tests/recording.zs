@@ -499,7 +499,7 @@ class AppHooks {
 // A callback core code gave the window: what fires it, and for which view
 // (its ViewId's index; 0 for the window's own).
 struct Hook {
-  event: String;    // "press", "submit", "resize", "close", "change", "dismiss", or "ended"
+  event: String;    // "press", "submit", "resize", "close", "change", "dismiss", "closing", or "ended"
   view: usize;
   run: @thread(main) () => void;
 }
@@ -570,6 +570,7 @@ class Shown {
   parents: Array<usize>;     // by view; the content's is itself
   removed: Array<boolean>;   // by view
   offsets: Array<f32>;       // by view: a scroll's
+  bar: f32;                  // what a scroll bar takes of a scroll's width; 0 where it's over the content
   contents: Array<usize>;    // by view: a scroll's content view
   options: Array<String>;    // by view: a choice's, joined with ", "
   cut: Array<usize>;         // the texts with one line, which take less than their width
@@ -618,6 +619,7 @@ export class RecordingWindow implements NativeWindow {
       parents: Array<usize>(0),
       removed: Array<boolean>(false),
       offsets: Array<f32>(0),
+      bar: 0,
       contents: Array<usize>(0),
       options: Array<String>(""),
       state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
@@ -884,6 +886,12 @@ export class RecordingWindow implements NativeWindow {
     this.fire("dismiss", content);
   }
 
+  // As a desktop whose scroll bars take `width` beside what they scroll.
+  function showScrollBars(width: f32): void {
+    let shown = this.shown;
+    shown.bar = width;
+  }
+
   // The content's new size, as when the user drags the window's edge: like
   // AppKit, it lays out and reports a change.
   function resize(width: f32, height: f32): void {
@@ -1091,6 +1099,13 @@ export class RecordingWindow implements NativeWindow {
 
   function closePresented(inout this, content: ViewId): void {
     this.record(`close ${content.index}`);
+    this.fire("closing", content.index);
+  }
+
+  // Runs `run` as `content` closes, as a desktop that tells the app at once
+  // what hiding a window changed.
+  function onClosing(inout this, content: usize, run: @thread(main) () => void): void {
+    this.hooks.push(Hook({ event: "closing", view: content, run: run }));
   }
 
   function setPresentedSize(content: ViewId, size: Size): void {
@@ -1354,7 +1369,8 @@ export class RecordingWindow implements NativeWindow {
     let y = this.shown.offsets[scroll.index];
     if (y > content.height - size.height) y = content.height - size.height;
     if (y < 0) y = 0;
-    return Frame({ x: 0, y: y, width: size.width, height: size.height });
+    const bar = content.height > size.height ? this.shown.bar : f32(0);
+    return Frame({ x: 0, y: y, width: size.width - bar, height: size.height });
   }
 
   function scrollTo(scroll: ViewId, y: f32): void {

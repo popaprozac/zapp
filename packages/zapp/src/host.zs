@@ -643,7 +643,8 @@ export trait NativeWindow {
   // What `scroll` scrolls: a container with a top-left origin, which setFrame
   // sizes.
   function addScrollContent(inout this, scroll: ViewId): ViewId;
-  // The part of a scroll's content on screen; y is how far it's scrolled.
+  // The part of a scroll's content on screen, beside a scroll bar that takes
+  // room; y is how far it's scrolled.
   function visibleRect(scroll: ViewId): Frame;
   // Scrolls so the content's `y` is at the top, within what the content allows.
   function scrollTo(scroll: ViewId, y: f32): void;

@@ -109,6 +109,7 @@ function canvasSize(window: i32, view: i32, across: boolean): i32 {
           const scrolls = around.kind == names.ZAPP_SCROLL;
           if (!scrolls && around.kind != names.ZAPP_POPOVER && around.kind != names.ZAPP_SHEET) return 0;
           if (scrolls && across) return 0;
+          if (scrolls && own.height <= around.height) return whole(own.height);   // or half a pixel would show a scroll bar
           return whole(-math.floor(-(across ? own.width : own.height)));
         }
         none => return 0;

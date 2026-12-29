@@ -148,6 +148,7 @@ declare module "gnome.h" {
   export function g_menu_new(): _ { owned; }
   export function g_mkdir_with_parents(in pathname: _, mode: _): _;
   export function g_object_get_data(in object: _, in key: _): _;
+  export function g_object_get_flag(in object: _, in key: _): _;
   export function g_object_get_text(in object: _, in key: _): _ | null { deinit g_free; }
   export function g_object_set_data(in object: _, in key: _, data: _): _;
   export function g_object_set_text(in object: _, in key: _, in text: _): _;
@@ -228,6 +229,7 @@ declare module "gnome.h" {
   export function gtk_accessible_reset_relation(in self: _, relation: _): _;
   export function gtk_accessible_update_flag(in self: _, state: _, on: _): _;
   export function gtk_accessible_update_text(in self: _, property: _, in text: _): _;
+  export function gtk_adjustment_get_upper(in adjustment: _): _;
   export function gtk_adjustment_get_value(in adjustment: _): _;
   export function gtk_adjustment_set_upper(in adjustment: _, upper: _): _;
   export function gtk_adjustment_set_value(in adjustment: _, value: _): _;
@@ -455,6 +457,7 @@ declare module "gnome.h" {
   export function gtk_range_set_value(in range: _, value: _): _;
   export function gtk_scale_new_with_range(orientation: _, min: _, max: _, step: _): _ { unclaimed; }
   export function gtk_scrolled_window_get_vadjustment(in scrolled_window: _): _ { borrowed; }
+  export function gtk_scrolled_window_get_vscrollbar(in scrolled_window: _): _ { borrowed; }
   export function gtk_scrolled_window_new(): _ { unclaimed; }
   export function gtk_scrolled_window_set_child(in scrolled_window: _, in child: _ | null): _;
   export function gtk_scrolled_window_set_policy(in scrolled_window: _, hscrollbar_policy: _, vscrollbar_policy: _): _;

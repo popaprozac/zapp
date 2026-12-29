@@ -275,7 +275,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 KDE Plasma 6.6 runs the same app, with two gaps: its task bar shows the badge
 from `app.dock` but not the items, and a global shortcut runs but can't bring a
-window forward, since KDE sends no activation token with it.
+window forward, since KDE sends no activation token with it. Cinnamon 6.4 runs
+it on X11, also with two gaps: it has no global shortcuts, and the tray's panel
+opens in the screen's top left corner.
 
 | Works | Not yet |
 |---|---|
@@ -1570,7 +1572,9 @@ window forward, since KDE sends no activation token with it.
   layout root; after each pass Zapp reads how far it's scrolled and scrolls
   to hold the anchor, so the user's scrolling needs no callback. On macOS it
   is an NSScrollView whose document view is a flipped NSView, with the
-  system's scrollers and no automatic insets under a hidden title bar.
+  system's scrollers and no automatic insets under a hidden title bar. Where the
+  system's scroll bars aren't over the content, as Cinnamon's and a Mac's set to
+  always show, the content is laid out beside the bar, and a `List`'s rows are too.
 
   ```z
   Scroll({
