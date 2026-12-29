@@ -141,7 +141,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
 
 - `core.h` defines the functions `src/shared/native.h` declares, `island.h`
   has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
@@ -293,7 +293,7 @@ opens in the screen's top left corner.
 | `WebView` with its bridge, storage, zoom, scripts, reload, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
-| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
+| Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
 | `zapp dev`, `zapp build`, `zapp package` | Updates |
 
 - It is all Z. `desk.zs` keeps the windows and their views by number,
@@ -524,6 +524,49 @@ opens in the screen's top left corner.
   sets, since `zapp.zs` imports `window.zs` and Z has no import cycles. The
   `windowOpen(names)` grant lets a page open the ones it lists (see the grants
   below), so a page opens windows without a command of the app's own.
+- A window with `savePlacement: true` in its `NamedWindow` opens as the user
+  left it, also when the app runs again: its size, its place and whether it was
+  zoomed, over what its `Window` says. The `size`, `position` and `zoomed`
+  signals an app gave it get those values as it opens, also over one the app set
+  while it was closed. A window left minimized or full
+  screen opens as it was before. One whose place no display shows any more is
+  moved onto the nearest, and made smaller if it doesn't fit. Windows with a
+  key, and a second one by the same name, take only the size, the last the user
+  gave any of them. Linux's desktops place windows themselves, so there it is
+  the size and zoomed.
+- `setting(name, first)` is a `signal(first)` whose value lasts: it starts at
+  what was saved as `name`, and what it's set to is saved. The same name
+  anywhere is the same value. Like `signal`, it needs an App from
+  `App.create()`.
+
+  ```z
+  const theme = setting("theme", "Light");       // a Signal<String>
+  Picker({ options: () => names(), selection: theme });
+  bridge.signals(Array<BridgeSignal>(BridgeSignal.write("theme", theme)));   // the page's too
+  ```
+
+  A value is anything Z's JSON codec takes: text, a number (`f64`, not `f32`), a
+  boolean, a struct, an array or an `Option`, but not an enum. `first` stands in
+  for a saved value of another type, which stays in the file until the setting
+  is set. A setting that was never changed isn't in the file, so a later
+  version of the app can start it at something else. Save what the user picks
+  and use `memo` for what follows from it. The file is plain text: it is no
+  place for a password.
+- Both are kept in the app's own folders, as JSON: `settings.json` for the
+  settings, `windows.json` for the windows and the recent files (`zapp/files`,
+  below).
+
+  | | `settings.json` | `windows.json` |
+  |---|---|---|
+  | macOS | `~/Library/Application Support/<id>/` | the same |
+  | Windows | `%LOCALAPPDATA%\<id>\` | the same |
+  | Linux | `$XDG_CONFIG_HOME/<id>/`, or `~/.config` | `$XDG_STATE_HOME/<id>/`, or `~/.local/state` |
+
+  `App.create()` reads them once, and `src/saved.zs` writes a file half a second
+  after a change, and as the app quits. The new file replaces the old one only
+  once it is whole. One that isn't JSON is renamed to `.broken` and logged, not
+  written over. Names no code asks for stay in the file. Two copies of an app
+  that run at once don't see each other's changes, and the last to write wins.
 - `spawn(work)` runs async work on the main thread for the App
   `App.create()` made (`app.spawn(work)` on any App), such as a load a
   button starts. The work starts in the call and runs until it first waits,
@@ -930,7 +973,9 @@ opens in the screen's top left corner.
   when nothing there handles it. Write a custom app or Edit menu from roles
   instead of a section to reorder or drop items; only `MenuItem.window`
   gets the window list, so an app with its own File > Close shows Close in
-  both (the same action). Menus use `objc.action`, and `objc.connect`'s
+  both (the same action). `MenuItem.recentFiles` is an Open Recent submenu with
+  the files the app gave `addRecentFile` (`zapp/files`, below) and Clear Menu; a
+  pick goes to `app.onOpenFile`. Menus use `objc.action`, and `objc.connect`'s
   `validate:` for item state.
 - `Row`, `Column`, `Overlay`, `Text`, and `Button`, and a window's
   `Sidebar` and `Inspector`, take `contextMenu: () => Array<MenuItem>`. Zapp calls it each time the menu
@@ -2400,6 +2445,17 @@ only through grants (below).
 - `zapp/shell`: `openURL(address)` opens it in the default app for its scheme
   and refuses text without one; `openPath(path)`, `reveal(path)` (Finder), and
   `trash(path)` refuse a missing file. Each throws `ShellError { message }`.
+- `zapp/files`: `addRecentFile(path)` puts a file first in the app's recent
+  files, `recentFiles()` gives their full paths, newest first and 10 at most, and
+  `clearRecentFiles()` empties the list. `recentFiles()` read in a view or an
+  effect updates it. Zapp adds no file by itself: the app calls `addRecentFile`
+  where it has read or written one. The list lasts between runs, without the
+  files that are gone when the app starts. Each call goes to the system's list
+  too: `NSDocumentController`'s on macOS, whose files the Dock icon's menu shows;
+  Windows' own, from which the taskbar button's list shows those of a type in
+  `app.fileTypes`; and the desktop's recent files on Linux. Clearing takes the
+  same files out of it. On Linux that list is one for all apps, so a file taken
+  out is gone for the others as well.
 - `zapp/dialog`: async `openFile`, `openFiles`, and `openDirectory` take
   `OpenDialogOptions { title, defaultPath, filters }`; `saveFile` takes
   `SaveDialogOptions`, which adds `defaultName`, and writes nothing. Each

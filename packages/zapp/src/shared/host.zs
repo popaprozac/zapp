@@ -19,7 +19,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { clickOn } from "./notice.zs";
-import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, screenName, startSystem } from "./system.zs";
+import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, screenName, settingsFolder, startSystem, stateFolder } from "./system.zs";
 import { SharedTray } from "./tray.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -140,6 +140,16 @@ export class SharedHost implements Host {
     }
   }
 
+  function addRecentFile(in path: String): void {
+    native.zapp_recent_add(path);
+  }
+
+  function forgetRecentFiles(in paths: Array<String>): void {
+    for (const path of paths) {
+      native.zapp_recent_forget(path);
+    }
+  }
+
   // The system gives a key to one app only, and refuses the others.
   function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, in titles: Array<String>, pressed: @thread(main) (index: usize) => void): Array<usize> {
     let events = this.events;
@@ -172,6 +182,18 @@ export class SharedHost implements Host {
 
   function appearance(): Appearance {
     return native.zapp_dark() != 0 ? Appearance.dark : Appearance.light;
+  }
+
+  function placesWindows(): boolean {
+    return !target.linux;
+  }
+
+  function settingsFolder(): String {
+    return settingsFolder();
+  }
+
+  function stateFolder(): String {
+    return stateFolder();
   }
 
   function highContrast(): boolean {

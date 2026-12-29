@@ -8,8 +8,10 @@
 
 import { TaskScope } from "std/async";
 import console from "std/console";
+import math from "std/math";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
+import { delay } from "std/time";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import { Position, Size } from "layout";
 import { Animation, Appearance, Host, NativeWindow, Screen, WindowButton, WindowPane, WindowSpec } from "./host.zs";
@@ -18,6 +20,9 @@ import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 import { NamedWindow, OpenWindow, Window, WindowRef, WindowShortcut, Windowing, publishWindowing } from "./window.zs";
+import { Recents, publishRecents, remaining } from "./files.zs";
+import { SavedValues } from "./saved.zs";
+import { Placement, fitted, reachable, samePlacement, withPlacement } from "./placement.zs";
 import { Screening, publishScreening, sameScreens } from "./screen.zs";
 import { Updating, publishUpdating } from "./updates.zs";
 import { NotificationClick } from "./platform.zs";
@@ -108,6 +113,9 @@ export { read } from "signals";   // what zx wraps a prop's value in
 // makes its state with signal() and the rest without passing a runtime.
 const published = Once<Runtime>();
 
+// That App's settings, for setting().
+const saving = Once<SavedValues>();
+
 // signal, asyncValue, memo, asyncMemo, and effect make state in the runtime
 // App.create() published, like the Runtime methods they are named for. Calling
 // one before App.create() or after the App is gone stops the program.
@@ -121,6 +129,23 @@ export overload function signal<T>(value: T): Signal<T> {
 export overload function signal<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
   const rt = published.get();
   return rt.signal(value, equals);
+}
+
+// A signal that lasts: it starts as it was when the app last ran, or as
+// `first`, and what it's set to is saved within a second and as the app quits.
+// Make it with the app's state, for it's saved for as long as an effect made
+// there runs. The same name again gives the same value.
+//
+//   const theme = setting("theme", "Platform");
+//
+// T is what a bridge can carry: a String, a boolean, a whole number, f64, a
+// struct of those, or an Array or Option of them. When what was saved doesn't
+// read as T, it's `first`. The file is settings.json in the app's own folder,
+// as plain text: no place for a password.
+@thread(main)
+export function setting<T>(name: String, first: T): Signal<T> {
+  let settings = saving.get();
+  return settings.signal(name, first);
 }
 
 // A signal that resets to `compute`'s value when what it read changes.
@@ -462,6 +487,12 @@ export class App {
   private themeOwner: Option<Owner>;       // its memo and effect
   private screenLifetime: Option<OnceLifetime<Screening>>;   // set when this app published its screens
   private updateLifetime: Option<OnceLifetime<Updating>>;    // and its updates
+  private settings: Option<SavedValues>;                     // setting()'s
+  private noted: Option<SavedValues>;                        // what the app remembers by itself
+  private placements: Option<Signal<Array<Placement>>>;      // of it, the windows'
+  private recent: Option<Signal<Array<String>>>;             // and zapp/files' list
+  private recentLifetime: Option<OnceLifetime<Recents>>;     // its functions'
+  private settingsLifetime: Option<OnceLifetime<SavedValues>>;
   private hearsSleep: boolean;   // the host has been asked to say so
   private sleepHandler: Option<@thread(main) () => void>;
   private wakeHandler: Option<@thread(main) () => void>;
@@ -501,6 +532,12 @@ export class App {
     this.themeOwner = Option.none;
     this.screenLifetime = Option.none;
     this.updateLifetime = Option.none;
+    this.settings = Option.none;
+    this.noted = Option.none;
+    this.placements = Option.none;
+    this.recent = Option.none;
+    this.recentLifetime = Option.none;
+    this.settingsLifetime = Option.none;
     this.hearsSleep = false;
     this.sleepHandler = Option.none;
     this.wakeHandler = Option.none;
@@ -535,6 +572,13 @@ export class App {
     );
     const changes = weak app;
     app.host.listenSystem(move (): void => systemChanged(in changes));
+    const saves = weak app;
+    app.settings = Option.some(new SavedValues(app.rt, app.host.settingsFolder(), "settings.json", move (): void => saveSoonApp(in saves)));
+    const notes = weak app;
+    let noted = new SavedValues(app.rt, app.host.stateFolder(), "windows.json", move (): void => saveSoonApp(in notes));
+    app.placements = Option.some(noted.signal("windows", Array<Placement>()));
+    app.recent = Option.some(noted.signal("recentFiles", Array<String>()));
+    app.noted = Option.some(noted);
     return app;
   }
 
@@ -570,6 +614,29 @@ export class App {
       leave: move (): void => stopApp(in leaves),
     });
     app.updateLifetime = Option.some(publishUpdating(updates));
+    const settings = app.settings;
+    match (settings) {
+      some(values) => {
+        app.settingsLifetime = Option.some(saving.initialize(values));
+      }
+      none => {}
+    }
+    const recent = app.recent;
+    match (recent) {
+      some(paths) => {
+        paths.update((in all: Array<String>): Array<String> => remaining(in all));
+        const opens = weak app;
+        const notes = weak app;
+        const forgets = weak app;
+        app.recentLifetime = Option.some(publishRecents(new Recents({
+          paths: paths,
+          open: move (in path: String): void => openedFileApp(in opens, path),
+          note: move (in path: String): void => noteRecentApp(in notes, path),
+          forget: move (in all: Array<String>): void => forgetRecentApp(in forgets, all),
+        })));
+      }
+      none => {}
+    }
     return app;
   }
 
@@ -612,7 +679,7 @@ export class App {
   }
 
   function open(inout this, window: Window): void {
-    this.openAs(window, "", "");
+    this.openAs(window, "", "", false);
   }
 
   // The windows zapp/window's openWindow can open, and the windowOpen grant
@@ -639,7 +706,7 @@ export class App {
           }
         }
         const make = named.window;
-        this.openAs(make(copy key), copy name, copy key);
+        this.openAs(make(copy key), copy name, copy key, named.savePlacement);
         return true;
       }
       none => return false;
@@ -670,8 +737,15 @@ export class App {
     this.windowsChanged.set(this.windowsChanged.peek() + 1);
   }
 
-  private function openAs(inout this, window: Window, name: String, key: String): void {
-    const spec = specOf(in window);
+  private function openAs(inout this, window: Window, name: String, key: String, savesPlacement: boolean): void {
+    let spec = specOf(in window);
+    let zooms = false;
+    match (savesPlacement ? this.placementOf(in name) : Option<Placement>.none) {
+      some(last) => {
+        zooms = this.placeAgain(in last, in window, inout spec, key != "" || this.isOpen(in name));
+      }
+      none => {}
+    }
     const native = this.host.openWindow(in spec);
     let tree = mountWindow(this, this.rt, window, native);
     tree.name = name;
@@ -679,7 +753,92 @@ export class App {
     this.trees.push(tree);
     this.windowsMoved();
     this.settle();    // effects run at a flush: the title, props, and layout
+    if (zooms && !tree.native.state().zoomed) tree.native.setZoomed(true);
     tree.show();
+    if (!savesPlacement) return;
+    const at = spec.position ?? Position({ x: 0, y: 0 });
+    const opened = Placement({ name: copy tree.name, x: f64(at.x), y: f64(at.y), width: f64(spec.width), height: f64(spec.height), zoomed: false });
+    tree.placement = Option.some(placementNow(tree, in opened));
+    const places = weak this;
+    tree.placementMoved = Option.some(@thread(main) move (moved: WindowTree): void => placedApp(in places, moved));
+  }
+
+  private function isOpen(in name: String): boolean {
+    for (const tree of this.trees) {
+      if (tree.name == name) return true;
+    }
+    return false;
+  }
+
+  private function placementOf(in name: String): Option<Placement> {
+    match (this.placements) {
+      some(all) => {
+        const saved = all.peek();
+        for (const each of saved) {
+          if (each.name == name) return Option.some(copy each);
+        }
+      }
+      none => {}
+    }
+    return Option.none;
+  }
+
+  // Has `window` open as `last` says, its own signals too. Answers whether it
+  // opens zoomed. `sizeOnly`, the platform places it, as with other windows.
+  private function placeAgain(in last: Placement, in window: Window, inout spec: WindowSpec, sizeOnly: boolean): boolean {
+    const screens = this.host.screens();
+    let size = window.resizable ? Size({ width: math.toF32(last.width), height: math.toF32(last.height) }) : Size({ width: spec.width, height: spec.height });
+    const places = !sizeOnly && this.host.placesWindows();
+    if (places) {
+      const at = reachable(Position({ x: math.toF32(last.x), y: math.toF32(last.y) }), size, in screens);
+      const corner = Position({ x: at.x, y: at.y });
+      size = Size({ width: at.width, height: at.height });
+      spec.position = Option.some(corner);
+      match (in window.position) {
+        some(signal) => signal.set(corner);
+        none => {}
+      }
+    } else if (screens.length > 0) size = fitted(size, screens[0].visibleFrame);
+    if (window.resizable) {
+      size = within(size, Size({ width: window.minWidth, height: window.minHeight }), Size({ width: window.maxWidth, height: window.maxHeight }));
+      spec.width = size.width;
+      spec.height = size.height;
+      match (in window.size) {
+        some(signal) => signal.set(size);
+        none => {}
+      }
+    }
+    if (sizeOnly) return false;
+    match (in window.zoomed) {
+      some(signal) => signal.set(last.zoomed);
+      none => {}
+    }
+    return last.zoomed;
+  }
+
+  internal function noteRecent(in path: String): void {
+    this.host.addRecentFile(in path);
+  }
+
+  internal function forgetRecent(in paths: Array<String>): void {
+    this.host.forgetRecentFiles(in paths);
+  }
+
+  // Saves where a window is now, if that's another place or size than it had.
+  internal function placed(tree: WindowTree): void {
+    match (in tree.placement) {
+      some(last) => {
+        const now = placementNow(tree, in last);
+        if (samePlacement(in now, in last)) return;
+        let moved = tree;
+        moved.placement = Option.some(copy now);
+        match (this.placements) {
+          some(all) => all.update(move (in saved: Array<Placement>): Array<Placement> => withPlacement(in saved, copy now));
+          none => {}
+        }
+      }
+      none => {}
+    }
   }
 
   // Gives the app its own colors, corner and font, as Theme says, instead of
@@ -1099,11 +1258,32 @@ export class App {
         success(found) => {
           let live = found;
           live.askingToQuit = false;
+          if (agreed) {
+            live.settle();   // what a window wrote as it agreed
+            live.save();
+          }
         }
         failure(error) => {}
       }
       done(agreed);
     });
+  }
+
+  internal function save(): void {
+    match (this.settings) {
+      some(values) => {
+        let live = values;
+        live.save();
+      }
+      none => {}
+    }
+    match (this.noted) {
+      some(values) => {
+        let live = values;
+        live.save();
+      }
+      none => {}
+    }
   }
 
   // Has the host settle after the current event; SettleLater calls it.
@@ -1277,6 +1457,26 @@ function stopApp(in link: Weak<App>): void {
     success(app) => {
       let live = app;
       live.leave();
+    }
+    failure(error) => {}
+  }
+}
+
+// Saves in half a second, with what changes until then.
+@thread(main)
+function saveSoonApp(in link: Weak<App>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      const saves = weak app;
+      app.spawn(async move (): void => {
+        await delay(500);
+        const upgraded = attempt saves.upgrade();
+        match (upgraded) {
+          success(live) => live.save();
+          failure(error) => {}
+        }
+      });
     }
     failure(error) => {}
   }
@@ -1463,12 +1663,57 @@ function closedApp(in link: Weak<App>, closing: WindowTree): void {
 }
 
 @thread(main)
+function noteRecentApp(in link: Weak<App>, in path: String): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.noteRecent(in path);
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function forgetRecentApp(in link: Weak<App>, in paths: Array<String>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.forgetRecent(in paths);
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function placedApp(in link: Weak<App>, tree: WindowTree): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.placed(tree);
+    failure(error) => {}
+  }
+}
+
+@thread(main)
 function windowsMovedApp(in link: Weak<App>): void {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(app) => app.windowsMoved();
     failure(error) => {}
   }
+}
+
+// Where the window is, which was `last` before: minimized or in full screen
+// it's still that, and zoomed it keeps the place and size it goes back to.
+@thread(main)
+function placementNow(tree: WindowTree, in last: Placement): Placement {
+  const state = tree.native.state();
+  let now = copy last;
+  if (state.fullscreen || state.minimized) return now;
+  now.zoomed = state.zoomed;
+  if (state.zoomed) return now;
+  const at = tree.native.position();
+  const size = tree.native.contentSize();
+  now.x = f64(at.x);
+  now.y = f64(at.y);
+  now.width = f64(size.width);
+  now.height = f64(size.height);
+  return now;
 }
 
 // Mounts `window` into its native window, not yet shown.

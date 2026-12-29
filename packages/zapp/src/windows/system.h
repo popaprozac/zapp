@@ -116,13 +116,17 @@ static const wchar_t *win_app_id(void) {
   if (!*id) LoadStringW(GetModuleHandleW(NULL), 1, id, 1024);
   return id;
 }
-// Makes the folder the app's data is in, named by its id, else by the .exe.
-// `path` has room for 2048.
-static void win_data_folder(wchar_t *path) {
+// The folder the app's data is in, named by its id, else by the .exe. `path`
+// has room for 2048.
+static void win_data_path(wchar_t *path) {
   ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\", path, 1024);
   wcscat(path, *win_app_id() ? win_app_id() : win_app_title());
+}
+static void win_data_folder(wchar_t *path) {   // and makes it
+  win_data_path(path);
   CreateDirectoryW(path, NULL);
 }
+static inline const char *zapp_data_folder(void) { wchar_t path[2048]; win_data_path(path); win_reads(path); return win_read; }
 static inline const char *zapp_app_name(void) { win_reads(win_app_title()); return win_read; }
 
 static void win_dialog_path(win_dialog *d, IShellItem *item) {

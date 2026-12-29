@@ -96,6 +96,7 @@ export class RecordingHost implements Host {
       contrast: false,
       appAccent: true,
       displays: Array<Screen>(testScreen(1, "Built-in", 0, 0, 1440, 900, true)),
+      folder: "",
     });
   }
 
@@ -299,6 +300,16 @@ export class RecordingHost implements Host {
     log.add(`dock badge "${label}"`);
   }
 
+  function addRecentFile(in path: String): void {
+    let log = this.log;
+    log.add(`recent ${path}`);
+  }
+
+  function forgetRecentFiles(in paths: Array<String>): void {
+    let log = this.log;
+    log.add(`forget ${paths.length} recent`);
+  }
+
   function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     let titles = Array<@thread(main) () => String>();
     match (in menu) {
@@ -347,6 +358,18 @@ export class RecordingHost implements Host {
 
   function appearance(): Appearance {
     return this.system.look;
+  }
+
+  function placesWindows(): boolean {
+    return true;
+  }
+
+  function settingsFolder(): String {
+    return copy this.system.folder;
+  }
+
+  function stateFolder(): String {
+    return copy this.system.folder;
   }
 
   function highContrast(): boolean {
@@ -483,6 +506,7 @@ class SystemHooks {
   contrast: boolean;
   appAccent: boolean;   // the controls take the app's accent by themselves
   displays: Array<Screen>;
+  folder: String;       // where the app keeps its files; "" for nowhere
 }
 
 // A display for tests: its visible frame leaves 25 points at the top for a

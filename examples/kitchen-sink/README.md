@@ -24,8 +24,13 @@ Add One, Reset, and Open Controls, and a right-click opens its menu, where Show
 in Dock hides the Dock icon and the menu bar. The Dock icon carries the count
 as a badge, and its menu adds Add One. The menu bar has a Demo menu. ⌃⌥⌘K, a
 global shortcut, brings the main window forward from any app, or opens it
-again. The app's icon is `Zapp.icon`, made with Apple's Icon Composer, so
-`zapp build` takes Xcode 26 or later here.
+again. File has Open…, for a note, and Open Recent, with the notes opened last;
+the Dock icon's menu lists those too. The app's icon is `Zapp.icon`, made with
+Apple's Icon Composer, so `zapp build` takes Xcode 26 or later here.
+
+It opens as it was left: the main window, a note's and the sticky note
+(`savePlacement`), the theme, and in Settings the name, the email, the switch and
+the slider, which are `setting`s.
 
 ## The main window
 
@@ -125,13 +130,13 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 - **A file's window**: the text of a `.sink` or `.txt` file opened with the app,
   to edit and save. The file types are in `zapp.json`, and `app.onOpenFile` in
   `main.zx` opens the window. The file's path is its key, so opening the same
-  file again brings it forward.
+  file again brings it forward. Reading it calls `addRecentFile`.
 - **Sticky note**: a small window with `TitleBar.none`, moved by dragging
   an empty spot. Keep on top sets `alwaysOnTop`. Lock sets `closable` false,
   so ⌘W and Close in the menu do nothing while its own Close button, the
   app's `WindowRef.close()`, still closes it. It can't be minimized, zoomed
   or taken full screen. It opens in the top-right corner of the primary
-  display, and after that where it was last.
+  display, and after that where it was last, also when the app runs again.
 - **Library**: a window in AppKit's shape, with a sidebar the window's full
   height, the content, an inspector, and a toolbar over all three: a toggle
   for each pane, New Note and Delete (off at none), and a search field. The

@@ -1,5 +1,6 @@
 // App over a RecordingHost: windows opening and closing, and the menu bar,
 // with no AppKit.
+import fs from "std/fs";
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { delay } from "std/time";
@@ -11,7 +12,7 @@ import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Screen, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
-import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, signal, spawn } from "../src/zapp.zs";
+import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, setting, signal, spawn } from "../src/zapp.zs";
 import { NamedWindow, OpenWindow, TitleBar, Window, WindowRef, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
@@ -636,6 +637,10 @@ test "spawned work runs until it waits; when the App goes, the rest doesn't run"
 test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app's state calls use the app that published" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
+  const folder = "/tmp/zapp-app-test";
+  let place = host.system;
+  place.folder = copy folder;
+  if (fs.exists(folder)) try fs.deleteTree(folder);
   let app = App.publishing(host);
   const count = signal(i32(1));
   const doubled = memo(move (): i32 => count.get() * 2);
@@ -741,6 +746,14 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
   host.windows[3].moveToScreen(2);
   const windows = allWindows();
   expect(windows[3].screen).toEqual(u32(2));
+  // Quitting saves what a setting was set to just before.
+  const volume = setting("volume", i32(5));
+  volume.set(7);
+  expect(fs.exists(folder)).toEqual(false);
+  app.quit(0);
+  const saved = try fs.readText(`${folder}/settings.json`);
+  expect(saved).toEqual("{\n  \"volume\": 7\n}\n");
+  try fs.deleteTree(folder);
 }
 
 // A handler's work: what it writes before it waits shows when the press settles.
@@ -876,6 +889,80 @@ test "a window's position is two-way: it opens there, the user's drag writes it,
   host.runLater();
   expect(log.takeStarting(Array<String>("window position"))).toEqual("");
   expect(placed(position.get())).toEqual("50,40");
+}
+
+@thread(main)
+function placing(host: RecordingHost): App {
+  let app = App.withHost(host);
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "main", single: true, savePlacement: true, window: (key: String): Window => Window({ title: () => "Main", width: 500, height: 400, minWidth: 300, content: Text({ value: () => "Main" }) }) }),
+    NamedWindow({ name: "other", window: (key: String): Window => Window({ title: () => "Other", width: 200, height: 100, content: Text({ value: () => "Other" }) }) })
+  ));
+  return app;
+}
+
+@thread(main)
+test "a window with savePlacement opens where the user left it, also when the app runs again" {
+  const folder = "/tmp/zapp-placement-test";
+  if (fs.exists(folder)) try fs.deleteTree(folder);
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let system = host.system;
+  system.folder = copy folder;
+  const opens = Array<String>("open", "at", "zoomed");
+  let app = placing(host);
+  app.openName("main", "");
+  app.openName("other", "");
+  expect(log.takeStarting(in opens)).toEqual("open 500x400\nopen 200x100");
+  // Only the user's changes are saved, and only for a window that asks.
+  host.windows[1].drag(10, 60);
+  app.settle();
+  app.save();
+  expect(fs.exists(folder)).toEqual(false);
+  host.windows[0].drag(300, 200);
+  host.windows[0].resize(640, 480);
+  app.settle();
+  host.windows[0].close();
+  app.openName("main", "");
+  expect(log.takeStarting(in opens)).toEqual("open 640x480\nat 300,200");
+  // Zoomed, it's saved with the size and place it goes back to.
+  host.windows[2].change(WindowState({ fullscreen: false, minimized: false, zoomed: true, focused: true }));
+  host.windows[2].resize(1440, 843);
+  app.settle();
+  app.save();
+  const saved = try fs.readText(`${folder}/windows.json`);
+  expect(saved).toEqual("{\n  \"windows\": [{\"name\":\"main\",\"x\":300,\"y\":200,\"width\":640,\"height\":480,\"zoomed\":true}]\n}\n");
+  const later = new RecordingHost(log);
+  let again = later.system;
+  again.folder = copy folder;
+  let next = placing(later);
+  next.openName("main", "");
+  expect(log.takeStarting(in opens)).toEqual("open 640x480\nat 300,200\nzoomed true");
+  try fs.deleteTree(folder);
+}
+
+@thread(main)
+test "windows with a key take only the saved size, which the app's own size signal gets, and a smaller display limits it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  const opens = Array<String>("open", "at");
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const size = rt.signal(Size({ width: 200, height: 100 }));
+  const shown = size;
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "note", savePlacement: true, window: move (key: String): Window => Window({ title: () => "Note", size: shown, content: Text({ value: () => "Note" }) }) })
+  ));
+  app.openName("note", "a");
+  host.windows[0].drag(300, 200);
+  host.windows[0].resize(640, 480);
+  app.settle();
+  app.openName("note", "b");
+  expect(log.takeStarting(in opens)).toEqual("open 200x100\nopen 640x480");
+  host.changeScreens(Array<Screen>(testScreen(1, "Small", 0, 0, 400, 300, true)));
+  app.openName("note", "c");
+  expect(log.takeStarting(in opens)).toEqual("open 400x243");
+  expect(sized(size.get())).toEqual("400x243");
 }
 
 @thread(main)

@@ -85,6 +85,7 @@ declare module "gnome.h" {
   export function cairo_stroke(in cairo: _): _;
   export function g_action_map_add_action(in action_map: _, in action: _): _;
   export function g_app_info_launch_default_for_uri(in uri: _, in context: _ | null, error: null): _;
+  export function g_app_launch_context_get_startup_notify_id(in context: _, in info: _ | null, in files: _ | null): _ | null { deinit g_free; }
   export function g_ascii_strdown(in str: _, len: _): _ { deinit g_free; }
   export function g_ascii_strtod(in text: _, end: null): _;
   export function g_date_time_format(in datetime: _, in format: _): _ | null { deinit g_free; }
@@ -122,9 +123,11 @@ declare module "gnome.h" {
   export function g_filename_to_uri_or_null(in filename: _, in hostname: _, error: null): _ | null { deinit g_free; }
   export function g_get_home_dir(): _ { borrowed; }
   export function g_get_user_cache_dir(): _ { borrowed; }
+  export function g_get_user_config_dir(): _ { borrowed; }
   export function g_get_user_data_dir(): _ { borrowed; }
   export function g_get_user_runtime_dir(): _ { borrowed; }
   export function g_get_user_special_dir(directory: _): _ | null { borrowed; }
+  export function g_get_user_state_dir(): _ { borrowed; }
   export function g_getenv(in variable: _): _ | null { borrowed; }
   export function g_idle_add_full(priority: _, move function: _, data: _, notify: _): _ {
     callback function { context data; deinit notify; thread caller; invoked repeatedly; type (data: _) => _; }
@@ -194,10 +197,12 @@ declare module "gnome.h" {
   export function gdk_clipboard_set_content(in clipboard: _, in provider: _ | null): _;
   export function gdk_clipboard_set_text(in clipboard: _, in text: _): _;
   export function gdk_content_provider_new_int(value: _): _ { owned; }
+  export function gdk_display_get_app_launch_context(in display: _): _ { owned; }
   export function gdk_display_get_clipboard(in display: _): _ { borrowed; }
   export function gdk_display_get_default(): _ | null { borrowed; }
   export function gdk_display_get_default_seat(in display: _): _ | null { borrowed; }
   export function gdk_display_get_monitors(in self: _): _ { borrowed; }
+  export function gdk_display_get_name(in display: _): _ { borrowed; }
   export function gdk_display_translate_key(in display: _, keycode: _, state: _, group: _, out keyval: _, out effective_group: _, out level: _, out consumed: _): _;
   export function gdk_event_get_position(in event: _, out x: _, out y: _): _;
   export function gdk_file_list_get_files(in file_list: _): _ { deinit g_slist_free; }
@@ -457,6 +462,9 @@ declare module "gnome.h" {
   export function gtk_range_set_increments(in range: _, step: _, page: _): _;
   export function gtk_range_set_range(in range: _, min: _, max: _): _;
   export function gtk_range_set_value(in range: _, value: _): _;
+  export function gtk_recent_manager_add_item(in manager: _, in uri: _): _;
+  export function gtk_recent_manager_get_default(): _ { borrowed; }
+  export function gtk_recent_manager_remove_item(in manager: _, in uri: _, error: null): _;
   export function gtk_scale_new_with_range(orientation: _, min: _, max: _, step: _): _ { unclaimed; }
   export function gtk_scrolled_window_get_vadjustment(in scrolled_window: _): _ { borrowed; }
   export function gtk_scrolled_window_get_vscrollbar(in scrolled_window: _): _ { borrowed; }

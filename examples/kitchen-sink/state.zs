@@ -8,7 +8,7 @@ import { Once } from "std/sync";
 import { delay } from "std/time";
 import { Position, Size } from "layout";
 import { AsyncMemo, NotReady, Signal } from "signals";
-import { Rgb, WebViewRef, memo, signal } from "zapp";
+import { Rgb, WebViewRef, memo, setting, signal } from "zapp";
 import { WindowRef } from "zapp/window";
 import { primaryScreen } from "zapp/screen";
 
@@ -40,6 +40,7 @@ export class AppState {
   updates: Signal<String>;      // how the last look for an update went
   newer: Signal<String>;        // the version it found, "" for none
   last: Signal<String>;         // the page's last line, sent over a channel
+  // Settings, so the next run starts with them.
   theme: Signal<String>;        // one of themes.zs's names
   accent: Signal<Rgb>;          // the Custom theme's, picked in the page
   themed: Signal<boolean>;      // whether Zapp draws the controls, in the theme's look
@@ -72,9 +73,9 @@ export class AppState {
       updates: signal("Not checked yet"),
       newer: signal(""),
       last: signal("What the page does shows here"),
-      theme: signal("Platform"),
-      accent: signal(Rgb({ red: 0.05, green: 0.58, blue: 0.53 })),
-      themed: signal(false),
+      theme: setting("theme", "Platform"),
+      accent: setting("accent", Rgb({ red: 0.05, green: 0.58, blue: 0.53 })),
+      themed: setting("themed", false),
     });
   }
 }

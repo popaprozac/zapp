@@ -10,6 +10,15 @@ export function appVersion(): String {
   return String.from(native.zapp_app_version());
 }
 
+// Windows has one place for both.
+export function settingsFolder(): String {
+  return String.from(native.zapp_data_folder());
+}
+
+export function stateFolder(): String {
+  return String.from(native.zapp_data_folder());
+}
+
 export function serverUrl(): String {
   return String.from(native.zapp_dev_url());
 }

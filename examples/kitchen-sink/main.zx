@@ -12,7 +12,8 @@ import console from "std/console";
 import { target } from "std/target";
 import { delay } from "std/time";
 import { Insets, Style } from "layout";
-import { App, AppOptions, Button, Column, ControlSize, Dock, Font, GlobalShortcut, ImageSource, Row, Symbol, Text, TextStyle, Tray, View, WebStorage, memo, signal } from "zapp";
+import { App, AppOptions, Button, Column, ControlSize, Dock, Font, GlobalShortcut, ImageSource, Row, Symbol, Text, TextStyle, Tray, View, WebStorage, memo, signal, spawn } from "zapp";
+import { FileFilter, OpenDialogOptions, openFile } from "zapp/dialog";
 import { NamedWindow, Window, openWindow } from "zapp/window";
 import { NotificationClick } from "zapp/notification";
 import { Signal } from "signals";
@@ -58,6 +59,16 @@ function clickLine(in click: NotificationClick): String {
   const pressed = click.action == "" ? "" : `, pressed ${click.action}`;
   const typed = click.text == "" ? "" : `, typed "${click.text}"`;
   return `${click.id}${pressed}${typed}`;
+}
+
+// Open… in the File menu: a text file in a window of its own, as one opened with
+// the app.
+function openNote(): void {
+  spawn(async move (): void => {
+    const options = OpenDialogOptions({ title: "Open a note", filters: Array<FileFilter>(FileFilter({ name: "Notes and Text", extensions: Array<String>("sink", "txt") })) });
+    const path = await openFile(in options) ?? "";
+    if (path != "") openWindow("document", path);
+  });
 }
 
 // The tray's panel, under its icon: the shared count, and a way into the
@@ -107,6 +118,10 @@ function run(): i32 {
   app.onWake(move (): void => wakes.set(wakes.get() + 1));
   app.menu(Menu({ items: Array<MenuItem>(
     MenuItem.app,
+    MenuItem.submenu({ title: "File", items: Array<MenuItem>(
+      MenuItem.item({ title: () => "Open…", shortcut: Shortcut({ key: Key.o }), onSelect: () => openNote() }),
+      MenuItem.recentFiles
+    )}),
     MenuItem.edit,
     MenuItem.submenu({ title: "Demo", items: Array<MenuItem>(
       MenuItem.item({ title: () => "Add One", shortcut: Shortcut({ key: Key.n }), onSelect: move () => count.set(count.get() + 1) }),
@@ -210,14 +225,14 @@ function run(): i32 {
   const privateBridge = copy bridge;
   const workBridge = copy bridge;
   app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(copy bridge), single: true }),
+    NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(copy bridge), single: true, savePlacement: true }),
     NamedWindow({ name: "controls", window: (key: String): Window => controlsWindow(), single: true }),
     NamedWindow({ name: "chat", window: (key: String): Window => chatWindow(key) }),   // the key is the chat's room
     NamedWindow({ name: "list", window: (key: String): Window => listWindow() }),
     NamedWindow({ name: "images", window: (key: String): Window => imagesWindow() }),
     NamedWindow({ name: "dates", window: (key: String): Window => datesWindow() }),
-    NamedWindow({ name: "document", window: (key: String): Window => documentWindow(key) }),   // the key is the file's path
-    NamedWindow({ name: "sticky", window: (key: String): Window => stickyWindow(), single: true }),
+    NamedWindow({ name: "document", window: (key: String): Window => documentWindow(key), savePlacement: true }),   // the key is the file's path
+    NamedWindow({ name: "sticky", window: (key: String): Window => stickyWindow(), single: true, savePlacement: true }),
     NamedWindow({ name: "library", window: (key: String): Window => libraryWindow() }),
     NamedWindow({ name: "settings", window: (key: String): Window => settingsWindow() }),
     NamedWindow({ name: "private-page", window: move (key: String): Window => pageWindow("Private page", WebStorage.ephemeral, copy privateBridge) }),

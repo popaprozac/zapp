@@ -26,6 +26,12 @@ export struct NamedWindow {
   name: String;
   window: @thread(main) (key: String) => Window;
   single: boolean = false;
+  // It opens as the user left it, also when the app runs again: its size, its
+  // place, and whether it was zoomed, over what the Window and its signals say as
+  // it opens. It comes back onto a display when the one it was on is gone. Windows
+  // with a key, and a second one by the name, take only the size. The user's last
+  // change counts, not full screen. On Linux the desktop picks the place.
+  savePlacement: boolean = false;
 }
 
 export struct Window {

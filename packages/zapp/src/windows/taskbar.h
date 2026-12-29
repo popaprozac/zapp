@@ -135,6 +135,7 @@ static inline void zapp_icon_menu(int32_t menu, const char *list) {
     free(copy);
     if (items) made = items->lpVtbl->QueryInterface(items, &win_id_array, (void **)&given);
     if (SUCCEEDED(made)) made = all->lpVtbl->BeginList(all, &most, &win_id_array, (void **)&gone);
+    if (SUCCEEDED(made)) all->lpVtbl->AppendKnownCategory(all, KDC_RECENT);   // else a list with tasks has no recent files; it fails when the user wants none
     if (SUCCEEDED(made)) made = all->lpVtbl->AddUserTasks(all, given);
     if (SUCCEEDED(made)) made = all->lpVtbl->CommitList(all);
   }
@@ -143,4 +144,26 @@ static inline void zapp_icon_menu(int32_t menu, const char *list) {
   if (given) given->lpVtbl->Release(given);
   if (items) items->lpVtbl->Release(items);
   if (all) all->lpVtbl->Release(all);
+}
+
+// The recent files in that menu, which Windows shows for a type the app opens.
+static inline void zapp_recent_add(const char *path) {
+  wchar_t *full = win_path(path);
+  SHAddToRecentDocs(SHARD_PATHW, full);
+  free(full);
+}
+static inline void zapp_recent_forget(const char *path) {
+  static const GUID made_id = { 0x86c14003, 0x4d6b, 0x4ef3, { 0xa7, 0xb4, 0x05, 0x06, 0x66, 0x3b, 0x2e, 0x68 } };
+  static const GUID id = { 0x12337d35, 0x94c6, 0x48a0, { 0xbc, 0xe7, 0x6a, 0x9c, 0x69, 0xd4, 0xd6, 0x00 } };
+  wchar_t *full = win_path(path);
+  IApplicationDestinations *all = NULL;
+  IShellItem *file = NULL;
+  if (SUCCEEDED(CoCreateInstance(&made_id, NULL, CLSCTX_INPROC_SERVER, &id, (void **)&all))) {
+    if (SUCCEEDED(SHCreateItemFromParsingName(full, NULL, &IID_IShellItem, (void **)&file))) {
+      all->lpVtbl->RemoveDestination(all, (IUnknown *)file);
+      file->lpVtbl->Release(file);
+    }
+    all->lpVtbl->Release(all);
+  }
+  free(full);
 }

@@ -14,6 +14,7 @@
       "./clipboard": "src/clipboard.zs",
       "./components": "src/components.zs",
       "./dialog": "src/dialog.zs",
+      "./files": "src/files.zs",
       "./grants": "src/grants.zs",
       "./menu": "src/menu.zs",
       "./notification": "src/notification.zs",

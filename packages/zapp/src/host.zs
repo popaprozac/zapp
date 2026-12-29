@@ -53,6 +53,9 @@ export trait Host {
   // once more after each change of a signal they read, for a system that keeps
   // the menu itself. macOS asks as the menu opens, so there it does nothing.
   function refreshDockMenu(): void;
+  // Adds a file to the system's own list for the app, or takes them out again.
+  function addRecentFile(in path: String): void;
+  function forgetRecentFiles(in paths: Array<String>): void;
   // Registers each of `shortcuts` system-wide, in place of any before, and
   // calls `pressed` with a shortcut's index when the user presses it, in
   // whatever app is in front. `titles` says what each does, "" for none, for
@@ -69,7 +72,12 @@ export trait Host {
   function isActive(): boolean;          // the app is in front
   function appearance(): Appearance;
   function screens(): Array<Screen>;     // the primary one first
+  function placesWindows(): boolean;     // false where the desktop does, and a window's position says nothing
   function highContrast(): boolean;      // the user asked for more contrast; `changed` hears it too
+  // Where the app keeps what the user chose, and what it noted itself: the
+  // same folder but on Linux. It may not be there yet; "" to keep nothing.
+  function settingsFolder(): String;
+  function stateFolder(): String;
   // The accent of the platform's own controls, in place of the user's; none
   // for the user's. False: the platform has none for a whole app (macOS), so
   // Zapp tints each primary button, slider and segmented control.

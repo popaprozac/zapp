@@ -2,7 +2,7 @@
 
 import math from "std/math";
 import { Align, Insets, Length, Style } from "layout";
-import { Button, Color, Column, FieldKind, Row, Slider, Switch, Tab, Tabs, Text, TextField, View, focusOn, signal } from "zapp";
+import { Button, Color, Column, FieldKind, Row, Slider, Switch, Tab, Tabs, Text, TextField, View, focusOn, setting, signal } from "zapp";
 import { Window } from "zapp/window";
 import { FormRow } from "zapp/components";
 
@@ -14,15 +14,16 @@ enum Field {
 // Tabs: each tab's content is built the first time it's selected and kept
 // after. Next tab selects from code; the text reads what both tabs set. One
 // signal names the General field with focus: Name when the window opens, and
-// Edit email moves it.
+// Edit email moves it. What's set here is there again when the app next runs,
+// but for the password: settings are saved as plain text.
 export function settingsWindow(): Window {
   const page = signal(usize(0));
-  const name = signal("Zapp");
-  const email = signal("zapp@example.com");
+  const name = setting("name", "Zapp");
+  const email = setting("email", "zapp@example.com");
   const password = signal("");
   const editing = signal<Option<Field>>(Option.some(Field.name));
-  const sync = signal(true);
-  const volume = signal(f64(0.5));
+  const sync = setting("sync", true);
+  const volume = setting("volume", f64(0.5));
   return (
     <Window title="Settings" width={460} height={340} minWidth={360} minHeight={280}>
       <Column style={{ gap: 12, padding: Insets.all(16) }}>

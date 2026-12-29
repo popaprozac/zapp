@@ -51,16 +51,24 @@ export function windowsTopic(): View {
       </Card>
       <Card
         title="Sticky note"
-        detail={target.linux ? "Stays over the other windows. Drag it where you like." : `At ${i32(math.floor(stickyAt.get().x + 0.5))}, ${i32(math.floor(stickyAt.get().y + 0.5))}. Drag it, or send it to a corner.`}
+        detail={target.linux ? "Stays over the other windows. Drag it where you like." : !noteOpen() ? "Stays over the other windows, and opens again where you leave it." : `At ${i32(math.floor(stickyAt.get().x + 0.5))}, ${i32(math.floor(stickyAt.get().y + 0.5))}. Drag it, or send it to a corner.`}
       >
         <Row style={{ gap: 8, wrap: true }}>
           <Button onPress={openWindow("sticky")}>Open</Button>
-          <Show when={!target.linux}><Button onPress={animate(() => stickyAt.set(stickyCorner(true)))}>Top Left</Button></Show>
-          <Show when={!target.linux}><Button onPress={animate(() => stickyAt.set(stickyCorner(false)))}>Top Right</Button></Show>
+          <Show when={!target.linux}><Button enabled={noteOpen()} onPress={animate(() => stickyAt.set(stickyCorner(true)))}>Top Left</Button></Show>
+          <Show when={!target.linux}><Button enabled={noteOpen()} onPress={animate(() => stickyAt.set(stickyCorner(false)))}>Top Right</Button></Show>
         </Row>
       </Card>
     </Topic>
   );
+}
+
+function noteOpen(): boolean {
+  const open = allWindows();
+  for (const each of open) {
+    if (each.name == "sticky") return true;
+  }
+  return false;
 }
 
 // The focused window by name and key, and the display it's on.
