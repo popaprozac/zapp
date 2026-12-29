@@ -9,6 +9,8 @@ struct win_web {
   int32_t window, view;
   bool made;                        // it has its WebView2
   bool waits;                       // it draws on unseen
+  bool sheer;                       // what's under it shows through
+  ULONGLONG began;                  // when its fade did
   RECT place, shows;                // the part of it that nothing around it cuts off
 };
 static win_page_listener win_pages;
@@ -145,6 +147,51 @@ static inline HRESULT win_page_file(LPCWSTR path, IStream **file) {
 // A closed page's window, once WebView2 is done with it.
 static inline void win_page_drop(int32_t handle) { DestroyWindow((HWND)(intptr_t)handle); }
 
+// How much of a page is to show, from 0 to 1: as much as it and all it's in do.
+static inline double win_page_goal(int32_t window, int32_t view) {
+  win_window *w = win_find(window);
+  double shows = 1;
+  for (int32_t at = win_at(w, view) ? view : -1; at >= 0; at = w->views[at].parent) shows *= 1 - w->views[at].faint;
+  return shows;
+}
+// Shows that much of its window. Windows has see-through ones only for an app
+// whose manifest names Windows 8 or later; without it the page stays whole.
+static inline void win_page_part(int32_t window, int32_t view, double part) {
+  win_web *p = win_web_of(window, view);
+  if (!p) return;
+  bool sheer = part < 1;
+  LONG_PTR style = GetWindowLongPtrW(p->handle, GWL_EXSTYLE);
+  if (sheer != p->sheer) SetWindowLongPtrW(p->handle, GWL_EXSTYLE, sheer ? style | WS_EX_LAYERED : style & ~WS_EX_LAYERED);
+  if (sheer) sheer = SetLayeredWindowAttributes(p->handle, 0, (BYTE)lround(part * 255), LWA_ALPHA);
+  if (sheer == p->sheer) return;
+  p->sheer = sheer;
+  win_webs_place(win_find(window), true);
+}
+// A page's timer, by its numbers, as the page may be gone when it's due.
+static inline UINT_PTR win_web_timer(int32_t window, int32_t view) { return (UINT_PTR)window << 32 | (uint32_t)view; }
+static void CALLBACK win_web_step(HWND handle, UINT message, UINT_PTR timer, DWORD now) {
+  (void)handle; (void)message; (void)now;
+  win_web *p = win_web_of((int32_t)(timer >> 32), (int32_t)timer);
+  if (p) win_page_tell(p, WIN_PAGE_STEPS, (int32_t)(GetTickCount64() - p->began), 0);
+}
+// WIN_PAGE_STEPS from now until it's off.
+// shortcut: a timer's 64 times a second, not the screen's own; WinUI's frames when a fade looks coarse.
+static inline void win_page_step(int32_t window, int32_t view, int32_t on) {
+  win_web *p = win_web_of(window, view);
+  if (!p) return;
+  p->began = GetTickCount64();
+  if (on) SetTimer(p->handle, win_web_timer(window, view), USER_TIMER_MINIMUM, win_web_step);
+  else KillTimer(p->handle, win_web_timer(window, view));
+}
+// WinUI fades what's in a view, but not the windows of the pages in it.
+static void win_webs_fade(win_window *w, int32_t view, double seconds, int32_t curve) {
+  for (int32_t i = 0; i < w->webs; i++) {
+    int32_t at = w->web_views[i];
+    while (at >= 0 && at != view) at = w->views[at].parent;
+    if (at == view) win_page_tell(w->views[w->web_views[i]].web, WIN_PAGE_FADES, (int32_t)lround(seconds * 1000), curve);
+  }
+}
+
 // Closes a page and its window, which stays unseen for as long as Z needs it.
 static void win_web_end(win_web *p, int32_t why) {
   p->made = false;
@@ -227,7 +274,7 @@ static bool win_web_waits(win_window *w, int32_t view) {
 }
 
 // Puts each page's window over its view, and cuts it out of the island,
-// which would take its clicks. `changed`: what shows may have, not only where.
+// which would take its clicks, unless the views under it show through. `changed`: what shows may have, not only where.
 static void win_webs_place(win_window *w, bool changed) {
   if (w->leads || (w->webs == 0 && !changed)) return;   // they move with the window
   for (int32_t i = 0; i < w->webs; i++) {
@@ -281,7 +328,7 @@ static void win_webs_place(win_window *w, bool changed) {
   if (!changed || !w->bridge) return;
   HRGN region = CreateRectRgn(0, 0, INT16_MAX, INT16_MAX);   // cuts nothing off at any size
   for (int32_t i = 0; i < w->webs; i++) {
-    if (win_covered(w, w->web_views[i], false)) continue;
+    if (win_covered(w, w->web_views[i], false) || w->views[w->web_views[i]].web->sheer) continue;
     HRGN hole = CreateRectRgnIndirect(&w->views[w->web_views[i]].web->shows);
     OffsetRgn(hole, w->inset.x, w->inset.y);
     CombineRgn(region, region, hole, RGN_DIFF);
@@ -319,6 +366,7 @@ static void win_web_close(win_view *v) {
   win_web *p = v->web;
   if (!p) return;
   v->web = NULL;
+  KillTimer(p->handle, win_web_timer(p->window, p->view));
   if (p->shade) DestroyWindow(p->shade);
   win_web_end(p, WIN_PAGE_CLOSES);
   free(p);

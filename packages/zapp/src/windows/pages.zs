@@ -2,7 +2,10 @@
 // what a page asks for, and page.h has the windows they are in.
 @thread(main);
 
+import math from "std/math";
 import { Once, OnceLifetime, OnceState } from "std/sync";
+import { Animation, Curve } from "../host.zs";
+import { Swing } from "../motion.zs";
 import names from "../shared/names.h";
 import { refusal } from "../shared/files.zs";
 import host from "./pages.h";
@@ -40,12 +43,21 @@ class WindowsPage {
   going: String;             // what it loads
   missing: boolean;          // which the app doesn't have
   zoom: f64;
+  shown: f64;                // how much of its window shows, from 0 to 1
+  fade: Option<Fade>;
   opening: boolean;
   closed: boolean;
   over: boolean;             // WebView2's own process ended, which closed the page for good
   browser: i32;              // which WebView2 it opened in, by Browsers.count
   controller: WebView2.ICoreWebView2Controller | null;
   core: WebView2.ICoreWebView2 | null;
+}
+
+// How a page's window goes from showing `first` of itself to `last`.
+struct Fade {
+  first: f64;
+  last: f64;
+  how: Animation;
 }
 
 // A page's alert(), confirm() or prompt(), whose script waits for the answer.
@@ -437,8 +449,9 @@ export function openPage(window: i32, view: i32, in address: String, in start: S
     all.alone = all.alone + 1;
     kept = `alone-${host.win_page_process()}-${all.alone}`;
   }
-  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, tools: tools != 0, pinch: pinch != 0, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, opening: false, closed: false, over: false, browser: 0, controller: null, core: null });
+  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, tools: tools != 0, pinch: pinch != 0, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, shown: 1, fade: Option.none, opening: false, closed: false, over: false, browser: 0, controller: null, core: null });
   all.pages.push(page);
+  fade(page, 0, names.ZAPP_LINEAR);   // what it's in may be faint
   startBrowser();
   open(page);
 }
@@ -537,6 +550,8 @@ function heard(what: i32, window: i32, view: i32, first: i32, second: i32): f64 
       if (what == host.WIN_PAGE_CLOSES) return closes(page, first) ? 1 : 0;
       if (what == host.WIN_PAGE_QUITS) return page.alone && page.controller != null && closes(page, first) ? 1 : 0;
       if (what == host.WIN_PAGE_ZOOM) return zoomOf(page);
+      if (what == host.WIN_PAGE_FADES) fade(page, f64(first) / 1000, second);
+      if (what == host.WIN_PAGE_STEPS) step(page, f64(first) / 1000);
       const controller = page.controller;
       if (controller == null || page.over) return 0;
       report("change a page", attempt changed(page, controller, what, first, second));
@@ -544,6 +559,38 @@ function heard(what: i32, window: i32, view: i32, first: i32, second: i32): f64 
     none => {}
   }
   return 0;
+}
+
+// Has a page's window show as much as its views now do, which WinUI fades beside it.
+function fade(page: WindowsPage, seconds: f64, curve: i32): void {
+  let own = page;
+  const to = host.win_page_goal(page.window, page.view);
+  const goes = match (in page.fade) {
+    some(going) => going.last;
+    none => page.shown;
+  };
+  if (goes == to) return;
+  const how = Animation({ duration: seconds, curve: curve == names.ZAPP_LINEAR ? Curve.linear : curve == names.ZAPP_EASE_IN ? Curve.easeIn : curve == names.ZAPP_EASE_OUT ? Curve.easeOut : Curve.easeInOut });
+  own.fade = Option.some(Fade({ first: page.shown, last: to, how: how }));
+  host.win_page_step(page.window, page.view, 1);
+  if (seconds <= 0) step(page, 0);
+}
+
+function step(page: WindowsPage, time: f64): void {
+  let own = page;
+  const fade = copy page.fade;
+  match (fade) {
+    some(going) => {
+      const swing = Swing.after(time, going.how);
+      own.shown = going.last + f64(swing.away(math.toF32(going.first - going.last), 0));
+      if (swing.due) {
+        own.fade = Option.none;
+        host.win_page_step(page.window, page.view, 0);
+      }
+      host.win_page_part(page.window, page.view, page.shown);
+    }
+    none => {}
+  }
 }
 
 function zoomOf(page: WindowsPage): f64 {

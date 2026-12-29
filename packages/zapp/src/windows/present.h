@@ -240,6 +240,11 @@ static void win_beat(int32_t window) {
   w->beaten = false;
   if (!w->beats) return;
   DwmFlush();
+  // Windows gives a timer its turn only once no message waits, and one does for
+  // as long as these go on.
+  MSG due;
+  if (PeekMessageW(&due, NULL, WM_TIMER, WM_TIMER, PM_REMOVE)) DispatchMessageW(&due);
+  if (!win_find(window)) return;   // which may have closed it
   win_ticks(window);
   w = win_find(window);   // the app may have closed it
   if (w) win_beat_on(w);

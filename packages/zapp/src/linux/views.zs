@@ -726,6 +726,12 @@ export function zapp_fade(window: i32, view: i32, opacity: f64, seconds: f64, cu
       const moves = seconds > 0 ? `transition:all ${seconds}s ${eased};` : "";
       const look = seconds > 0 || opacity < 1 ? `opacity:${opacity};${moves}` : "";
       faded.fade = dress(own.outer, copy own.fade, in look);
+      if (seconds <= 0 && opacity < 1) {
+        // GTK fades from the last look it worked out, so one that comes in at
+        // once, for a fade to start from, is worked out now.
+        let color = gnome.GdkRGBA({ red: 0, green: 0, blue: 0, alpha: 0 });
+        gnome.gtk_widget_get_color(own.outer, out color);
+      }
     }
     none => {}
   }

@@ -323,9 +323,9 @@ export struct Box {
   transition?: Animation;          // how a new background, opacity, place, scale or turn comes in without animate(); at once when unset
 }
 
-// How a view that Show or Each adds looks before it has come in, under
-// animate(), and again once it has gone. It moves to its place from there, in
-// place of growing in.
+// How a view that Show or Each adds, or a Loading held, looks before it has
+// come in, under animate(), and again once it has gone. It moves to its place
+// from there, in place of growing in.
 export struct Enter {
   opacity: f32 = 1;
   x: f32 = 0;       // points from its place, to the right

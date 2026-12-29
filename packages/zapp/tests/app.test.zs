@@ -7,7 +7,7 @@ import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { NotReady, Signal } from "signals";
 import { View } from "../src/mount.zs";
-import { Button, Column, Each, Overlay, Popover, Row, Show, Spacer, Text } from "../src/view.zs";
+import { Button, Column, Each, Loading, Overlay, Popover, Row, Show, Spacer, Text, WebView } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Screen, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
@@ -559,6 +559,57 @@ test "a view that comes in shows even when it's moved at once before it began" {
   edge.set(10);
   host.runLater();
   expect(log.takeStarting(Array<String>("frame", "opacity"))).toEqual("opacity 2 = 100%\nframe 2 = 10,10 100x20");
+}
+
+// A page that shows once `drawn`, over a fallback of its size.
+@thread(main)
+function waiting(drawn: Signal<boolean>): View {
+  return Loading({
+    until: move () => drawn.get(),
+    enter: Enter({ opacity: 0 }),
+    child: (): View => WebView({ entry: "web/index.html" }),
+    fallback: (): View => Text({ value: () => "loading" }),
+  });
+}
+
+@thread(main)
+test "under animate, what a Loading held fades in as its fallback fades out, and is unseen before its layer shows" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const drawn = rt.signal(false);
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: waiting(drawn) }));
+  host.runLater();
+  const looks = Array<String>("opacity", "layer", "remove", "ticks");
+  expect(log.takeStarting(in looks)).toEqual("layer 1 in 0\nlayer 1 hidden = true");
+  app.animate((): void => drawn.set(true), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.4);
+  expect(log.takeStarting(in looks)).toEqual("opacity 2 = 0%\nlayer 1 hidden = false\nopacity 2 = 0%\nticks\nopacity 3 = 0%, animated 400ms linear\nopacity 2 = 100%, animated 400ms linear\nremove 3\nticks end");
+}
+
+@thread(main)
+test "without animate, or with nothing to wait for, a Loading's child shows at once" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const drawn = rt.signal(false);
+  const open = rt.signal(false);
+  const ready = rt.signal(true);
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: Column({ children: Array<View>(waiting(drawn), Show({ when: move () => open.get(), child: move (): View => waiting(ready) })) }) }));
+  host.runLater();
+  log.clear();
+  const looks = Array<String>("opacity", "layer");
+  drawn.set(true);
+  host.runLater();
+  expect(log.takeStarting(in looks)).toEqual("layer 2 hidden = false");
+  app.animate((): void => open.set(true), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  expect(log.takeStarting(in looks)).toEqual("layer 5 in 1\nlayer 5 hidden = true\nlayer 5 hidden = false");
 }
 
 @thread(main)

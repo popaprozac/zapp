@@ -1493,6 +1493,28 @@ export class WindowTree {
     }
   }
 
+  // A Loading's child, about to show in its fallback's place, comes in as what
+  // Show adds does. It has had its frame all along, so it's seated as if new,
+  // and starts as faint as it comes in before its layer shows.
+  function entersLate(inout this, in mounted: Mounted, look: Enter): void {
+    match (this.animation) {
+      some(how) => {}
+      none => return;
+    }
+    match (mounted.view) {
+      some(view) => {
+        this.native.setOpacity(view, look.opacity, Option.none);
+        let index: usize = 0;
+        while (index < this.placed.length) {
+          if (this.placed[index].view.index == view.index) this.placed[index].target = Frame({ x: -1, y: -1, width: -1, height: -1 });
+          index = index + 1;
+        }
+      }
+      none => {}
+    }
+    this.enters(in mounted, Option.none, Option.some(copy look));
+  }
+
   // The height `view` grows in from, if it's entering; else -1.
   function openingHeight(view: ViewId): f32 {
     for (const entering of this.entering) {

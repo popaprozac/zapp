@@ -462,7 +462,7 @@ export struct Loading implements View {
   child: @thread(main) () => View;
   fallback: @thread(main) () => View;
   until?: @thread(main) () => boolean;
-  enter?: Enter;                         // how the fallback goes, under animate(), from over the child; at once when unset
+  enter?: Enter;                         // how the child comes in, under animate(), as the fallback goes the same way over it; at once when unset
   pending?: Signal<boolean>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -524,12 +524,17 @@ export struct Loading implements View {
             return;
           }
           window.endWait(inner);
+          const waited = shows.shown();
           match (in look) {
             some(goes) => shows.leave(inout window, Option.some(copy goes));
             none => shows.hide(inout window);
           }
           let into = holder;
           into.append(inner);
+          match (in look) {
+            some(comes) => if (waited) window.entersLate(in child, copy comes);
+            none => {}
+          }
           window.native.setLayerHidden(layer, false);
           now.shown = true;
         }

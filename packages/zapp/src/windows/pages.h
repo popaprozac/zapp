@@ -9,6 +9,8 @@ enum {
   WIN_PAGE_SIZED,     // its window is `first` by `second` pixels
   WIN_PAGE_SHOWS,     // and shows if `first` is 1
   WIN_PAGE_FOCUS,     // it gets the focus, for WebView2's reason `first`
+  WIN_PAGE_FADES,     // it's to show as much as win_page_goal says, in `first` milliseconds, along `second`: names.h's curve
+  WIN_PAGE_STEPS,     // `first` milliseconds after win_page_step
   WIN_PAGE_ZOOM,      // answers with its zoom, which the user may have changed
   WIN_PAGE_EDITS,     // ZAPP_UNDO to ZAPP_SELECT_ALL in `first`
   WIN_PAGE_ANSWERED,  // its dialog `first` closed, with OK if `second` is 1 and zapp_got
@@ -30,6 +32,9 @@ HWND win_page_window(int32_t window, int32_t view);
 uint32_t win_page_backdrop(void);
 int32_t win_page_made(int32_t window, int32_t view, int32_t made);
 void win_page_drop(int32_t handle);
+double win_page_goal(int32_t window, int32_t view);
+void win_page_part(int32_t window, int32_t view, double part);
+void win_page_step(int32_t window, int32_t view, int32_t on);
 int32_t win_page_told(int32_t kind, int32_t window, int32_t view, double number, const char *text);
 void win_page_says(int32_t kind, int32_t window, int32_t view, const char *text);
 void win_page_ended(int32_t window, int32_t view);

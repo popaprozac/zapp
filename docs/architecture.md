@@ -219,6 +219,10 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   of a scroll or of a box that clips, so Zapp does, with square corners. Tab
   goes from the last native control into the first page, through the pages, and
   back.
+- WinUI doesn't fade a page's window with the view it's in, so `pages.zs` steps
+  its opacity beside that, about 60 times a second. While any of what's under
+  a page shows through, WinUI's views have no hole there. This too needs the
+  `supportedOS` below; without it a page shows or goes at once.
 - Windows moves keyboard focus after the call that asks for it returns, and a
   control takes none until it's on screen. A view that was given the focus
   counts as focused from then on, and takes it once it can.
@@ -1578,10 +1582,10 @@ opens in the screen's top left corner.
   `onLoad` runs once the page has loaded and drawn. A page that needs longer,
   to fetch what it shows, sets a signal through its bridge instead. `Loading`
   never gives up by itself: an app that wants a limit sets the signal after a
-  delay. The change is at once, or animated if the signal is set in `animate`;
-  the fallback then leaves with the look in `enter`, as a `Show`'s child does.
-  On Windows a page is a window of its own over the app's views, so nothing
-  can fade out over it.
+  delay. The change is at once, or animated if the signal is set in `animate`
+  and the `Loading` has an `enter`: the child then comes in with that look as
+  the fallback leaves with it, each as a `Show`'s child would. Halfway through
+  a fade both are partly see-through, so a little of what's behind them shows.
 
   `Async` stays for one value's three states; these are for a screen of them.
 
