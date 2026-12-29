@@ -335,6 +335,9 @@ opens in the screen's top left corner.
 - `app.urlSchemes` are in the `.desktop` file, for the desktop, and in a file
   `url-schemes` beside `app-id`, one on each line: any program can call `Open`,
   so the app takes only links with those.
+- A new window waits until the one before it is up, or for half a second.
+  GNOME gives the focus to windows that come in one moment last to first, so
+  the first one would end up in front.
 - An app links GTK, libadwaita and WebKitGTK through `pkg-config`, so building
   one needs `libadwaita-1-dev` and `libwebkitgtk-6.0-dev`. Running one needs only
   the libraries, which Ubuntu's desktop has.
