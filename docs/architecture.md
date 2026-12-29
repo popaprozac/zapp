@@ -273,6 +273,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 
 `src/linux/` runs an app's windows with GTK 4 and libadwaita controls and
 WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
+KDE Plasma 6.6 runs the same app, with two gaps: its task bar shows the badge
+from `app.dock` but not the items, and a global shortcut runs but can't bring a
+window forward, since KDE sends no activation token with it.
 
 | Works | Not yet |
 |---|---|
@@ -324,8 +327,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `com.3m.notes`, has no service file.
 - GNOME's session manager asks the app when the user logs out, and gives it a
   second. The app answers for its windows (see `onCloseRequest`), and says no
-  while one still asks the user something. A desktop without that session manager
-  doesn't ask, and closes the app.
+  while one still asks the user something. KDE has no such call: it closes each
+  window and waits for it, so `onCloseRequest` runs there too, and offers to log
+  out anyway.
 - `app.urlSchemes` are in the `.desktop` file, for the desktop, and in a file
   `url-schemes` beside `app-id`, one on each line: any program can call `Open`,
   so the app takes only links with those.
