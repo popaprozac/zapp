@@ -14,6 +14,7 @@ import { delay } from "std/time";
 import { Insets, Style } from "layout";
 import { App, AppOptions, Button, Column, ControlSize, Dock, Font, GlobalShortcut, ImageSource, Row, Symbol, Text, TextStyle, Tray, View, WebStorage, memo, signal, spawn } from "zapp";
 import { FileFilter, OpenDialogOptions, openFile } from "zapp/dialog";
+import { startedAtLogin } from "zapp/login";
 import { NamedWindow, Window, openWindow } from "zapp/window";
 import { NotificationClick } from "zapp/notification";
 import { Signal } from "signals";
@@ -238,7 +239,8 @@ function run(): i32 {
     NamedWindow({ name: "private-page", window: move (key: String): Window => pageWindow("Private page", WebStorage.ephemeral, copy privateBridge) }),
     NamedWindow({ name: "work-page", window: move (key: String): Window => pageWindow("Work page", WebStorage.named("work"), copy workBridge) })
   ));
-  openWindow("main");
+  // In the tray alone when the system opened it as the user logged in.
+  if (!startedAtLogin()) openWindow("main");
   return app.run();
 }
 
