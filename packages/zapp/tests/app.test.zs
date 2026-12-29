@@ -1,5 +1,6 @@
 // App over a RecordingHost: windows opening and closing, and the menu bar,
 // with no AppKit.
+import fs from "std/fs";
 import { expect } from "std/test";
 import { thread } from "std/thread";
 import { delay } from "std/time";
@@ -11,7 +12,7 @@ import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Screen, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
-import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, signal, spawn } from "../src/zapp.zs";
+import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, setting, signal, spawn } from "../src/zapp.zs";
 import { NamedWindow, OpenWindow, TitleBar, Window, WindowRef, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
@@ -636,6 +637,10 @@ test "spawned work runs until it waits; when the App goes, the rest doesn't run"
 test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app's state calls use the app that published" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
+  const folder = "/tmp/zapp-app-test";
+  let place = host.system;
+  place.folder = copy folder;
+  if (fs.exists(folder)) try fs.deleteTree(folder);
   let app = App.publishing(host);
   const count = signal(i32(1));
   const doubled = memo(move (): i32 => count.get() * 2);
@@ -741,6 +746,14 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
   host.windows[3].moveToScreen(2);
   const windows = allWindows();
   expect(windows[3].screen).toEqual(u32(2));
+  // Quitting saves what a setting was set to just before.
+  const volume = setting("volume", i32(5));
+  volume.set(7);
+  expect(fs.exists(folder)).toEqual(false);
+  app.quit(0);
+  const saved = try fs.readText(`${folder}/settings.json`);
+  expect(saved).toEqual("{\n  \"volume\": 7\n}\n");
+  try fs.deleteTree(folder);
 }
 
 // A handler's work: what it writes before it waits shows when the press settles.

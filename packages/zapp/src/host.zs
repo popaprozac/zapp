@@ -70,6 +70,10 @@ export trait Host {
   function appearance(): Appearance;
   function screens(): Array<Screen>;     // the primary one first
   function highContrast(): boolean;      // the user asked for more contrast; `changed` hears it too
+  // Where the app keeps what the user chose, and what it noted itself: the
+  // same folder but on Linux. It may not be there yet; "" to keep nothing.
+  function settingsFolder(): String;
+  function stateFolder(): String;
   // The accent of the platform's own controls, in place of the user's; none
   // for the user's. False: the platform has none for a whole app (macOS), so
   // Zapp tints each primary button, slider and segmented control.

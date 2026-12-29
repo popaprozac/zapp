@@ -456,9 +456,11 @@ static inline char *g_filename_to_uri_or_null(const char *filename, const char *
 }
 const char *g_get_home_dir(void);
 const char *g_get_user_cache_dir(void);
+const char *g_get_user_config_dir(void);
 const char *g_get_user_data_dir(void);
 const char *g_get_user_runtime_dir(void);
 const char *g_get_user_special_dir(GUserDirectory directory);
+const char *g_get_user_state_dir(void);
 const char *g_getenv(const char *variable);
 uint32_t g_idle_add_full(int32_t priority, int32_t (*function)(void *data), void *data, void (*notify)(void *data));
 uint32_t g_list_model_get_n_items(GObject *list);

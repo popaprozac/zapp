@@ -41,6 +41,21 @@ export function zapp_app_version(): String {   // zapp.json's app.version, or ""
   return said("app-version");
 }
 
+// What the user chose goes with their other settings, and what the app noted
+// itself with other apps' state, as the desktops ask for.
+export function zapp_settings_folder(): String {
+  return `${String.from(gnome.g_get_user_config_dir())}/${ownName()}`;
+}
+
+export function zapp_state_folder(): String {
+  return `${String.from(gnome.g_get_user_state_dir())}/${ownName()}`;
+}
+
+function ownName(): String {
+  const id = appId();
+  return id == "" ? zapp_app_name() : id;
+}
+
 // zapp.json's app.urlSchemes, one on each line of the file url-schemes there.
 internal function appSchemes(): String {
   return said("url-schemes");

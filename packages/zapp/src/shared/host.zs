@@ -19,7 +19,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { clickOn } from "./notice.zs";
-import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, screenName, startSystem } from "./system.zs";
+import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, screenName, settingsFolder, startSystem, stateFolder } from "./system.zs";
 import { SharedTray } from "./tray.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -172,6 +172,14 @@ export class SharedHost implements Host {
 
   function appearance(): Appearance {
     return native.zapp_dark() != 0 ? Appearance.dark : Appearance.light;
+  }
+
+  function settingsFolder(): String {
+    return settingsFolder();
+  }
+
+  function stateFolder(): String {
+    return stateFolder();
   }
 
   function highContrast(): boolean {

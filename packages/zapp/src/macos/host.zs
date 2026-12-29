@@ -148,6 +148,14 @@ export class MacHost implements Host {
     return currentAppearance();
   }
 
+  function settingsFolder(): String {
+    return dataFolder();
+  }
+
+  function stateFolder(): String {
+    return dataFolder();
+  }
+
   function highContrast(): boolean {
     return WebKit.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
   }
@@ -223,6 +231,16 @@ export class MacHost implements Host {
     let keys = this.hotKeys;
     return keys.set(in shortcuts, pressed);
   }
+}
+
+// Its bundle's id names the folder, or the program's name when it has no bundle.
+@thread(main)
+function dataFolder(): String {
+  const id = WebKit.NSBundle.mainBundle.bundleIdentifier;
+  const home: String = WebKit.NSHomeDirectory();
+  let own: String = WebKit.NSProcessInfo.processInfo.processName;
+  if (id != null) own = id;
+  return `${home}/Library/Application Support/${own}`;
 }
 
 // Whether the bundle's Info.plist says LSUIElement: an app with no Dock

@@ -123,9 +123,11 @@ declare module "gnome.h" {
   export function g_filename_to_uri_or_null(in filename: _, in hostname: _, error: null): _ | null { deinit g_free; }
   export function g_get_home_dir(): _ { borrowed; }
   export function g_get_user_cache_dir(): _ { borrowed; }
+  export function g_get_user_config_dir(): _ { borrowed; }
   export function g_get_user_data_dir(): _ { borrowed; }
   export function g_get_user_runtime_dir(): _ { borrowed; }
   export function g_get_user_special_dir(directory: _): _ | null { borrowed; }
+  export function g_get_user_state_dir(): _ { borrowed; }
   export function g_getenv(in variable: _): _ | null { borrowed; }
   export function g_idle_add_full(priority: _, move function: _, data: _, notify: _): _ {
     callback function { context data; deinit notify; thread caller; invoked repeatedly; type (data: _) => _; }

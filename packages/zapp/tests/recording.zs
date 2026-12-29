@@ -96,6 +96,7 @@ export class RecordingHost implements Host {
       contrast: false,
       appAccent: true,
       displays: Array<Screen>(testScreen(1, "Built-in", 0, 0, 1440, 900, true)),
+      folder: "",
     });
   }
 
@@ -349,6 +350,14 @@ export class RecordingHost implements Host {
     return this.system.look;
   }
 
+  function settingsFolder(): String {
+    return copy this.system.folder;
+  }
+
+  function stateFolder(): String {
+    return copy this.system.folder;
+  }
+
   function highContrast(): boolean {
     return this.system.contrast;
   }
@@ -483,6 +492,7 @@ class SystemHooks {
   contrast: boolean;
   appAccent: boolean;   // the controls take the app's accent by themselves
   displays: Array<Screen>;
+  folder: String;       // where the app keeps its files; "" for nowhere
 }
 
 // A display for tests: its visible frame leaves 25 points at the top for a

@@ -10,6 +10,7 @@ import { TaskScope } from "std/async";
 import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
+import { delay } from "std/time";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import { Position, Size } from "layout";
 import { Animation, Appearance, Host, NativeWindow, Screen, WindowButton, WindowPane, WindowSpec } from "./host.zs";
@@ -18,6 +19,7 @@ import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 import { NamedWindow, OpenWindow, Window, WindowRef, WindowShortcut, Windowing, publishWindowing } from "./window.zs";
+import { SavedValues } from "./saved.zs";
 import { Screening, publishScreening, sameScreens } from "./screen.zs";
 import { Updating, publishUpdating } from "./updates.zs";
 import { NotificationClick } from "./platform.zs";
@@ -108,6 +110,9 @@ export { read } from "signals";   // what zx wraps a prop's value in
 // makes its state with signal() and the rest without passing a runtime.
 const published = Once<Runtime>();
 
+// That App's settings, for setting().
+const saving = Once<SavedValues>();
+
 // signal, asyncValue, memo, asyncMemo, and effect make state in the runtime
 // App.create() published, like the Runtime methods they are named for. Calling
 // one before App.create() or after the App is gone stops the program.
@@ -121,6 +126,23 @@ export overload function signal<T>(value: T): Signal<T> {
 export overload function signal<T>(value: T, equals: @thread(main) (in previous: T, in next: T) => boolean): Signal<T> {
   const rt = published.get();
   return rt.signal(value, equals);
+}
+
+// A signal that lasts: it starts as it was when the app last ran, or as
+// `first`, and what it's set to is saved within a second and as the app quits.
+// Make it with the app's state, for it's saved for as long as an effect made
+// there runs. The same name again gives the same value.
+//
+//   const theme = setting("theme", "Platform");
+//
+// T is what a bridge can carry: a String, a boolean, a whole number, f64, a
+// struct of those, or an Array or Option of them. When what was saved doesn't
+// read as T, it's `first`. The file is settings.json in the app's own folder,
+// as plain text: no place for a password.
+@thread(main)
+export function setting<T>(name: String, first: T): Signal<T> {
+  let settings = saving.get();
+  return settings.signal(name, first);
 }
 
 // A signal that resets to `compute`'s value when what it read changes.
@@ -462,6 +484,8 @@ export class App {
   private themeOwner: Option<Owner>;       // its memo and effect
   private screenLifetime: Option<OnceLifetime<Screening>>;   // set when this app published its screens
   private updateLifetime: Option<OnceLifetime<Updating>>;    // and its updates
+  private settings: Option<SavedValues>;                     // setting()'s
+  private settingsLifetime: Option<OnceLifetime<SavedValues>>;
   private hearsSleep: boolean;   // the host has been asked to say so
   private sleepHandler: Option<@thread(main) () => void>;
   private wakeHandler: Option<@thread(main) () => void>;
@@ -501,6 +525,8 @@ export class App {
     this.themeOwner = Option.none;
     this.screenLifetime = Option.none;
     this.updateLifetime = Option.none;
+    this.settings = Option.none;
+    this.settingsLifetime = Option.none;
     this.hearsSleep = false;
     this.sleepHandler = Option.none;
     this.wakeHandler = Option.none;
@@ -535,6 +561,8 @@ export class App {
     );
     const changes = weak app;
     app.host.listenSystem(move (): void => systemChanged(in changes));
+    const saves = weak app;
+    app.settings = Option.some(new SavedValues(app.rt, app.host.settingsFolder(), "settings.json", move (): void => saveSoonApp(in saves)));
     return app;
   }
 
@@ -570,6 +598,13 @@ export class App {
       leave: move (): void => stopApp(in leaves),
     });
     app.updateLifetime = Option.some(publishUpdating(updates));
+    const settings = app.settings;
+    match (settings) {
+      some(values) => {
+        app.settingsLifetime = Option.some(saving.initialize(values));
+      }
+      none => {}
+    }
     return app;
   }
 
@@ -1099,11 +1134,25 @@ export class App {
         success(found) => {
           let live = found;
           live.askingToQuit = false;
+          if (agreed) {
+            live.settle();   // what a window wrote as it agreed
+            live.save();
+          }
         }
         failure(error) => {}
       }
       done(agreed);
     });
+  }
+
+  internal function save(): void {
+    match (this.settings) {
+      some(values) => {
+        let live = values;
+        live.save();
+      }
+      none => {}
+    }
   }
 
   // Has the host settle after the current event; SettleLater calls it.
@@ -1277,6 +1326,26 @@ function stopApp(in link: Weak<App>): void {
     success(app) => {
       let live = app;
       live.leave();
+    }
+    failure(error) => {}
+  }
+}
+
+// Saves in half a second, with what changes until then.
+@thread(main)
+function saveSoonApp(in link: Weak<App>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      const saves = weak app;
+      app.spawn(async move (): void => {
+        await delay(500);
+        const upgraded = attempt saves.upgrade();
+        match (upgraded) {
+          success(live) => live.save();
+          failure(error) => {}
+        }
+      });
     }
     failure(error) => {}
   }

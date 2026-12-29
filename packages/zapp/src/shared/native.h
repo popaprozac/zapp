@@ -141,6 +141,7 @@ void zapp_edit(int32_t window, int32_t what);
 const char *zapp_got(void);
 const char *zapp_app_name(void);
 const char *zapp_app_version(void);
+const char *zapp_data_folder(void);   // Windows: where the app keeps its files
 int32_t zapp_clipboard_read(void);
 int32_t zapp_clipboard_write(const char *text);
 void zapp_clipboard_clear(void);
