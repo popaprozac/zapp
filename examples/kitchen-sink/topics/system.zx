@@ -2,14 +2,18 @@
 
 import { Length, Style } from "layout";
 import math from "std/math";
-import { Appearance, Color, Row, Text, View, appActive, appearance } from "zapp";
+import { Signal } from "signals";
+import { Appearance, Button, Color, FieldKind, Row, Text, TextField, View, appActive, appearance, signal, spawn } from "zapp";
 import { allScreens } from "zapp/screen";
+import { deleteSecret, readSecret, saveSecret } from "zapp/secrets";
 import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";
 
 export function systemTopic(): View {
   const { wakes, link } = state.get();
+  const typed = signal("");
+  const kept = signal("Save something, quit, and read it back.");
   return (
     <Topic title="System">
       {/* Tracked reads: each updates as you switch apps, change the appearance, plug in a display, or sleep the Mac. */}
@@ -18,6 +22,15 @@ export function systemTopic(): View {
         {fact("Appearance", () => appearance() == Appearance.dark ? "Dark" : "Light")}
         {fact("Displays", () => screensLabel())}
         {fact("Woke", move () => `${wakes.get()} times since launch`)}
+      </Card>
+      <Card title="Safe storage" detail="For a password or a sign-in token. It goes in the Mac's keychain, a file Windows encrypts for you, or the desktop's keyring.">
+        <TextField value={typed} kind={FieldKind.password} label="Secret" placeholder="A made-up password" style={{ width: Length.grow(1) }} />
+        <Row style={{ gap: 8 }}>
+          <Button onPress={save(typed.get(), kept)} enabled={typed.get() != ""}>Save</Button>
+          <Button onPress={read(kept)}>Read</Button>
+          <Button onPress={forget(kept)}>Delete</Button>
+        </Row>
+        <Text color={Color.secondaryLabel}>{kept.get()}</Text>
       </Card>
       <Card title="Links" detail="Open kitchensink://hello in a browser. It reaches the app at launch or while it runs.">
         <Text>{link.get() == "" ? "None opened yet" : link.get()}</Text>
@@ -33,6 +46,37 @@ function fact(name: String, value: @thread(main) () => String): View {
       <Text selectable style={{ width: Length.grow(1) }}>{value()}</Text>
     </Row>
   );
+}
+
+// Saving can wait: the system may be asking you something first.
+function save(secret: String, kept: Signal<String>): void {
+  spawn(async move (): void => {
+    match (attempt await saveSecret("demo", copy secret)) {
+      success => kept.set("Saved");
+      failure(error) => kept.set(`Not saved: ${error.message}`);
+    }
+  });
+}
+
+function read(kept: Signal<String>): void {
+  spawn(async move (): void => {
+    match (attempt await readSecret("demo")) {
+      success(found) => match (found) {
+        some(secret) => kept.set(`It's ${secret}`);
+        none => kept.set("There is none");
+      }
+      failure(error) => kept.set(`Not read: ${error.message}`);
+    }
+  });
+}
+
+function forget(kept: Signal<String>): void {
+  spawn(async move (): void => {
+    match (attempt await deleteSecret("demo")) {
+      success => kept.set("Deleted");
+      failure(error) => kept.set(`Not deleted: ${error.message}`);
+    }
+  });
 }
 
 // Each display's name, size in points, and scale. At a scale like 1.25 the

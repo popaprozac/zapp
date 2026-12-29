@@ -90,7 +90,8 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   native half shows the same value with `Async`.
 - **System**: `appActive()`, `appearance()`, `allScreens()` and a count of
   `app.onWake`, which update as you switch apps, change the appearance, plug in
-  a display, or sleep the Mac, and the last `kitchensink://` link opened. The
+  a display, or sleep the Mac, a made-up password to save, read back after
+  quitting, and delete, and the last `kitchensink://` link opened. The
   page copies to and pastes from the Mac's clipboard, and has links that open
   in the browser.
 - **Web View**: Reload, Back, Forward, and Read, which runs a script in the
