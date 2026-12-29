@@ -816,8 +816,9 @@ WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
   `center()` moves it to the middle of its screen's area outside the menu bar
   and Dock, like Window > Center (a new window opens a little above the
   middle, where AppKit puts Mac windows). It jumps there unless `animate` is
-  true: `mainWindow.center({ animate: true })`. The ref holds the window
-  weakly. Its async `openFile`, `openFiles`, `openDirectory`, `saveFile`,
+  true: `mainWindow.center({ animate: true })`. AppKit slides it on the Mac; on
+  Windows it steps there like a `position` set under `animate()`. The ref holds
+  the window weakly. Its async `openFile`, `openFiles`, `openDirectory`, `saveFile`,
   and `message` show `zapp/dialog`'s dialogs as sheets on the window: the
   user answers without leaving it, and other windows keep working. Each is
   none when the user cancels or the window isn't open. A button's handler

@@ -666,10 +666,8 @@ static inline void zapp_title(int32_t window, const char *title) {
   SetWindowTextW(w->handle, wide);
   free(wide);
 }
-// In the middle of its display, and no larger than it if its size can change.
-static inline void zapp_center(int32_t window) {
-  win_window *w = win_find(window);
-  if (!w) return;
+// The middle of its display, and no larger than it if its size can change.
+static RECT win_middle(win_window *w) {
   MONITORINFO about = { .cbSize = sizeof about };
   GetMonitorInfoW(MonitorFromWindow(w->handle, MONITOR_DEFAULTTONEAREST), &about);
   RECT work = about.rcWork, own;
@@ -680,7 +678,24 @@ static inline void zapp_center(int32_t window) {
   if (resizes && height > tall) height = tall;
   LONG left = work.left + (all - width) / 2, top = work.top + (tall - height) / 2;
   if (top < work.top) top = work.top;   // its title bar stays in reach
-  SetWindowPos(w->handle, NULL, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+  return (RECT){ left, top, left + width, top + height };
+}
+static inline void zapp_center(int32_t window) {
+  win_window *w = win_find(window);
+  if (!w) return;
+  RECT to = win_middle(w);
+  SetWindowPos(w->handle, NULL, to.left, to.top, to.right - to.left, to.bottom - to.top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+static inline int32_t zapp_middle(int32_t window, float *x, float *y) {
+  win_window *w = win_find(window);
+  RECT own, to;
+  *x = *y = 0;
+  if (!w) return 0;
+  GetWindowRect(w->handle, &own);
+  to = win_middle(w);
+  *x = to.left / win_main_scale;   // as zapp_move takes them
+  *y = to.top / win_main_scale;
+  return to.right - to.left == own.right - own.left && to.bottom - to.top == own.bottom - own.top;
 }
 // Brings the window to the front, from the taskbar too, as macOS does.
 static inline void zapp_front(int32_t window) {

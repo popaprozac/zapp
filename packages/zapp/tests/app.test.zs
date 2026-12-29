@@ -12,7 +12,7 @@ import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Screen, Wi
 import { Icon } from "../src/icon.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, signal, spawn } from "../src/zapp.zs";
-import { NamedWindow, OpenWindow, TitleBar, Window, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
+import { NamedWindow, OpenWindow, TitleBar, Window, WindowRef, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
 import { NotificationClick } from "../src/notification.zs";
@@ -878,6 +878,34 @@ test "under animate, a window steps to its new position each tick" {
   // The signal holds where it's going, not each step.
   expect(placed(position.get())).toEqual("200,100");
   expect(log.takeStarting(Array<String>("ticks", "window position"))).toEqual("ticks\nwindow position 0,0\nwindow position 100,50\nwindow position 200,100\nticks end");
+}
+
+@thread(main)
+test "a window slides to the middle, and its position says so once it's there" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const position = rt.signal(Position({ x: 0, y: 0 }));
+  const main = new WindowRef();
+  const content: View = Text({ value: () => "Main" });
+  app.open(Window({ title: () => "Main", position: position, ref: main, content: content }));
+  host.runLater();
+  log.clear();
+  main.slideTo(Position({ x: 200, y: 100 }));
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.1);
+  host.runLater();
+  expect(placed(position.get())).toEqual("0,0");
+  main.slideTo(Position({ x: 200, y: 100 }));   // asked again on its way, it goes on
+  window.tick(10.2);
+  host.runLater();
+  expect(placed(position.get())).toEqual("200,100");
+  expect(log.takeStarting(Array<String>("ticks", "window position"))).toEqual("ticks\nwindow position 0,0\nwindow position 100,50\nwindow position 200,100\nticks end");
+  window.cover();   // where nothing can step, it jumps
+  main.slideTo(Position({ x: 0, y: 0 }));
+  expect(log.takeStarting(Array<String>("ticks", "window position"))).toEqual("window position 0,0");
 }
 
 function placed(point: Position): String {

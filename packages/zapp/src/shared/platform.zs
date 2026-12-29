@@ -1,6 +1,7 @@
 // The calls that need no state of Zapp's. One that isn't here yet says
 // so and answers as if the user cancelled or the system refused.
 
+import { Position } from "layout";
 import { OneshotSender } from "std/channel";
 import { target } from "std/target";
 import { thread } from "std/thread";
@@ -94,8 +95,12 @@ export struct SharedPlatform implements Platform {
     native.zapp_front(i32(window));
   }
 
-  function centerWindow(window: isize, animate: boolean): void {
+  function centerWindow(window: isize, animate: boolean): Option<Position> {
+    let x: f32 = 0;
+    let y: f32 = 0;
+    if (animate && native.zapp_middle(i32(window), out x, out y) != 0) return Option.some(Position({ x, y }));
     native.zapp_center(i32(window));
+    return Option.none;
   }
 
   function startDraggingWindow(window: isize): void {

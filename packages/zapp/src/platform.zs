@@ -4,6 +4,7 @@
 // that misses a call doesn't compile. target.zs picks the backend; nothing
 // else names one.
 
+import { Position } from "layout";
 import { OneshotSender } from "std/channel";
 import { thread } from "std/thread";
 
@@ -162,8 +163,10 @@ export trait Platform {
   function closeWindow(window: isize): void;
   // To the front of the app's windows, without bringing the app forward.
   function focusWindow(window: isize): void;
-  // To the middle of its screen's area outside the menu bar and Dock.
-  function centerWindow(window: isize, animate: boolean): void;
+  // To the middle of its screen's area outside the menu bar and Dock. Where
+  // the platform can't slide it there, it answers where that is, and leaves
+  // the sliding to Zapp.
+  function centerWindow(window: isize, animate: boolean): Option<Position>;
   // Moves the window with the mouse while the user holds the button.
   function startDraggingWindow(window: isize): void;
   // Does what double-clicking the window's title bar does, as the user set it.

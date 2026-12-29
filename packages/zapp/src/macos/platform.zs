@@ -1,5 +1,6 @@
 // The macOS backend's stateless calls.
 
+import { Position } from "layout";
 import { OneshotSender } from "std/channel";
 import fs from "std/fs";
 import { thread } from "std/thread";
@@ -82,8 +83,9 @@ export struct MacPlatform implements Platform {
     focus(window);
   }
 
-  function centerWindow(window: isize, animate: boolean): void {
+  function centerWindow(window: isize, animate: boolean): Option<Position> {
     center(window, animate);
+    return Option.none;
   }
 
   function startDraggingWindow(window: isize): void {

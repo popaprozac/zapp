@@ -692,6 +692,12 @@ export function zapp_center(number: i32): void {
   unplaced();
 }
 
+export function zapp_middle(number: i32, out x: f32, out y: f32): i32 {
+  x = 0;
+  y = 0;
+  return 0;
+}
+
 export function zapp_move(number: i32, x: f32, y: f32): void {
   unplaced();
 }
