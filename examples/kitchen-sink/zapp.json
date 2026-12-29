@@ -6,7 +6,11 @@
     "icon": "icon.png",
     "updates": "https://github.com/popaprozac/zapp/releases/download/kitchen-sink",
     "macos": { "icon": "Zapp.icon" },
-    "urlSchemes": ["kitchensink"]
+    "urlSchemes": ["kitchensink"],
+    "fileTypes": [
+      { "name": "Kitchen Sink Note", "extensions": ["sink"], "own": true },
+      { "name": "Plain Text", "extensions": ["txt"] }
+    ]
   },
   "build": {
     "command": "rm -rf web/dist && bun build web/index.html --outdir web/dist",

@@ -24,6 +24,7 @@ import { pageTheme, pickedTheme } from "./themes.zs";
 import { chatWindow } from "./windows/chat.zs";
 import { controlsWindow } from "./windows/controls.zs";
 import { datesWindow } from "./windows/dates.zs";
+import { documentWindow } from "./windows/document.zs";
 import { stickyWindow } from "./windows/sticky.zs";
 import { imagesWindow } from "./windows/images.zs";
 import { libraryWindow } from "./windows/library.zs";
@@ -93,6 +94,9 @@ function run(): i32 {
   // A link like kitchensink://hello, from a browser or `open`, at launch or
   // while it runs (zapp.json's app.urlSchemes). The page shows each one in the bar too.
   app.onOpenURL(move (url: String): void => link.set(url));
+  // A file of a kind in zapp.json's app.fileTypes, or any other the user opens
+  // with the app, each in a window of its own.
+  app.onOpenFile((path: String): void => openWindow("document", path));
   // The last notification clicked, with its button and text, also one
   // clicked while the app wasn't running, which started it. The page
   // shows each one in the bar.
@@ -212,6 +216,7 @@ function run(): i32 {
     NamedWindow({ name: "list", window: (key: String): Window => listWindow() }),
     NamedWindow({ name: "images", window: (key: String): Window => imagesWindow() }),
     NamedWindow({ name: "dates", window: (key: String): Window => datesWindow() }),
+    NamedWindow({ name: "document", window: (key: String): Window => documentWindow(key) }),   // the key is the file's path
     NamedWindow({ name: "sticky", window: (key: String): Window => stickyWindow(), single: true }),
     NamedWindow({ name: "library", window: (key: String): Window => libraryWindow() }),
     NamedWindow({ name: "settings", window: (key: String): Window => settingsWindow() }),
