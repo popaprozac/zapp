@@ -30,7 +30,7 @@ export function zapp_start(): void {
   gnome.g_list_model_on_items_changed(monitors, move (self, at, gone, come) => systemChanged());
 }
 
-// With a link, or "" when the user only opened the app again.
+// With a link or a file's path, or "" when the user only opened the app again.
 function opened(link: String): void {
   const all = desk();
   let shows: i32 = 0;

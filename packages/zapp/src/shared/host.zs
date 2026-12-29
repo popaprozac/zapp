@@ -9,6 +9,7 @@ import { Accent, Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec 
 import { Menu, Shortcut } from "../menu.zs";
 import { NotificationClick } from "../platform.zs";
 import { Dialogs, publishDialogs } from "./dialog.zs";
+import { schemeOf } from "./files.zs";
 import { modifiersOf } from "./keys.zs";
 import { SharedMenu, isStandard } from "./menu.zs";
 import { missing } from "./missing.zs";
@@ -30,7 +31,7 @@ export class SharedHost implements Host {
   constructor() {
     startSystem();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none, sleeping: Option.none, woke: Option.none, asleep: false });
+    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, openedFile: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none, sleeping: Option.none, woke: Option.none, asleep: false });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
     native.zapp_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
@@ -82,9 +83,10 @@ export class SharedHost implements Host {
     native.zapp_wake();
   }
 
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
     let events = this.events;
     events.opened = Option.some(opened);
+    events.openedFile = Option.some(openedFile);
     events.reopened = Option.some(reopened);
     events.clicked = Option.some(clicked);
     events.quitting = Option.some(quitting);
@@ -232,7 +234,8 @@ internal class Events {
   dialogs: Dialogs;
   tray: Option<SharedTray>;                    // the last one, if any
   icon: Option<SharedMenu>;                    // the menu of the app's icon in the taskbar or dock
-  opened: Option<@thread(main) (in url: String) => void>;                 // listenApp's, as the next three
+  opened: Option<@thread(main) (in url: String) => void>;                 // listenApp's, as the next four
+  openedFile: Option<@thread(main) (in path: String) => void>;
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
   clicked: Option<@thread(main) (in click: NotificationClick) => void>;
   quitting: Option<@thread(main) (answer: @thread(main) (agreed: boolean) => void) => void>;
@@ -330,7 +333,8 @@ internal class Events {
       }
       return;
     }
-    const opened = this.opened;
+    // The systems hand over a link or a file's full path, which has no scheme.
+    const opened = schemeOf(in link) == "" ? this.openedFile : this.opened;
     match (opened) {
       some(run) => run(in link);
       none => {}

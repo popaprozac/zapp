@@ -445,6 +445,8 @@ export class App {
   private quitsWithLastWindow: boolean;
   private urlHandler: Option<@thread(main) (url: String) => void>;
   private waitingURLs: Array<String>;   // asked for before there was a handler
+  private fileHandler: Option<@thread(main) (path: String) => void>;
+  private waitingFiles: Array<String>;   // these too
   private reopenHandler: Option<@thread(main) (visibleWindows: boolean) => void>;
   private clickHandler: Option<@thread(main) (click: NotificationClick) => void>;
   private waitingClicks: Array<NotificationClick>;   // clicked before there was a handler
@@ -482,6 +484,8 @@ export class App {
     this.quitsWithLastWindow = options.quitsWithLastWindow;
     this.urlHandler = Option.none;
     this.waitingURLs = Array<String>();
+    this.fileHandler = Option.none;
+    this.waitingFiles = Array<String>();
     this.reopenHandler = Option.none;
     this.clickHandler = Option.none;
     this.waitingClicks = Array<NotificationClick>();
@@ -518,11 +522,13 @@ export class App {
     let app = new App(new Runtime(RuntimeOptions({ scheduler: SettleScheduler({ later: copy later }) })), host, later, options);
     later.app = Option.some(weak app);
     const opens = weak app;
+    const files = weak app;
     const reopens = weak app;
     const clicks = weak app;
     const quits = weak app;
     app.host.listenApp(
       move (in url: String): void => openedApp(in opens, url),
+      move (in path: String): void => openedFileApp(in files, path),
       move (visibleWindows: boolean): void => reopenedApp(in reopens, visibleWindows),
       move (in click: NotificationClick): void => clickedApp(in clicks, click),
       move (answer: @thread(main) (agreed: boolean) => void): void => systemQuitting(in quits, answer)
@@ -838,6 +844,21 @@ export class App {
     this.urlHandler = Option.some(handle);
   }
 
+  // Calls `handle` with the full path of each file the app is asked to open:
+  // one of zapp.json's app.fileTypes the user opens, or any file they open
+  // with this app, at launch or while it runs. Several at once come one by
+  // one. Files that come before there is a handler wait for one. The last
+  // call wins; the app settles after each file.
+  function onOpenFile(inout this, handle: @thread(main) (path: String) => void): void {
+    const waiting = copy this.waitingFiles;
+    this.waitingFiles = Array<String>();
+    for (const path of waiting) {
+      handle(copy path);
+      this.settle();   // so the next one sees what this one wrote
+    }
+    this.fileHandler = Option.some(handle);
+  }
+
   // Calls `handle` when the user asks for the running app again: its Dock
   // icon, or launching it a second time, which comes here rather than
   // starting another copy. `visibleWindows` is whether any of its
@@ -956,6 +977,19 @@ export class App {
       }
       none => {
         this.waitingURLs.push(copy url);
+      }
+    }
+  }
+
+  internal function openedFile(inout this, in path: String): void {
+    const handler = this.fileHandler;
+    match (handler) {
+      some(handle) => {
+        handle(copy path);
+        this.settle();
+      }
+      none => {
+        this.waitingFiles.push(copy path);
       }
     }
   }
@@ -1269,6 +1303,18 @@ function openedApp(in link: Weak<App>, in url: String): void {
     success(app) => {
       let live = app;
       live.opened(in url);
+    }
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function openedFileApp(in link: Weak<App>, in path: String): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.openedFile(in path);
     }
     failure(error) => {}
   }

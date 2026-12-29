@@ -36,7 +36,7 @@ enum {
   ZAPP_ICON,          // a click on the tray's icon; `view` is 1 for the right button
   ZAPP_GLOBAL,        // the key of the zapp_global with number `view` was pressed, in any app
   ZAPP_CLICKED,       // a click on a notification: zapp_event_text is its part's name, zapp_got what was typed
-  ZAPP_OPENED,        // the user opened the app with a link, zapp_event_text, or again, with ""; `view` is 1 when a window showed
+  ZAPP_OPENED,        // the user opened the app with a link or a file's full path, zapp_event_text, or again, with ""; `view` is 1 when a window showed
   ZAPP_LISTED,        // the user chose zapp_event_text, a line of zapp_icon_menu's list, or of one an earlier run gave
   ZAPP_QUITTING,      // the user is logging out, or an installer needs the app closed: call zapp_quits with the answer, now or later
   ZAPP_MENU,          // a view's menu is about to open: answer with one, or 0

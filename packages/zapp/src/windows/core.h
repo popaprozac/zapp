@@ -185,9 +185,10 @@ static void win_clicked(win_click *click);
 static void win_one_copy(wchar_t name[40]);
 static void win_setup(void);
 static void win_links_register(void);
-static const wchar_t *win_link(void);
+static void win_files_register(void);
+static const wchar_t *win_given(void);
 static const wchar_t *win_item_line(void);
-static void win_open_later(const wchar_t *link);
+static bool win_open_later(const wchar_t *given);
 static void win_opened(wchar_t *link);
 static LRESULT win_opened_again(const COPYDATASTRUCT *sent);
 static BOOL win_quit_ask(void);
@@ -522,7 +523,8 @@ static inline void zapp_start(void) {
   kind.hIcon = LoadIconW(kind.hInstance, MAKEINTRESOURCEW(1));   // the .exe's own, when it has one
   RegisterClassW(&kind);
   win_links_register();
-  if (*win_link()) win_open_later(win_link());
+  win_files_register();
+  if (*win_given()) win_open_later(win_given());
   if (*win_item_line()) PostMessageW(win_app, WM_APP, ZAPP_LISTED, (LPARAM)_wcsdup(win_item_line()));   // once Z has the menu
 }
 static inline void zapp_listen(zapp_listener listener, void *context, zapp_drop drop) {
