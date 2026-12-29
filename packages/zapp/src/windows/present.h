@@ -5,6 +5,13 @@ enum { WIN_ESCAPED = 400, WIN_SHUT, WIN_DRAWN, WIN_FOLLOWS };
 
 static bool win_presents(int32_t kind) { return kind == ZAPP_POPOVER || kind == ZAPP_SHEET; }
 
+static void win_ticks(int32_t window) {
+  LARGE_INTEGER now, second;
+  QueryPerformanceCounter(&now);
+  QueryPerformanceFrequency(&second);
+  win_tell_number(ZAPP_TICK, window, 0, (double)now.QuadPart / (double)second.QuadPart);
+}
+
 static HRESULT win_present_event(void *self, void *sender, void *details) {
   (void)sender;
   win_handler *h = self;
@@ -15,10 +22,7 @@ static HRESULT win_present_event(void *self, void *sender, void *details) {
     return S_OK;
   }
   if (h->kind == WIN_DRAWN) {
-    LARGE_INTEGER now, second;
-    QueryPerformanceCounter(&now);
-    QueryPerformanceFrequency(&second);
-    win_tell_number(ZAPP_TICK, h->window, 0, (double)now.QuadPart / (double)second.QuadPart);
+    win_ticks(h->window);
     return S_OK;
   }
   win_view *v = win_at(w, h->view);
@@ -224,14 +228,36 @@ static inline int32_t win_frames(int32_t window, int32_t on) {
   return 1;
 }
 
-// Tells ZAPP_TICK before each frame WinUI draws, until it's off. 0: the window
-// can't tick now, or the user has turned animations off.
+// A window with only pages has no WinUI, whose frames the others tick with. It
+// sends itself a message, and ticks once the screen has refreshed.
+static void win_beat_on(win_window *w) {
+  if (!w->beats || w->beaten) return;
+  w->beaten = true;
+  PostMessageW(w->handle, WM_APP, 5, 0);
+}
+static void win_beat(int32_t window) {
+  win_window *w = win_find(window);
+  w->beaten = false;
+  if (!w->beats) return;
+  DwmFlush();
+  win_ticks(window);
+  w = win_find(window);   // the app may have closed it
+  if (w) win_beat_on(w);
+}
+
+// Tells ZAPP_TICK before each frame, until it's off. 0: the window can't tick
+// now, or the user has turned animations off.
 static inline int32_t zapp_tick(int32_t window, int32_t on) {
   win_window *w = win_find(window);
-  if (!w || !w->island) return 0;
+  if (!w) return 0;
   win_frames_end(&w->ticking);
+  w->beats = false;
   if (!on || !win_moves() || !IsWindowVisible(w->handle) || IsIconic(w->handle)) return 0;
-  w->ticking = win_frames_hear(window, WIN_DRAWN);
+  if (w->island) w->ticking = win_frames_hear(window, WIN_DRAWN);
+  else {
+    w->beats = true;
+    win_beat_on(w);
+  }
   return 1;
 }
 
