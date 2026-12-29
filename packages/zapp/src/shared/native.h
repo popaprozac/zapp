@@ -124,6 +124,9 @@ void zapp_badge(const char *shown, const char *label);   // what badgeText made 
 // Its menu, or 0; again after each change. `list` is that menu as listed.zs
 // makes it, for a system that keeps it and tells ZAPP_LISTED.
 void zapp_icon_menu(int32_t menu, const char *list);
+// The system's own list of files the app opened: adds one, or takes it out.
+void zapp_recent_add(const char *path);
+void zapp_recent_forget(const char *path);
 void zapp_panel(int32_t window, int32_t view);
 void zapp_panel_close(int32_t window);
 

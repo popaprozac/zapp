@@ -140,6 +140,16 @@ export class SharedHost implements Host {
     }
   }
 
+  function addRecentFile(in path: String): void {
+    native.zapp_recent_add(path);
+  }
+
+  function forgetRecentFiles(in paths: Array<String>): void {
+    for (const path of paths) {
+      native.zapp_recent_forget(path);
+    }
+  }
+
   // The system gives a key to one app only, and refuses the others.
   function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, in titles: Array<String>, pressed: @thread(main) (index: usize) => void): Array<usize> {
     let events = this.events;

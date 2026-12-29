@@ -4,6 +4,7 @@
 import math from "std/math";
 import { target } from "std/target";
 import { thread } from "std/thread";
+import { recentMenu } from "../files.zs";
 import { Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Key, Submenu } from "../menu.zs";
 import { MessageOptions, PageMenuItem, PagePopup } from "../platform.zs";
 import { message } from "./dialog.zs";
@@ -158,6 +159,10 @@ internal class SharedMenu {
         }
       }
       submenu(submenu) => this.addSubmenu(in submenu.title, in submenu.items, parent);
+      recentFiles => {
+        const recent = recentMenu();
+        this.addSubmenu(in recent.title, in recent.items, parent);
+      }
       separator => {
         const at = this.put(parent, names.ZAPP_SEPARATOR, "", 0, new Item({ entry: Option.none, role: Option.none, parent: parent }));
       }

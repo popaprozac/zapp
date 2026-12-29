@@ -805,6 +805,9 @@ static inline void gtk_range_on_value_changed(GObject *self, void (*handler)(GOb
 void gtk_range_set_increments(GObject *range, double step, double page);
 void gtk_range_set_range(GObject *range, double min, double max);
 void gtk_range_set_value(GObject *range, double value);
+int32_t gtk_recent_manager_add_item(GObject *manager, const char *uri);
+GObject *gtk_recent_manager_get_default(void);
+int32_t gtk_recent_manager_remove_item(GObject *manager, const char *uri, void **error);
 GObject *gtk_scale_new_with_range(GtkOrientation orientation, double min, double max, double step);
 GObject *gtk_scrolled_window_get_vadjustment(GObject *scrolled_window);
 GObject *gtk_scrolled_window_get_vscrollbar(GObject *scrolled_window);

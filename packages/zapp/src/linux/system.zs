@@ -88,6 +88,22 @@ export function zapp_trash(in path: String): i32 {
   return gnome.g_file_trash(file, null, null);
 }
 
+// The desktop's list, which its file dialogs and file manager show. Other apps
+// add to it, but what is taken out is out for them too.
+export function zapp_recent_add(in path: String): void {
+  const address = gnome.g_filename_to_uri_or_null(path, "", null);
+  if (address == null) return;
+  const link = String.from(address);
+  const added = gnome.gtk_recent_manager_add_item(gnome.gtk_recent_manager_get_default(), link);
+}
+
+export function zapp_recent_forget(in path: String): void {
+  const address = gnome.g_filename_to_uri_or_null(path, "", null);
+  if (address == null) return;
+  const link = String.from(address);
+  const known = gnome.gtk_recent_manager_remove_item(gnome.gtk_recent_manager_get_default(), link, null);
+}
+
 // A file's path, or "" for one that is only on a server.
 internal function pathOf(in file: gnome.GObject): String {
   const path = gnome.g_file_get_path(file);

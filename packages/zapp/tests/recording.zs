@@ -300,6 +300,16 @@ export class RecordingHost implements Host {
     log.add(`dock badge "${label}"`);
   }
 
+  function addRecentFile(in path: String): void {
+    let log = this.log;
+    log.add(`recent ${path}`);
+  }
+
+  function forgetRecentFiles(in paths: Array<String>): void {
+    let log = this.log;
+    log.add(`forget ${paths.length} recent`);
+  }
+
   function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     let titles = Array<@thread(main) () => String>();
     match (in menu) {

@@ -6,6 +6,7 @@ import { TextBuffer } from "std/text";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { Key, Menu, MenuItem, MenuRole, Shortcut, Submenu } from "../menu.zs";
+import { recentMenu } from "../files.zs";
 import { PageMenuItem, PagePopup } from "../platform.zs";
 
 // What the bar's items call back into, shared by every item's closure.
@@ -94,6 +95,10 @@ internal class NativeMenu {
       }
       submenu(submenu) => {
         const added = this.addSubmenu(in submenu, menu);
+      }
+      recentFiles => {
+        const recent = recentMenu();
+        const added = this.addSubmenu(in recent, menu);
       }
       separator => {
         menu.addItem(WebKit.NSMenuItem.separatorItem());

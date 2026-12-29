@@ -20,6 +20,7 @@ import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 import { NamedWindow, OpenWindow, Window, WindowRef, WindowShortcut, Windowing, publishWindowing } from "./window.zs";
+import { Recents, publishRecents, remaining } from "./files.zs";
 import { SavedValues } from "./saved.zs";
 import { Placement, fitted, reachable, samePlacement, withPlacement } from "./placement.zs";
 import { Screening, publishScreening, sameScreens } from "./screen.zs";
@@ -489,6 +490,8 @@ export class App {
   private settings: Option<SavedValues>;                     // setting()'s
   private noted: Option<SavedValues>;                        // what the app remembers by itself
   private placements: Option<Signal<Array<Placement>>>;      // of it, the windows'
+  private recent: Option<Signal<Array<String>>>;             // and zapp/files' list
+  private recentLifetime: Option<OnceLifetime<Recents>>;     // its functions'
   private settingsLifetime: Option<OnceLifetime<SavedValues>>;
   private hearsSleep: boolean;   // the host has been asked to say so
   private sleepHandler: Option<@thread(main) () => void>;
@@ -532,6 +535,8 @@ export class App {
     this.settings = Option.none;
     this.noted = Option.none;
     this.placements = Option.none;
+    this.recent = Option.none;
+    this.recentLifetime = Option.none;
     this.settingsLifetime = Option.none;
     this.hearsSleep = false;
     this.sleepHandler = Option.none;
@@ -572,6 +577,7 @@ export class App {
     const notes = weak app;
     let noted = new SavedValues(app.rt, app.host.stateFolder(), "windows.json", move (): void => saveSoonApp(in notes));
     app.placements = Option.some(noted.signal("windows", Array<Placement>()));
+    app.recent = Option.some(noted.signal("recentFiles", Array<String>()));
     app.noted = Option.some(noted);
     return app;
   }
@@ -612,6 +618,22 @@ export class App {
     match (settings) {
       some(values) => {
         app.settingsLifetime = Option.some(saving.initialize(values));
+      }
+      none => {}
+    }
+    const recent = app.recent;
+    match (recent) {
+      some(paths) => {
+        paths.update((in all: Array<String>): Array<String> => remaining(in all));
+        const opens = weak app;
+        const notes = weak app;
+        const forgets = weak app;
+        app.recentLifetime = Option.some(publishRecents(new Recents({
+          paths: paths,
+          open: move (in path: String): void => openedFileApp(in opens, path),
+          note: move (in path: String): void => noteRecentApp(in notes, path),
+          forget: move (in all: Array<String>): void => forgetRecentApp(in forgets, all),
+        })));
       }
       none => {}
     }
@@ -792,6 +814,14 @@ export class App {
       none => {}
     }
     return last.zoomed;
+  }
+
+  internal function noteRecent(in path: String): void {
+    this.host.addRecentFile(in path);
+  }
+
+  internal function forgetRecent(in paths: Array<String>): void {
+    this.host.forgetRecentFiles(in paths);
   }
 
   // Saves where a window is now, if that's another place or size than it had.
@@ -1628,6 +1658,24 @@ function closedApp(in link: Weak<App>, closing: WindowTree): void {
       let live = app;
       live.closed(closing);
     }
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function noteRecentApp(in link: Weak<App>, in path: String): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.noteRecent(in path);
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function forgetRecentApp(in link: Weak<App>, in paths: Array<String>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.forgetRecent(in paths);
     failure(error) => {}
   }
 }

@@ -53,6 +53,9 @@ export trait Host {
   // once more after each change of a signal they read, for a system that keeps
   // the menu itself. macOS asks as the menu opens, so there it does nothing.
   function refreshDockMenu(): void;
+  // Adds a file to the system's own list for the app, or takes them out again.
+  function addRecentFile(in path: String): void;
+  function forgetRecentFiles(in paths: Array<String>): void;
   // Registers each of `shortcuts` system-wide, in place of any before, and
   // calls `pressed` with a shortcut's index when the user presses it, in
   // whatever app is in front. `titles` says what each does, "" for none, for

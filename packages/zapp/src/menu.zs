@@ -18,6 +18,7 @@ export enum MenuItem {
   app,      // the app menu: About, Services, Hide, Hide Others, Show All, Quit
   edit,     // Edit: Undo, Redo, Cut, Copy, Paste, Select All
   window,   // Window: Close, Minimize, Zoom, Bring All to Front, and the window list
+  recentFiles,   // Open Recent: zapp/files' list, whose files go to app.onOpenFile, and Clear Menu
 }
 
 export struct MenuEntry {

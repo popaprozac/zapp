@@ -462,6 +462,9 @@ declare module "gnome.h" {
   export function gtk_range_set_increments(in range: _, step: _, page: _): _;
   export function gtk_range_set_range(in range: _, min: _, max: _): _;
   export function gtk_range_set_value(in range: _, value: _): _;
+  export function gtk_recent_manager_add_item(in manager: _, in uri: _): _;
+  export function gtk_recent_manager_get_default(): _ { borrowed; }
+  export function gtk_recent_manager_remove_item(in manager: _, in uri: _, error: null): _;
   export function gtk_scale_new_with_range(orientation: _, min: _, max: _, step: _): _ { unclaimed; }
   export function gtk_scrolled_window_get_vadjustment(in scrolled_window: _): _ { borrowed; }
   export function gtk_scrolled_window_get_vscrollbar(in scrolled_window: _): _ { borrowed; }

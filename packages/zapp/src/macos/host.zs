@@ -231,6 +231,15 @@ export class MacHost implements Host {
 
   function refreshDockMenu(): void {}   // AppKit asks each item as the menu opens
 
+  // macOS shows them in the Dock icon's menu, and gives a pick to openURLs.
+  function addRecentFile(in path: String): void {
+    WebKit.NSDocumentController.sharedDocumentController.noteNewRecentDocumentURL(WebKit.NSURL.fileURLWithPath(copy path));
+  }
+
+  function forgetRecentFiles(in paths: Array<String>): void {
+    WebKit.NSDocumentController.sharedDocumentController.clearRecentDocuments(null);
+  }
+
   function setGlobalShortcuts(inout this, in shortcuts: Array<Shortcut>, in titles: Array<String>, pressed: @thread(main) (index: usize) => void): Array<usize> {
     let keys = this.hotKeys;
     return keys.set(in shortcuts, pressed);

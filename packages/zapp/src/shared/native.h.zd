@@ -43,6 +43,8 @@ declare module "native.h" {
   export function zapp_tray_tip(in text: _): _;
   export function zapp_badge(in shown: _, in label: _): _;
   export function zapp_icon_menu(menu: _, in list: _): _;
+  export function zapp_recent_add(in path: _): _;
+  export function zapp_recent_forget(in path: _): _;
   export function zapp_menu_add(menu: _, parent: _, kind: _, in title: _, flags: _): _;
   export function zapp_menu_keys(menu: _, item: _, in shown: _, key: _, modifiers: _): _;
   export function zapp_menu_item(in title: _, flags: _): _;
