@@ -275,7 +275,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 WebKitGTK pages. It is written for Ubuntu 26.04 on Wayland and isn't complete.
 KDE Plasma 6.6 runs the same app, with two gaps: its task bar shows the badge
 from `app.dock` but not the items, and a global shortcut runs but can't bring a
-window forward, since KDE sends no activation token with it.
+window forward, since KDE sends no activation token with it. Cinnamon 6.4 runs
+it on X11, also with two gaps: it has no global shortcuts, and the tray's panel
+opens in the screen's top left corner.
 
 | Works | Not yet |
 |---|---|
