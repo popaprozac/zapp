@@ -41,6 +41,7 @@ internal class LinuxView {
   side: i32;                       // a popover's, or how a pressable is pressed
   grabbed: f32;                    // where in a divider the user has it, or a list's rows' height
   above: boolean;                  // it's over the views beside it
+  unseen: boolean;                 // a layer is, and a page in it draws on
   fromX: f64;                      // where in the window the pointer took it
   fromY: f64;
   goneX: f64;                      // and how far it has gone since
@@ -51,6 +52,9 @@ internal class LinuxPage {
   readonly content: gnome.GObject;   // its scripts, and what they post
   clicked: String;                   // the link just clicked in the page itself, not in a frame
   saves: boolean;                    // and that link has `download`
+  trouble: String;                   // why what it loads failed, or ""
+  stopped: boolean;                  // or it was stopped, or went elsewhere
+  wants: boolean;                    // the focus, once it shows
 }
 
 // A row GTK has made for a list. It shows one of the list's rows at a time.

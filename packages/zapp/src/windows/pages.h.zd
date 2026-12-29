@@ -14,6 +14,6 @@ declare module "pages.h" {
   }
   export function win_page_failed(in what: _, result: _): _;
   export function win_page_told(kind: _, window: _, view: _, number: _, in text: _): _;
-  export function win_page_says(window: _, view: _, in text: _): _;
+  export function win_page_says(kind: _, window: _, view: _, in text: _): _;
   export function win_page_ask(window: _, kind: _, in message: _, in start: _): _;
 }

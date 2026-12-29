@@ -57,6 +57,9 @@ internal class SharedPage {
   private asks: i32;
   private covered: Covered;   // by the window's buttons, as the page was told
   ended: Option<@thread(main) () => void>;   // in place of loading it again
+  loaded: Option<@thread(main) () => void>;
+  failed: Option<@thread(main) (in reason: String) => void>;
+  private again: boolean;   // it loads again since its process ended
 
   constructor(window: i32, view: usize, in entry: String, session: Option<BridgeSession>, settle: @thread(main) () => void) {
     this.window = window;
@@ -67,6 +70,9 @@ internal class SharedPage {
     this.asks = 0;
     this.covered = Covered();
     this.ended = Option.none;
+    this.loaded = Option.none;
+    this.failed = Option.none;
+    this.again = false;
     const base = resourceFolder();
     const cut = nameStart(in entry);
     this.folder = cut == 0 ? base : `${base}/${entry.copyBytes(0, cut - 1)}`;
@@ -208,11 +214,36 @@ internal class SharedPage {
   }
 
   // The page's process ended: the app's say, or it loads again.
-  function endedItself(): void {
+  function endedItself(inout this): void {
     const ended = this.ended;
     match (ended) {
       some(tell) => tell();
-      none => this.act(PageAction.reload);
+      none => {
+        if (this.again) {   // one that ends each time would load for ever
+          const reason = "Its web process keeps ending.";
+          this.fail(in reason);
+          return;
+        }
+        this.again = true;
+        this.act(PageAction.reload);
+      }
+    }
+  }
+
+  function loadedItself(inout this): void {
+    this.again = false;
+    const loaded = this.loaded;
+    match (loaded) {
+      some(tell) => tell();
+      none => {}
+    }
+  }
+
+  function fail(in reason: String): void {
+    const failed = this.failed;
+    match (failed) {
+      some(tell) => tell(in reason);
+      none => {}
     }
   }
 
@@ -224,6 +255,8 @@ internal class SharedPage {
       done(ScriptAnswer.failed("The page closed."));
     }
     this.ended = Option.none;
+    this.loaded = Option.none;
+    this.failed = Option.none;
     match (in this.session) {
       some(session) => {
         let live = session;

@@ -53,9 +53,17 @@ export function Places(props: PlacesProps): Sidebar {
     writeFileSync(
       join(app, "main.zx"),
       `@thread(main);
-import { App, Column, Text, View, signal } from "zapp";
+import { App, Column, Errored, Show, Text, View, signal } from "zapp";
 import { Window } from "zapp/window";
 import { Card, Places, Row } from "./card.zs";
+export function named(name: String): View {
+  const on = signal(true);
+  return (
+    <Errored fallback={(reason, retry) => <Text>{reason}</Text>}>
+      <Show when={on}><Column><Text>{name}</Text><Text>Also {name}</Text></Column></Show>
+    </Errored>
+  );
+}
 function main(): i32 {
   let app = App.create();
   const name = signal("Ada");

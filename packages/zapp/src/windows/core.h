@@ -28,7 +28,8 @@ enum { WIN_FETCHED = 200 };   // the dev server answered a page: devserver.h's, 
 typedef struct win_web win_web;   // page.h's
 typedef struct {
   int32_t kind, parent;    // parent -1: in the window itself
-  bool hidden, submits;    // hidden: a layer's
+  int32_t hidden;          // a layer's: ZAPP_HIDDEN's value
+  bool submits;
   bool menu;               // it has a context menu
   float x, y, width, height;
   float widest;            // a pop-up choice's width with any option chosen, once measured
@@ -172,7 +173,7 @@ static bool win_bar_leave(win_window *w);
 static bool win_focus_on(win_window *w, int32_t from, bool back);
 static bool win_waits(win_view *v);
 static bool win_web_focused(win_view *v);
-static bool win_web_made(win_view *v);
+static bool win_web_ready(win_view *v);
 static void win_web_focus(win_view *v);
 static void win_hear_loaded(win_window *w, int32_t view);
 static inline void zapp_focus(int32_t window, int32_t view, int32_t on);
@@ -434,7 +435,7 @@ static void win_paint_title(HWND handle) {
 
 // A page's message, told once WebView2's own event is over: until then no
 // event of any page comes, and a menu the message opens stays up for a while.
-typedef struct { int32_t window, view; wchar_t *text; } win_note;
+typedef struct { int32_t kind, window, view; wchar_t *text; } win_note;
 
 static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, LPARAM long_) {
   if (win_tray_heard(message, long_)) return 0;
@@ -457,7 +458,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       }
       else if (wide == ZAPP_MESSAGE) {
         win_note *note = (win_note *)long_;
-        win_tell(ZAPP_MESSAGE, note->window, note->view, note->text);
+        win_tell(note->kind, note->window, note->view, note->text);
         free(note->text);
         free(note);
       } else win_tell(ZAPP_LATER, 0, 0, NULL);
@@ -1022,7 +1023,8 @@ static inline void zapp_focus(int32_t window, int32_t view, int32_t on) {
   // A page takes it later, a control only once it's on screen, and the call
   // itself puts the window in front, which asks who has the focus.
   w->wants = view;
-  if (v->web) win_web_focus(v);
-  else if (win_waits(v)) win_hear_loaded(w, view);
+  if (v->web) {
+    if (win_web_ready(v)) win_web_focus(v);
+  } else if (win_waits(v)) win_hear_loaded(w, view);
   else if (!win_element_focus(v) || win_island_focus(w) >= 0) w->wants = -1;
 }

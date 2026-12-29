@@ -5,6 +5,7 @@ import objc from "std/objc";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { FocusReport, focusMoved } from "./focus.zs";
+import { putOff } from "./page.zs";
 
 // What a window keeps of a sheet.
 @thread(main)
@@ -71,6 +72,7 @@ class SheetWindow extends WebKit.NSWindow {
   // Focus in a sheet reports as the window's. Shared, as the window's: Esc
   // ends the sheet inside cancelOperation, and its views going call this.
   override function makeFirstResponder(in responder: WebKit.NSResponder | null): boolean as "makeFirstResponder:" {
+    if (putOff(in responder)) return false;
     const made = super.makeFirstResponder(responder);
     focusMoved(copy this.focus);
     return made;

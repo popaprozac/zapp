@@ -1,7 +1,7 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Box, Color, Column, Font, Icon, Image, ImageSource, List, Row, Show, Split, Symbol, SystemFont, Text, TextStyle, View, WebView, appVersion } from "zapp";
+import { Box, Button, Color, Column, Enter, Errored, Font, Icon, Image, ImageSource, List, Loading, Progress, ProgressKind, Row, Show, Split, Symbol, SystemFont, Text, TextStyle, View, WebView, animate, appVersion, signal } from "zapp";
 import { Bridge } from "zapp/bridge";
 import { MenuItem } from "zapp/menu";
 import { Sidebar, TitleBar, Window } from "zapp/window";
@@ -36,6 +36,7 @@ export struct TopicRow {
 // and its page loads again.
 export function mainWindow(bridge: Bridge): Window {
   const { picked, topic, window, page, size, fullscreen, minimized, zoomed, focused, pageZoom, last } = state.get();
+  const drawn = signal(false);
   return (
     <Window
       title="Kitchen Sink"
@@ -73,7 +74,18 @@ export function mainWindow(bridge: Bridge): Window {
             <Show when={topic.get() == "Web View"}>{webViewTopic()}</Show>
             <Show when={topic.get() == "Updates"}>{updatesTopic()}</Show>
           </Column>
-          <WebView entry="web/index.html" ref={page} inspectable zoom={pageZoom} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={bridge} />
+          <Errored
+            fallback={(reason, retry) => middle(
+              <Column style={{ gap: 10, alignX: Align.center }}>
+                <Text>The page couldn't load: {reason}</Text>
+                <Button onPress={retry()}>Try Again</Button>
+              </Column>
+            )}
+          >
+            <Loading until={drawn} enter={{ opacity: 0 }} fallback={middle(<Progress kind={ProgressKind.spinner} />)}>
+              <WebView entry="web/index.html" ref={page} onLoad={animate(() => drawn.set(true))} inspectable zoom={pageZoom} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} />
+            </Loading>
+          </Errored>
         </Split>
         <Row style={{ width: Length.grow(1), height: Length.fixed(1) }} box={Box({ background: hairline() })} />
         <Row style={{ width: Length.grow(1), height: Length.fixed(32), padding: Insets.axes(16, 0), gap: 8, alignY: Align.center }}>
@@ -124,4 +136,12 @@ function sidebarItems(): Array<MenuItem> {
     items.push(MenuItem.item({ title: move () => `Reset (count is ${shown})`, onSelect: move () => count.set(0) }));
   }
   return items;
+}
+
+function middle(content: View): View {
+  return (
+    <Column style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.center }}>
+      {content}
+    </Column>
+  );
 }

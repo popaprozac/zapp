@@ -29,6 +29,8 @@ enum {
   ZAPP_POPUP,         // the user opened zapp_event_text in a new window
   ZAPP_RETURNED,      // what zapp_page_ask's `number`, zapp_event_number, gave: JSON, "" for nothing
   ZAPP_ENDED,         // the page's process ended, which leaves it blank
+  ZAPP_LOADED,        // the page has loaded
+  ZAPP_UNLOADED,      // or couldn't start or load, for zapp_event_text
   ZAPP_LATER,         // after zapp_wake
   ZAPP_AWAKE,         // Z has work ready: call thread.drainMain. Only where zapp_watch gets a descriptor
   ZAPP_SYSTEM,        // the app in front, light or dark, or a display changed
@@ -73,8 +75,10 @@ enum {
 // the side of its parent a popover opens on: 0 above, 1 below, 2 left, 3 right.
 // ZAPP_CHECKED is what a screen reader says of a ZAPP_PRESS_CHECK or _SWITCH,
 // and whether what a ZAPP_PRESS_OPENS opens is open. ZAPP_ABOVE has a view over
-// those beside it, and at 0 in the order they were added again.
+// those beside it, and at 0 in the order they were added again. ZAPP_HIDDEN is
+// 1, or ZAPP_UNSEEN for a Loading's layer, where a page draws on.
 enum { ZAPP_ENABLED = 1, ZAPP_HIDDEN, ZAPP_ALIGN, ZAPP_LINES, ZAPP_SELECTABLE, ZAPP_SUBMITS, ZAPP_CLIPPED, ZAPP_FILLS, ZAPP_DRAGS, ZAPP_EDGE, ZAPP_CHECKED, ZAPP_ABOVE };
+enum { ZAPP_UNSEEN = 2 };
 
 // How a zapp_fade's speed changes: evenly, or slow at its start, its end or both.
 enum { ZAPP_LINEAR = 0, ZAPP_EASE_IN, ZAPP_EASE_OUT, ZAPP_EASE_IN_OUT };

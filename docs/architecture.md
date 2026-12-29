@@ -138,7 +138,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars | |
-| `WebView` with its bridge, storage, zoom, scripts, reload, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
+| `WebView` with its bridge, storage, zoom, scripts, reload, `onLoad`, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
@@ -290,7 +290,7 @@ opens in the screen's top left corner.
 | Windows: size and smallest size, title, state, full screen, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | Placing or centering a window, and a largest size: Wayland and GTK have neither |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars, in the title bar | |
-| `WebView` with its bridge, storage, zoom, scripts, reload, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
+| `WebView` with its bridge, storage, zoom, scripts, reload, `onLoad`, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
@@ -1544,7 +1544,8 @@ opens in the screen's top left corner.
   until `retry()` builds the child again. A value the child makes loads
   again with it; one made outside it stays failed until the app loads it
   again. A read reaches the nearest `Loading` or `Errored` around it, so one
-  of each covers every value in a screen:
+  of each covers every value in a screen. A `WebView` that can't load fails
+  into the nearest `Errored` too:
 
   ```tsx
   <Errored fallback={(reason, retry) => (
@@ -1558,6 +1559,29 @@ opens in the screen's top left corner.
     </Loading>
   </Errored>
   ```
+
+  `until`, a `() => boolean`, is one more thing a `Loading` waits for: its
+  child shows once what it reads has loaded and `until` is true, in either
+  order. That's for a view that says itself when it's ready, such as a page.
+  The page loads and draws at its real size behind the fallback, but doesn't
+  show, or take clicks or the keyboard. One that asks for the focus meanwhile,
+  as `autofocus` does on macOS or its `focused` signal, gets it as it shows:
+
+  ```tsx
+  const drawn = signal(false);
+  // …
+  <Loading until={drawn} fallback={<Splash />}>
+    <WebView entry="web/index.html" onLoad={drawn.set(true)} />
+  </Loading>
+  ```
+
+  `onLoad` runs once the page has loaded and drawn. A page that needs longer,
+  to fetch what it shows, sets a signal through its bridge instead. `Loading`
+  never gives up by itself: an app that wants a limit sets the signal after a
+  delay. The change is at once, or animated if the signal is set in `animate`;
+  the fallback then leaves with the look in `enter`, as a `Show`'s child does.
+  On Windows a page is a window of its own over the app's views, so nothing
+  can fade out over it.
 
   `Async` stays for one value's three states; these are for a screen of them.
 
@@ -1649,7 +1673,11 @@ opens in the screen's top left corner.
   `Each`, `Loading`, `Errored`, `Popover` and `Sheet`, one AppKit view. A
   `Loading`'s child goes in a layer, which has no AppKit view: the
   `NativeWindow` adds what's in it to the layer's parent and hides each of
-  those views while the layer is hidden.
+  those views while the layer is hidden. A view that holds a page isn't
+  hidden, since the page would get no frames: on macOS and Linux it stays at
+  an opacity nobody can see (`unseen` in `host.zs`), and on Windows the page's
+  window has an empty region. `arrangeWaits` gives it the frame it will have,
+  except in a scroll, a popover or a sheet, where it gets that as it shows.
 
   | View | AppKit | Default size |
   | --- | --- | --- |
@@ -1731,6 +1759,14 @@ opens in the screen's top left corner.
   settles after it; WebKit gives no reason. Without it, the macOS backend
   loads the page again, as Safari does; a page that ends its process again
   before that load finishes stays blank instead of looping.
+- A WebView's `onLoad` runs each time its page has loaded, after the page has
+  drawn a frame. A first load that fails (the app has no such file, the dev
+  server doesn't answer, the PC has no WebView2, or the process ends twice in
+  a row) goes to the nearest `Errored`, and the reason to the console; without
+  an `Errored` the view stays blank, or a `Loading` around it keeps its
+  fallback. After a page has loaded once, a later failure leaves what it showed.
+- On macOS a WebView shows only once its first page has drawn, so the window's
+  color is there until then, not WebKit's white.
 - `WebView`'s `zoom` (page zoom, as View > Zoom In in Safari; default 1) is
   reactive. Its other options are set once when the view is built:
   `inspectable` (Safari's Web Inspector can attach through its Develop menu;
@@ -1901,6 +1937,11 @@ const toasts = new Toasts();
     given by name, `title` or `props.title`, is copied, since the closure runs
     again and must keep its own; the copy of a Signal is the same signal.
     Inside a longer expression z asks for the copy: `on ? copy title : ""`.
+    A closure around that one, such as a `Show`'s child, starts with a copy
+    for each `copy` inside it, `const zx1_title = copy title;`, since it runs
+    again too. So `copy` is all a value needs, however deep it's used. Only
+    outside a closure can't two props copy one String: give the second its
+    own first, `const again = copy title;`.
     `enabled={flag}` and `enabled={flag.get()}` both work, and so does text,
     `<Text>{count} items</Text>`. A literal (`200`, `"Save"`, `true`,
     `Option.none`, `{ ... }`, `[ ... ]`) stays as written: none is a signal,

@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { columnMaps } from "../src/columns.ts";
+import { columnMaps, whereUsed } from "../src/columns.ts";
 import { loadContract } from "../src/zx.ts";
 import { fakeApp } from "./fake-z.ts";
 
@@ -253,6 +253,27 @@ test("z lsp's hover, definitions and colors land on the .zx", async () => {
   ].flat());
 });
 
+test("a name in nested markup is the one written, not zx's copy of it", async () => {
+  folder = fakeApp({});
+  const uri = `file://${join(folder, "app.zx")}`;
+  const text = "const a = (count: String) => <Label text={() => {\n  return of(\n    <Label text={count} />);\n}} />;\n";
+  const lsp = await start({ ...process.env, FAKE_Z_LSP: "1" });
+  const checked = lsp.diagnostics(uri, (all) => all.some((d) => d.source === "z"));
+  lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "zx", version: 1, text } } });
+  await checked;
+  const z = readFileSync(join(folder, "app.zs"), "utf8").split("\n");
+  expect(z[0]).toEndWith("{ const zx1_count = copy count;");
+  const position = { textDocument: { uri }, position: { line: 2, character: text.split("\n")[2]!.indexOf("count") + 1 } };
+  expect(await lsp.request("textDocument/hover", position)).toEqual({ contents: { kind: "markdown", value: `count at 0:${z[0]!.lastIndexOf("count")}` } });
+  expect(await lsp.request("textDocument/definition", position)).toEqual({ uri, range: { start: { line: 0, character: 11 }, end: { line: 0, character: 16 } } });
+});
+
+test("z's error about zx's copy of a name shows where the name is used", () => {
+  const z = "move () => { const zx3_n = copy n; return A({ a: move () => { const zx1_n = copy zx3_n; return B(copy zx1_n); } }); }";
+  expect(whereUsed(z, z.indexOf("copy n;") + 5)).toBe(z.lastIndexOf("zx1_n"));
+  expect(whereUsed(z, z.indexOf("return"))).toBe(z.indexOf("return"));
+});
+
 test("a closing tag takes its tag's colors, on its own line too", async () => {
   folder = fakeApp({});
   const uri = `file://${join(folder, "app.zx")}`;
@@ -285,6 +306,11 @@ test("columns map through the text zx adds", () => {
   expect(columnMaps(source, read).toSource[read.indexOf("count")]).toBe(source.indexOf("count"));
   const written = "const a = <Label>{copy count}</Label>;";
   expect(columnMaps(written, read).toSource[read.indexOf("copy")]).toBe(written.indexOf("copy"));
+  // Nor do the copies a closure starts with.
+  const inside = "<Show when={on}><Label>{name}</Label></Show>";
+  const copied = "Show({ when: move () => zxRead(copy on), child: move () => { const zx1_name = copy name; return Label({ text: move () => zxRead(copy zx1_name) }); } })";
+  expect(columnMaps(inside, copied).toSource[copied.lastIndexOf("name")]).toBe(inside.indexOf("name"));
+  expect(columnMaps(inside, copied).toSource[copied.indexOf("Label")]).toBe(inside.indexOf("Label"));
 });
 
 const z = Bun.which("z", { PATH: path ?? "" });

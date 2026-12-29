@@ -8,7 +8,7 @@ import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { BridgeSession } from "../bridge.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
-import { PageSpec, WebStorage } from "../host.zs";
+import { PageSpec, WebStorage, drawnScript, scriptBody, unseen } from "../host.zs";
 import { NavigationPolicy, NavigationRequest, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { storeId } from "../storage.zs";
 import { Covered, coveredScript, sameCovered } from "../titlebar.zs";
@@ -55,6 +55,8 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
     navigation: Option.none,
     ui: Option.none,
     ended: Option.none,
+    loaded: Option.none,
+    failed: Option.none,
     covered: Covered(),
   });
   match (session) {
@@ -123,18 +125,113 @@ internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebView
 // A page's WebView. WebKit's own context menu loses Back/Forward, which would
 // navigate the app's page away, and Reload outside dev mode.
 @thread(main)
-class PageWebView extends WebKit.WKWebView {
+internal class PageWebView extends WebKit.WKWebView {
   private dev: boolean;
+  private drawn: boolean;   // its first page has: until then it's WebKit's white, or dark gray, over the window's color
+  private waits: boolean;   // in a hidden layer
+  private asked: boolean;   // for the keyboard meanwhile
+  private shield: WebKit.NSView | null;
 
   constructor(frame: WebKit.NSRect, configuration: WebKit.WKWebViewConfiguration, dev: boolean) {
     super.initWithFrame(frame, configuration: configuration);
     this.dev = dev;
+    this.drawn = false;
+    this.waits = false;
+    this.asked = false;
+    this.shield = null;
+  }
+
+  // How much of it shows.
+  function shows(): f64 {
+    return this.drawn && !this.waits ? 1.0 : unseen;
+  }
+
+  function hasDrawn(): boolean {
+    return this.drawn;
+  }
+
+  function shieldView(): WebKit.NSView | null {
+    return this.shield;
+  }
+
+  // These only keep what they're given, as FlippedView's do.
+  function draw(inout this): void {
+    this.drawn = true;
+  }
+
+  function wait(inout this, waits: boolean, shield: WebKit.NSView | null): void {
+    this.waits = waits;
+    this.shield = shield;
+  }
+
+  function isWaiting(): boolean {
+    return this.waits;
+  }
+
+  function ask(inout this, asked: boolean): void {
+    this.asked = asked;
+  }
+
+  function hasAsked(): boolean {
+    return this.asked;
+  }
+
+  override function acceptsFirstResponder(): boolean as "acceptsFirstResponder" {
+    return !this.waits;
   }
 
   override function willOpenMenu(in menu: WebKit.NSMenu, in event: WebKit.NSEvent): void as "willOpenMenu:withEvent:" {
     super.willOpenMenu(menu, withEvent: event);
     dropPageNavigation(in menu, this.dev);
   }
+}
+
+// Has a page draw on unseen, out of reach of the mouse, the keyboard and
+// accessibility, or show again. WebKit stops the frames of a hidden one.
+@thread(main)
+internal function holdPage(view: PageWebView, waits: boolean): void {
+  const old = view.shieldView();
+  if (waits == (old != null)) return;
+  let shield: WebKit.NSView | null = null;
+  if (waits) {
+    const made = new Shield(view.bounds);
+    made.autoresizingMask = WebKit.NSViewWidthSizable | WebKit.NSViewHeightSizable;
+    view.addSubview(made);
+    shield = made;
+  } else if (old != null) old.removeFromSuperview();
+  let page = view;
+  page.wait(waits, shield);
+  view.alphaValue = view.shows();
+  view.accessibilityHidden = waits;
+  if (waits || !view.hasAsked()) return;
+  page.ask(false);
+  const window = view.window;
+  if (window != null) window.makeFirstResponder(view);
+}
+
+// Whether `responder` is a page that waits, which gets the keyboard as it
+// shows. WebKit asks for it when the page's script or `autofocus` does,
+// whatever acceptsFirstResponder answers.
+@thread(main)
+internal function putOff(in responder: WebKit.NSResponder | null): boolean {
+  if (!(responder instanceof PageWebView)) return false;
+  if (!responder.isWaiting()) return false;
+  let page = responder;
+  page.ask(true);
+  return true;
+}
+
+// Over a page that waits: takes the mouse and does nothing with it.
+@thread(main)
+class Shield extends WebKit.NSView {
+  constructor(frame: WebKit.NSRect) {
+    super.initWithFrame(frame);
+  }
+
+  override function mouseDown(in event: WebKit.NSEvent): void as "mouseDown:" {}
+  override function rightMouseDown(in event: WebKit.NSEvent): void as "rightMouseDown:" {}
+  override function otherMouseDown(in event: WebKit.NSEvent): void as "otherMouseDown:" {}
+  override function scrollWheel(in event: WebKit.NSEvent): void as "scrollWheel:" {}
 }
 
 // A WebView's page: its files, its delegates, and its bridge session when it
@@ -150,7 +247,25 @@ internal class Page {
   navigation: Option<objc.Adapter<WebKit.WKNavigationDelegate>>;
   ui: Option<objc.Adapter<WebKit.WKUIDelegate>>;
   ended: Option<@thread(main) () => void>;   // the app's onProcessEnded, in place of loading again
+  loaded: Option<@thread(main) () => void>;
+  failed: Option<@thread(main) (in reason: String) => void>;
   covered: Covered;   // by the window's buttons, as the page was told
+
+  // Shows the page once it has drawn for the first time.
+  function show(): void {
+    if (this.view.hasDrawn()) return;
+    let view = this.view;
+    view.draw();
+    view.alphaValue = view.shows();
+  }
+
+  function fail(in reason: String): void {
+    this.show();
+    match (this.failed) {
+      some(tell) => tell(in reason);
+      none => {}
+    }
+  }
 
   // Gives the page its bridge session and the message handler.
   function connect(inout this, session: BridgeSession, settle: @thread(main) () => void): void {
@@ -291,14 +406,68 @@ class Navigation implements WebKit.WKNavigationDelegate {
       failure(error) => {}
     }
     let restart = this.restart;
-    if (restart.reloading) return;
+    if (restart.reloading) {
+      const reason = "Its web process keeps ending.";
+      this.fail(in reason);
+      return;
+    }
     restart.reloading = true;
     webView.reload();
+  }
+
+  // A document has come in: the page shows once that has drawn.
+  function committed(in webView: WebKit.WKWebView, in navigation: WebKit.WKNavigation): void as "webView:didCommitNavigation:" {
+    const link = this.page;
+    const upgraded = attempt link.upgrade();
+    match (upgraded) {
+      success(page) => {
+        if (page.view.hasDrawn()) return;
+        const script = drawnScript;
+        webView.callAsyncJavaScript(scriptBody(in script), arguments: null, inFrame: null, inContentWorld: WebKit.WKContentWorld.pageWorld, completionHandler: move (result, error): void => page.show());
+      }
+      failure(error) => {}
+    }
   }
 
   function finished(in webView: WebKit.WKWebView, in navigation: WebKit.WKNavigation): void as "webView:didFinishNavigation:" {
     let restart = this.restart;
     restart.reloading = false;
+    const link = this.page;
+    const upgraded = attempt link.upgrade();
+    match (upgraded) {
+      success(page) => match (page.loaded) {
+        some(tell) => tell();
+        none => {}
+      }
+      failure(error) => {}
+    }
+  }
+
+  function refused(in webView: WebKit.WKWebView, in navigation: WebKit.WKNavigation, in error: WebKit.NSError): void as "webView:didFailProvisionalNavigation:withError:" {
+    this.stopped(in error);
+  }
+
+  function broke(in webView: WebKit.WKWebView, in navigation: WebKit.WKNavigation, in error: WebKit.NSError): void as "webView:didFailNavigation:withError:" {
+    this.stopped(in error);
+  }
+
+  private function stopped(in error: WebKit.NSError): void {
+    const domain: String = error.domain;
+    const code = error.code;
+    // Another load took its place, or navigationPolicy sent it elsewhere.
+    if (code == -999 || (domain == "WebKitErrorDomain" && code == 102)) return;
+    const said: String = error.localizedDescription;
+    const reason = domain == "zapp" && code == 404 ? "The app has no such file." : said;
+    this.fail(in reason);
+  }
+
+  private function fail(in reason: String): void {
+    const link = this.page;
+    const upgraded = attempt link.upgrade();
+    match (upgraded) {
+      success(page) => page.fail(in reason);
+      failure(error) => {}
+    }
   }
 
   function decide(

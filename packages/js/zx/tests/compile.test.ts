@@ -146,6 +146,35 @@ test("element children fill the one children, builder, or view field", () => {
   expect(zx("<Window title={t}>\n  <Spacer />\n</Window>")).toBe("Window({ title: move () => zxRead(copy t), content:\n  Spacer({}),\n})");
 });
 
+test("a closure starts with a copy of each value a closure inside it copies", () => {
+  expect(zx("<Show when={on}><Text>{name}</Text></Show>")).toBe(
+    "Show({ when: move () => zxRead(copy on), child: move () => { const zx1_name = copy name; return Text({ value: move () => zxRead(copy zx1_name) }); } })",
+  );
+  // At every level, and one for each that takes it.
+  expect(zx("<Show when={on}><Scroll><Show when={off}><Button title={props.title} onPress={save(copy props)} /></Show></Scroll></Show>")).toBe(
+    "Show({ when: move () => zxRead(copy on), child: move () => { const zx3_off = copy off; const zx4_props = copy props; const zx5_props = copy props; return Scroll({ content: " +
+      "Show({ when: move () => zxRead(copy zx3_off), child: move () => { const zx1_props = copy zx4_props; const zx2_props = copy zx5_props; return " +
+      "Button({ title: move () => zxRead(copy zx1_props.title), onPress: move () => save(copy zx2_props) }); } }) }); } })",
+  );
+  // Also in a closure as written, with its lines kept.
+  expect(zx("<Pressable onPress={f()}>{(state) => {\n  return <Text>{name}</Text>;\n}}</Pressable>")).toBe(
+    "Pressable({ onPress: move () => f(), content: move (state) => { const zx1_name = copy name;\n  return Text({ value: move () => zxRead(copy zx1_name) });\n} })",
+  );
+  expect(zx("<Pressable onPress={f()}>{(state) => <Text>{name}</Text> // why\n}</Pressable>")).toContain("// why\n; }");
+});
+
+test("a closure copies nothing it has or doesn't capture", () => {
+  const same = (source: string) => expect(zx(source)).not.toContain("const zx");
+  same("<Text>{name}</Text>");
+  same('<Show when={copy on}><Text color={c()}>copy that</Text></Show>');
+  same("<Show when={on}>{row(copy name)}</Show>");
+  same("<Pressable onPress={f()}>{(state) => <Text>{state}</Text>}</Pressable>");
+  same("<Pressable onPress={f()}>{(state) => { const { label } = of(state); return <Text>{label}</Text>; }}</Pressable>");
+  same("<Show when={on}><Button title={t()} onPress={() => { n = n + 1; save(copy n); }} /></Show>");
+  same("<Show when={on}><Text>{this.name}</Text></Show>");
+  same('import { limits } from "./limits.zs";\nconst top = "Top";\nfunction a(): View {\n  return <Show when={on}><Text>{limits.most} {top}</Text></Show>;\n}\n');
+});
+
 test("a tag's type arguments go on the struct, as in TSX", () => {
   expect(zx("<Each<i32> items={all} key={(in n) => `${n}`}>{n => <Text>{n()}</Text>}</Each>")).toBe(
     "Each<i32>({ items: move () => zxRead(copy all), key: move (in n) => `${n}`, view: move (n) => Text({ value: move () => zxRead(n()) }) })",

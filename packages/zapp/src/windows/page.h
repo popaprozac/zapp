@@ -8,6 +8,7 @@ struct win_web {
   HWND handle, shade;               // the shade is over it while a sheet is open
   int32_t window, view;
   bool made;                        // it has its WebView2
+  bool waits;                       // it draws on unseen
   RECT place, shows;                // the part of it that nothing around it cuts off
 };
 static win_page_listener win_pages;
@@ -98,7 +99,7 @@ static inline int32_t win_page_made(int32_t window, int32_t view, int32_t made) 
   if (!p) return 0;
   p->made = made;
   if (made) win_webs_place(win_find(window), true);
-  return win_find(window)->wants == view;
+  return win_find(window)->wants == view && !p->waits;
 }
 static inline int32_t win_page_told(int32_t kind, int32_t window, int32_t view, double number, const char *text) {
   wchar_t *wide = win_wide(text);
@@ -107,9 +108,9 @@ static inline int32_t win_page_told(int32_t kind, int32_t window, int32_t view, 
   return answer;
 }
 // The two that are told once the current event is over.
-static inline void win_page_says(int32_t window, int32_t view, const char *text) {
+static inline void win_page_says(int32_t kind, int32_t window, int32_t view, const char *text) {
   win_note *note = malloc(sizeof *note);
-  *note = (win_note){ window, view, win_wide(text) };
+  *note = (win_note){ kind, window, view, win_wide(text) };
   PostMessageW(win_app, WM_APP, ZAPP_MESSAGE, (LPARAM)note);
 }
 static inline void win_page_ended(int32_t window, int32_t view) {
@@ -194,9 +195,10 @@ static inline HRESULT win_browser_start(ICoreWebView2CreateCoreWebView2Environme
   if (!create) {
     // Told from a thread of its own: this one is in the middle of making a window.
     static const win_part browser = { L"Microsoft Edge WebView2", L"https://go.microsoft.com/fwlink/p/?LinkId=2124703" };
-    fprintf(stderr, "This PC has no WebView2, so pages stay empty\n");
-    CloseHandle(CreateThread(NULL, 0, win_lacks, (void *)&browser, 0, NULL));
-    return S_OK;
+    static bool told;   // once: each page tries again
+    if (!told) CloseHandle(CreateThread(NULL, 0, win_lacks, (void *)&browser, 0, NULL));
+    told = true;
+    return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
   }
   wchar_t data[2048];
   win_data_folder(data);
@@ -210,6 +212,18 @@ static void win_web_add(win_window *w, int32_t view) {
   p->window = w->number;
   p->view = view;
   w->views[view].web = p;
+}
+
+// Whether a page draws on unseen, as in a Loading.
+static bool win_web_waits(win_window *w, int32_t view) {
+  bool waits = false;
+  for (int32_t at = w->views[view].parent; at >= 0; at = w->views[at].parent) {
+    if (win_presents(w->views[at].kind)) return false;
+    if (w->views[at].kind != ZAPP_LAYER || !w->views[at].hidden) continue;
+    if (w->views[at].hidden != ZAPP_UNSEEN) return false;   // such as a tab that isn't selected
+    waits = true;
+  }
+  return waits;
 }
 
 // Puts each page's window over its view, and cuts it out of the island,
@@ -238,7 +252,8 @@ static void win_webs_place(win_window *w, bool changed) {
     p->place = place;
     p->shows = shows;
     changed = true;
-    bool hidden = win_covered(w, w->web_views[i], false);
+    bool waited = p->waits, waits = p->waits = win_web_waits(w, w->web_views[i]);
+    bool hidden = win_covered(w, w->web_views[i], false) && !waits;
     HWND after = w->caption ? w->caption : HWND_TOP;   // the window's own buttons stay over it
     SetWindowPos(p->handle, after, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     bool shaded = win_sheet_front(w) >= 0;
@@ -253,13 +268,15 @@ static void win_webs_place(win_window *w, bool changed) {
       DestroyWindow(p->shade);
       p->shade = NULL;
     }
-    // A window of its own, so nothing around it cuts it.
+    // A window of its own, so nothing around it cuts it. WebView2 stops the
+    // frames of a hidden one, not of one with nothing of it left.
     OffsetRect(&shows, -place.left, -place.top);
-    SetWindowRgn(p->handle, EqualRect(&place, &p->shows) ? NULL : CreateRectRgnIndirect(&shows), TRUE);
+    SetWindowRgn(p->handle, waits ? CreateRectRgn(0, 0, 0, 0) : EqualRect(&place, &p->shows) ? NULL : CreateRectRgnIndirect(&shows), TRUE);
     if (p->shade) SetWindowRgn(p->shade, EqualRect(&place, &p->shows) ? NULL : CreateRectRgnIndirect(&shows), TRUE);
     if (p->shade) SetWindowPos(p->shade, after, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     win_page_tell(p, WIN_PAGE_SIZED, place.right - place.left, place.bottom - place.top);
     win_page_tell(p, WIN_PAGE_SHOWS, !hidden, 0);
+    if (waited && !waits && w->wants == w->web_views[i]) win_web_focus(v);
   }
   if (!changed || !w->bridge) return;
   HRGN region = CreateRectRgn(0, 0, INT16_MAX, INT16_MAX);   // cuts nothing off at any size
@@ -296,7 +313,7 @@ static bool win_web_focused(win_view *v) {
   HWND focused = GetFocus();
   return v->web && focused && (focused == v->web->handle || IsChild(v->web->handle, focused));
 }
-static bool win_web_made(win_view *v) { return v->web->made; }
+static bool win_web_ready(win_view *v) { return v->web->made && !v->web->waits; }
 static void win_web_focus(win_view *v) { win_page_tell(v->web, WIN_PAGE_FOCUS, 0 /* Programmatic */, 0); }
 static void win_web_close(win_view *v) {
   win_web *p = v->web;

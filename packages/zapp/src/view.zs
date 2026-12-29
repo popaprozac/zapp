@@ -3,13 +3,14 @@
 // zapp.zs exports them.
 
 import { Channel, OneshotSender } from "std/channel";
+import console from "std/console";
 import { Map } from "std/collections";
 import math from "std/math";
 import { thread } from "std/thread";
 import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
+import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Drag } from "./drag.zs";
 import { mostSpeed } from "./motion.zs";
@@ -452,13 +453,16 @@ export struct Async implements View {
 // like Solid's <Loading>. The child is built at once, hidden: a read in it
 // that waits for a value (`try x.get()` of an AsyncValue or AsyncMemo still
 // loading) holds the fallback up. A read whose load failed doesn't; put an
-// Errored around the Loading for that. Only the first load waits: after it
-// the child stays, and `pending`, if given, is true while a read in it waits
-// again. Adds no view, like Show.
+// Errored around the Loading for that. With `until`, the child waits for that
+// to be true too, for what isn't a read, such as a page. Only the first load
+// waits: after it the child stays, and `pending`, if given, is true while a
+// read in it waits again. Adds no view, like Show.
 @thread(main)
 export struct Loading implements View {
   child: @thread(main) () => View;
   fallback: @thread(main) () => View;
+  until?: @thread(main) () => boolean;
+  enter?: Enter;                         // how the fallback goes, under animate(), from over the child; at once when unset
   pending?: Signal<boolean>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -470,15 +474,21 @@ export struct Loading implements View {
     const inner = Node.fragment();
     const child = tree.mountUnder(boundary, this.child, layer, inner, 0);
     const state = new Waiting({ fallback: new Showing({ mounted: Option.none, left: Option.none }), shown: false, quiet: false });
-    const look = rt.signal<u64>(0);
+    const looks = rt.signal<u64>(0);
     const link = weak tree;
     const fallback = this.fallback;
+    const until = this.until;
+    const look = copy this.enter;
     const pending = this.pending;
     const holder = fragment;
     const waiting = state;
     tree.addEffect(move (): void => {
-      const loading = boundary.isLoading();
-      const looked = look.get();
+      const met = match (until) {
+        some(says) => says();
+        none => true;
+      };
+      const loading = boundary.isLoading() || !(met || waiting.shown);
+      const looked = looks.get();
       let now = waiting;
       if (now.shown) {
         match (in pending) {
@@ -494,19 +504,30 @@ export struct Loading implements View {
         success(live) => {
           let window = live;
           let shows = now.fallback;
+          // The child fills what the Loading does, as its fallback will.
+          const filled = holder.style();
+          let first = child.node;
+          first.fill(filled.width, filled.height);
           if (loading) {
             now.quiet = false;
-            if (!shows.shown()) shows.mounted = Option.some(window.mountLater(fallback, parent, holder, 0));
+            if (shows.shown()) return;
+            const stands = window.mountLater(fallback, parent, holder, 0);
+            window.wait(holder, stands.node, inner);
+            shows.mounted = Option.some(stands);
             return;
           }
           // Nothing waits: look once more, after the effects this look's flush
           // made, since what the child mounts as it runs may wait too.
           if (!now.quiet) {
             now.quiet = true;
-            look.update((in count: u64): u64 => count + 1);
+            looks.update((in count: u64): u64 => count + 1);
             return;
           }
-          shows.hide(inout window);
+          window.endWait(inner);
+          match (in look) {
+            some(goes) => shows.leave(inout window, Option.some(copy goes));
+            none => shows.hide(inout window);
+          }
           let into = holder;
           into.append(inner);
           window.native.setLayerHidden(layer, false);
@@ -525,6 +546,7 @@ export struct Loading implements View {
           success(live) => {
             let window = live;
             let shows = gone.fallback;
+            window.endWait(inner);
             shows.hide(inout window);
             window.unmount(in child);
             window.removeViews(layer);
@@ -2389,6 +2411,10 @@ export struct WebView implements View {
   userAgentSuffix?: String;        // added to the end of WebKit's: "MyApp/1.0"
   storage: WebStorage = WebStorage.shared;   // cookies, localStorage, IndexedDB and cache; set when it's made
   ref?: WebViewRef;                // reload, back, forward and scripts, from native code
+  // Runs each time the page has loaded and drawn; then Zapp settles. A page
+  // that can't start or load, and never has, fails as a read in it would: an
+  // Errored around it shows its fallback, whose retry() loads it again.
+  onLoad?: @thread(main) () => void;
   // Runs when the page's web process ends (it crashed, or macOS reclaimed
   // it), which leaves the view blank; then Zapp settles. Without it, Zapp
   // loads the page again. With it, the app chooses: ref.reload(), or other
@@ -2417,6 +2443,8 @@ export struct WebView implements View {
     const node = tree.leaf(page, measureNothing(), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     tree.bindPageZoom(page, this.zoom);
     tree.bindFocus(page, this.focused);
+    tree.paged = true;
+    this.followLoads(inout tree, page);
     match (this.onProcessEnded) {
       some(ended) => {
         const run = ended;
@@ -2445,6 +2473,61 @@ export struct WebView implements View {
     }
     return node;
   }
+
+  // Runs onLoad, and has a page that couldn't load fail as a read does.
+  private function followLoads(inout tree: WindowTree, page: ViewId): void {
+    const rt = tree.runtime();
+    const loads = new Loads({ once: false, gone: false });
+    const trouble = rt.signal("");
+    const link = weak tree;
+    const settle = tree.settle;
+    const onLoad = this.onLoad;
+    const entry = copy this.entry;
+    const seen = loads;
+    tree.native.setPageLoads(page, move (): void => {
+      let now = seen;
+      now.once = true;
+      match (onLoad) {
+        some(run) => {
+          const script = drawnScript;
+          const upgraded = attempt link.upgrade();
+          match (upgraded) {
+            success(window) => window.native.evaluateScript(page, in script, move (answer: ScriptAnswer): void => {
+              if (now.gone) return;   // whatever it answers, the page has loaded
+              run();
+              settle();
+            });
+            failure(error) => {}
+          }
+        }
+        none => {}
+      }
+    }, move (in reason: String): void => {
+      if (loads.once) return;   // what it showed stays
+      console.error(`Couldn't load ${entry}: ${reason}`);
+      trouble.set(copy reason);
+      settle();
+    });
+    tree.addEffect(move (): void => {
+      const reason = trouble.get();
+      if (reason != "") throw NotReady.failed(copy reason);
+    });
+    // Never re-runs: its cleanup runs when the views around it go.
+    const ends = loads;
+    tree.addEffect(move (): void => {
+      rt.onCleanup(move (): void => {
+        let now = ends;
+        now.gone = true;
+      });
+    });
+  }
+}
+
+// Whether a page has loaded, and whether its view is gone.
+@thread(main)
+class Loads {
+  once: boolean;
+  gone: boolean;
 }
 
 // What a page's script threw, or why it didn't run.

@@ -184,6 +184,13 @@ test("z's locations in a generated file point at the .zx line", () => {
   expect(sourceLocations("  ::: other.zs:3:1", files, "/app")).toBe("  ::: other.zs:3:1");
 });
 
+test("what z says of zx's copy of a name is about the line that uses it", () => {
+  app({ "main.zs": "move () => { const zx2_nme = copy nme; return Scroll({ child:\n move () => { const zx1_nme = copy zx2_nme; return Text({\n  value: zxRead(copy zx1_nme) }); } }); }\n" });
+  const files = new Map([[join(folder, "main.zs"), join(folder, "main.zx")]]);
+  expect(sourceLocations("main.zs:1:36: error: unknown name nme", files, folder)).toBe("main.zx:3 (main.zs:1:36): error: unknown name nme");
+  expect(sourceLocations('main.zs:2:52: error: no field "a" in zx1_nme', files, folder)).toBe('main.zx:2 (main.zs:2:52): error: no field "a" in nme');
+});
+
 test("a generated file's path may have spaces, or be relative to the folder", () => {
   const files = new Map([["/My Apps/notes/main.zs", "/My Apps/notes/main.zx"]]);
   expect(sourceLocations("/My Apps/notes/main.zs:9:4: error", files, "/My Apps/notes")).toBe(

@@ -4,6 +4,7 @@
 
 import { Once, OnceLifetime, OnceState } from "std/sync";
 import names from "../shared/names.h";
+import { refusal } from "../shared/files.zs";
 import host from "./pages.h";
 import { answerText } from "./texts.zs";
 import WebView2 from "./webview2.h";
@@ -20,6 +21,8 @@ const BROWSER_ENDED: i32 = 0;        // which of its processes ended
 const PAGE_ENDED: i32 = 1;
 
 const NO_INTERFACE: i32 = -2147467262;
+const NOT_FOUND: i32 = -2147024894;   // what win_browser_start gives with no WebView2
+const STOPPED: i32 = 14;   // COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
 
 class WindowsPage {
   readonly window: i32;
@@ -34,6 +37,8 @@ class WindowsPage {
   address: String;
   start: String;             // the document-start script
   startId: String;           // and WebView2's id for it, "" before there is one
+  going: String;             // what it loads
+  missing: boolean;          // which the app doesn't have
   zoom: f64;
   opening: boolean;
   closed: boolean;
@@ -60,6 +65,7 @@ class Browsers {
   alone: i32;                // how many pages in memory there have been
   waits: i32;                // closed ones whose profile isn't deleted yet
   asked: Option<WebView2.ICoreWebView2WebResourceRequestedEventArgs>;   // the request zapp_answer is for
+  missing: boolean;          // and the app has no file for it
   questions: Array<Question>;
   life: Option<OnceLifetime<Browsers>>;   // its own: it stays for as long as the app runs
 }
@@ -71,7 +77,7 @@ function browsers(): Browsers {
 }
 
 function openBrowsers(): void {
-  const made = new Browsers({ pages: Array<WindowsPage>(), environment: null, started: false, count: 0, alone: 0, waits: 0, asked: Option.none, questions: Array<Question>(), life: Option.none });
+  const made = new Browsers({ pages: Array<WindowsPage>(), environment: null, started: false, count: 0, alone: 0, waits: 0, asked: Option.none, missing: false, questions: Array<Question>(), life: Option.none });
   let kept = made;
   kept.life = Option.some(root.initialize(move made));
   host.win_page_listen((what, window, view, first, second) => heard(what, window, view, first, second));
@@ -109,16 +115,35 @@ function startBrowser(): void {
   if (all.started) return;
   all.started = true;
   all.count = all.count + 1;
-  report("start WebView2", attempt host.win_browser_start((status, made) => {
+  match (attempt host.win_browser_start((status, made) => {
     if (status < 0 || made == null) {
-      host.win_page_failed("start WebView2", status);
+      unstarted(status);
       return;
     }
     let all = browsers();
     all.environment = copy made;
     const pages = copy all.pages;
     for (const page of pages) { open(page); }
-  }));
+  })) {
+    success => {}
+    failure(status) => unstarted(status);
+  }
+}
+
+// WebView2 didn't start: no page can open. The next page made tries again.
+function unstarted(status: WebView2.HRESULT): void {
+  let all = browsers();
+  all.started = false;
+  const pages = copy all.pages;
+  for (const page of pages) {
+    if (page.controller == null && !page.closed) fail(page, "start WebView2", status);
+  }
+}
+
+function fail(page: WindowsPage, in what: String, status: WebView2.HRESULT): void {
+  host.win_page_failed(what, status);
+  const lacks = status == NOT_FOUND;
+  host.win_page_says(names.ZAPP_UNLOADED, page.window, page.view, lacks ? "This PC has no WebView2." : `Windows couldn't ${what}.`);
 }
 
 function open(page: WindowsPage): void {
@@ -128,7 +153,10 @@ function open(page: WindowsPage): void {
   if (own.opening || environment == null) return;
   own.opening = true;   // once: WebView2 can be ready before win_browser_start returns
   own.browser = all.count;
-  report("start a page", attempt ask(page, environment));
+  match (attempt ask(page, environment)) {
+    success => {}
+    failure(status) => fail(page, "start a page", status);
+  }
 }
 
 function ask(page: WindowsPage, in environment: WebView2.ICoreWebView2Environment): void throws WebView2.HRESULT {
@@ -149,11 +177,14 @@ function ask(page: WindowsPage, in environment: WebView2.ICoreWebView2Environmen
 
 function made(page: WindowsPage, status: WebView2.HRESULT, in controller: WebView2.ICoreWebView2Controller | null): void {
   if (status < 0 || controller == null) {
-    host.win_page_failed("make a page", status);
+    if (!page.closed) fail(page, "make a page", status);
     return;
   }
   if (page.closed) report("close a page", attempt controller.Close());
-  else report("open a page", attempt show(page, controller));
+  else match (attempt show(page, controller)) {
+    success => {}
+    failure(status) => fail(page, "open a page", status);
+  }
 }
 
 function show(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller): void throws WebView2.HRESULT {
@@ -219,12 +250,16 @@ function listen(page: WindowsPage, in controller: WebView2.ICoreWebView2Controll
     const source = try args.get_Source();
     if (!source.startsWith("zapp://app/")) return;
     const text = try args.TryGetWebMessageAsString();
-    host.win_page_says(page.window, page.view, text);
+    host.win_page_says(names.ZAPP_MESSAGE, page.window, page.view, text);
   });
   try core.add_NavigationStarting(move (sender, args): void throws WebView2.HRESULT => {
     const address = try args.get_Uri();
+    let own = page;
+    own.going = copy address;
+    own.missing = false;
     if (host.win_page_told(names.ZAPP_NAVIGATE, page.window, page.view, 0, address) != 0) try args.put_Cancel(true);
   });
+  try core.add_NavigationCompleted(move (sender, args): void throws WebView2.HRESULT => { try navigated(page, args); });
   try core.add_NewWindowRequested(move (sender, args): void throws WebView2.HRESULT => {
     try args.put_Handled(true);   // no window of WebView2's own
     const address = try args.get_Uri();
@@ -249,15 +284,30 @@ function listen(page: WindowsPage, in controller: WebView2.ICoreWebView2Controll
   });
 }
 
+function navigated(page: WindowsPage, in args: WebView2.ICoreWebView2NavigationCompletedEventArgs): void throws WebView2.HRESULT {
+  if (try args.get_IsSuccess()) {
+    host.win_page_says(names.ZAPP_LOADED, page.window, page.view, "");
+    return;
+  }
+  const error = try args.get_WebErrorStatus();
+  if (error == STOPPED) return;   // another took its place, or navigationPolicy sent it elsewhere
+  // WebView2 doesn't say which status a zapp:// address was answered with.
+  const reason = page.missing ? refusal(404) : error == 0 ? "The answer was an error." : `WebView2 couldn't load it, error ${error}.`;
+  host.win_page_says(names.ZAPP_UNLOADED, page.window, page.view, reason);
+}
+
 function requested(page: WindowsPage, in args: WebView2.ICoreWebView2WebResourceRequestedEventArgs): void throws WebView2.HRESULT {
   const request = try args.get_Request();
   const address = try request.get_Uri();
   let all = browsers();
   const before = copy all.asked;
   all.asked = Option.some(copy args);
+  all.missing = false;
   host.win_page_told(names.ZAPP_REQUEST, page.window, page.view, 0, address);
   answerPage("", "text/plain");   // if nothing answered
   all.asked = before;
+  let own = page;
+  if (all.missing && address == page.going) own.missing = true;
 }
 
 // The request being told, which gets one answer.
@@ -289,6 +339,8 @@ function answer(in environment: WebView2.ICoreWebView2Environment, in asked: Web
       try asked.put_Response(found);
     }
     none => {
+      let all = browsers();
+      all.missing = true;
       const missing = try environment.CreateWebResourceResponse(null, 404, "Not Found", headers);
       try asked.put_Response(missing);
     }
@@ -385,7 +437,7 @@ export function openPage(window: i32, view: i32, in address: String, in start: S
     all.alone = all.alone + 1;
     kept = `alone-${host.win_page_process()}-${all.alone}`;
   }
-  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, tools: tools != 0, pinch: pinch != 0, address: copy address, start: copy start, startId: "", zoom: 1, opening: false, closed: false, over: false, browser: 0, controller: null, core: null });
+  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, tools: tools != 0, pinch: pinch != 0, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, opening: false, closed: false, over: false, browser: 0, controller: null, core: null });
   all.pages.push(page);
   startBrowser();
   open(page);

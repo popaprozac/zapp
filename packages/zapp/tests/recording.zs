@@ -540,6 +540,14 @@ struct Hook {
   run: @thread(main) () => void;
 }
 
+// A page's setPageLoads.
+@thread(main)
+class PageLoads {
+  view: usize;
+  loaded: @thread(main) () => void;
+  failed: @thread(main) (in reason: String) => void;
+}
+
 struct PressHook {
   view: usize;
   run: @thread(main) (state: Interaction) => void;
@@ -632,6 +640,7 @@ export class RecordingWindow implements NativeWindow {
   private log: Log;
   private shown: Shown;
   private hooks: Array<Hook>;
+  private pageLoads: Array<PageLoads>;
   private edits: Array<EditHook>;
   private interactions: Array<PressHook>;
   private pointers: Array<PointerHook>;
@@ -666,6 +675,7 @@ export class RecordingWindow implements NativeWindow {
       scale: 1,
     });
     this.hooks = Array<Hook>();
+    this.pageLoads = Array<PageLoads>();
     this.edits = Array<EditHook>();
     this.interactions = Array<PressHook>();
     this.pointers = Array<PointerHook>();
@@ -737,6 +747,25 @@ export class RecordingWindow implements NativeWindow {
         run(PointerStep({ x: x, y: y, time: time, ended: ended }));
       }
       index = index + 1;
+    }
+  }
+
+  // As a page having loaded, or failing to, for `reason`.
+  function loadPage(view: usize): void {
+    for (const page of this.pageLoads) {
+      if (page.view == view && !this.shown.removed[view]) {
+        const run = page.loaded;
+        run();
+      }
+    }
+  }
+
+  function failPage(view: usize, in reason: String): void {
+    for (const page of this.pageLoads) {
+      if (page.view == view && !this.shown.removed[view]) {
+        const run = page.failed;
+        run(in reason);
+      }
     }
   }
 
@@ -1423,6 +1452,10 @@ export class RecordingWindow implements NativeWindow {
 
   function setProcessEnded(inout this, view: ViewId, ended: @thread(main) () => void): void {
     this.hooks.push(Hook({ event: "ended", view: view.index, run: ended }));
+  }
+
+  function setPageLoads(inout this, view: ViewId, loaded: @thread(main) () => void, failed: @thread(main) (in reason: String) => void): void {
+    this.pageLoads.push(new PageLoads({ view: view.index, loaded: loaded, failed: failed }));
   }
 
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {

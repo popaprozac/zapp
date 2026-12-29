@@ -1,7 +1,8 @@
 @thread(main);
 
+import { Align, Length, Style } from "layout";
 import { Bridge } from "zapp/bridge";
-import { WebStorage, WebView } from "zapp";
+import { Button, Column, Enter, Errored, Loading, Progress, ProgressKind, Text, View, WebStorage, WebView, animate, signal } from "zapp";
 import { Window } from "zapp/window";
 
 // The demo page in a window of its own, keeping its cookies, localStorage
@@ -9,7 +10,34 @@ import { Window } from "zapp/window";
 export function pageWindow(title: String, storage: WebStorage, bridge: Bridge): Window {
   return (
     <Window title={copy title} width={760} height={560}>
-      <WebView entry="web/index.html" storage={storage} bridge={bridge} />
+      <Errored
+        fallback={(reason, retry) => middle(
+          <Column style={{ gap: 10, alignX: Align.center }}>
+            <Text>The page couldn't load: {reason}</Text>
+            <Button onPress={retry()}>Try Again</Button>
+          </Column>
+        )}
+      >
+        {loadedPage(copy storage, copy bridge)}
+      </Errored>
     </Window>
+  );
+}
+
+// The page loads behind a spinner, and shows once it has drawn.
+function loadedPage(storage: WebStorage, bridge: Bridge): View {
+  const drawn = signal(false);
+  return (
+    <Loading until={drawn} enter={{ opacity: 0 }} fallback={middle(<Progress kind={ProgressKind.spinner} />)}>
+      <WebView entry="web/index.html" storage={copy storage} bridge={copy bridge} onLoad={animate(() => drawn.set(true))} />
+    </Loading>
+  );
+}
+
+function middle(content: View): View {
+  return (
+    <Column style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.center }}>
+      {content}
+    </Column>
   );
 }

@@ -753,6 +753,122 @@ test "a read that fails in a Loading passes it for the Errored around it, which 
 }
 
 @thread(main)
+test "a Loading's until holds its child too, whatever comes first, and only until the child first shows" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const name = rt.asyncValue<String>();
+  const ready = rt.signal(true);
+  const content: View = Column({
+    children: Array<View>(
+      Loading({
+        until: move () => ready.get(),
+        child: move (): View => Text({ value: move () => try name.get() }),
+        fallback: (): View => Text({ value: () => "loading" }),
+      })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const kinds = Array<String>("text", "remove", "layer");
+  expect(log.takeStarting(in kinds)).toEqual("layer 2 in 1\nlayer 2 hidden = true\ntext 3 in 2\ntext 4 in 1\ntext 4 = loading");
+  ready.set(false);
+  name.resolve("Ada");   // loaded, but not ready
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("text 3 = Ada");
+  ready.set(true);
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("remove 4\nlayer 2 hidden = false");
+  ready.set(false);
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("");
+}
+
+@thread(main)
+test "a page that waits in a Loading has the size it will show at, beside the fallback's own" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const ready = rt.signal(false);
+  const content: View = Loading({
+    until: move () => ready.get(),
+    child: (): View => Column({ children: Array<View>(WebView({ entry: "web/index.html" })) }),
+    fallback: (): View => Row({ style: () => Style({ width: Length.fixed(50), height: Length.fixed(20) }) }),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  tree.arrange();
+  const frames = Array<String>("frame", "layer 1 hidden");
+  expect(log.takeStarting(in frames)).toEqual("layer 1 hidden = true\nframe 2 = 0,0 400x300\nframe 3 = 0,0 400x300\nframe 4 = 0,0 50x20");
+  window.resize(500, 200);
+  tree.arrange();
+  expect(log.takeStarting(in frames)).toEqual("frame 2 = 0,0 500x200\nframe 3 = 0,0 500x200");
+  ready.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in frames)).toEqual("layer 1 hidden = false");
+}
+
+@thread(main)
+test "a WebView's onLoad runs and settles once its page has loaded and drawn" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const loads = rt.signal(0);
+  const counts = loads;
+  const content: View = WebView({ entry: "web/index.html", onLoad: move () => counts.update((in was: i32) => was + 1) });
+  const settles = log;
+  let tree = mount(window, rt, in content, move (): void => {
+    let lines = settles;
+    lines.add("settle");
+  });
+  log.clear();
+  window.loadPage(1);
+  rt.flush();
+  expect(loads.peek()).toEqual(1);
+  expect(log.takeStarting(Array<String>("settle"))).toEqual("settle");
+  window.loadPage(1);   // loaded again
+  rt.flush();
+  expect(loads.peek()).toEqual(2);
+}
+
+@thread(main)
+test "a page that can't load fails into the Errored around it, and retry makes it again; one that has loaded stays" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const saved = new Retry({ run: Option.none });
+  const kept = saved;
+  const content: View = Column({
+    children: Array<View>(
+      Errored({
+        child: (): View => Loading({
+          until: () => false,
+          child: (): View => WebView({ entry: "web/index.html" }),
+          fallback: (): View => Text({ value: () => "loading" }),
+        }),
+        fallback: move (reason: String, retry: @thread(main) () => void): View => {
+          let keeps = kept;
+          keeps.run = Option.some(retry);
+          return Text({ value: move () => `failed: ${reason}` });
+        },
+      })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const kinds = Array<String>("text", "page", "remove");
+  expect(log.takeStarting(in kinds)).toEqual("page 3 in 2: web/index.html\ntext 4 in 1\ntext 4 = loading");
+  window.failPage(3, "It isn't there");
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("remove 4\nremove 3\nremove 2\ntext 5 in 1\ntext 5 = failed: It isn't there");
+  saved.call();
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("remove 5\npage 7 in 6: web/index.html\ntext 8 in 1\ntext 8 = loading");
+  window.loadPage(7);
+  window.failPage(7, "Gone since");
+  rt.flush();
+  expect(log.takeStarting(in kinds)).toEqual("");
+}
+
+@thread(main)
 test "an async view's ready branch reads with try and keeps its text while it reloads" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);

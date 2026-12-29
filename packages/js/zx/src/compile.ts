@@ -21,7 +21,7 @@ export class ZxError extends Error {
 // offsets in `source`, for an editor to color both alike.
 export function compile(source: string, file: string, contract: Contract, closings: ClosingTag[] = []): string {
   const compiler = new Compiler(source, file, inFile(contract, source), closings);
-  const out = compiler.code(0, false).out;
+  const out = unmarked(compiler.code(0, false).out);
   if (lines(out) !== lines(source)) throw new Error(`zx: ${file} compiled to ${lines(out)} line breaks, not ${lines(source)}`);
   return compiler.reads ? `${out.replace(/\n?$/, "\n")}${readImport}\n` : out;
 }
@@ -32,7 +32,7 @@ export function compile(source: string, file: string, contract: Contract, closin
 // are the names of the tags it uses.
 export function declarations(source: string, file: string): { z: string; tags: Set<string> } {
   const compiler = new Declarations(source, file, new Map(), []);
-  return { z: compiler.code(0, false).out, tags: compiler.tags };
+  return { z: unmarked(compiler.code(0, false).out), tags: compiler.tags };
 }
 
 // zapp's read() under a name of zx's own, so it can't clash with the file's.
@@ -46,6 +46,10 @@ const literal = /^(?:-?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?|-?0[xob][\da-fA-
 // A stored value by name, like `title` or `props.title`. A name with a capital
 // is a type's, like `Color.accent`, which nothing captures.
 const stored = /^[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)*$/;
+
+// While it compiles, zx marks each name that's copied, `copy \x02name\x03`, and
+// with \x04 for \x02 once the closure around it is finished. See closed().
+const unmarked = (z: string) => z.replace(/[\x02-\x04]/g, "");
 
 export type ClosingTag = { open: number; close: number; length: number };
 
@@ -65,13 +69,18 @@ export const leadsExpression = new Set(["return", "throw", "await", "try", "atte
 class Compiler {
   reads = false;   // some value went through zxRead
   readonly bodies: boolean = true;   // false for declarations() alone
+  readonly outside: Set<string>;     // names no closure gets a copy of: what the file imports or declares at its top level, and what it assigns
+  copies = 0;   // made by closed()
 
   constructor(
     readonly src: string,
     readonly file: string,
     readonly contract: Contract,
     readonly closings: ClosingTag[],
-  ) {}
+  ) {
+    const found = src.matchAll(/^import\b([^;"']*)\bfrom\b|^(?:export\s+)?(?:async\s+)?(?:const|let|function)\s+([\w$]+)/gm);
+    this.outside = new Set(["this", ...[...found].flatMap(([, imported, name]) => (imported ?? name)!.match(/[\w$]+/g) ?? [])]);
+  }
 
   fail(at: number, reason: string): never {
     const before = this.src.slice(0, at);
@@ -112,6 +121,14 @@ class Compiler {
         expression = false;
       } else if (/\w/.test(c)) {
         const word = match(/\w+/y, s, i)!;
+        const copied = word === "copy" ? /^(\s+)([a-z_$][\w$]*)\b(?!\s*\()/.exec(s.slice(i + word.length)) : null;
+        if (copied) {
+          out += `copy${copied[1]}\x02${copied[2]}\x03`;
+          i += word.length + copied[0].length;
+          expression = false;
+          continue;
+        }
+        if (/^\s*(?:[-+*\/%]?=(?![=>])|\+\+|--)/.test(s.slice(i + word.length, i + word.length + 40)) && !/(?:\.|\b(?:const|let)\s+)$/.test(out.slice(-20))) this.outside.add(word);
         out += word;
         i += word.length;
         expression = leadsExpression.has(word);
@@ -308,7 +325,7 @@ class Compiler {
     // What the closure takes, like a button's state, goes unread, under names
     // that hide none of the file's.
     const takes = field.kind === "closure" ? field.params.map((_, i) => `zx${i + 1}`).join(", ") : "";
-    return `move (${takes}) => ${made}`;
+    return this.closed(`move (${takes}) =>`, ` ${made}`);
   }
 
   // The field the children fill and its value; undefined for no children.
@@ -447,14 +464,40 @@ class Compiler {
       // `x => ...` is JSX's shorthand; z needs `(x) => ...`.
       const params = head.bare ? `(${v.slice(head.paramsAt, head.after)})${v.slice(head.after)}` : v.slice(head.paramsAt);
       const written = v.slice(0, head.at);
-      return `${async && !/\basync\b/.test(written) ? "async " : ""}${written}move ${params}`;
+      const start = params.length - (v.length - head.body);
+      return this.closed(`${async && !/\basync\b/.test(written) ? "async " : ""}${written}move ${params.slice(0, start)}`, params.slice(start));
     }
     const names = field.params.map((p, k) => (p.includes(":") ? splitTop(p, ":")[0]!.trim() : `p${k}`)).join(", ");
     if (field.kind === "closure" && field.params.length > 0) {
       this.fail(at, `${field.name} takes (${field.params.join(", ")}); write it as a closure, like {(${names}) => ...}`);
     }
     const body = field.kind === "closure" && !async && field.returns !== "void" ? this.read(v) : v;
-    return `${async ? "async " : ""}move (${names}) =>${/^\s/.test(body) ? body : ` ${body}`}`;
+    return this.closed(`${async ? "async " : ""}move (${names}) =>`, /^\s/.test(body) ? body : ` ${body}`);
+  }
+
+  // A prop's closure, `head` up to its `=>`. It can run again, as when a Show
+  // shows its child again, so it can't give what it holds to a closure inside
+  // it. Each run starts with a copy for each `copy` those closures have:
+  // `move () => { const zx1_name = copy name; return Text({ value: move () => zxRead(copy zx1_name) }); }`.
+  // shortcut: outside a closure there's no place for that, so two props side by
+  // side in a function can't both copy its String; that needs z to have a
+  // closure that only copies a value hold a copy of it.
+  closed(head: string, body: string): string {
+    const own = declared(head + unmarked(body));
+    let copies = "";
+    const z = body.replace(/([\x02\x04])([^\x03]*)\x03/g, (_, kind: string, name: string) => {
+      if (own.has(name) || this.outside.has(name)) return name;
+      if (kind === "\x02") return `\x04${name}\x03`;
+      const copy = `zx${++this.copies}_${name}`;
+      copies += ` const ${copy} = copy \x04${name}\x03;`;
+      return copy;
+    });
+    if (!copies) return head + z;
+    const at = z.length - z.trimStart().length;
+    if (z[at] === "{") return `${head}${z.slice(0, at + 1)}${copies}${z.slice(at + 1)}`;
+    const last = z.trimEnd();
+    const end = /\/\/.*$/.test(last) ? z.length : last.length;   // not in a comment that ends it
+    return `${head}${z.slice(0, at)}{${copies} return ${z.slice(at, end)}; }${z.slice(end)}`;
   }
 
   // A value prop's value, read with zxRead (signals' read), so a Signal or
@@ -466,7 +509,7 @@ class Compiler {
     const value = v.slice(lead.length);
     if (literal.test(value.trim())) return v;
     this.reads = true;
-    return `${lead}zxRead(${stored.test(value.trim()) ? "copy " : ""}${value})`;
+    return `${lead}zxRead(${stored.test(value.trim()) ? value.replace(/[\w$]+/, "copy \x02$&\x03") : value})`;
   }
 }
 
@@ -487,8 +530,9 @@ class Declarations extends Compiler {
 }
 
 // `[async] [move] (a, b: T)[: R] =>` or `a =>` at the start of `v`: its
-// parameter count, where `move` goes, and where its parameters start.
-function arrow(v: string): { params: number; at: number; paramsAt: number; after: number; bare: boolean } | undefined {
+// parameter count, where `move` goes, and where its parameters start and end
+// and its body starts.
+function arrow(v: string): { params: number; at: number; paramsAt: number; after: number; body: number; bare: boolean } | undefined {
   let i = match(/\s*/y, v, 0)!.length;
   const word = (w: string) => {
     const found = match(new RegExp(`${w}\\b\\s*`, "y"), v, i);
@@ -518,7 +562,21 @@ function arrow(v: string): { params: number; at: number; paramsAt: number; after
     if (to < 0) return undefined;
     i += 1 + to;
   }
-  return v.startsWith("=>", i) ? { params, at, paramsAt: paramsAt, after, bare: v[paramsAt] !== "(" } : undefined;
+  return v.startsWith("=>", i) ? { params, at, paramsAt: paramsAt, after, body: i + 2, bare: v[paramsAt] !== "(" } : undefined;
+}
+
+// The names Z code declares, as closures' and match arms' parameters and with
+// const or let.
+function declared(z: string): Set<string> {
+  const names = new Set<string>();
+  const add = (text: string) => text.match(/[a-z_$][\w$]*/g)?.forEach((name) => names.add(name));
+  for (const [, found] of z.matchAll(/\b(?:const|let)\s+(\{[^}]*\}|[\w$]+)/g)) add(found!);
+  for (const { index } of z.matchAll(/\(|\b[a-z_]\w*\s*=>/g)) {
+    const text = z.slice(index);
+    const head = arrow(text);
+    if (head) add(text.slice(head.paramsAt, head.after));
+  }
+  return names;
 }
 
 // The first `=>` outside brackets, or -1.

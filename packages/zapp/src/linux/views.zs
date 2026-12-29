@@ -6,7 +6,7 @@ import names from "../shared/names.h";
 import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, picked, presenterOf, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 import { askMenu, modifiersFrom } from "./menus.zs";
-import { dropPage } from "./pages.zs";
+import { dropPage, hideLayer } from "./pages.zs";
 import { changeRows, fillRow, leaveRow, makeList, nameRow, selectRows } from "./rows.zs";
 import { pathOf } from "./system.zs";
 import { canvas, measure, whole } from "./windows.zs";
@@ -400,7 +400,7 @@ function scroller(inner: gnome.GObject): gnome.GObject {
 }
 
 function newView(kind: i32, parent: i32, outer: gnome.GObject, inner: gnome.GObject): LinuxView {
-  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, label: "", submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
+  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, label: "", submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false, unseen: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
 }
 
 function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
@@ -761,6 +761,9 @@ function setPart(window: i32, number: i32, view: LinuxView, what: i32, value: i3
       gnome.gtk_popover_popdown(outer);
     } else if (own.kind == names.ZAPP_SHEET) {
       closeSheet(own);
+    } else if (own.kind == names.ZAPP_LAYER) {
+      own.unseen = value == names.ZAPP_UNSEEN;
+      hideLayer(window, number, own, value != 0);
     } else {
       gnome.gtk_widget_set_visible(outer, value != 0 ? 0 : 1);
     }
@@ -1115,8 +1118,16 @@ export function zapp_focus(number: i32, view: i32, on: i32): void {
     some(window) => {
       match (viewIn(in window, view)) {
         some(own) => {
-          if (on != 0) gnome.gtk_widget_grab_focus(own.inner);
-          else if (viewOf(number) == view) gnome.gtk_window_set_focus(window.handle, null);
+          if (on != 0) {
+            const took = gnome.gtk_widget_grab_focus(own.inner) != 0;
+            match (own.web) {
+              some(web) => {
+                let page = web;
+                page.wants = !took;   // one that waits takes it as it shows
+              }
+              none => {}
+            }
+          } else if (viewOf(number) == view) gnome.gtk_window_set_focus(window.handle, null);
         }
         none => {}
       }

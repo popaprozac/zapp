@@ -425,7 +425,15 @@ export class SharedWindow implements NativeWindow {
       if (page.view != index) continue;
       if (kind == names.ZAPP_MESSAGE) page.receive(in text);
       if (kind == names.ZAPP_REQUEST) page.answer(in text);
-      if (kind == names.ZAPP_ENDED) page.endedItself();
+      if (kind == names.ZAPP_ENDED) {
+        let ended = page;
+        ended.endedItself();
+      }
+      if (kind == names.ZAPP_LOADED) {
+        let loaded = page;
+        loaded.loadedItself();
+      }
+      if (kind == names.ZAPP_UNLOADED) page.fail(in text);
       if (kind == names.ZAPP_RETURNED) {
         let asker = page;
         asker.answered(i32(math.floor(native.zapp_event_number())), in text);
@@ -1728,7 +1736,7 @@ export class SharedWindow implements NativeWindow {
   function setLayerHidden(inout this, layer: ViewId, hidden: boolean): void {
     let changed = this.views[layer.index];
     changed.hidden = hidden;
-    this.set(layer, names.ZAPP_HIDDEN, hidden ? 1 : 0);
+    this.set(layer, names.ZAPP_HIDDEN, hidden ? names.ZAPP_UNSEEN : 0);
   }
 
   function setPlaceholder(view: ViewId, in placeholder: String): void {
@@ -2025,6 +2033,16 @@ export class SharedWindow implements NativeWindow {
     for (const page of this.pages) {
       let kept = page;
       if (kept.view == view.index) kept.ended = Option.some(ended);
+    }
+  }
+
+  function setPageLoads(inout this, view: ViewId, loaded: @thread(main) () => void, failed: @thread(main) (in reason: String) => void): void {
+    for (const page of this.pages) {
+      let kept = page;
+      if (kept.view == view.index) {
+        kept.loaded = Option.some(loaded);
+        kept.failed = Option.some(failed);
+      }
     }
   }
 

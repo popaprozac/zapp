@@ -28,6 +28,7 @@ typedef int32_t GDBusCallFlags;
 typedef int32_t GDBusConnectionFlags;
 typedef struct GDBusNodeInfo GDBusNodeInfo;
 typedef int32_t GDBusSignalFlags;
+typedef struct GError GError;
 typedef int32_t GFileQueryInfoFlags;
 typedef int32_t GFileType;
 typedef int32_t GFileTest;
@@ -76,6 +77,7 @@ typedef struct WebKitUserScript WebKitUserScript;
 typedef int32_t WebKitUserContentInjectedFrames;
 typedef int32_t WebKitUserScriptInjectionTime;
 typedef int32_t WebKitPolicyDecisionType;
+typedef int32_t WebKitLoadEvent;
 typedef int32_t WebKitWebProcessTerminationReason;
 
 enum {
@@ -102,6 +104,7 @@ enum {
   GTK_ACCESSIBLE_ROLE_SWITCH = 63,
   GTK_ACCESSIBLE_STATE_CHECKED = 1,
   GTK_ACCESSIBLE_STATE_EXPANDED = 3,
+  GTK_ACCESSIBLE_STATE_HIDDEN = 4,
   GTK_ALIGN_CENTER = 3,
   GTK_ALIGN_END = 2,
   GTK_ALIGN_START = 1,
@@ -145,8 +148,12 @@ enum {
   PANGO_ELLIPSIZE_END = 3,
   PANGO_ELLIPSIZE_NONE = 0,
   PANGO_WRAP_WORD_CHAR = 2,
+  WEBKIT_LOAD_FINISHED = 3,
+  WEBKIT_LOAD_STARTED = 0,
+  WEBKIT_NETWORK_ERROR_CANCELLED = 302,
   WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION = 0,
   WEBKIT_POLICY_DECISION_TYPE_RESPONSE = 2,
+  WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE = 102,
   WEBKIT_SCRIPT_DIALOG_ALERT = 0,
   WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM = 3,
   WEBKIT_SCRIPT_DIALOG_CONFIRM = 1,
@@ -255,6 +262,9 @@ static inline void g_dbus_connection_register_called(GObject *connection, const 
   g_dbus_connection_register_object(connection, path, ((gnome_node *)node)->interfaces[0], &methods, object, gnome_object_drop, 0);
   g_dbus_node_info_unref(node);
 }
+typedef struct { uint32_t domain; int32_t code; const char *message; } gnome_error;
+static inline int32_t g_error_get_code(const GError *error) { return ((const gnome_error *)error)->code; }
+static inline const char *g_error_get_text(const GError *error) { return ((const gnome_error *)error)->message; }
 intptr_t g_object_get_data(GObject *object, const char *key);
 static inline int32_t g_object_get_flag(GObject *object, const char *key) {
   int32_t on = 0;
@@ -884,6 +894,8 @@ void gtk_widget_queue_draw(GObject *widget);
 void gtk_widget_queue_resize(GObject *widget);
 void gtk_widget_remove_css_class(GObject *widget, const char *css_class);
 void gtk_widget_remove_tick_callback(GObject *widget, uint32_t id);
+void gtk_widget_set_can_focus(GObject *widget, int32_t can_focus);
+void gtk_widget_set_can_target(GObject *widget, int32_t can_target);
 void gtk_widget_set_cursor_from_name(GObject *widget, const char *name);
 static inline void gtk_widget_set_cursor_from_name_or_null(GObject *widget, const char *name) {
   gtk_widget_set_cursor_from_name(widget, *name ? name : 0);
@@ -892,6 +904,7 @@ void gtk_widget_set_focusable(GObject *widget, int32_t focusable);
 void gtk_widget_set_halign(GObject *widget, GtkAlign align);
 void gtk_widget_set_margin_end(GObject *widget, int32_t margin);
 void gtk_widget_set_margin_top(GObject *widget, int32_t margin);
+void gtk_widget_set_opacity(GObject *widget, double opacity);
 void gtk_widget_set_overflow(GObject *widget, GtkOverflow overflow);
 void gtk_widget_set_parent(GObject *widget, GObject *parent);
 void gtk_widget_set_sensitive(GObject *widget, int32_t sensitive);
@@ -1003,6 +1016,7 @@ static inline void webkit_settings_set_user_agent_or_null(GObject *settings, con
 }
 const char *webkit_uri_request_get_uri(GObject *request);
 SoupMessageHeaders *webkit_uri_response_get_http_headers(GObject *response);
+uint32_t webkit_uri_response_get_status_code(GObject *response);
 void webkit_uri_scheme_request_finish_with_response(GObject *request, GObject *response);
 SoupMessageHeaders *webkit_uri_scheme_request_get_http_headers(GObject *request);
 const char *webkit_uri_scheme_request_get_http_method(GObject *request);
@@ -1050,6 +1064,12 @@ void webkit_web_view_go_forward(GObject *web_view);
 void webkit_web_view_load_uri(GObject *web_view, const char *uri);
 static inline void webkit_web_view_on_decide_policy(GObject *self, int32_t (*handler)(GObject *self, GObject *decision, WebKitPolicyDecisionType decision_type, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "decide-policy", (void (*)(void))handler, data, release, 0);
+}
+static inline void webkit_web_view_on_load_changed(GObject *self, void (*handler)(GObject *self, WebKitLoadEvent load_event, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "load-changed", (void (*)(void))handler, data, release, 0);
+}
+static inline void webkit_web_view_on_load_failed(GObject *self, int32_t (*handler)(GObject *self, WebKitLoadEvent load_event, const char *failing_uri, const GError *error, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "load-failed", (void (*)(void))handler, data, release, 0);
 }
 static inline void webkit_web_view_on_script_dialog(GObject *self, int32_t (*handler)(GObject *self, WebKitScriptDialog *dialog, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "script-dialog", (void (*)(void))handler, data, release, 0);

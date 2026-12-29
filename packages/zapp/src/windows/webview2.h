@@ -70,6 +70,7 @@ typedef struct ICoreWebView2Settings5 ICoreWebView2Settings5;
 typedef struct ICoreWebView2ProcessFailedEventArgs ICoreWebView2ProcessFailedEventArgs;
 typedef struct ICoreWebView2WebMessageReceivedEventArgs ICoreWebView2WebMessageReceivedEventArgs;
 typedef struct ICoreWebView2NavigationStartingEventArgs ICoreWebView2NavigationStartingEventArgs;
+typedef struct ICoreWebView2NavigationCompletedEventArgs ICoreWebView2NavigationCompletedEventArgs;
 typedef struct ICoreWebView2NewWindowRequestedEventArgs ICoreWebView2NewWindowRequestedEventArgs;
 typedef struct ICoreWebView2WebResourceRequestedEventArgs ICoreWebView2WebResourceRequestedEventArgs;
 typedef struct ICoreWebView2WebResourceRequest ICoreWebView2WebResourceRequest;
@@ -91,6 +92,7 @@ typedef struct ICoreWebView2CreateCoreWebView2ControllerCompletedHandler ICoreWe
 typedef struct ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler;
 typedef struct ICoreWebView2WebMessageReceivedEventHandler ICoreWebView2WebMessageReceivedEventHandler;
 typedef struct ICoreWebView2NavigationStartingEventHandler ICoreWebView2NavigationStartingEventHandler;
+typedef struct ICoreWebView2NavigationCompletedEventHandler ICoreWebView2NavigationCompletedEventHandler;
 typedef struct ICoreWebView2NewWindowRequestedEventHandler ICoreWebView2NewWindowRequestedEventHandler;
 typedef struct ICoreWebView2WebResourceRequestedEventHandler ICoreWebView2WebResourceRequestedEventHandler;
 typedef struct ICoreWebView2MoveFocusRequestedEventHandler ICoreWebView2MoveFocusRequestedEventHandler;
@@ -118,11 +120,11 @@ typedef struct ICoreWebView2Vtbl {
   HRESULT (*remove_SourceChanged)(ICoreWebView2 *This, EventRegistrationToken token);
   HRESULT (*add_HistoryChanged)(ICoreWebView2 *This, void *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_HistoryChanged)(ICoreWebView2 *This, EventRegistrationToken token);
-  HRESULT (*add_NavigationCompleted)(ICoreWebView2 *This, void *eventHandler, EventRegistrationToken *token);
+  HRESULT (*add_NavigationCompleted)(ICoreWebView2 *This, ICoreWebView2NavigationCompletedEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_NavigationCompleted)(ICoreWebView2 *This, EventRegistrationToken token);
   HRESULT (*add_FrameNavigationStarting)(ICoreWebView2 *This, ICoreWebView2NavigationStartingEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_FrameNavigationStarting)(ICoreWebView2 *This, EventRegistrationToken token);
-  HRESULT (*add_FrameNavigationCompleted)(ICoreWebView2 *This, void *eventHandler, EventRegistrationToken *token);
+  HRESULT (*add_FrameNavigationCompleted)(ICoreWebView2 *This, ICoreWebView2NavigationCompletedEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_FrameNavigationCompleted)(ICoreWebView2 *This, EventRegistrationToken token);
   HRESULT (*add_ScriptDialogOpening)(ICoreWebView2 *This, ICoreWebView2ScriptDialogOpeningEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_ScriptDialogOpening)(ICoreWebView2 *This, EventRegistrationToken token);
@@ -369,6 +371,17 @@ typedef struct ICoreWebView2NavigationStartingEventArgsVtbl {
 } ICoreWebView2NavigationStartingEventArgsVtbl;
 struct ICoreWebView2NavigationStartingEventArgs { const ICoreWebView2NavigationStartingEventArgsVtbl *lpVtbl; };
 
+static const IID IID_ICoreWebView2NavigationCompletedEventArgs = {0x30d68b7d, 0x20d9, 0x4752, {0xa9, 0xca, 0xec, 0x84, 0x48, 0xfb, 0xb5, 0xc1}};
+typedef struct ICoreWebView2NavigationCompletedEventArgsVtbl {
+  HRESULT (*QueryInterface)(ICoreWebView2NavigationCompletedEventArgs *This, REFIID riid, void **ppvObject);
+  ULONG (*AddRef)(ICoreWebView2NavigationCompletedEventArgs *This);
+  ULONG (*Release)(ICoreWebView2NavigationCompletedEventArgs *This);
+  HRESULT (*get_IsSuccess)(ICoreWebView2NavigationCompletedEventArgs *This, BOOL *isSuccess);
+  HRESULT (*get_WebErrorStatus)(ICoreWebView2NavigationCompletedEventArgs *This, int32_t *webErrorStatus);
+  HRESULT (*get_NavigationId)(ICoreWebView2NavigationCompletedEventArgs *This, UINT64 *navigationId);
+} ICoreWebView2NavigationCompletedEventArgsVtbl;
+struct ICoreWebView2NavigationCompletedEventArgs { const ICoreWebView2NavigationCompletedEventArgsVtbl *lpVtbl; };
+
 static const IID IID_ICoreWebView2NewWindowRequestedEventArgs = {0x34acb11c, 0xfc37, 0x4418, {0x91, 0x32, 0xf9, 0xc2, 0x1d, 0x1e, 0xaf, 0xb9}};
 typedef struct ICoreWebView2NewWindowRequestedEventArgsVtbl {
   HRESULT (*QueryInterface)(ICoreWebView2NewWindowRequestedEventArgs *This, REFIID riid, void **ppvObject);
@@ -545,11 +558,11 @@ typedef struct ICoreWebView2_13Vtbl {
   HRESULT (*remove_SourceChanged)(ICoreWebView2_13 *This, EventRegistrationToken token);
   HRESULT (*add_HistoryChanged)(ICoreWebView2_13 *This, void *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_HistoryChanged)(ICoreWebView2_13 *This, EventRegistrationToken token);
-  HRESULT (*add_NavigationCompleted)(ICoreWebView2_13 *This, void *eventHandler, EventRegistrationToken *token);
+  HRESULT (*add_NavigationCompleted)(ICoreWebView2_13 *This, ICoreWebView2NavigationCompletedEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_NavigationCompleted)(ICoreWebView2_13 *This, EventRegistrationToken token);
   HRESULT (*add_FrameNavigationStarting)(ICoreWebView2_13 *This, ICoreWebView2NavigationStartingEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_FrameNavigationStarting)(ICoreWebView2_13 *This, EventRegistrationToken token);
-  HRESULT (*add_FrameNavigationCompleted)(ICoreWebView2_13 *This, void *eventHandler, EventRegistrationToken *token);
+  HRESULT (*add_FrameNavigationCompleted)(ICoreWebView2_13 *This, ICoreWebView2NavigationCompletedEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_FrameNavigationCompleted)(ICoreWebView2_13 *This, EventRegistrationToken token);
   HRESULT (*add_ScriptDialogOpening)(ICoreWebView2_13 *This, ICoreWebView2ScriptDialogOpeningEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_ScriptDialogOpening)(ICoreWebView2_13 *This, EventRegistrationToken token);
@@ -754,6 +767,15 @@ typedef struct ICoreWebView2NavigationStartingEventHandlerVtbl {
   HRESULT (*Invoke)(ICoreWebView2NavigationStartingEventHandler *This, ICoreWebView2 *sender, ICoreWebView2NavigationStartingEventArgs *args);
 } ICoreWebView2NavigationStartingEventHandlerVtbl;
 struct ICoreWebView2NavigationStartingEventHandler { const ICoreWebView2NavigationStartingEventHandlerVtbl *lpVtbl; };
+
+static const IID IID_ICoreWebView2NavigationCompletedEventHandler = {0xd33a35bf, 0x1c49, 0x4f98, {0x93, 0xab, 0x00, 0x6e, 0x05, 0x33, 0xfe, 0x1c}};
+typedef struct ICoreWebView2NavigationCompletedEventHandlerVtbl {
+  HRESULT (*QueryInterface)(ICoreWebView2NavigationCompletedEventHandler *This, REFIID riid, void **ppvObject);
+  ULONG (*AddRef)(ICoreWebView2NavigationCompletedEventHandler *This);
+  ULONG (*Release)(ICoreWebView2NavigationCompletedEventHandler *This);
+  HRESULT (*Invoke)(ICoreWebView2NavigationCompletedEventHandler *This, ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs *args);
+} ICoreWebView2NavigationCompletedEventHandlerVtbl;
+struct ICoreWebView2NavigationCompletedEventHandler { const ICoreWebView2NavigationCompletedEventHandlerVtbl *lpVtbl; };
 
 static const IID IID_ICoreWebView2NewWindowRequestedEventHandler = {0xd4c185fe, 0xc81c, 0x4989, {0x97, 0xaf, 0x2d, 0x3f, 0xa7, 0xab, 0x56, 0x51}};
 typedef struct ICoreWebView2NewWindowRequestedEventHandlerVtbl {
