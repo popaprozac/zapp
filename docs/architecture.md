@@ -1582,10 +1582,10 @@ opens in the screen's top left corner.
   `onLoad` runs once the page has loaded and drawn. A page that needs longer,
   to fetch what it shows, sets a signal through its bridge instead. `Loading`
   never gives up by itself: an app that wants a limit sets the signal after a
-  delay. The change is at once, or animated if the signal is set in `animate`;
-  the fallback then leaves with the look in `enter`, as a `Show`'s child does.
-  On Windows a page is a window of its own over the app's views, so nothing
-  can fade out over it.
+  delay. The change is at once, or animated if the signal is set in `animate`
+  and the `Loading` has an `enter`: the child then comes in with that look as
+  the fallback leaves with it, each as a `Show`'s child would. Halfway through
+  a fade both are partly see-through, so a little of what's behind them shows.
 
   `Async` stays for one value's three states; these are for a screen of them.
 
