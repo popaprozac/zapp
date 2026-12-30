@@ -244,7 +244,7 @@ the pages, [for this computer](#on-linux).
 | `app.updates` | The `https` address of the folder an app gets its updates from; see [Updates](#updates). Optional. |
 | `app.updateKey` | The public half of the key that signs updates for Windows; `zapp update-key` puts it there, see [On Windows](#on-windows). Optional. |
 | `build.command` | Builds the pages; runs like `dev.command`. Optional. |
-| `build.resources` | Folders to copy into `Contents/Resources`, or beside the .exe: the key is the folder there, matching the WebView entry's folder; the value is the folder here. |
+| `build.resources` | Files and folders to copy into `Contents/Resources`, or beside the .exe: the key is the path there, for pages the folder the WebView's entry names; the value is the path here. |
 
 It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
 `z build --release`, assembles the bundle with its icon, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
@@ -352,7 +352,11 @@ the app runs on a PC that doesn't have it. That adds about 15 MB. The first
 time, `zapp package` gets it from nuget.org, about 100 MB, and keeps it in
 `%LOCALAPPDATA%\zapp`. Shipping it with your app accepts
 [Microsoft's license](https://www.nuget.org/packages/Microsoft.WindowsAppSDK.WinUI/2.7.2/License),
-which asks that your app's own terms protect Microsoft as much as it does.
+which asks that the people who install your app agree to terms that protect
+Microsoft as much as it does. The license and Microsoft's notices go beside the
+app's .exe, as `WinUI-LICENSE.txt` and `WinUI-NOTICE.txt`. Your own terms are up
+to you: a file in `build.resources` puts them in the app. The setup doesn't show
+them, so name them where people download it.
 
 An app whose windows hold only pages can leave it out, in `app`:
 

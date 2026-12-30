@@ -2969,7 +2969,9 @@ only through grants (below).
   signature; `ZAPP_SIGN_COMMAND` signs the .exe that's packed, then the setup.
   `src/winui.ts` gets WinUI from Microsoft's packages on nuget.org, at one
   version with known hashes, and keeps it in `%LOCALAPPDATA%\zapp`; it isn't in
-  this repository, since the license has each app's maker ship it.
+  this repository, since the license has each app's maker ship it. Microsoft's
+  license and notices come with it, as `WinUI-LICENSE.txt` and
+  `WinUI-NOTICE.txt` beside the .exe.
   `app.windows.winui` leaves it out, as `"shared"` or `"none"`.
   With `app.updates` and `app.updateKey`, it also fills `build/updates`: the
   setup, which is the whole app, a patch in the same format as on macOS but
