@@ -1137,6 +1137,28 @@ test "a scroll's content is as wide as the scroll and as tall as it needs; scrol
 }
 
 @thread(main)
+test "a layout leaves a scroll that bounces where it is, past either edge" {
+  const anchors = Array<ScrollAnchor>(ScrollAnchor.top, ScrollAnchor.bottom);
+  for (const anchor of anchors) {
+    let log = new Log({ lines: Array<String>() });
+    const window = new RecordingWindow(log, 400, 300);
+    const rt = new Runtime(RuntimeOptions());
+    const content: View = Scroll({ anchor: anchor, content: Column({ children: history(rt.signal(false)) }) });
+    let tree = mount(window, rt, in content, (): void => {});
+    const watched = Array<String>("scroll 1 to");
+    const mounted = log.takeStarting(in watched);
+    window.scroll(1, 0);
+    window.bounce(-30);
+    tree.arrange();
+    expect(log.takeStarting(in watched)).toEqual("");
+    window.scroll(1, 100);
+    window.bounce(40);
+    tree.arrange();
+    expect(log.takeStarting(in watched)).toEqual("");
+  }
+}
+
+@thread(main)
 test "a scroll's content leaves room for a scroll bar beside it while there's more than fits" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 390);

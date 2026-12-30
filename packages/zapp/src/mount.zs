@@ -1006,13 +1006,18 @@ export class WindowTree {
     const visible = this.native.visibleRect(scrolling.scroll);
     // Where the bottom was before a resize moved it: the top stays put.
     const shown = scrolling.visible < 0 ? visible.height : scrolling.visible;
-    const atEdge = scrolling.bottom ? visible.y + shown >= scrolling.height - 0.5 : visible.y <= 0.5;
+    // A scroll that bounces is past an edge for a moment. It's laid out as if
+    // at the edge, and stays as far past it, or the bounce would jump.
+    const end: f32 = scrolling.height > shown ? scrolling.height - shown : f32(0);
+    const top: f32 = visible.y < 0 ? f32(0) : visible.y > end ? end : visible.y;
+    const past = visible.y - top;
+    const atEdge = scrolling.bottom ? top + shown >= scrolling.height - 0.5 : top <= 0.5;
     let anchor = Array<Node>();
     let below: f32 = 0;    // the anchor's distance below the visible top
     if (!atEdge) {
-      anchor = anchorChain(root, visible.y);
+      anchor = anchorChain(root, top);
       match (chainY(in anchor)) {
-        some(y) => below = y - visible.y;
+        some(y) => below = y - top;
         none => {}
       }
     }
@@ -1032,7 +1037,7 @@ export class WindowTree {
     if (beside != visible.width) size = this.sizeScroll(root, scrolling, beside, scale);   // a scroll bar came or went
     this.applyFrames();
     const most: f32 = size.height > visible.height ? size.height - visible.height : f32(0);
-    let target = visible.y;
+    let target = top;
     if (atEdge) {
       if (scrolling.bottom) target = most;
     } else {
@@ -1043,6 +1048,7 @@ export class WindowTree {
     }
     if (target > most) target = most;
     if (target < 0) target = 0;
+    target = target + past;
     const now = this.native.visibleRect(scrolling.scroll).y;
     if (target - now > 0.5 || now - target > 0.5) this.native.scrollTo(scrolling.scroll, target);
   }
