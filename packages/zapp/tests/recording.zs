@@ -636,6 +636,7 @@ class Shown {
   removed: Array<boolean>;   // by view
   offsets: Array<f32>;       // by view: a scroll's
   bar: f32;                  // what a scroll bar takes of a scroll's width; 0 where it's over the content
+  past: f32;                 // how far past its edge a scroll that bounces is
   contents: Array<usize>;    // by view: a scroll's content view
   options: Array<String>;    // by view: a choice's, joined with ", "
   cut: Array<usize>;         // the texts with one line, which take less than their width
@@ -686,6 +687,7 @@ export class RecordingWindow implements NativeWindow {
       removed: Array<boolean>(false),
       offsets: Array<f32>(0),
       bar: 0,
+      past: 0,
       contents: Array<usize>(0),
       options: Array<String>(""),
       state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
@@ -958,6 +960,12 @@ export class RecordingWindow implements NativeWindow {
         }
       }
     }
+  }
+
+  // Holds every scroll `past` its edge, as a trackpad's bounce does.
+  function bounce(past: f32): void {
+    let shown = this.shown;
+    shown.past = past;
   }
 
   // Scrolls `view`, a scroll, as the user's wheel or trackpad does.
@@ -1462,13 +1470,14 @@ export class RecordingWindow implements NativeWindow {
     return view;
   }
 
-  // As AppKit does, the offset stays within what the content allows.
+  // As AppKit does, the offset stays within what the content allows, but for a bounce.
   function visibleRect(scroll: ViewId): Frame {
     const size = this.shown.sizes[scroll.index];
     const content = this.shown.sizes[this.shown.contents[scroll.index]];
     let y = this.shown.offsets[scroll.index];
     if (y > content.height - size.height) y = content.height - size.height;
     if (y < 0) y = 0;
+    y = y + this.shown.past;
     const bar = content.height > size.height ? this.shown.bar : f32(0);
     return Frame({ x: 0, y: y, width: size.width - bar, height: size.height });
   }
