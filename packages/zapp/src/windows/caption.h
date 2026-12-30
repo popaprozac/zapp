@@ -42,6 +42,10 @@ static uint32_t win_mix(uint32_t under, uint32_t color, uint32_t alpha) {   // p
   return mixed | (alpha + (under >> 24) * (255 - alpha) / 255) << 24;
 }
 
+// behind.zs, for the windows it shows the buttons of (behind.h).
+static void (*win_captions)(void *context, int32_t window, int32_t left, int32_t right, int32_t bottom, int32_t edge);
+static void *win_captions_context;
+
 static void win_caption_draw(win_window *w) {
   if (!w->caption) return;
   RECT all;
@@ -95,6 +99,7 @@ static void win_caption_draw(win_window *w) {
   SIZE size = { all.right, tall };
   BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
   UpdateLayeredWindow(w->caption, NULL, NULL, &size, on, &from, 0, &blend, ULW_ALPHA);
+  if (w->behind && win_captions) win_captions(win_captions_context, w->number, all.right - count * wide, all.right, tall, edge ? win_scaled(w, WIN_TOP_EDGE) : 0);
   SelectObject(on, font_before);
   SelectObject(on, image_before);
   DeleteObject(font);

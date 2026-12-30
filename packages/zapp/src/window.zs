@@ -11,6 +11,7 @@ import { Inspector, Sidebar } from "./panes.zs";
 import { Toolbar } from "./toolbar.zs";
 import { Shortcut } from "./menu.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
+import { WindowBackground } from "./host.zs";
 import { platform } from "./target.zs";
 
 export { Inspector, Sidebar } from "./panes.zs";
@@ -53,6 +54,15 @@ export struct Window {
   zoomable?: @thread(main) () => boolean;
   // Above other apps' windows while true. Default false.
   alwaysOnTop?: @thread(main) () => boolean;
+  // What's behind the content, where neither it nor a page paints: `clear`
+  // shows what's behind the window, `blurred` shows it blurred. A color is the
+  // content's own `box`, over this. A page covers it unless its WebView has a
+  // clear `background` too. Unset: the system's own.
+  background?: @thread(main) () => WindowBackground;
+  // While true, the mouse goes to what's behind the window, wherever it is over
+  // it: something else has to turn it off, as a key or the tray does. Default
+  // false, also where a clear window shows nothing.
+  clickThrough?: @thread(main) () => boolean;
   // Two-way: the user's changes set them, and setting them moves the window.
   fullscreen?: Signal<boolean>;
   minimized?: Signal<boolean>;

@@ -240,7 +240,7 @@ function changed(number: i32): void {
   tell(names.ZAPP_CHANGED, number, -1, "");
 }
 
-export function zapp_open(width: f32, height: f32, resizable: i32, tray: i32): i32 {
+export function zapp_open(width: f32, height: f32, resizable: i32, tray: i32, behind: i32): i32 {   // a GTK window can change what's behind it anyway
   let all = desk();
   const number = i32(all.windows.length);
   const handle = gnome.adw_window_new();
@@ -251,7 +251,7 @@ export function zapp_open(width: f32, height: f32, resizable: i32, tray: i32): i
   const controls = gnome.gtk_window_controls_new(gnome.GTK_PACK_END);
   const floats = gnome.gtk_box_new(gnome.GTK_ORIENTATION_HORIZONTAL, FLOATS);
   gnome.gtk_box_append(floats, controls);
-  const window = new LinuxWindow({ number: number, handle: handle, frame: box, header: header, floats: floats, controls: controls, top: names.ZAPP_TITLED, pulled: false, pulledX: 0, pulledY: 0, root: canvas(number, -1, gnome.GTK_ACCESSIBLE_ROLE_GENERIC), starts: starts, ends: ends, bar: Option.none, views: Array<Option<LinuxView>>(), keys: Array<Key>(), width: width, height: height, placed: false, shown: false, ticking: 0, closes: true, minimizes: true, zooms: true, panel: -1, looked: false });
+  const window = new LinuxWindow({ number: number, handle: handle, frame: box, header: header, floats: floats, controls: controls, top: names.ZAPP_TITLED, pulled: false, pulledX: 0, pulledY: 0, root: canvas(number, -1, gnome.GTK_ACCESSIBLE_ROLE_GENERIC), starts: starts, ends: ends, bar: Option.none, views: Array<Option<LinuxView>>(), keys: Array<Key>(), width: width, height: height, placed: false, shown: false, ticking: 0, closes: true, minimizes: true, zooms: true, panel: -1, looked: false, through: false, passes: false });
   all.windows.push(Option.some(window));
   gnome.adw_header_bar_pack_start(header, starts);
   showBar(number);
@@ -462,6 +462,7 @@ internal function present(window: LinuxWindow): void {
   if (all.token != "") gnome.gtk_window_set_startup_id(window.handle, all.token);
   all.token = "";
   gnome.gtk_window_present(window.handle);
+  if (window.through) passMouse(window);
 }
 
 // The new window `number` is up, or took too long: the next one's turn. GNOME
@@ -622,6 +623,53 @@ export function zapp_above(number: i32, on: i32): void {
     }
     none => {}
   }
+}
+
+// GNOME gives an app no blur of what's behind a window, so it's clear or as the
+// theme has it.
+export function zapp_behind(number: i32, kind: i32): void {
+  match (windowAt(number)) {
+    some(window) => {
+      if (kind == names.ZAPP_SEEN_THROUGH) gnome.gtk_widget_add_css_class(window.handle, "zapp-clear");
+      else gnome.gtk_widget_remove_css_class(window.handle, "zapp-clear");
+    }
+    none => {}
+  }
+}
+
+export function zapp_through(number: i32, on: i32): void {
+  match (windowAt(number)) {
+    some(found) => {
+      let window = found;
+      if (window.through == (on != 0)) return;
+      window.through = on != 0;
+      if (window.through) gnome.gtk_widget_add_css_class(window.handle, "zapp-through");
+      else gnome.gtk_widget_remove_css_class(window.handle, "zapp-through");
+      passMouse(window);
+      gnome.gtk_widget_queue_allocate(window.handle);   // GTK gives it its own region back
+    }
+    none => {}
+  }
+}
+
+// The mouse goes through a surface with an empty input region. GTK sets its
+// own at each layout, so this one goes back after it.
+function passMouse(window: LinuxWindow): void {
+  const surface = gnome.gtk_native_get_surface(window.handle);
+  if (surface == null) return;   // not shown yet: present() asks again
+  if (window.through) gnome.gdk_surface_take_no_input(surface);
+  if (window.passes) return;
+  let own = window;
+  own.passes = true;
+  const number = window.number;
+  gnome.gdk_surface_on_layout(surface, move (self, width, height) => {
+    match (windowAt(number)) {
+      some(window) => {
+        if (window.through) passMouse(window);
+      }
+      none => {}
+    }
+  });
 }
 
 // The window in front, or the last one shown. `but` isn't one.

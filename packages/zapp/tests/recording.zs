@@ -6,7 +6,7 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -244,7 +244,7 @@ export class RecordingHost implements Host {
     const inspector = spec.inspector ? `, inspector ${f64(spec.inspectorWidth)}` : "";
     const bar = spec.noTitleBar ? ", no title bar" : "";
     const panes = `${sidebar}${inspector}${bar}`;
-    this.log.add(`open ${i32(spec.width)}x${i32(spec.height)}${panes}`);
+    this.log.add(`open ${i32(spec.width)}x${i32(spec.height)}${panes}${spec.hasBackground ? ", own background" : ""}`);
     let window = new RecordingWindow(this.log, spec.width, spec.height);
     match (in spec.position) {
       some(at) => {
@@ -1211,6 +1211,20 @@ export class RecordingWindow implements NativeWindow {
 
   function setAlwaysOnTop(on: boolean): void {
     this.record(`alwaysOnTop ${on}`);
+  }
+
+  function setBackground(in background: WindowBackground): void {
+    const name = match (in background) {
+      standard => "standard";
+      clear => "clear";
+      blurred => "blurred";
+      material(own) => "material";
+    };
+    this.record(`background ${name}`);
+  }
+
+  function setClickThrough(on: boolean): void {
+    this.record(`clickThrough ${on}`);
   }
 
   function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {

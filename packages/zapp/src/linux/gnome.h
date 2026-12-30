@@ -295,6 +295,14 @@ GObject *gdk_content_provider_new_typed(size_t type, ...);
 static inline GObject *gdk_content_provider_new_int(int32_t value) {
   return gdk_content_provider_new_typed(6 << 2, value);
 }
+void *cairo_region_create(void);
+void cairo_region_destroy(void *region);
+void gdk_surface_set_input_region(GObject *surface, void *region);
+static inline void gdk_surface_take_no_input(GObject *surface) {
+  void *nothing = cairo_region_create();
+  gdk_surface_set_input_region(surface, nothing);
+  cairo_region_destroy(nothing);
+}
 void gtk_accessible_update_state(GObject *self, int32_t state, ...);
 static inline void gtk_accessible_update_flag(GObject *self, int32_t state, int32_t on) {
   gtk_accessible_update_state(self, state, on, -1);
@@ -595,6 +603,9 @@ int32_t gdk_paintable_get_intrinsic_width(GObject *paintable);
 void gdk_paintable_snapshot(GObject *paintable, GObject *snapshot, double width, double height);
 GObject *gdk_seat_get_pointer(GObject *seat);
 int32_t gdk_surface_get_device_position(GObject *surface, GObject *device, double *x, double *y, GdkModifierType *mask);
+static inline void gdk_surface_on_layout(GObject *self, void (*handler)(GObject *self, int32_t width, int32_t height, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "layout", (void (*)(void))handler, data, release, 0);
+}
 GObject *gdk_texture_new_from_filename(const char *path, void **error);
 int32_t gdk_texture_save_to_png(GObject *texture, const char *filename);
 void gdk_toplevel_begin_move(GObject *toplevel, GObject *device, int32_t button, double x, double y, uint32_t timestamp);

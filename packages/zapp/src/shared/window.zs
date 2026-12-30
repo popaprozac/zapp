@@ -9,7 +9,7 @@ import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
 import { NavigationTarget } from "../navigation.zs";
 import { dragPane, paneWidths } from "../split.zs";
@@ -24,7 +24,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { SharedPage } from "./page.zs";
-import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, shadowRise, sidebarIcon, textLook, zoomPage } from "./system.zs";
+import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, setBehind, setThrough, shadowRise, sidebarIcon, textLook, zoomPage } from "./system.zs";
 
 function isPressable(kind: i32): boolean {
   return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH || kind == names.ZAPP_PRESS_OPENS;
@@ -176,6 +176,23 @@ const iconWidth: f32 = 40;
 const searchWidth: f32 = 220;
 const leastSearch: f32 = 80;
 
+// What native.h calls it.
+function behindOf(in background: WindowBackground): i32 {
+  match (in background) {
+    standard => return names.ZAPP_USUAL;
+    clear => return names.ZAPP_SEEN_THROUGH;
+    blurred => return names.ZAPP_ACRYLIC;
+    material(own) => match (own.windows) {
+      some(kind) => match (kind) {
+        mica => return names.ZAPP_MICA;
+        tabbed => return names.ZAPP_TABBED;
+        acrylic => return names.ZAPP_ACRYLIC;
+      }
+      none => return names.ZAPP_USUAL;
+    }
+  }
+}
+
 @thread(main)
 export class SharedWindow implements NativeWindow {
   window: i32;
@@ -198,7 +215,7 @@ export class SharedWindow implements NativeWindow {
   private closing: Option<@thread(main) () => boolean>;
 
   constructor(in spec: WindowSpec, tray: boolean) {
-    this.window = native.zapp_open(spec.width, spec.height, spec.resizable ? 1 : 0, tray ? 1 : 0);
+    this.window = native.zapp_open(spec.width, spec.height, spec.resizable ? 1 : 0, tray ? 1 : 0, spec.hasBackground ? 1 : 0);
     this.tray = tray;
     this.views = Array<View>();
     this.pages = Array<SharedPage>();
@@ -1011,6 +1028,14 @@ export class SharedWindow implements NativeWindow {
 
   function setAlwaysOnTop(on: boolean): void {
     native.zapp_above(this.window, on ? 1 : 0);
+  }
+
+  function setBackground(in background: WindowBackground): void {
+    setBehind(this.window, behindOf(in background));
+  }
+
+  function setClickThrough(on: boolean): void {
+    setThrough(this.window, on ? 1 : 0);
   }
 
   function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {

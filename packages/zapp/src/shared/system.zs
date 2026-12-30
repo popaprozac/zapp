@@ -52,6 +52,12 @@ export { opensAtLogin, setOpensAtLogin } from "../linux/login.zs";
 export { startSystem } from "../windows/resize.zs";
 
 @if(target.windows)
+export { setBehind, setThrough } from "../windows/behind.zs";
+
+@if(target.linux)
+export { zapp_behind as setBehind, zapp_through as setThrough } from "../linux/native.zs";
+
+@if(target.windows)
 export { noticeOf } from "../windows/toast.zs";
 
 @if(target.linux)

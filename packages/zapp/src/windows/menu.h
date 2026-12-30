@@ -179,7 +179,7 @@ static void win_bar_open(win_window *w) {
   bool shows = win_bar && !w->title;   // else its button has it (caption.h)
   float width = zapp_width(w->number), height = zapp_height(w->number), top = (shows ? win_bar_height() : 0) + w->tools;
   if (win_plain()) {
-    win_classic_bar(w, shows);
+    win_classic_bar(w, shows && !w->behind);   // a window without a picture shows no bar in it
     if (!IsZoomed(w->handle) && !w->full) zapp_resize(w->number, width, height);
     return;
   }

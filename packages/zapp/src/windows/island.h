@@ -439,6 +439,14 @@ static void win_island_size(win_window *w) {
   win_release(bar);
   win_webs_place(w, true);
 }
+// Mica, Windows 11's window background; Windows 10 draws a plain color.
+static void win_island_back(win_window *w, bool on) {
+  IDesktopWindowXamlSource *island = w->island;
+  void *mica = on ? win_new_open(L"Microsoft.UI.Xaml.Media.MicaBackdrop", &ID_IMicaBackdropFactory) : NULL, *backdrop = mica ? win_as(mica, &ID_ISystemBackdrop) : NULL;
+  island->v->put_SystemBackdrop(island, backdrop);
+  win_release(backdrop);
+  win_release(mica);
+}
 
 // The window's island, with every container it has so far.
 static void win_island_open(win_window *w) {
@@ -477,11 +485,7 @@ static void win_island_open(win_window *w) {
   root->v->add_KeyDown(root, key, &token);
   win_handler_drop(key);
   win_release(content);
-  // Mica, Windows 11's window background; Windows 10 draws a plain color.
-  void *mica = win_new_open(L"Microsoft.UI.Xaml.Media.MicaBackdrop", &ID_IMicaBackdropFactory), *backdrop = win_as(mica, &ID_ISystemBackdrop);
-  island->v->put_SystemBackdrop(island, backdrop);
-  win_release(backdrop);
-  win_release(mica);
+  if (!w->behind || w->backs) win_island_back(w, true);
   island->v->get_SiteBridge(island, &bridge);
   w->bridge = WIN_AS(IDesktopSiteBridge, bridge);
   win_release(bridge);

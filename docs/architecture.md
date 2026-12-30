@@ -735,6 +735,45 @@ opens in the screen's top left corner.
   window the user can't zoom doesn't go full screen: setting `fullscreen`
   reports the state back, so the signal reads false. `alwaysOnTop` puts the
   window at AppKit's floating level, above other apps' windows.
+- `background`, a `WindowBackground`, is what's behind a window's content,
+  wherever that paints nothing. `clickThrough` sends the mouse to whatever is
+  behind the window, all of it. Both are closures, read live, and all of it is
+  public API:
+
+  | | macOS | Windows | Linux |
+  |---|---|---|---|
+  | `standard` | the window's color | Mica | the theme's color |
+  | `clear` | nothing | nothing | nothing |
+  | `blurred` | `NSVisualEffectView` with the material `hudWindow`, also while the window isn't in front | Acrylic | as `standard` |
+  | `material(Materials({ mac, windows }))` | the `NSVisualEffectView` material `mac` names | Mica, tabbed Mica or Acrylic | as `standard` |
+  | `clickThrough` | `ignoresMouseEvents` | `WS_EX_LAYERED` with `WS_EX_TRANSPARENT` | an empty input region |
+
+  A system a material doesn't name shows `standard`. GNOME gives an app neither
+  blur nor materials. A Mac's standard title bar keeps its own look above
+  `blurred` and a material; with `TitleBar.hidden` they reach the top. A plain
+  color isn't one of these: it's the content's own `box`. A clear window takes
+  clicks everywhere, also where you see through it, until `clickThrough`; that
+  one needs a way to turn it off that isn't in the window. On a Mac a clear
+  window has no shadow, since AppKit would draw one around each letter; its
+  content can have its own (`Box`'s `shadow`). A page paints its own background;
+  see `WebView`'s `background`.
+
+  On Windows a window that is given a `background` is made without a picture of
+  its own (`WS_EX_NOREDIRECTIONBITMAP`, which can't change later), and
+  `windows/behind.zs` asks the compositor for what's behind it
+  (`DWMWA_SYSTEMBACKDROP_TYPE`). Before Windows 11 22H2 that isn't there, and
+  the window has WinUI's Mica or its plain color for every kind but `clear`.
+  Windows shows a child window's GDI drawing only in its parent's picture, so
+  there the buttons Zapp draws for `TitleBar.hidden` go through
+  DirectComposition. WinUI hears no press under that picture, even where it's
+  empty, so it's cut to the buttons and the edge that resizes; the rest of the
+  strip drags the window. An app with `"winui": "none"` has no menu bar in such a
+  window, since that's GDI's too; with `TitleBar.hidden` the menu is a button.
+
+  On Linux GTK sets a window's input region at each layout, so
+  `linux/windows.zs` empties it again after each. GNOME looks for the window
+  under the mouse only when some window's size changes, so one with
+  `clickThrough` is 1 px larger, in its shadow.
 - A window's state can be two-way `Signal<boolean>`s, like
   `TextField.value`: `fullscreen`, `minimized`, and `zoomed` move the window
   when set, and the window sets them, and `focused`, when the user changes it.

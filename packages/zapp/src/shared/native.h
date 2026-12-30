@@ -40,7 +40,7 @@ const char *zapp_screen_name(int32_t screen);
 int32_t zapp_global(int32_t number, int32_t key, int32_t modifiers, const char *title);   // title: what it does, or ""
 void zapp_globals_drop(void);
 
-int32_t zapp_open(float width, float height, int32_t resizable, int32_t tray);
+int32_t zapp_open(float width, float height, int32_t resizable, int32_t tray, int32_t behind);   // behind: setBehind is called for it
 void zapp_limit(int32_t window, float min_width, float min_height, float max_width, float max_height);
 void zapp_close(int32_t window);
 void zapp_ask_close(int32_t window, int32_t user);

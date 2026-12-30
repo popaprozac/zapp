@@ -96,6 +96,8 @@ export {
   FontWeight,
   ImageScaling,
   ImageSource,
+  MacMaterial,
+  Materials,
   PopoverEdge,
   Rgb,
   Shadow,
@@ -103,6 +105,8 @@ export {
   TextAlign,
   TextStyle,
   WebStorage,
+  WindowBackground,
+  WindowsMaterial,
 } from "./host.zs";
 export { Controls, Theme } from "./theme.zs";
 export { Icon, Symbol } from "./icon.zs";
@@ -1851,6 +1855,14 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     some(on) => tree.bindAlwaysOnTop(on);
     none => {}
   }
+  match (in window.background) {
+    some(background) => tree.bindBackground(background);
+    none => {}
+  }
+  match (in window.clickThrough) {
+    some(on) => tree.bindClickThrough(on);
+    none => {}
+  }
   tree.bindTitle(window.title);
   const limits = Size({ width: window.maxWidth, height: window.maxHeight });
   const least = Size({ width: window.minWidth, height: window.minHeight });
@@ -1933,6 +1945,10 @@ internal function specOf(in window: Window): WindowSpec {
     resizable: window.resizable,
     hiddenTitleBar: hidden,
     noTitleBar: none,
+    hasBackground: match (in window.background) {
+      some(background) => true;
+      none => false;
+    },
     sidebar: match (in window.sidebar) {
       some(pane) => true;
       none => false;

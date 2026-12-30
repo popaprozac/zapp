@@ -9,7 +9,7 @@ import { NotReady, Signal } from "signals";
 import { View } from "../src/mount.zs";
 import { Button, Column, Each, Loading, Overlay, Popover, Row, Show, Spacer, Text, WebView } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
-import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Screen, WindowState } from "../src/host.zs";
+import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Screen, WindowBackground, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, setting, signal, spawn } from "../src/zapp.zs";
@@ -1138,6 +1138,29 @@ test "a window's buttons and always-on-top follow their closures, and no title b
   pinned.set(true);
   host.runLater();
   expect(log.takeStarting(Array<String>("button", "alwaysOnTop"))).toEqual("button close true\nalwaysOnTop true");
+}
+
+@thread(main)
+test "what's behind a window and whether the mouse goes through it follow their closures, and only where given" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const clear = rt.signal(true);
+  const locked = rt.signal(false);
+  app.open(Window({
+    title: () => "Timer",
+    background: move () => clear.get() ? WindowBackground.clear : WindowBackground.blurred,
+    clickThrough: move () => locked.get(),
+    content: Spacer(),
+  }));
+  expect(log.takeStarting(Array<String>("open", "background", "clickThrough"))).toEqual("open 800x600, own background\nbackground clear\nclickThrough false");
+  clear.set(false);
+  locked.set(true);
+  host.runLater();
+  expect(log.takeStarting(Array<String>("background", "clickThrough"))).toEqual("background blurred\nclickThrough true");
+  app.open(Window({ title: () => "Main", content: Spacer() }));
+  expect(log.takeStarting(Array<String>("open", "background", "clickThrough"))).toEqual("open 800x600");
 }
 
 @thread(main)

@@ -24,7 +24,7 @@ import { TitleBarAction, allowing, centeredFrame, titleBarAction } from "../src/
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
-import { Adaptive, App, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, FontWeight, ImageScaling, Rgb, Shadow, Spacer, SystemFont, Text, TextAlign, TextStyle, View, WebStorage, WebView, specOf } from "../src/zapp.zs";
+import { Adaptive, App, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, FontWeight, ImageScaling, MacMaterial, Materials, Rgb, Shadow, Spacer, SystemFont, Text, TextAlign, TextStyle, View, WebStorage, WebView, WindowBackground, specOf } from "../src/zapp.zs";
 import { Covered, sameCovered } from "../src/titlebar.zs";
 import { TitleBar, Window, WindowRef } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
@@ -245,6 +245,57 @@ test "always on top floats the window, and back" {
   expect(native.level == WebKit.NSFloatingWindowLevel).toEqual(true);
   window.setAlwaysOnTop(false);
   expect(native.level == WebKit.NSNormalWindowLevel).toEqual(true);
+}
+
+// How much the window's own color covers what's behind it.
+@thread(main)
+function alphaBehind(window: WebKit.NSWindow): f64 {
+  const color = window.backgroundColor;
+  return color == null ? 1.0 : color.alphaComponent;
+}
+
+@thread(main)
+test "a window's background is clear, a material behind the content's own color, or AppKit's again" {
+  const options = Window({ title: () => "", background: () => WindowBackground.clear, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  const clear = WindowBackground.clear;
+  window.setBackground(in clear);
+  expect(native.opaque).toEqual(false);
+  expect(alphaBehind(native)).toEqual(0.0);
+  expect(native.hasShadow).toEqual(false);
+  window.setClickThrough(true);
+  expect(native.ignoresMouseEvents).toEqual(true);
+
+  const red = Color.rgb(Rgb({ red: 1, green: 0, blue: 0, alpha: 0.5 }));
+  window.setBox(window.content(), Box({ background: red }), Option.none);
+  expect(alphaBehind(native)).toEqual(0.5);
+  expect(native.hasShadow).toEqual(true);
+  expect(native.ignoresMouseEvents).toEqual(true);   // painting it doesn't end that
+
+  const material = WindowBackground.material(Materials({ mac: MacMaterial.sidebar }));
+  window.setBackground(in material);
+  const pane = native.contentView;
+  expect(pane != null).toEqual(true);
+  if (pane == null) return;
+  const shown = pane.subviews.objectAtIndex(0);
+  expect(shown instanceof WebKit.NSVisualEffectView).toEqual(true);
+  if (!(shown instanceof WebKit.NSVisualEffectView)) return;
+  expect(shown.material == WebKit.NSVisualEffectMaterialSidebar).toEqual(true);
+  expect(shown.hidden).toEqual(false);
+  expect(shown.frame.size.width).toEqual(pane.bounds.size.width);
+  expect(alphaBehind(native)).toEqual(1.0);   // the title bar's; the content's color is over the material
+
+  const standard = WindowBackground.standard;
+  window.setBackground(in standard);
+  const bare = Box();
+  window.setBox(window.content(), in bare, Option.none);
+  expect(shown.hidden).toEqual(true);
+  expect(native.opaque).toEqual(true);
+  const again = native.backgroundColor;
+  expect(again != null && again.isEqual(WebKit.NSColor.windowBackgroundColor)).toEqual(true);
 }
 
 // Bound refs act on a shown window, so they're checked on screen.
