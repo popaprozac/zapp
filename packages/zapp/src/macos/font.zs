@@ -107,9 +107,6 @@ internal function appFile(in path: String, resources: Option<String>): String {
 
 @thread(main)
 function registerFontFile(in file: String): boolean {
-  const text = CoreText.CFStringCreateWithCString(null, file, u32(CoreText.kCFStringEncodingUTF8));
-  if (text == null) return false;
-  const url = CoreText.CFURLCreateWithFileSystemPath(null, in text, CoreText.kCFURLPOSIXPathStyle, 0);
-  if (url == null) return false;
-  return CoreText.CTFontManagerRegisterFontsForURL(in url, CoreText.kCTFontManagerScopeProcess, null);
+  const url = WebKit.NSURL.fileURLWithPath(copy file);
+  return CoreText.CTFontManagerRegisterFontsForURL(url, CoreText.kCTFontManagerScopeProcess, null);
 }

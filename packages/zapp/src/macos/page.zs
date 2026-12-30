@@ -145,13 +145,6 @@ internal function allowClearing(run: @thread(main) (page: WebKit.WKWebView) => v
   kept.life = Option.some(clearing.initialize(move made));
 }
 
-// Z has no CGColor yet.
-@raw(objc)
-@thread(main)
-function paintLayer(view: WebKit.NSView, color: WebKit.NSColor): void {
-  view.layer.backgroundColor = color.CGColor;
-}
-
 @thread(main)
 function showBehind(page: PageWebView, in color: Color): void {
   if (clearing.state() != OnceState.initialized) {
@@ -194,7 +187,8 @@ internal class PageWebView extends WebKit.WKWebView {
   override function updateLayer(): void as "updateLayer" {
     super.updateLayer();
     const color = this.behind;
-    if (color != null) paintLayer(this, color);
+    const layer = this.layer;
+    if (color != null && layer != null) layer.backgroundColor = color.CGColor;
   }
 
   // How much of it shows.
