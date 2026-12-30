@@ -15,7 +15,7 @@ import { HotKeys } from "./hotkey.zs";
 import { launchedAtLogin, opensAtLogin, setOpensAtLogin } from "./login.zs";
 import { NativeMenu, buildMenu, installMenuBar } from "./menu.zs";
 import { NotificationEvents, listen as listenToNotifications } from "./notification.zs";
-import { appearance as currentAppearance, screens as allScreens } from "./screen.zs";
+import { AppearanceWatch, appearance as currentAppearance, screens as allScreens, watchAppearance } from "./screen.zs";
 import { MacTray } from "./tray.zs";
 import { MacWindow } from "./views.zs";
 
@@ -28,13 +28,13 @@ export class MacHost implements Host {
   private notificationDelegate: Option<objc.Adapter<UN.UNUserNotificationCenterDelegate>>;   // the center holds it weakly
   private dockMenu: Option<NativeMenu>;   // its connections run the items
   private hotKeys: HotKeys;   // registers nothing until set
-  // listenSystem's, which the centers keep calling. shortcut: three fields,
-  // since Z can't yet put an objc.Object a method returns in an Array; one
-  // Array once it can.
+  // listenSystem's and listenSleep's, which the centers keep calling. shortcut:
+  // three fields, since Z can't yet put an objc.Object a method returns in an
+  // Array; one Array once it can.
   private sleepObserver: objc.Object | null;
   private wakeObserver: objc.Object | null;
-  private themeObserver: objc.Object | null;
   private contrastObserver: objc.Object | null;
+  private appearanceWatch: Option<AppearanceWatch>;   // listenSystem's
 
   constructor() {
     this.bar = Option.none;
@@ -46,8 +46,8 @@ export class MacHost implements Host {
     this.hotKeys = new HotKeys();
     this.sleepObserver = null;
     this.wakeObserver = null;
-    this.themeObserver = null;
     this.contrastObserver = null;
+    this.appearanceWatch = Option.none;
     // A bare executable, as z build makes, has no Dock icon until this.
     const application = WebKit.NSApplication.sharedApplication;
     if (!agentApp()) application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
@@ -106,8 +106,7 @@ export class MacHost implements Host {
   }
 
   // Active and the displays come to the app delegate listenApp set; the
-  // contrast to the workspace's center; the appearance to the distributed
-  // center.
+  // contrast to the workspace's center; the appearance to a view.
   function listenSystem(inout this, changed: @thread(main) () => void): void {
     match (in this.events) {
       some(events) => {
@@ -120,16 +119,7 @@ export class MacHost implements Host {
     const workspace = WebKit.NSWorkspace.sharedWorkspace.notificationCenter;
     const contrasts = changed;
     this.contrastObserver = workspace.addObserverForName(WebKit.NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => contrasts());
-    // shortcut: AppKit has no notification for effectiveAppearance changing,
-    // only KVO, which Z can't observe yet; this is the system's own, by its
-    // undocumented name. NSApp's appearance updates after it, so read on the
-    // next pass of the main queue. Upgrade to KVO on effectiveAppearance once
-    // Z can.
-    const themes = changed;
-    this.themeObserver = WebKit.NSDistributedNotificationCenter.defaultCenter.addObserverForName("AppleInterfaceThemeChangedNotification", object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => {
-      const later = themes;
-      WebKit.NSOperationQueue.mainQueue.addOperationWithBlock(move () => later());
-    });
+    this.appearanceWatch = Option.some(watchAppearance(changed));
   }
 
   function opensAtLogin(): Option<boolean> {

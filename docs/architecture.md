@@ -820,11 +820,10 @@ opens in the screen's top left corner.
   `app.onWake(() => ...)` after it wakes; the last call of each wins and the
   app settles after. The host reports the first two through
   `Host.listenSystem`. The macOS backend hears active and inactive from the
-  app delegate, and the appearance from the system's
-  `AppleInterfaceThemeChangedNotification`
-  on the distributed center, reading `NSApp.effectiveAppearance` on the next
-  pass of the main queue, since AppKit's own change has no notification
-  (only KVO, which Z can't observe yet). A page has these from the web
+  app delegate, and the appearance from a view that has its own bound to
+  `NSApp.effectiveAppearance` (`watchAppearance` in `screen.zs`), since AppKit
+  has no notification for it. It's read on the next pass of the main queue,
+  once the app's windows have it too. A page has these from the web
   platform already: `prefers-color-scheme`, focus and blur, and
   `window.screen`.
 - Sleep and wake come through `Host.listenSleep`, which is called once, by an
@@ -2848,7 +2847,6 @@ Zapp also uses these, which an app doesn't turn on:
 | API | Platform | What for | In which apps |
 |---|---|---|---|
 | `developerExtrasEnabled`, a WebKit preference | macOS | Inspect Element in a page's menu | development builds only |
-| `AppleInterfaceThemeChangedNotification` | macOS | Hearing that the system went light or dark | every app |
 | `CreateWebViewEnvironmentWithOptionsInternal`, in WebView2's own DLL | Windows | Starting WebView2 without Microsoft's loader DLL beside the app | every app with a page |
 | `uxtheme`'s function number 135 | Windows | Dark menus | apps with `"winui": "none"` |
 | `StartupApproved`, a registry key | Windows | Reading whether the user turned off opening at log-in | apps that call `openAtLogin()` |
