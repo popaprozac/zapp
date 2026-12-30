@@ -33,6 +33,8 @@ export class AppState {
   focused: Signal<boolean>;
   pageZoom: Signal<f64>;
   stickyAt: Signal<Position>;   // the sticky note's top-left corner, kept while it's closed
+  glass: Signal<usize>;         // what's behind the glass window, by glassNames()
+  passes: Signal<boolean>;      // whether the mouse goes through it
   link: Signal<String>;         // the last link opened with the app's scheme
   clicked: Signal<String>;      // the last notification clicked, with its button and text
   wakes: Signal<i32>;           // how many times the computer woke since launch
@@ -66,6 +68,8 @@ export class AppState {
       focused: signal(false),
       pageZoom: signal(f64(1)),
       stickyAt: signal(stickyCorner(false)),
+      glass: signal(usize(1)),
+      passes: signal(false),
       link: signal(""),
       clicked: signal(""),
       wakes: signal(i32(0)),

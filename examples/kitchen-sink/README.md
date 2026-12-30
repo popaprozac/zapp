@@ -74,7 +74,11 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   `focusedWindow()` and its display. This window's `size` signal shows its size
   as you drag an edge, and Default Size and Larger animate it there; the sticky
   note's `position` does the same. Linux's desktops let no app place its own
-  windows, so Center and the sticky note's corners aren't there. The page has
+  windows, so Center and the sticky note's corners aren't there. Glass is a
+  window you can see through, with native text and a clear page, over the
+  others: its card picks what's behind it (`WindowBackground`) and lets the mouse
+  through. On a Mac the clear page needs `allowSeeThroughPages()`, a private
+  API that `main.zx` turns on. The page has
   commands for the window it is in, and its state as two-way signals.
 - **Dialogs and Files**: from Z, two sheets on the window through its
   `WindowRef`, the app's own panel through `zapp/dialog`, a note to make and

@@ -2,19 +2,20 @@
 
 import math from "std/math";
 import { target } from "std/target";
-import { Length, Size, Style } from "layout";
-import { Button, ButtonKind, Row, Show, Spacer, View, animate } from "zapp";
+import { Align, Length, Size, Style } from "layout";
+import { Button, ButtonKind, Checkbox, Row, Segmented, Show, Spacer, View, animate } from "zapp";
 import { allWindows, closeWindow, focusedWindow, openWindow } from "zapp/window";
 import { allScreens } from "zapp/screen";
 import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
 import { state, stickyCorner } from "../state.zs";
+import { glassNames } from "../windows/glass.zs";
 
 // The names are the ones main.zx gave app.windows(); the page's half opens the
 // same ones. Linux's desktops let no app place its own windows, so what does
 // isn't there.
 export function windowsTopic(): View {
-  const { window, size, fullscreen, zoomed, focused, stickyAt } = state.get();
+  const { window, size, fullscreen, zoomed, focused, stickyAt, glass, passes } = state.get();
   return (
     <Topic title="Windows">
       <Card title="Open a window" detail="Controls and Sticky Note open once and come to the front. The rest open another each time.">
@@ -57,6 +58,16 @@ export function windowsTopic(): View {
           <Button onPress={openWindow("sticky")}>Open</Button>
           <Show when={!target.linux}><Button enabled={noteOpen()} onPress={animate(() => stickyAt.set(stickyCorner(true)))}>Top Left</Button></Show>
           <Show when={!target.linux}><Button enabled={noteOpen()} onPress={animate(() => stickyAt.set(stickyCorner(false)))}>Top Right</Button></Show>
+        </Row>
+      </Card>
+      <Card
+        title="Glass"
+        detail={target.linux ? "A window you can see through, page and all. GNOME has no blur or materials for apps, so those look standard." : "A window you can see through, page and all. Click-through sends the mouse to what's behind it."}
+      >
+        <Row style={{ gap: 12, wrap: true, alignY: Align.center }}>
+          <Button onPress={openWindow("glass")}>Open</Button>
+          <Segmented selection={glass} options={glassNames()} />
+          <Checkbox value={passes} title="Click-through" />
         </Row>
       </Card>
     </Topic>
