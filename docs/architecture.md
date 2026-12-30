@@ -249,8 +249,10 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   these, since a narrow page cuts off the ones WebView2 draws.
 - Pages load from `zapp://app/`, as on macOS. `files.zs` turns a request into a
   file beside the .exe, and refuses a path that could leave the page's folder.
-  WebView2 comes from the PC, and keeps the pages' data in
-  `%LOCALAPPDATA%\<app.id>\WebView2`. A `named` store is a WebView2 profile
+  WebView2 comes from the PC: Microsoft's `WebView2Loader.dll`, which
+  `zapp build` and `zapp dev` put beside the .exe, finds and starts it. An .exe
+  without that file beside it, as `z run` makes, has no pages. WebView2 keeps
+  the pages' data in `%LOCALAPPDATA%\<app.id>\WebView2`. A `named` store is a WebView2 profile
   there, and so is each `ephemeral` page, InPrivate: that one saves none of the
   page's data, and its folder goes as the page closes, or at the app's next
   start if it was open when the app quit.
@@ -2847,7 +2849,6 @@ Zapp also uses these, which an app doesn't turn on:
 | API | Platform | What for | In which apps |
 |---|---|---|---|
 | `developerExtrasEnabled`, a WebKit preference | macOS | Inspect Element in a page's menu | development builds only |
-| `CreateWebViewEnvironmentWithOptionsInternal`, in WebView2's own DLL | Windows | Starting WebView2 without Microsoft's loader DLL beside the app | every app with a page |
 | `uxtheme`'s function number 135 | Windows | Dark menus | apps with `"winui": "none"` |
 | `StartupApproved`, a registry key | Windows | Reading whether the user turned off opening at log-in | apps that call `openAtLogin()` |
 
@@ -2997,8 +2998,9 @@ list, so a new one goes there, here, and in a backend's `private.zs`.
   `app.dock: false` as `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
   Anyone can still read the files by opening the bundle.
-- On Windows, `zapp build` makes a folder, `build/<name>`, with `<name>.exe`
-  and each `build.resources` folder beside it. The .exe's resources, made in
+- On Windows, `zapp build` makes a folder, `build/<name>`, with `<name>.exe`,
+  and beside it `WebView2Loader.dll`, which pages start with, its license, and
+  each `build.resources` folder. The .exe's resources, made in
   `build/.windows` and compiled by `windres`, have the icon at the sizes
   Windows shows, `app.name` and `app.version` for Explorer, the names, URL
   schemes and file types the backend reads, and a manifest that asks for the common controls dialogs need
@@ -3047,6 +3049,10 @@ list, so a new one goes there, here, and in a backend's `private.zs`.
   this repository, since the license has each app's maker ship it. Microsoft's
   license and notices come with it, as `WinUI-LICENSE.txt` and
   `WinUI-NOTICE.txt` beside the .exe.
+  WebView2's loader is in this repository, in `packages/js/cli/webview2`, since
+  its license allows that: the files as they are in Microsoft's
+  Microsoft.Web.WebView2 package, 1.0.4370.26, which `webview2.h` is made from
+  too.
   `app.windows.winui` leaves it out, as `"shared"` or `"none"`.
   With `app.updates` and `app.updateKey`, it also fills `build/updates`: the
   setup, which is the whole app, a patch in the same format as on macOS but

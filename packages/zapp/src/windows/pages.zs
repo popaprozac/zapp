@@ -24,7 +24,8 @@ const BROWSER_ENDED: i32 = 0;        // which of its processes ended
 const PAGE_ENDED: i32 = 1;
 
 const NO_INTERFACE: i32 = -2147467262;
-const NOT_FOUND: i32 = -2147024894;   // what win_browser_start gives with no WebView2
+const NOT_FOUND: i32 = -2147024894;   // what win_browser_start gives with no WebView2,
+const NO_LOADER: i32 = -2147024770;   // and with no WebView2Loader.dll beside the app
 const STOPPED: i32 = 14;   // COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
 
 class WindowsPage {
@@ -154,7 +155,8 @@ function unstarted(status: WebView2.HRESULT): void {
 }
 
 function fail(page: WindowsPage, in what: String, status: WebView2.HRESULT): void {
-  host.win_page_failed(what, status);
+  const failed: String = status == NO_LOADER ? "find WebView2Loader.dll, which zapp build and zapp dev put beside the app" : copy what;
+  host.win_page_failed(failed, status);
   const lacks = status == NOT_FOUND;
   host.win_page_says(names.ZAPP_UNLOADED, page.window, page.view, lacks ? "This PC has no WebView2." : `Windows couldn't ${what}.`);
 }

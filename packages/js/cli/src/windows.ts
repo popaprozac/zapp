@@ -4,7 +4,7 @@
 // compiles the resources.
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BuildError, iconSource, run } from "./build.ts";
 import type { AppSettings } from "./settings.ts";
@@ -38,6 +38,16 @@ export async function linkArguments(folder: string, app: WindowsApp, log: (line:
   await run("windres", "windres", ["-c", "65001", "app.rc", "-O", "coff", "-o", resources], made, (line) => log(`[icon] ${line}`));
   // Straight to the linker: z compiles every file it names itself as C.
   return ["--", "-Xlinker", resources, "-Wl,--subsystem,windows"];
+}
+
+// Puts Microsoft's WebView2Loader.dll, which an app's pages start with, beside
+// the .exe, and its license, which has whoever ships it keep the text.
+// shortcut: an app without a page has them too, 0.2 MB; leave them out there once
+// the build can tell.
+export function addLoader(app: string): void {
+  const from = join(import.meta.dir, "..", "webview2");
+  copyFileSync(join(from, process.arch, "WebView2Loader.dll"), join(app, "WebView2Loader.dll"));   // z builds for the PC it runs on
+  copyFileSync(join(from, "WebView2-LICENSE.txt"), join(app, "WebView2-LICENSE.txt"));
 }
 
 // The .exe's file name, without the characters Windows keeps for itself. The

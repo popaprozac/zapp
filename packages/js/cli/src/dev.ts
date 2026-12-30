@@ -27,7 +27,7 @@ import { introduce, writeFacts } from "./linux.ts";
 import { type Relay, relay } from "./relay.ts";
 import { type Settings, readManifest, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
-import { checkTarget, exeName, linkArguments } from "./windows.ts";
+import { addLoader, checkTarget, exeName, linkArguments } from "./windows.ts";
 
 export class DevError extends Error {}
 
@@ -183,6 +183,7 @@ async function windowsApp(folder: string, settings: Settings, target: Target, lo
   });
   const dev = join(folder, "build", "dev");
   mkdirSync(dev, { recursive: true });
+  addLoader(dev);
   const exe = join(dev, exeName(app.name));
   const args = [join(import.meta.dir, "windows-run.ts"), folder, join(folder, "build", `${target.name}.exe`), exe, ...link];
   return {

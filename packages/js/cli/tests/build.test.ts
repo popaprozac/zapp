@@ -195,7 +195,7 @@ test("on Windows, the .exe has the app's resources and its pages are beside it",
   tool("powershell", "for size in 16 20 24 32 40 48 64 256; do echo $size > build/.windows/$size.png; done");
   const made = await build(folder, { platform: "win32", log: () => {} });
   expect(made).toBe(join(folder, "build", "Notes"));
-  expect(readdirSync(made).sort()).toEqual(["Notes.exe", "web"]);
+  expect(readdirSync(made).sort()).toEqual(["Notes.exe", "WebView2-LICENSE.txt", "WebView2Loader.dll", "web"]);
   expect(readFileSync(join(made, "web", "index.html"), "utf8")).toBe("hi\n");
   const linked = () => {
     const [name, ...others] = readdirSync(join(folder, "build", ".windows")).filter((name) => name.endsWith(".res.o"));
@@ -312,7 +312,8 @@ test("on Windows, zapp package signs the .exe and a setup with the app in it", a
   expect(readFileSync(setup, "utf8")).toStartWith("exe|");
   const winui = [["DWriteCore.dll", "text"], ["Microsoft.UI.Xaml.dll", "xaml"], ["WinUI-LICENSE.txt", "license"], ["WinUI-NOTICE.txt", "notices"], ["fr-FR/Microsoft.UI.Xaml.dll.mui", "texte"], ["resources.pri", "resources"]];
   const manifest = () => readFileSync(join(folder, "build", ".windows", "app.manifest"), "utf8");
-  expect(installed(readFileSync(setup).subarray(4))).toEqual([["Notes.exe", "exe"], ...winui, ["web/a/index.html", "hi\n"]] as [string, string][]);
+  const [license, loader] = ["WebView2-LICENSE.txt", "WebView2Loader.dll"].map((file) => [file, readFileSync(join(folder, "build", "Notes", file), "utf8")]);
+  expect(installed(readFileSync(setup).subarray(4))).toEqual([["Notes.exe", "exe"], ...winui.slice(0, 2), license, loader, ...winui.slice(2), ["web/a/index.html", "hi\n"]] as [string, string][]);
   expect(manifest()).toContain(`<file name="Microsoft.UI.Xaml.dll">`);
 
   // With the PC's WinUI, or none, neither the files nor their classes.
@@ -321,7 +322,7 @@ test("on Windows, zapp package signs the .exe and a setup with the app in it", a
     settings.app.windows = { winui };
     writeFileSync(join(folder, "zapp.json"), JSON.stringify(settings));
     await make(true);
-    expect(installed(readFileSync(setup).subarray(4))).toEqual([["Notes.exe", "exe"], ["web/a/index.html", "hi\n"]]);
+    expect(installed(readFileSync(setup).subarray(4))).toEqual([["Notes.exe", "exe"], license, loader, ["web/a/index.html", "hi\n"]] as [string, string][]);
     expect(manifest()).not.toContain("<file");
   }
 
@@ -331,7 +332,7 @@ test("on Windows, zapp package signs the .exe and a setup with the app in it", a
   const bytes = readFileSync(setup);
   expect(bytes.toString("utf8")).toStartWith("exe|"); // made from the .exe before it was signed
   expect(bytes.toString("utf8")).toEndWith(" signed");
-  expect(installed(bytes.subarray(4, -" signed".length))).toEqual([["Notes.exe", "exe signed"], ["web/a/index.html", "hi\n"]]);
+  expect(installed(bytes.subarray(4, -" signed".length))).toEqual([["Notes.exe", "exe signed"], license, loader, ["web/a/index.html", "hi\n"]] as [string, string][]);
 
   // A failed run leaves no setup, not even the last one.
   tool("cmd", "exit 3");
