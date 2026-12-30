@@ -1,16 +1,20 @@
 @thread(main);
 
 import { Length, Style } from "layout";
+import console from "std/console";
 import math from "std/math";
 import { Signal } from "signals";
-import { Appearance, Button, Color, FieldKind, Row, Text, TextField, View, appActive, appearance, schedule, signal } from "zapp";
+import { Appearance, Button, Color, ControlSize, FieldKind, Row, Text, TextField, View, appActive, appearance, languages, region, schedule, signal } from "zapp";
+import { cacheFolder, dataFolder, downloadsFolder, logFolder, resourceFolder } from "zapp/files";
 import { allScreens } from "zapp/screen";
 import { deleteSecret, readSecret, saveSecret } from "zapp/secrets";
+import { openPath } from "zapp/shell";
 import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";
 
-export function systemTopic(): View {
+// `restart` is App's, which main.zx has.
+export function systemTopic(restart: @thread(main) () => void): View {
   const { wakes, link } = state.get();
   const typed = signal("");
   const kept = signal("Save something, quit, and read it back.");
@@ -21,6 +25,8 @@ export function systemTopic(): View {
         {fact("App", () => appActive() ? "In front" : "Behind another app")}
         {fact("Appearance", () => appearance() == Appearance.dark ? "Dark" : "Light")}
         {fact("Displays", () => screensLabel())}
+        {fact("Languages", () => languagesLabel())}
+        {fact("Region", () => region())}
         {fact("Woke", move () => `${wakes.get()} times since launch`)}
       </Card>
       <Card title="Safe storage" detail="For a password or a sign-in token. It goes in the Mac's keychain, a file Windows encrypts for you, or the desktop's keyring.">
@@ -32,6 +38,16 @@ export function systemTopic(): View {
         </Row>
         <Text color={Color.secondaryLabel}>{kept.get()}</Text>
       </Card>
+      <Card title="Folders" detail="Press one to open it: the app's own, the files it ships with, and your downloads.">
+        {folder("Data", dataFolder())}
+        {folder("Cache", cacheFolder())}
+        {folder("Logs", logFolder())}
+        {folder("Shipped", resourceFolder())}
+        {folder("Downloads", downloadsFolder())}
+      </Card>
+      <Card title="Restart" detail="Quits and opens the app again. The count starts over; the theme and the windows' places are saved.">
+        <Button onPress={restart()}>Restart</Button>
+      </Card>
       <Card title="Links" detail="Open kitchensink://hello in a browser. It reaches the app at launch or while it runs.">
         <Text>{link.get() == "" ? "None opened yet" : link.get()}</Text>
       </Card>
@@ -42,10 +58,27 @@ export function systemTopic(): View {
 function fact(name: String, value: @thread(main) () => String): View {
   return (
     <Row style={{ width: Length.grow(1), gap: 8 }}>
-      <Text color={Color.secondaryLabel} style={{ width: Length.fixed(84) }}>{name}</Text>
+      <Text color={Color.secondaryLabel} style={{ width: Length.fixed(92) }}>{name}</Text>
       <Text selectable style={{ width: Length.grow(1) }}>{value()}</Text>
     </Row>
   );
+}
+
+function folder(name: String, path: String): View {
+  const target = copy path;
+  return (
+    <Row style={{ width: Length.grow(1), gap: 8 }}>
+      <Button size={ControlSize.small} onPress={open(copy target)} style={{ width: Length.fixed(92) }}>{name}</Button>
+      <Text selectable style={{ width: Length.grow(1) }}>{path}</Text>
+    </Row>
+  );
+}
+
+function open(path: String): void {
+  match (attempt openPath(path)) {
+    success => {}
+    failure(error) => console.log(error.message);
+  }
 }
 
 // Saving can wait: the system may be asking you something first.
@@ -77,6 +110,15 @@ function forget(kept: Signal<String>): void {
       failure(error) => kept.set(`Not deleted: ${error.message}`);
     }
   });
+}
+
+function languagesLabel(): String {
+  let line = "";
+  const all = languages();
+  for (const each of all) {
+    line = line == "" ? copy each : `${line}, ${each}`;
+  }
+  return line;
 }
 
 // Each display's name, size in points, and scale. At a scale like 1.25 the

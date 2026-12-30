@@ -34,7 +34,7 @@ export struct TopicRow {
 // as the window has no toggle to show it again. The window opens by name, so the
 // Dock icon can build it again after it closes: its signals keep their values,
 // and its page loads again.
-export function mainWindow(bridge: Bridge): Window {
+export function mainWindow(bridge: Bridge, restart: @thread(main) () => void): Window {
   const { picked, topic, window, page, size, fullscreen, minimized, zoomed, focused, pageZoom, last } = state.get();
   const drawn = signal(false);
   return (
@@ -70,7 +70,7 @@ export function mainWindow(bridge: Bridge): Window {
             <Show when={topic.get() == "Dialogs and Files"}>{dialogsTopic()}</Show>
             <Show when={topic.get() == "Notifications"}>{notificationsTopic()}</Show>
             <Show when={topic.get() == "Commands"}>{commandsTopic()}</Show>
-            <Show when={topic.get() == "System"}>{systemTopic()}</Show>
+            <Show when={topic.get() == "System"}>{systemTopic(restart)}</Show>
             <Show when={topic.get() == "Web View"}>{webViewTopic()}</Show>
             <Show when={topic.get() == "Updates"}>{updatesTopic()}</Show>
           </Column>
