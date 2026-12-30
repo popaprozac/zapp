@@ -2829,32 +2829,42 @@ only through grants (below).
 
 ## Private APIs
 
-An API a platform keeps to itself can change or go with any update of the
-system, and Apple refuses apps in the Mac App Store for one. So Zapp has a
-feature that needs one off, and out of the app, until the app turns it on with
-a function from `zapp/private`. `src/private.zs` picks the platform's own; the
-module isn't compiled into an app that doesn't import it. On a platform that
-does the same with public API, the function does nothing.
+An API a platform doesn't document can change or go with any update of the
+system, and a store can refuse an app for one: Apple takes only apps that use
+public APIs (App Review 2.5.1). So:
 
-| API | Platform | What for | How it's on |
-|---|---|---|---|
-| `drawsBackground`, a key of `WKWebView` | macOS | A page's `background`: WebKit paints white where a page paints nothing, and has no public way not to | `allowSeeThroughPages()`, before the first window |
+- Where a public API does the same, Zapp uses that.
+- One that a store can refuse an app for is off, and out of the app, until the
+  app turns it on with a function from `zapp/private`. `src/private.zs` picks
+  the platform's own; the module isn't compiled into an app that doesn't import
+  it. On a platform that does the same with public API, the function does
+  nothing.
+- Any other may be on. It's listed below, with what an app loses if it goes.
 
-If a macOS update drops that key, such a page is white again; nothing else
-changes. A development build prints a line when a page has a `background` and
-the app hasn't called the function.
+These are off until the app turns them on:
 
-Zapp also uses these, which an app doesn't turn on:
+| API | Platform | What for | How it's on | If it goes |
+|---|---|---|---|---|
+| `drawsBackground`, a key of `WKWebView` | macOS | A page's `background`: WebKit paints white where a page paints nothing, and has no public way not to | `allowSeeThroughPages()`, before the first window | Such a page is white again |
 
-| API | Platform | What for | In which apps |
-|---|---|---|---|
-| `developerExtrasEnabled`, a WebKit preference | macOS | Inspect Element in a page's menu | development builds only |
-| `uxtheme`'s function number 135 | Windows | Dark menus | apps with `"winui": "none"` |
-| `StartupApproved`, a registry key | Windows | Reading whether the user turned off opening at log-in | apps that call `openAtLogin()` |
+A development build prints a line when a page has a `background` and the app
+hasn't called the function.
+
+These are on:
+
+| API | Platform | What for | In which apps | If it goes |
+|---|---|---|---|---|
+| `developerExtrasEnabled`, a WebKit preference | macOS | Inspect Element in a page's menu | development builds only, so none a store sees | A development build stops at its first page |
+| `uxtheme`'s function number 135 | Windows | Dark menus | apps with `"winui": "none"` | The menus are light |
+| `StartupApproved`, a registry key | Windows | Reading whether the user turned off opening at log-in | apps that call `openAtLogin()` | The signal is true though the user said no |
+
+Microsoft's store has no rule against the last two: its policies (7.20) name
+undocumented APIs only for changing the user's settings of Windows (10.2.8).
 
 `scripts/check-platform.ts` fails when one of these names is in a file it
 doesn't list for it, or isn't in this section. It knows only the names in its
-list, so a new one goes there, here, and in a backend's `private.zs`.
+list, so a new one goes there and here, and one a store can refuse an app for
+in a backend's `private.zs` too.
 
 ## Events
 

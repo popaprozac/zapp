@@ -19,8 +19,8 @@ const allowed = (path: string) =>
   /\/src\/(linux|macos|shared|windows)\//.test(path) || path === "packages/zapp/src/target.zs" || path === "packages/zapp/src/private.zs";
 
 // Each private API Zapp uses: how the code says it, what the docs call it, and
-// the only files it may be in. A new one goes in a private.zs, off until the
-// app turns it on.
+// the only files it may be in. A new one that a store can refuse an app for goes
+// in a private.zs, off until the app turns it on.
 const privateApis = [
   { code: 'forKey: "drawsBackground"', name: "drawsBackground", files: ["macos/private.zs"] },
   { code: "developerExtrasEnabled", name: "developerExtrasEnabled", files: ["macos/page.zs"] },
