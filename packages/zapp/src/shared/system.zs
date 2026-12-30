@@ -64,6 +64,12 @@ export { folderAt } from "../windows/folders.zs";
 export { folderAt } from "../linux/app.zs";
 
 @if(target.windows)
+export { locale } from "../windows/languages.zs";
+
+@if(target.linux)
+export { locale } from "../linux/languages.zs";
+
+@if(target.windows)
 export { noticeOf } from "../windows/toast.zs";
 
 @if(target.linux)

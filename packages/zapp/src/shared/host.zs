@@ -5,7 +5,7 @@ import { OnceLifetime } from "std/sync";
 import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame } from "layout";
-import { Accent, Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
+import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { NotificationClick } from "../platform.zs";
 import { Dialogs, publishDialogs } from "./dialog.zs";
@@ -20,7 +20,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { clickOn } from "./notice.zs";
-import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, opensAtLogin, screenName, setOpensAtLogin, settingsFolder, startSystem, stateFolder } from "./system.zs";
+import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, locale, opensAtLogin, screenName, setOpensAtLogin, settingsFolder, startSystem, stateFolder } from "./system.zs";
 import { SharedTray } from "./tray.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -207,6 +207,10 @@ export class SharedHost implements Host {
 
   function stateFolder(): String {
     return stateFolder();
+  }
+
+  function locale(): Locale {
+    return locale();
   }
 
   function highContrast(): boolean {

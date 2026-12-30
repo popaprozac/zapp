@@ -85,12 +85,20 @@ export trait Host {
   // same folder but on Linux. It may not be there yet; "" to keep nothing.
   function settingsFolder(): String;
   function stateFolder(): String;
+  function locale(): Locale;             // `changed` hears it too, where the system says so
   // The accent of the platform's own controls, in place of the user's; none
   // for the user's. False: the platform has none for a whole app (macOS), so
   // Zapp tints each primary button, slider and segmented control.
   function setAccent(inout this, in accent: Option<Accent>): boolean;
   function cornerRadius(): f32;          // a card's, on this system
   function announce(in message: String): void;   // has a screen reader say it, once it's done speaking
+}
+
+// The user's languages, best first, as web pages name them ("fr-CA"), and none
+// when the system has none; and their region ("CA"), or "".
+export struct Locale {
+  languages: Array<String>;
+  region: String;
 }
 
 // The system's light or dark look, which Adaptive colors follow.

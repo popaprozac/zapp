@@ -14,7 +14,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import { Position, Size } from "layout";
-import { Animation, Appearance, Host, NativeWindow, Screen, WindowButton, WindowPane, WindowSpec } from "./host.zs";
+import { Animation, Appearance, Host, Locale, NativeWindow, Screen, WindowButton, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, Shortcut, defaultMenu, shortcutText } from "./menu.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
@@ -394,6 +394,57 @@ export function appearance(): Appearance {
 }
 
 @thread(main)
+internal class UserLocale {
+  languages: Signal<Array<String>>;
+  region: Signal<String>;
+}
+
+// English for a system that names no language, as pages have it.
+function spoken(locale: Locale): Locale {
+  if (locale.languages.length > 0) return locale;
+  return Locale({ languages: Array<String>("en"), region: copy locale.region });
+}
+
+function sameTexts(in a: Array<String>, in b: Array<String>): boolean {
+  if (a.length != b.length) return false;
+  let index: usize = 0;
+  while (index < a.length) {
+    if (a[index] != b[index]) return false;
+    index = index + 1;
+  }
+  return true;
+}
+
+// Tracked: the user's languages, best first, named as in a page's
+// navigator.languages: "fr-CA", "en-US". Never empty: "en" when the system
+// has none.
+@thread(main)
+export function languages(): Array<String> {
+  match (liveApp()) {
+    some(app) => {
+      let live = app;
+      const locale = live.userLocale();
+      return locale.languages.get();
+    }
+    none => return Array<String>("en");
+  }
+}
+
+// Tracked: the region the user set, whose ways of writing dates and numbers
+// they expect, whatever the language: "CA". "" when the system has none.
+@thread(main)
+export function region(): String {
+  match (liveApp()) {
+    some(app) => {
+      let live = app;
+      const locale = live.userLocale();
+      return locale.region.get();
+    }
+    none => return "";
+  }
+}
+
+@thread(main)
 function openAtLoginLive(): Signal<boolean> {
   match (liveApp()) {
     some(app) => {
@@ -537,6 +588,7 @@ export class App {
   private recent: Option<Signal<Array<String>>>;             // and zapp/files' list
   private recentLifetime: Option<OnceLifetime<Recents>>;     // its functions'
   private settingsLifetime: Option<OnceLifetime<SavedValues>>;
+  private locale: Option<UserLocale>;                        // languages()'s and region()'s, once the app asks
   private login: Option<Signal<boolean>>;                    // openAtLogin()'s, once the app asks for it
   private loginOwner: Option<Owner>;                         // what tells the system
   private loginLifetime: Option<OnceLifetime<Login>>;
@@ -585,6 +637,7 @@ export class App {
     this.recent = Option.none;
     this.recentLifetime = Option.none;
     this.settingsLifetime = Option.none;
+    this.locale = Option.none;
     this.login = Option.none;
     this.loginOwner = Option.none;
     this.loginLifetime = Option.none;
@@ -1144,6 +1197,21 @@ export class App {
       this.displays.set(screens);
       changed = true;
     }
+    match (this.locale) {
+      some(locale) => {
+        const now = spoken(this.host.locale());
+        const before = locale.languages.peek();
+        if (!sameTexts(in now.languages, in before)) {
+          locale.languages.set(copy now.languages);
+          changed = true;
+        }
+        if (now.region != locale.region.peek()) {
+          locale.region.set(copy now.region);
+          changed = true;
+        }
+      }
+      none => {}
+    }
     match (this.login) {
       some(login) => {
         match (this.host.opensAtLogin()) {
@@ -1159,6 +1227,17 @@ export class App {
       none => {}
     }
     if (changed) this.settle();
+  }
+
+  internal function userLocale(inout this): UserLocale {
+    match (this.locale) {
+      some(locale) => return locale;
+      none => {}
+    }
+    const now = spoken(this.host.locale());
+    const locale = new UserLocale({ languages: this.rt.signal(copy now.languages), region: this.rt.signal(copy now.region) });
+    this.locale = Option.some(locale);
+    return locale;
   }
 
   // openAtLogin()'s signal, and the effect that tells the system what it's set

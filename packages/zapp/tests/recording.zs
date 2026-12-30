@@ -6,7 +6,7 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, Locale, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -97,6 +97,7 @@ export class RecordingHost implements Host {
       appAccent: true,
       displays: Array<Screen>(testScreen(1, "Built-in", 0, 0, 1440, 900, true)),
       folder: "",
+      locale: Locale({ languages: Array<String>("en-US"), region: "US" }),
       opensAtLogin: Option.some(false),
       refusesLogin: false,
       atLogin: false,
@@ -121,6 +122,13 @@ export class RecordingHost implements Host {
   function changeAppearance(look: Appearance): void {
     let system = this.system;
     system.look = look;
+    this.systemChanged();
+  }
+
+  // As the user changing their languages or region.
+  function changeLocale(locale: Locale): void {
+    let system = this.system;
+    system.locale = locale;
     this.systemChanged();
   }
 
@@ -390,6 +398,10 @@ export class RecordingHost implements Host {
     return copy this.system.folder;
   }
 
+  function locale(): Locale {
+    return copy this.system.locale;
+  }
+
   function highContrast(): boolean {
     return this.system.contrast;
   }
@@ -525,6 +537,7 @@ class SystemHooks {
   appAccent: boolean;   // the controls take the app's accent by themselves
   displays: Array<Screen>;
   folder: String;       // where the app keeps its files; "" for nowhere
+  locale: Locale;
   opensAtLogin: Option<boolean>;   // none for an app in development
   refusesLogin: boolean;           // the user turned it off in the system's settings
   atLogin: boolean;                // the system opened the app

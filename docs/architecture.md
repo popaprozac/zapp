@@ -829,6 +829,18 @@ opens in the screen's top left corner.
   once the app's windows have it too. A page has these from the web
   platform already: `prefers-color-scheme`, focus and blur, and
   `window.screen`.
+- `languages()`, from `"zapp"`, is the user's languages, best first, named as in a
+  page's `navigator.languages` (`"fr-CA"`, `"en-US"`), and `region()` is the
+  region they set (`"CA"`), whose ways of writing dates and numbers they expect
+  whatever the language. Both are tracked. `languages()` is never empty: it's
+  `"en"` when the system has none; `region()` is then `""`. They're what the user
+  chose, not what the app is translated to, so an app picks the first one it has.
+  They come from `Host.locale`, and change while the app runs on macOS and
+  Windows, through `Host.listenSystem`. macOS tells a running app nothing when
+  the user picks another region and keeps the language: that one shows once
+  the app starts again. On Linux they're from the environment (`LANGUAGE`,
+  `LC_ALL`, `LC_MESSAGES` or `LC_TIME`, `LANG`), which stays the same until
+  the user logs in again.
 - Sleep and wake come through `Host.listenSleep`, which is called once, by an
   app that sets a handler for either. macOS tells them through `NSWorkspace`'s
   notification center and Windows with `WM_POWERBROADCAST`. On Linux it is

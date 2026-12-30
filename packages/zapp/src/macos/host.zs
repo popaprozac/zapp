@@ -7,7 +7,7 @@ import objc from "std/objc";
 import { thread } from "std/thread";
 import UN from "UserNotifications/UserNotifications.h";
 import WebKit from "WebKit/WebKit.h";
-import { Accent, Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
+import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
 import { Folder, NotificationClick } from "../platform.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { addFontFile } from "./font.zs";
@@ -30,11 +30,12 @@ export class MacHost implements Host {
   private dockMenu: Option<NativeMenu>;   // its connections run the items
   private hotKeys: HotKeys;   // registers nothing until set
   // listenSystem's and listenSleep's, which the centers keep calling. shortcut:
-  // three fields, since Z can't yet put an objc.Object a method returns in an
+  // four fields, since Z can't yet put an objc.Object a method returns in an
   // Array; one Array once it can.
   private sleepObserver: objc.Object | null;
   private wakeObserver: objc.Object | null;
   private contrastObserver: objc.Object | null;
+  private localeObserver: objc.Object | null;
   private appearanceWatch: Option<AppearanceWatch>;   // listenSystem's
 
   constructor() {
@@ -48,6 +49,7 @@ export class MacHost implements Host {
     this.sleepObserver = null;
     this.wakeObserver = null;
     this.contrastObserver = null;
+    this.localeObserver = null;
     this.appearanceWatch = Option.none;
     // A bare executable, as z build makes, has no Dock icon until this.
     const application = WebKit.NSApplication.sharedApplication;
@@ -120,6 +122,8 @@ export class MacHost implements Host {
     const workspace = WebKit.NSWorkspace.sharedWorkspace.notificationCenter;
     const contrasts = changed;
     this.contrastObserver = workspace.addObserverForName(WebKit.NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => contrasts());
+    const places = changed;
+    this.localeObserver = WebKit.NSNotificationCenter.defaultCenter.addObserverForName(WebKit.NSCurrentLocaleDidChangeNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => places());
     this.appearanceWatch = Option.some(watchAppearance(changed));
   }
 
@@ -167,6 +171,23 @@ export class MacHost implements Host {
 
   function stateFolder(): String {
     return dataFolder();
+  }
+
+  // Not NSLocale.currentLocale's language, which is one the bundle names: the
+  // user's own, whatever the app is translated to.
+  function locale(): Locale {
+    let languages = Array<String>();
+    const all = WebKit.NSLocale.preferredLanguages;
+    let index: usize = 0;
+    while (index < all.count) {
+      const language = all.objectAtIndex(index);
+      if (language instanceof WebKit.NSString) {
+        const name: String = language;
+        languages.push(name);
+      }
+      index = index + 1;
+    }
+    return Locale({ languages: languages, region: WebKit.NSLocale.currentLocale.regionCode ?? "" });
   }
 
   function highContrast(): boolean {
