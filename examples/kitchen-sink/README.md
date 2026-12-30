@@ -99,10 +99,10 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   zoom; and the page in windows with stores of their own. The page counts its
   visits, and its history link makes an entry to go back from.
 - **Updates**: Check looks for a newer version, and Install and Restart shows
-  once one is ready. A copy signed by `zapp package` looks at `app.updates` in
-  `zapp.json`, this repository's `kitchen-sink` release. One from `zapp dev` or
-  `zapp build` takes no updates, so Check finds nothing newer. Nor does one on
-  Windows until `zapp.json` has an `app.updateKey`.
+  once one is ready. A copy that `zapp package` signed on a Mac, or that its
+  setup installed on Windows, looks at `app.updates` in `zapp.json`, this
+  repository's `kitchen-sink` release. One from `zapp dev` or `zapp build` takes
+  no updates, so Check finds nothing newer.
 
 ## The other windows
 
