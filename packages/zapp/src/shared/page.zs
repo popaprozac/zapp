@@ -7,7 +7,7 @@ import { target } from "std/target";
 import { thread } from "std/thread";
 import { BridgeSession } from "../bridge.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
-import { Color, PageAction, PageSpec, Rgb, scriptAnswer, ScriptAnswer, scriptBody, WebStorage } from "../host.zs";
+import { Color, isClear, PageAction, PageSpec, Rgb, scriptAnswer, ScriptAnswer, scriptBody, WebStorage } from "../host.zs";
 import { NavigationPolicy, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { storeId } from "../storage.zs";
 import { Covered, coveredScript, sameCovered } from "../titlebar.zs";
@@ -85,7 +85,15 @@ internal class SharedPage {
     const agent = textOf(in spec.userAgent);
     const suffix = textOf(in spec.userAgentSuffix);
     const store = storeOf(in spec.storage);
-    openPage(this.window, i32(this.view), address, start, agent, suffix, store, isAlone(in spec.storage) ? 1 : 0, backgroundOf(in spec.underPageColor), spec.inspectable || DEV ? 1 : 0, spec.pinchToZoom ? 1 : 0);
+    const painted = match (in spec.background) {
+      some(color) => backgroundOf(in spec.background);
+      none => backgroundOf(in spec.underPageColor);
+    };
+    const clear = match (in spec.background) {
+      some(color) => isClear(in color);
+      none => false;
+    };
+    openPage(this.window, i32(this.view), address, start, agent, suffix, store, isAlone(in spec.storage) ? 1 : 0, painted, clear ? 1 : 0, spec.inspectable || DEV ? 1 : 0, spec.pinchToZoom ? 1 : 0);
   }
 
   // What runs in each document before the page's own scripts.

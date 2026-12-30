@@ -4,14 +4,31 @@
 // std/objc, a raw native body, or an import or re-export of a backend's folder
 // is an error, but for C's own math.h, the same everywhere. In src/shared/,
 // which several platforms use, only system.zs names a platform's folder, but
-// for linux/native.zs, which stands in for native.h there. Run from the
+// for linux/native.zs, which stands in for native.h there. private.zs, which an
+// app imports to turn a private API on, reaches the backends' own private.zs as
+// target.zs does the rest.
+//
+// It also fails when an API a platform keeps private is used anywhere but where
+// it's listed here, or isn't listed in docs/architecture.md. Run from the
 // repository root:
 //   bun scripts/check-platform.ts
 
 import { Glob } from "bun";
 
 const allowed = (path: string) =>
-  /\/src\/(linux|macos|shared|windows)\//.test(path) || path === "packages/zapp/src/target.zs";
+  /\/src\/(linux|macos|shared|windows)\//.test(path) || path === "packages/zapp/src/target.zs" || path === "packages/zapp/src/private.zs";
+
+// Each private API Zapp uses: how the code says it, what the docs call it, and
+// the only files it may be in. A new one goes in a private.zs, off until the
+// app turns it on.
+const privateApis = [
+  { code: 'forKey: "drawsBackground"', name: "drawsBackground", files: ["macos/private.zs"] },
+  { code: "developerExtrasEnabled", name: "developerExtrasEnabled", files: ["macos/page.zs"] },
+  { code: "AppleInterfaceThemeChangedNotification", name: "AppleInterfaceThemeChangedNotification", files: ["macos/host.zs"] },
+  { code: "WithOptionsInternal", name: "CreateWebViewEnvironmentWithOptionsInternal", files: ["windows/page.h"] },
+  { code: "MAKEINTRESOURCEA(135)", name: "uxtheme", files: ["windows/classic.h"] },
+  { code: "StartupApproved", name: "StartupApproved", files: ["windows/login.zs", "windows/setup.h"] },
+];
 
 // An import or re-export, whose braces can span lines.
 const moduleStatement = /^[ \t]*(?:import|export)\s+[\w$*,\s]*(?:\{[^}]*\}\s*)?from\s+"([^"]+)"/gm;
@@ -46,8 +63,20 @@ for await (const path of new Glob("packages/*/src/**/*.zs").scan(".")) {
   }
 }
 
+const documented = await Bun.file("docs/architecture.md").text();
+const section = documented.slice(documented.indexOf("\n## Private APIs\n")).split("\n## ", 2).join("\n");
+for (const api of privateApis) {
+  if (!section.includes(api.name)) problems.push(`docs/architecture.md: Private APIs doesn't list ${api.name}`);
+}
+for await (const path of new Glob("packages/zapp/src/**/*.{zs,h,zd}").scan(".")) {
+  const text = await Bun.file(path).text();
+  for (const api of privateApis) {
+    if (text.includes(api.code) && !api.files.some((file) => path.endsWith(`/src/${file}`))) problems.push(`${path}: uses the private ${api.name}, which only ${api.files.join(" and ")} may`);
+  }
+}
+
 if (problems.length > 0) {
   console.error(problems.join("\n"));
   process.exit(1);
 }
-console.log("platform code is only in src/linux/, src/macos/, src/shared/, src/windows/ and target.zs");
+console.log("platform code is only in src/linux/, src/macos/, src/shared/, src/windows/, target.zs and private.zs, and private APIs only where they're listed");

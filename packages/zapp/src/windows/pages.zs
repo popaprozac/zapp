@@ -35,6 +35,7 @@ class WindowsPage {
   readonly store: String;    // the WebView2 profile with its data, "" for the app's own
   readonly alone: boolean;   // in memory, and gone with it
   readonly background: u32;
+  readonly clear: boolean;   // the window's own background shows in place of that
   readonly tools: boolean;
   readonly pinch: boolean;
   address: String;
@@ -214,7 +215,7 @@ function show(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller
 
 function settle(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller, in core: WebView2.ICoreWebView2): void throws WebView2.HRESULT {
   if (page.zoom != 1) try controller.put_ZoomFactor(page.zoom);
-  if (controller instanceof WebView2.ICoreWebView2Controller2) try controller.put_DefaultBackgroundColor(colorOf(page.background));
+  if (controller instanceof WebView2.ICoreWebView2Controller2) try controller.put_DefaultBackgroundColor(page.clear ? WebView2.COREWEBVIEW2_COLOR({ A: 0, R: 0, G: 0, B: 0 }) : colorOf(page.background));
   const settings = try core.get_Settings();
   try settings.put_AreDevToolsEnabled(page.tools);
   try settings.put_IsStatusBarEnabled(false);
@@ -441,7 +442,7 @@ function ended(page: WindowsPage, which: i32): void {
 
 // What the app does with a page
 
-export function openPage(window: i32, view: i32, in address: String, in start: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, tools: i32, pinch: i32): void {
+export function openPage(window: i32, view: i32, in address: String, in start: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, clear: i32, tools: i32, pinch: i32): void {
   if (root.state() == OnceState.empty) openBrowsers();
   let all = browsers();
   let kept = copy store;
@@ -449,7 +450,7 @@ export function openPage(window: i32, view: i32, in address: String, in start: S
     all.alone = all.alone + 1;
     kept = `alone-${host.win_page_process()}-${all.alone}`;
   }
-  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, tools: tools != 0, pinch: pinch != 0, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, shown: 1, fade: Option.none, opening: false, closed: false, over: false, browser: 0, controller: null, core: null });
+  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, clear: clear != 0, tools: tools != 0, pinch: pinch != 0, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, shown: 1, fade: Option.none, opening: false, closed: false, over: false, browser: 0, controller: null, core: null });
   all.pages.push(page);
   fade(page, 0, names.ZAPP_LINEAR);   // what it's in may be faint
   startBrowser();

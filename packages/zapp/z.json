@@ -19,6 +19,7 @@
       "./login": "src/login.zs",
       "./menu": "src/menu.zs",
       "./notification": "src/notification.zs",
+      "./private": "src/private.zs",
       "./screen": "src/screen.zs",
       "./secrets": "src/secrets.zs",
       "./shell": "src/shell.zs",

@@ -255,6 +255,7 @@ export struct PageSpec {
   inspectable: boolean;
   pinchToZoom: boolean;
   underPageColor: Option<Color>;
+  background: Option<Color>;       // where the page paints none
   userAgent: Option<String>;
   userAgentSuffix: Option<String>;
   storage: WebStorage;

@@ -26,6 +26,7 @@ import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
 import { Adaptive, App, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, FontWeight, ImageScaling, MacMaterial, Materials, Rgb, Shadow, Spacer, SystemFont, Text, TextAlign, TextStyle, View, WebStorage, WebView, WindowBackground, specOf } from "../src/zapp.zs";
 import { Covered, sameCovered } from "../src/titlebar.zs";
+import { allowSeeThroughPages } from "../src/private.zs";
 import { TitleBar, Window, WindowRef } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { Log, RecordingHost } from "./recording.zs";
@@ -627,6 +628,20 @@ test "WebView options reach the WebView and its configuration" {
       expect(near(color.alphaComponent, 1.0)).toEqual(true);
     }
   }
+}
+
+@thread(main)
+test "a page paints white until the app allows a clear one" {
+  const web = WebView({ entry: "web/index.html", background: Color.clear });
+  const spec = pageSpecOf(in web);
+  const refused = makeWebView(in spec, WebKit.WKWebViewConfiguration.new(), false);
+  const before = refused.valueForKey("drawsBackground");
+  expect(before instanceof WebKit.NSNumber && before.boolValue).toEqual(true);
+  allowSeeThroughPages();
+  allowSeeThroughPages();   // again does nothing
+  const allowed = makeWebView(in spec, WebKit.WKWebViewConfiguration.new(), false);
+  const after = allowed.valueForKey("drawsBackground");
+  expect(after instanceof WebKit.NSNumber && !after.boolValue).toEqual(true);
 }
 
 test "a page's files come from its entry's folder, inside the bundle's Resources when there is one" {

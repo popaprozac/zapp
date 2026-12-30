@@ -20,6 +20,7 @@ packages/
     src/platform.zs    what a platform backend implements: stateless calls and their types
     src/host.zs        what it implements for the app's native side (Host, NativeWindow)
     src/target.zs      the one file that picks the backend
+    src/private.zs     zapp/private: what turns a private API on, picked the same way
     src/view.zs        the view kinds (Row, Text, WebView, ...); each mounts itself
     src/components/    zapp/components, in .zx, with the .zs zx makes of it
     src/mount.zs       the View trait and WindowTree, a window's mounted views
@@ -1823,7 +1824,11 @@ opens in the screen's top left corner.
   live resize uncovers before WebKit redraws the page; default the page's own
   background, which hides that strip), `userAgent` (replaces WebKit's),
   `userAgentSuffix` (added to the end of WebKit's, such as `"Notes/1.0"`),
-  and `storage`, a `WebStorage`:
+  `background` (a `Color` in place of white where the page paints nothing, and
+  with `Color.clear` what's behind the WebView; on a Mac only after
+  `allowSeeThroughPages()`, see Private APIs; WebView2 has no half-clear
+  color, so for one of those Windows shows the theme's), and `storage`, a
+  `WebStorage`:
   - `shared` (default): the app's own store, kept across launches; every
     shared WebView sees the same data.
   - `ephemeral`: in memory and the WebView's alone, gone when it goes, like a
@@ -2818,6 +2823,37 @@ only through grants (below).
   each call as a line (`text 2 in 1`, `frame 2 = 0,0 120x20`) and act as the
   user: press, edit, submit, resize, close, and change the window's state.
   `App.withHost` (internal) makes an app on one.
+
+## Private APIs
+
+An API a platform keeps to itself can change or go with any update of the
+system, and Apple refuses apps in the Mac App Store for one. So Zapp has a
+feature that needs one off, and out of the app, until the app turns it on with
+a function from `zapp/private`. `src/private.zs` picks the platform's own; the
+module isn't compiled into an app that doesn't import it. On a platform that
+does the same with public API, the function does nothing.
+
+| API | Platform | What for | How it's on |
+|---|---|---|---|
+| `drawsBackground`, a key of `WKWebView` | macOS | A page's `background`: WebKit paints white where a page paints nothing, and has no public way not to | `allowSeeThroughPages()`, before the first window |
+
+If a macOS update drops that key, such a page is white again; nothing else
+changes. A development build prints a line when a page has a `background` and
+the app hasn't called the function.
+
+Zapp also uses these, which an app doesn't turn on:
+
+| API | Platform | What for | In which apps |
+|---|---|---|---|
+| `developerExtrasEnabled`, a WebKit preference | macOS | Inspect Element in a page's menu | development builds only |
+| `AppleInterfaceThemeChangedNotification` | macOS | Hearing that the system went light or dark | every app |
+| `CreateWebViewEnvironmentWithOptionsInternal`, in WebView2's own DLL | Windows | Starting WebView2 without Microsoft's loader DLL beside the app | every app with a page |
+| `uxtheme`'s function number 135 | Windows | Dark menus | apps with `"winui": "none"` |
+| `StartupApproved`, a registry key | Windows | Reading whether the user turned off opening at log-in | apps that call `openAtLogin()` |
+
+`scripts/check-platform.ts` fails when one of these names is in a file it
+doesn't list for it, or isn't in this section. It knows only the names in its
+list, so a new one goes there, here, and in a backend's `private.zs`.
 
 ## Events
 
