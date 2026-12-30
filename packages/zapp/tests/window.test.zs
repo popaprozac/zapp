@@ -14,6 +14,7 @@ import { pageSpecOf } from "../src/view.zs";
 import { nsColor } from "../src/macos/color.zs";
 import { imageView, measureImage, nsImage } from "../src/macos/image.zs";
 import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
+import { watchAppearance } from "../src/macos/screen.zs";
 import { addFontFile, appFile, nsFont, symbolConfiguration } from "../src/macos/font.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer, underButtons } from "../src/macos/views.zs";
@@ -2202,4 +2203,35 @@ test "a window zooms and goes back to its place and size, and a fixed-size one i
   expect(small.state().zoomed).toEqual(false);
   small.setZoomed(true);
   expect(small.contentSize().width).toEqual(f32(300));
+}
+
+@thread(main)
+test "a change of the app's appearance is heard at once, with no window open" {
+  const application = WebKit.NSApplication.sharedApplication;
+  let heard = new Heard({ times: 0 });
+  const watch = watchAppearance(move (): void => heard.add());
+  const names = Array<WebKit.NSString>(WebKit.NSAppearanceNameDarkAqua, WebKit.NSAppearanceNameAqua, WebKit.NSAppearanceNameDarkAqua);
+  for (const name of names) {
+    const before = heard.times;
+    application.appearance = WebKit.NSAppearance.appearanceNamed(name);
+    expect(watch.view.effectiveAppearance.name.isEqualToString(name)).toEqual(true);
+    // The first pass also redraws what the tests before this one left.
+    let waits = 0;
+    while (heard.times == before && waits < 50) {
+      WebKit.NSRunLoop.currentRunLoop.runUntilDate(WebKit.NSDate.dateWithTimeIntervalSinceNow(0.1));
+      waits = waits + 1;
+    }
+    expect(heard.times).toEqual(before + 1);
+  }
+  watch.view.unbind("appearance");
+  application.appearance = null;
+}
+
+@thread(main)
+class Heard {
+  times: i32;
+
+  function add(inout this): void {
+    this.times = this.times + 1;
+  }
 }

@@ -249,8 +249,10 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   these, since a narrow page cuts off the ones WebView2 draws.
 - Pages load from `zapp://app/`, as on macOS. `files.zs` turns a request into a
   file beside the .exe, and refuses a path that could leave the page's folder.
-  WebView2 comes from the PC, and keeps the pages' data in
-  `%LOCALAPPDATA%\<app.id>\WebView2`. A `named` store is a WebView2 profile
+  WebView2 comes from the PC: Microsoft's `WebView2Loader.dll`, which
+  `zapp build` and `zapp dev` put beside the .exe, finds and starts it. An .exe
+  without that file beside it, as `z run` makes, has no pages. WebView2 keeps
+  the pages' data in `%LOCALAPPDATA%\<app.id>\WebView2`. A `named` store is a WebView2 profile
   there, and so is each `ephemeral` page, InPrivate: that one saves none of the
   page's data, and its folder goes as the page closes, or at the app's next
   start if it was open when the app quit.
@@ -820,11 +822,10 @@ opens in the screen's top left corner.
   `app.onWake(() => ...)` after it wakes; the last call of each wins and the
   app settles after. The host reports the first two through
   `Host.listenSystem`. The macOS backend hears active and inactive from the
-  app delegate, and the appearance from the system's
-  `AppleInterfaceThemeChangedNotification`
-  on the distributed center, reading `NSApp.effectiveAppearance` on the next
-  pass of the main queue, since AppKit's own change has no notification
-  (only KVO, which Z can't observe yet). A page has these from the web
+  app delegate, and the appearance from a view that has its own bound to
+  `NSApp.effectiveAppearance` (`watchAppearance` in `screen.zs`), since AppKit
+  has no notification for it. It's read on the next pass of the main queue,
+  once the app's windows have it too. A page has these from the web
   platform already: `prefers-color-scheme`, focus and blur, and
   `window.screen`.
 - Sleep and wake come through `Host.listenSleep`, which is called once, by an
@@ -2828,34 +2829,42 @@ only through grants (below).
 
 ## Private APIs
 
-An API a platform keeps to itself can change or go with any update of the
-system, and Apple refuses apps in the Mac App Store for one. So Zapp has a
-feature that needs one off, and out of the app, until the app turns it on with
-a function from `zapp/private`. `src/private.zs` picks the platform's own; the
-module isn't compiled into an app that doesn't import it. On a platform that
-does the same with public API, the function does nothing.
+An API a platform doesn't document can change or go with any update of the
+system, and a store can refuse an app for one: Apple takes only apps that use
+public APIs (App Review 2.5.1). So:
 
-| API | Platform | What for | How it's on |
-|---|---|---|---|
-| `drawsBackground`, a key of `WKWebView` | macOS | A page's `background`: WebKit paints white where a page paints nothing, and has no public way not to | `allowSeeThroughPages()`, before the first window |
+- Where a public API does the same, Zapp uses that.
+- One that a store can refuse an app for is off, and out of the app, until the
+  app turns it on with a function from `zapp/private`. `src/private.zs` picks
+  the platform's own; the module isn't compiled into an app that doesn't import
+  it. On a platform that does the same with public API, the function does
+  nothing.
+- Any other may be on. It's listed below, with what an app loses if it goes.
 
-If a macOS update drops that key, such a page is white again; nothing else
-changes. A development build prints a line when a page has a `background` and
-the app hasn't called the function.
+These are off until the app turns them on:
 
-Zapp also uses these, which an app doesn't turn on:
+| API | Platform | What for | How it's on | If it goes |
+|---|---|---|---|---|
+| `drawsBackground`, a key of `WKWebView` | macOS | A page's `background`: WebKit paints white where a page paints nothing, and has no public way not to | `allowSeeThroughPages()`, before the first window | Such a page is white again |
 
-| API | Platform | What for | In which apps |
-|---|---|---|---|
-| `developerExtrasEnabled`, a WebKit preference | macOS | Inspect Element in a page's menu | development builds only |
-| `AppleInterfaceThemeChangedNotification` | macOS | Hearing that the system went light or dark | every app |
-| `CreateWebViewEnvironmentWithOptionsInternal`, in WebView2's own DLL | Windows | Starting WebView2 without Microsoft's loader DLL beside the app | every app with a page |
-| `uxtheme`'s function number 135 | Windows | Dark menus | apps with `"winui": "none"` |
-| `StartupApproved`, a registry key | Windows | Reading whether the user turned off opening at log-in | apps that call `openAtLogin()` |
+A development build prints a line when a page has a `background` and the app
+hasn't called the function.
+
+These are on:
+
+| API | Platform | What for | In which apps | If it goes |
+|---|---|---|---|---|
+| `developerExtrasEnabled`, a WebKit preference | macOS | Inspect Element in a page's menu | development builds only, so none a store sees | A development build stops at its first page |
+| `uxtheme`'s function number 135 | Windows | Dark menus | apps with `"winui": "none"` | The menus are light |
+| `StartupApproved`, a registry key | Windows | Reading whether the user turned off opening at log-in | apps that call `openAtLogin()` | The signal is true though the user said no |
+
+Microsoft's store has no rule against the last two: its policies (7.20) name
+undocumented APIs only for changing the user's settings of Windows (10.2.8).
 
 `scripts/check-platform.ts` fails when one of these names is in a file it
 doesn't list for it, or isn't in this section. It knows only the names in its
-list, so a new one goes there, here, and in a backend's `private.zs`.
+list, so a new one goes there and here, and one a store can refuse an app for
+in a backend's `private.zs` too.
 
 ## Events
 
@@ -2999,8 +3008,9 @@ list, so a new one goes there, here, and in a backend's `private.zs`.
   `app.dock: false` as `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
   Anyone can still read the files by opening the bundle.
-- On Windows, `zapp build` makes a folder, `build/<name>`, with `<name>.exe`
-  and each `build.resources` folder beside it. The .exe's resources, made in
+- On Windows, `zapp build` makes a folder, `build/<name>`, with `<name>.exe`,
+  and beside it `WebView2Loader.dll`, which pages start with, its license, and
+  each `build.resources` folder. The .exe's resources, made in
   `build/.windows` and compiled by `windres`, have the icon at the sizes
   Windows shows, `app.name` and `app.version` for Explorer, the names, URL
   schemes and file types the backend reads, and a manifest that asks for the common controls dialogs need
@@ -3049,6 +3059,10 @@ list, so a new one goes there, here, and in a backend's `private.zs`.
   this repository, since the license has each app's maker ship it. Microsoft's
   license and notices come with it, as `WinUI-LICENSE.txt` and
   `WinUI-NOTICE.txt` beside the .exe.
+  WebView2's loader is in this repository, in `packages/js/cli/webview2`, since
+  its license allows that: the files as they are in Microsoft's
+  Microsoft.Web.WebView2 package, 1.0.4370.26, which `webview2.h` is made from
+  too.
   `app.windows.winui` leaves it out, as `"shared"` or `"none"`.
   With `app.updates` and `app.updateKey`, it also fills `build/updates`: the
   setup, which is the whole app, a patch in the same format as on macOS but

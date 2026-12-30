@@ -117,6 +117,7 @@ test("on Windows, the app runs from build/dev/<name>.exe and is told where its f
   expect(await dev(folder, { platform: "win32", log: (line) => lines.push(line) })).toBe(0);
   const exe = join(folder, "build", "dev", "Notes.exe");
   expect(lines).toContain(`[app] ran ${exe} in ${folder}, dev server says ok`);
+  expect(existsSync(join(folder, "build", "dev", "WebView2Loader.dll"))).toBe(true);
   // Its links and files are let go when zapp dev ends, but not ones that open another app.
   const key = "HKCU\\Software\\Classes\\";
   expect(readFileSync(join(folder, "registry"), "utf8")).toBe(

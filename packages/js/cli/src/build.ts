@@ -19,7 +19,7 @@ import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
 import { desktopEntry, writeFacts } from "./linux.ts";
 import { type AppSettings, type FileType, SettingsError, readManifest, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
-import { checkTarget, exeName, linkArguments } from "./windows.ts";
+import { addLoader, checkTarget, exeName, linkArguments } from "./windows.ts";
 import type { WinUI } from "./winui.ts";
 
 export class BuildError extends Error {}
@@ -64,6 +64,7 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   mkdirSync(resources, { recursive: true });
   if (!windows && !linux) mkdirSync(join(contents, "MacOS"));
   cpSync(executable, linux ? join(app, name) : windows ? join(app, exeName(name)) : join(contents, "MacOS", target.name));
+  if (windows) addLoader(app);
   if (options.winui) cpSync(options.winui.files, app, { recursive: true });
   for (const [to, from] of Object.entries(settings.build?.resources ?? {})) {
     const source = join(folder, from);

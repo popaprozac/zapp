@@ -371,7 +371,9 @@ stops the app with a message that says why, in `zapp dev` too.
 An app with native views can use the PC's WinUI instead, with `"shared"`. On a
 PC without it, the app says so when it opens and offers Microsoft's download,
 about 125 MB. The same goes for WebView2, which shows pages: it always comes
-from the PC, and Windows 11 has it.
+from the PC, and Windows 11 has it. Microsoft's `WebView2Loader.dll`, 0.2 MB
+beside every app's .exe, is what finds it there; its license is in
+`WebView2-LICENSE.txt`.
 
 The setup is one file that starts by itself, so an app that links a .dll of its
 own can't be packaged this way.

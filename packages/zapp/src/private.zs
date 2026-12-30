@@ -1,8 +1,7 @@
-// What Zapp can do only through an API its platform keeps private. An update of
-// the system can break one, and Apple's App Store can refuse an app for it, so
-// each is off until the app calls its function, and an app that doesn't import
-// this module has nothing of them in it. docs/architecture.md lists them, under
-// Private APIs.
+// What Zapp can do only through a private API that a store can refuse an app
+// for, as Apple's does. An update of the system can break one too. So each is off
+// until the app calls its function, and an app that doesn't import this module
+// has nothing of them in it. docs/architecture.md lists them, under Private APIs.
 
 import { target } from "std/target";
 

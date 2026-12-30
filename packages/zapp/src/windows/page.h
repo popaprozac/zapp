@@ -218,39 +218,25 @@ static void win_webs_back(void) {
   win_page_tell(NULL, WIN_PAGES_BACK, 0, 0);
 }
 
-// Starts WebView2 from the PC's own copy, which Windows 11 always has.
-// shortcut: this calls the entry point inside it, which Microsoft doesn't
-// document; ship Microsoft's WebView2Loader once apps are packaged.
+// Starts WebView2: the PC's own copy, which Windows 11 always has. Microsoft's
+// WebView2Loader.dll finds it; zapp build and zapp dev put that beside the app.
 static inline HRESULT win_browser_start(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler *ready) {
-  static const wchar_t *const keys[] = { L"SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", L"Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" };
-  wchar_t version[64], place[1024], path[2048];
-#if defined(__aarch64__)
-  const wchar_t *machine = L"arm64";
-#else
-  const wchar_t *machine = L"x64";
-#endif
-  HRESULT (*create)(BOOL, int, const wchar_t *, const void *, void *) = NULL;
-  for (int i = 0; i < 2 && !create; i++) {   // installed for everyone, or for this user
-    HKEY root = i ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE;
-    DWORD version_size = sizeof version, place_size = sizeof place;
-    if (RegGetValueW(root, keys[i], L"pv", RRF_RT_REG_SZ, NULL, version, &version_size)) continue;
-    if (RegGetValueW(root, keys[i], L"location", RRF_RT_REG_SZ, NULL, place, &place_size)) continue;
-    swprintf(path, 2048, L"%ls\\%ls\\EBWebView\\%ls\\EmbeddedBrowserWebView.dll", place, version, machine);
-    HMODULE library = LoadLibraryW(path);
-    if (library) create = (void *)GetProcAddress(library, "CreateWebViewEnvironmentWithOptionsInternal");
-  }
-  if (!create) {
+  HRESULT (WINAPI *create)(const wchar_t *, const wchar_t *, const void *, void *) = NULL;
+  HMODULE loader = LoadLibraryExW(L"WebView2Loader.dll", NULL, LOAD_LIBRARY_SEARCH_APPLICATION_DIR);   // from nowhere else
+  if (loader) create = (void *)GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions");
+  if (!create) return HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
+  wchar_t data[2048];
+  win_data_folder(data);
+  wcscat(data, L"\\WebView2");
+  HRESULT result = create(NULL, data, &win_options, ready);
+  if (result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) {
     // Told from a thread of its own: this one is in the middle of making a window.
     static const win_part browser = { L"Microsoft Edge WebView2", L"https://go.microsoft.com/fwlink/p/?LinkId=2124703" };
     static bool told;   // once: each page tries again
     if (!told) CloseHandle(CreateThread(NULL, 0, win_lacks, (void *)&browser, 0, NULL));
     told = true;
-    return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
   }
-  wchar_t data[2048];
-  win_data_folder(data);
-  wcscat(data, L"\\WebView2");
-  return create(TRUE, 0, data, &win_options, ready);
+  return result;
 }
 
 static void win_web_add(win_window *w, int32_t view) {
