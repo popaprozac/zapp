@@ -8,13 +8,14 @@ import { thread } from "std/thread";
 import UN from "UserNotifications/UserNotifications.h";
 import WebKit from "WebKit/WebKit.h";
 import { Accent, Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
-import { NotificationClick } from "../platform.zs";
+import { Folder, NotificationClick } from "../platform.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { addFontFile } from "./font.zs";
 import { HotKeys } from "./hotkey.zs";
 import { launchedAtLogin, opensAtLogin, setOpensAtLogin } from "./login.zs";
 import { NativeMenu, buildMenu, installMenuBar } from "./menu.zs";
 import { NotificationEvents, listen as listenToNotifications } from "./notification.zs";
+import { bundleResources } from "./page.zs";
 import { AppearanceWatch, appearance as currentAppearance, screens as allScreens, watchAppearance } from "./screen.zs";
 import { MacTray } from "./tray.zs";
 import { MacWindow } from "./views.zs";
@@ -258,6 +259,26 @@ export class MacHost implements Host {
 internal function dataFolder(): String {
   const home: String = WebKit.NSHomeDirectory();
   return `${home}/Library/Application Support/${ownName()}`;
+}
+
+@thread(main)
+internal function folderAt(which: Folder): String {
+  const home: String = WebKit.NSHomeDirectory();
+  return match (which) {
+    data => dataFolder();
+    cache => `${home}/Library/Caches/${ownName()}`;
+    log => `${home}/Library/Logs/${ownName()}`;
+    resources => bundleResources() ?? workingFolder();   // `z run` makes no bundle
+    home => copy home;
+    desktop => `${home}/Desktop`;
+    documents => `${home}/Documents`;
+    downloads => `${home}/Downloads`;
+  };
+}
+
+@thread(main)
+function workingFolder(): String {
+  return WebKit.NSFileManager.defaultManager.currentDirectoryPath;
 }
 
 // What the app's files and secrets are by: its bundle's id, or the program's

@@ -4,7 +4,7 @@
 import math from "std/math";
 import { target } from "std/target";
 import { thread } from "std/thread";
-import { recentMenu } from "../files.zs";
+import { recentMenu } from "../recent.zs";
 import { Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Key, Submenu } from "../menu.zs";
 import { MessageOptions, PageMenuItem, PagePopup } from "../platform.zs";
 import { message } from "./dialog.zs";

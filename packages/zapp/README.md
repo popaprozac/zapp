@@ -46,7 +46,7 @@ State that several windows or deep views share goes in a module-level
 | `zapp/secrets` | `saveSecret`, `readSecret` and `deleteSecret` (with `SecretError`): passwords and tokens, in the Mac's keychain, a file Windows encrypts, or the Linux desktop's keyring |
 | `zapp/private` | `allowSeeThroughPages`: turns on a private API, which Zapp leaves out otherwise; the architecture notes list each one and its risks |
 | `zapp/login` | `openAtLogin` (a signal for whether the system opens the app when the user logs in) and `startedAtLogin` |
-| `zapp/files` | `addRecentFile`, `recentFiles` and `clearRecentFiles`: the files `MenuItem.recentFiles` and the system list |
+| `zapp/files` | `dataFolder`, `cacheFolder`, `logFolder` and `resourceFolder`: the app's own; `homeFolder`, `desktopFolder`, `documentsFolder` and `downloadsFolder`: the user's; `addRecentFile`, `recentFiles` and `clearRecentFiles`: the files `MenuItem.recentFiles` and the system list |
 | `zapp/notification` | `notify` (with `Notification` and its `NotificationAction` buttons, which can take typed text), `removeNotification`, `permission`, and `requestPermission`, for the notification center; clicks and buttons go to `app.onNotificationClick` as a `NotificationClick` |
 | `zapp/updates` | `checkForUpdate` (which finds an `Update`), `downloadUpdate`, `updateProgress`, `updateReady` and `installUpdate` (with `UpdateError`): the app replaces itself with a newer version `zapp package` made |
 

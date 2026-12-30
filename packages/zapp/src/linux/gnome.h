@@ -13,6 +13,7 @@ typedef struct GDateTime GDateTime;
 typedef struct GError GError;
 typedef struct GMainLoop GMainLoop;
 typedef struct GObject GObject;
+typedef int32_t GUserDirectory;
 typedef struct GVariant GVariant;
 typedef int32_t GdkModifierType;
 typedef struct GdkRGBA { float red; float green; float blue; float alpha; } GdkRGBA;
@@ -32,7 +33,6 @@ typedef int32_t GDBusSignalFlags;
 typedef int32_t GFileQueryInfoFlags;
 typedef int32_t GFileType;
 typedef int32_t GFileTest;
-typedef int32_t GUserDirectory;
 typedef struct GMainContext GMainContext;
 typedef struct GSList GSList;
 typedef int32_t GIOCondition;
@@ -147,6 +147,8 @@ enum {
   G_IO_IN = 1,
   G_PRIORITY_DEFAULT_IDLE = 200,
   G_PRIORITY_HIGH = -100,
+  G_USER_DIRECTORY_DESKTOP = 0,
+  G_USER_DIRECTORY_DOCUMENTS = 1,
   G_USER_DIRECTORY_DOWNLOAD = 2,
   PANGO_ELLIPSIZE_END = 3,
   PANGO_ELLIPSIZE_NONE = 0,

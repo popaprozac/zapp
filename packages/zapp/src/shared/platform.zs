@@ -5,7 +5,7 @@ import { Position } from "layout";
 import { OneshotSender } from "std/channel";
 import { target } from "std/target";
 import { thread } from "std/thread";
-import { ClipboardError, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
+import { ClipboardError, Folder, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
 import { message, open, save } from "./dialog.zs";
 import { firstOf, schemeOf } from "./files.zs";
 import { popUpPageMenu } from "./menu.zs";
@@ -15,7 +15,7 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { answerText, appVersion as ownVersion, deleteUpdateFolder as deleteFolder, download as downloadFile, dropSecret, keepSecret, keptSecret, noticeOf, prepareUpdate as prepare, readListing as listingIn, replaceApp as replace, showNotice, trashName, updateFolder as workFolder, updateSource as updatesFrom } from "./system.zs";
+import { answerText, appVersion as ownVersion, deleteUpdateFolder as deleteFolder, download as downloadFile, dropSecret, folderAt, keepSecret, keptSecret, noticeOf, prepareUpdate as prepare, readListing as listingIn, replaceApp as replace, showNotice, trashName, updateFolder as workFolder, updateSource as updatesFrom } from "./system.zs";
 
 @thread(main)
 export struct SharedPlatform implements Platform {
@@ -156,6 +156,10 @@ export struct SharedPlatform implements Platform {
 
   function appVersion(): String {
     return ownVersion();
+  }
+
+  function folder(which: Folder): String {
+    return folderAt(which);
   }
 
   function updateSource(): Option<UpdateSource> {

@@ -20,7 +20,7 @@ import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
 import { NamedWindow, OpenWindow, Window, WindowRef, WindowShortcut, Windowing, publishWindowing } from "./window.zs";
-import { Recents, publishRecents, remaining } from "./files.zs";
+import { Recents, publishRecents, remaining } from "./recent.zs";
 import { Login, publishLogin } from "./login.zs";
 import { SavedValues } from "./saved.zs";
 import { Placement, fitted, reachable, samePlacement, withPlacement } from "./placement.zs";

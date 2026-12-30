@@ -4,11 +4,12 @@ import { Position } from "layout";
 import { OneshotSender } from "std/channel";
 import fs from "std/fs";
 import { thread } from "std/thread";
-import { ClipboardError, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
+import { ClipboardError, Folder, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
 import { popUpPageMenu } from "./menu.zs";
 import { permission as notificationsAllowed, post as postToCenter, remove as removeFromCenter, requestPermission as askToNotify } from "./notification.zs";
 import { clear as clearText, readText, writeText } from "./clipboard.zs";
 import { message as alert, openDirectory as pickDirectory, openFile as pickFile, openFiles as pickFiles, saveFile as pickSave } from "./dialog.zs";
+import { folderAt } from "./host.zs";
 import { dropSecret, keepSecret, keptSecret } from "./secrets.zs";
 import { openPath as openFileAt, openURL as openAddress, reveal as revealPath, trash as trashPath, urlScheme as schemeOf } from "./shell.zs";
 import { appVersion as bundleVersion, deleteFolder, download as downloadFile, prepare, replace, source as updatesFrom, workFolder } from "./updates.zs";
@@ -131,6 +132,10 @@ export struct MacPlatform implements Platform {
 
   function appVersion(): String {
     return bundleVersion();
+  }
+
+  function folder(which: Folder): String {
+    return folderAt(which);
   }
 
   function updateSource(): Option<UpdateSource> {

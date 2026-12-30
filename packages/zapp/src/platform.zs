@@ -16,6 +16,18 @@ export struct ShellError {
   message: String;
 }
 
+// The folders files.zs gives an app: its own, then the user's.
+export enum Folder {
+  data,
+  cache,
+  log,
+  resources,
+  home,
+  desktop,
+  documents,
+  downloads,
+}
+
 export struct SecretError {
   message: String;
 }
@@ -199,6 +211,8 @@ export trait Platform {
   async function deleteSecret(move this, name: String): void throws SecretError;
   // zapp.json's app.version, or "".
   function appVersion(): String;
+  // The folder's full path. It may not be there yet.
+  function folder(which: Folder): String;
   // None when this copy takes no updates: only a signed `zapp package` does.
   function updateSource(): Option<UpdateSource>;
   // An empty folder on the app's disk to make an update in. Throws when the

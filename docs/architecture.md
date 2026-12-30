@@ -70,9 +70,10 @@ doesn't compile, so a new platform's work list is the traits, its
 `backend.zs`, and one `@if` re-export line in `target.zs`.
 
 - `Platform` holds calls that need no state of Zapp's: the clipboard, shell,
-  secrets, dialogs, notifications, and window actions by the platform's number for a
-  window (`NSWindow.windowNumber` on macOS). `zapp/clipboard`, `zapp/shell`,
-  `zapp/secrets`, `zapp/dialog`, `zapp/notification`, `zapp/grants`, and `WindowRef` call it.
+  secrets, dialogs, notifications, where folders are, and window actions by the
+  platform's number for a window (`NSWindow.windowNumber` on macOS).
+  `zapp/clipboard`, `zapp/files`, `zapp/shell`, `zapp/secrets`, `zapp/dialog`,
+  `zapp/notification`, `zapp/grants`, and `WindowRef` call it.
   Its types (`ClipboardError`, `ShellError`, `FileFilter`, the dialog
   options, `Notification`, a page's pop-up menu) are declared in
   `platform.zs`, and the public modules export them under the
@@ -2553,8 +2554,28 @@ only through grants (below).
 - `zapp/shell`: `openURL(address)` opens it in the default app for its scheme
   and refuses text without one; `openPath(path)`, `reveal(path)` (Finder), and
   `trash(path)` refuse a missing file. Each throws `ShellError { message }`.
-- `zapp/files`: `addRecentFile(path)` puts a file first in the app's recent
-  files, `recentFiles()` gives their full paths, newest first and 10 at most, and
+- `zapp/files` says where files go. `dataFolder()`, `cacheFolder()` and
+  `logFolder()` are the app's own, and make the folder when it isn't there; one
+  that can't be made is logged, and writing in it fails. `resourceFolder()` is
+  where the files in `build.resources` are, by the names given there, or the
+  app's own folder in `zapp dev`: read it, don't write in it. `homeFolder()`,
+  `desktopFolder()`, `documentsFolder()` and `downloadsFolder()` are the user's,
+  wherever they moved them. macOS asks the user before an app reads the last
+  three. Each is a full path. Pages have no grant for them.
+
+  | | `dataFolder()` | `cacheFolder()` | `logFolder()` |
+  |---|---|---|---|
+  | macOS | `~/Library/Application Support/<id>` | `~/Library/Caches/<id>` | `~/Library/Logs/<id>` |
+  | Windows | `%LOCALAPPDATA%\<id>` | `%LOCALAPPDATA%\<id>\Cache` | `%LOCALAPPDATA%\<id>\Logs` |
+  | Linux | `$XDG_DATA_HOME/<id>`, or `~/.local/share` | `$XDG_CACHE_HOME/<id>`, or `~/.cache` | `$XDG_STATE_HOME/<id>/logs`, or `~/.local/state` |
+
+  On macOS and Windows the data folder is also where Zapp keeps `settings.json`,
+  `windows.json` and its folders for secrets and web pages, so an app uses other
+  names, and doesn't empty it. On macOS the cache folder has the web pages' cache
+  too: delete files there one by one, not the folder.
+- `zapp/files` also has the app's recent files: `addRecentFile(path)` puts a
+  file first in the list, `recentFiles()` gives their full paths, newest first
+  and 10 at most, and
   `clearRecentFiles()` empties the list. `recentFiles()` read in a view or an
   effect updates it. Zapp adds no file by itself: the app calls `addRecentFile`
   where it has read or written one. The list lasts between runs, without the
