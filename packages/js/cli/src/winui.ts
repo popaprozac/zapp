@@ -17,6 +17,9 @@ const packages = {
   interactiveexperiences: "0c13e1aa123401481ae230b313d40304084002256013925aee96c89f372744b5",
   dwrite: "e46e320325c677b1167bb20a7ace231b97d6ede296e55e7a56b1ffc74cf9ba29",
 };
+// Microsoft's license and notices, by their names in its winui package and
+// beside the .exe. The license has whoever ships the files keep them.
+const texts = { "license.txt": "WinUI-LICENSE.txt", "NOTICE.txt": "WinUI-NOTICE.txt" };
 const license = `https://www.nuget.org/packages/Microsoft.WindowsAppSDK.WinUI/${version}/License`;
 
 // The folder whose files go beside the .exe, and what the .exe's manifest says
@@ -28,7 +31,7 @@ export async function readWinUI(log: (line: string) => void, from = "https://api
   const cache = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "zapp", `winui-${version}-${system}`);
   const files = join(cache, "files");
   const manifest = join(cache, "manifest"); // written last, so a cache that has it is whole
-  if (!existsSync(manifest)) {
+  if (!existsSync(manifest) || !Object.values(texts).every((file) => existsSync(join(files, file)))) { // an older Zapp's cache has no texts
     log(`[winui] getting Microsoft's WinUI ${version}, about 100 MB, this once; shipping it with an app accepts Microsoft's license, ${license}`);
     rmSync(cache, { recursive: true, force: true });
     mkdirSync(files, { recursive: true });
@@ -53,10 +56,12 @@ export async function readWinUI(log: (line: string) => void, from = "https://api
     writeFileSync(join(folder, "package.zip"), bytes);
     // Windows' own tar, which reads .zip files; another on PATH may not.
     const tar = process.env.SystemRoot ? join(process.env.SystemRoot, "System32", "tar.exe") : "tar";
-    const wanted = [`runtimes-framework/${system}/native`, ...(name === "dwrite" ? [] : ["runtimes-framework/package.appxfragment"])];
+    const kept = name === "winui" ? Object.entries(texts) : []; // the other packages have the same license, and no notices
+    const wanted = [`runtimes-framework/${system}/native`, ...(name === "dwrite" ? [] : ["runtimes-framework/package.appxfragment"]), ...kept.map(([from]) => from)];
     await run("tar", tar, ["-xf", "package.zip", ...wanted], folder, (line) => log(`[winui] ${line}`));
     // The .exe files are helpers for what Zapp doesn't use.
     cpSync(join(folder, "runtimes-framework", system, "native"), files, { recursive: true, filter: (path) => !path.endsWith(".exe") });
+    for (const [from, to] of kept) cpSync(join(folder, from), join(files, to));
     const list = join(folder, "runtimes-framework", "package.appxfragment");
     const classes = existsSync(list) ? readFileSync(list, "utf8") : "";
     rmSync(folder, { recursive: true, force: true });

@@ -225,6 +225,8 @@ async function packages() {
   const listed = (file: string, name: string) => `<InProcessServer>\n<Path>${file}</Path>\n<ActivatableClass ActivatableClassId="${name}" ThreadingModel="both" />\n</InProcessServer>\n`;
   const contents: Record<string, Record<string, string>> = {
     winui: {
+      "license.txt": "license",
+      "NOTICE.txt": "notices",
       [`${native}/Microsoft.UI.Xaml.dll`]: "xaml",
       [`${native}/Microsoft.UI.Xaml.Controls.pri`]: "resources",
       [`${native}/fr-FR/Microsoft.UI.Xaml.dll.mui`]: "texte",
@@ -238,7 +240,7 @@ async function packages() {
   for (const [name, inside] of Object.entries(contents)) {
     const at = join(folder, "packages", name);
     for (const [path, text] of Object.entries(inside)) await Bun.write(join(at, path), text);
-    expect(Bun.spawnSync(["tar", "-a", "-cf", `${at}.zip`, "-C", at, "runtimes-framework"]).exitCode).toBe(0);
+    expect(Bun.spawnSync(["tar", "-a", "-cf", `${at}.zip`, "-C", at, ...readdirSync(at)]).exitCode).toBe(0);
     const bytes = readFileSync(`${at}.zip`);
     files.set(`/microsoft.windowsappsdk.${name}/2.7.2/microsoft.windowsappsdk.${name}.2.7.2.nupkg`, bytes);
     hashes[name] = createHash("sha256").update(bytes).digest("hex");
@@ -268,7 +270,7 @@ test("WinUI comes from Microsoft's packages once, and only as Zapp knows them", 
   expect(asked.length).toBe(2);
   expect(lines.length).toBe(1);
   expect(lines[0]).toContain("Microsoft's license");
-  expect(readdirSync(files, { recursive: true }).sort()).toEqual(["DWriteCore.dll", "Microsoft.UI.Xaml.dll", "fr-FR", "fr-FR/Microsoft.UI.Xaml.dll.mui", "resources.pri"]);
+  expect(readdirSync(files, { recursive: true }).sort()).toEqual(["DWriteCore.dll", "Microsoft.UI.Xaml.dll", "WinUI-LICENSE.txt", "WinUI-NOTICE.txt", "fr-FR", "fr-FR/Microsoft.UI.Xaml.dll.mui", "resources.pri"]);
   expect(readFileSync(join(files, "Microsoft.UI.Xaml.dll"), "utf8")).toBe("xaml");
   expect(manifest).toBe(`  <file name="Microsoft.UI.Xaml.dll">
     <activatableClass name="Microsoft.UI.Xaml.Window" threadingModel="both" xmlns="urn:schemas-microsoft-com:winrt.v1"/>
@@ -276,6 +278,11 @@ test("WinUI comes from Microsoft's packages once, and only as Zapp knows them", 
 `);
   expect(await read(hashes)).toEqual({ files, manifest });
   expect(asked.length).toBe(2);
+
+  rmSync(join(files, "WinUI-NOTICE.txt")); // as a cache from before Zapp kept the texts
+  await read(hashes);
+  expect(asked.length).toBe(4);
+  expect(readFileSync(join(files, "WinUI-NOTICE.txt"), "utf8")).toBe("notices");
 });
 
 // What a setup installs, by path, read as setup.h does.
@@ -303,7 +310,7 @@ test("on Windows, zapp package signs the .exe and a setup with the app in it", a
 
   expect(await make(true)).toBe(setup);
   expect(readFileSync(setup, "utf8")).toStartWith("exe|");
-  const winui = [["DWriteCore.dll", "text"], ["Microsoft.UI.Xaml.dll", "xaml"], ["fr-FR/Microsoft.UI.Xaml.dll.mui", "texte"], ["resources.pri", "resources"]];
+  const winui = [["DWriteCore.dll", "text"], ["Microsoft.UI.Xaml.dll", "xaml"], ["WinUI-LICENSE.txt", "license"], ["WinUI-NOTICE.txt", "notices"], ["fr-FR/Microsoft.UI.Xaml.dll.mui", "texte"], ["resources.pri", "resources"]];
   const manifest = () => readFileSync(join(folder, "build", ".windows", "app.manifest"), "utf8");
   expect(installed(readFileSync(setup).subarray(4))).toEqual([["Notes.exe", "exe"], ...winui, ["web/a/index.html", "hi\n"]] as [string, string][]);
   expect(manifest()).toContain(`<file name="Microsoft.UI.Xaml.dll">`);

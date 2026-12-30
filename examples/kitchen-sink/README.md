@@ -15,6 +15,7 @@ git ignores.
 - `state.zs` is plain Z for the state the whole app shares.
 - `themes.zs` has the looks the Themes topic offers, and gives the page the same
   colors as CSS variables.
+- `TERMS.txt` is what people who install a release agree to. It goes in the app.
 
 On macOS it keeps running with no windows: its Dock icon then opens the main
 window again, rebuilt from its named window with the values its signals kept,

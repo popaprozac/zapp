@@ -1,0 +1,41 @@
+KITCHEN SINK: TERMS OF USE
+
+Kitchen Sink is a free demo app from the Zapp project
+(https://github.com/popaprozac/zapp). By installing or using it, you
+agree to these terms. If you don't agree, don't install or use it.
+
+1. What you may do
+   You may install and use Kitchen Sink on any number of computers. You
+   may give others the download exactly as you got it, on these same
+   terms. You may not use it to break the law.
+
+2. No warranty
+   Kitchen Sink comes as it is, and you use it at your own risk. As far
+   as the law allows, the Zapp project and its suppliers, including
+   Microsoft, give no warranties of any kind. That includes any implied
+   warranty of merchantability, fitness for a particular purpose, or
+   non-infringement.
+
+3. Limit on damages
+   As far as the law allows, the Zapp project and its suppliers,
+   including Microsoft, are not liable for any damages that come from
+   Kitchen Sink or from using it. That includes direct, indirect,
+   special, incidental and consequential damages, lost data and lost
+   profits, even if they knew such damages were possible.
+
+4. Microsoft's files, in the Windows version
+   The Windows version contains parts of Microsoft's Windows App SDK,
+   which draw its native controls. They belong to Microsoft and are
+   licensed to you, not sold. Microsoft's terms for them are in
+   WinUI-LICENSE.txt, beside this file, and you agree to those terms
+   too. Among other things, you may use these files only on Windows and
+   as part of Kitchen Sink. You may not share them on their own, remove
+   their notices, or reverse engineer them, except where the law or
+   WinUI-NOTICE.txt allows it.
+
+5. Rights you keep
+   Some laws give you rights that terms like these can't take away.
+   Nothing here limits those rights.
+
+These terms are for the app as you download it, not for the source code
+it is made from.
