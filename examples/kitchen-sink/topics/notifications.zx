@@ -2,7 +2,7 @@
 
 import { Style } from "layout";
 import { Signal } from "signals";
-import { Button, Row, Text, View, signal, spawn } from "zapp";
+import { Button, Row, Text, View, schedule, signal } from "zapp";
 import { Notification, NotificationAction, notify, removeNotification } from "zapp/notification";
 import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
@@ -34,7 +34,7 @@ function notifyFromNative(answer: Signal<String>, posted: Signal<i32>): void {
   const count = posted.get() + 1;
   posted.set(count);
   const id = `native-${count}`;
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     let actions = Array<NotificationAction>();
     actions.push(NotificationAction({ id: "done", title: "Mark Done" }));
     actions.push(NotificationAction({ id: "reply", title: "Reply", textField: true, placeholder: "Say something" }));

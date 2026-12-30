@@ -528,7 +528,7 @@ opens in the screen's top left corner.
   another app is in front. Read in a view or an effect, either updates it as
   windows open, close, take focus and change screen. The calls work
   before or during `run()`; while the App is being dropped they do
-  nothing, and like `spawn` they stop the program before `App.create()` or
+  nothing, and like `schedule` they stop the program before `App.create()` or
   after the App is gone. They reach the App through a link `App.create()`
   sets, since `zapp.zs` imports `window.zs` and Z has no import cycles. The
   `windowOpen(names)` grant lets a page open the ones it lists (see the grants
@@ -576,11 +576,13 @@ opens in the screen's top left corner.
   once it is whole. One that isn't JSON is renamed to `.broken` and logged, not
   written over. Names no code asks for stay in the file. Two copies of an app
   that run at once don't see each other's changes, and the last to write wins.
-- `spawn(work)` runs async work on the main thread for the App
-  `App.create()` made (`app.spawn(work)` on any App), such as a load a
-  button starts. The work starts in the call and runs until it first waits,
-  so what it writes before that shows when the handler settles; later
-  writes show after the event they come in. It returns nothing. The App
+- `schedule(work)` runs async work on the main thread for the App
+  `App.create()` made (`app.schedule(work)` on any App), such as a load a
+  button starts. It starts no thread, so work that would keep the window from
+  answering goes in Z's `thread.spawn`, which it can await. The work starts
+  in the call and runs until it first waits, so what it writes before that
+  shows when the handler settles; later writes show after the event they
+  come in. It returns nothing. The App
   owns the work in a `TaskScope`: when the App goes, after `run()` returns,
   work still running is cancelled where it waits, and the App waits for it
   to stop, so quitting doesn't wait for a load to finish. An async function
@@ -590,7 +592,7 @@ opens in the screen's top left corner.
   ```z
   @thread(main)
   function refresh(status: Signal<String>): void {
-    spawn(async move (): void => {
+    schedule(async move (): void => {
       status.set("loading");
       const text = attempt await fetchStatus();
       match (text) {
@@ -945,12 +947,12 @@ opens in the screen's top left corner.
   and `message` show `zapp/dialog`'s dialogs as sheets on the window: the
   user answers without leaving it, and other windows keep working. Each is
   none when the user cancels or the window isn't open. A button's handler
-  awaits one in `spawn`.
+  awaits one in `schedule`.
 
   ```z
   @thread(main)
   function openNote(window: WindowRef, picked: Signal<String>): void {
-    spawn(async move (): void => {
+    schedule(async move (): void => {
       const options = OpenDialogOptions({ title: "Open a note" });
       const path = await window.openFile(in options);
       match (path) {
@@ -1868,7 +1870,7 @@ opens in the screen's top left corner.
   ```z
   const page = new WebViewRef();
   <WebView entry="web/index.html" ref={page} />
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const read = attempt await page.evaluate("return document.title");
     title.set(match (read) {
       success(json) => json;
@@ -2196,7 +2198,7 @@ view.dispose();  // disposes the effect and runs its cleanups
 
 `rt.asyncValue<T>()` makes an `AsyncValue<T>`: a value that arrives later,
 such as a file read or a fetch. It starts loading; the code doing the work
-(such as `spawn`'s) calls `resolve(value)` or `fail(reason)` on main when it
+(such as `schedule`'s) calls `resolve(value)` or `fail(reason)` on main when it
 finishes. Both are
 queued like `Signal.set`.
 
@@ -2408,7 +2410,7 @@ WebView({
   listener except that page. A post reaches the listeners there were when it
   was posted; one added while it is delivered hears the next post. Bridges
   choose `listen`, `post`, or `both`. A page gets a post with the next
-  settle: one Z makes outside Zapp's callbacks, as from a spawned loop, asks
+  settle: one Z makes outside Zapp's callbacks, as from a scheduled loop, asks
   for a settle after the current event, as a write does.
   Listeners run on main and may use AppKit; effects are still plain closures.
 - WebViews share state and messages through native: give two bridges the same

@@ -4,7 +4,7 @@
 // it, and taking the last one back. macOS shows them only for an app running
 // from its bundle, so run this with zapp dev, not z run.
 import { Insets, Style } from "layout";
-import { App, Button, Column, Row, Text, View, signal, spawn } from "zapp";
+import { App, Button, Column, Row, Text, View, schedule, signal } from "zapp";
 import { Window } from "zapp/window";
 import { Notification, NotificationAction, NotificationClick, notify, removeNotification } from "zapp/notification";
 import { Signal } from "signals";
@@ -15,7 +15,7 @@ function post(sent: Signal<i32>, status: Signal<String>): void {
   const count = sent.get() + 1;
   sent.set(count);
   const id = `note-${count}`;
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     let actions = Array<NotificationAction>();
     actions.push(NotificationAction({ id: "done", title: "Mark Done" }));
     actions.push(NotificationAction({ id: "reply", title: "Reply", textField: true, placeholder: "Say something" }));

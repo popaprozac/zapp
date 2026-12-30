@@ -112,7 +112,7 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 ## The other windows
 
 - **Controls**: every form control, bound to signals that the text beside
-  each one reads back, an async value loaded with `spawn`, and the picked
+  each one reads back, an async value loaded with `schedule`, and the picked
   person's profile from two `memo`s that load, under an `Errored` and a
   `Loading`: one spinner until both are in, and every other try fails, for
   Try Again. Picking another person loads theirs and cancels what's running.

@@ -1,16 +1,16 @@
 @thread(main);
 
 // Open and save panels and alerts, as a sheet on the window or as the app's
-// own panel. Each waits in a spawned task, so the press returns at once and
+// own panel. Each waits in scheduled work, so the press returns at once and
 // the app keeps running while the user picks.
 import { Insets, Style } from "layout";
-import { App, Button, Column, Row, Text, View, signal, spawn } from "zapp";
+import { App, Button, Column, Row, Text, View, schedule, signal } from "zapp";
 import { Window, WindowRef } from "zapp/window";
 import { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions, openFile } from "zapp/dialog";
 import { Signal } from "signals";
 
 function pickImage(window: WindowRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const images = FileFilter({ name: "Images", extensions: Array<String>("png", "jpg", "heic") });
     const options = OpenDialogOptions({ title: "Pick an image", filters: Array<FileFilter>(images) });
     const path = await window.openFile(in options) ?? "cancelled";
@@ -19,7 +19,7 @@ function pickImage(window: WindowRef, answer: Signal<String>): void {
 }
 
 function pickFiles(window: WindowRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const options = OpenDialogOptions({ title: "Pick some files" });
     const paths = await window.openFiles(in options);
     answer.set(match (paths) {
@@ -30,7 +30,7 @@ function pickFiles(window: WindowRef, answer: Signal<String>): void {
 }
 
 function pickFolder(window: WindowRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const options = OpenDialogOptions({ title: "Pick a folder" });
     const path = await window.openDirectory(in options) ?? "cancelled";
     answer.set(path);
@@ -39,7 +39,7 @@ function pickFolder(window: WindowRef, answer: Signal<String>): void {
 
 // Where to save; nothing is written.
 function saveAs(window: WindowRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const options = SaveDialogOptions({ title: "Save the note", defaultName: "Note.txt" });
     const path = await window.saveFile(in options) ?? "cancelled";
     answer.set(path);
@@ -47,7 +47,7 @@ function saveAs(window: WindowRef, answer: Signal<String>): void {
 }
 
 function ask(window: WindowRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const options = MessageOptions({ message: "Delete this note?", detail: "Nothing is deleted; this only asks.", buttons: Array<String>("Keep", "Delete"), critical: true });
     const pressed = await window.message(in options);
     answer.set(match (pressed) {
@@ -59,7 +59,7 @@ function ask(window: WindowRef, answer: Signal<String>): void {
 
 // The app's own panel, not a sheet: it doesn't belong to a window.
 function pickOnItsOwn(answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
     const path = await openFile(in options) ?? "cancelled";
     answer.set(path);

@@ -3,7 +3,7 @@
 import fs from "std/fs";
 import { Style } from "layout";
 import { Signal } from "signals";
-import { Button, Row, View, signal, spawn } from "zapp";
+import { Button, Row, View, schedule, signal } from "zapp";
 import { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions, openFile } from "zapp/dialog";
 import { reveal } from "zapp/shell";
 import { WindowRef, openWindow } from "zapp/window";
@@ -41,9 +41,9 @@ export function dialogsTopic(): View {
 }
 
 // Dialogs from Z: a sheet on a window, or the app's own panel. Each waits in
-// a spawned task, so the press returns at once and the app keeps running.
+// scheduled work, so the press returns at once and the app keeps running.
 function openOnWindow(window: WindowRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const options = OpenDialogOptions({ title: "Pick a file (a sheet on this window)" });
     const path = await window.openFile(in options) ?? "Canceled";
     picked(path, answer);
@@ -51,7 +51,7 @@ function openOnWindow(window: WindowRef, answer: Signal<String>): void {
 }
 
 function askOnWindow(window: WindowRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const options = MessageOptions({ message: "Keep this note?", detail: "A sheet on this window. Nothing is deleted.", buttons: Array<String>("Keep", "Delete") });
     const pressed = await window.message(in options);
     answer.set(match (pressed) {
@@ -62,7 +62,7 @@ function askOnWindow(window: WindowRef, answer: Signal<String>): void {
 }
 
 function openOnItsOwn(answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const options = OpenDialogOptions({ title: "Pick a file (the app's own panel)" });
     const path = await openFile(in options) ?? "Canceled";
     picked(path, answer);
@@ -78,7 +78,7 @@ function picked(path: String, answer: Signal<String>): void {
 // Saves a note and shows it in its folder. Opening it there reaches
 // app.onOpenFile in main.zx.
 function makeNote(window: WindowRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const options = SaveDialogOptions({ title: "Make a note", defaultName: "Note.sink", filters: Array<FileFilter>(FileFilter({ name: "Kitchen Sink Note", extensions: Array<String>("sink") })) });
     const path = await window.saveFile(in options) ?? "";
     if (path == "") return;

@@ -12,7 +12,7 @@ import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Screen, WindowBackground, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
-import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, setting, signal, spawn } from "../src/zapp.zs";
+import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, schedule, setting, signal } from "../src/zapp.zs";
 import { NamedWindow, OpenWindow, TitleBar, Window, WindowRef, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
@@ -661,7 +661,7 @@ test "a prop that reads an unready value waits, then keeps the last value it sho
   expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("");   // still shows "ready"
 }
 
-// Spawned work in these tests: it logs, waits, and logs again.
+// Scheduled work in these tests: it logs, waits, and logs again.
 @thread(main)
 async function load(seen: Log): void {
   let lines = seen;
@@ -671,13 +671,13 @@ async function load(seen: Log): void {
 }
 
 @thread(main)
-test "spawned work runs until it waits; when the App goes, the rest doesn't run" {
+test "scheduled work runs until it waits; when the App goes, the rest doesn't run" {
   let seen = new Log({ lines: Array<String>() });
   {
     let log = new Log({ lines: Array<String>() });
     const host = new RecordingHost(log);
     let app = App.withHost(host);
-    app.spawn(async move (): void => await load(seen));
+    app.schedule(async move (): void => await load(seen));
     expect(seen.take()).toEqual("started");
   }
   expect(seen.take()).toEqual("");   // cancelled where it waited
@@ -685,7 +685,7 @@ test "spawned work runs until it waits; when the App goes, the rest doesn't run"
 
 // The one test that publishes: a process publishes once.
 @thread(main)
-test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app's state calls use the app that published" {
+test "signal, memo, effect, schedule, and zapp/window's, zapp/screen's and the app's state calls use the app that published" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   const folder = "/tmp/zapp-app-test";
@@ -770,7 +770,7 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
   }
   const before = seen.take();
   // A process no signed `zapp package` made finds no update, and has none to install.
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const found = attempt await checkForUpdate();
     match (found) {
       success(update) => match (update) {
@@ -810,7 +810,7 @@ test "signal, memo, effect, spawn, and zapp/window's, zapp/screen's and the app'
 // A handler's work: what it writes before it waits shows when the press settles.
 @thread(main)
 function startRefresh(status: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     status.set("loading");
     await delay(10);
     status.set("loaded");

@@ -498,7 +498,7 @@ downloading; `updateReady()` is the version that waits for `installUpdate()`:
 </Show>
 ```
 
-To download without asking, call both from `app.spawn` at the start and show
+To download without asking, call both from `app.schedule` at the start and show
 only the second. To ask first, show the version and size `checkForUpdate()`
 found and call `downloadUpdate()` from a button.
 

@@ -2,7 +2,7 @@
 // sidebar and the page both show it, and neither keeps a copy.
 import { delay } from "std/time";
 import { Memo, Signal } from "signals";
-import { effect, memo, signal, spawn } from "zapp";
+import { effect, memo, schedule, signal } from "zapp";
 
 export struct Message {
   mine: boolean;
@@ -73,7 +73,7 @@ export class Chats {
     const chats = this;
     const answer = `You said “${text}”.`;
     this.add(copy name, Message({ mine: true, text: text }));
-    spawn(async move (): void => {
+    schedule(async move (): void => {
       await delay(2000);
       chats.add(copy name, Message({ mine: false, text: copy answer }));
     });
