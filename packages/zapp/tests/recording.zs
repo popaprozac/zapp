@@ -280,6 +280,11 @@ export class RecordingHost implements Host {
     log.add("stop");
   }
 
+  function restart(inout this): void {
+    let log = this.log;
+    log.add("restart");
+  }
+
   function later(run: @thread(main) () => void): void {
     let queued = this.queued;
     queued.add(run);

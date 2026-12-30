@@ -10,7 +10,8 @@
 // a .desktop file that gives it its id, name and icon (see linux.ts). A change
 // to a .zs or .zx file or z.json, in the app's folder or a path dependency,
 // restarts the app while the dev server keeps running; an app that fails to
-// build or exits with an error starts again at the next change. Ctrl-C, or the
+// build or exits with an error starts again at the next change, and one that
+// calls restart() at once. Ctrl-C, or the
 // app quitting, stops both; if the dev server stops first, the app stops too.
 // Each time the app starts, the page's types (zapp.gen.d.ts) are written beside
 // it, one run at a time, so the newest app's types land last.
@@ -126,6 +127,10 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
           );
           if (outcome.kind === "app") {
             if (outcome.code === 0) return 0;
+            if (outcome.code === startsAgain) {
+              log("[dev] the app restarts itself");
+              continue;
+            }
             log(`[dev] the app exited (${outcome.code}); it starts again when a .zs or .zx file changes`);
             outcome = await first<Outcome>(serverStopped, changes.next());
           }
@@ -152,6 +157,10 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   }
 }
 
+// What the app exits with when it calls restart(): a copy it opened itself would
+// have neither the dev server's address nor this terminal. zapp.zs has it too.
+const startsAgain = 75;
+
 const lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 
 async function macApp(folder: string, settings: Settings, target: Target, log: (line: string) => void, options: DevOptions): Promise<App> {
@@ -169,7 +178,7 @@ async function macApp(folder: string, settings: Settings, target: Target, log: (
   const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && { "$6" --force --sign - "$5" || true; } && { "$4" -f "$5" || true; } && exec "$3"`;
   const args = [folder, join(folder, "build", target.name), join(bundle, "Contents", "MacOS", target.name), register, bundle, sign];
   return {
-    start: (env) => start("sh", ["-c", run, "sh", ...args], folder, env),
+    start: (env) => start("sh", ["-c", run, "sh", ...args], folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
     finish: () => void Bun.spawnSync([register, "-u", bundle]),
   };
 }

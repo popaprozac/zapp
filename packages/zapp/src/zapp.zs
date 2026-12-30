@@ -8,7 +8,9 @@
 
 import { TaskScope } from "std/async";
 import console from "std/console";
+import { build } from "std/build";
 import math from "std/math";
+import process from "std/process";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { delay } from "std/time";
@@ -1380,7 +1382,8 @@ export class App {
   }
 
   // Runs until the last window closes (unless AppOptions says to keep
-  // running) or quit(); returns the quit code.
+  // running), quit() or restart(); returns the quit code. After a restart() on
+  // Linux it doesn't return: the new app runs in this one's process.
   function run(inout this): i32 {
     if (!this.menuSet) this.menu(defaultMenu());
     this.settle();
@@ -1392,19 +1395,38 @@ export class App {
   // waiting for each answer: the first no keeps the app running, with every
   // window open. A quit while the windows are still answering does nothing.
   function quit(inout this, code: i32): void {
-    const stops = weak this;
+    const ends = weak this;
     this.askToQuit(move (agreed: boolean): void => {
-      if (!agreed) return;
-      const upgraded = attempt stops.upgrade();
-      match (upgraded) {
-        success(app) => {
-          let live = app;
-          live.code = code;
-          live.host.stop();
-        }
-        failure(error) => {}
-      }
+      if (agreed) endApp(in ends, code, false);
     });
+  }
+
+  // Quits as quit() does, and opens the app again: for a setting that's read
+  // only as the app starts. What the app was started with, such as a file,
+  // isn't passed on. On macOS it takes an app from zapp: a bare program, as
+  // `z run` starts, goes on.
+  function restart(inout this): void {
+    const ends = weak this;
+    this.askToQuit(move (agreed: boolean): void => {
+      if (agreed) endApp(in ends, 0, true);
+    });
+  }
+
+  internal function end(inout this, code: i32, restarts: boolean): void {
+    this.code = code;
+    if (!restarts) {
+      this.host.stop();
+      return;
+    }
+    if comptime (!build.release) {
+      // A copy of its own would lose the dev server's address and the terminal.
+      if (inZappDev()) {
+        this.code = STARTS_AGAIN;
+        this.host.stop();
+        return;
+      }
+    }
+    this.host.restart();
   }
 
   // Ends run() without asking the windows: an update has, and replaced the app.
@@ -1617,6 +1639,33 @@ class SettleLater {
       some(found) => settleApp(in found);
       none => {}
     }
+  }
+}
+
+// The exit code by which `zapp dev` starts the app again (dev.ts has it too).
+const STARTS_AGAIN: i32 = 75;
+
+function inZappDev(): boolean {
+  match (attempt process.environment("ZAPP_DEV_FOLDER")) {
+    success(folder) => {
+      match (in folder) {
+        some(path) => return true;
+        none => return false;
+      }
+    }
+    failure(problem) => return false;
+  }
+}
+
+@thread(main)
+function endApp(in link: Weak<App>, code: i32, restarts: boolean): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.end(code, restarts);
+    }
+    failure(error) => {}
   }
 }
 

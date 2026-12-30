@@ -23,6 +23,10 @@ export trait Host {
   function run(): void;
   // Ends run() after the current event.
   function stop(): void;
+  // Ends run() too, and opens the app again, with nothing of what it was
+  // started with. On Linux run() then never returns. On macOS a program that
+  // isn't in an .app can't be opened again, and goes on.
+  function restart(inout this): void;
   // Runs `run` once on the main thread, after the current event.
   function later(run: @thread(main) () => void): void;
   // Before run(): calls `opened` with each URL the app is asked to open (a

@@ -215,3 +215,16 @@ static void win_one_copy(wchar_t name[40]) {
   if (!_wgetenv(L"ZAPP_DEV_FOLDER") && (*text || wcsstr(GetCommandLineW(), L" -Embedding"))) ExitProcess(0);
 #endif
 }
+// The new copy waits in win_one_copy until this one has ended. It's C because
+// the structs Windows takes hold pointers, which Z can't fill in.
+static inline void zapp_start_again(void) {
+  wchar_t exe[2048], line[2060];
+  STARTUPINFOW how = { .cb = sizeof how };
+  PROCESS_INFORMATION made;
+  GetModuleFileNameW(NULL, exe, 2048);
+  swprintf(line, 2060, L"\"%ls\"", exe);   // or a space in it would end it
+  if (!CreateProcessW(exe, line, NULL, NULL, FALSE, 0, NULL, NULL, &how, &made)) return;
+  AllowSetForegroundWindow(made.dwProcessId);
+  CloseHandle(made.hThread);
+  CloseHandle(made.hProcess);
+}

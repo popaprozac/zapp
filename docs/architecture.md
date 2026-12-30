@@ -410,6 +410,16 @@ opens in the screen's top left corner.
   keeps it running with no windows until `quit`; `AppOptions` holds how the
   app behaves for the whole run, while what it is (id, name, URL schemes)
   is `zapp.json`'s, since the system reads those from the bundle.
+- `app.restart()` quits as `quit` does, asking each window first, and opens the
+  app again: for a setting read only as the app starts. What the app was started
+  with, such as a file, isn't passed on. macOS opens a second copy of the `.app`,
+  and this one ends once that has started; a bare program, as `z run` starts,
+  can't be opened that way, so it logs a line and goes on. On Windows the new
+  copy waits until this one has ended. On Linux the app starts again in the same
+  process, since the desktop runs an app as a service and ends what it started
+  along with it: there `app.run()` doesn't return, and code after it doesn't run.
+  Under `zapp dev` the app exits with code 75 instead, by which `zapp dev` starts
+  it, so `main` has to return what `app.run()` does.
 - `app.onOpenURL((url) => ...)` gets each link with one of `zapp.json`'s
   `app.urlSchemes`, at launch or while the app runs; links that come before
   a handler wait for it, and the app settles after each. `app.onOpenFile((path)
@@ -3029,7 +3039,8 @@ in a backend's `private.zs` too.
   change to a `.zs` or `.zx` file or `z.json`, in the app's folder or a path
   dependency, rebuilds and restarts the app while the dev server keeps
   running; an app that fails to build or exits with an error, or a `.zx`
-  mistake, starts again at the next change.
+  mistake, starts again at the next change, and one that calls
+  `app.restart()` at once.
 - `zapp build` makes a macOS app bundle, `build/<name>.app`. It runs
   `build.command`, compiles `.zx` files, then runs `z build --release` while
   it writes the page's types (`zapp.gen.d.ts`, see the Bridge section), and

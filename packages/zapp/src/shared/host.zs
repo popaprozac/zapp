@@ -32,7 +32,7 @@ export class SharedHost implements Host {
   constructor() {
     startSystem();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, openedFile: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none, sleeping: Option.none, woke: Option.none, asleep: false });
+    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, openedFile: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none, sleeping: Option.none, woke: Option.none, asleep: false, restarts: false });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
     native.zapp_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
@@ -72,9 +72,16 @@ export class SharedHost implements Host {
       none => {}
     }
     native.zapp_run();
+    if (this.events.restarts) native.zapp_start_again();
   }
 
   function stop(): void {
+    native.zapp_stop();
+  }
+
+  function restart(inout this): void {
+    let events = this.events;
+    events.restarts = true;
     native.zapp_stop();
   }
 
@@ -282,6 +289,7 @@ internal class Events {
   sleeping: Option<@thread(main) () => void>;   // listenSleep's, as the next
   woke: Option<@thread(main) () => void>;
   asleep: boolean;
+  restarts: boolean;   // the app starts again once run()'s loop has ended
 
   // 1 to refuse what's about to happen.
   function heard(kind: i32, number: i32, view: i32): i32 {

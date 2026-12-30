@@ -4,6 +4,7 @@
 
 import { TaskScope } from "std/async";
 import { Channel } from "std/channel";
+import console from "std/console";
 import fs from "std/fs";
 import { thread } from "std/thread";
 import { delay } from "std/time";
@@ -289,6 +290,19 @@ function showApp(inDock: boolean): void {
 @thread(main)
 function swap(in a: String, in b: String): boolean {
   return stdio.renamex_np(a, b, u32(stdio.RENAME_SWAP)) == 0;
+}
+
+// Opens a second copy of this app, for a restart. False when macOS doesn't.
+@thread(main)
+internal async function startAnother(): boolean {
+  const here: String = AppKit.NSBundle.mainBundle.bundlePath;
+  if (!here.endsWith(".app")) {
+    console.log("macOS opens only an .app again, as zapp makes, so this program goes on");
+    return false;
+  }
+  const pid = await start(copy here);
+  if (pid <= 0) console.log(`macOS didn't open ${here} again, so this copy goes on`);
+  return pid > 0;
 }
 
 // Starts the app at `path` as a new copy: its process id once macOS says it

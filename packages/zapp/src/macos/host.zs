@@ -3,6 +3,7 @@
 // menu bar), unless its Info.plist says LSUIElement, as zapp.json's
 // app.dock false writes.
 
+import { TaskScope } from "std/async";
 import objc from "std/objc";
 import { thread } from "std/thread";
 import UN from "UserNotifications/UserNotifications.h";
@@ -18,6 +19,7 @@ import { NotificationEvents, listen as listenToNotifications } from "./notificat
 import { bundleResources } from "./page.zs";
 import { AppearanceWatch, appearance as currentAppearance, screens as allScreens, watchAppearance } from "./screen.zs";
 import { MacTray } from "./tray.zs";
+import { startAnother } from "./updates.zs";
 import { MacWindow } from "./views.zs";
 
 @thread(main)
@@ -37,6 +39,8 @@ export class MacHost implements Host {
   private contrastObserver: objc.Object | null;
   private localeObserver: objc.Object | null;
   private appearanceWatch: Option<AppearanceWatch>;   // listenSystem's
+  private starting: TaskScope;   // restart()'s work
+  private restarts: boolean;     // it has begun
 
   constructor() {
     this.bar = Option.none;
@@ -51,6 +55,8 @@ export class MacHost implements Host {
     this.contrastObserver = null;
     this.localeObserver = null;
     this.appearanceWatch = Option.none;
+    this.starting = new TaskScope();
+    this.restarts = false;
     // A bare executable, as z build makes, has no Dock icon until this.
     const application = WebKit.NSApplication.sharedApplication;
     if (!agentApp()) application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
@@ -76,6 +82,28 @@ export class MacHost implements Host {
 
   function stop(): void {
     stopRunning();
+  }
+
+  // The new copy first: macOS answers from its own threads, which this one
+  // has to be there for.
+  function restart(inout this): void {
+    if (this.restarts) return;
+    this.restarts = true;
+    const waits = weak this;
+    const opens: @thread(main) async () => void = async move (): void => {
+      if (await startAnother()) {
+        stopRunning();
+        return;
+      }
+      match (attempt waits.upgrade()) {
+        success(host) => {
+          let live = host;
+          live.restarts = false;
+        }
+        failure(error) => {}
+      }
+    };
+    this.starting.schedule(thread.main, async move (): void => await opens());
   }
 
   function later(run: @thread(main) () => void): void {
