@@ -2,7 +2,7 @@
   "app": {
     "id": "dev.zapp.kitchen-sink",
     "name": "Kitchen Sink",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "icon": "icon.png",
     "updates": "https://github.com/popaprozac/zapp/releases/download/kitchen-sink",
     "updateKey": "aebc63ca0f75938226258fff7f25ebe1f0a28129d4eae0020db205afc1d1c8eb01d6b0474c7e4503554c931a10389ac3953a02900be4ec5a1ca2d03cc19941b9",
