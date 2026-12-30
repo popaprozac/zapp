@@ -470,6 +470,63 @@ test "dependencies follow the branch the last run took" {
 }
 
 @thread(main)
+test "a watch hears each change with the value before, not the first value, until its owner goes" {
+  const rt = manual();
+  const names = rt.signal(Array<String>("a"));
+  const count = rt.signal(1);
+  const other = rt.signal(7);
+  const log = rt.signal("");
+  const list = names;
+  const doubled = rt.memo(move (): i32 => count.get() * 2);
+  const heard = log;
+  const view = rt.root(move (): void => {
+    rt.watch(move (): Array<String> => list.get(), move (previous: Array<String>, next: Array<String>): void => heard.set(`${previous.length} names, then ${next.length}`));
+    rt.watch(move (): i32 => doubled.get(), move (previous: i32, next: i32): void => heard.set(`${previous}, then ${next}, at ${other.get()}`));
+  });
+  rt.flush();
+  expect(log.get()).toEqual("");
+  names.set(Array<String>("a", "b"));
+  rt.flush();
+  expect(log.get()).toEqual("1 names, then 2");
+  count.set(2);
+  rt.flush();
+  expect(log.get()).toEqual("2, then 4, at 7");
+  other.set(8);   // only `heard` reads it
+  rt.flush();
+  expect(log.get()).toEqual("2, then 4, at 7");
+  count.set(2);   // the same value again
+  rt.flush();
+  expect(log.get()).toEqual("4, then 4, at 8");
+  view.dispose();
+  count.set(3);
+  rt.flush();
+  expect(log.get()).toEqual("4, then 4, at 8");
+}
+
+@thread(main)
+test "a watch with equals below it hears only another value, and one that loads starts at what it loaded" {
+  const rt = manual();
+  const count = rt.signal(1, (in previous: i32, in next: i32): boolean => previous == next);
+  const loaded = rt.asyncValue<i32>();
+  const calls = rt.signal(0);
+  const heard = calls;
+  const answer = loaded;
+  rt.watch(move (): i32 => count.get(), move (previous: i32, next: i32): void => heard.update((in all: i32): i32 => all + 1));
+  rt.watch(move (): i32 throws NotReady => try answer.get(), move (previous: i32, next: i32): void => heard.update((in all: i32): i32 => all + 10));
+  rt.flush();
+  count.set(1);
+  rt.flush();
+  expect(calls.get()).toEqual(0);
+  count.set(2);
+  loaded.resolve(5);
+  rt.flush();
+  expect(calls.get()).toEqual(1);
+  loaded.resolve(6);
+  rt.flush();
+  expect(calls.get()).toEqual(11);
+}
+
+@thread(main)
 test "a write from an effect is applied in the same flush" {
   const rt = manual();
   const source = rt.signal(1);

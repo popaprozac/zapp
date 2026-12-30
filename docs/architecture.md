@@ -393,7 +393,7 @@ opens in the screen's top left corner.
   entry point is `export function main(): i32` in `app.zs`.
 - `App.create()` sets up the AppKit application and a signals `Runtime`,
   and publishes that runtime for as long as the App lives: `zapp`'s free
-  `signal`, `asyncValue`, `memo`, `asyncMemo`, and `effect` make state in it,
+  `signal`, `asyncValue`, `memo`, `asyncMemo`, `effect`, and `watch` make state in it,
   so window-building functions need no runtime parameter. Each takes what the
   `Runtime` method of its name takes.
   `app.runtime()` gives the runtime itself, for `root`, `onCleanup`, and
@@ -2144,6 +2144,18 @@ view.dispose();  // disposes the effect and runs its cleanups
   at the next flush, then at each flush after a dependency changed. Memos are
   brought up to date before an effect reads them, so an effect sees one
   consistent set of values and runs at most once per flush round.
+- `rt.watch(read, heard)` hears changes: `heard(previous, next)` runs after each
+  flush in which what `read` read changed, with both values, and not at the
+  start. An effect also runs at the start, and has no value from before. Only
+  `read`'s reads count; `heard` can read and write anything. It stops with its
+  owner. A `read` of something that's still loading waits, and the first value
+  it gets is where it starts. A write of the same value is heard too, unless the
+  signal or memo has an `equals`:
+
+  ```z
+  const opens = openAtLogin();
+  watch(move () => opens.get(), (previous, next) => console.log(`${previous} to ${next}`));
+  ```
 - Every write notifies. `rt.signal` and `rt.memo` also take an `equals`
   function; a write or recompute equal to the previous value notifies
   nothing. Z structs have no implicit `==`, so equality is opt-in.

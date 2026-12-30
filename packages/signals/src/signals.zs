@@ -304,6 +304,12 @@ class RuntimeState {
   }
 }
 
+// The value a watch had last.
+@thread(main)
+class Watched<T> {
+  value: Option<T>;
+}
+
 // One reactive graph and its scheduler, bound to the main thread like every
 // type here, so effects may touch main-thread state such as views. Work off
 // the main thread writes its result back by awaiting a @thread(main) function.
@@ -464,6 +470,25 @@ export class Runtime {
     owner.addOwned(node);
     state.pushEffect(node);
     this.requestFlush();
+  }
+
+  // Calls `heard` with the value before and the new one, each time what `read`
+  // reads changes; not for the first value. An effect that only `read` tracks:
+  // what `heard` reads doesn't call it. A value set again counts as a change,
+  // unless its signal or memo has an `equals`.
+  function watch<T>(read: @thread(main) () => T throws NotReady, heard: @thread(main) (previous: T, next: T) => void): void {
+    const runtime = this;
+    const last = new Watched<T>({ value: Option<T>.none });
+    this.effect(move (): void throws NotReady => {
+      const next = try read();
+      let kept = last;
+      const before = copy kept.value;
+      kept.value = Option.some(copy next);
+      match (before) {
+        some(previous) => runtime.untrack(move (): void => heard(copy previous, copy next));
+        none => {}
+      }
+    });
   }
 
   // A boundary that hears reads of `kind`; give it to boundaryRoot.

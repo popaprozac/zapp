@@ -205,6 +205,16 @@ export function effect(run: @thread(main) () => void throws NotReady): void {
   rt.effect(run);
 }
 
+// Calls `heard` with the value before and the new one, each time what `read`
+// reads changes; not for the first value. It stops with the view it's made in,
+// as an effect does. Only what `read` reads counts, and a value set again is a
+// change too, unless its signal or memo has an `equals`.
+@thread(main)
+export function watch<T>(read: @thread(main) () => T throws NotReady, heard: @thread(main) (previous: T, next: T) => void): void {
+  const rt = published.get();
+  rt.watch(read, heard);
+}
+
 // The path a NavigationStack follows: which screens are open over its root,
 // none at first.
 @thread(main)
