@@ -19,6 +19,7 @@ import { NamedWindow, Window, openWindow } from "zapp/window";
 import { NotificationClick } from "zapp/notification";
 import { Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
+import { allowSeeThroughPages } from "zapp/private";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationNotify, notificationRemove, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
 import { AppState, state } from "./state.zs";
@@ -27,6 +28,7 @@ import { chatWindow } from "./windows/chat.zs";
 import { controlsWindow } from "./windows/controls.zs";
 import { datesWindow } from "./windows/dates.zs";
 import { documentWindow } from "./windows/document.zs";
+import { glassWindow } from "./windows/glass.zs";
 import { stickyWindow } from "./windows/sticky.zs";
 import { imagesWindow } from "./windows/images.zs";
 import { libraryWindow } from "./windows/library.zs";
@@ -176,8 +178,9 @@ function run(): i32 {
     success => {}
     failure(error) => console.log(error.message);
   }
-  // The page's bridge: what it shares with Z, and what it may call.
-  const bridge = Bridge({
+  // The page's bridge: what it shares with Z, and what it may call. The page
+  // shows the topic it's given.
+  const bridgeFor = @thread(main) move (topic: Signal<String>): Bridge => Bridge({
     name: "demo",
     signals: Array<BridgeSignal>(
       BridgeSignal.read("topic", topic),
@@ -219,12 +222,15 @@ function run(): i32 {
     ),
     channels: Array<BridgeChannel>(BridgeChannel.post("events", events)),
   });
+  const bridge = bridgeFor(topic);
   // What the native buttons and the page's Windows section open by name.
   // Controls shows the shared count, so one is enough; the rest open another
   // each time. The two page windows load the main window's page with the same
   // bridge, each in a store of its own kind.
   const privateBridge = copy bridge;
   const workBridge = copy bridge;
+  const glassBridge = bridgeFor(signal("Glass"));
+  allowSeeThroughPages();   // for the glass window's page: a private API on a Mac, so off unless the app asks
   app.windows(Array<NamedWindow>(
     NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(copy bridge), single: true, savePlacement: true }),
     NamedWindow({ name: "controls", window: (key: String): Window => controlsWindow(), single: true }),
@@ -234,6 +240,7 @@ function run(): i32 {
     NamedWindow({ name: "dates", window: (key: String): Window => datesWindow() }),
     NamedWindow({ name: "document", window: (key: String): Window => documentWindow(key), savePlacement: true }),   // the key is the file's path
     NamedWindow({ name: "sticky", window: (key: String): Window => stickyWindow(), single: true, savePlacement: true }),
+    NamedWindow({ name: "glass", window: move (key: String): Window => glassWindow(copy glassBridge), single: true }),
     NamedWindow({ name: "library", window: (key: String): Window => libraryWindow() }),
     NamedWindow({ name: "settings", window: (key: String): Window => settingsWindow() }),
     NamedWindow({ name: "private-page", window: move (key: String): Window => pageWindow("Private page", WebStorage.ephemeral, copy privateBridge) }),

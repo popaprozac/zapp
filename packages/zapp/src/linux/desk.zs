@@ -162,6 +162,8 @@ internal class LinuxWindow {
   zooms: boolean;
   panel: i32;                      // the tray's panel in it that shows, or -1
   looked: boolean;                 // and that has had the focus
+  through: boolean;                // the mouse goes through it
+  passes: boolean;                 // and its surface tells of each layout for that
 }
 
 internal struct Key {
@@ -375,6 +377,11 @@ internal function loadRules(): void {
   sheet.append(".zapp-area{padding:8px 0 0 8px;}.zapp-bare,.zapp-bare>text{min-height:0;padding:0;background:none;border:none;box-shadow:none;outline:none;}.zapp-bare:disabled{filter:none;}");
   sheet.append("entry.zapp-bare>text,textview.zapp-bare{padding:var(--zapp-inside);}");   // not on the entry, whose padding takes no click
   sheet.append("entry.zapp-bare>image{margin:0 8px 0 0;}");   // a password's eye, inside the box
+  sheet.append("window.zapp-clear,window.zapp-clear>*{background:transparent;}");
+  // The theme's for a window that isn't in front, reaching 1 px further: GNOME
+  // looks again for the window under the mouse when one's size changes, and not
+  // when only its input region does.
+  sheet.append("window.csd.zapp-through{box-shadow:0 0 14px 6px transparent,0 0 10px 5px rgb(0 0 0/8%),0 0 0 1px rgb(0 0 0/5%);}");
   sheet.append(".zapp-ring{color:var(--accent-bg-color);}");
   sheet.append(".zapp-press:disabled label{filter:none;}");   // its box dims it, as on macOS and Windows; so a bare field
   let index: usize = 0;

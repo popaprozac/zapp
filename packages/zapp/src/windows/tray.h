@@ -222,7 +222,7 @@ static void win_panel_leave(win_window *w, bool clicked) {
 // Shows a menu over the icon.
 static inline void zapp_tray_menu(int32_t menu) {
   if (!win_menu_at(menu) || win_tray_flyout) return;
-  if (!win_tray_host) win_tray_host = zapp_open(0, 0, 0, 1);
+  if (!win_tray_host) win_tray_host = zapp_open(0, 0, 0, 1, 0);
   if (win_plain()) {
     PostMessageW(win_app, WM_APP, WIN_TRAY_CLASSIC, menu);   // it returns only once the menu closes
     return;

@@ -14,7 +14,7 @@ import transforms from "QuartzCore/CATransform3D.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -85,6 +85,10 @@ export class MacWindow implements NativeWindow {
   private toolbar: Option<NativeToolbar>;
   private shortcuts: Option<ShortcutMenu>;   // the window's shortcuts, which it holds weakly
   private placed: boolean;   // the spec gave a position, so show() doesn't center it
+  private behind: PaneView | null;         // what the content is in, for a spec with hasBackground
+  private background: WindowBackground;    // setBackground's
+  private paint: Color;                    // the content's own, over it
+  private through: boolean;                // setClickThrough's
 
   constructor(spec: WindowSpec) {
     this.window = makeWindow(in spec);
@@ -102,6 +106,10 @@ export class MacWindow implements NativeWindow {
     this.toolbar = Option.none;
     this.shortcuts = Option.none;
     this.placed = false;
+    this.behind = null;
+    this.background = WindowBackground.standard;
+    this.paint = Color.clear;
+    this.through = false;
     if (spec.sidebar || spec.inspector) {
       // AppKit's sidebar, content and inspector, as in Mail or Xcode. A pane
       // that collapses gives its room to the content.
@@ -116,7 +124,10 @@ export class MacWindow implements NativeWindow {
         this.sidebarItem = item;
         this.sidebarRoot = root;
       }
-      split.addSplitViewItem(WebKit.NSSplitViewItem.splitViewItemWithViewController(paneController(this.root, f64(spec.width), spec.hiddenTitleBar)));
+      const middle = paneController(this.root, f64(spec.width), spec.hiddenTitleBar);
+      const pane = middle.view;
+      if (spec.hasBackground && pane instanceof PaneView) this.behind = pane;
+      split.addSplitViewItem(WebKit.NSSplitViewItem.splitViewItemWithViewController(middle));
       if (spec.inspector) {
         const width = f64(spec.inspectorWidth);
         const root = new HostView(WebKit.NSMakeRect(0, 0, width, f64(spec.height)));
@@ -130,6 +141,10 @@ export class MacWindow implements NativeWindow {
       this.window.contentViewController = split;
       // Taking the split sized the window to its panes.
       this.window.setContentSize(WebKit.NSMakeSize(f64(spec.width), f64(spec.height)));
+    } else if (spec.hasBackground) {
+      const pane = new PaneView(this.root, f64(spec.width), spec.hiddenTitleBar);
+      this.window.contentView = pane;
+      this.behind = pane;
     } else {
       this.window.contentView = this.root;
     }
@@ -322,6 +337,45 @@ export class MacWindow implements NativeWindow {
   function setAlwaysOnTop(on: boolean): void {
     let window = this.window;
     window.level = on ? WebKit.NSFloatingWindowLevel : WebKit.NSNormalWindowLevel;
+  }
+
+  function setBackground(in background: WindowBackground): void {
+    let native = this;
+    native.background = copy background;
+    native.paintWindow();
+  }
+
+  function setClickThrough(on: boolean): void {
+    let native = this;
+    native.through = on;
+    let window = this.window;
+    window.ignoresMouseEvents = on;
+  }
+
+  // The content's own color is the window's, which AppKit draws behind its
+  // title bar too. Over a material it's in the material's view, and a title bar
+  // above that keeps AppKit's own look.
+  private function paintWindow(): void {
+    let window = this.window;
+    const paint = copy this.paint;
+    const background = copy this.background;
+    const own = nsColor(in paint);
+    const plain = isClear(in paint);
+    const pane = this.behind;
+    const shown = materialOf(in background);
+    if (pane != null) showMaterial(pane, shown, blurs(in background), own);
+    const clear = match (in background) {
+      clear => true;
+      _ => false;
+    };
+    window.opaque = !clear;
+    window.backgroundColor = !isNone(shown) || (plain && !clear) ? WebKit.NSColor.windowBackgroundColor : own;
+    // Said, AppKit no longer lets the mouse through where a clear window is empty.
+    if (!window.opaque) window.ignoresMouseEvents = this.through;
+    // Of a window with nothing behind its content, the shadow is one round each
+    // letter, and stays where an animated view was.
+    window.hasShadow = !(clear && plain);
+    window.invalidateShadow();
   }
 
   function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {
@@ -1328,7 +1382,9 @@ export class MacWindow implements NativeWindow {
 
   function setBox(view: ViewId, in box: Box, animation: Option<Animation>): void {
     if (view.index == 0) {   // the content: AppKit draws a window's own background behind it and its title bar
-      this.window.backgroundColor = isClear(in box.background) ? WebKit.NSColor.windowBackgroundColor : nsColor(in box.background);
+      let native = this;
+      native.paint = copy box.background;
+      native.paintWindow();
       return;
     }
     match (this.containers[view.index]) {
@@ -2479,30 +2535,133 @@ function makeShadow(opacity: f64, blur: f64, drop: f64): WebKit.NSShadow {
   return shadow;
 }
 
-// A window pane's view, which AppKit's split sizes: it keeps its one
-// subview, a layout root, within the area the title bar and toolbar leave
-// clear, or with `fills` over the whole pane.
+// A window pane's view, which AppKit's split sizes: it keeps a layout root
+// within the area the title bar and toolbar leave clear, or with `fills` over
+// the whole pane, and behind it the material a window's background can be.
 @thread(main)
 class PaneView extends WebKit.NSView {
   private inner: WebKit.NSView;
   private fills: boolean;
+  private material: WebKit.NSVisualEffectView | null;   // once one has shown
+  private paint: WebKit.NSBox | null;                   // in it: the content's own color
 
   constructor(inner: WebKit.NSView, width: f64, fills: boolean) {
     super.initWithFrame(WebKit.NSMakeRect(0, 0, width, 0));
     this.inner = inner;
     this.fills = fills;
+    this.material = null;
+    this.paint = null;
     this.addSubview(inner);
+  }
+
+  function materialView(): WebKit.NSVisualEffectView | null {
+    return this.material;
+  }
+
+  function paintView(): WebKit.NSBox | null {
+    return this.paint;
+  }
+
+  // Only keeps them, as FlippedView's adopt does.
+  function adopt(inout this, material: WebKit.NSVisualEffectView, paint: WebKit.NSBox): void {
+    this.material = material;
+    this.paint = paint;
+  }
+
+  private function fit(): void {
+    let inner = this.inner;
+    inner.frame = this.fills ? this.bounds : this.safeAreaRect;
+    const material = this.materialView();
+    if (material != null) material.frame = this.bounds;
   }
 
   override function layout(): void as "layout" {
     super.layout();
-    let inner = this.inner;
-    inner.frame = this.fills ? this.bounds : this.safeAreaRect;
+    this.fit();
   }
 
   override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {
-    let inner = this.inner;
-    inner.frame = this.fills ? this.bounds : this.safeAreaRect;
+    this.fit();
+  }
+}
+
+// `color` over the pane's material; none shows neither. One that `stays` keeps
+// its look while the window isn't the key window, where AppKit's go flat.
+@thread(main)
+function showMaterial(pane: PaneView, material: Option<WebKit.NSVisualEffectMaterial>, stays: boolean, color: WebKit.NSColor): void {
+  match (material) {
+    some(kind) => {
+      if (pane.materialView() == null) {
+        const made = makeMaterial(pane.bounds);
+        const over = makeBackdrop(made.bounds);
+        over.borderWidth = 0;
+        over.autoresizingMask = WebKit.NSViewWidthSizable | WebKit.NSViewHeightSizable;
+        made.addSubview(over);
+        let own = pane;
+        own.adopt(made, over);
+        pane.addSubview(made, positioned: WebKit.NSWindowBelow, relativeTo: null);
+      }
+      const view = pane.materialView();
+      const over = pane.paintView();
+      if (view == null || over == null) return;
+      view.material = kind;
+      view.state = stays ? WebKit.NSVisualEffectStateActive : WebKit.NSVisualEffectStateFollowsWindowActiveState;
+      view.hidden = false;
+      over.fillColor = color;
+    }
+    none => {
+      const view = pane.materialView();
+      if (view != null) view.hidden = true;
+    }
+  }
+}
+
+@thread(main)
+function makeMaterial(frame: WebKit.NSRect): WebKit.NSVisualEffectView {
+  const made = WebKit.NSVisualEffectView.alloc().initWithFrame(frame);
+  made.blendingMode = WebKit.NSVisualEffectBlendingModeBehindWindow;
+  return made;
+}
+
+function isNone(material: Option<WebKit.NSVisualEffectMaterial>): boolean {
+  match (material) {
+    some(kind) => return false;
+    none => return true;
+  }
+}
+
+function blurs(in background: WindowBackground): boolean {
+  match (in background) {
+    blurred => return true;
+    _ => return false;
+  }
+}
+
+// AppKit's for a window's background, which none has where it's the system's
+// own or clear.
+internal function materialOf(in background: WindowBackground): Option<WebKit.NSVisualEffectMaterial> {
+  match (in background) {
+    blurred => return Option.some(WebKit.NSVisualEffectMaterialHUDWindow);   // shows the most of what's behind, light or dark
+    material(own) => match (own.mac) {
+      some(kind) => return Option.some(match (kind) {
+        titlebar => WebKit.NSVisualEffectMaterialTitlebar;
+        selection => WebKit.NSVisualEffectMaterialSelection;
+        menu => WebKit.NSVisualEffectMaterialMenu;
+        popover => WebKit.NSVisualEffectMaterialPopover;
+        sidebar => WebKit.NSVisualEffectMaterialSidebar;
+        headerView => WebKit.NSVisualEffectMaterialHeaderView;
+        sheet => WebKit.NSVisualEffectMaterialSheet;
+        windowBackground => WebKit.NSVisualEffectMaterialWindowBackground;
+        hudWindow => WebKit.NSVisualEffectMaterialHUDWindow;
+        fullScreenUI => WebKit.NSVisualEffectMaterialFullScreenUI;
+        toolTip => WebKit.NSVisualEffectMaterialToolTip;
+        contentBackground => WebKit.NSVisualEffectMaterialContentBackground;
+        underWindowBackground => WebKit.NSVisualEffectMaterialUnderWindowBackground;
+        underPageBackground => WebKit.NSVisualEffectMaterialUnderPageBackground;
+      });
+      none => return Option.none;
+    }
+    _ => return Option.none;
   }
 }
 

@@ -151,11 +151,52 @@ export struct WindowSpec {
   resizable: boolean;
   hiddenTitleBar: boolean;  // no title text; the content runs under the title bar
   noTitleBar: boolean = false;   // with hiddenTitleBar: no buttons either; the content's background moves the window
+  hasBackground: boolean = false;   // setBackground is called for it: Windows has to know as it makes the window
   sidebar: boolean = false;     // a sidebar pane before the content, which windowPane gives
   inspector: boolean = false;   // an inspector pane after the content
   sidebarWidth: f32 = 220;      // where each pane starts
   inspectorWidth: f32 = 270;
   position: Option<Position> = Option.none;   // where its top-left corner opens; none: centered
+}
+
+// What's behind a window's content, where neither it nor a page paints.
+export enum WindowBackground {
+  standard,            // the system's own for a window
+  clear,               // nothing: what's behind the window shows
+  blurred,             // that, blurred; standard where the system has no blur for windows, as on Linux
+  material Materials,  // one of the system's own, by its name for it
+}
+
+// The one for each system that has them. Where it isn't given, and on Linux,
+// the window's background is standard.
+export struct Materials {
+  mac?: MacMaterial;
+  windows?: WindowsMaterial;
+}
+
+// AppKit's, by what macOS uses each for.
+export enum MacMaterial {
+  titlebar,
+  selection,
+  menu,
+  popover,
+  sidebar,
+  headerView,
+  sheet,
+  windowBackground,
+  hudWindow,
+  fullScreenUI,
+  toolTip,
+  contentBackground,
+  underWindowBackground,
+  underPageBackground,
+}
+
+// Windows 11's, from version 22H2; before it, standard.
+export enum WindowsMaterial {
+  mica,      // the desktop picture's colors: a window's own there
+  tabbed,    // Mica Alt: more of them, for a window with tabs
+  acrylic,   // what's behind the window, blurred: for one that's open a short while
 }
 
 // A title-bar button, with the menu command and key that do the same.
@@ -214,6 +255,7 @@ export struct PageSpec {
   inspectable: boolean;
   pinchToZoom: boolean;
   underPageColor: Option<Color>;
+  background: Option<Color>;       // where the page paints none
   userAgent: Option<String>;
   userAgentSuffix: Option<String>;
   storage: WebStorage;
@@ -569,6 +611,9 @@ export trait NativeWindow {
   // the user can't zoom doesn't go full screen.
   function setButtonEnabled(button: WindowButton, enabled: boolean): void;
   function setAlwaysOnTop(on: boolean): void;   // above other apps' windows
+  function setBackground(in background: WindowBackground): void;   // for a spec with hasBackground
+  // The mouse goes to what's behind the window, wherever it is over it.
+  function setClickThrough(on: boolean): void;
   // The window's own shortcuts, set once. While it's the key window, a key
   // that matches one calls `pressed` with its index, ahead of the focused
   // view, a page and the menu bar. `pressed` answers whether it ran; when it

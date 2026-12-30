@@ -2412,6 +2412,11 @@ export struct WebView implements View {
   zoom: @thread(main) () => f64 throws NotReady = () => 1;   // page zoom, like View > Zoom In in Safari
   pinchToZoom: boolean = false;    // a trackpad pinch magnifies the page
   underPageColor?: Color;          // past the page's edges when it scrolls beyond them; else the page's background
+  // What shows where the page paints nothing: Color.clear is what's behind it,
+  // on Windows the window's own `background` and no other view. A Mac does this
+  // only through a private API: until the app calls allowSeeThroughPages() from
+  // zapp/private, its pages stay white. Set when it's made. Unset: the browser's.
+  background?: Color;
   userAgent?: String;              // replaces WebKit's user agent
   userAgentSuffix?: String;        // added to the end of WebKit's: "MyApp/1.0"
   storage: WebStorage = WebStorage.shared;   // cookies, localStorage, IndexedDB and cache; set when it's made
@@ -2782,6 +2787,7 @@ internal function pageSpecOf(in web: WebView): PageSpec {
     inspectable: web.inspectable,
     pinchToZoom: web.pinchToZoom,
     underPageColor: web.underPageColor,
+    background: web.background,
     userAgent: copy web.userAgent,
     userAgentSuffix: copy web.userAgentSuffix,
     storage: copy web.storage,

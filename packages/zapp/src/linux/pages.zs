@@ -394,7 +394,7 @@ function keepDrawing(number: i32, page: i32): void {
   }
 }
 
-export function zapp_page(window: i32, view: i32, in address: String, in start: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, tools: i32, pinch: i32): void {   // pinch is WebKitGTK's own, always on
+export function zapp_page(window: i32, view: i32, in address: String, in start: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, clear: i32, tools: i32, pinch: i32): void {   // clear is a background of 0; pinch is WebKitGTK's own, always on
   match (viewAt(window, view)) {
     some(found) => {
       if (found.kind != names.ZAPP_WEB) return;

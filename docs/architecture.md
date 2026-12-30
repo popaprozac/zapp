@@ -20,6 +20,7 @@ packages/
     src/platform.zs    what a platform backend implements: stateless calls and their types
     src/host.zs        what it implements for the app's native side (Host, NativeWindow)
     src/target.zs      the one file that picks the backend
+    src/private.zs     zapp/private: what turns a private API on, picked the same way
     src/view.zs        the view kinds (Row, Text, WebView, ...); each mounts itself
     src/components/    zapp/components, in .zx, with the .zs zx makes of it
     src/mount.zs       the View trait and WindowTree, a window's mounted views
@@ -735,6 +736,45 @@ opens in the screen's top left corner.
   window the user can't zoom doesn't go full screen: setting `fullscreen`
   reports the state back, so the signal reads false. `alwaysOnTop` puts the
   window at AppKit's floating level, above other apps' windows.
+- `background`, a `WindowBackground`, is what's behind a window's content,
+  wherever that paints nothing. `clickThrough` sends the mouse to whatever is
+  behind the window, all of it. Both are closures, read live, and all of it is
+  public API:
+
+  | | macOS | Windows | Linux |
+  |---|---|---|---|
+  | `standard` | the window's color | Mica | the theme's color |
+  | `clear` | nothing | nothing | nothing |
+  | `blurred` | `NSVisualEffectView` with the material `hudWindow`, also while the window isn't in front | Acrylic | as `standard` |
+  | `material(Materials({ mac, windows }))` | the `NSVisualEffectView` material `mac` names | Mica, tabbed Mica or Acrylic | as `standard` |
+  | `clickThrough` | `ignoresMouseEvents` | `WS_EX_LAYERED` with `WS_EX_TRANSPARENT` | an empty input region |
+
+  A system a material doesn't name shows `standard`. GNOME gives an app neither
+  blur nor materials. A Mac's standard title bar keeps its own look above
+  `blurred` and a material; with `TitleBar.hidden` they reach the top. A plain
+  color isn't one of these: it's the content's own `box`. A clear window takes
+  clicks everywhere, also where you see through it, until `clickThrough`; that
+  one needs a way to turn it off that isn't in the window. On a Mac a clear
+  window has no shadow, since AppKit would draw one around each letter; its
+  content can have its own (`Box`'s `shadow`). A page paints its own background;
+  see `WebView`'s `background`.
+
+  On Windows a window that is given a `background` is made without a picture of
+  its own (`WS_EX_NOREDIRECTIONBITMAP`, which can't change later), and
+  `windows/behind.zs` asks the compositor for what's behind it
+  (`DWMWA_SYSTEMBACKDROP_TYPE`). Before Windows 11 22H2 that isn't there, and
+  the window has WinUI's Mica or its plain color for every kind but `clear`.
+  Windows shows a child window's GDI drawing only in its parent's picture, so
+  there the buttons Zapp draws for `TitleBar.hidden` go through
+  DirectComposition. WinUI hears no press under that picture, even where it's
+  empty, so it's cut to the buttons and the edge that resizes; the rest of the
+  strip drags the window. An app with `"winui": "none"` has no menu bar in such a
+  window, since that's GDI's too; with `TitleBar.hidden` the menu is a button.
+
+  On Linux GTK sets a window's input region at each layout, so
+  `linux/windows.zs` empties it again after each. GNOME looks for the window
+  under the mouse only when some window's size changes, so one with
+  `clickThrough` is 1 px larger, in its shadow.
 - A window's state can be two-way `Signal<boolean>`s, like
   `TextField.value`: `fullscreen`, `minimized`, and `zoomed` move the window
   when set, and the window sets them, and `focused`, when the user changes it.
@@ -1784,7 +1824,11 @@ opens in the screen's top left corner.
   live resize uncovers before WebKit redraws the page; default the page's own
   background, which hides that strip), `userAgent` (replaces WebKit's),
   `userAgentSuffix` (added to the end of WebKit's, such as `"Notes/1.0"`),
-  and `storage`, a `WebStorage`:
+  `background` (a `Color` in place of white where the page paints nothing, and
+  with `Color.clear` what's behind the WebView; on a Mac only after
+  `allowSeeThroughPages()`, see Private APIs; WebView2 has no half-clear
+  color, so for one of those Windows shows the theme's), and `storage`, a
+  `WebStorage`:
   - `shared` (default): the app's own store, kept across launches; every
     shared WebView sees the same data.
   - `ephemeral`: in memory and the WebView's alone, gone when it goes, like a
@@ -2779,6 +2823,37 @@ only through grants (below).
   each call as a line (`text 2 in 1`, `frame 2 = 0,0 120x20`) and act as the
   user: press, edit, submit, resize, close, and change the window's state.
   `App.withHost` (internal) makes an app on one.
+
+## Private APIs
+
+An API a platform keeps to itself can change or go with any update of the
+system, and Apple refuses apps in the Mac App Store for one. So Zapp has a
+feature that needs one off, and out of the app, until the app turns it on with
+a function from `zapp/private`. `src/private.zs` picks the platform's own; the
+module isn't compiled into an app that doesn't import it. On a platform that
+does the same with public API, the function does nothing.
+
+| API | Platform | What for | How it's on |
+|---|---|---|---|
+| `drawsBackground`, a key of `WKWebView` | macOS | A page's `background`: WebKit paints white where a page paints nothing, and has no public way not to | `allowSeeThroughPages()`, before the first window |
+
+If a macOS update drops that key, such a page is white again; nothing else
+changes. A development build prints a line when a page has a `background` and
+the app hasn't called the function.
+
+Zapp also uses these, which an app doesn't turn on:
+
+| API | Platform | What for | In which apps |
+|---|---|---|---|
+| `developerExtrasEnabled`, a WebKit preference | macOS | Inspect Element in a page's menu | development builds only |
+| `AppleInterfaceThemeChangedNotification` | macOS | Hearing that the system went light or dark | every app |
+| `CreateWebViewEnvironmentWithOptionsInternal`, in WebView2's own DLL | Windows | Starting WebView2 without Microsoft's loader DLL beside the app | every app with a page |
+| `uxtheme`'s function number 135 | Windows | Dark menus | apps with `"winui": "none"` |
+| `StartupApproved`, a registry key | Windows | Reading whether the user turned off opening at log-in | apps that call `openAtLogin()` |
+
+`scripts/check-platform.ts` fails when one of these names is in a file it
+doesn't list for it, or isn't in this section. It knows only the names in its
+list, so a new one goes there, here, and in a backend's `private.zs`.
 
 ## Events
 

@@ -223,6 +223,10 @@ declare module "gnome.h" {
   export function gdk_paintable_snapshot(in paintable: _, in snapshot: _, width: _, height: _): _;
   export function gdk_seat_get_pointer(in seat: _): _ | null { borrowed; }
   export function gdk_surface_get_device_position(in surface: _, in device: _, out x: _, out y: _, out mask: _): _;
+  export function gdk_surface_on_layout(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, width: _, height: _, data: _) => _; }
+  }
+  export function gdk_surface_take_no_input(in surface: _): _;
   export function gdk_texture_new_from_filename(in path: _, error: null): _ | null { owned; }
   export function gdk_texture_save_to_png(in texture: _, in filename: _): _;
   export function gdk_toplevel_begin_move(in toplevel: _, in device: _, button: _, x: _, y: _, timestamp: _): _;

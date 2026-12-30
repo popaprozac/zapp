@@ -4,11 +4,12 @@
 import { build } from "std/build";
 import console from "std/console";
 import objc from "std/objc";
+import { Once, OnceLifetime, OnceState } from "std/sync";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { BridgeSession } from "../bridge.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
-import { PageSpec, WebStorage, drawnScript, scriptBody, unseen } from "../host.zs";
+import { Color, PageSpec, WebStorage, drawnScript, isClear, scriptBody, unseen } from "../host.zs";
 import { NavigationPolicy, NavigationRequest, NavigationTarget, navigationPolicy } from "../navigation.zs";
 import { storeId } from "../storage.zs";
 import { Covered, coveredScript, sameCovered } from "../titlebar.zs";
@@ -115,11 +116,53 @@ internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebView
     some(color) => webview.underPageBackgroundColor = nsColor(in color);
     none => {}
   }
+  match (in spec.background) {
+    some(color) => showBehind(webview, in color);
+    none => {}
+  }
   match (in spec.userAgent) {
     some(agent) => webview.customUserAgent = copy agent;
     none => {}
   }
   return webview;
+}
+
+// How a page stops painting white where its own CSS paints nothing. It's
+// private to WebKit, so it's here only once the app allowed it (private.zs).
+@thread(main)
+class Clearing {
+  run: @thread(main) (page: WebKit.WKWebView) => void;
+  life: Option<OnceLifetime<Clearing>>;   // its own: it stays for as long as the app runs
+}
+
+const clearing = Once<Clearing>();
+
+@thread(main)
+internal function allowClearing(run: @thread(main) (page: WebKit.WKWebView) => void): void {
+  if (clearing.state() == OnceState.initialized) return;
+  const made = new Clearing({ run: run, life: Option.none });
+  let kept = made;
+  kept.life = Option.some(clearing.initialize(move made));
+}
+
+// Z has no CGColor yet.
+@raw(objc)
+@thread(main)
+function paintLayer(view: WebKit.NSView, color: WebKit.NSColor): void {
+  view.layer.backgroundColor = color.CGColor;
+}
+
+@thread(main)
+function showBehind(page: PageWebView, in color: Color): void {
+  if (clearing.state() != OnceState.initialized) {
+    if comptime (DEV) console.error("zapp: this page stays white: a WebView's background needs a private API on a Mac. Call allowSeeThroughPages() from zapp/private before the first window.");
+    return;
+  }
+  const allowed = clearing.get();
+  const run = allowed.run;
+  run(page);
+  let own = page;
+  if (!isClear(in color)) own.back(nsColor(in color));
 }
 
 // A page's WebView. WebKit's own context menu loses Back/Forward, which would
@@ -131,6 +174,7 @@ internal class PageWebView extends WebKit.WKWebView {
   private waits: boolean;   // in a hidden layer
   private asked: boolean;   // for the keyboard meanwhile
   private shield: WebKit.NSView | null;
+  private behind: WebKit.NSColor | null;   // where it paints nothing
 
   constructor(frame: WebKit.NSRect, configuration: WebKit.WKWebViewConfiguration, dev: boolean) {
     super.initWithFrame(frame, configuration: configuration);
@@ -139,6 +183,18 @@ internal class PageWebView extends WebKit.WKWebView {
     this.waits = false;
     this.asked = false;
     this.shield = null;
+    this.behind = null;
+  }
+
+  function back(inout this, behind: WebKit.NSColor): void {
+    this.behind = behind;
+  }
+
+  // WebKit makes its layer white, or clear, each time.
+  override function updateLayer(): void as "updateLayer" {
+    super.updateLayer();
+    const color = this.behind;
+    if (color != null) paintLayer(this, color);
   }
 
   // How much of it shows.

@@ -261,6 +261,19 @@ static inline void gtk_widget_set_layout(GObject *self, int32_t (*measure)(GObje
     callback allocate { context allocate_data; deinit allocate_release; thread caller; invoked repeatedly; type (in self: _, width: _, height: _, data: _) => _; }
   }`,
   ],
+  // The mouse goes through a surface that takes no input anywhere: a region of
+  // cairo's, whose functions have no .gir file.
+  gdk_surface_take_no_input: [
+    `void *cairo_region_create(void);
+void cairo_region_destroy(void *region);
+void gdk_surface_set_input_region(GObject *surface, void *region);
+static inline void gdk_surface_take_no_input(GObject *surface) {
+  void *nothing = cairo_region_create();
+  gdk_surface_set_input_region(surface, nothing);
+  cairo_region_destroy(nothing);
+}`,
+    "(in surface: _): _;",
+  ],
   // Cairo has no .gir file with its functions.
   cairo_arc: ["void cairo_arc(cairo_t *cairo, double x, double y, double radius, double from, double to);", "(in cairo: _, x: _, y: _, radius: _, from: _, to: _): _;"],
   cairo_fill: ["void cairo_fill(cairo_t *cairo);", "(in cairo: _): _;"],

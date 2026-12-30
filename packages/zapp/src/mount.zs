@@ -12,7 +12,7 @@ import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
 import { Swing, plain } from "./motion.zs";
 import { Placement } from "./placement.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "./host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { ControlLook, Theming } from "./theme.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
@@ -576,6 +576,14 @@ export class WindowTree {
 
   function bindAlwaysOnTop(inout this, on: @thread(main) () => boolean): void {
     this.bindProp(move () => on(), move (tree: WindowTree, value: boolean): void => tree.native.setAlwaysOnTop(value));
+  }
+
+  function bindBackground(inout this, background: @thread(main) () => WindowBackground): void {
+    this.bindProp(move () => background(), move (tree: WindowTree, value: WindowBackground): void => tree.native.setBackground(in value));
+  }
+
+  function bindClickThrough(inout this, on: @thread(main) () => boolean): void {
+    this.bindProp(move () => on(), move (tree: WindowTree, value: boolean): void => tree.native.setClickThrough(value));
   }
 
   // Two-way: the window writes each signal when the user changes it, and

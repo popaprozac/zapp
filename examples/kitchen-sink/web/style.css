@@ -17,6 +17,9 @@
   background: var(--page);
 }
 
+/* The Glass window's page: what's behind the window shows around its card. */
+:root:has(section[data-topic="Glass"]:not([hidden])) { background: none; }
+
 @media (prefers-color-scheme: dark) {
   :root {
     --accent: #ff8a4c;

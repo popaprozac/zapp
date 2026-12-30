@@ -1,0 +1,23 @@
+declare module "behind.h" {
+  export function win_window_handle(window: _): _ | null {
+    borrowed;
+  }
+  export function win_caption_window(window: _): _ | null {
+    borrowed;
+  }
+  export function win_caption_listen(move listener: _, context: _, drop: _): _ {
+    callback listener {
+      context context;
+      deinit drop;
+      invoked repeatedly;
+      thread caller;
+    }
+  }
+  export function win_look(in window: _, what: _, value: _): _;
+  export function GetWindowLongPtrW(in hWnd: _, nIndex: _): _;
+  export function SetWindowLongPtrW(in hWnd: _, nIndex: _, dwNewLong: _): _;
+  export function SetLayeredWindowAttributes(in hwnd: _, crKey: _, bAlpha: _, dwFlags: _): _;
+  export function DwmExtendFrameIntoClientArea(in hWnd: _, in pMarInset: _): _;
+  export function IDCompositionVisual.AddVisual(in visual: _, insertAbove: _, referenceVisual: null): _;
+  export function DCompositionCreateDevice(dxgiDevice: null): _;
+}

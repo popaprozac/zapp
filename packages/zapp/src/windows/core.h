@@ -64,6 +64,7 @@ typedef struct {
   float scale, min_width, min_height, max_width, max_height;
   bool placed;
   bool tray;               // by the tray's icon: no frame, and nothing above its content
+  bool behind, backs;      // Windows draws what's behind its content (behind.zs), and WinUI does where Windows can't
   int32_t panel;           // what it's open for, or -1
   float top, tools;        // the height of what's above the content, and the toolbar's part of it
   int32_t title;           // ZAPP_TITLED, ZAPP_FLOATING or ZAPP_BARE
@@ -638,14 +639,15 @@ static inline float zapp_screen_part(int32_t screen, int32_t part) {
   return parts[part % 4] / win_main_scale;
 }
 
-static inline int32_t zapp_open(float width, float height, int32_t resizable, int32_t tray) {
+static inline int32_t zapp_open(float width, float height, int32_t resizable, int32_t tray, int32_t behind) {
   DWORD style = (tray ? WS_POPUP : WS_OVERLAPPEDWINDOW) | WS_CLIPCHILDREN;
   if (!resizable) style &= ~(DWORD)(WS_THICKFRAME | WS_MAXIMIZEBOX);
   win_window *w = calloc(1, sizeof *w);
-  w->handle = CreateWindowExW(tray ? WS_EX_TOOLWINDOW | WS_EX_TOPMOST : 0, L"ZappWindow", L"", style, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
+  w->handle = CreateWindowExW((tray ? WS_EX_TOOLWINDOW | WS_EX_TOPMOST : 0) | (behind ? WS_EX_NOREDIRECTIONBITMAP : 0), L"ZappWindow", L"", style, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
   w->scale = GetDpiForWindow(w->handle) / 96.0f;
   w->acting = w->wants = w->panel = -1;
   w->tray = tray;
+  w->behind = behind;
   w->top = win_bar && !tray ? win_bar_height() : 0;
   int32_t round = 2 /* DWMWCP_ROUND */;   // on Windows 11, as its own by the taskbar are
   if (tray) DwmSetWindowAttribute(w->handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof round);

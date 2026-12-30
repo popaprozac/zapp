@@ -117,5 +117,9 @@ enum { ZAPP_RELOADS = 1, ZAPP_GOES_BACK, ZAPP_GOES_ON };
 // over the content, or nothing.
 enum { ZAPP_TITLED = 0, ZAPP_FLOATING, ZAPP_BARE };
 
+// What's behind its content: the system's own, nothing, or a material of
+// Windows'.
+enum { ZAPP_USUAL = 0, ZAPP_SEEN_THROUGH, ZAPP_MICA, ZAPP_TABBED, ZAPP_ACRYLIC };
+
 // The title bar's buttons, for zapp_button.
 enum { ZAPP_CLOSES = 1, ZAPP_MINIMIZES, ZAPP_ZOOMS };
