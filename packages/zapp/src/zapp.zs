@@ -272,16 +272,17 @@ function holds<T>(option: Option<T>, value: T): boolean {
   }
 }
 
-// The App App.create() made schedules spawn()'s work, for as long as it lives.
-const spawning = Once<Spawner>();
+// What schedule() uses: the tasks of the App App.create() made, for as long
+// as it lives.
+const scheduling = Once<AppTasks>();
 
 // Runs `work` on the main thread for the App App.create() made, like
-// App.spawn. Calling it before App.create() or after the App is gone stops
-// the program.
+// App.schedule. It starts no thread; Z's thread.spawn does. Calling it before
+// App.create() or after the App is gone stops the program.
 @thread(main)
-export function spawn(work: @thread(main) async () => void): void {
-  const spawner = spawning.get();
-  spawner.spawn(work);
+export function schedule(work: @thread(main) async () => void): void {
+  const tasks = scheduling.get();
+  tasks.schedule(work);
 }
 
 // The App App.create() made, for as long as it lives: animate() and
@@ -496,8 +497,8 @@ export class App {
   private lifetime: Option<OnceLifetime<Runtime>>;   // set when this app published rt
   private later: SettleLater;                        // rt's scheduler
   private flushing: boolean;                         // a settle is running effects
-  private spawner: Spawner;
-  private spawnLifetime: Option<OnceLifetime<Spawner>>;   // set when this app published spawner
+  private tasks: AppTasks;
+  private tasksLifetime: Option<OnceLifetime<AppTasks>>;   // set when this app published tasks
   private openLifetime: Option<OnceLifetime<AppLink>>;   // set when this app published itself
   private windowLifetime: Option<OnceLifetime<Windowing>>;   // and its window calls
   private quitsWithLastWindow: boolean;
@@ -544,8 +545,8 @@ export class App {
     this.lifetime = Option.none;
     this.later = later;
     this.flushing = false;
-    this.spawner = new Spawner();
-    this.spawnLifetime = Option.none;
+    this.tasks = new AppTasks();
+    this.tasksLifetime = Option.none;
     this.openLifetime = Option.none;
     this.windowLifetime = Option.none;
     this.quitsWithLastWindow = options.quitsWithLastWindow;
@@ -622,13 +623,13 @@ export class App {
   }
 
   // An app on `host` whose runtime signal() and the rest use, and whose
-  // spawn() spawn uses. Once per process.
+  // tasks schedule() uses. Once per process.
   internal static function publishing(host: Host, options: AppOptions = AppOptions({})): App {
     let app = App.withHost(host, options);
     const shared = app.rt;
     app.lifetime = Option.some(published.initialize(move shared));
-    const spawner = app.spawner;
-    app.spawnLifetime = Option.some(spawning.initialize(move spawner));
+    const tasks = app.tasks;
+    app.tasksLifetime = Option.some(scheduling.initialize(move tasks));
     const link = new AppLink({ app: weak app });
     app.openLifetime = Option.some(opening.initialize(move link));
     const windows = new Windowing({
@@ -693,8 +694,8 @@ export class App {
   // write outside Zapp's callbacks. When the App goes, after run() returns,
   // work still running is cancelled where it waits, and the App waits for it
   // to stop.
-  function spawn(work: @thread(main) async () => void): void {
-    this.spawner.spawn(work);
+  function schedule(work: @thread(main) async () => void): void {
+    this.tasks.schedule(work);
   }
 
   // Runs `run`, then animates what its writes change on screen when they
@@ -1334,7 +1335,7 @@ export class App {
       windows.push(weak tree);
     }
     const asks = weak this;
-    this.spawner.spawn(async move (): void => {
+    this.tasks.schedule(async move (): void => {
       let agreed = true;
       let index: usize = 0;
       while (agreed && index < windows.length) {
@@ -1455,18 +1456,18 @@ export class App {
   }
 }
 
-// The App's spawned work. Its TaskScope goes with the last reference to it,
-// the App's or spawn()'s, and dropping it cancels the work still running and
+// The App's scheduled work. Its TaskScope goes with the last reference to it,
+// the App's or schedule()'s, and dropping it cancels the work still running and
 // waits for it to stop.
 @thread(main)
-class Spawner {
+class AppTasks {
   tasks: TaskScope;
 
   constructor() {
     this.tasks = new TaskScope();
   }
 
-  function spawn(work: @thread(main) async () => void): void {
+  function schedule(work: @thread(main) async () => void): void {
     this.tasks.schedule(thread.main, async move (): void => await work());
   }
 }
@@ -1561,7 +1562,7 @@ function saveSoonApp(in link: Weak<App>): void {
   match (upgraded) {
     success(app) => {
       const saves = weak app;
-      app.spawn(async move (): void => {
+      app.schedule(async move (): void => {
         await delay(500);
         const upgraded = attempt saves.upgrade();
         match (upgraded) {

@@ -4,7 +4,7 @@ Open and save panels and alerts. The first row shows each as a sheet on the
 window: an image filtered to png, jpg and heic, several files, a folder,
 where to save (nothing is written), and a critical alert with two buttons.
 **Open (app panel)** shows the app's own panel, which belongs to no window.
-Each waits in a spawned task, so the window keeps running while it's open,
+Each waits in scheduled work, so the window keeps running while it's open,
 and the answer line shows the path, the count, the button, or `cancelled`.
 
 ## Run it

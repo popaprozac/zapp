@@ -3,7 +3,7 @@
 import math from "std/math";
 import { Align, Style } from "layout";
 import { Signal } from "signals";
-import { Button, Row, Text, View, WebViewRef, signal, spawn } from "zapp";
+import { Button, Row, Text, View, WebViewRef, schedule, signal } from "zapp";
 import { openWindow } from "zapp/window";
 import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
@@ -41,7 +41,7 @@ export function webViewTopic(): View {
 
 // A script in the page from Z: its title and where it is, as JSON.
 function readPage(page: WebViewRef, answer: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const read = attempt await page.evaluate("return { title: document.title, hash: location.hash }");
     answer.set(match (read) {
       success(json) => json;

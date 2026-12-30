@@ -6,7 +6,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { NotReady, Signal } from "signals";
-import { Async, Button, Checkbox, Color, Column, ControlSize, Errored, Loading, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, asyncMemo, asyncValue, effect, memo, signal, spawn } from "zapp";
+import { Async, Button, Checkbox, Color, Column, ControlSize, Errored, Loading, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, asyncMemo, asyncValue, effect, memo, schedule, signal } from "zapp";
 import { Window } from "zapp/window";
 import { FormRow } from "zapp/components";
 import { state } from "../state.zs";
@@ -55,7 +55,7 @@ export function controlsWindow(): Window {
   // An async value: loading until the worker's result comes back to main.
   const greeting = asyncValue<String>();
   // The App owns the load: quitting cancels it instead of waiting.
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const worker = thread.spawn(async move (): String => await fetchGreeting());
     const text = await worker;
     greeting.resolve(text);   // back on main: a plain signal write

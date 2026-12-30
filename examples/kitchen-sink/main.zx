@@ -12,7 +12,7 @@ import console from "std/console";
 import { target } from "std/target";
 import { delay } from "std/time";
 import { Insets, Style } from "layout";
-import { App, AppOptions, Button, Column, ControlSize, Dock, Font, GlobalShortcut, ImageSource, Row, Symbol, Text, TextStyle, Tray, View, WebStorage, memo, signal, spawn } from "zapp";
+import { App, AppOptions, Button, Column, ControlSize, Dock, Font, GlobalShortcut, ImageSource, Row, Symbol, Text, TextStyle, Tray, View, WebStorage, memo, schedule, signal } from "zapp";
 import { FileFilter, OpenDialogOptions, openFile } from "zapp/dialog";
 import { startedAtLogin } from "zapp/login";
 import { NamedWindow, Window, openWindow } from "zapp/window";
@@ -67,7 +67,7 @@ function clickLine(in click: NotificationClick): String {
 // Open… in the File menu: a text file in a window of its own, as one opened with
 // the app.
 function openNote(): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const options = OpenDialogOptions({ title: "Open a note", filters: Array<FileFilter>(FileFilter({ name: "Notes and Text", extensions: Array<String>("sink", "txt") })) });
     const path = await openFile(in options) ?? "";
     if (path != "") openWindow("document", path);

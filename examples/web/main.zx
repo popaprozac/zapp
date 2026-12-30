@@ -8,7 +8,7 @@
 import console from "std/console";
 import { build } from "std/build";
 import { delay } from "std/time";
-import { App, WebView, spawn } from "zapp";
+import { App, WebView, schedule } from "zapp";
 import { TitleBar, Window } from "zapp/window";
 import { Bridge, BridgeChannel, BridgeCommand, Channel, Nothing } from "zapp/bridge";
 import { clipboardWriteText, dialogOpenFile, notificationNotify, windowDoubleClickTitleBar, windowStartDragging } from "zapp/grants";
@@ -46,7 +46,7 @@ function run(): i32 {
   });
   // An event from Z every second, as Wails' template sends the time.
   let ticks = new Channel<Tick>();
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     let seconds: i32 = 0;
     while (true) {
       await delay(1000);

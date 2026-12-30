@@ -3,7 +3,7 @@
 import { Length, Style } from "layout";
 import math from "std/math";
 import { Signal } from "signals";
-import { Appearance, Button, Color, FieldKind, Row, Text, TextField, View, appActive, appearance, signal, spawn } from "zapp";
+import { Appearance, Button, Color, FieldKind, Row, Text, TextField, View, appActive, appearance, schedule, signal } from "zapp";
 import { allScreens } from "zapp/screen";
 import { deleteSecret, readSecret, saveSecret } from "zapp/secrets";
 import { Card } from "zapp/components";
@@ -50,7 +50,7 @@ function fact(name: String, value: @thread(main) () => String): View {
 
 // Saving can wait: the system may be asking you something first.
 function save(secret: String, kept: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     match (attempt await saveSecret("demo", copy secret)) {
       success => kept.set("Saved");
       failure(error) => kept.set(`Not saved: ${error.message}`);
@@ -59,7 +59,7 @@ function save(secret: String, kept: Signal<String>): void {
 }
 
 function read(kept: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     match (attempt await readSecret("demo")) {
       success(found) => match (found) {
         some(secret) => kept.set(`It's ${secret}`);
@@ -71,7 +71,7 @@ function read(kept: Signal<String>): void {
 }
 
 function forget(kept: Signal<String>): void {
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     match (attempt await deleteSecret("demo")) {
       success => kept.set("Deleted");
       failure(error) => kept.set(`Not deleted: ${error.message}`);

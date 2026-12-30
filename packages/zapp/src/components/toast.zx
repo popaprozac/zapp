@@ -3,7 +3,7 @@
 import { Align, Insets, Length, Style } from "layout";
 import { Signal } from "signals";
 import { delay } from "std/time";
-import { Animation, Border, Box, Button, Color, Column, ControlSize, Curve, DragState, Each, Edge, Enter, Overlay, PressState, Pressable, Row, Shadow, Text, View, animate, announce, cornerRadius, signal, spawn } from "zapp";
+import { Animation, Border, Box, Button, Color, Column, ControlSize, Curve, DragState, Each, Edge, Enter, Overlay, PressState, Pressable, Row, Shadow, Text, View, animate, announce, cornerRadius, schedule, signal } from "zapp";
 
 struct Shown {
   id: i32;
@@ -37,7 +37,7 @@ export class Toasts {
     own.all.push(Shown({ id: id, message: message, action: action, onAction: onAction }));
     this.changed();
     const kept = this;
-    spawn(async move (): void => {
+    schedule(async move (): void => {
       await delay(4000);
       while (kept.held == id) {
         await delay(500);

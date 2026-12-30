@@ -1,7 +1,7 @@
 @thread(main);
 
 import { Style } from "layout";
-import { Button, ButtonKind, Progress, Row, Show, View, spawn } from "zapp";
+import { Button, ButtonKind, Progress, Row, Show, View, schedule } from "zapp";
 import { checkForUpdate, downloadUpdate, installUpdate, updateProgress, updateReady } from "zapp/updates";
 import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
@@ -41,7 +41,7 @@ function downloading(): boolean {
 function look(): void {
   const { updates, newer } = state.get();
   updates.set("Looking…");
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const found = attempt await checkForUpdate();
     match (found) {
       success(update) => match (update) {
@@ -58,7 +58,7 @@ function look(): void {
 
 function download(): void {
   const { updates, newer } = state.get();
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const downloaded = attempt await downloadUpdate();
     match (downloaded) {
       success => updates.set(`${newer.get()} is ready`);
@@ -69,7 +69,7 @@ function download(): void {
 
 function install(): void {
   const { updates } = state.get();
-  spawn(async move (): void => {
+  schedule(async move (): void => {
     const installed = attempt await installUpdate();
     match (installed) {
       success => {}
