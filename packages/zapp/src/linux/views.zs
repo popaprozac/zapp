@@ -3,6 +3,7 @@
 
 import math from "std/math";
 import names from "../shared/names.h";
+import { appImage } from "./app.zs";
 import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, picked, presenterOf, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 import { askMenu, modifiersFrom } from "./menus.zs";
@@ -965,15 +966,15 @@ export function zapp_label(window: i32, view: i32, in text: String): void {
 export function zapp_image(window: i32, view: i32, in path: String): i32 {
   match (viewAt(window, view)) {
     some(own) => {
-      if (own.kind == names.ZAPP_BUTTON) {   // in place of its title
-        const image = gnome.gdk_texture_new_from_filename(path, null);
-        if (image == null) return 0;
-        const picture = gnome.gtk_image_new_from_paintable(image);
-        gnome.gtk_button_set_child(own.outer, picture);
-        return 1;
+      const image = appImage(in path);
+      if (own.kind != names.ZAPP_BUTTON) {
+        gnome.gtk_picture_set_paintable(own.outer, image);
+        return image != null ? 1 : 0;
       }
-      gnome.gtk_picture_set_filename_or_null(own.outer, path);
-      return gnome.gtk_picture_get_paintable(own.outer) != null ? 1 : 0;
+      if (image == null) return 0;
+      const picture = gnome.gtk_image_new_from_paintable(image);
+      gnome.gtk_button_set_child(own.outer, picture);   // in place of its title
+      return 1;
     }
     none => return 0;
   }

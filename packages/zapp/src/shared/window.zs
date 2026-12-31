@@ -1212,12 +1212,10 @@ export class SharedWindow implements NativeWindow {
   private function readImage(view: ViewId, in source: ImageSource): boolean {
     match (in source) {
       file(path) => {
-        const base = resourceFolder();
-        const file = `${base}/${path}`;
         let shown = this.views[view.index];
         shown.text = "";   // a button's title, which the image replaces
-        if (native.zapp_image(this.window, i32(view.index), file) != 0) return true;
-        console.log(`No image Zapp can read at ${file}, so it shows nothing`);
+        if (native.zapp_image(this.window, i32(view.index), path) != 0) return true;
+        console.log(`No image Zapp can read at ${resourceFolder()}/${path}, so it shows nothing`);
         return false;
       }
       _ => return false;

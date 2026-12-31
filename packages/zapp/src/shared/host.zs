@@ -61,7 +61,7 @@ export class SharedHost implements Host {
   }
 
   function addFont(in path: String): void {
-    if (native.zapp_font_add(path) == 0) console.log(`No font file at ${path}, so text in its family uses the system font`);
+    if (native.zapp_font_add(path) == 0) console.log(`No font file at ${path}, so text in its family uses the system font. A packaged app needs it in build.resources, not build.embed`);
   }
 
   function run(): void {

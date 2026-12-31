@@ -2465,6 +2465,17 @@ typedef struct IBitmapImageTable {
 } IBitmapImageTable;
 typedef struct IBitmapImage { const IBitmapImageTable *v; } IBitmapImage;
 
+static const GUID ID_IBitmapSource = {0x8424269d, 0x9b82, 0x534f, {0x8f, 0xea, 0xaf, 0x5b, 0x5e, 0xf9, 0x6b, 0xf2}};
+typedef struct IBitmapSourceTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_PixelWidth)(void *, int32_t *);
+  HRESULT (*get_PixelHeight)(void *, int32_t *);
+  HRESULT (*SetSource)(void *, void *);
+  HRESULT (*SetSourceAsync)(void *, void *, void * *);
+} IBitmapSourceTable;
+typedef struct IBitmapSource { const IBitmapSourceTable *v; } IBitmapSource;
+
 static const GUID ID_RoutedEventHandler = {0xdae23d85, 0x69ca, 0x5bdf, {0x80, 0x5b, 0x61, 0x61, 0xa3, 0xa2, 0x15, 0xcc}};
 typedef struct RoutedEventHandlerTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -2587,6 +2598,22 @@ typedef struct IStorageItemTable {
   HRESULT (*IsOfType)(void *, int32_t, uint8_t *);
 } IStorageItemTable;
 typedef struct IStorageItem { const IStorageItemTable *v; } IStorageItem;
+
+static const GUID ID_IRandomAccessStream = {0x905a0fe1, 0xbc53, 0x11df, {0x8c, 0x49, 0x0, 0x1e, 0x4f, 0xc6, 0x86, 0xda}};
+typedef struct IRandomAccessStreamTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Size)(void *, uint64_t *);
+  HRESULT (*put_Size)(void *, uint64_t);
+  HRESULT (*GetInputStreamAt)(void *, uint64_t, void * *);
+  HRESULT (*GetOutputStreamAt)(void *, uint64_t, void * *);
+  HRESULT (*get_Position)(void *, uint64_t *);
+  HRESULT (*Seek)(void *, uint64_t);
+  HRESULT (*CloneStream)(void *, void * *);
+  HRESULT (*get_CanRead)(void *, uint8_t *);
+  HRESULT (*get_CanWrite)(void *, uint8_t *);
+} IRandomAccessStreamTable;
+typedef struct IRandomAccessStream { const IRandomAccessStreamTable *v; } IRandomAccessStream;
 
 static const GUID ID_IToastNotification2 = {0x9dfb9fd1, 0x143a, 0x490e, {0x90, 0xbf, 0xb9, 0xfb, 0xa7, 0x13, 0x2d, 0xe7}};
 typedef struct IToastNotification2Table {

@@ -11,6 +11,7 @@ import { BridgeSession } from "../bridge.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
 import { Color, PageSpec, WebStorage, drawnScript, isClear, scriptBody, unseen } from "../host.zs";
 import { NavigationPolicy, NavigationRequest, NavigationTarget, navigationPolicy } from "../navigation.zs";
+import embedded from "../shared/embedded.h";
 import { storeId } from "../storage.zs";
 import { Covered, coveredScript, sameCovered } from "../titlebar.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
@@ -41,7 +42,7 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
       none => {}
     }
   }
-  const server = new Files({ root: root, upstream: upstream });
+  const server = new Files({ folder: entry.stringByDeletingLastPathComponent, root: root, upstream: upstream });
   const files = objc.adapt<WebKit.WKURLSchemeHandler>(server);
   configuration.setURLSchemeHandler(files, forURLScheme: "zapp");
   const controller = configuration.userContentController;
@@ -583,11 +584,12 @@ function navigationRequest(in action: WebKit.WKNavigationAction): NavigationRequ
   return NavigationRequest({ scheme: scheme, host: host, target: target, download: action.shouldPerformDownload });
 }
 
-// Serves zapp://app/<path> from the entry's folder (see pageFolder), or from
-// the dev server in a dev build that has one.
+// Serves zapp://app/<path> from the entry's folder, inside the program or on
+// disk (see pageFolder), or from the dev server in a dev build that has one.
 @thread(main)
 class Files implements WebKit.WKURLSchemeHandler {
-  root: String;
+  folder: String;   // the entry's own, "" for none
+  root: String;     // where that is on disk
   upstream: Option<DevServer>;
 
   function start(
@@ -616,7 +618,8 @@ class Files implements WebKit.WKURLSchemeHandler {
     }
     const path: String = requested;
     const file: WebKit.NSString = `${this.root}${path}`;
-    const data = WebKit.NSData.dataWithContentsOfFile(file);
+    let data = embeddedFile(`${this.folder}${path}`);
+    if (data == null) data = WebKit.NSData.dataWithContentsOfFile(file);
     if (data == null) {
       refuse(task, 404);
       return;
@@ -654,6 +657,14 @@ internal function pageFolder(in entry: String, resources: Option<String>): Strin
     some(base) => return folder == "" ? base : `${base}/${folder}`;
     none => return folder == "" ? "." : folder;
   }
+}
+
+// A file zapp build put inside the program (see embedded.h), or null.
+@raw(objc)
+internal function embeddedFile(path: WebKit.NSString): WebKit.NSData | null {
+  size_t length = 0;
+  const char *bytes = zapp_embedded(path.UTF8String, &length);
+  return bytes ? [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO] : nil;
 }
 
 // The Resources folder of the .app the app runs from, if it runs from one.

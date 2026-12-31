@@ -9,7 +9,7 @@ import { Measure, Proposal, Size } from "layout";
 import { ImageScaling, ImageSource } from "../host.zs";
 import { iconName } from "./icons.zs";
 import { appFile } from "./font.zs";
-import { bundleResources } from "./page.zs";
+import { bundleResources, embeddedFile } from "./page.zs";
 
 // An image's view. Each time it lays out, its image view covers it, or, to
 // fill it, covers the part of the image's shape that covers it.
@@ -76,7 +76,8 @@ export function nsImage(in source: ImageSource): WebKit.NSImage | null {
   match (in source) {
     file(path) => {
       const file = appFile(in path, bundleResources());
-      const image = WebKit.NSImage.alloc().initWithContentsOfFile(copy file);
+      const inside = embeddedFile(copy path);
+      const image = inside != null ? WebKit.NSImage.alloc().initWithData(inside) : WebKit.NSImage.alloc().initWithContentsOfFile(copy file);
       if (image == null) console.log(`No image Zapp can read at ${file}, so it shows nothing`);
       return image;
     }

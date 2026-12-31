@@ -1,9 +1,10 @@
-// What a page gets for what it asks of zapp://app/: a file, or in `zapp dev`
-// what its server has.
+// What a page gets for what it asks of zapp://app/: one of the app's files, or in
+// `zapp dev` what its server has.
 @thread(main);
 
 import { build } from "std/build";
 import console from "std/console";
+import { zapp_folder } from "./app.zs";
 import { desk } from "./desk.zs";
 import gnome from "./gnome.h";
 
@@ -11,7 +12,14 @@ export function zapp_answer(in path: String, in type: String): void {
   const asked = copy desk().request;
   match (asked) {
     some(request) => {
-      const file = gnome.g_file_new_for_path(path);   // "" is the folder it runs in, which can't be read
+      const inside = gnome.g_bytes_new_embedded(path);
+      if (inside != null) {
+        const stream = gnome.g_memory_input_stream_new_from_bytes(inside);
+        reply(in request, stream, i64(gnome.g_bytes_get_size(inside)), 200, in type);
+        return;
+      }
+      const place = `${zapp_folder()}/${path}`;   // of "", the folder, which can't be read
+      const file = gnome.g_file_new_for_path(place);
       const opened = gnome.g_file_read(file, null, null);
       if (opened == null) {
         reply(in request, gnome.g_memory_input_stream_new(), 0, 404, in type);

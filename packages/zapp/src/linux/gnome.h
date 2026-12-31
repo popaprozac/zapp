@@ -25,6 +25,7 @@ typedef int32_t AdwResponseAppearance;
 typedef struct GParamSpec GParamSpec;
 typedef struct cairo_t cairo_t;
 typedef struct GList GList;
+typedef struct GBytes GBytes;
 typedef struct GVariantType GVariantType;
 typedef int32_t GDBusCallFlags;
 typedef int32_t GDBusConnectionFlags;
@@ -180,6 +181,8 @@ void *g_variant_ref_sink(void *object);
 void g_variant_unref(void *object);
 void *webkit_script_dialog_ref(void *object);
 void webkit_script_dialog_unref(void *object);
+void *g_bytes_ref(void *object);
+void g_bytes_unref(void *object);
 void *g_dbus_node_info_ref(void *object);
 void g_dbus_node_info_unref(void *object);
 void *g_main_context_ref(void *object);
@@ -240,6 +243,13 @@ void cairo_set_line_width(cairo_t *cairo, double width);
 void cairo_set_source_rgba(cairo_t *cairo, double red, double green, double blue, double alpha);
 void cairo_stroke(cairo_t *cairo);
 double g_ascii_strtod(const char *text, void **end);
+#include "../shared/embedded.h"
+GBytes *g_bytes_new_static(const void *data, size_t size);
+static inline GBytes *g_bytes_new_embedded(const char *path) {
+  size_t length = 0;
+  const char *bytes = zapp_embedded(path, &length);
+  return bytes ? g_bytes_new_static(bytes, length) : 0;
+}
 GVariant *g_dbus_connection_call_with_unix_fd_list_sync(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters, const GVariantType *reply_type, GDBusCallFlags flags, int32_t timeout_msec, GObject *fd_list, GObject **out_fd_list, GObject *cancellable, void **error);
 static inline GObject *g_dbus_connection_call_for_files(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters) {
   GObject *files = 0;
@@ -478,6 +488,7 @@ void g_action_map_add_action(GObject *action_map, GObject *action);
 int32_t g_app_info_launch_default_for_uri(const char *uri, GObject *context, void **error);
 char *g_app_launch_context_get_startup_notify_id(GObject *context, GObject *info, const GList *files);
 char *g_ascii_strdown(const char *str, ptrdiff_t len);
+size_t g_bytes_get_size(GBytes *bytes);
 uint32_t g_child_watch_add_full(int32_t priority, int32_t pid, void (*function)(int32_t pid, int32_t wait_status, void *data), void *data, void (*notify)(void *data));
 char *g_date_time_format(GDateTime *datetime, const char *format);
 int32_t g_date_time_get_day_of_month(GDateTime *datetime);
@@ -540,6 +551,7 @@ GMainLoop *g_main_loop_new(GMainContext *context, int32_t is_running);
 void g_main_loop_quit(GMainLoop *loop);
 void g_main_loop_run(GMainLoop *loop);
 GObject *g_memory_input_stream_new(void);
+GObject *g_memory_input_stream_new_from_bytes(GBytes *bytes);
 void g_menu_append_item(GObject *menu, GObject *item);
 void g_menu_append_section(GObject *menu, const char *label, GObject *section);
 static inline void g_menu_append_section_or_null(GObject *menu, const char *label, GObject *section) {
@@ -615,6 +627,7 @@ int32_t gdk_surface_get_device_position(GObject *surface, GObject *device, doubl
 static inline void gdk_surface_on_layout(GObject *self, void (*handler)(GObject *self, int32_t width, int32_t height, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "layout", (void (*)(void))handler, data, release, 0);
 }
+GObject *gdk_texture_new_from_bytes(GBytes *bytes, void **error);
 GObject *gdk_texture_new_from_filename(const char *path, void **error);
 int32_t gdk_texture_save_to_png(GObject *texture, const char *filename);
 void gdk_toplevel_begin_move(GObject *toplevel, GObject *device, int32_t button, double x, double y, uint32_t timestamp);
@@ -845,13 +858,9 @@ static inline void gtk_password_entry_on_activate(GObject *self, void (*handler)
   g_signal_connect_data(self, "activate", (void (*)(void))handler, data, release, 0);
 }
 void gtk_password_entry_set_show_peek_icon(GObject *entry, int32_t show_peek_icon);
-GObject *gtk_picture_get_paintable(GObject *self);
 GObject *gtk_picture_new(void);
 void gtk_picture_set_content_fit(GObject *self, GtkContentFit content_fit);
-void gtk_picture_set_filename(GObject *self, const char *filename);
-static inline void gtk_picture_set_filename_or_null(GObject *self, const char *filename) {
-  gtk_picture_set_filename(self, *filename ? filename : 0);
-}
+void gtk_picture_set_paintable(GObject *self, GObject *paintable);
 GObject *gtk_popover_menu_new_from_model(GObject *model);
 GObject *gtk_popover_new(void);
 static inline void gtk_popover_on_closed(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {

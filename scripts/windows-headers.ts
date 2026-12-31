@@ -70,11 +70,12 @@ const winrtTypes: Record<string, string> = {
   "Microsoft.UI.Xaml.Media": `
     ICompositionTargetStatics IImageSource IMicaBackdropFactory IRectangleGeometry ISolidColorBrushFactory
     ISystemBackdrop IVisualTreeHelperStatics`,
-  "Microsoft.UI.Xaml.Media.Imaging": "IBitmapImage",
+  "Microsoft.UI.Xaml.Media.Imaging": "IBitmapImage IBitmapSource",
   "Windows.ApplicationModel.DataTransfer": "IDataPackageView IStandardDataFormatsStatics",
   "Windows.Data.Xml.Dom": "IXmlDocumentIO",
   "Windows.Foundation": "IPropertyValueStatics IUriRuntimeClassFactory",
   "Windows.Storage": "IStorageItem",
+  "Windows.Storage.Streams": "IRandomAccessStream",
   "Windows.UI.Notifications": `
     IToastNotification2 IToastNotificationFactory IToastNotificationHistory IToastNotificationManagerStatics
     IToastNotificationManagerStatics2 IToastNotifier`,

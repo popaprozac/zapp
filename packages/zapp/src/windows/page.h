@@ -141,9 +141,6 @@ static inline int32_t win_page_left(int32_t window, int32_t view, int32_t back) 
   while (w && page < w->webs && w->web_views[page] != view) page++;
   return w && win_focus_on(w, page + 1, back);
 }
-static inline HRESULT win_page_file(LPCWSTR path, IStream **file) {
-  return SHCreateStreamOnFileEx(path, STGM_READ | STGM_SHARE_DENY_WRITE, 0, FALSE, NULL, file);
-}
 // A closed page's window, once WebView2 is done with it.
 static inline void win_page_drop(int32_t handle) { DestroyWindow((HWND)(intptr_t)handle); }
 

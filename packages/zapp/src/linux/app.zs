@@ -20,6 +20,16 @@ export function zapp_folder(): String {
   return beside();
 }
 
+// One of the app's image files, inside the program or in its folder, or null.
+// shortcut: an SVG is read at its own size, so it's soft where it shows larger;
+// draw it at that size when someone asks
+export function appImage(in path: String): gnome.GObject | null {
+  const inside = gnome.g_bytes_new_embedded(path);
+  if (inside != null) return gnome.gdk_texture_new_from_bytes(inside, null);
+  const file = `${zapp_folder()}/${path}`;
+  return gnome.gdk_texture_new_from_filename(file, null);
+}
+
 function beside(): String {
   const path = executable();
   const folder = gnome.g_path_get_dirname(path);

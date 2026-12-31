@@ -90,7 +90,7 @@ function monospacedFont(in spec: SystemFont): WebKit.NSFont {
 export function addFontFile(in path: String): void {
   const file = appFile(in path, bundleResources());
   if (!WebKit.NSFileManager.defaultManager.fileExistsAtPath(copy file)) {
-    console.log(`No font file at ${file}, so text in its family uses the system font`);
+    console.log(`No font file at ${file}, so text in its family uses the system font. A packaged app needs it in build.resources, not build.embed`);
     return;
   }
   if (!registerFontFile(in file)) console.log(`The font file ${file} wasn't added: it isn't a font, or it was added already`);
