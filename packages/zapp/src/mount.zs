@@ -2218,6 +2218,17 @@ export class WindowTree {
     return this.mountLater(build, container, root, 0);
   }
 
+  // The same for a table's cell, whose content fills its width and is in the
+  // middle of its height.
+  function mountCell(inout this, build: @thread(main) () => View, container: ViewId): Mounted {
+    let root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1), alignY: Align.center }));
+    let holder = Node.fragment();
+    holder.fill(Length.grow(1), Length.fit);
+    root.insert(holder, 0);
+    this.roots.push(LayoutRoot({ node: root, view: container, scroll: Option.none, fits: false }));
+    return this.mountLater(build, container, holder, 0);
+  }
+
   // Stops what a row runs, then takes its container out of the window.
   function unmountRow(inout this, in mounted: Mounted, container: ViewId): void {
     mounted.owner.dispose();

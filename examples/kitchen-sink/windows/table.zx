@@ -1,0 +1,157 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Color, Column, Pressable, Row, Spacer, Table, TableColumn, TableSort, Text, View, signal } from "zapp";
+import { Window } from "zapp/window";
+import { Signal } from "signals";
+
+struct Song {
+  id: i32;
+  title: String;
+  seconds: i32;
+  plays: i32;
+  loved: boolean;
+}
+
+// 1,000 made-up songs.
+function songs(): Array<Song> {
+  const first = Array<String>("Slow", "Paper", "Silver", "Lost", "Northern", "Quiet", "Electric", "Second", "Golden", "Hollow", "Early");
+  const second = Array<String>("River", "Season", "Letters", "Mile", "Garden", "Signal", "Harbor");
+  let all = Array<Song>();
+  let id: i32 = 1;
+  while (id <= 1000) {
+    const one = copy first[usize(id * 7 % 11)];
+    const other = copy second[usize(id * 3 % 7)];
+    all.push(Song({ id: id, title: `${one} ${other}`, seconds: 95 + id * 37 % 260, plays: id * 7919 % 5000, loved: id % 9 == 0 }));
+    id = id + 1;
+  }
+  return all;
+}
+
+// Whether `one` goes before `other`, going up.
+function isBefore(in one: Song, in other: Song, in column: String): boolean {
+  if (column == "seconds") return one.seconds < other.seconds;
+  if (column == "plays") return one.plays < other.plays;
+  if (column == "loved") return one.loved && !other.loved;
+  let at: usize = 0;
+  while (at < one.title.byteLength && at < other.title.byteLength) {
+    const mine = one.title.byteAt(at);
+    const its = other.title.byteAt(at);
+    if (mine != its) return mine < its;
+    at = at + 1;
+  }
+  return one.title.byteLength < other.title.byteLength;
+}
+
+// Songs that are the same in that column stay in the order they were.
+function sorted(in all: Array<Song>, in order: TableSort): Array<Song> {
+  if (all.length < 2) return copy all;
+  let left = Array<Song>();
+  let right = Array<Song>();
+  for (const song of all) {
+    if (left.length < all.length / 2) left.push(copy song);
+    else right.push(copy song);
+  }
+  left = sorted(in left, in order);
+  right = sorted(in right, in order);
+  let merged = Array<Song>();
+  let mine: usize = 0;
+  let its: usize = 0;
+  while (merged.length < all.length) {
+    const takesRight = mine == left.length || (its < right.length && (order.descending ? isBefore(in left[mine], in right[its], in order.column) : isBefore(in right[its], in left[mine], in order.column)));
+    if (takesRight) {
+      merged.push(copy right[its]);
+      its = its + 1;
+    } else {
+      merged.push(copy left[mine]);
+      mine = mine + 1;
+    }
+  }
+  return merged;
+}
+
+function loving(in all: Array<Song>, id: i32): Array<Song> {
+  let changed = Array<Song>();
+  for (const song of all) {
+    changed.push(Song({ id: song.id, title: copy song.title, seconds: song.seconds, plays: song.plays, loved: song.id == id ? !song.loved : song.loved }));
+  }
+  return changed;
+}
+
+function clock(seconds: i32): String {
+  const rest = seconds % 60;
+  return `${seconds / 60}:${rest < 10 ? "0" : ""}${rest}`;
+}
+
+function heart(song: @thread(main) () => Song, all: Signal<Array<Song>>): View {
+  const { id } = song();   // the row's key, so it never changes
+  return (
+    <Pressable onPress={all.update(move (in now) => loving(in now, id))} label="Love">
+      {state => (
+        <Text
+          value={(): String => {
+            const { loved } = song();
+            return loved ? "♥" : "♡";
+          }}
+        />
+      )}
+    </Pressable>
+  );
+}
+
+function summary(in order: Option<TableSort>, count: usize, in opened: String): String {
+  const by = match (in order) {
+    some(now) => `Sorted by ${now.column}, ${now.descending ? "down" : "up"}`;
+    none => "Not sorted";
+  };
+  return `${by}. ${count} selected${opened == "" ? "" : `, opened #${opened}`}`;
+}
+
+// The platform's own table: a click on a title sets `order`, and the songs are
+// sorted by it here. Its columns' edges drag.
+export function tableWindow(): Window {
+  const all = signal(songs());
+  const order = signal(Option.some(TableSort({ column: "title" })));
+  const picked = signal(Array<String>());
+  const opened = signal("");
+  return (
+    <Window title="Table" width={520} height={480} minWidth={320} minHeight={240}>
+      <Column>
+        <Table<Song>
+          items={(): Array<Song> => {
+            const now = all.get();
+            const by = order.get();
+            match (in by) {
+              some(sort) => return sorted(in now, in sort);
+              none => return now;
+            }
+          }}
+          key={(in song) => `${song.id}`}
+          sort={order}
+          selections={picked}
+          onOpen={(in key) => opened.set(copy key)}
+        >
+          <TableColumn name="loved" title="♥" width={52} sortable>
+            {song => heart(song, all)}
+          </TableColumn>
+          <TableColumn name="title" title="Title" text={(in song) => copy song.title} sortable />
+          <TableColumn name="seconds" title="Length" text={(in song) => clock(song.seconds)} width={90} sortable />
+          <TableColumn name="plays" title="Plays" text={(in song) => `${song.plays}`} width={90} sortable />
+          <TableColumn name="id" title="Number" text={(in song) => `#${song.id}`} width={80} />
+        </Table>
+        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
+          <Text
+            color={Color.secondaryLabel}
+            value={(): String => {
+              const by = order.get();
+              const keys = picked.get();
+              const last = opened.get();
+              return summary(in by, keys.length, in last);
+            }}
+          />
+          <Spacer />
+        </Row>
+      </Column>
+    </Window>
+  );
+}

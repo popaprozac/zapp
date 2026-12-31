@@ -298,7 +298,7 @@ class Compiler {
     const items = attrs.map((a) => ({ ws: a.ws || " ", text: `${a.name}: ${this.prop(component, tag, a)}` }));
     let closing = ws;
     if (body) {
-      const item = this.childrenItem(component, tag, at, attrs, body.children, body.region);
+      const item = this.childrenItem(component, tag, typeArgs, at, attrs, body.children, body.region);
       if (item) {
         items.push({ ws: ws || " ", text: item.text });
         closing = item.closing;
@@ -332,6 +332,7 @@ class Compiler {
   childrenItem(
     component: Component | undefined,
     tag: string,
+    typeArgs: string,
     at: number,
     attrs: Attr[],
     children: Child[],
@@ -348,7 +349,7 @@ class Compiler {
       if (given) this.fail(given.at, `<${tag}>'s children fill children, so it can't also be a prop`);
       return { text: `children: ${childArray("View", children)}`, closing: " " };
     }
-    if (children.some((c) => this.slotOf(component, c))) return this.slotted(component, tag, at, attrs, children);
+    if (children.some((c) => this.slotOf(component, c))) return this.slotted(component, tag, typeArgs, at, attrs, children);
     const lead = match(/\s*/y, region, 0)!; // spaces without a line break are text's own
     const trail = region.slice(region.trimEnd().length);
     // The value on the children's lines: the line breaks the value doesn't keep
@@ -370,7 +371,10 @@ class Compiler {
     if (text) this.fail(text.at, `<${tag}> takes no text; its children fill ${field.name}`);
     const element = field.kind === "children" ? field.element : field.kind === "view" ? field.type : undefined;
     if (element) for (const c of content) if (c.kind === "element") this.fits(c, element, tag);
-    if (field.kind === "children") return { text: `${field.name}: ${childArray(field.element, children)}`, closing: " " };
+    if (field.kind === "children") {
+      if (field.generic && !typeArgs) this.fail(at, `<${tag}> needs its type, as in <${tag}<Item>>, for its <${field.element}> children`);
+      return { text: `${field.name}: ${childArray(field.generic ? field.element + typeArgs : field.element, children)}`, closing: " " };
+    }
     if (content.length > 1) this.fail(content[1]!.at, `<${tag}> takes one child, for ${field.name}; put several in one container`);
     const child = content[0] as { out: string; at: number };
     const value = field.kind === "builder" ? this.closure(field, child.out, child.at) : child.out;
@@ -400,7 +404,7 @@ class Compiler {
 
   // Children some of which fill fields by their tag. The others fill the
   // children field as usual; they stay together, so each child keeps its line.
-  slotted(component: Component, tag: string, at: number, attrs: Attr[], children: Child[]): { text: string; closing: string } {
+  slotted(component: Component, tag: string, typeArgs: string, at: number, attrs: Attr[], children: Child[]): { text: string; closing: string } {
     const filled = new Set<string>();
     const rest: number[] = [];
     children.forEach((c, k) => {
@@ -424,7 +428,7 @@ class Compiler {
       const c = children[k]!;
       if (k === first) {
         const others = children.slice(first, last + 1);
-        const item = this.childrenItem(component, tag, at, attrs, others, others.map(source).join(""));
+        const item = this.childrenItem(component, tag, typeArgs, at, attrs, others, others.map(source).join(""));
         // The others end at a child, so their item has no line breaks to close with.
         const body = item ? item.text.trimEnd() : "";
         if (item) text += `${body},${item.text.slice(body.length)}`;

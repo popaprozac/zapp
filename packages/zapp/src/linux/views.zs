@@ -8,7 +8,7 @@ import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, picked, presenterOf, t
 import gnome from "./gnome.h";
 import { askMenu, modifiersFrom } from "./menus.zs";
 import { dropPage, hideLayer } from "./pages.zs";
-import { changeRows, fillRow, leaveRow, makeList, nameRow, selectRows, setTall } from "./rows.zs";
+import { changeRows, fillRow, isList, leaveRow, makeList, makeTable, modelOf, nameRow, selectRows, setTall } from "./rows.zs";
 import { pathOf } from "./system.zs";
 import { canvas, hearKeys, measure, whole } from "./windows.zs";
 
@@ -411,7 +411,7 @@ function scroller(inner: gnome.GObject): gnome.GObject {
 }
 
 function newView(kind: i32, parent: i32, outer: gnome.GObject, inner: gnome.GObject): LinuxView {
-  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, label: "", submits: false, menu: false, composes: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false, unseen: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
+  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, columns: Array<gnome.GObject>(), web: Option.none, row: -1, label: "", submits: false, menu: false, composes: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false, unseen: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
 }
 
 function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
@@ -447,6 +447,15 @@ function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
     const model = gnome.gtk_string_list_new(null);
     const inner = makeList(window, view, model);
     let made = newView(kind, parent, scroller(inner), inner);
+    made.model = Option.some(model);
+    return made;
+  }
+  if (kind == names.ZAPP_TABLE) {
+    const model = gnome.gtk_string_list_new(null);
+    const inner = makeTable(window, view, model);
+    const outer = scroller(inner);
+    gnome.gtk_scrolled_window_set_policy(outer, gnome.GTK_POLICY_EXTERNAL, gnome.GTK_POLICY_AUTOMATIC);   // no wider than its frame
+    let made = newView(kind, parent, outer, inner);
     made.model = Option.some(model);
     return made;
   }
@@ -527,7 +536,7 @@ function put(in window: LinuxWindow, view: LinuxView, number: i32): void {
   }
   match (viewIn(in window, view.parent)) {
     some(around) => {
-      if (around.kind == names.ZAPP_LIST) fillRow(view, number);
+      if (isList(around.kind)) fillRow(view, number);
       else if (around.kind == names.ZAPP_SCROLL) gnome.gtk_scrolled_window_set_child(around.outer, view.outer);
       else if (around.kind == names.ZAPP_POPOVER) gnome.gtk_popover_set_child(around.outer, view.outer);
       else if (around.kind == names.ZAPP_SHEET) gnome.adw_dialog_set_child(around.outer, view.outer);
@@ -673,7 +682,7 @@ export function zapp_style(window: i32, view: i32, in look: String): void {
   match (viewAt(window, view)) {
     some(own) => {
       let styled = own;
-      if (own.kind == names.ZAPP_LIST) {
+      if (isList(own.kind)) {
         const height = gnome.g_ascii_strtod(look, null);   // its rows'
         styled.grabbed = math.toF32(height);
       } else {
@@ -800,7 +809,7 @@ function setPart(window: i32, number: i32, view: LinuxView, what: i32, value: i3
   }
   if (what == names.ZAPP_SELECTABLE) {
     if (own.kind == names.ZAPP_TEXT) gnome.gtk_label_set_selectable(outer, value);
-    if (own.kind == names.ZAPP_LIST && value != 0) selectRows(window, number, own, value == 2);
+    if (isList(own.kind) && value != 0) selectRows(window, number, own, value == 2);
   }
   if (what == names.ZAPP_CHECKED) gnome.gtk_accessible_update_flag(outer, own.kind == names.ZAPP_PRESS_OPENS ? gnome.GTK_ACCESSIBLE_STATE_EXPANDED : gnome.GTK_ACCESSIBLE_STATE_CHECKED, value);
   if (what == names.ZAPP_SUBMITS) own.submits = value != 0;
@@ -870,8 +879,8 @@ function showNumber(window: i32, number: i32, in view: LinuxView, what: i32): vo
   if (kind == names.ZAPP_RING) gnome.gtk_widget_queue_draw(outer);
   if (what != names.ZAPP_VALUE) return;
   if (kind == names.ZAPP_SEGMENTS || kind == names.ZAPP_TABS) gnome.adw_toggle_group_set_active(outer, at);
-  if (kind == names.ZAPP_LIST && view.selects) {
-    const selection = gnome.gtk_list_view_get_model(view.inner);
+  if (isList(kind) && view.selects) {
+    const selection = modelOf(in view);
     if (selection != null) gnome.gtk_single_selection_set_selected(selection, at);
   }
   if ((kind == names.ZAPP_DATE || kind == names.ZAPP_CALENDAR) && view.value > 0) {

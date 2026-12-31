@@ -589,6 +589,12 @@ export enum RowSelection {
   several,
 }
 
+// A table's column.
+export struct RowColumn {
+  width: f32;          // 0: an equal share of what the others leave
+  sortable: boolean;
+}
+
 export struct RowSpan {
   at: usize;
   count: usize;
@@ -758,17 +764,23 @@ export trait NativeWindow {
   function visibleRect(scroll: ViewId): Frame;
   // Scrolls so the content's `y` is at the top, within what the content allows.
   function scrollTo(scroll: ViewId, y: f32): void;
-  // A one-column list that scrolls vertically, its rows `rowHeight` tall, or
-  // with 0 each as tall as setRowHeight says, made as they come on screen and
-  // dropped once they're off it: `row` with each new row's index and its
-  // container, which the row fills, `resized` after a container's size
-  // changes, `removed` with the container of a row the list dropped.
+  // A list that scrolls, its rows `rowHeight` tall, or with 0 each as tall as
+  // setRowHeight says, made as they come on screen and dropped once they're off
+  // it: `row` with each new row's index and its container, which the row fills,
+  // `resized` after a container's size changes, `removed` with the container of
+  // a row the list dropped. With `columns` it's a table: a header with their
+  // titles stays over the rows, `row` runs for each column of a row, 0 for
+  // `rowHeight` is the platform's own height, and `pressed` says which
+  // sortable column's title the user clicked. The user can drag their edges.
   // `selected` with all the selected rows when the user changes them, not
   // when selectRows or updateRows does. `opened` with the row the user double-
   // clicks, or presses Return on. `moved` when the user drags a row to a new
   // place: its index, and the index it has once moved; with none, rows don't
   // drag. It starts with no rows.
-  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId;
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId;
+  function setColumnTitle(table: ViewId, column: usize, in title: String): void;
+  // Marks the one column a table's rows are in the order of, or none.
+  function setSorted(table: ViewId, column: Option<usize>, descending: boolean): void;
   // How tall the row in `container` is, in a list whose rows have no height.
   function setRowHeight(container: ViewId, height: f32): void;
   // A list's rows changed: `changes` in order.

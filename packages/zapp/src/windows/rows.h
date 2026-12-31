@@ -61,6 +61,11 @@ static inline void zapp_rows_move(int32_t window, int32_t view, int32_t row, int
   win_release(items);
 }
 
+// WinUI has no table: shared/window.zs puts a header over a list instead.
+static inline void zapp_column(int32_t window, int32_t view, int32_t column, const char *title, int32_t sorts) { (void)window; (void)view; (void)column; (void)title; (void)sorts; }
+static inline void zapp_column_width(int32_t window, int32_t view, int32_t column, float width) { (void)window; (void)view; (void)column; (void)width; }
+static inline void zapp_sorted(int32_t window, int32_t view, int32_t column, int32_t down) { (void)window; (void)view; (void)column; (void)down; }
+
 static inline void zapp_rows_mark(int32_t window, int32_t view, int32_t at, int32_t count, int32_t on) {
   static IItemIndexRangeFactory *ranges;
   win_view *v = win_at(win_find(window), view);

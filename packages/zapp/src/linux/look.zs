@@ -37,6 +37,9 @@ export function buttonLook(kind: ButtonKind, size: ControlSize): String {
 // libadwaita's .card.
 export const cardCorner: f32 = 12;
 
+// GTK's table has a header of its own.
+export const headerHeight: f32 = 0;
+
 // Names in GNOME's icon theme, but for the last two, which views.zs draws.
 export const backIcon: String = "go-previous-symbolic";
 export const sidebarIcon: String = "sidebar";

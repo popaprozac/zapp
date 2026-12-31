@@ -94,6 +94,11 @@ void zapp_rows_add(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_drop(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_move(int32_t window, int32_t view, int32_t row, int32_t to);
 void zapp_rows_mark(int32_t window, int32_t view, int32_t at, int32_t count, int32_t on);   // selects rows, or stops, in a list that lets the user select any number
+// A ZAPP_TABLE's column, added the first time. A click on the title of one that
+// sorts is ZAPP_SORTED.
+void zapp_column(int32_t window, int32_t view, int32_t column, const char *title, int32_t sorts);
+void zapp_column_width(int32_t window, int32_t view, int32_t column, float width);
+void zapp_sorted(int32_t window, int32_t view, int32_t column, int32_t down);   // which title has the mark, -1 for none
 int32_t zapp_rows_picked(int32_t window, int32_t view, int32_t next, int32_t *at);   // how many selected rows are together from `at`, the first at `next` or after; 0 for no more
 void zapp_box(int32_t window, int32_t view, const char *look, float rise, float radius, float edge, int32_t cuts, double seconds);
 void zapp_fade(int32_t window, int32_t view, double opacity, double seconds, int32_t curve);

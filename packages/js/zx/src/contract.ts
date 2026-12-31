@@ -5,7 +5,7 @@
 import { resolve, sep } from "node:path";
 
 export type Prop =
-  | { kind: "children"; element: string } // Array<T> of a trait or a struct: <Tag> children
+  | { kind: "children"; element: string; generic?: true } // Array<T> of a trait or a struct: <Tag> children. generic: of a struct with the tag's own type arguments, as a Table's columns
   | { kind: "builder"; params: string[] } // a closure returning a trait
   | { kind: "closure"; params: string[]; returns: string; async: boolean } // any other closure
   | { kind: "view" } // a trait-typed value
@@ -154,7 +154,10 @@ function bracesOf(typeName: string, structs: Set<string>): string | undefined {
 function prop(typeName: string, traits: Set<string>, structs: Set<string>): Prop {
   const type = unwrap(typeName, "Option");
   const element = unwrap(type, "Array");
-  if (element !== type && (traits.has(element) || structs.has(element))) return { kind: "children", element };
+  if (element !== type) {
+    const base = typeBase(element);
+    if (traits.has(element) || structs.has(base)) return { kind: "children", element: base, ...(element.includes("<") ? { generic: true } : {}) };
+  }
   const fn = closureType(type);
   if (fn) {
     return traits.has(fn.returns) ? { kind: "builder", params: fn.params } : { kind: "closure", ...fn };
@@ -168,7 +171,8 @@ function prop(typeName: string, traits: Set<string>, structs: Set<string>): Prop
 // (or among several, the one named child, as a Loading's beside its
 // fallback), else the only required view field. A children field with a
 // default comes after those, so Window's shortcuts leave its children to its
-// content. Text goes to the first
+// content. With none of these, they go to the only builder that can be left
+// out, as a column's cell. Text goes to the first
 // required `() => String` field.
 function targets(fields: Field[]): { children?: string; text?: string } {
   const only = (list: Field[]) => (list.length === 1 ? list[0] : undefined);
@@ -178,7 +182,8 @@ function targets(fields: Field[]): { children?: string; text?: string } {
     only(fields.filter((f) => f.kind === "builder" && f.required)) ??
     fields.find((f) => f.kind === "builder" && f.required && f.name === "child") ??
     only(fields.filter((f) => f.kind === "view" && f.required)) ??
-    list;
+    list ??
+    only(fields.filter((f) => f.kind === "builder"));
   const text = fields.find((f) => f.kind === "closure" && f.required && f.params.length === 0 && f.returns === "String");
   return { children: children?.name, text: text?.name };
 }
