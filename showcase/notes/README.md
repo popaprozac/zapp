@@ -23,8 +23,8 @@ note, which is a page with [CodeMirror](https://codemirror.net).
 | Rename… | Shift-Command-R | Ctrl+Shift+R |
 | Move to Trash, or on Windows to the Recycle Bin | Shift-Command-Delete | Ctrl+Shift+Backspace, or on Linux Ctrl+Shift+D |
 
-Linux has its own key for that as the editor there takes Ctrl+Shift+Backspace
-first, and deletes to the start of the line.
+Linux has its own key for that as Ctrl+Shift+Backspace deletes to the start of
+the line in a text there.
 
 ## From a key press to the file
 

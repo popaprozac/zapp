@@ -31,8 +31,8 @@ export function menuBar(notes: Notes, window: WindowRef): Menu {
         shortcut: Shortcut({ key: Key.r, shift: true }),
         onSelect: move () => notes.askName(notes.file()),
       }),
-      // Not Cmd-Delete: in the text that deletes to the start of the line. On
-      // Linux so does Ctrl-Shift-Backspace, and the text gets its keys first.
+      // Not Cmd-Delete: in the text that deletes to the start of the line, as
+      // Ctrl-Shift-Backspace does on Linux.
       MenuItem.item({
         title: () => target.windows ? "Move to Recycle Bin" : "Move to Trash",
         enabled: move () => notes.ready() && notes.file() != "",

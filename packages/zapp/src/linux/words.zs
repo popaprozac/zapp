@@ -55,6 +55,13 @@ export function keyCode(key: Key): i32 {
   };
 }
 
+// Whether a key is a command, for a menu before what has the keyboard: one with
+// Ctrl or Alt (names.h's ZAPP_CONTROL and ZAPP_ALT), or a function key. Any
+// other may be typed there.
+export function isCommand(key: i32, modifiers: i32): boolean {
+  return (modifiers & 5) != 0 || (key >= keyCode(Key.f1) && key <= keyCode(Key.f12));
+}
+
 // GDK's value for the key with this number that gives `value`. One that Key has
 // no name for goes by its place where a US keyboard has a letter or a digit: a
 // Cyrillic keyboard's letters, a French one's row of digits.
