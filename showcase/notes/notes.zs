@@ -7,8 +7,9 @@ import { AsyncMemo, NotReady, Signal } from "signals";
 import { WebViewRef, effect, memo, schedule, setting, signal, watch } from "zapp";
 import { OpenDialogOptions } from "zapp/dialog";
 import { documentsFolder } from "zapp/files";
+import { trash } from "zapp/shell";
 import { WindowRef } from "zapp/window";
-import { Note, Saved, readNotes, saveNote, withChange } from "./note.zs";
+import { Note, Saved, nameOf, newNote, readNotes, renameNote, saveNote, withChange, withoutNote } from "./note.zs";
 import { Found, find } from "./search.zs";
 
 // What's open beside the list.
@@ -29,6 +30,16 @@ class Draft {
   text: String;    // the page's
 }
 
+// The sheet that asks for a note's new name.
+@thread(main)
+export class Rename {
+  open: Signal<boolean>;
+  file: String;
+  name: Signal<String>;      // what's typed
+  typing: Signal<boolean>;   // the field has the keyboard
+  problem: Signal<String>;   // why it won't do, or ""
+}
+
 @thread(main)
 export class Notes {
   folder: Signal<String>;           // remembered between runs; "" until the user chooses one
@@ -39,13 +50,18 @@ export class Notes {
   picked: Signal<Option<String>>;   // the list's selection; `open` follows once the last note is saved
   open: Signal<Open>;
   problem: Signal<String>;          // why the last choice or save didn't work, or ""
-  conflict: Signal<String>;         // where a note's text went when its file had changed, or ""
+  notice: Signal<String>;           // something the user should know, until they press OK, or ""
+  rename: Rename;
+  choosing: Signal<boolean>;        // the panel that asks for a folder is open
+  front: Signal<boolean>;           // the window has the keyboard
+  typing: Signal<boolean>;          // the page has it
   page: WebViewRef;
   drafts: Array<Draft>;
   newest: i32;                      // the last number given to a note
   changes: usize;                   // counted, to tell when typing stops
   opening: boolean;
-  saving: boolean;
+  going: String;                    // the path of the last note goTo() was asked for
+  busy: boolean;                    // see take()
 
   // Call it once, after App.create().
   static function create(): Notes {
@@ -57,10 +73,13 @@ export class Notes {
     const found = signal(Found({ query: "", notes: Array<Note>() }));
     const picked = signal(Option<String>.none);
     const open = signal(nothing("", ""));
+    const front = signal(false);
     const notes = new Notes({
       folder: folder, loaded: loaded, list: list, query: query, found: found, picked: picked,
-      open: open, problem: signal(""), conflict: signal(""), page: new WebViewRef(),
-      drafts: Array<Draft>(), newest: 0, changes: 0, opening: false, saving: false,
+      open: open, problem: signal(""), notice: signal(""),
+      rename: new Rename({ open: signal(false), file: "", name: signal(""), typing: signal(false), problem: signal("") }),
+      choosing: signal(false), front: front, typing: signal(false), page: new WebViewRef(),
+      drafts: Array<Draft>(), newest: 0, changes: 0, opening: false, going: "", busy: false,
     });
     effect(move (): void throws NotReady => list.set(try loaded.get()));
     // While a search runs, the list keeps what the one before it found.
@@ -73,7 +92,30 @@ export class Notes {
       if ((picked.get() ?? "") == "" && has(shown.notes, file)) picked.set(Option.some(file));
     });
     watch(move () => picked.get(), move (before, now): void => schedule(async move (): void => await notes.follow()));
+    // The note that was open when the app last ran, if it's still there.
+    const last = setting("note", "");
+    const before = last.peek();
+    if (before != "" && fs.exists(`${folder.peek()}/${before}`)) schedule(async move (): void => await notes.goTo(folder.peek(), copy before));
+    effect(move (): void => {
+      const { file } = open.get();
+      if (file != "") last.set(copy file);
+    });
+    // Another program may have changed the folder while its window was in front.
+    watch(move () => front.get(), move (before, now): void => {
+      if (now && !before) schedule(async move (): void => await notes.reread());
+    });
     return notes;
+  }
+
+  // The open note's file, or "" when none is open.
+  function file(): String {
+    const open = this.open.get();
+    return copy open.file;
+  }
+
+  // Whether a menu's command can run: not while a sheet waits for an answer.
+  function ready(): boolean {
+    return this.folder.get() != "" && !this.rename.open.get() && !this.choosing.get();
   }
 
   // The open note's title, or "" when none is open.
@@ -114,8 +156,13 @@ export class Notes {
     const notes = this;
     schedule(async move (): void => {
       const options = OpenDialogOptions({ title: "Choose a folder for your notes" });
-      match (await window.openDirectory(in options)) {
-        some(path) => await notes.openFolder(copy path);
+      notes.choosing.set(true);
+      const answer = await window.openDirectory(in options);
+      notes.choosing.set(false);
+      match (answer) {
+        some(path) => {
+          const opened = await notes.openFolder(copy path);
+        }
         none => {}
       }
     });
@@ -126,18 +173,191 @@ export class Notes {
     const path = `${documentsFolder()}/Notes`;
     const notes = this;
     match (attempt fs.createDirectories(path)) {
-      success => schedule(async move (): void => await notes.openFolder(copy path));
+      success => schedule(async move (): void => {
+        const opened = await notes.openFolder(copy path);
+      });
       failure(problem) => this.problem.set(`${path} can't be made: ${problem}`);
     }
   }
 
-  private async function openFolder(path: String): void {
-    if ((await this.settle()) != "") return;
+  // Opens a file the user opened with the app, and the folder it's in.
+  function openFile(path: String): void {
+    const slash = path.lastByteIndexOf("/") ?? path.lastByteIndexOf("\\") ?? 0;
+    const folder = path.copyBytes(0, slash);
+    const file = path.copyBytes(slash + 1, path.byteLength);
+    if (!file.endsWith(".md")) {
+      this.notice.set(`Notes opens only .md files, not ${file}.`);
+      return;
+    }
+    const notes = this;
+    schedule(async move (): void => {
+      if (folder == notes.folder.get()) {
+        if ((await notes.settle()) != "") return;
+        await notes.reread();   // the file may be new
+        await notes.goTo(copy folder, copy file);
+      } else if (await notes.openFolder(copy folder)) {
+        await notes.goTo(copy folder, copy file);
+      }
+    });
+  }
+
+  // Makes a note, and puts the cursor in it.
+  function add(): void {
+    const notes = this;
+    schedule(async move (): void => await notes.addNote());
+  }
+
+  private async function addNote(): void {
+    if ((await this.settle()) != "") return;   // the open note has to stay
+    const notes = this;
+    await this.take();
+    const folder = this.folder.get();
+    const into = copy folder;
+    const worker = thread.spawn(move (): Note throws String => { return try newNote(into); });
+    match (attempt await worker) {
+      success(note) => {
+        this.query.set("");
+        const list = this.list.get();
+        this.list.set(withChange(list, note));
+        await this.goTo(folder, copy note.file);
+        this.typing.set(true);
+      }
+      failure(problem) => this.notice.set(`A note can't be made in ${folder}: ${problem}`);
+    }
+    notes.busy = false;
+  }
+
+  // Opens the sheet that asks for a note's new name.
+  function askName(file: String): void {
+    const rename = this.rename;
+    rename.name.set(nameOf(file));
+    rename.problem.set("");
+    rename.file = file;
+    rename.typing.set(true);
+    rename.open.set(true);
+  }
+
+  // Gives the note the name in the sheet, which stays open if it won't do.
+  function takeName(): void {
+    const notes = this;
+    schedule(async move (): void => {
+      const problem = await notes.renameFile(copy notes.rename.file, notes.rename.name.get());
+      notes.rename.problem.set(copy problem);
+      if (problem == "") notes.rename.open.set(false);
+    });
+  }
+
+  private async function renameFile(file: String, name: String): String {
+    const unsaved = await this.settle();
+    if (unsaved != "") return unsaved;
+    const notes = this;
+    await this.take();
+    const folder = this.folder.get();
+    const before = copy file;
+    const worker = thread.spawn(move (): Note throws String => { return try renameNote(folder, before, name); });
+    let problem = "";
+    match (attempt await worker) {
+      success(note) => this.renamed(file, note);
+      failure(why) => problem = why;
+    }
+    notes.busy = false;
+    return problem;
+  }
+
+  private function renamed(before: String, note: Note): void {
+    for (const each of this.drafts) {
+      const draft = each;
+      if (draft.file == before) draft.file = copy note.file;
+    }
+    const list = this.list.get();
+    const others = withoutNote(list, before);
+    this.list.set(withChange(others, note));
+    const open = this.open.get();
+    if (open.file == before) this.open.set(Open({ file: copy note.file, note: open.note, problem: copy open.problem }));
+    if ((this.picked.get() ?? "") == before) this.picked.set(Option<String>.none);   // the new row is picked as it comes
+  }
+
+  // Moves a note's file to the trash, with its last changes in it.
+  function discard(file: String): void {
+    const notes = this;
+    schedule(async move (): void => {
+      if ((await notes.settle()) != "") return;
+      await notes.take();
+      match (attempt trash(`${notes.folder.get()}/${file}`)) {
+        success => notes.gone(copy file);
+        failure(error) => notes.notice.set(`${file} can't be moved to the trash: ${error.message}`);
+      }
+      notes.busy = false;
+    });
+  }
+
+  private function gone(file: String): void {
+    // Without its draft, a change on its way can't bring the file back.
+    let kept = Array<Draft>();
+    for (const draft of this.drafts) {
+      if (draft.file != file) kept.push(draft);
+    }
+    const notes = this;
+    notes.drafts = kept;
+    const list = this.list.get();
+    this.list.set(withoutNote(list, file));
+    const open = this.open.get();
+    if (open.file != file) return;
+    this.open.set(nothing("", ""));
+    this.picked.set(Option<String>.none);
+    this.typing.set(false);
+  }
+
+  // Reads the folder again, and the open note if it changed there. One with
+  // changes of its own stays, and so does one whose file is gone.
+  private async function reread(): void {
+    match (this.loaded.state()) {
+      ready => {}
+      loading => return;   // it's being read now
+      failed(_) => return;
+    }
+    const notes = this;
+    await this.take();
+    const folder = this.folder.get();
+    const where = copy folder;
+    const worker = thread.spawn(move (): Array<Note> throws String => { return try readNotes(where); });
+    match (attempt await worker) {
+      success(found) => {
+        this.list.set(copy found);
+        const open = this.open.get();
+        if (this.isStale(open, found)) {
+          const text = attempt await read(`${folder}/${open.file}`);
+          if (this.file() == open.file) this.show(folder, copy open.file, text);
+        }
+      }
+      failure(problem) => this.notice.set(`${folder} can't be read: ${problem}`);
+    }
+    notes.busy = false;
+  }
+
+  private function isStale(in open: Open, in found: Array<Note>): boolean {
+    for (const note of found) {
+      if (note.file != open.file) continue;
+      for (const draft of this.drafts) {
+        if (draft.note == open.note) return draft.text == draft.saved && draft.saved != note.body.text;
+      }
+      return true;   // it couldn't be shown the last time
+    }
+    return false;
+  }
+
+  // Whether it could: not while the open note can't be saved.
+  private async function openFolder(path: String): boolean {
+    if ((await this.settle()) != "") return false;
+    const notes = this;
+    await this.take();
     this.picked.set(Option<String>.none);
     this.open.set(nothing("", ""));
     this.list.set(Array<Note>());
     this.query.set("");
     this.folder.set(path);
+    notes.busy = false;
+    return true;
   }
 
   // Opens the picked note once the one before it is saved. One that can't be
@@ -167,6 +387,20 @@ export class Notes {
       }
     }
     notes.opening = false;
+  }
+
+  // Opens a note whose row may not be in the list yet: picking it now would
+  // find no row. The row is picked as it comes, since the note is open.
+  // `folder` is given, as `this.folder` keeps its old value until a change of
+  // it has gone through.
+  private async function goTo(folder: String, file: String): void {
+    const notes = this;
+    const path = `${folder}/${file}`;
+    notes.going = copy path;
+    const text = attempt await read(copy path);
+    if (notes.going != path) return;
+    this.picked.set(Option<String>.none);
+    this.show(folder, file, text);
   }
 
   private function show(folder: String, file: String, text: Result<String, String>): void {
@@ -228,14 +462,21 @@ export class Notes {
     return await this.save();
   }
 
-  // One at a time, or two saves of a note would take each other for another
-  // program. Not in a memo's load: a newer load would stop it halfway.
-  private async function save(): String {
+  // Waits for its turn with the folder; `busy = false` gives it up. Without
+  // turns, two saves of a note would take each other for another program, and
+  // a save during a rename would bring the old file back.
+  private async function take(): void {
     const notes = this;
-    while (notes.saving) {
+    while (notes.busy) {
       await delay(10);
     }
-    notes.saving = true;
+    notes.busy = true;
+  }
+
+  // Not in a memo's load: a newer load would stop it halfway.
+  private async function save(): String {
+    const notes = this;
+    await this.take();
     let problem = "";
     let more = true;
     while (more) {
@@ -247,7 +488,7 @@ export class Notes {
         none => more = false;
       }
     }
-    notes.saving = false;
+    notes.busy = false;
     this.problem.set(copy problem);
     return problem;
   }
@@ -281,7 +522,7 @@ export class Notes {
     const before = copy draft.file;
     draft.file = copy saved.file;
     const moved = saved.file != before;
-    if (moved) this.conflict.set(`Another program changed ${before}, so your text is now in ${saved.file}.`);
+    if (moved) this.notice.set(`Another program changed ${before}, so your text is now in ${saved.file}.`);
     if (draft.folder != this.folder.get()) return;   // the list is another folder's by now
     let list = this.list.get();
     for (const note of saved.notes) {

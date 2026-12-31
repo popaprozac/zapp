@@ -64,7 +64,11 @@ function show(text: string): void {
   lineBreak = text.includes("\r\n") ? "\r\n" : "\n";
   editor.setState(EditorState.create({ doc: text, extensions: [extensions, editing.of(text.length > longest ? readOnly : [])] }));
   editor.scrollDOM.scrollTop = 0;
+  if (document.hasFocus()) editor.focus();
 }
+
+// The app gives the page the keyboard, as for a new note; the text gets it from there.
+addEventListener("focus", () => editor.focus());
 
 zapp.signals.open.subscribe(async (next) => {
   if (next === note || next === 0) return;

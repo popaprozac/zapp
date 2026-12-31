@@ -1,6 +1,7 @@
 main.zs
 page.zs
 placeholder.zs
+rename.zs
 node_modules/
 build/
 web/dist/

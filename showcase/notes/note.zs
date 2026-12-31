@@ -1,6 +1,7 @@
 // A note is a .md file. This reads a folder of them, finds what the list shows
-// for each, and saves one without losing another program's changes. Nothing
-// here touches the window, so it can run on any thread.
+// for each, makes and renames them, and saves one without losing another
+// program's changes. Nothing here touches the window, so it can run on any
+// thread.
 @if(target.macos)
 import c from "copyfile.h";
 import fs from "std/fs";
@@ -54,6 +55,14 @@ export function withChange(in notes: Array<Note>, in changed: Note): Array<Note>
   return all;
 }
 
+export function withoutNote(in notes: Array<Note>, in file: String): Array<Note> {
+  let rest = Array<Note>();
+  for (const note of notes) {
+    if (note.file != file) rest.push(copy note);
+  }
+  return rest;
+}
+
 // By bytes, as fs.list sorts.
 function sortsBefore(in one: String, in other: String): boolean {
   let at: usize = 0;
@@ -62,6 +71,44 @@ function sortsBefore(in one: String, in other: String): boolean {
   }
   if (at == other.byteLength) return false;
   return at == one.byteLength || one.byteAt(at) < other.byteAt(at);
+}
+
+// Makes an empty note, "Untitled.md" or the first free name after it.
+export function newNote(in folder: String): Note throws String {
+  const file = freeName(folder, "Untitled", "");
+  try fs.writeText(`${folder}/${file}`, "");
+  return describe(file, "");
+}
+
+// Gives a note's file the name the user typed, unless another file has it.
+export function renameNote(in folder: String, in file: String, in typed: String): Note throws String {
+  const name = trimmed(typed, 0);
+  if (name == "") throw "A note needs a name.";
+  if (name.startsWith(".")) throw "A name can't start with a dot.";
+  // What Windows refuses, so the folder can go to any computer.
+  const refused = "/\\:*?\"<>|";
+  let at: usize = 0;
+  while (at < refused.byteLength) {
+    const mark = refused.copyBytes(at, at + 1);
+    if (name.contains(mark)) throw `A name can't have ${mark} in it.`;
+    at = at + 1;
+  }
+  const next = name.endsWith(".md") ? name : `${name}.md`;
+  if (next != file && try isTaken(folder, file, next)) throw `There is already a note named ${nameOf(next)}.`;
+  if (next != file) try fs.replace(`${folder}/${file}`, `${folder}/${next}`);
+  return noteIn(folder, next);
+}
+
+// Whether a file other than `file` has the name `next`. Most Macs and Windows
+// find a.md as A.md too, and then only the folder's list tells them apart.
+function isTaken(in folder: String, in file: String, in next: String): boolean throws String {
+  if (!fs.exists(`${folder}/${next}`)) return false;
+  if (lowerCase(file) != lowerCase(next)) return true;
+  const files = try fs.list(folder);
+  for (const each of files) {
+    if (each == next) return true;
+  }
+  return false;
 }
 
 export struct Saved {
@@ -78,7 +125,8 @@ export function saveNote(in folder: String, in file: String, in before: String, 
     try write(path, text);
     return Saved({ file: copy file, notes: Array<Note>(describe(file, text)) });
   }
-  const beside = conflictName(folder, file);
+  const conflict = `${nameOf(file)} (conflict`;
+  const beside = freeName(folder, conflict, ")");
   try write(`${folder}/${beside}`, text);
   return Saved({ file: copy beside, notes: Array<Note>(noteIn(folder, file), describe(beside, text)) });
 }
@@ -92,12 +140,13 @@ function holds(in path: String, in before: String, in text: String): boolean {
   }
 }
 
-function conflictName(in folder: String, in file: String): String {
-  const name = nameOf(file);
-  let free = `${name} (conflict).md`;
+// `name` and `ending`, or the first of these no file has: "Untitled.md",
+// "Untitled 2.md", or with ")" at the end "Kyoto (conflict 2).md".
+function freeName(in folder: String, in name: String, in ending: String): String {
+  let free = `${name}${ending}.md`;
   let number = 2;
   while (fs.exists(`${folder}/${free}`)) {
-    free = `${name} (conflict ${number}).md`;
+    free = `${name} ${number}${ending}.md`;
     number = number + 1;
   }
   return free;
@@ -163,8 +212,9 @@ export function lowerCase(in text: String): String {
   };
 }
 
-function nameOf(in file: String): String {
-  return file.copyBytes(0, file.byteLength - 3);   // without ".md"
+// A note's file name without ".md".
+export function nameOf(in file: String): String {
+  return file.copyBytes(0, file.byteLength - 3);
 }
 
 // "## Packing " is "Packing". "#packing" is a tag, not a heading, and stays.

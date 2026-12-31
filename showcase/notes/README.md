@@ -4,13 +4,24 @@ Markdown notes in a folder of plain `.md` files: a native list beside the open
 note, which is a page with [CodeMirror](https://codemirror.net).
 
 - **Choose a folder** on the first start, or use `Notes` in your Documents. The
-  app remembers it. The toolbar's folder button picks another.
+  app remembers it, the note that was open, and the window's size and place.
 - **The list** shows the folder's `.md` files by file name, not those in folders
   inside it. A note's first line is its title, and the next line is under it.
 - **Pick a note** and write. It's saved half a second after you stop, and before
   another note opens, the folder changes, or the window closes.
+- **Make, rename and trash notes** from the File menu, or with a right click in
+  the list. A rename changes the file's name; the title is the note's first line.
+- **Open an `.md` file** with the app from the desktop. It shows the folder the
+  file is in, and remembers that one from then on.
 - **Search** every note's text as you type. The list shows the notes that have
   it, each with its line. The open note stays open, in the list or not.
+
+| Command | Mac | Elsewhere |
+|---|---|---|
+| New Note | Command-N | Ctrl+N |
+| Choose Folder… | Command-O | Ctrl+O |
+| Rename… | Shift-Command-R | Ctrl+Shift+R |
+| Move to Trash | Shift-Command-Delete | Ctrl+Shift+Backspace |
 
 ## From a key press to the file
 
@@ -40,6 +51,19 @@ the folder, a file's name, the other notes, or a way to open a file.
 There's no index. With 5,000 notes (21 MB) on an M-series Mac, the list had its
 answer 7 to 35 ms after the text changed.
 
+## From the menu to a new note
+
+1. `menus.zs` has the menu bar. New Note calls `Notes.add`, as the toolbar's
+   button does.
+2. `Notes.addNote` saves the open note first. If that fails, it stays open and
+   there's no new one.
+3. It takes its turn with the folder (`take`), so no save or rename is halfway,
+   and `newNote` in `note.zs` makes the file on a thread of its own.
+4. The note opens with the cursor in it, and the list picks its row once it has
+   one.
+
+Rename and Move to Trash go the same way. A trashed note has your last changes.
+
 ## What a save does when it can't go as usual
 
 - **Another program changed the file:** that change stays, and your text goes
@@ -62,18 +86,24 @@ way first.
 - A search takes A to Z in upper and lower case for the same letter, but not É
   and é. It finds a change once that's saved.
 - Every note's text is in memory twice, the second time in lower case.
-- The list doesn't notice files added while the app is open.
+- The folder is read again when the window comes to the front, not while it's
+  there. An open note that another program changed is then shown anew, unless it
+  has changes of its own.
+- No key puts the cursor in the search field: Zapp's `ToolbarSearch` can't take
+  it yet.
 - A file with both kinds of line ending gets Windows ones on its first change.
 
 ## The files
 
 | File | What it is |
 |---|---|
-| `note.zs` | Reads a folder of notes, finds each one's title and preview, and saves one. |
+| `note.zs` | Reads a folder of notes, finds each one's title and preview, and makes, renames and saves one. |
 | `search.zs` | Finds the notes with some text in them, and the line it's in. |
 | `notes.zs` | The state: the folder, its notes, the search, the open one and what isn't saved, and what changes them. |
 | `copyfile.h.zd` | Tells Z about the one C function `note.zs` calls. |
 | `main.zx` | The window: the toolbar, the list, and what's beside it. |
+| `menus.zs` | The menu bar, and the menu of a note in the list. |
+| `rename.zx` | The sheet that asks for a note's new name. |
 | `placeholder.zx` | What shows while no note is open. |
 | `page.zx` | The open note, `<NotePage notes={notes} />`: the page with its bridge. |
 | `web/` | The page, in TypeScript: `index.html`, `app.ts` and `style.css`. |

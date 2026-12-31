@@ -2,7 +2,7 @@ import fs from "std/fs";
 import process from "std/process";
 import { target } from "std/target";
 import { expect, fail } from "std/test";
-import { Note, Saved, describe, readNotes, saveNote, withChange } from "../note.zs";
+import { Note, Saved, describe, newNote, readNotes, renameNote, saveNote, withChange, withoutNote } from "../note.zs";
 
 test "the first line is the title, and the next is the preview" {
   const note = describe("Kyoto.md", "Trip to Kyoto\nBook the train\nHotel");
@@ -227,4 +227,71 @@ test "a changed note takes its old place, and a new one goes in by file name" {
   const d = describe("d.md", "D");
   const last = withChange(notes, d);
   expect(last[2].title).toEqual("D");
+}
+
+test "a note taken out leaves the others in their order" {
+  const notes = Array<Note>(describe("a.md", "A"), describe("b.md", "B"), describe("c.md", "C"));
+  const rest = withoutNote(notes, "b.md");
+  expect(rest.length).toEqual(2);
+  expect(rest[0].file).toEqual("a.md");
+  expect(rest[1].file).toEqual("c.md");
+}
+
+function made(in folder: String): String {
+  match (attempt newNote(folder)) {
+    success(note) => return copy note.file;
+    failure(problem) => return problem;
+  }
+}
+
+test "a new note is empty, and never takes another's name" {
+  const folder = oneNote();
+  expect(made(folder)).toEqual("Untitled.md");
+  expect(made(folder)).toEqual("Untitled 2.md");
+  expect(textOf(`${folder}/Untitled.md`)).toEqual("");
+  expect(filesIn(folder)).toEqual("Untitled 2.md, Untitled.md, a.md");
+}
+
+// The note's new file, or why it kept its old one.
+function renamed(in folder: String, in file: String, in name: String): String {
+  match (attempt renameNote(folder, file, name)) {
+    success(note) => return copy note.file;
+    failure(problem) => return problem;
+  }
+}
+
+test "a note takes a new name with its text, typed with .md or without" {
+  const folder = oneNote();
+  expect(renamed(folder, "a.md", "  Trip to Kyoto ")).toEqual("Trip to Kyoto.md");
+  expect(renamed(folder, "Trip to Kyoto.md", "京都.md")).toEqual("京都.md");
+  expect(filesIn(folder)).toEqual("京都.md");
+  expect(textOf(`${folder}/京都.md`)).toEqual("before");
+}
+
+test "a name can change only its capitals, or not at all" {
+  const folder = oneNote();
+  expect(renamed(folder, "a.md", "A")).toEqual("A.md");
+  expect(renamed(folder, "A.md", "A")).toEqual("A.md");
+  expect(filesIn(folder)).toEqual("A.md");
+}
+
+test "a rename never takes another file's place" {
+  const folder = oneNote();
+  match (attempt fs.writeText(`${folder}/b.md`, "other")) {
+    success => {}
+    failure(problem) => fail(problem);
+  }
+  expect(renamed(folder, "a.md", "b")).toEqual("There is already a note named b.");
+  expect(textOf(`${folder}/a.md`)).toEqual("before");
+  expect(textOf(`${folder}/b.md`)).toEqual("other");
+}
+
+test "a name that can't be a file's is refused" {
+  const folder = oneNote();
+  expect(renamed(folder, "a.md", " ")).toEqual("A note needs a name.");
+  expect(renamed(folder, "a.md", ".a")).toEqual("A name can't start with a dot.");
+  expect(renamed(folder, "a.md", "../a")).toEqual("A name can't start with a dot.");
+  expect(renamed(folder, "a.md", "b/a")).toEqual("A name can't have / in it.");
+  expect(renamed(folder, "a.md", "b\\a")).toEqual("A name can't have \\ in it.");
+  expect(filesIn(folder)).toEqual("a.md");
 }

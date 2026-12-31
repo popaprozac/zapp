@@ -32,5 +32,5 @@ export function NotePage(props: NotePageProps): View {
       }),
     ),
   });
-  return <WebView entry="web/index.html" ref={notes.page} bridge={bridge} inspectable={!build.release} />;
+  return <WebView entry="web/index.html" ref={notes.page} focused={notes.typing} bridge={bridge} inspectable={!build.release} />;
 }
