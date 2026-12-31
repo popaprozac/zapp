@@ -1,0 +1,45 @@
+@thread(main);
+
+// A chat app: one window with a native toolbar over the open room's messages,
+// which are a web page. Both show the state in chat.zs.
+import { App, Icon, ImageSource, WebViewRef } from "zapp";
+import { Toolbar, ToolbarButton, ToolbarItem, Window } from "zapp/window";
+import { Chat } from "./chat.zs";
+import { ChatPage } from "./page.zs";
+
+function run(): i32 {
+  let app = App.create();
+  const chat = Chat.create();
+  const page = new WebViewRef();
+  app.open(
+    <Window
+      title={(): String => {
+        const { name } = chat.open.get();
+        return name == "" ? "Chat" : name;
+      }}
+      width={760}
+      height={620}
+      minWidth={420}
+      minHeight={320}
+      toolbar={Toolbar({
+        content: Array<ToolbarItem>(
+          ToolbarItem.flexibleSpace,
+          // Loading the page again opens a new connection.
+          ToolbarItem.button(ToolbarButton({
+            label: () => "Reconnect",
+            icon: () => ImageSource.icon(Icon.refresh),
+            enabled: move (): boolean => chat.offline.get(),
+            onPress: move (): void => page.reload(),
+          })),
+        ),
+      })}
+    >
+      <ChatPage chat={chat} page={page} />
+    </Window>
+  );
+  return app.run();   // until the window closes
+}
+
+export function main(): i32 {
+  return run();
+}

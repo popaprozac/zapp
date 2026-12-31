@@ -1,0 +1,16 @@
+[
+  {
+    "welcome": {
+      "rooms": [{ "id": "engine", "name": "Engine Room" }, { "id": "deck", "name": "Deck and Paint" }],
+      "messages": [
+        { "id": 1, "room": "engine", "author": "Tove", "text": "Morning.", "at": 1798693200000 },
+        { "id": 2, "room": "deck", "author": "Odile", "text": "Wet paint.", "at": 1798693260000 }
+      ]
+    },
+    "message": null
+  },
+  {
+    "welcome": null,
+    "message": { "id": 3, "room": "engine", "author": "Åse 京", "text": "<b>PORT</b> & \"starboard\"\n👏", "at": 1798693320123 }
+  }
+]

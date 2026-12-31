@@ -1,0 +1,34 @@
+@thread(main);
+
+// The open room's messages: the page in web/. It carries the connection to the
+// server too, since Z has no networking yet.
+import { build } from "std/build";
+import { View, WebView, WebViewRef } from "zapp";
+import { Bridge, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
+import { Chat, ServerEvent } from "./chat.zs";
+
+export struct ChatPageProps {
+  chat: Chat;
+  page: WebViewRef;
+}
+
+export function ChatPage(props: ChatPageProps): View {
+  const chat = props.chat;
+  // All the page can reach: the open room, to read, and what the server sent,
+  // to pass on.
+  const bridge = Bridge({
+    name: "chat",
+    signals: Array<BridgeSignal>(BridgeSignal.memo("room", chat.open), BridgeSignal.read("offline", chat.offline)),
+    commands: Array<BridgeCommand>(
+      BridgeCommand.sync("heard", move (in event: ServerEvent): Nothing throws Nothing => {
+        chat.heard(in event);
+        return Nothing();
+      }),
+      BridgeCommand.sync("lost", move (in input: Nothing): Nothing throws Nothing => {
+        chat.lost();
+        return Nothing();
+      }),
+    ),
+  });
+  return <WebView entry="web/index.html" bridge={bridge} ref={props.page} inspectable={!build.release} />;
+}
