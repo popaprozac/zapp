@@ -129,6 +129,9 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   selected tracks, a double click opens one, and a row drags to a new place.
   Its `onKey` loves the selected tracks with Space and removes them with
   Delete, and the heart and the buttons have a `tooltip`.
+- **Table**: 1,000 songs in a `Table` with five columns. A click on a title
+  sorts by it, and another turns the order around; the songs are sorted in
+  the window's own `sorted`. One column's cells are hearts to press.
 - **Images**: a picture the app ships (`images/dunes.png`) scaled to fit,
   fill, and stretch a square, and system icons at a font's size and in a
   color. Star switches one icon for another.
