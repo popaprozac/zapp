@@ -6,8 +6,9 @@ no title bar.
 
 The countdown keeps the time a task ends, so it's right after the computer
 slept. When a task's time is up, a notification says so, and its card waits for
-**Done** or five more minutes. macOS asks about notifications as you start the
-first task; clicking one brings the window forward. **Skip** sends it to the end of the queue with the time it has left.
+**Done** or five more minutes. **Skip** sends a task to the end of the queue with
+the time it has left. macOS asks whether Focus may send notifications as you
+start the first task.
 
 **Add a task** opens a card for its title and length. Pressing a task's title in
 the queue opens the same card to change or delete it. Return saves, and Esc
@@ -32,7 +33,8 @@ Command is Ctrl on Windows and Linux, and Option is Alt.
 The menu bar shows the time left. Clicking it opens the window, brings it
 forward, or closes it when it's in front; right-click it to pause, finish the
 task, keep the window on top, or quit. Closing the window leaves the app running
-there, so it still tells you when time is up.
+there, so it still tells you when time is up. Most of the little CPU time it
+uses goes to macOS redrawing that text each second.
 
 The queue is saved as it changes, and a running task goes on after the app
 quits. The first tasks are samples.
