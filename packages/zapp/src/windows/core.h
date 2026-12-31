@@ -49,6 +49,8 @@ typedef struct {
   void *item, *slot;       // a list row's: WinUI's item, and the canvas in it
   int32_t *rows;           // a list's items by row, as Z has them
   int32_t row_count, row_last, chosen;
+  int32_t row;             // a list's row: which of the list's numbers it shows
+  bool several;            // a list's rows can be selected at once
   bool dragged;            // the user moved a row, which Z is told of
   void *host, *shade;      // a popover's flyout or a sheet's popup, and what a sheet covers the rest with
   int32_t edge_side, before;   // and the view that had the focus before
@@ -1029,6 +1031,11 @@ static inline void zapp_frame(int32_t window, int32_t view, float x, float y, fl
   if (!v) return;
   v->x = x; v->y = y; v->width = width; v->height = height;
   win_element_place(v);
+  if (v->slot) {   // a list's row is as tall as what's in it
+    IFrameworkElement *slot = WIN_AS(IFrameworkElement, v->slot);
+    if (slot) slot->v->put_Height(slot, height);
+    win_release(slot);
+  }
   win_webs_place(w, false);
   if (!win_presents(v->kind)) return;
   win_present_open(w, view);

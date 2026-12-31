@@ -10,7 +10,8 @@ enum {
   ZAPP_PRESSED,       // a button
   ZAPP_EDITED,        // a field; its text is zapp_event_text
   ZAPP_SUBMITTED,     // Return in a field with ZAPP_SUBMITS
-  ZAPP_PICKED,        // a control's value: zapp_event_number, a stepper's 1 or -1, -1 for none
+  ZAPP_PICKED,        // a control's value: zapp_event_number, a stepper's 1 or -1, -1 for none. A list with
+                      // any number of rows selected: ask zapp_rows_picked
   ZAPP_POINTED,       // the pointer went down on a pressable, or moved while it holds it: zapp_event_number and
                       // zapp_event_place are how far right and down of there, zapp_event_time when, in seconds
   ZAPP_LET_GO,        // and it was let go, after that press's ZAPP_PRESSED
@@ -18,6 +19,7 @@ enum {
   ZAPP_ROW,           // a list shows its row zapp_event_number: call zapp_add for it
   ZAPP_ROW_GONE,      // that view's row went off screen, or is another now
   ZAPP_ROW_MOVED,     // the user dragged row zapp_event_number to zapp_event_place
+  ZAPP_ROW_OPENED,    // a double click on row zapp_event_number, or Return; 1 when that did something
   ZAPP_DEFAULT,       // Return that no control took, in that popover or sheet, or -1
   ZAPP_DISMISSED,     // the user closed that popover, or wants that sheet closed
   ZAPP_TICK,          // a frame is about to be drawn, at zapp_event_number seconds
@@ -71,7 +73,8 @@ enum {
 
 // What zapp_set sets. ZAPP_ALIGN: 0 center, 1 start, 2 end. ZAPP_FILLS, how an
 // image fills its frame: 0 its own size, 1 the frame's, 2 all of it with its
-// shape kept, 3 over the whole frame. ZAPP_DRAGS is a list's rows. ZAPP_EDGE is
+// shape kept, 3 over the whole frame. ZAPP_DRAGS is a list's rows. A
+// list's ZAPP_SELECTABLE is 1 for one row, or 2 for any number. ZAPP_EDGE is
 // the side of its parent a popover opens on: 0 above, 1 below, 2 left, 3 right.
 // ZAPP_CHECKED is what a screen reader says of a ZAPP_PRESS_CHECK or _SWITCH,
 // and whether what a ZAPP_PRESS_OPENS opens is open. ZAPP_ABOVE has a view over

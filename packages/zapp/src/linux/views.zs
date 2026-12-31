@@ -8,7 +8,7 @@ import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, picked, presenterOf, t
 import gnome from "./gnome.h";
 import { askMenu, modifiersFrom } from "./menus.zs";
 import { dropPage, hideLayer } from "./pages.zs";
-import { changeRows, fillRow, leaveRow, makeList, nameRow, selectRows } from "./rows.zs";
+import { changeRows, fillRow, leaveRow, makeList, nameRow, selectRows, setTall } from "./rows.zs";
 import { pathOf } from "./system.zs";
 import { canvas, measure, whole } from "./windows.zs";
 
@@ -211,6 +211,10 @@ function pressable(window: i32, view: i32, role: gnome.GtkAccessibleRole): gnome
   gnome.gtk_widget_add_controller(made, move over);
   // GTK asks the last one added first, and this tells of the end after the click.
   const drag = gnome.gtk_gesture_drag_new();
+  // The click is the pressable's alone, as on GTK's buttons: a list's row
+  // around it isn't selected by one, or opened by two.
+  const click = gnome.gtk_gesture_click_new();
+  gnome.gtk_gesture_group(drag, click);
   gnome.gtk_gesture_drag_on_drag_begin(drag, move (self, x, y) => {
     match (viewAt(window, view)) {
       some(found) => {
@@ -230,8 +234,8 @@ function pressable(window: i32, view: i32, role: gnome.GtkAccessibleRole): gnome
   gnome.gtk_gesture_drag_on_drag_update(drag, move (self, x, y) => pointed(window, view, self, false));
   gnome.gtk_gesture_drag_on_drag_end(drag, move (self, x, y) => pointed(window, view, self, true));
   gnome.gtk_widget_add_controller(made, move drag);
-  const click = gnome.gtk_gesture_click_new();
   gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => {
+    if (times > 1) gnome.gtk_gesture_set_state(self, gnome.GTK_EVENT_SEQUENCE_CLAIMED);
     match (viewAt(window, view)) {
       some(own) => { const took = gnome.gtk_widget_grab_focus(own.outer); }   // as a click on GTK's own buttons does
       none => {}
@@ -242,6 +246,7 @@ function pressable(window: i32, view: i32, role: gnome.GtkAccessibleRole): gnome
     match (viewAt(window, view)) {
       some(own) => {
         const inside = gnome.gtk_widget_contains(own.outer, x, y) != 0;
+        if (inside) gnome.gtk_gesture_set_state(self, gnome.GTK_EVENT_SEQUENCE_CLAIMED);
         mark(window, view, names.ZAPP_DOWN, false);
         if (inside) pressed(window, view);
       }
@@ -790,7 +795,7 @@ function setPart(window: i32, number: i32, view: LinuxView, what: i32, value: i3
   }
   if (what == names.ZAPP_SELECTABLE) {
     if (own.kind == names.ZAPP_TEXT) gnome.gtk_label_set_selectable(outer, value);
-    if (own.kind == names.ZAPP_LIST && value != 0) selectRows(window, number, own);
+    if (own.kind == names.ZAPP_LIST && value != 0) selectRows(window, number, own, value == 2);
   }
   if (what == names.ZAPP_CHECKED) gnome.gtk_accessible_update_flag(outer, own.kind == names.ZAPP_PRESS_OPENS ? gnome.GTK_ACCESSIBLE_STATE_EXPANDED : gnome.GTK_ACCESSIBLE_STATE_CHECKED, value);
   if (what == names.ZAPP_SUBMITS) own.submits = value != 0;
@@ -1006,7 +1011,9 @@ export function zapp_scroll_bar(window: i32, view: i32): f32 {
       let tall = gnome.gtk_adjustment_get_upper(scrollOf(in own));
       const rows = copy own.model;
       match (rows) {
-        some(model) => tall = f64(gnome.g_list_model_get_n_items(model)) * f64(whole(own.grabbed));   // GTK finds out later
+        some(model) => {   // GTK finds out later
+          if (own.grabbed > 0 || tall == 0) tall = f64(gnome.g_list_model_get_n_items(model)) * f64(own.grabbed > 0 ? whole(own.grabbed) : 24);
+        }
         none => {}
       }
       if (tall < f64(own.height) + 1) return 0;
@@ -1080,6 +1087,7 @@ export function zapp_frame(number: i32, view: i32, x: f32, y: f32, width: f32, h
             return;
           }
           if (sized) resizeAround(in window, in own);
+          if (sized && own.row >= 0) setTall(own.row, height);
           const canvas = gnome.gtk_widget_get_parent(own.outer);
           if (canvas != null) gnome.gtk_widget_queue_allocate(canvas);
         }

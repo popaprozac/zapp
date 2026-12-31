@@ -9,7 +9,7 @@ import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
 import { MoveTarget } from "../navigation.zs";
 import { dragPane, paneWidths } from "../split.zs";
@@ -148,13 +148,43 @@ class ScreenStack {
 // A list's rows on screen, by their containers.
 @thread(main)
 class ListRows {
-  height: f32;
+  height: f32;     // each one's; 0: setRowHeight says
+  several: boolean;   // can be selected at once
   count: usize;    // all of them
   shown: Array<usize>;
   row: @thread(main) (index: usize, container: ViewId) => void;
   resized: @thread(main) (container: ViewId) => void;
   removed: @thread(main) (container: ViewId) => void;
+  opened: Option<@thread(main) (index: usize) => void>;
   moved: Option<@thread(main) (index: usize, to: usize) => void>;
+}
+
+// How tall a row is until setRowHeight says.
+const newRowHeight: f32 = 24;
+
+// The rows of a list that are selected.
+@thread(main)
+function pickedRows(window: i32, list: i32): Array<RowSpan> {
+  let rows = Array<RowSpan>();
+  let next: i32 = 0;
+  while (true) {
+    let at: i32;
+    const count = native.zapp_rows_picked(window, list, next, out at);
+    if (count <= 0) return rows;
+    rows.push(RowSpan({ at: usize(at), count: usize(count) }));
+    next = at + count;
+  }
+  return rows;
+}
+
+function sameRows(in some: Array<RowSpan>, in others: Array<RowSpan>): boolean {
+  if (some.length != others.length) return false;
+  let index: usize = 0;
+  while (index < some.length) {
+    if (some[index].at != others[index].at || some[index].count != others[index].count) return false;
+    index = index + 1;
+  }
+  return true;
 }
 
 // What a split leaves between two panes: a line, with room for the mouse. A
@@ -305,6 +335,23 @@ export class SharedWindow implements NativeWindow {
           const moved = rows.moved;
           match (moved) {
             some(tell) => tell(usize(native.zapp_event_number()), usize(native.zapp_event_place()));
+            none => {}
+          }
+        }
+        none => {}
+      }
+      return 0;
+    }
+    if (kind == names.ZAPP_ROW_OPENED) {
+      const list = this.views[index].list;
+      match (list) {
+        some(rows) => {
+          const opened = rows.opened;
+          match (opened) {
+            some(tell) => {
+              tell(usize(native.zapp_event_number()));
+              return 1;
+            }
             none => {}
           }
         }
@@ -735,7 +782,9 @@ export class SharedWindow implements NativeWindow {
 
   private function placeRow(rows: ListRows, row: usize, list: usize): void {
     const inside = this.widthIn(list) - rowPadding;
-    this.place(row, Frame({ x: 0, y: 0, width: inside > 0 ? inside : 0, height: rows.height }));
+    const own = this.views[row].frame.height;
+    const height = rows.height > 0 ? rows.height : own > 0 ? own : newRowHeight;
+    this.place(row, Frame({ x: 0, y: 0, width: inside > 0 ? inside : 0, height: height }));
   }
 
   // How wide what a scroll or a list holds is: all of it, but for a scroll bar
@@ -1632,18 +1681,56 @@ export class SharedWindow implements NativeWindow {
     native.zapp_scroll_to(this.window, i32(scroll.index), y);
   }
 
-  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
-    const id = this.control(parent, names.ZAPP_LIST, move (value: f64): void => selected(value >= 0 ? Option.some(usize(value)) : Option.none));
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
+    const id = this.add(i32(parent.index), names.ZAPP_LIST);
     let list = this.views[id.index];
-    list.list = Option.some(new ListRows({ height: rowHeight, count: 0, shown: Array<usize>(), row: row, resized: resized, removed: removed, moved: moved }));
+    const window = this.window;
+    const number = i32(id.index);
+    const several = selection == RowSelection.several;
+    list.picked = Option.some(move (value: f64): void => {
+      let rows = Array<RowSpan>();
+      if (several) rows = pickedRows(window, number);
+      else if (value >= 0) rows.push(RowSpan({ at: usize(value), count: 1 }));
+      selected(in rows);
+    });
+    list.list = Option.some(new ListRows({ height: rowHeight, several: several, count: 0, shown: Array<usize>(), row: row, resized: resized, removed: removed, opened: opened, moved: moved }));
     const look = rowLook(rowHeight);
     native.zapp_style(this.window, i32(id.index), look);
-    if (selectable) this.set(id, names.ZAPP_SELECTABLE, 1);
+    if (selection != RowSelection.none) this.set(id, names.ZAPP_SELECTABLE, several ? 2 : 1);
     match (in moved) {
       some(tell) => this.set(id, names.ZAPP_DRAGS, 1);
       none => {}
     }
     return id;
+  }
+
+  function setRowHeight(container: ViewId, height: f32): void {
+    if (this.views[container.index].frame.height == height) return;
+    this.place(container.index, Frame({ x: 0, y: 0, width: this.views[container.index].frame.width, height: height }));
+  }
+
+  function selectRows(list: ViewId, in rows: Array<RowSpan>): void {
+    const found = this.views[list.index].list;
+    const view = i32(list.index);
+    match (found) {
+      some(all) => {
+        if (!all.several) {
+          // Rows that came or went moved the selected one: always said again.
+          const row = rows.length > 0 ? f64(rows[0].at) : -1.0;
+          let shown = this.views[list.index];
+          shown.value = row;
+          native.zapp_number(this.window, view, names.ZAPP_VALUE, row);
+          return;
+        }
+        const picked = pickedRows(this.window, view);
+        if (sameRows(in rows, in picked)) return;   // or Shift would forget where it starts
+        native.zapp_rows_mark(this.window, view, 0, i32(all.count), 0);
+        for (const span of rows) {
+          native.zapp_rows_mark(this.window, view, i32(span.at), i32(span.count), 1);
+        }
+      }
+      none => {}
+    }
   }
 
   function updateRows(list: ViewId, in changes: Array<RowChange>): void {
@@ -1933,18 +2020,6 @@ export class SharedWindow implements NativeWindow {
         if (index >= pages.layers.length) return;
         this.setValue(ViewId({ index: pages.bar }), f64(index));
         this.showTab(view.index);
-        return;
-      }
-      none => {}
-    }
-    const list = this.views[view.index].list;
-    match (list) {
-      some(rows) => {
-        // Rows that came or went moved the selected one: always said again.
-        const row = index < rows.count ? f64(index) : -1.0;
-        let shown = this.views[view.index];
-        shown.value = row;
-        native.zapp_number(this.window, i32(view.index), names.ZAPP_VALUE, row);
         return;
       }
       none => {}

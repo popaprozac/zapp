@@ -237,10 +237,11 @@ function paint(in color: Color, dark: boolean): String {
   }
 }
 
-// A list's rows. WinUI's own are at least 40 points tall.
+// A list's rows, each as tall as what's in it with a height of 0. WinUI's own
+// are at least 40 points tall.
 export function rowLook(height: f32): String {
-  const tall = `${f64(height)}`;
-  return `<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">${setter("MinHeight", copy tall)}${setter("Height", tall)}${setter("HorizontalContentAlignment", "Stretch")}${setter("VerticalContentAlignment", "Stretch")}</Style>`;
+  const tall = height > 0 ? `${f64(height)}` : "NaN";
+  return `<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">${setter("MinHeight", height > 0 ? copy tall : "0")}${setter("Height", tall)}${setter("HorizontalContentAlignment", "Stretch")}${setter("VerticalContentAlignment", "Stretch")}</Style>`;
 }
 
 function style(target: String, base: String, setters: String): String {

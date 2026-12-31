@@ -1,0 +1,198 @@
+// A List in the macOS window. Windows are built but never ordered front.
+import { expect } from "std/test";
+import { thread } from "std/thread";
+import WebKit from "WebKit/WebKit.h";
+import { Runtime, RuntimeOptions } from "signals";
+import { MacWindow } from "../src/macos/views.zs";
+import { View, WindowTree } from "../src/mount.zs";
+import { List, Pressable, Row, Spacer, Text } from "../src/view.zs";
+import { Window } from "../src/window.zs";
+import { specOf } from "../src/zapp.zs";
+import { Log } from "./recording.zs";
+
+@thread(main)
+function tableIn(in view: WebKit.NSView): WebKit.NSTableView | null {
+  if (view instanceof WebKit.NSTableView) return view;
+  let index: usize = 0;
+  while (index < view.subviews.count) {
+    const inner = view.subviews.objectAtIndex(index);
+    if (inner instanceof WebKit.NSView) {
+      const found = tableIn(inner);
+      if (found != null) return found;
+    }
+    index = index + 1;
+  }
+  return null;
+}
+
+@thread(main)
+function labelsIn(in view: WebKit.NSView, inout found: Array<WebKit.NSView>): void {
+  if (view instanceof WebKit.NSTextField) found.push(view);
+  let index: usize = 0;
+  while (index < view.subviews.count) {
+    const inner = view.subviews.objectAtIndex(index);
+    if (inner instanceof WebKit.NSView) labelsIn(inner, inout found);
+    index = index + 1;
+  }
+}
+
+@thread(main)
+function press(in table: WebKit.NSTableView, in characters: String, code: u16): void {
+  const event = WebKit.NSEvent.keyEventWithType(WebKit.NSEventTypeKeyDown, location: WebKit.NSMakePoint(0, 0),
+    modifierFlags: WebKit.NSEventModifierFlagCapsLock ^ WebKit.NSEventModifierFlagCapsLock,
+    timestamp: 0, windowNumber: 0, context: null, characters: characters, charactersIgnoringModifiers: characters,
+    isARepeat: false, keyCode: code);
+  if (event != null) table.keyDown(event);
+}
+
+function joined(in keys: Array<String>): String {
+  let all = "";
+  for (const key of keys) {
+    all = all == "" ? copy key : `${all} ${key}`;
+  }
+  return all;
+}
+
+@thread(main)
+test "a macOS list's rows are as tall as their content, any number are selected, and Return opens one" {
+  const options = Window({ title: () => "", width: 300, height: 400, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const rt = new Runtime(RuntimeOptions());
+  let log = new Log({ lines: Array<String>() });
+  const items = rt.signal(Array<String>("a", "b\nb", "c", "d\nd\nd"));
+  const picked = rt.signal(Array<String>("c"));
+  const content: View = List<String>({
+    items: move () => items.get(),
+    key: (in item: String): String => copy item,
+    row: (item: @thread(main) () => String): View => Text({ value: move (): String => item() }),
+    selections: picked,
+    onOpen: move (in key: String): void => log.add(copy key),
+  });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  tree.start();
+  rt.flush();
+  tree.arrange();
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  const root = native.contentView;
+  if (root == null) return;
+  const table = tableIn(root);
+  expect(table != null).toEqual(true);
+  if (table == null) return;
+  table.layoutSubtreeIfNeeded();
+
+  const one = table.rectOfRow(0).size.height;
+  const two = table.rectOfRow(1).size.height;
+  const three = table.rectOfRow(3).size.height;
+  expect(two - one > 10).toEqual(true);
+  expect(three - two == two - one).toEqual(true);
+  // The key the signal starts with has its row selected.
+  expect(table.selectedRowIndexes.count).toEqual(usize(1));
+  expect(table.selectedRow).toEqual(2);
+
+  // The user's own selection lands in the signal, in the rows' order.
+  let rows = WebKit.NSMutableIndexSet.new();
+  rows.addIndex(3);
+  rows.addIndex(0);
+  table.selectRowIndexes(rows, byExtendingSelection: false);
+  rt.flush();
+  let keys = picked.peek();
+  expect(joined(in keys)).toEqual("a d\nd\nd");
+
+  // The app's own lands in the table, and Return opens it.
+  picked.set(Array<String>("b\nb"));
+  rt.flush();
+  expect(table.selectedRow).toEqual(1);
+  press(in table, "\r", 36);
+  const opened = log.take();
+  expect(opened).toEqual("b\nb");
+}
+
+@thread(main)
+test "a click on a Pressable in a macOS list's row is the Pressable's; beside it, the row's" {
+  const options = Window({ title: () => "", width: 300, height: 400, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const rt = new Runtime(RuntimeOptions());
+  const content: View = List<String>({
+    items: () => Array<String>("a"),
+    key: (in item: String): String => copy item,
+    row: (item: @thread(main) () => String): View => Row({
+      children: Array<View>(Pressable({ onPress: (): void => {}, content: (state) => Text({ value: () => "press" }) }), Text({ value: () => "beside" })),
+    }),
+  });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  tree.start();
+  rt.flush();
+  tree.arrange();
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  if (native == null) return;
+  const root = native.contentView;
+  if (root == null) return;
+  const table = tableIn(root);
+  if (table == null) return;
+  table.layoutSubtreeIfNeeded();
+  let found = Array<WebKit.NSView>();
+  labelsIn(table, inout found);
+  expect(found.length).toEqual(usize(2));
+  expect(table.validateProposedFirstResponder(found[0], forEvent: null)).toEqual(true);
+  expect(table.validateProposedFirstResponder(found[1], forEvent: null)).toEqual(false);
+}
+
+@thread(main)
+test "a fast scroll upward through rows of different heights moves them by what was scrolled" {
+  const options = Window({ title: () => "", width: 300, height: 400, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const rt = new Runtime(RuntimeOptions());
+  let all = Array<String>();
+  let at: usize = 0;
+  while (at < 1000) {
+    let text = `${at}`;
+    let line: usize = 0;
+    while (line < at * 37 % 5) {
+      text = `${text}\nline`;
+      line = line + 1;
+    }
+    all.push(text);
+    at = at + 1;
+  }
+  const items = rt.signal(all);
+  const content: View = List<String>({
+    items: move () => items.get(),
+    key: (in item: String): String => copy item,
+    row: (item: @thread(main) () => String): View => Text({ value: move (): String => item() }),
+  });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  tree.start();
+  rt.flush();
+  tree.arrange();
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  if (native == null) return;
+  const root = native.contentView;
+  if (root == null) return;
+  const table = tableIn(root);
+  if (table == null) return;
+  const scroll = table.enclosingScrollView;
+  if (scroll == null) return;
+  const clip = scroll.contentView;
+  table.scrollRowToVisible(900);
+  native.layoutIfNeeded();
+  native.layoutIfNeeded();
+  let jumps: i32 = 0;
+  let steps: i32 = 0;
+  while (steps < 150) {
+    const shown = table.rowsInRect(clip.bounds);
+    const row = isize(shown.location + shown.length / 2);
+    const before = table.rectOfRow(row).origin.y - clip.bounds.origin.y;
+    clip.scrollToPoint(WebKit.NSMakePoint(0, clip.bounds.origin.y - 120));
+    scroll.reflectScrolledClipView(clip);
+    native.layoutIfNeeded();
+    const after = table.rectOfRow(row).origin.y - clip.bounds.origin.y;
+    if (after < 400 && (after - before < 119.5 || after - before > 120.5)) jumps = jumps + 1;
+    steps = steps + 1;
+  }
+  expect(jumps).toEqual(0);
+}

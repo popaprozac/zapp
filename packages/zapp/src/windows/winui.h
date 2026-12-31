@@ -1685,6 +1685,24 @@ typedef struct TextChangedEventHandlerTable {
 } TextChangedEventHandlerTable;
 typedef struct TextChangedEventHandler { const TextChangedEventHandlerTable *v; } TextChangedEventHandler;
 
+static const GUID ID_IItemIndexRange = {0xeba09846, 0x2554, 0x5b86, {0xac, 0x17, 0x61, 0x4f, 0x5, 0x10, 0x5f, 0xa2}};
+typedef struct IItemIndexRangeTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_FirstIndex)(void *, int32_t *);
+  HRESULT (*get_Length)(void *, uint32_t *);
+  HRESULT (*get_LastIndex)(void *, int32_t *);
+} IItemIndexRangeTable;
+typedef struct IItemIndexRange { const IItemIndexRangeTable *v; } IItemIndexRange;
+
+static const GUID ID_IItemIndexRangeFactory = {0x9fc73213, 0xeda0, 0x5238, {0xaa, 0x2c, 0x40, 0x1c, 0x99, 0x21, 0xf0, 0xf9}};
+typedef struct IItemIndexRangeFactoryTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*CreateInstance)(void *, int32_t, uint32_t, void *, void * *, void * *);
+} IItemIndexRangeFactoryTable;
+typedef struct IItemIndexRangeFactory { const IItemIndexRangeFactoryTable *v; } IItemIndexRangeFactory;
+
 static const GUID ID_DependencyPropertyChangedCallback = {0xf055bb21, 0x219b, 0x5b0c, {0x80, 0x5d, 0xbc, 0xae, 0xda, 0xe1, 0x54, 0x58}};
 typedef struct DependencyPropertyChangedCallbackTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -1948,6 +1966,14 @@ typedef struct IResourceDictionaryTable {
   HRESULT (*get_ThemeDictionaries)(void *, void * *);
 } IResourceDictionaryTable;
 typedef struct IResourceDictionary { const IResourceDictionaryTable *v; } IResourceDictionary;
+
+static const GUID ID_IRoutedEventArgs = {0x908c407, 0x1c7d, 0x5de3, {0x9c, 0x50, 0xd9, 0x71, 0xc6, 0x2e, 0xc8, 0xec}};
+typedef struct IRoutedEventArgsTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_OriginalSource)(void *, void * *);
+} IRoutedEventArgsTable;
+typedef struct IRoutedEventArgs { const IRoutedEventArgsTable *v; } IRoutedEventArgs;
 
 static const GUID ID_IUIElement = {0xc3c01020, 0x320c, 0x5cf6, {0x9d, 0x24, 0xd3, 0x96, 0xbb, 0xfa, 0x4d, 0x8b}};
 typedef struct IUIElementTable {
@@ -2276,6 +2302,13 @@ typedef struct IUIElementStaticsTable {
   HRESULT (*RegisterAsScrollPort)(void *, void *);
 } IUIElementStaticsTable;
 typedef struct IUIElementStatics { const IUIElementStaticsTable *v; } IUIElementStatics;
+
+static const GUID ID_DoubleTappedEventHandler = {0xf7a501b9, 0xe277, 0x5611, {0x87, 0xb0, 0xe, 0x6, 0x7, 0x62, 0x21, 0x83}};
+typedef struct DoubleTappedEventHandlerTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*Invoke)(void *, void *, void *);
+} DoubleTappedEventHandlerTable;
+typedef struct DoubleTappedEventHandler { const DoubleTappedEventHandlerTable *v; } DoubleTappedEventHandler;
 
 static const GUID ID_IFocusManagerStatics = {0xe73dce04, 0xe23a, 0x5fb3, {0x96, 0xab, 0x7d, 0xf0, 0x4c, 0x51, 0xdf, 0xf2}};
 typedef struct IFocusManagerStaticsTable {

@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
+import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSelection, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Drag } from "./drag.zs";
 import { mostSpeed } from "./motion.zs";
@@ -858,28 +858,32 @@ class Entry<T> {
 }
 
 // A list that scrolls, one row per item, made only while the row is on
-// screen: for long lists, where an Each in a Scroll makes every row. Each row
-// is `rowHeight` tall and `row` builds it; `item()` reads its item's latest
-// value, and the row stays while its key does and it's on screen. With
-// `selection`, the user can select a row, and the signal holds its key. A
-// repeated key's items each get a row; selecting the key selects the first.
+// screen: for long lists, where an Each in a Scroll makes every row. `row`
+// builds each; `item()` reads its item's latest value, and the row stays
+// while its key does and it's on screen. A repeated key's items each get a
+// row; selecting the key selects the first. A key leaves the selection when
+// its item leaves the list.
 @thread(main)
 export struct List<T> implements View {
   items: @thread(main) () => Array<T> throws NotReady;
   key: @thread(main) (in item: T) => String;
   row: @thread(main) (item: @thread(main) () => T) => View;
-  rowHeight: f32 = 24;
-  selection?: Signal<Option<String>>;
+  rowHeight?: f32;                              // every row's; unset: each is as tall as its content
+  selection?: Signal<Option<String>>;           // the key of the row the user selected
+  selections?: Signal<Array<String>>;           // in place of `selection`, for any number of rows: their keys, from the first row to the last
+  onOpen?: @thread(main) (in key: String) => void;   // the user double-clicked a row, or pressed Return on it
   // The user dragged the row at `index` to a new place: set items so that
   // item is at `to`. Unset, rows don't drag.
+  // shortcut: rows drag one at a time, not while several are selected; give it all their indexes once an app moves several.
   onMove?: @thread(main) (index: usize, to: usize) => void;
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const settle = tree.settle;
     let moved: Option<@thread(main) (index: usize, to: usize) => void> = Option.none;
     match (this.onMove) {
       some(run) => {
-        const settles = tree.settle;
+        const settles = settle;
         moved = Option.some(move (index: usize, to: usize): void => {
           run(index, to);
           settles();
@@ -889,27 +893,41 @@ export struct List<T> implements View {
     }
     const rows = new ListRows<T>({ items: Array<T>(), keys: Array<String>(), at: Map<String, usize>(), shown: Array<ListRow<T>>(), closed: false });
     const rt = tree.runtime();
-    const settle = tree.settle;
     const key = this.key;
+    let opened: Option<@thread(main) (index: usize) => void> = Option.none;
+    match (this.onOpen) {
+      some(run) => {
+        const settles = settle;
+        const named = key;
+        const opens = rows;
+        opened = Option.some(move (index: usize): void => {
+          if (index >= opens.items.length) return;
+          const name = named(in opens.items[index]);
+          run(in name);
+          settles();
+        });
+      }
+      none => {}
+    }
     const build = this.row;
-    const selectable = match (in this.selection) {
-      some(signal) => true;
-      none => false;
-    };
+    const selected = new SelectedKeys({ one: this.selection, several: this.selections });
+    const selects = selected.kind();
+    const selectable = selects != RowSelection.none;
+    const height = this.rowHeight ?? 0;
     const shows = weak tree;
     const shown = rows;
     const resizes = weak tree;
     const drops = weak tree;
     const dropped = rows;
     const picks = rows;
-    const picked = this.selection;
-    const list = tree.native.addList(parent, this.rowHeight, selectable, move (index: usize, container: ViewId): void => {
+    const picked = selected;
+    const list = tree.native.addList(parent, height, selects, move (index: usize, container: ViewId): void => {
       const upgraded = attempt shows.upgrade();
       match (upgraded) {
         success(live) => {
           let window = live;
           let state = shown;
-          state.show(inout window, rt, build, index, container, selectable);
+          state.show(inout window, rt, build, index, container, selectable, height == 0);
         }
         failure(error) => {}
       }
@@ -932,57 +950,51 @@ export struct List<T> implements View {
         }
         failure(error) => {}
       }
-    }, move (index: Option<usize>): void => {
-      match (in picked) {
-        some(signal) => {
-          signal.set(picks.nameAt(index, key));
-          settle();
-        }
-        none => {}
-      }
-    }, moved);
+    }, move (in spans: Array<RowSpan>): void => {
+      const names = picks.namesIn(in spans, key);
+      picked.set(in names);
+      settle();
+    }, opened, moved);
     const node = tree.leaf(list, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     const items = this.items;
     const keys = this.key;
     const updates = weak tree;
     const updated = rows;
-    const selected = this.selection;
+    const follows = selected;
     tree.addEffect(move (): void => {
       const all = try items();
       const upgraded = attempt updates.upgrade();
       match (upgraded) {
         success(live) => {
           let state = updated;
+          const before = follows.peek();
+          const had = state.shows(in before);
           const changes = state.update(in all, keys);
           if (changes.length > 0) live.native.updateRows(list, in changes);
-          // The rows' selection follows them; a key new to the rows isn't.
-          match (in selected) {
-            some(signal) => {
-              const name = signal.peek();
-              live.native.setSelection(list, state.find(in name));
-            }
-            none => {}
-          }
+          if (!selectable) return;
+          const names = state.staying(in before, in had);
+          if (names.length < before.length) follows.set(in names);
+          // The rows that stay may have moved.
+          const spans = state.spansOf(in names);
+          live.native.selectRows(list, in spans);
         }
         failure(error) => {}
       }
     });
-    const selects = weak tree;
-    const found = rows;
-    const chosen = this.selection;
-    match (in chosen) {
-      some(signal) => {
-        const reads = signal;
-        tree.addEffect(move (): void => {
-          const name = reads.get();
-          const upgraded = attempt selects.upgrade();
-          match (upgraded) {
-            success(live) => live.native.setSelection(list, found.find(in name));
-            failure(error) => {}
+    if (selectable) {
+      const marks = weak tree;
+      const found = rows;
+      tree.addEffect(move (): void => {
+        const names = selected.get();
+        const upgraded = attempt marks.upgrade();
+        match (upgraded) {
+          success(live) => {
+            const spans = found.spansOf(in names);
+            live.native.selectRows(list, in spans);
           }
-        });
-      }
-      none => {}
+          failure(error) => {}
+        }
+      });
     }
     // Never re-runs: its cleanup runs when the views around it go.
     const clears = weak tree;
@@ -1002,6 +1014,69 @@ export struct List<T> implements View {
     });
     return node;
   }
+}
+
+// The keys of a List's selected rows, in the signal the app gave.
+@thread(main)
+class SelectedKeys {
+  one: Option<Signal<Option<String>>>;
+  several: Option<Signal<Array<String>>>;
+
+  function kind(): RowSelection {
+    match (in this.several) {
+      some(signal) => return RowSelection.several;
+      none => {}
+    }
+    match (in this.one) {
+      some(signal) => return RowSelection.one;
+      none => return RowSelection.none;
+    }
+  }
+
+  function get(): Array<String> {
+    match (in this.several) {
+      some(signal) => return signal.get();
+      none => {}
+    }
+    match (in this.one) {
+      some(signal) => return listOf(signal.get());
+      none => return Array<String>();
+    }
+  }
+
+  function peek(): Array<String> {
+    match (in this.several) {
+      some(signal) => return signal.peek();
+      none => {}
+    }
+    match (in this.one) {
+      some(signal) => return listOf(signal.peek());
+      none => return Array<String>();
+    }
+  }
+
+  function set(in names: Array<String>): void {
+    match (in this.several) {
+      some(signal) => {
+        signal.set(copy names);
+        return;
+      }
+      none => {}
+    }
+    match (in this.one) {
+      some(signal) => signal.set(names.length > 0 ? Option.some(copy names[0]) : Option.none);
+      none => {}
+    }
+  }
+}
+
+function listOf(name: Option<String>): Array<String> {
+  let names = Array<String>();
+  match (name) {
+    some(only) => names.push(only);
+    none => {}
+  }
+  return names;
 }
 
 // A List's items and the rows it has on screen.
@@ -1101,12 +1176,12 @@ class ListRows<T> {
   // scrolls, outside any flush, so the row flushes to fill its views before
   // it's laid out. Within a flush, that flush fills them and the settle after
   // it lays the row out.
-  function show(inout this, inout tree: WindowTree, rt: Runtime, build: @thread(main) (item: @thread(main) () => T) => View, index: usize, container: ViewId, selectable: boolean): void {
+  function show(inout this, inout tree: WindowTree, rt: Runtime, build: @thread(main) (item: @thread(main) () => T) => View, index: usize, container: ViewId, selectable: boolean, fits: boolean): void {
     if (this.closed || index >= this.items.length) return;
     const item = rt.signal<T>(copy this.items[index]);
     const reads = item;
     tree.inRow = selectable;
-    const mounted = tree.mountRow(move (): View => build(move (): T => reads.get()), container);
+    const mounted = tree.mountRow(move (): View => build(move (): T => reads.get()), container, fits);
     tree.inRow = false;
     this.shown.push(new ListRow<T>({ key: copy this.keys[index], container: container, item: item, mounted: mounted }));
     rt.flush();
@@ -1127,32 +1202,65 @@ class ListRows<T> {
     this.shown = move kept;
   }
 
-  // The key of row `index`, if there is one.
-  function nameAt(index: Option<usize>, key: @thread(main) (in item: T) => String): Option<String> {
-    match (index) {
-      some(row) => {
-        if (row < this.items.length) return Option.some(key(in this.items[row]));
+  // The keys of the rows in `spans`.
+  function namesIn(in spans: Array<RowSpan>, key: @thread(main) (in item: T) => String): Array<String> {
+    let names = Array<String>();
+    for (const span of spans) {
+      let row = span.at;
+      while (row < span.at + span.count && row < this.items.length) {
+        names.push(key(in this.items[row]));
+        row = row + 1;
       }
-      none => {}
     }
-    return Option.none;
+    return names;
   }
 
-  // The first row with key `name`, or past the rows.
-  function find(in name: Option<String>): usize {
-    match (in name) {
-      some(wanted) => {
-        match (this.at.get(wanted)) {
-          some(row) => {
-            const at: usize = row;
-            return at;
-          }
-          none => {}
-        }
-      }
-      none => {}
+  // Which of `names` have a row.
+  function shows(in names: Array<String>): Array<boolean> {
+    let found = Array<boolean>();
+    for (const name of names) {
+      found.push(this.at.has(name));
     }
-    return this.items.length;
+    return found;
+  }
+
+  // `names` without those that `had` a row and have none now. One that never
+  // had stays: its item may be on its way.
+  function staying(in names: Array<String>, in had: Array<boolean>): Array<String> {
+    let kept = Array<String>();
+    let index: usize = 0;
+    while (index < names.length) {
+      if (!had[index] || this.at.has(names[index])) kept.push(copy names[index]);
+      index = index + 1;
+    }
+    return kept;
+  }
+
+  // The first row with each of these keys, from the top down.
+  function spansOf(in names: Array<String>): Array<RowSpan> {
+    let spans = Array<RowSpan>();
+    if (names.length == 0) return spans;
+    let wanted = Array<boolean>();
+    wanted.appendRepeated(false, this.items.length);
+    for (const name of names) {
+      match (this.at.get(name)) {
+        some(row) => {
+          const at: usize = row;
+          wanted[at] = true;
+        }
+        none => {}
+      }
+    }
+    let row: usize = 0;
+    while (row < wanted.length) {
+      const start = row;
+      while (row < wanted.length && wanted[row]) {
+        row = row + 1;
+      }
+      if (row > start) spans.push(RowSpan({ at: start, count: row - start }));
+      row = row + 1;
+    }
+    return spans;
   }
 
   function clear(inout this, inout tree: WindowTree): void {
