@@ -1,0 +1,40 @@
+@thread(main);
+
+// The open file's text: the page in web/. The rest of the window is native.
+import { build } from "std/build";
+import { View, WebView, memo } from "zapp";
+import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
+import { Edit, Editors, ShownFile, FileText } from "./editors.zs";
+import { pageColors, paper } from "./look.zs";
+
+export struct EditorPageProps {
+  editors: Editors;
+}
+
+export function EditorPage(props: EditorPageProps): View {
+  const { editors } = move props;
+  // All the page can reach: the text of an open file, by its number. It never
+  // gets a path, or a way to open or save a file.
+  const bridge = Bridge({
+    name: "editor",
+    signals: Array<BridgeSignal>(
+      BridgeSignal.memo("sheet", memo(move (): ShownFile => editors.sheet())),
+      BridgeSignal.write("drawn", editors.drawn),
+      BridgeSignal.write("place", editors.place),
+      BridgeSignal.write("scrolled", editors.scrolled),
+      BridgeSignal.write("dragging", editors.dragging),
+    ),
+    commands: Array<BridgeCommand>(
+      BridgeCommand.sync("text", move (in file: i32): FileText throws Nothing => editors.text(file)),
+      BridgeCommand.sync("edit", move (in edit: Edit): boolean throws Nothing => editors.edit(edit)),
+    ),
+    channels: Array<BridgeChannel>(
+      BridgeChannel.listen("rewrites", editors.rewrites),
+      BridgeChannel.listen("closed", editors.closed),
+    ),
+  });
+  return (
+    <WebView entry="web/index.html" ref={editors.page} bridge={bridge} focused={editors.typing}
+      startScript={pageColors()} underPageColor={paper()} inspectable={!build.release} />
+  );
+}

@@ -1,5 +1,9 @@
 {
-  "app": { "id": "dev.zapp.showcase.code", "name": "Code" },
+  "app": {
+    "id": "dev.zapp.showcase.code",
+    "name": "Code",
+    "fileTypes": [{ "name": "Code", "extensions": ["zs", "zx", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json", "css", "html", "md", "txt"] }]
+  },
   "build": { "command": "bun run build", "embed": { "web": "web/dist" } },
   "dev": { "command": "bun run dev" }
 }

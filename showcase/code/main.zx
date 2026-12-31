@@ -1,64 +1,206 @@
-// A code editor whose sidebar, tabs, panes and status row are native, with a
-// web page only for each pane's text. See README.md.
+// A code editor whose window is native, with a web page only for the text.
+// See README.md.
 @thread(main);
 
+import { target } from "std/target";
+import { Signal } from "signals";
 import { Align, Insets, Length, Style } from "layout";
-import { App, Box, Column, Icon, ImageSource, List, Row, Spacer, Split, Text, View } from "zapp";
-import { Sidebar, Toolbar, ToolbarButton, ToolbarItem, Window } from "zapp/window";
-import { Editors } from "./editors.zs";
-import { frame, quiet } from "./look.zs";
-import { EditorPane } from "./pane.zs";
-import { File } from "./sample.zs";
+import { Animation, App, Border, Box, Color, Column, DropState, DropTarget, Enter, Font, Icon, Image, ImageSource, List, Overlay, Row, Show, Spacer, SystemFont, Text, TextStyle, View, animate, schedule, setting, signal, watch } from "zapp";
+import { ToastArea } from "zapp/components";
+import { MessageOptions } from "zapp/dialog";
+import { addRecentFile } from "zapp/files";
+import { MenuItem } from "zapp/menu";
+import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, openWindow } from "zapp/window";
+import { delay } from "std/time";
+import { Editors, Tab } from "./editors.zs";
+import { endOf, languageOf } from "./files.zs";
+import { accent, frame, ink, line, paper, quiet } from "./look.zs";
+import { menuBar } from "./menus.zs";
+import { EditorPage } from "./page.zs";
+import { IconButton, TabRow, UnsavedDot } from "./tabs.zs";
+import { Welcome } from "./welcome.zs";
 
-function panes(editors: Editors): Split {
-  let all = Array<View>();
-  while (all.length < editors.panes.length) {
-    all.push(<EditorPane editors={editors} place={all.length} />);
-  }
-  return Split({ panes: all, minPaneWidth: 160 });
+function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
+  const fullscreen = signal(false);
+  return (
+    <Window
+      title={(): String => {
+        const name = editors.name();
+        return name == "" ? "Code" : name;
+      }}
+      width={1080} height={720} minWidth={560} minHeight={320}
+      ref={editors.window} focused={editors.front} fullscreen={fullscreen}
+      titleBar={TitleBar.hidden}
+      onCloseRequest={await editors.mayClose()}
+    >
+      <Sidebar open={sidebar} minWidth={170} maxWidth={360}>
+        <DropTarget onDrop={(paths: Array<String>) => editors.open(paths)} style={{ width: Length.grow(1), height: Length.grow(1) }}>
+          {(state: DropState) => openFiles(editors)}
+        </DropTarget>
+      </Sidebar>
+      <DropTarget onDrop={(paths: Array<String>) => editors.open(paths)} style={{ width: Length.grow(1), height: Length.grow(1) }}>
+        {(state: DropState) => {
+          watch(move () => state.over(), move (before, now): void => {
+            if (now) editors.dragging.set(true);
+          });
+          return (
+            <ToastArea toasts={editors.toasts}>
+              <TabRow editors={editors} startsAt={target.macos && !sidebar.get() && !fullscreen.get() ? f32(78) : f32(8)}>
+                <IconButton icon={Icon.sidebar} label="Show or hide the sidebar" onPress={toggle(sidebar)} />
+              </TabRow>
+              <Row style={{ width: Length.grow(1), height: Length.fixed(1) }}
+                box={{ background: editors.scrolled.get() ? line() : paper(), transition: Animation({ duration: 0.18 }) }} />
+              <Overlay style={{ width: Length.grow(1), height: Length.grow(1) }} box={{ background: paper() }}>
+                <EditorPage editors={editors} />
+                {cover(editors)}
+                {veil(editors)}
+              </Overlay>
+              {statusRow(editors)}
+            </ToastArea>
+          );
+        }}
+      </DropTarget>
+    </Window>
+  );
+}
+
+function openFiles(editors: Editors): View {
+  return (
+    <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
+      <Row style={{ padding: Insets({ left: 18, top: 10, bottom: 4 }) }}>
+        <Text font={Font.system(SystemFont({ size: 11 }))} color={Color.secondaryLabel}>Open files</Text>
+      </Row>
+      <List<Tab> items={editors.tabs.get()} key={(in tab: Tab) => `${tab.file}`} rowHeight={42} selection={editors.picked}>
+        {tab => fileRow(tab)}
+      </List>
+    </Column>
+  );
+}
+
+function fileRow(tab: @thread(main) () => Tab): View {
+  return (
+    <Row style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets({ left: 8 }), alignY: Align.center }}>
+      <Column style={{ width: Length.grow(1), gap: 1 }}>
+        <Text
+          lines={1}
+          value={(): String => {
+            const { name } = tab();
+            return name;
+          }}
+        />
+        <Text
+          lines={1}
+          font={Font.system(SystemFont({ size: 11 }))}
+          color={Color.secondaryLabel}
+          value={(): String => {
+            const { folder } = tab();
+            return endOf(folder);
+          }}
+        />
+      </Column>
+      <UnsavedDot unsaved={(): boolean => {
+        const { unsaved } = tab();
+        return unsaved;
+      }} />
+    </Row>
+  );
+}
+
+// The welcome is over the page until the page shows a file, so the text is
+// there as it fades.
+function cover(editors: Editors): View {
+  const covered = signal(true);
+  watch(move () => editors.shown.get() == 0 || editors.drawn.get() == 0, move (before, now): void => {
+    animate(() => covered.set(now));
+  });
+  return <Show when={covered} enter={{ opacity: 0 }}><Welcome editors={editors} /></Show>;
+}
+
+// Over the page while files are held over the window: a page isn't told where
+// a dropped file is, and this is.
+function veil(editors: Editors): View {
+  const shown = signal(false);
+  watch(move () => editors.dragging.get(), move (before, now): void => animate(() => shown.set(now), Animation({ duration: 0.15 })));
+  return (
+    <Show when={shown} enter={{ opacity: 0 }}>
+      <DropTarget
+        onDrop={(paths: Array<String>) => {
+          editors.dragging.set(false);
+          editors.open(paths);
+        }}
+        style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets.all(10) }}
+      >
+        {(state: DropState) => {
+          watch(move () => state.over(), move (before, now): void => {
+            if (!now) editors.dragging.set(false);
+          });
+          schedule(async move (): void => {
+            await delay(1000);
+            if (!state.over()) editors.dragging.set(false);   // they left before it was there
+          });
+          return (
+            <Column
+              style={{ width: Length.grow(1), height: Length.grow(1), gap: 8, alignX: Align.center, alignY: Align.center }}
+              box={{ background: paper(), border: Border({ width: 2, color: accent() }), radius: 12, opacity: 0.94 }}
+            >
+              <Image source={ImageSource.icon(Icon.openFolder)} color={accent()} font={Font.system(SystemFont({ size: 34 }))} />
+              <Text font={Font.text(TextStyle.headline)} color={ink()}>Drop to open</Text>
+            </Column>
+          );
+        }}
+      </DropTarget>
+    </Show>
+  );
 }
 
 function statusRow(editors: Editors): View {
   return (
     <Row
-      style={{ width: Length.grow(1), height: Length.fixed(26), padding: Insets.axes(12, 0), gap: 16, alignY: Align.center }}
+      style={{ width: Length.grow(1), height: Length.fixed(26), padding: Insets.axes(14, 0), gap: 18, alignY: Align.center }}
       box={{ background: frame() }}
     >
-      <Text lines={1} color={quiet()} value={editors.shown()} />
+      {status(move () => match (editors.tab()) {
+        some(tab) => copy tab.folder;
+        none => "";
+      })}
       <Spacer />
-      <Text lines={1} color={quiet()} value={editors.status()} />
-      <Text lines={1} color={quiet()}>TypeScript</Text>
+      {status(move () => {
+        const { line, column } = editors.place.get();
+        return editors.shown.get() == 0 ? "" : `Line ${line}, column ${column}`;
+      })}
+      {status(move () => {
+        const name = editors.name();
+        const { label } = languageOf(name);
+        return name == "" ? "" : label;
+      })}
     </Row>
   );
 }
 
+function status(value: @thread(main) () => String): View {
+  return <Text lines={1} font={Font.system(SystemFont({ size: 11 }))} color={quiet()} value={value()} />;
+}
+
+function toggle(sidebar: Signal<boolean>): void {
+  animate(() => sidebar.set(!sidebar.get()));
+}
+
+function sheetsOn(window: WindowRef): @thread(main) async (options: MessageOptions) => Option<usize> {
+  return async move (options: MessageOptions): Option<usize> => await window.message(in options);
+}
+
 function run(): i32 {
   let app = App.create();
-  const editors = Editors.create();
-  app.open(
-    <Window title={editors.shown()} width={1200} height={760} minWidth={760} minHeight={360}
-      toolbar={Toolbar({ sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar) })}>
-      <Sidebar minWidth={160} maxWidth={360}>
-        <List<File> items={editors.files} key={(in file) => copy file.name} rowHeight={28} selection={editors.picked}>
-          {file => (
-            <Row style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets.axes(8, 0), alignY: Align.center }}>
-              <Text
-                lines={1}
-                value={(): String => {
-                  const { name } = file();
-                  return name;
-                }}
-              />
-            </Row>
-          )}
-        </List>
-      </Sidebar>
-      <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
-        {panes(editors)}
-        {statusRow(editors)}
-      </Column>
-    </Window>
-  );
+  const window = new WindowRef();
+  const asks = sheetsOn(window);
+  const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path));
+  const sidebar = setting("sidebar", true);
+  app.menu(menuBar(editors, sidebar));
+  app.onOpenFile(move (path: String): void => editors.open(Array<String>(path)));
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(editors, sidebar), single: true, savePlacement: true })
+  ));
+  openWindow("main");
   return app.run();   // until the window closes
 }
 

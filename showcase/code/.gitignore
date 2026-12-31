@@ -1,5 +1,7 @@
 main.zs
-pane.zs
+page.zs
+tabs.zs
+welcome.zs
 node_modules/
 build/
 web/dist/
