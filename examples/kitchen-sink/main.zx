@@ -36,6 +36,7 @@ import { listWindow } from "./windows/list.zs";
 import { mainWindow } from "./windows/main.zs";
 import { pageWindow } from "./windows/page.zs";
 import { settingsWindow } from "./windows/settings.zs";
+import { siteWindow } from "./windows/site.zs";
 
 export struct Event {
   line: String;
@@ -255,7 +256,8 @@ function run(): i32 {
     NamedWindow({ name: "library", window: (key: String): Window => libraryWindow() }),
     NamedWindow({ name: "settings", window: (key: String): Window => settingsWindow() }),
     NamedWindow({ name: "private-page", window: move (key: String): Window => pageWindow("Private page", WebStorage.ephemeral, copy privateBridge) }),
-    NamedWindow({ name: "work-page", window: move (key: String): Window => pageWindow("Work page", WebStorage.named("work"), copy workBridge) })
+    NamedWindow({ name: "work-page", window: move (key: String): Window => pageWindow("Work page", WebStorage.named("work"), copy workBridge) }),
+    NamedWindow({ name: "site", window: (key: String): Window => siteWindow() })
   ));
   // In the tray alone when the system opened it as the user logged in.
   if (!startedAtLogin()) openWindow("main");

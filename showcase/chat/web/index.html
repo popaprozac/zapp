@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Messages</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body data-bridge="main">
+    <main tabindex="0" aria-label="Messages">
+      <ol id="messages" role="log"></ol>
+      <ol id="waiting" aria-label="Not sent yet"></ol>
+    </main>
+    <button id="down" hidden>↓ Newest messages</button>
+    <div id="emoji" popover aria-label="Reactions"></div>
+    <p id="offline" role="status" hidden>Not connected. Trying again…</p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

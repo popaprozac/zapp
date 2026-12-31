@@ -14,7 +14,7 @@ import transforms from "QuartzCore/CATransform3D.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -23,6 +23,7 @@ import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
 import { paneFloor, paneWidths } from "../split.zs";
 import { Covered, coveredPart } from "../titlebar.zs";
+import { KeyHandler, KeyHandlers } from "./keys.zs";
 import { ShortcutMenu, attachContextMenu, shortcutMenu, shortcutRan } from "./menu.zs";
 import { Page, PageWebView, holdPage, openPage, putOff } from "./page.zs";
 import { NativePopover, makePopover } from "./popover.zs";
@@ -84,6 +85,7 @@ export class MacWindow implements NativeWindow {
   private inspectorFloor: f64;
   private toolbar: Option<NativeToolbar>;
   private shortcuts: Option<ShortcutMenu>;   // the window's shortcuts, which it holds weakly
+  private keys: KeyHandlers;
   private placed: boolean;   // the spec gave a position, so show() doesn't center it
   private behind: PaneView | null;         // what the content is in, for a spec with hasBackground
   private background: WindowBackground;    // setBackground's
@@ -105,6 +107,7 @@ export class MacWindow implements NativeWindow {
     this.inspectorFloor = -1;
     this.toolbar = Option.none;
     this.shortcuts = Option.none;
+    this.keys = new KeyHandlers({ window: this.window, shortcuts: Option.none, handlers: Array<KeyHandler>(), monitor: null });
     this.placed = false;
     this.behind = null;
     this.background = WindowBackground.standard;
@@ -382,6 +385,8 @@ export class MacWindow implements NativeWindow {
     const menu = shortcutMenu(in shortcuts, pressed);
     let window = this.window;
     window.setShortcuts(menu);
+    let keys = this.keys;
+    keys.shortcuts = Option.some(weak menu);
     this.shortcuts = Option.some(menu);
   }
 
@@ -600,6 +605,8 @@ export class MacWindow implements NativeWindow {
     this.splits = Array<Kept<SplitLimitsParts>>();
     this.toolbar = Option.none;
     this.areas = Array<Kept<TextAreaParts>>();
+    let keys = this.keys;
+    keys.stop();
   }
 
   // Costs what's removed and what the window still holds, not every view it
@@ -667,6 +674,12 @@ export class MacWindow implements NativeWindow {
       index = index + 1;
     }
     this.dropTargets = move dropTargets;
+    let heard = Array<KeyHandler>();
+    let keys = this.keys;
+    for (const handler of keys.handlers) {
+      if (!gone.has(handler.view)) heard.push(handler);
+    }
+    keys.handlers = move heard;
     return removed;
   }
 
@@ -853,16 +866,20 @@ export class MacWindow implements NativeWindow {
   // An NSTableView in a scroll view, which is the list's view. Each row's
   // container is a view of the list's; the table holds it in a row view.
   // With `moved`, a row drags within its table only.
-  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
     const scroll = WebKit.NSScrollView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
     scroll.hasVerticalScroller = true;
     scroll.automaticallyAdjustsContentInsets = false;
     scroll.drawsBackground = false;   // the table paints its own, and none in a sidebar
-    const table = WebKit.NSTableView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
+    let table = new ListTable();
     const column = WebKit.NSTableColumn.alloc().initWithIdentifier("rows");
     table.addTableColumn(column);
     table.headerView = null;
-    table.rowHeight = f64(rowHeight);
+    // Rows without a height tell theirs as they're made, so a scroll upward
+    // doesn't jump: asked for heights, the table would take them too late.
+    if (rowHeight > 0) table.rowHeight = f64(rowHeight);
+    else table.usesAutomaticRowHeights = true;
+    table.allowsMultipleSelection = selection == RowSelection.several;
     table.columnAutoresizingStyle = WebKit.NSTableViewLastColumnOnlyAutoresizingStyle;
     scroll.documentView = table;
     const id = this.add(parent, scroll, false);
@@ -870,13 +887,16 @@ export class MacWindow implements NativeWindow {
     const drops = weak this;
     const list = id;
     const owner = id;
-    const height = f64(rowHeight);
+    const height = rowHeight > 0 ? f64(rowHeight) : table.rowHeight;
+    const fits = rowHeight <= 0;
     const widths = column;
     const rows = new TableRows({
       count: 0,
-      selectable: selectable,
+      quiet: false,
+      selectable: selection != RowSelection.none,
       make: move (index: usize): WebKit.NSView => {
         let container = new HostView(WebKit.NSMakeRect(0, 0, widths.width, height));
+        if (fits) container.saysHeight(height);
         const upgraded = attempt makes.upgrade();
         match (upgraded) {
           success(window) => {
@@ -904,8 +924,10 @@ export class MacWindow implements NativeWindow {
         }
       },
       selected: selected,
+      opened: opened,
       moved: moved,
       drag: new RowDrag({ row: Option.none }),
+      place: new ListPlace({ top: 0 }),
     });
     if (rows.drags()) {
       table.registerForDraggedTypes(WebKit.NSArray.arrayWithObject(rowType()));
@@ -915,6 +937,7 @@ export class MacWindow implements NativeWindow {
     const delegate = objc.adapt<WebKit.NSTableViewDelegate>(rows);
     table.dataSource = source;
     table.delegate = delegate;
+    table.listen(rows);
     // Rows inserted before the table first loads are counted twice: load it
     // empty now.
     table.reloadData();
@@ -927,14 +950,11 @@ export class MacWindow implements NativeWindow {
   function updateRows(list: ViewId, in changes: Array<RowChange>): void {
     const table = this.tableOf(list);
     if (table == null) return;
-    let found: Option<TableRows> = Option.none;
-    for (const kept of this.lists) {
-      if (kept.view == list.index) found = Option.some(kept.item.rows);
-    }
-    let counts = match (found) {
+    let counts = match (this.rowsOf(list)) {
       some(rows) => rows;
       none => return;
     };
+    counts.quiet = true;
     table.beginUpdates();
     for (const change of changes) {
       match (in change) {
@@ -950,6 +970,40 @@ export class MacWindow implements NativeWindow {
       }
     }
     table.endUpdates();
+    counts.quiet = false;
+  }
+
+  function setRowHeight(container: ViewId, height: f32): void {
+    const native = this.views[container.index];
+    if (native instanceof HostView) {
+      native.setTall(f64(height));
+    }
+  }
+
+  function selectRows(list: ViewId, in rows: Array<RowSpan>): void {
+    const table = this.tableOf(list);
+    if (table == null) return;
+    const wanted = WebKit.NSMutableIndexSet.new();
+    for (const span of rows) {
+      wanted.addIndexesInRange(WebKit.NSMakeRange(span.at, span.count));
+    }
+    if (table.selectedRowIndexes.isEqualToIndexSet(wanted)) return;
+    match (this.rowsOf(list)) {
+      some(told) => {
+        let owner = told;
+        owner.quiet = true;
+        table.selectRowIndexes(wanted, byExtendingSelection: false);
+        owner.quiet = false;
+      }
+      none => {}
+    }
+  }
+
+  private function rowsOf(list: ViewId): Option<TableRows> {
+    for (const kept of this.lists) {
+      if (kept.view == list.index) return Option.some(kept.item.rows);
+    }
+    return Option.none;
   }
 
   // An image's view is an ImageBox, which lays out and clips its
@@ -1133,6 +1187,17 @@ export class MacWindow implements NativeWindow {
     this.menus.push(new Kept<objc.Adapter<WebKit.NSMenuDelegate>>({ view: view.index, item: attachContextMenu(this.views[view.index], items, settle, quit) }));
   }
 
+  function setKeyHandler(inout this, view: ViewId, pressed: @thread(main) (in press: KeyPress) => boolean): void {
+    let keys = this.keys;
+    keys.add(new KeyHandler({ view: view.index, native: this.views[view.index], pressed: pressed }));
+  }
+
+  function setTooltip(view: ViewId, in text: String): void {
+    const native = this.views[view.index];
+    if (text == "") native.toolTip = null;
+    else native.toolTip = copy text;
+  }
+
   function setText(view: ViewId, in text: String): boolean {
     const native = this.views[view.index];
     if (native instanceof WebKit.NSButton) {
@@ -1272,6 +1337,12 @@ export class MacWindow implements NativeWindow {
     }
   }
 
+  function showSite(view: ViewId, in url: String): void {
+    for (const kept of this.pages) {
+      if (kept.view == view.index) kept.item.showSite(in url);
+    }
+  }
+
   function setPageLoads(inout this, view: ViewId, loaded: @thread(main) () => void, failed: @thread(main) (in reason: String) => void): void {
     for (const kept of this.pages) {
       if (kept.view == view.index) {
@@ -1369,14 +1440,6 @@ export class MacWindow implements NativeWindow {
     }
     for (const kept of this.tabViews) {
       if (kept.view == view.index) kept.item.show(index);
-    }
-    const table = this.tableOf(view);
-    if (table != null) {
-      const shown = index < usize(table.numberOfRows) ? isize(index) : isize(-1);
-      if (table.selectedRow != shown) {
-        if (shown < 0) table.deselectAll(null);
-        else table.selectRowIndexes(WebKit.NSIndexSet.indexSetWithIndex(usize(shown)), byExtendingSelection: false);
-      }
     }
   }
 
@@ -2093,12 +2156,15 @@ class EditListener {
 @thread(main)
 class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDelegate {
   count: usize;
+  quiet: boolean;       // MacWindow changes the rows or the selection
   selectable: boolean;
   make: @thread(main) (index: usize) => WebKit.NSView;
   dropped: @thread(main) (view: WebKit.NSView) => void;
-  selected: @thread(main) (index: Option<usize>) => void;
+  selected: @thread(main) (in rows: Array<RowSpan>) => void;
+  opened: Option<@thread(main) (index: usize) => void>;
   moved: Option<@thread(main) (index: usize, to: usize) => void>;
   drag: RowDrag;
+  place: ListPlace;
 
   function numberOfRows(in table: WebKit.NSTableView): isize as "numberOfRowsInTableView:" {
     return isize(this.count);
@@ -2119,11 +2185,23 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
   }
 
   function selectionDidChange(in notification: WebKit.NSNotification): void as "tableViewSelectionDidChange:" {
+    if (this.quiet) return;
     const table = notification.object;
     if (table instanceof WebKit.NSTableView) {
-      const row = table.selectedRow;
-      if (row < 0) this.selected(Option.none);
-      else this.selected(Option.some(usize(row)));
+      const rows = spansIn(table.selectedRowIndexes);
+      this.selected(in rows);
+    }
+  }
+
+  // Whether there was something to open, and to run.
+  function open(row: isize): boolean {
+    if (row < 0) return false;
+    match (in this.opened) {
+      some(run) => {
+        run(usize(row));
+        return true;
+      }
+      none => return false;
     }
   }
 
@@ -2138,7 +2216,7 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
   // tableView:pasteboardWriterForRow: must return an NSPasteboardWriting,
   // which Z can't make from an NSPasteboardItem yet. Move to it then.
   function write(in table: WebKit.NSTableView, in rows: WebKit.NSIndexSet, in pasteboard: WebKit.NSPasteboard): boolean as "tableView:writeRowsWithIndexes:toPasteboard:" {
-    if (!this.drags() || rows.count == 0) return false;
+    if (!this.drags() || rows.count != 1) return false;
     let drag = this.drag;
     drag.row = Option.some(rows.firstIndex);
     pasteboard.declareTypes(WebKit.NSArray.arrayWithObject(rowType()), owner: null);
@@ -2181,6 +2259,151 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
     let drag = this.drag;
     drag.row = Option.none;
   }
+}
+
+function spansIn(rows: WebKit.NSIndexSet): Array<RowSpan> {
+  let spans = Array<RowSpan>();
+  let row = rows.firstIndex;
+  while (row != usize(WebKit.NSNotFound)) {
+    const start = row;
+    let last = row;
+    row = rows.indexGreaterThanIndex(row);
+    while (row == last + 1) {
+      last = row;
+      row = rows.indexGreaterThanIndex(row);
+    }
+    spans.push(RowSpan({ at: start, count: last - start + 1 }));
+  }
+  return spans;
+}
+
+@thread(main)
+function inPressable(in view: WebKit.NSView): boolean {
+  if (view instanceof PressableView) return true;
+  const around = view.superview;
+  return around != null && inPressable(around);
+}
+
+// A list's table, which tells its rows of a double click and of Return.
+@thread(main)
+class ListTable extends WebKit.NSTableView {
+  private rows: Option<Weak<TableRows>>;   // the MacWindow holds them
+
+  constructor() {
+    super.initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
+    this.rows = Option.none;
+  }
+
+  function listen(inout this, rows: TableRows): void {
+    this.rows = Option.some(weak rows);
+    this.target = this;
+    this.doubleAction = objc.action("zappOpenRow:");
+  }
+
+  function onDouble(inout this, in table: WebKit.NSTableView): void as "zappOpenRow:" {
+    this.open(this.clickedRow);
+  }
+
+  // Of several selected rows, Return opens the one selected last.
+  override function keyDown(in event: WebKit.NSEvent): void as "keyDown:" {
+    if (isReturn(event) && this.open(this.selectedRow)) return;
+    super.keyDown(event);
+  }
+
+  // A table keeps the clicks in its rows, but for those on AppKit's controls.
+  override function validateProposedFirstResponder(in responder: WebKit.NSResponder, in event: WebKit.NSEvent | null): boolean as "validateProposedFirstResponder:forEvent:" {
+    if (responder instanceof WebKit.NSView && inPressable(responder)) return true;
+    return super.validateProposedFirstResponder(responder, forEvent: event);
+  }
+
+  // On a fast scroll upward, AppKit moves the shown rows as it learns the
+  // heights of those above. The row nearest the middle stays where it was.
+  override function layout(): void as "layout" {
+    const around = this.superview;
+    const kept = this.place();
+    if (around instanceof WebKit.NSClipView) {
+      match (kept) {
+        some(place) => {
+          const top = around.bounds.origin.y;
+          const row = this.usesAutomaticRowHeights && top < place.top ? this.middleRow(around.bounds) : isize(-1);
+          const before = this.rectOfRow(row).origin.y - top;
+          super.layout();
+          if (row >= 0) this.hold(row, before, around);
+          let last = place;
+          last.top = around.bounds.origin.y;
+          return;
+        }
+        none => {}
+      }
+    }
+    super.layout();
+  }
+
+  private function hold(row: isize, place: f64, in around: WebKit.NSClipView): void {
+    const shown = around.bounds.origin;
+    const off = this.rectOfRow(row).origin.y - shown.y - place;
+    if (off > -0.01 && off < 0.01) return;
+    around.setBoundsOrigin(WebKit.NSMakePoint(shown.x, shown.y + off));
+    const scroll = this.enclosingScrollView;
+    if (scroll != null) scroll.reflectScrolledClipView(around);
+  }
+
+  private function place(): Option<ListPlace> {
+    match (in this.rows) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(rows) => return Option.some(rows.place);
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+    return Option.none;
+  }
+
+  // Of the shown rows that have their view, so their height is known. A flick
+  // can drop every view: then the middle row, last seen a moment ago.
+  private function middleRow(shown: WebKit.NSRect): isize {
+    const rows = this.rowsInRect(shown);
+    const middle = shown.origin.y + shown.size.height / 2;
+    let found = this.rowAtPoint(WebKit.NSMakePoint(shown.origin.x, middle));
+    let nearest = shown.size.height;
+    let row = isize(rows.location);
+    while (row < isize(rows.location + rows.length)) {
+      if (this.rowViewAtRow(row, makeIfNecessary: false) != null) {
+        const place = this.rectOfRow(row);
+        const past = place.origin.y + place.size.height / 2 - middle;
+        const away = past < 0 ? -past : past;
+        if (away < nearest) {
+          found = row;
+          nearest = away;
+        }
+      }
+      row = row + 1;
+    }
+    return found;
+  }
+
+  private function open(row: isize): boolean {
+    match (in this.rows) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(rows) => return rows.open(row);
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+    return false;
+  }
+}
+
+// How far a list was scrolled when it was last laid out.
+@thread(main)
+class ListPlace {
+  top: f64;
 }
 
 // The row a table's drag started from, while it lasts.
@@ -2241,10 +2464,24 @@ class ListParts {
 @thread(main)
 class HostView extends WebKit.NSView {
   private resized: Option<Weak<Listener>>;
+  private tall: WebKit.NSLayoutConstraint | null;   // a row's that says how tall it is
 
   constructor(frame: WebKit.NSRect) {
     super.initWithFrame(frame);
     this.resized = Option.none;
+    this.tall = null;
+  }
+
+  // As it's made: a row can be told its height while it reports its size.
+  function saysHeight(inout this, height: f64): void {
+    const made = this.heightAnchor.constraintEqualToConstant(height);
+    this.tall = made;
+    made.active = true;
+  }
+
+  function setTall(height: f64): void {
+    const says = this.tall;
+    if (says != null && says.constant != height) says.constant = height;
   }
 
   function listen(inout this, resized: Listener): void {

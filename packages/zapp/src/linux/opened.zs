@@ -10,7 +10,7 @@ import { build } from "std/build";
 import fs from "std/fs";
 import process from "std/process";
 import c from "stdlib.h";
-import { schemeOf } from "../shared/files.zs";
+import { schemeOf } from "../navigation.zs";
 import { appId, appSchemes } from "./app.zs";
 import { call, connect, countIn, reply, textIn, textOf } from "./bus.zs";
 import { desk, has, later, partsOf } from "./desk.zs";

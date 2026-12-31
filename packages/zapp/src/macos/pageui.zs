@@ -4,12 +4,15 @@
 
 import WebKit from "WebKit/WebKit.h";
 import { thread } from "std/thread";
-import { opensOutside } from "../navigation.zs";
+import { MoveTarget, PageMove, PageRules, PageStep, opensOutside } from "../navigation.zs";
 
 @thread(main)
 export class PageUI implements WebKit.WKUIDelegate {
-  // Web and mail links open outside, like navigation. A page can't open
-  // another WebView window.
+  rules: PageRules;
+  settle: @thread(main) () => void;
+
+  // window.open: outside, or in this page when the app allows it. A page can't
+  // open another WebView window.
   function create(
     in webView: WebKit.WKWebView,
     in configuration: WebKit.WKWebViewConfiguration,
@@ -17,12 +20,24 @@ export class PageUI implements WebKit.WKUIDelegate {
     in features: WebKit.WKWindowFeatures
   ): WebKit.WKWebView | null as "webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:" {
     const url = action.request.URL;
-    if (url != null) openOutside(in url);
+    if (url == null) return null;
+    const text = url.absoluteString;
+    if (text == null) return null;
+    const address: String = text;
+    let rules = this.rules;
+    match (rules.step(PageMove({ url: address, target: MoveTarget.newWindow, download: false }))) {
+      here => {
+        const loading = webView.loadRequest(action.request);
+      }
+      openOutside => openOutside(in url);
+      _ => {}
+    }
+    this.settle();
     return null;
   }
 
-  // alert(), confirm(), and prompt() come only from the app's own pages: an
-  // embedded site gets the answer a dismissed dialog gives.
+  // alert(), confirm(), and prompt() come only from the page's own origin:
+  // another site gets the answer a dismissed dialog gives.
   function alert(
     in webView: WebKit.WKWebView,
     in message: WebKit.NSString,
@@ -30,7 +45,7 @@ export class PageUI implements WebKit.WKUIDelegate {
     in completionHandler: () => void
   ): void as "webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:" {
     const window = webView.window;
-    if (window == null || !fromApp(in frame)) {
+    if (window == null || frameOrigin(in frame) != this.rules.home) {
       completionHandler();
       return;
     }
@@ -45,7 +60,7 @@ export class PageUI implements WebKit.WKUIDelegate {
     in completionHandler: (result: boolean) => void
   ): void as "webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:" {
     const window = webView.window;
-    if (window == null || !fromApp(in frame)) {
+    if (window == null || frameOrigin(in frame) != this.rules.home) {
       completionHandler(false);
       return;
     }
@@ -61,7 +76,7 @@ export class PageUI implements WebKit.WKUIDelegate {
     in completionHandler: (result: WebKit.NSString | null) => void
   ): void as "webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:" {
     const window = webView.window;
-    if (window == null || !fromApp(in frame)) {
+    if (window == null || frameOrigin(in frame) != this.rules.home) {
       completionHandler(null);
       return;
     }
@@ -133,10 +148,11 @@ internal function promptField(in defaultText: WebKit.NSString | null): WebKit.NS
   return field;
 }
 
+// The frame's origin as its location.origin has it.
 @thread(main)
-function fromApp(in frame: WebKit.WKFrameInfo): boolean {
+internal function frameOrigin(in frame: WebKit.WKFrameInfo): String {
   const origin = frame.securityOrigin;
   const scheme: String = origin.protocol;
   const host: String = origin.host;
-  return scheme == "zapp" && host == "app";
+  return origin.port == 0 ? `${scheme}://${host}` : `${scheme}://${host}:${origin.port}`;
 }

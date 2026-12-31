@@ -1,0 +1,36 @@
+@thread(main);
+
+// The open note, in the page in web/.
+import { build } from "std/build";
+import { View, WebView, memo } from "zapp";
+import { Bridge, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
+import { Notes } from "./notes.zs";
+
+export struct NotePageProps {
+  notes: Notes;
+}
+
+// The whole text, since a note is small. The page keeps it under the bridge's
+// limit for a message.
+export struct Change {
+  note: i32;
+  text: String;
+}
+
+export function NotePage(props: NotePageProps): View {
+  const { notes } = move props;
+  // All the page can reach: the open note's text, by a number. It never gets
+  // the folder, a file's name, the other notes, or a way to open a file.
+  const bridge = Bridge({
+    name: "note",
+    signals: Array<BridgeSignal>(BridgeSignal.memo("open", memo(move (): i32 => notes.shown()))),
+    commands: Array<BridgeCommand>(
+      BridgeCommand.sync("text", move (in note: i32): String throws Nothing => notes.give(note)),
+      BridgeCommand.sync("change", move (in change: Change): Nothing throws Nothing => {
+        notes.change(change.note, copy change.text);
+        return Nothing({});
+      }),
+    ),
+  });
+  return <WebView entry="web/index.html" ref={notes.page} focused={notes.typing} bridge={bridge} inspectable={!build.release} />;
+}

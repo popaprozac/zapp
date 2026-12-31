@@ -6,8 +6,10 @@ import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
 import { Icon, Symbol } from "./icon.zs";
-import { Menu, MenuItem, Shortcut } from "./menu.zs";
+import { Key, Menu, MenuItem, Shortcut } from "./menu.zs";
+import { NavigationPolicy, NavigationRequest } from "./navigation.zs";
 import { NotificationClick } from "./platform.zs";
+import { PageRequest, PageResponse } from "./requests.zs";
 
 @thread(main)
 export trait Host {
@@ -263,7 +265,10 @@ export enum ToolbarKind {
 
 // What a page is made with: a WebView's options.
 export struct PageSpec {
-  entry: String;                   // "web/index.html", never a URL
+  entry: String;                   // "web/index.html", never a URL; "" for a web site, which showSite says
+  startScript: Option<String>;     // runs before each page's own
+  asks: Option<@thread(main) (in going: NavigationRequest) => NavigationPolicy>;
+  answers: Option<@thread(main) async (in request: PageRequest) => Option<PageResponse>>;
   inspectable: boolean;
   pinchToZoom: boolean;
   underPageColor: Option<Color>;
@@ -299,6 +304,12 @@ export enum ScriptAnswer {
 // so the platform gets back one string either way.
 export function scriptBody(in script: String): String {
   return `try {\n  const value = await (async () => {\n${script}\n  })();\n  return "=" + (JSON.stringify(value) ?? "null");\n} catch (error) {\n  return "!" + String(error);\n}`;
+}
+
+// A WebView's startScript as each document runs it: in a block of its own, and
+// not in an iframe.
+export function startBody(in script: String): String {
+  return `if (self === top) {\n${script}\n}`;
 }
 
 // Answers once the page has drawn, or at once in a document that isn't on
@@ -538,6 +549,18 @@ export struct PointerStep {
   ended: boolean;   // it was let go there, or the platform took it away
 }
 
+// A key pressed, for a view's onKey. `key` is the one pressed, by its place
+// for a letter of an alphabet Key doesn't have; `text` is what it types.
+export struct KeyPress {
+  key: Key;
+  text: String;        // "" for a key that types nothing, or with Command or Control
+  command: boolean;    // the platform's primary modifier, as a Shortcut's: Ctrl on Windows and Linux
+  shift: boolean;
+  option: boolean;     // Alt on Windows and Linux
+  control: boolean;
+  repeated: boolean;   // it's being held down
+}
+
 // What a pressable is to a screen reader. A disclosure is a button that opens
 // and closes something.
 export enum PressableRole { button, checkbox, toggle, disclosure }
@@ -557,6 +580,13 @@ export enum RowChange {
   inserted RowSpan,   // new rows at `at`
   removed RowSpan,    // the rows from `at`
   moved RowMove,      // row `row`, to `to`; the rows between shift over
+}
+
+// How many of a list's rows the user can select.
+export enum RowSelection {
+  none,
+  one,
+  several,
 }
 
 export struct RowSpan {
@@ -729,17 +759,23 @@ export trait NativeWindow {
   function visibleRect(scroll: ViewId): Frame;
   // Scrolls so the content's `y` is at the top, within what the content allows.
   function scrollTo(scroll: ViewId, y: f32): void;
-  // A one-column list that scrolls vertically, its rows `rowHeight` tall, made
-  // as they come on screen and dropped once they're off it: `row` with each
-  // new row's index and its container, which the row fills, `resized` after a
-  // container's size changes, `removed` with the container of a row the list
-  // dropped. `selected` with the row the user selects, or none; unless
-  // `selectable`, no row can be selected. `moved` when the user drags a row
-  // to a new place: its index, and the index it has once moved; with none,
-  // rows don't drag. It starts with no rows.
-  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId;
+  // A one-column list that scrolls vertically, its rows `rowHeight` tall, or
+  // with 0 each as tall as setRowHeight says, made as they come on screen and
+  // dropped once they're off it: `row` with each new row's index and its
+  // container, which the row fills, `resized` after a container's size
+  // changes, `removed` with the container of a row the list dropped.
+  // `selected` with all the selected rows when the user changes them, not
+  // when selectRows or updateRows does. `opened` with the row the user double-
+  // clicks, or presses Return on. `moved` when the user drags a row to a new
+  // place: its index, and the index it has once moved; with none, rows don't
+  // drag. It starts with no rows.
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId;
+  // How tall the row in `container` is, in a list whose rows have no height.
+  function setRowHeight(container: ViewId, height: f32): void;
   // A list's rows changed: `changes` in order.
   function updateRows(list: ViewId, in changes: Array<RowChange>): void;
+  // Selects these rows of a list, from its first to its last, and no others.
+  function selectRows(list: ViewId, in rows: Array<RowSpan>): void;
   // A view that takes every click inside it and holds one container, which
   // fills it: `pressed` on a press (a click released inside it, Space while
   // it has keyboard focus, or a screen reader's), `changed` when what it
@@ -758,6 +794,13 @@ export trait NativeWindow {
   // A menu built from `items` each time it opens. A view without one passes
   // the right-click to its parent.
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
+  // `pressed` hears each key pressed while the keyboard is in the view or in
+  // one inside it, except in a page: after the window's shortcuts, and before
+  // the menu bar and the control with the keyboard. The innermost view with one
+  // is first, and one in a popover or a sheet has none around it. True keeps the
+  // key from everything after. An input method with text underway has its own.
+  function setKeyHandler(inout this, view: ViewId, pressed: @thread(main) (in press: KeyPress) => boolean): void;
+  function setTooltip(view: ViewId, in text: String): void;   // shows while the pointer rests on it; "" for none
 
   // A text's value or a button's title; whether it changed.
   function setText(view: ViewId, in text: String): boolean;
@@ -782,6 +825,8 @@ export trait NativeWindow {
   // Calls `ended` when a WebView's web process ends (it crashed, or the
   // system reclaimed it), in place of loading the page again.
   function setProcessEnded(inout this, view: ViewId, ended: @thread(main) () => void): void;
+  // Has a WebView made without an entry load the web site at `url`, or another.
+  function showSite(view: ViewId, in url: String): void;
   // Calls `loaded` each time a WebView's page has loaded, and `failed` with
   // why when one couldn't start or couldn't load.
   function setPageLoads(inout this, view: ViewId, loaded: @thread(main) () => void, failed: @thread(main) (in reason: String) => void): void;
@@ -791,7 +836,7 @@ export trait NativeWindow {
   function setDate(view: ViewId, in date: CalendarDate): void;
   // A choice's options, when they differ; whether they did.
   function setOptions(view: ViewId, in options: Array<String>): boolean;
-  function setSelection(view: ViewId, index: usize): void;      // a choice's, a list's or a tab view's; past its options or rows, none (a tab view keeps its tab)
+  function setSelection(view: ViewId, index: usize): void;      // a choice's or a tab view's; past its options, none (a tab view keeps its tab)
   // A container's paint, or the content's: then only the window's background,
   // the platform's when clear. With an animation, its opacity changes over it.
   // All of a box but its scale and turn, which core steps with setTurn, and

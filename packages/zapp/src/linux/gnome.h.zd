@@ -92,6 +92,7 @@ declare module "gnome.h" {
   export function g_ascii_strdown(in str: _, len: _): _ { deinit g_free; }
   export function g_ascii_strtod(in text: _, end: null): _;
   export function g_bytes_get_size(in bytes: _): _;
+  export function g_bytes_new(in data: _, size: _): _ { owned; project bytes: Slice<u8> { data data; length size; } }
   export function g_bytes_new_embedded(in path: _): _ | null { owned; }
   export function g_child_watch_add_full(priority: _, pid: _, move function: _, data: _, notify: _): _ {
     callback function { context data; deinit notify; thread caller; invoked repeatedly; type (pid: _, wait_status: _, data: _) => _; }
@@ -144,6 +145,7 @@ declare module "gnome.h" {
   export function g_idle_add_full(priority: _, move function: _, data: _, notify: _): _ {
     callback function { context data; deinit notify; thread caller; invoked repeatedly; type (data: _) => _; }
   }
+  export function g_input_stream_read(in stream: _, inout buffer: _, count: _, cancellable: null, error: null): _ { project inout room: Slice<u8> { data buffer; length count; } }
   export function g_list_model_get_n_items(in list: _): _;
   export function g_list_model_get_object(in list: _, position: _): _ | null { owned; }
   export function g_list_model_on_items_changed(in self: _, move handler: _, data: _, release: _): _ {
@@ -223,6 +225,7 @@ declare module "gnome.h" {
   export function gdk_frame_clock_get_frame_time(in frame_clock: _): _;
   export function gdk_keyval_name(keyval: _): _ | null { borrowed; }
   export function gdk_keyval_to_lower(keyval: _): _;
+  export function gdk_keyval_to_unicode(keyval: _): _;
   export function gdk_monitor_get_geometry(in monitor: _, out geometry: _): _;
   export function gdk_monitor_get_model(in monitor: _): _ | null { borrowed; }
   export function gdk_monitor_get_scale(in monitor: _): _;
@@ -312,6 +315,7 @@ declare module "gnome.h" {
   export function gtk_drop_target_on_leave(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
   }
+  export function gtk_editable_get_delegate(in editable: _): _ | null { borrowed; }
   export function gtk_editable_get_text(in editable: _): _ { borrowed; }
   export function gtk_editable_on_changed(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
@@ -339,6 +343,9 @@ declare module "gnome.h" {
   export function gtk_event_controller_get_widget(in controller: _): _ | null { borrowed; }
   export function gtk_event_controller_key_new(): _ { owned; }
   export function gtk_event_controller_key_on_key_pressed(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, keyval: _, keycode: _, state: _, data: _) => _; }
+  }
+  export function gtk_event_controller_key_on_key_released(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, keyval: _, keycode: _, state: _, data: _) => _; }
   }
   export function gtk_event_controller_motion_new(): _ { owned; }
@@ -402,6 +409,7 @@ declare module "gnome.h" {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, offset_x: _, offset_y: _, data: _) => _; }
   }
   export function gtk_gesture_get_point(in gesture: _, in sequence: _ | null, out x: _, out y: _): _;
+  export function gtk_gesture_group(in group_gesture: _, in gesture: _): _;
   export function gtk_gesture_set_state(in gesture: _, state: _): _;
   export function gtk_gesture_single_set_button(in gesture: _, button: _): _;
   export function gtk_icon_paintable_get_file(in self: _): _ | null { owned; }
@@ -433,6 +441,9 @@ declare module "gnome.h" {
   export function gtk_list_item_set_child(in self: _, in child: _ | null): _;
   export function gtk_list_view_get_model(in self: _): _ | null { borrowed; }
   export function gtk_list_view_new(move model: _ | null, move factory: _ | null): _ { unclaimed; }
+  export function gtk_list_view_on_activate(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, position: _, data: _) => _; }
+  }
   export function gtk_list_view_scroll_to(in self: _, pos: _, flags: _, move scroll: _ | null): _;
   export function gtk_list_view_set_model(in self: _, in model: _ | null): _;
   export function gtk_menu_button_get_label(in menu_button: _): _ | null { borrowed; }
@@ -444,6 +455,7 @@ declare module "gnome.h" {
   export function gtk_menu_button_set_label(in menu_button: _, in label: _): _;
   export function gtk_menu_button_set_popover(in menu_button: _, in popover: _ | null): _;
   export function gtk_menu_button_set_primary(in menu_button: _, primary: _): _;
+  export function gtk_multi_selection_new(move model: _ | null): _ { owned; }
   export function gtk_native_get_surface(in self: _): _ | null { borrowed; }
   export function gtk_native_get_surface_transform(in self: _, out x: _, out y: _): _;
   export function gtk_no_selection_new(move model: _ | null): _ { owned; }
@@ -488,6 +500,12 @@ declare module "gnome.h" {
   export function gtk_scrolled_window_new(): _ { unclaimed; }
   export function gtk_scrolled_window_set_child(in scrolled_window: _, in child: _ | null): _;
   export function gtk_scrolled_window_set_policy(in scrolled_window: _, hscrollbar_policy: _, vscrollbar_policy: _): _;
+  export function gtk_selection_model_is_selected(in model: _, position: _): _;
+  export function gtk_selection_model_on_selection_changed(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, position: _, n_items: _, data: _) => _; }
+  }
+  export function gtk_selection_model_select_range(in model: _, position: _, n_items: _, unselect_rest: _): _;
+  export function gtk_selection_model_unselect_range(in model: _, position: _, n_items: _): _;
   export function gtk_settings_get_default(): _ | null { borrowed; }
   export function gtk_signal_list_item_factory_new(): _ { owned; }
   export function gtk_signal_list_item_factory_on_bind(in self: _, move handler: _, data: _, release: _): _ {
@@ -530,8 +548,14 @@ declare module "gnome.h" {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
   }
   export function gtk_text_buffer_set_text(in buffer: _, in text: _, len: _): _;
+  export function gtk_text_on_preedit_changed(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, preedit: _, data: _) => _; }
+  }
   export function gtk_text_view_get_buffer(in text_view: _): _ { borrowed; }
   export function gtk_text_view_new(): _ { unclaimed; }
+  export function gtk_text_view_on_preedit_changed(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, preedit: _, data: _) => _; }
+  }
   export function gtk_text_view_set_wrap_mode(in text_view: _, wrap_mode: _): _;
   export function gtk_widget_activate_action_variant(in widget: _, in name: _, in args: _ | null): _;
   export function gtk_widget_add_controller(in widget: _, move controller: _): _;
@@ -652,6 +676,7 @@ declare module "gnome.h" {
     callback func { context user_data; invoked repeatedly; type (name: _, value: _, data: _) => _; }
   }
   export function soup_message_headers_get_one(in hdrs: _, in name: _): _ | null { borrowed; }
+  export function soup_message_headers_new(type: _): _ { owned; }
   export function soup_message_new(in method: _, in uri_string: _): _ | null { owned; }
   export function soup_message_set_request_body_or_null(in msg: _, in content_type: _, in stream: _ | null, content_length: _): _;
   export function soup_session_new_with_room(): _ { owned; }

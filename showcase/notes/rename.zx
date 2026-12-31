@@ -1,0 +1,30 @@
+@thread(main);
+
+// The sheet that asks for a note's new name.
+import { Insets, Length, Style } from "layout";
+import { Button, ButtonKind, Color, Column, Font, Row, Sheet, Show, Spacer, Text, TextField, TextStyle, View } from "zapp";
+import { Notes } from "./notes.zs";
+
+export struct RenameSheetProps {
+  notes: Notes;
+}
+
+export function RenameSheet(props: RenameSheetProps): View {
+  const { notes } = move props;
+  const rename = notes.rename;
+  return (
+    <Sheet open={rename.open} width={360}>
+      <Column style={{ padding: Insets.all(20), gap: 12 }}>
+        <Text font={Font.text(TextStyle.headline)}>Rename Note</Text>
+        <TextField value={rename.name} label="Name" focused={rename.typing} />
+        <Show when={rename.problem.get() != ""}><Text color={Color.danger} value={rename.problem.get()} /></Show>
+        <Text color={Color.secondaryLabel}>This is its file's name. The title is the note's first line.</Text>
+        <Row style={{ width: Length.grow(1), gap: 8 }}>
+          <Spacer />
+          <Button onPress={rename.open.set(false)}>Cancel</Button>
+          <Button kind={ButtonKind.primary} onPress={notes.takeName()}>Rename</Button>
+        </Row>
+      </Column>
+    </Sheet>
+  );
+}

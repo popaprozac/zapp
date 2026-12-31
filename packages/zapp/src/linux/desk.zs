@@ -20,6 +20,7 @@ internal class LinuxView {
   label: String;                   // a date's or a drop-down's, said before what it shows
   submits: boolean;
   menu: boolean;
+  composes: boolean;               // an input method has text underway in it
   open: boolean;
   drags: boolean;                  // a list's rows can be moved
   selects: boolean;                // and chosen
@@ -50,8 +51,11 @@ internal class LinuxView {
 
 internal class LinuxPage {
   readonly content: gnome.GObject;   // its scripts, and what they post
+  readonly own: String;              // the app's startScript, "" for none
+  home: String;                      // the origin whose messages and dialogs count
   clicked: String;                   // the link just clicked in the page itself, not in a frame
   saves: boolean;                    // and that link has `download`
+  agreed: String;                    // where it may go, until that answers
   trouble: String;                   // why what it loads failed, or ""
   stopped: boolean;                  // or it was stopped, or went elsewhere
   wants: boolean;                    // the focus, once it shows
@@ -148,6 +152,7 @@ internal class LinuxWindow {
   bar: Option<gnome.GObject>;      // the title bar's menu button
   views: Array<Option<LinuxView>>;
   keys: Array<Key>;
+  down: u32;                       // the key held down, or 0
   width: f32;                      // the canvas's, once it has one
   height: f32;
   placed: boolean;

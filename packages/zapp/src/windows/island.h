@@ -630,7 +630,10 @@ static void win_element_set(win_view *v, int32_t what, int32_t value) {
   if (v->kind == ZAPP_LIST && (what == ZAPP_SELECTABLE || what == ZAPP_DRAGS)) {
     IListViewBase *list = WIN_AS(IListViewBase, v->element);
     IUIElement *e = WIN_AS(IUIElement, v->element);
-    if (what == ZAPP_SELECTABLE) list->v->put_SelectionMode(list, value ? 1 /* Single */ : 0);
+    if (what == ZAPP_SELECTABLE) {
+      v->several = value == 2;
+      list->v->put_SelectionMode(list, v->several ? 3 /* Extended */ : value ? 1 /* Single */ : 0);
+    }
     if (what == ZAPP_DRAGS) {
       list->v->put_CanDragItems(list, value != 0);
       list->v->put_CanReorderItems(list, value != 0);
@@ -847,4 +850,8 @@ static inline void zapp_style(int32_t window, int32_t view, const char *look) {
   if (!v || !v->element) return;
   if (v->kind == ZAPP_LIST) win_items_style(v->element, look);
   else win_use_style(v->element, look);
+}
+// WinUI passes the pointer through a container that paints nothing.
+static void win_catch(win_window *w, int32_t view) {
+  if (w->views[view].kind == ZAPP_CONTAINER) win_use_style(w->views[view].element, "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Canvas'><Setter Property='Background' Value='Transparent'/></Style>");
 }

@@ -5,6 +5,7 @@ import { Box, Button, Color, Column, Enter, Errored, Font, Icon, Image, ImageSou
 import { Bridge } from "zapp/bridge";
 import { MenuItem } from "zapp/menu";
 import { Sidebar, TitleBar, Window } from "zapp/window";
+import { answerPage, startScript } from "../answers.zs";
 import { hairline, paneColor } from "../look.zs";
 import { state } from "../state.zs";
 import { commandsTopic } from "../topics/commands.zs";
@@ -83,7 +84,7 @@ export function mainWindow(bridge: Bridge, restart: @thread(main) () => void): W
             )}
           >
             <Loading until={drawn} enter={{ opacity: 0 }} fallback={middle(<Progress kind={ProgressKind.spinner} />)}>
-              <WebView entry="web/index.html" ref={page} onLoad={animate(() => drawn.set(true))} inspectable zoom={pageZoom} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} />
+              <WebView entry="web/index.html" ref={page} onLoad={animate(() => drawn.set(true))} inspectable zoom={pageZoom} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} onRequest={answerPage} startScript={copy startScript} />
             </Loading>
           </Errored>
         </Split>

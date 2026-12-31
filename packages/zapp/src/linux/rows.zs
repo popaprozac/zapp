@@ -31,6 +31,7 @@ internal function makeList(window: i32, list: i32, model: gnome.GObject): gnome.
   gnome.gtk_signal_list_item_factory_on_teardown(factory, move (self, item) => tearDown(rowOf(copy item)));
   const made = gnome.gtk_list_view_new(gnome.gtk_no_selection_new(move model), move factory);
   gnome.gtk_widget_add_css_class(made, "zapp-list");
+  gnome.gtk_list_view_on_activate(made, move (self, place) => { tellNumber(names.ZAPP_ROW_OPENED, window, list, f64(place)); });
   return made;
 }
 
@@ -62,7 +63,7 @@ function setUp(window: i32, list: i32, item: gnome.GObject): void {
   gnome.gtk_list_item_set_child(item, holder);
   match (viewAt(window, list)) {
     some(own) => {
-      gnome.gtk_widget_set_size_request(holder, -1, whole(own.grabbed));
+      gnome.gtk_widget_set_size_request(holder, -1, own.grabbed > 0 ? whole(own.grabbed) : 24);
       if (own.drags) makeDraggable(holder, i32(number));
     }
     none => {}
@@ -141,6 +142,14 @@ function placeOf(in row: LinuxRow): i32 {
   }
 }
 
+// How tall what a row shows is, in a list whose rows have no height.
+internal function setTall(number: i32, height: f32): void {
+  match (rowAt(number)) {
+    some(row) => gnome.gtk_widget_set_size_request(row.holder, -1, whole(height));
+    none => {}
+  }
+}
+
 // Puts a view Z made for a row in it, and takes it out.
 internal function fillRow(view: LinuxView, number: i32): void {
   const filling = desk().filling;
@@ -209,11 +218,17 @@ function dropOn(number: i32): boolean {
   }
 }
 
-internal function selectRows(window: i32, number: i32, view: LinuxView): void {
+internal function selectRows(window: i32, number: i32, view: LinuxView, several: boolean): void {
   let list = view;
   const rows = copy list.model;
   match (rows) {
     some(model) => {
+      if (several) {
+        const all = gnome.gtk_multi_selection_new(copy model);
+        gnome.gtk_selection_model_on_selection_changed(all, move (self, place, count) => picked(window, number, 0));
+        gnome.gtk_list_view_set_model(list.inner, all);
+        return;
+      }
       const selection = gnome.gtk_single_selection_new(copy model);
       gnome.gtk_single_selection_set_autoselect(selection, 0);
       gnome.gtk_single_selection_set_can_unselect(selection, 1);
@@ -226,6 +241,43 @@ internal function selectRows(window: i32, number: i32, view: LinuxView): void {
       list.selects = true;
     }
     none => {}
+  }
+}
+
+// In a list any number of whose rows can be selected.
+export function zapp_rows_mark(window: i32, view: i32, at: i32, count: i32, on: i32): void {
+  match (viewAt(window, view)) {
+    some(list) => {
+      const rows = gnome.gtk_list_view_get_model(list.inner);
+      if (rows == null || count <= 0) return;
+      hush(1);
+      if (on != 0) gnome.gtk_selection_model_select_range(rows, u32(at), u32(count), 0);
+      else gnome.gtk_selection_model_unselect_range(rows, u32(at), u32(count));
+      hush(-1);
+    }
+    none => {}
+  }
+}
+
+export function zapp_rows_picked(window: i32, view: i32, next: i32, out at: i32): i32 {
+  at = next;
+  match (viewAt(window, view)) {
+    some(list) => {
+      const rows = gnome.gtk_list_view_get_model(list.inner);
+      if (rows == null) return 0;
+      const all = i32(gnome.g_list_model_get_n_items(rows));
+      let first = next;
+      while (first < all && gnome.gtk_selection_model_is_selected(rows, u32(first)) == 0) {
+        first = first + 1;
+      }
+      let end = first;
+      while (end < all && gnome.gtk_selection_model_is_selected(rows, u32(end)) != 0) {
+        end = end + 1;
+      }
+      at = first;
+      return end - first;
+    }
+    none => return 0;
   }
 }
 

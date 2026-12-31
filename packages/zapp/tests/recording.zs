@@ -6,7 +6,7 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, Locale, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -628,6 +628,11 @@ struct DateHook {
   run: @thread(main) (in date: CalendarDate) => void;
 }
 
+struct KeyHook {
+  view: usize;
+  run: @thread(main) (in press: KeyPress) => boolean;
+}
+
 // What setToolbar gave the window.
 struct ToolbarHooks {
   pressed: @thread(main) (index: usize) => void;
@@ -641,7 +646,8 @@ struct ListHook {
   row: @thread(main) (index: usize, container: ViewId) => void;
   resized: @thread(main) (container: ViewId) => void;
   removed: @thread(main) (container: ViewId) => void;
-  selected: @thread(main) (index: Option<usize>) => void;
+  selected: @thread(main) (in rows: Array<RowSpan>) => void;
+  opened: Option<@thread(main) (index: usize) => void>;
   moved: Option<@thread(main) (index: usize, to: usize) => void>;
 }
 
@@ -689,6 +695,7 @@ export class RecordingWindow implements NativeWindow {
   private slides: Array<SlideHook>;
   private choices: Array<ChoiceHook>;
   private dates: Array<DateHook>;
+  private keys: Array<KeyHook>;
   private lists: Array<ListHook>;
   private tabs: Array<usize>;     // tabs' views
   private toolbar: Option<ToolbarHooks>;
@@ -725,6 +732,7 @@ export class RecordingWindow implements NativeWindow {
     this.slides = Array<SlideHook>();
     this.choices = Array<ChoiceHook>();
     this.dates = Array<DateHook>();
+    this.keys = Array<KeyHook>();
     this.lists = Array<ListHook>();
     this.tabs = Array<usize>();
     this.toolbar = Option.none;
@@ -917,6 +925,25 @@ export class RecordingWindow implements NativeWindow {
     }
   }
 
+  // A key pressed while `view` has the keyboard: each handler from it outward,
+  // until one uses it. Whether one did.
+  function key(view: usize, press: KeyPress): boolean {
+    let at = view;
+    while (true) {
+      let index: usize = 0;
+      while (index < this.keys.length) {
+        if (this.keys[index].view == at && !this.shown.removed[at]) {
+          const run = this.keys[index].run;
+          if (run(in press)) return true;
+        }
+        index = index + 1;
+      }
+      if (at == 0) return false;
+      at = this.shown.parents[at];
+    }
+    return false;
+  }
+
   // The list `list` puts row `index` on screen, as when it scrolls there: in
   // a new container as wide as the list and a row tall. Returns the
   // container's index.
@@ -957,12 +984,24 @@ export class RecordingWindow implements NativeWindow {
     }
   }
 
-  // The user selects row `index` of `list`, or no row.
-  function selectRow(list: usize, index: Option<usize>): void {
+  // The user selects these rows of `list`, and no others.
+  function pickRows(list: usize, in rows: Array<RowSpan>): void {
     for (const hook of this.lists) {
       if (hook.view == list && !this.shown.removed[list]) {
         const run = hook.selected;
-        run(index);
+        run(in rows);
+      }
+    }
+  }
+
+  // The user double-clicks row `index` of `list`.
+  function openRow(list: usize, index: usize): void {
+    for (const hook of this.lists) {
+      if (hook.view == list && !this.shown.removed[list]) {
+        match (in hook.opened) {
+          some(run) => run(index);
+          none => {}
+        }
       }
     }
   }
@@ -1524,12 +1563,24 @@ export class RecordingWindow implements NativeWindow {
     this.hooks.push(Hook({ event: "ended", view: view.index, run: ended }));
   }
 
+  function showSite(view: ViewId, in url: String): void {
+    this.record(`site ${view.index}: ${url}`);
+  }
+
   function setPageLoads(inout this, view: ViewId, loaded: @thread(main) () => void, failed: @thread(main) (in reason: String) => void): void {
     this.pageLoads.push(new PageLoads({ view: view.index, loaded: loaded, failed: failed }));
   }
 
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     this.record(`context menu on ${view.index}`);
+  }
+
+  function setKeyHandler(inout this, view: ViewId, pressed: @thread(main) (in press: KeyPress) => boolean): void {
+    this.keys.push(KeyHook({ view: view.index, run: pressed }));
+  }
+
+  function setTooltip(view: ViewId, in text: String): void {
+    this.record(`tooltip ${view.index} = ${text}`);
   }
 
   function setText(view: ViewId, in text: String): boolean {
@@ -1645,16 +1696,40 @@ export class RecordingWindow implements NativeWindow {
     this.record(`color ${view.index} = ${colorName(in color)}`);
   }
 
-  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
     const view = this.add(parent);
     const drags = match (in moved) {
       some(run) => ", rows drag";
       none => "";
     };
-    this.lists.push(ListHook({ view: view.index, rowHeight: rowHeight, row: row, resized: resized, removed: removed, selected: selected, moved: moved }));
-    if (selectable) this.record(`list ${view.index} in ${parent.index}, rows ${i32(rowHeight)} tall, selectable${drags}`);
-    else this.record(`list ${view.index} in ${parent.index}, rows ${i32(rowHeight)} tall${drags}`);
+    const opens = match (in opened) {
+      some(run) => ", rows open";
+      none => "";
+    };
+    const selects = match (selection) {
+      none => "";
+      one => ", selectable";
+      several => ", several selectable";
+    };
+    const tall = rowHeight > 0 ? `${i32(rowHeight)} tall` : "as tall as their content";
+    this.lists.push(ListHook({ view: view.index, rowHeight: rowHeight, row: row, resized: resized, removed: removed, selected: selected, opened: opened, moved: moved }));
+    this.record(`list ${view.index} in ${parent.index}, rows ${tall}${selects}${opens}${drags}`);
     return view;
+  }
+
+  function setRowHeight(container: ViewId, height: f32): void {
+    let shown = this.shown;
+    if (shown.sizes[container.index].height == height) return;
+    shown.sizes[container.index] = Size({ width: shown.sizes[container.index].width, height: height });
+    this.record(`row ${container.index} is ${i32(height)} tall`);
+  }
+
+  function selectRows(list: ViewId, in rows: Array<RowSpan>): void {
+    let shown = "";
+    for (const span of rows) {
+      shown = `${shown}${shown == "" ? "" : ", "}${span.at}${span.count > 1 ? `+${span.count}` : ""}`;
+    }
+    this.record(`selection ${list.index} = ${shown == "" ? "none" : shown}`);
   }
 
   function updateRows(list: ViewId, in changes: Array<RowChange>): void {

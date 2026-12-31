@@ -1,6 +1,6 @@
 // What GNOME calls things, and its keys. Plain values, no GTK calls.
 
-import { Key, MenuRole } from "../menu.zs";
+import { Key, MenuRole, keyOf } from "../menu.zs";
 
 export const systemName: String = "Linux";
 export const quitTitle: String = "Quit";
@@ -51,5 +51,23 @@ export function keyCode(key: Key): i32 {
     f1 => 0xffbe; f2 => 0xffbf; f3 => 0xffc0; f4 => 0xffc1;
     f5 => 0xffc2; f6 => 0xffc3; f7 => 0xffc4; f8 => 0xffc5;
     f9 => 0xffc6; f10 => 0xffc7; f11 => 0xffc8; f12 => 0xffc9;
+    other => 0;
   };
+}
+
+// GDK's value for the key with this number that gives `value`. One that Key has
+// no name for goes by its place where a US keyboard has a letter or a digit: a
+// Cyrillic keyboard's letters, a French one's row of digits.
+export function keyNamed(value: i32, code: u32): i32 {
+  if (keyOf(value, keyCode) != Key.other) return value;
+  const rows = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
+  const starts: u32[4] = [10, 24, 38, 52];
+  let index: usize = 0;
+  while (index < 4) {
+    const row = copy rows[index];
+    const start = starts[index];
+    if (code >= start && usize(code - start) < row.byteLength) return i32(row.byteAt(usize(code - start)));
+    index = index + 1;
+  }
+  return value;
 }

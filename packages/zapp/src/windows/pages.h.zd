@@ -16,4 +16,13 @@ declare module "pages.h" {
   export function win_page_told(kind: _, window: _, view: _, number: _, in text: _): _;
   export function win_page_says(kind: _, window: _, view: _, in text: _): _;
   export function win_page_ask(window: _, kind: _, in message: _, in start: _): _;
+  export function win_forward(address: _, in browser: _, in asked: _, in waits: _ | null): _;
+  // How many bytes it read, 0 at the end.
+  export function win_page_read(in from: _, inout room: _, size: _): _ {
+    project inout space: Slice<u8> { data room; length size; }
+  }
+  export function win_page_stream(in bytes: _, size: _): _ | null {
+    owned;
+    project given: Slice<u8> { data bytes; length size; }
+  }
 }

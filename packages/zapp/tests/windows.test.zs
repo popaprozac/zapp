@@ -5,10 +5,10 @@ import { expect } from "std/test";
 import { TextBuffer } from "std/text";
 import { Accent, Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, ImageSource, Rgb, SystemFont, TextStyle } from "../src/host.zs";
 import { Icon, Symbol } from "../src/icon.zs";
-import { Key, Shortcut } from "../src/menu.zs";
-import { NavigationTarget } from "../src/navigation.zs";
+import { Key, Shortcut, keyOf } from "../src/menu.zs";
+import { hostOf, schemeOf } from "../src/navigation.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
-import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, placeOf, schemeOf } from "../src/shared/files.zs";
+import { contentType, firstOf, linesOf, pageFile, patternOf, placeOf } from "../src/shared/files.zs";
 import { keysText, modifiersOf } from "../src/shared/keys.zs";
 import { ListedItem, isLineOf, listOf } from "../src/shared/listed.zs";
 import names from "../src/shared/names.h";
@@ -25,11 +25,6 @@ function file(address: String): String {
     some(path) => return path;
     none => return "refused";
   }
-}
-
-function hostOf(address: String): String {
-  const request = navigationTo(in address, NavigationTarget.mainFrame);
-  return copy request.host;
 }
 
 test "a page's address names a file under its folder" {
@@ -62,9 +57,7 @@ test "an address's scheme and host" {
   expect(schemeOf("C:\\Windows")).toEqual("");
   expect(schemeOf("no scheme: here")).toEqual("");
   expect(schemeOf("")).toEqual("");
-  const page = navigationTo("zapp://app/index.html", NavigationTarget.mainFrame);
-  expect(page.scheme).toEqual("zapp");
-  expect(page.host).toEqual("app");
+  expect(hostOf("zapp://app/index.html")).toEqual("app");
   expect(hostOf("https://Example.com?q")).toEqual("example.com");
   expect(hostOf("https://app:80@evil.com/") == "app").toEqual(false);
   expect(hostOf("mailto:a@b.c")).toEqual("");
@@ -320,4 +313,12 @@ test "a step waits for a refresh that's close, and never for long on a fast scre
   expect(isNearRefresh(3.8, 4.17)).toEqual(true);
   expect(isNearRefresh(0.5, 1)).toEqual(false);       // too fast to wait for: every moment is close to one
   expect(isNearRefresh(0, 0)).toEqual(false);         // Windows doesn't say
+}
+
+test "a key pressed has the name its Windows number has" {
+  expect(keyOf(0x74, keyCode) == Key.f5).toEqual(true);
+  expect(keyOf(0x41, keyCode) == Key.a).toEqual(true);
+  expect(keyOf(0x2E, keyCode) == Key.forwardDelete).toEqual(true);
+  expect(keyOf(0x6D, keyCode) == Key.other).toEqual(true);   // the keypad's minus
+  expect(keyOf(0, keyCode) == Key.other).toEqual(true);
 }

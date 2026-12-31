@@ -11,6 +11,7 @@ import { TaskControl, TaskScope } from "std/async";
 import json from "std/json";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Signal } from "signals";
+import { appOrigin } from "./navigation.zs";
 
 // Larger page messages are dropped; big data goes through commands that read
 // files natively. At ~3.6 ns per byte, 8 MiB decodes in about 30 ms on main.
@@ -512,6 +513,7 @@ export class BridgeSession {
   private running: Array<Running>;        // task calls not yet answered
   private calling: i32;                   // the call being started; 0 between calls
   private answeredAtOnce: boolean;        // that call answered before it returned
+  private home: String;                   // the origin of the page it's for, "" for none
 
   private constructor(in bridge: Bridge) {
     this.dirty = new Dirty({ flags: Array<boolean>() });
@@ -530,6 +532,7 @@ export class BridgeSession {
     this.running = Array<Running>();
     this.calling = 0;
     this.answeredAtOnce = false;
+    this.home = copy appOrigin;
     let problems = Array<String>();
     duplicates(in bridge, inout problems);
     this.errors = joinAll(in problems);
@@ -596,6 +599,8 @@ export class BridgeSession {
   // The document-start script: the bridge's shape and every signal's value,
   // so the page reads them synchronously at load. The client replaces `b`;
   // until then batches are dropped, and its hello asks for every value again.
+  // Only the page it's for gets it: WebView2 runs it in every frame, and the
+  // page can go to another site.
   function snapshot(): String {
     let signals = "";
     let index: usize = 0;
@@ -624,7 +629,7 @@ export class BridgeSession {
       index = index + 1;
     }
     const shape = `{"name":${quote(copy this.name)},"signals":{${signals}},"commands":[${commands}],"channels":{${channels}}}`;
-    return `globalThis.__zapp={bridge:${shape},b(batch){}};`;
+    return `if(self===top&&location.origin===${quote(copy this.home)})globalThis.__zapp={bridge:${shape},b(batch){}};`;
   }
 
   // A page message: a header line, then the body.
@@ -672,6 +677,7 @@ export class BridgeSession {
 
   // The script delivering what was queued since the last batch, or "" when
   // nothing was or the page hasn't said hello. Call after the runtime flushes.
+  // Another site the page went to doesn't get it.
   function batch(inout this): String {
     if (!this.connected) return "";
     let patches = "";
@@ -685,11 +691,21 @@ export class BridgeSession {
       index = index + 1;
     }
     if (patches == "" && this.results == "" && this.messages == "" && this.errors == "") return "";
-    const script = `__zapp.b({"patches":[${patches}],"results":[${this.results}],"messages":[${this.messages}],"errors":[${this.errors}]})`;
+    const script = `location.origin===${quote(copy this.home)}&&__zapp.b({"patches":[${patches}],"results":[${this.results}],"messages":[${this.messages}],"errors":[${this.errors}]})`;
     this.results = "";
     this.messages = "";
     this.errors = "";
     return script;
+  }
+
+  // The page is a web site's, at `origin`. "" for one that may have no bridge.
+  function follow(inout this, in origin: String): void {
+    this.home = copy origin;
+  }
+
+  // Whether a message from a page at `origin` counts.
+  function trusts(in origin: String): boolean {
+    return this.home != "" && origin == this.home;
   }
 
   // The page's window, once it has one; commands get it as their caller.

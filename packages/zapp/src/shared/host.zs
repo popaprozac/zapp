@@ -9,7 +9,7 @@ import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, Win
 import { Menu, Shortcut } from "../menu.zs";
 import { NotificationClick } from "../platform.zs";
 import { Dialogs, publishDialogs } from "./dialog.zs";
-import { schemeOf } from "./files.zs";
+import { schemeOf } from "../navigation.zs";
 import { modifiersOf } from "./keys.zs";
 import { startedAtLogin } from "./login.zs";
 import { SharedMenu, isStandard } from "./menu.zs";

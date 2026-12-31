@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "types": ["bun"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "paths": {
+      "@zapp/client": ["../../packages/js/client/src/index.ts"],
+      "@zapp/client/*": ["../../packages/js/client/src/*.ts"]
+    }
+  },
+  "include": ["server", "web", "tests", "protocol.ts", "zapp.gen.d.ts"],
+  "exclude": ["web/dist"]
+}

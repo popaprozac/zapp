@@ -77,7 +77,7 @@ test "the snapshot carries the shape and every value" {
     channels: Array<BridgeChannel>(BridgeChannel.both("presence", presence)),
   }));
   const script = session.snapshot();
-  expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"editor","signals":{"title":{"writable":true,"wire":{"value":"Draft"}},"count":{"writable":false,"wire":{"value":2}},"doubled":{"writable":false,"wire":{"value":4}}},"commands":["save"],"channels":{"presence":{"listen":true,"post":true}}},b(batch){}};`);
+  expect(script).toEqual(`if(self===top&&location.origin==="zapp://app")globalThis.__zapp={bridge:{"name":"editor","signals":{"title":{"writable":true,"wire":{"value":"Draft"}},"count":{"writable":false,"wire":{"value":2}},"doubled":{"writable":false,"wire":{"value":4}}},"commands":["save"],"channels":{"presence":{"listen":true,"post":true}}},b(batch){}};`);
 }
 
 @thread(main)
@@ -94,11 +94,11 @@ test "a set is acked with the flushed value, and other pages get the patch" {
   rt.flush();
   const startEditor = editor.batch();
   const startPreview = preview.batch();
-  expect(startPreview).toEqual(`__zapp.b({"patches":[{"name":"note","wire":{"value":{"title":"a","pinned":false}}}],"results":[],"messages":[],"errors":[]})`);
+  expect(startPreview).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[{"name":"note","wire":{"value":{"title":"a","pinned":false}}}],"results":[],"messages":[],"errors":[]})`);
   editor.receive("{\"kind\":\"set\",\"name\":\"note\",\"seq\":4}\n{\"value\":{\"title\":\"b\",\"pinned\":true}}");
   rt.flush();
-  expect(editor.batch()).toEqual(`__zapp.b({"patches":[{"name":"note","ack":4,"wire":{"value":{"title":"b","pinned":true}}}],"results":[],"messages":[],"errors":[]})`);
-  expect(preview.batch()).toEqual(`__zapp.b({"patches":[{"name":"note","wire":{"value":{"title":"b","pinned":true}}}],"results":[],"messages":[],"errors":[]})`);
+  expect(editor.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[{"name":"note","ack":4,"wire":{"value":{"title":"b","pinned":true}}}],"results":[],"messages":[],"errors":[]})`);
+  expect(preview.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[{"name":"note","wire":{"value":{"title":"b","pinned":true}}}],"results":[],"messages":[],"errors":[]})`);
   expect(editor.batch()).toEqual("");
 }
 
@@ -112,7 +112,7 @@ test "a rejected set is acked with the current value and an error" {
   session.receive("{\"kind\":\"set\",\"name\":\"other\",\"seq\":2}\n{\"value\":\"nope\"}");
   rt.flush();
   expect(count.get()).toEqual(2);
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"count","ack":1,"wire":{"value":2}},{"name":"other","ack":2,"wire":{"value":2}}],"results":[],"messages":[],"errors":["signal count is read-only","signal other: expected signed JSON integer"]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[{"name":"count","ack":1,"wire":{"value":2}},{"name":"other","ack":2,"wire":{"value":2}}],"results":[],"messages":[],"errors":["signal count is read-only","signal other: expected signed JSON integer"]})`);
 }
 
 @thread(main)
@@ -124,7 +124,7 @@ test "a call answers ok, a typed error, bad input, or unknown" {
   session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":2}\n{\"value\":{\"title\":\"\"}}");
   session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":3}\n{\"value\":3}");
   session.receive("{\"kind\":\"call\",\"name\":\"load\",\"id\":4}\n{\"value\":null}");
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}},{"id":3,"result":{"bridge":{"code":"bad-input","message":"expected JSON object"}}},{"id":4,"result":{"bridge":{"code":"unknown","message":"no command load"}}}],"messages":[],"errors":[]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}},{"id":3,"result":{"bridge":{"code":"bad-input","message":"expected JSON object"}}},{"id":4,"result":{"bridge":{"code":"unknown","message":"no command load"}}}],"messages":[],"errors":[]})`);
 }
 
 @thread(main)
@@ -142,9 +142,9 @@ test "a page's post reaches Z and other pages, not itself" {
   expect(heard.lines.length).toEqual(1);
   expect(heard.lines[0]).toEqual("z 3:7");
   expect(editor.batch()).toEqual("");
-  expect(preview.batch()).toEqual(`__zapp.b({"patches":[],"results":[],"messages":[{"name":"presence","message":{"line":3,"column":7}}],"errors":["no channel presence to post to"]})`);
+  expect(preview.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[],"messages":[{"name":"presence","message":{"line":3,"column":7}}],"errors":["no channel presence to post to"]})`);
   presence.post(Cursor({ line: 5, column: 0 }));
-  expect(editor.batch()).toEqual(`__zapp.b({"patches":[],"results":[],"messages":[{"name":"presence","message":{"line":5,"column":0}}],"errors":[]})`);
+  expect(editor.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[],"messages":[{"name":"presence","message":{"line":5,"column":0}}],"errors":[]})`);
   editor.dispose();
   presence.post(Cursor({ line: 6, column: 0 }));
   expect(editor.batch()).toEqual("");
@@ -165,7 +165,7 @@ test "Z's post outside a page's message asks to settle after the current event" 
   replies.post(Cursor({ line: 9, column: 0 }));
   expect(heard.lines.length).toEqual(1);
   expect(heard.lines[0]).toEqual("soon");
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[],"messages":[{"name":"replies","message":{"line":2,"column":0}},{"name":"replies","message":{"line":9,"column":0}}],"errors":[]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[],"messages":[{"name":"replies","message":{"line":2,"column":0}},{"name":"replies","message":{"line":9,"column":0}}],"errors":[]})`);
 }
 
 @thread(main)
@@ -193,7 +193,7 @@ test "hello resends every value; junk and oversize messages are reported" {
     big = `${big}${big}`;
   }
   session.receive(big);
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"title","wire":{"value":"a"}},{"name":"title","wire":{"value":"a"}}],"results":[],"messages":[],"errors":["signal title is listed twice","bad message header: expected JSON object","message of 16777216 bytes dropped: the limit is 8388608"]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[{"name":"title","wire":{"value":"a"}},{"name":"title","wire":{"value":"a"}}],"results":[],"messages":[],"errors":["signal title is listed twice","bad message header: expected JSON object","message of 16777216 bytes dropped: the limit is 8388608"]})`);
 }
 
 @thread(main)
@@ -209,7 +209,7 @@ test "command handlers and channel listeners may call main-thread code" {
   session.receive("{\"kind\":\"call\",\"name\":\"stamp\",\"id\":1}\n{\"value\":{\"title\":\"t\"}}");
   session.receive("{\"kind\":\"post\",\"name\":\"presence\"}\n{\"line\":2,\"column\":0}");
   expect(heard.lines[0]).toEqual("main 2");
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":"main t"}}}],"messages":[],"errors":[]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":"main t"}}}],"messages":[],"errors":[]})`);
 }
 
 @thread(main)
@@ -221,7 +221,7 @@ test "a withCaller command gets the window its session is bound to" {
   session.receive("{\"kind\":\"call\",\"name\":\"window\",\"id\":1}\n{\"value\":{}}");
   session.bind(Caller({ window: 42 }), move (): void => {}, move (): void => {});
   session.receive("{\"kind\":\"call\",\"name\":\"window\",\"id\":2}\n{\"value\":{}}");
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":0}}},{"id":2,"result":{"ok":{"value":42}}}],"messages":[],"errors":[]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":0}}},{"id":2,"result":{"ok":{"value":42}}}],"messages":[],"errors":[]})`);
 }
 
 @thread(main)
@@ -231,7 +231,7 @@ test "one post can carry several messages joined by 0x1E" {
   const session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.sync("save", save)) }));
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":1}\n{\"value\":{\"title\":\"t\"}}{\"kind\":\"call\",\"name\":\"save\",\"id\":2}\n{\"value\":{\"title\":\"\"}}");
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}}],"messages":[],"errors":[]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}}],"messages":[],"errors":[]})`);
 }
 
 // Task commands: one that answers without waiting, and a reply sent later.
@@ -248,7 +248,7 @@ test "a task that doesn't wait answers in its call's batch" {
   session.receive("{\"kind\":\"call\",\"name\":\"measure\",\"id\":1}\n{\"value\":{\"title\":\"abc\"}}");
   session.receive("{\"kind\":\"call\",\"name\":\"measure\",\"id\":2}\n{\"value\":{\"title\":\"\"}}");
   session.receive("{\"kind\":\"call\",\"name\":\"measure\",\"id\":3}\n{\"value\":3}");
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":3}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}},{"id":3,"result":{"bridge":{"code":"bad-input","message":"expected JSON object"}}}],"messages":[],"errors":[]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":3}}},{"id":2,"result":{"error":{"value":{"reason":"empty title"}}}},{"id":3,"result":{"bridge":{"code":"bad-input","message":"expected JSON object"}}}],"messages":[],"errors":[]})`);
 }
 
 // A caller task: answers with the calling page's window.
@@ -263,7 +263,7 @@ test "a caller task gets the calling page's window" {
   session.bind(Caller({ window: 7 }), (): void => {}, (): void => {});
   session.receive("{\"kind\":\"hello\"}");
   session.receive("{\"kind\":\"call\",\"name\":\"where\",\"id\":1}\n{\"value\":{}}");
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}}],"messages":[],"errors":[]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}}],"messages":[],"errors":[]})`);
 }
 
 // Keeps each call's Reply so the test can answer it later, as a waiting task does.
@@ -294,7 +294,7 @@ test "a reply sent later settles to go out, and goes nowhere once the page close
   const first = held.replies[0];
   first.send("{\"ok\":{\"value\":7}}");
   expect(heard.lines.length).toEqual(1);
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}}],"messages":[],"errors":[]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":7}}}],"messages":[],"errors":[]})`);
   session.receive("{\"kind\":\"call\",\"name\":\"later\",\"id\":2}\n{\"value\":null}");
   session.dispose();
   const second = held.replies[1];
@@ -391,16 +391,16 @@ test "a value that loads reaches the page as loading, then ready or why it faile
     signals: Array<BridgeSignal>(BridgeSignal.write("who", who), BridgeSignal.asyncMemo("notes", notes), BridgeSignal.asyncValue("greeting", greeting)),
   }));
   const owner = watch(rt, session);
-  expect(session.snapshot()).toEqual(`globalThis.__zapp={bridge:{"name":"editor","signals":{"who":{"writable":true,"wire":{"value":"Ada"}},"notes":{"writable":false,"loads":true,"wire":{"loading":true}},"greeting":{"writable":false,"loads":true,"wire":{"loading":true}}},"commands":[],"channels":{}},b(batch){}};`);
+  expect(session.snapshot()).toEqual(`if(self===top&&location.origin==="zapp://app")globalThis.__zapp={bridge:{"name":"editor","signals":{"who":{"writable":true,"wire":{"value":"Ada"}},"notes":{"writable":false,"loads":true,"wire":{"loading":true}},"greeting":{"writable":false,"loads":true,"wire":{"loading":true}}},"commands":[],"channels":{}},b(batch){}};`);
   session.receive("{\"kind\":\"hello\"}");
   const first = session.batch();
   greeting.resolve("Hi");
   rt.flush();
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"who","wire":{"value":"Ada"}},{"name":"notes","wire":{"value":[{"title":"Ada","pinned":false}]}},{"name":"greeting","wire":{"value":"Hi"}}],"results":[],"messages":[],"errors":[]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[{"name":"who","wire":{"value":"Ada"}},{"name":"notes","wire":{"value":[{"title":"Ada","pinned":false}]}},{"name":"greeting","wire":{"value":"Hi"}}],"results":[],"messages":[],"errors":[]})`);
   // The write's ack and what became of the load it started come together.
   session.receive("{\"kind\":\"set\",\"name\":\"who\",\"seq\":1}\n{\"value\":\"nobody\"}");
   greeting.fail("offline");
   rt.flush();
-  expect(session.batch()).toEqual(`__zapp.b({"patches":[{"name":"who","ack":1,"wire":{"value":"nobody"}},{"name":"notes","wire":{"failed":"no \\"such\\" person"}},{"name":"greeting","wire":{"failed":"offline"}}],"results":[],"messages":[],"errors":[]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[{"name":"who","ack":1,"wire":{"value":"nobody"}},{"name":"notes","wire":{"failed":"no \\"such\\" person"}},{"name":"greeting","wire":{"failed":"offline"}}],"results":[],"messages":[],"errors":[]})`);
   owner.dispose();
 }

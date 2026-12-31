@@ -44,7 +44,7 @@ const winrtTypes: Record<string, string> = {
   "Microsoft.UI.Xaml": `
     DependencyPropertyChangedCallback DragEventHandler IApplication IApplicationFactory IApplicationOverrides
     IBrushTransition IDependencyObject IDragEventArgs IDragOperationDeferral IFrameworkElement IResourceDictionary
-    IUIElement IUIElementProtected IUIElementStatics RoutedEventHandler`,
+    IRoutedEventArgs IUIElement IUIElementProtected IUIElementStatics RoutedEventHandler`,
   "Microsoft.UI.Xaml.Automation": "IAutomationPropertiesStatics",
   "Microsoft.UI.Xaml.Automation.Peers": "IAutomationPeer IFrameworkElementAutomationPeerStatics",
   "Microsoft.UI.Xaml.Controls": `
@@ -60,12 +60,14 @@ const winrtTypes: Record<string, string> = {
     DragDeltaEventHandler DragStartedEventHandler IButtonBase IButtonBaseStatics IDragDeltaEventArgs
     IFlyoutBase IPopup IRangeBase IRangeBaseValueChangedEventArgs ISelector IThumb IToggleButton
     RangeBaseValueChangedEventHandler`,
+  "Microsoft.UI.Xaml.Data": "IItemIndexRange IItemIndexRangeFactory",
   "Microsoft.UI.Xaml.Hosting": `
     IDesktopWindowXamlSource IDesktopWindowXamlSourceFactory IDesktopWindowXamlSourceTakeFocusRequestedEventArgs
     IWindowsXamlManagerStatics IXamlSourceFocusNavigationRequest IXamlSourceFocusNavigationRequestFactory
     IXamlSourceFocusNavigationResult`,
   "Microsoft.UI.Xaml.Input": `
-    IFocusManagerStatics IKeyRoutedEventArgs IPointerRoutedEventArgs KeyEventHandler PointerEventHandler`,
+    DoubleTappedEventHandler IFocusManagerStatics IKeyRoutedEventArgs IPointerRoutedEventArgs KeyEventHandler
+    PointerEventHandler`,
   "Microsoft.UI.Xaml.Markup": "IXamlMetadataProvider IXamlReaderStatics",
   "Microsoft.UI.Xaml.Media": `
     ICompositionTargetStatics IImageSource IMicaBackdropFactory IRectangleGeometry ISolidColorBrushFactory

@@ -1,0 +1,82 @@
+@thread(main);
+
+// The message box under a window's room. Return sends. While a message is
+// being edited, it saves that instead.
+import { Align, Insets, Length, Style } from "layout";
+import { Button, ButtonKind, Color, Column, Each, Font, Row, Show, Spacer, Text, TextField, TextStyle, View } from "zapp";
+import { Chat, Pane, Talk, isBlank } from "./chat.zs";
+
+export struct ComposerProps {
+  chat: Chat;
+  pane: Pane;
+}
+
+function send(chat: Chat, talk: Talk): void {
+  let state = chat;
+  state.send(talk);
+}
+
+function cancel(one: Talk): void {
+  let talk = one;
+  talk.endEdit();
+}
+
+function canSend(talk: Talk): boolean {
+  const text = talk.draft.get();
+  return talk.saving.get() == "" && !isBlank(in text);
+}
+
+// The window's room, as a list of one, or of none before there is one.
+function openRoom(pane: Pane): Array<String> {
+  const { id } = pane.open.get();
+  return id == "" ? Array<String>() : Array<String>(id);
+}
+
+// Another room gets a box of its own, so each keeps its draft.
+export function Composer(props: ComposerProps): View {
+  const chat = props.chat;
+  const pane = props.pane;
+  return (
+    <Each<String> items={openRoom(pane)} key={(in id) => copy id}>
+      {(id) => {
+        const room = id();
+        return box(chat, pane, chat.talk(in room));
+      }}
+    </Each>
+  );
+}
+
+function box(chat: Chat, pane: Pane, talk: Talk): View {
+  const name = copy talk.room.name;
+  const label = `Message to ${name}`;
+  return (
+    <Column style={{ width: Length.grow(1), padding: Insets.all(12), gap: 8 }}>
+      <Show when={talk.editing.get() != 0}>
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Text
+            font={Font.text(TextStyle.callout)}
+            color={talk.problem.get() == "" ? Color.secondaryLabel : Color.danger}
+            value={(): String => {
+              const problem = talk.problem.get();
+              if (problem != "") return `Not saved. ${problem}`;
+              return talk.saving.get() != "" ? "Saving…" : "Editing your message";
+            }}
+          />
+          <Spacer />
+          <Button enabled={talk.saving.get() == ""} onPress={cancel(talk)}>Cancel</Button>
+        </Row>
+      </Show>
+      <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+        <TextField
+          value={talk.draft}
+          label={talk.editing.get() != 0 ? "Your message" : copy label}
+          placeholder={`Message ${name}`}
+          enabled={talk.saving.get() == ""}
+          focused={pane.typing}
+          onSubmit={send(chat, talk)}
+        />
+        <Button kind={ButtonKind.primary} enabled={canSend(talk)} onPress={send(chat, talk)}>{talk.editing.get() != 0 ? "Save" : "Send"}</Button>
+      </Row>
+    </Column>
+  );
+}

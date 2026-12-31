@@ -1,0 +1,227 @@
+/* A page of dialogue, like a play's script: names in the margin, words beside them. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fbf9f4, #1d1b18);
+  --ink: light-dark(#2b2721, #e9e4da);
+  --faint: light-dark(#756d60, #9c9486);
+  --rule: light-dark(#e4dfd3, #37332d);
+  font: 15px/1.5 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+}
+
+main {
+  flex: 1;
+  position: relative;
+  overflow-y: auto;
+  overflow-anchor: none;   /* app.ts holds the reader's place, on every system */
+  outline: none;
+}
+
+main:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--faint);
+}
+
+ol {
+  max-width: 52em;
+  margin: 0 auto;
+  padding: 12px 20px 0;
+  list-style: none;
+}
+
+#waiting {
+  padding-top: 0;
+  padding-bottom: 20px;
+}
+
+.message {
+  position: relative;
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: baseline;
+  padding-top: 12px;
+}
+
+.more {
+  padding-top: 2px;
+}
+
+.author {
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: light-dark(oklch(46% 0.11 var(--hue)), oklch(80% 0.09 var(--hue)));
+}
+
+.me {
+  color: var(--ink);
+}
+
+/* Out of sight, and still there for a screen reader. */
+.more .author {
+  opacity: 0;
+}
+
+.text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+/* Only a slow one says so: most arrive before anyone could read it. */
+.sending {
+  font-size: 12px;
+  color: var(--faint);
+  animation: appear 0s 0.5s both;
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}
+
+.failed {
+  grid-column: 2 / -1;
+  margin-top: -14px;
+  font-size: 13px;
+  color: light-dark(#a3341f, #f0a08e);
+}
+
+.failed button {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  text-decoration: underline;
+  color: var(--ink);
+  background: none;
+}
+
+.edited {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.reactions button {
+  padding: 1px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 99px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: none;
+}
+
+.reactions [aria-pressed="true"] {
+  border-color: var(--ink);
+  font-weight: 600;
+}
+
+/* Over the time, for the row the pointer or the keyboard is on. */
+.actions {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  opacity: 0;
+}
+
+.message:hover .actions,
+.actions:focus-within {
+  opacity: 1;
+}
+
+.actions button,
+#emoji button {
+  padding: 2px 8px;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+}
+
+.actions button:hover,
+#emoji button:hover {
+  background: var(--rule);
+}
+
+.offline .actions {
+  visibility: hidden;
+}
+
+.offline .reactions {
+  pointer-events: none;
+}
+
+#down {
+  position: fixed;
+  right: 24px;
+  bottom: 16px;
+  padding: 6px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 99px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: var(--paper);
+}
+
+.offline #down {
+  bottom: 60px;
+}
+
+#emoji {
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  color: inherit;
+  background: var(--paper);
+}
+
+#emoji button {
+  font-size: 18px;
+}
+
+.day {
+  grid-column: 1 / -1;
+  margin-top: 16px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+  color: var(--faint);
+}
+
+#offline {
+  margin: 0;
+  padding: 10px 20px;
+  border-top: 1px solid var(--rule);
+  text-align: center;
+  color: var(--faint);
+}

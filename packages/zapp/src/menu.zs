@@ -84,6 +84,24 @@ export enum Key {
   up, down, left, right,
   home, end, pageUp, pageDown,
   f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12,
+  other,            // a KeyPress of a key without a name here; no shortcut has it
+}
+
+// The key with the platform's `code`, by the platform's own table.
+export function keyOf(code: i32, in codeOf: (key: Key) => i32): Key {
+  for (const key of [
+    Key.a, Key.b, Key.c, Key.d, Key.e, Key.f, Key.g, Key.h, Key.i, Key.j, Key.k, Key.l, Key.m,
+    Key.n, Key.o, Key.p, Key.q, Key.r, Key.s, Key.t, Key.u, Key.v, Key.w, Key.x, Key.y, Key.z,
+    Key.digit0, Key.digit1, Key.digit2, Key.digit3, Key.digit4, Key.digit5, Key.digit6, Key.digit7, Key.digit8, Key.digit9,
+    Key.minus, Key.equal, Key.bracketLeft, Key.bracketRight, Key.backslash, Key.semicolon, Key.quote,
+    Key.comma, Key.period, Key.slash, Key.backquote,
+    Key.enter, Key.tab, Key.space, Key.escape, Key.delete, Key.forwardDelete,
+    Key.up, Key.down, Key.left, Key.right, Key.home, Key.end, Key.pageUp, Key.pageDown,
+    Key.f1, Key.f2, Key.f3, Key.f4, Key.f5, Key.f6, Key.f7, Key.f8, Key.f9, Key.f10, Key.f11, Key.f12,
+  ]) {
+    if (codeOf(key) == code) return key;
+  }
+  return Key.other;
 }
 
 // A shortcut as error messages name it: its modifiers in the menu bar's

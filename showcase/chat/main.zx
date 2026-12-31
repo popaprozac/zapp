@@ -1,0 +1,138 @@
+@thread(main);
+
+// A chat app: a main window with a native sidebar, toolbar and message box
+// around a room's messages, which are a web page, and a window of its own for
+// any room. All show the state in chat.zs.
+import { Length, Style } from "layout";
+import { Signal } from "signals";
+import { App, Column, Dock, Icon, ImageSource, View, schedule, signal, watch } from "zapp";
+import { Notification, NotificationClick, notify, removeNotification } from "zapp/notification";
+import { NamedWindow, Sidebar, Toolbar, ToolbarButton, ToolbarItem, Window, allWindows, closeWindow, openWindow } from "zapp/window";
+import { Chat, Notice, Pane } from "./chat.zs";
+import { Composer } from "./composer.zs";
+import { ChatPage } from "./page.zs";
+import { Places } from "./places.zs";
+
+// The room over its message box.
+function room(chat: Chat, pane: Pane): View {
+  return (
+    <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
+      <ChatPage chat={chat} pane={pane} />
+      <Composer chat={chat} pane={pane} />
+    </Column>
+  );
+}
+
+function title(pane: Pane): String {
+  const { name } = pane.open.get();
+  return name == "" ? "Chat" : name;
+}
+
+function hasRoom(pane: Pane): boolean {
+  const { id } = pane.open.get();
+  return id != "";
+}
+
+// Tells the store when the window has the keyboard: what comes then is read.
+function follow(chat: Chat, pane: Pane): Signal<boolean> {
+  const focused = signal(false);
+  watch(move () => focused.get(), move (was: boolean, now: boolean): void => {
+    let state = chat;
+    state.focus(pane, now);
+  });
+  return focused;
+}
+
+function mainWindow(chat: Chat): Window {
+  const pane = chat.main;
+  // The connection goes with this window's page, so the others close with it.
+  return (
+    <Window
+      title={title(pane)}
+      width={860}
+      height={620}
+      minWidth={560}
+      minHeight={320}
+      focused={follow(chat, pane)}
+      onClosed={closeWindow("room")}
+      toolbar={Toolbar({
+        content: Array<ToolbarItem>(
+          ToolbarItem.flexibleSpace,
+          ToolbarItem.button(ToolbarButton({
+            label: () => "Open in Its Own Window",
+            icon: () => ImageSource.icon(Icon.fullScreen),
+            enabled: move (): boolean => hasRoom(pane),
+            onPress: move (): void => openWindow("room", copy pane.room),
+          })),
+        ),
+      })}
+    >
+      <Sidebar minWidth={160} maxWidth={320}>
+        <Places chat={chat} />
+      </Sidebar>
+      {room(chat, pane)}
+    </Window>
+  );
+}
+
+function roomWindow(chat: Chat, id: String): Window {
+  let state = chat;
+  const pane = state.openPane(copy id);
+  return (
+    <Window
+      title={title(pane)}
+      width={480}
+      height={560}
+      minWidth={320}
+      minHeight={240}
+      focused={follow(chat, pane)}
+      onClosed={() => {
+        let live = chat;
+        live.closePane(in id);
+      }}
+    >
+      {room(chat, pane)}
+    </Window>
+  );
+}
+
+// One for each room, which a newer one takes the place of.
+function tell(in notice: Notice): void {
+  const note = Notification({ id: copy notice.room, title: copy notice.title, body: copy notice.body });
+  schedule(async move (): void => {
+    const shown = attempt await notify(in note);   // the user may have said no
+  });
+}
+
+// Goes to a notification's room, in its own window if it has one.
+function goTo(chat: Chat, id: String): void {
+  const windows = allWindows();
+  for (const window of windows) {
+    if (window.name == "room" && window.key == id) {
+      openWindow("room", id);
+      return;
+    }
+  }
+  let state = chat;
+  state.pick(id);
+  openWindow("main");
+}
+
+function run(): i32 {
+  let app = App.create();
+  let chat = Chat.create();
+  const notices = chat.notices.listen((in notice: Notice): void => tell(in notice));
+  const seen = chat.seen.listen((in room: String): void => removeNotification(in room));
+  app.onNotificationClick(move (click: NotificationClick): void => goTo(chat, copy click.id));
+  app.dock(Dock({ badge: move (): String => chat.calls.get() == 0 ? "" : `${chat.calls.get()}` }));
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: "main", single: true, window: move (key: String): Window => mainWindow(chat) }),
+    NamedWindow({ name: "room", window: move (key: String): Window => roomWindow(chat, key) }),
+  ));
+  openWindow("main");
+  return app.run();   // until the main window closes
+}
+
+export function main(): i32 {
+  return run();
+}

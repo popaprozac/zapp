@@ -1,0 +1,91 @@
+@thread(main);
+
+// A window's room: a page in web/. The main window's also carries the
+// connection to the server, since Z has no networking yet, so its page is the
+// only one that hears of other rooms.
+import { build } from "std/build";
+import { View, WebView } from "zapp";
+import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
+import { Chat, Pane, React, ServerEvent } from "./chat.zs";
+
+export struct ChatPageProps {
+  chat: Chat;
+  pane: Pane;
+}
+
+// Which waiting message a button in the page is for.
+export struct Waiting {
+  key: String;
+}
+
+// Which message it's about.
+export struct Shown {
+  id: i32;
+}
+
+export function ChatPage(props: ChatPageProps): View {
+  const chat = props.chat;
+  const pane = props.pane;
+  // The room and its messages, to show, and what the user does to them.
+  const room = Bridge({
+    name: "room",
+    signals: Array<BridgeSignal>(BridgeSignal.read("room", pane.open), BridgeSignal.read("offline", chat.offline)),
+    commands: Array<BridgeCommand>(
+      BridgeCommand.sync("retry", move (in message: Waiting): Nothing throws Nothing => {
+        let state = chat;
+        state.retry(in message.key);
+        return Nothing();
+      }),
+      BridgeCommand.sync("discard", move (in message: Waiting): Nothing throws Nothing => {
+        let state = chat;
+        state.discard(in message.key);
+        return Nothing();
+      }),
+      BridgeCommand.sync("ready", move (in input: Nothing): Nothing throws Nothing => {
+        chat.showPage(pane);
+        return Nothing();
+      }),
+      BridgeCommand.sync("older", move (in oldest: Shown): Nothing throws Nothing => {
+        chat.older(pane, oldest.id);
+        return Nothing();
+      }),
+      BridgeCommand.sync("newer", move (in newest: Shown): Nothing throws Nothing => {
+        chat.newer(pane, newest.id);
+        return Nothing();
+      }),
+      BridgeCommand.sync("edit", move (in message: Shown): Nothing throws Nothing => {
+        chat.edit(pane, message.id);
+        return Nothing();
+      }),
+      BridgeCommand.sync("react", move (in reaction: React): Nothing throws Nothing => {
+        chat.react(in reaction);
+        return Nothing();
+      }),
+    ),
+    channels: Array<BridgeChannel>(BridgeChannel.listen("messages", pane.page)),
+  });
+  if (pane.own) return <WebView entry="web/room.html" bridge={room} inspectable={!build.release} />;
+
+  // Everything the server sends comes in here, and what to send it goes out.
+  let heard = new Channel<ServerEvent>();
+  let lost = new Channel<Nothing>();
+  const events = heard.listen(move (in event: ServerEvent): void => {
+    let state = chat;
+    state.heard(in event);
+  });
+  const ends = lost.listen(move (in nothing: Nothing): void => {
+    let state = chat;
+    state.lost();
+  });
+  const main = Bridge({
+    copy ...room,
+    name: "main",
+    channels: Array<BridgeChannel>(
+      BridgeChannel.listen("messages", pane.page),
+      BridgeChannel.listen("outgoing", chat.outgoing),
+      BridgeChannel.post("heard", heard),
+      BridgeChannel.post("lost", lost),
+    ),
+  });
+  return <WebView entry="web/index.html" bridge={main} inspectable={!build.release} />;
+}

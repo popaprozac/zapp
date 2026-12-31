@@ -75,6 +75,7 @@ typedef struct SecretSchema SecretSchema;
 typedef int32_t SecretSearchFlags;
 typedef struct SoupMessageHeaders SoupMessageHeaders;
 typedef int32_t SoupStatus;
+typedef int32_t SoupMessageHeadersType;
 typedef struct WebKitNavigationAction WebKitNavigationAction;
 typedef int32_t WebKitScriptDialogType;
 typedef struct WebKitUserScript WebKitUserScript;
@@ -91,12 +92,27 @@ enum {
   GDK_ALT_MASK = 8,
   GDK_BUTTON1_MASK = 256,
   GDK_CONTROL_MASK = 4,
+  GDK_KEY_0 = 48,
+  GDK_KEY_Delete = 65535,
   GDK_KEY_Escape = 65307,
+  GDK_KEY_Home = 65360,
+  GDK_KEY_Hyper_R = 65518,
+  GDK_KEY_ISO_Level3_Shift = 65027,
+  GDK_KEY_KP_0 = 65456,
+  GDK_KEY_KP_9 = 65465,
+  GDK_KEY_KP_Delete = 65439,
+  GDK_KEY_KP_End = 65436,
   GDK_KEY_KP_Enter = 65421,
+  GDK_KEY_KP_Home = 65429,
   GDK_KEY_Left = 65361,
+  GDK_KEY_Num_Lock = 65407,
   GDK_KEY_Return = 65293,
+  GDK_KEY_Shift_L = 65505,
+  GDK_KEY_dead_grave = 65104,
+  GDK_KEY_dead_greek = 65164,
   GDK_KEY_space = 32,
   GDK_SHIFT_MASK = 1,
+  GDK_SUPER_MASK = 67108864,
   GSK_MASK_MODE_ALPHA = 0,
   GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM = 1,
   GTK_ACCESSIBLE_PROPERTY_LABEL = 4,
@@ -155,6 +171,7 @@ enum {
   PANGO_ELLIPSIZE_NONE = 0,
   PANGO_WRAP_WORD_CHAR = 2,
   SECRET_SEARCH_NONE = 0,
+  SOUP_MESSAGE_HEADERS_RESPONSE = 1,
   WEBKIT_LOAD_FINISHED = 3,
   WEBKIT_LOAD_STARTED = 0,
   WEBKIT_NETWORK_ERROR_CANCELLED = 302,
@@ -165,6 +182,7 @@ enum {
   WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM = 3,
   WEBKIT_SCRIPT_DIALOG_CONFIRM = 1,
   WEBKIT_SCRIPT_DIALOG_PROMPT = 2,
+  WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES = 0,
   WEBKIT_USER_CONTENT_INJECT_TOP_FRAME = 1,
   WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START = 0,
 };
@@ -243,6 +261,7 @@ void cairo_set_line_width(cairo_t *cairo, double width);
 void cairo_set_source_rgba(cairo_t *cairo, double red, double green, double blue, double alpha);
 void cairo_stroke(cairo_t *cairo);
 double g_ascii_strtod(const char *text, void **end);
+GBytes *g_bytes_new(const void *data, size_t size);
 #include "../shared/embedded.h"
 GBytes *g_bytes_new_static(const void *data, size_t size);
 static inline GBytes *g_bytes_new_embedded(const char *path) {
@@ -291,6 +310,7 @@ static inline int32_t g_exec(const char *path) {
   close_range(3, ~0u, 4);   // CLOSE_RANGE_CLOEXEC
   return execv(path, (char *const[]){ (char *)path, NULL });
 }
+ssize_t g_input_stream_read(GObject *stream, void *buffer, size_t count, GObject *cancellable, GError **error);
 intptr_t g_object_get_data(GObject *object, const char *key);
 static inline int32_t g_object_get_flag(GObject *object, const char *key) {
   int32_t on = 0;
@@ -616,6 +636,7 @@ size_t gdk_file_list_get_type(void);
 int64_t gdk_frame_clock_get_frame_time(GObject *frame_clock);
 const char *gdk_keyval_name(uint32_t keyval);
 uint32_t gdk_keyval_to_lower(uint32_t keyval);
+uint32_t gdk_keyval_to_unicode(uint32_t keyval);
 void gdk_monitor_get_geometry(GObject *monitor, GdkRectangle *geometry);
 const char *gdk_monitor_get_model(GObject *monitor);
 double gdk_monitor_get_scale(GObject *monitor);
@@ -702,6 +723,7 @@ static inline void gtk_drop_target_on_enter(GObject *self, GdkDragAction (*handl
 static inline void gtk_drop_target_on_leave(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "leave", (void (*)(void))handler, data, release, 0);
 }
+GObject *gtk_editable_get_delegate(GObject *editable);
 const char *gtk_editable_get_text(GObject *editable);
 static inline void gtk_editable_on_changed(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "changed", (void (*)(void))handler, data, release, 0);
@@ -733,6 +755,9 @@ GObject *gtk_event_controller_get_widget(GObject *controller);
 GObject *gtk_event_controller_key_new(void);
 static inline void gtk_event_controller_key_on_key_pressed(GObject *self, int32_t (*handler)(GObject *self, uint32_t keyval, uint32_t keycode, GdkModifierType state, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "key-pressed", (void (*)(void))handler, data, release, 0);
+}
+static inline void gtk_event_controller_key_on_key_released(GObject *self, void (*handler)(GObject *self, uint32_t keyval, uint32_t keycode, GdkModifierType state, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "key-released", (void (*)(void))handler, data, release, 0);
 }
 GObject *gtk_event_controller_motion_new(void);
 static inline void gtk_event_controller_motion_on_enter(GObject *self, void (*handler)(GObject *self, double x, double y, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
@@ -804,6 +829,7 @@ static inline void gtk_gesture_drag_on_drag_update(GObject *self, void (*handler
   g_signal_connect_data(self, "drag-update", (void (*)(void))handler, data, release, 0);
 }
 int32_t gtk_gesture_get_point(GObject *gesture, const GdkEventSequence *sequence, double *x, double *y);
+void gtk_gesture_group(GObject *group_gesture, GObject *gesture);
 int32_t gtk_gesture_set_state(GObject *gesture, GtkEventSequenceState state);
 void gtk_gesture_single_set_button(GObject *gesture, uint32_t button);
 GObject *gtk_icon_paintable_get_file(GObject *self);
@@ -838,6 +864,9 @@ void gtk_list_item_set_accessible_label(GObject *self, const char *label);
 void gtk_list_item_set_child(GObject *self, GObject *child);
 GObject *gtk_list_view_get_model(GObject *self);
 GObject *gtk_list_view_new(GObject *model, GObject *factory);
+static inline void gtk_list_view_on_activate(GObject *self, void (*handler)(GObject *self, uint32_t position, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "activate", (void (*)(void))handler, data, release, 0);
+}
 void gtk_list_view_scroll_to(GObject *self, uint32_t pos, GtkListScrollFlags flags, GtkScrollInfo *scroll);
 void gtk_list_view_set_model(GObject *self, GObject *model);
 const char *gtk_menu_button_get_label(GObject *menu_button);
@@ -847,6 +876,7 @@ void gtk_menu_button_set_icon_name(GObject *menu_button, const char *icon_name);
 void gtk_menu_button_set_label(GObject *menu_button, const char *label);
 void gtk_menu_button_set_popover(GObject *menu_button, GObject *popover);
 void gtk_menu_button_set_primary(GObject *menu_button, int32_t primary);
+GObject *gtk_multi_selection_new(GObject *model);
 GObject *gtk_native_get_surface(GObject *self);
 void gtk_native_get_surface_transform(GObject *self, double *x, double *y);
 GObject *gtk_no_selection_new(GObject *model);
@@ -891,6 +921,12 @@ GObject *gtk_scrolled_window_get_vscrollbar(GObject *scrolled_window);
 GObject *gtk_scrolled_window_new(void);
 void gtk_scrolled_window_set_child(GObject *scrolled_window, GObject *child);
 void gtk_scrolled_window_set_policy(GObject *scrolled_window, GtkPolicyType hscrollbar_policy, GtkPolicyType vscrollbar_policy);
+int32_t gtk_selection_model_is_selected(GObject *model, uint32_t position);
+static inline void gtk_selection_model_on_selection_changed(GObject *self, void (*handler)(GObject *self, uint32_t position, uint32_t n_items, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "selection-changed", (void (*)(void))handler, data, release, 0);
+}
+int32_t gtk_selection_model_select_range(GObject *model, uint32_t position, uint32_t n_items, int32_t unselect_rest);
+int32_t gtk_selection_model_unselect_range(GObject *model, uint32_t position, uint32_t n_items);
 GObject *gtk_settings_get_default(void);
 GObject *gtk_signal_list_item_factory_new(void);
 static inline void gtk_signal_list_item_factory_on_bind(GObject *self, void (*handler)(GObject *self, GObject *object, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
@@ -931,8 +967,14 @@ static inline void gtk_text_buffer_on_changed(GObject *self, void (*handler)(GOb
   g_signal_connect_data(self, "changed", (void (*)(void))handler, data, release, 0);
 }
 void gtk_text_buffer_set_text(GObject *buffer, const char *text, int32_t len);
+static inline void gtk_text_on_preedit_changed(GObject *self, void (*handler)(GObject *self, const char *preedit, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "preedit-changed", (void (*)(void))handler, data, release, 0);
+}
 GObject *gtk_text_view_get_buffer(GObject *text_view);
 GObject *gtk_text_view_new(void);
+static inline void gtk_text_view_on_preedit_changed(GObject *self, void (*handler)(GObject *self, const char *preedit, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "preedit-changed", (void (*)(void))handler, data, release, 0);
+}
 void gtk_text_view_set_wrap_mode(GObject *text_view, GtkWrapMode wrap_mode);
 int32_t gtk_widget_activate_action_variant(GObject *widget, const char *name, GVariant *args);
 void gtk_widget_add_controller(GObject *widget, GObject *controller);
@@ -1050,6 +1092,7 @@ SoupStatus soup_message_get_status(GObject *msg);
 void soup_message_headers_append(SoupMessageHeaders *hdrs, const char *name, const char *value);
 void soup_message_headers_foreach(SoupMessageHeaders *hdrs, void (*func)(const char *name, const char *value, void *data), void *user_data);
 const char *soup_message_headers_get_one(SoupMessageHeaders *hdrs, const char *name);
+SoupMessageHeaders *soup_message_headers_new(SoupMessageHeadersType type);
 GObject *soup_message_new(const char *method, const char *uri_string);
 void soup_message_set_request_body(GObject *msg, const char *content_type, GObject *stream, ptrdiff_t content_length);
 static inline void soup_message_set_request_body_or_null(GObject *msg, const char *content_type, GObject *stream, ptrdiff_t content_length) {
