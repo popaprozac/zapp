@@ -89,6 +89,7 @@ void zapp_number(int32_t window, int32_t view, int32_t what, double value);
 void zapp_option(int32_t window, int32_t view, int32_t index, const char *text);
 void zapp_options_drop(int32_t window, int32_t view);
 void zapp_label(int32_t window, int32_t view, const char *text);
+void zapp_tip(int32_t window, int32_t view, const char *text);   // shows by the pointer; "" for none
 void zapp_rows_add(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_drop(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_move(int32_t window, int32_t view, int32_t row, int32_t to);

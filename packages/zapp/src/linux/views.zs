@@ -10,7 +10,7 @@ import { askMenu, modifiersFrom } from "./menus.zs";
 import { dropPage, hideLayer } from "./pages.zs";
 import { changeRows, fillRow, leaveRow, makeList, nameRow, selectRows, setTall } from "./rows.zs";
 import { pathOf } from "./system.zs";
-import { canvas, measure, whole } from "./windows.zs";
+import { canvas, hearKeys, measure, whole } from "./windows.zs";
 
 function pressed(window: i32, view: i32): void {
   tell(names.ZAPP_PRESSED, window, view, "");
@@ -70,6 +70,7 @@ function field(window: i32, view: i32): gnome.GObject {
     edited(window, view, String.from(text));
   });
   gnome.gtk_entry_on_activate(made, move (self) => done(window, view));
+  hearsComposing(window, view, in made);
   return made;
 }
 
@@ -82,6 +83,7 @@ function password(window: i32, view: i32): gnome.GObject {
     edited(window, view, String.from(text));
   });
   gnome.gtk_password_entry_on_activate(made, move (self) => done(window, view));
+  hearsComposing(window, view, in made);
   return made;
 }
 
@@ -94,6 +96,7 @@ function area(window: i32, view: i32): gnome.GObject {
     const text = gnome.gtk_text_buffer_get_all_text(self);
     edited(window, view, String.from(text));
   });
+  gnome.gtk_text_view_on_preedit_changed(made, move (self, preedit) => composes(window, view, String.from(preedit) != ""));
   return made;
 }
 
@@ -378,6 +381,7 @@ function divider(window: i32, view: i32): gnome.GObject {
 
 function popover(window: i32, view: i32): gnome.GObject {
   const made = gnome.gtk_popover_new();
+  hearKeys(window, view, in made);
   gnome.gtk_popover_on_closed(made, move (self) => {
     match (viewAt(window, view)) {
       some(found) => {
@@ -394,6 +398,7 @@ function popover(window: i32, view: i32): gnome.GObject {
 
 function sheet(window: i32, view: i32): gnome.GObject {
   const made = gnome.adw_dialog_new();
+  hearKeys(window, view, in made);
   gnome.adw_dialog_set_can_close(made, 0);   // Z closes it
   gnome.adw_dialog_on_close_attempt(made, move (self) => { tell(names.ZAPP_DISMISSED, window, view, ""); });
   return made;
@@ -406,7 +411,7 @@ function scroller(inner: gnome.GObject): gnome.GObject {
 }
 
 function newView(kind: i32, parent: i32, outer: gnome.GObject, inner: gnome.GObject): LinuxView {
-  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, label: "", submits: false, menu: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false, unseen: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
+  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, web: Option.none, row: -1, label: "", submits: false, menu: false, composes: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false, unseen: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
 }
 
 function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
@@ -966,6 +971,28 @@ export function zapp_label(window: i32, view: i32, in text: String): void {
     }
     none => {}
   }
+}
+
+export function zapp_tip(window: i32, view: i32, in text: String): void {
+  match (viewAt(window, view)) {
+    some(own) => gnome.gtk_widget_set_tooltip_text_or_null(own.outer, text);
+    none => {}
+  }
+}
+
+// An input method started on a text, or is done: until then its keys are its own.
+function composes(window: i32, view: i32, on: boolean): void {
+  match (viewAt(window, view)) {
+    some(own) => {
+      let field = own;
+      field.composes = on;
+    }
+    none => {}
+  }
+}
+function hearsComposing(window: i32, view: i32, in field: gnome.GObject): void {
+  const text = gnome.gtk_editable_get_delegate(field);   // which has the text, and the focus
+  if (text != null) gnome.gtk_text_on_preedit_changed(text, move (self, preedit) => composes(window, view, String.from(preedit) != ""));
 }
 
 export function zapp_image(window: i32, view: i32, in path: String): i32 {

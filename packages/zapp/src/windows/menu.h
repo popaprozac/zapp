@@ -270,16 +270,42 @@ static inline void zapp_menu_bar(int32_t menu) {
   }
 }
 
-// Whether the key ran one of the window's shortcuts, or an item of the menu
-// bar. It comes before what has the focus, as a menu's keys do; a sheet keeps
-// its keys.
-static bool win_menu_ran(win_window *w, int32_t key) {
+// Whether the view with the keyboard, or one around it, took the key.
+static bool win_key_heard(win_window *w, int32_t key, int32_t held, const MSG *message) {
+  switch (key) {
+    case VK_SHIFT: case VK_CONTROL: case VK_MENU: case VK_CAPITAL: case VK_NUMLOCK: case VK_SCROLL: return false;
+    case VK_PROCESSKEY: case VK_PACKET: return false;   // an input method's, or another program's text
+  }
+  int32_t view = win_island_focus(w);
+  if (view < 0) return false;
+  wchar_t text[8] = L"";
+  BYTE keys[256];
+  if (!(held & ZAPP_CONTROL) == !(held & ZAPP_ALT) && GetKeyboardState(keys)) {   // both are AltGr
+    int length = ToUnicodeEx((UINT)message->wParam, HIWORD(message->lParam) & 0xFF, keys, text, 7, 4 /* a dead key stays */, GetKeyboardLayout(0));
+    text[length > 0 && text[0] >= L' ' && text[0] != 0x7F ? length : 0] = 0;
+    if (text[0]) held &= ~(ZAPP_CONTROL | ZAPP_ALT);
+  }
+  double before = win_place_told;
+  win_place_told = held | (message->lParam & (1 << 30) ? ZAPP_HELD : 0);
+  bool took = win_tell_with(ZAPP_TYPED, w->number, view, key, text);
+  win_place_told = before;
+  return took;
+}
+// Whether the key ran one of the window's shortcuts, a view's handler took it,
+// or it ran an item of the menu bar. That comes before what has the focus, as a
+// menu's keys do; a sheet keeps its keys. `message` is NULL for a page's, which
+// no handler hears.
+static bool win_menu_ran(win_window *w, int32_t key, const MSG *message) {
   win_menu *m = win_menu_at(win_bar);
-  if (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0 || win_sheet_front(w) >= 0) return false;
-  int32_t held = (GetKeyState(VK_CONTROL) < 0 ? ZAPP_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? ZAPP_SHIFT : 0) | (GetKeyState(VK_MENU) < 0 ? ZAPP_ALT : 0);
-  for (int32_t i = 0; i < w->key_count; i++) {
+  if (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0) return false;
+  int32_t number = w->number, held = (GetKeyState(VK_CONTROL) < 0 ? ZAPP_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? ZAPP_SHIFT : 0) | (GetKeyState(VK_MENU) < 0 ? ZAPP_ALT : 0);
+  if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9 && !(held & ZAPP_ALT)) key += '0' - VK_NUMPAD0;   // with Alt they type a character by its number
+  bool sheet = win_sheet_front(w) >= 0;
+  for (int32_t i = 0; !sheet && i < w->key_count; i++) {
     if (w->keys[i].key == key && w->keys[i].modifiers == held && win_tell(ZAPP_SHORTCUT, w->number, i, NULL)) return true;
   }
+  if (message && win_key_heard(w, key, held, message)) return true;
+  if (sheet || !win_find(number)) return false;   // or a handler closed it
   if (key == VK_LEFT && held == ZAPP_ALT && win_tell(ZAPP_SCREEN_BACK, w->number, 0, NULL)) return true;
   for (int32_t i = 0; m && i < m->count; i++) {
     if (m->items[i].key == key && m->items[i].modifiers == held) return win_tell(ZAPP_KEY, win_bar, i, NULL) != 0;
@@ -304,7 +330,7 @@ static bool win_menu_key(MSG *message) {
     if (!win_all[i] || win_all[i]->handle != top) continue;
     int32_t key = (int32_t)message->wParam;
     if (win_bar_key(win_all[i], key, down)) return true;
-    return down && ((key == VK_ESCAPE && win_bar_leave(win_all[i])) || win_menu_ran(win_all[i], key));
+    return down && ((key == VK_ESCAPE && win_bar_leave(win_all[i])) || win_menu_ran(win_all[i], key, message));
   }
   return false;   // an open menu's own keys
 }
@@ -325,8 +351,7 @@ static void win_element_menu(win_window *w, int32_t view) {
   win_release(element);
   win_release(base);
   win_release(flyout);
-  // WinUI passes clicks through a container that paints nothing.
-  if (v->kind == ZAPP_CONTAINER) zapp_style(w->number, view, "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Canvas'><Setter Property='Background' Value='Transparent'/></Style>");
+  win_catch(w, view);
 }
 static inline void zapp_menu_of(int32_t window, int32_t view) {
   win_window *w = win_find(window);

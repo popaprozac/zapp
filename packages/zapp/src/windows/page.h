@@ -16,7 +16,7 @@ struct win_web {
 static win_page_listener win_pages;
 static void *win_pages_context;
 static void win_data_folder(wchar_t *path);
-static bool win_menu_ran(win_window *w, int32_t key);
+static bool win_menu_ran(win_window *w, int32_t key, const MSG *message);
 static bool win_bar_key(win_window *w, int32_t key, bool down);
 
 static inline void win_page_listen(win_page_listener listener, void *context, void (*drop)(void *context)) {
@@ -132,7 +132,7 @@ static inline int32_t win_page_key(int32_t window, int32_t key, int32_t down) {
   win_window *w = win_find(window);
   if (!w) return 0;
   if (down && key == VK_ESCAPE) win_panel_leave(w, false);
-  return win_bar_key(w, key, down) || (down && win_menu_ran(w, key));
+  return win_bar_key(w, key, down) || (down && win_menu_ran(w, key, NULL));
 }
 // Whether something else in the window took the focus the page gave up.
 static inline int32_t win_page_left(int32_t window, int32_t view, int32_t back) {

@@ -5,7 +5,7 @@ import { expect } from "std/test";
 import { TextBuffer } from "std/text";
 import { Accent, Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, ImageSource, Rgb, SystemFont, TextStyle } from "../src/host.zs";
 import { Icon, Symbol } from "../src/icon.zs";
-import { Key, Shortcut } from "../src/menu.zs";
+import { Key, Shortcut, keyOf } from "../src/menu.zs";
 import { hostOf, schemeOf } from "../src/navigation.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
 import { contentType, firstOf, linesOf, pageFile, patternOf, placeOf } from "../src/shared/files.zs";
@@ -313,4 +313,12 @@ test "a step waits for a refresh that's close, and never for long on a fast scre
   expect(isNearRefresh(3.8, 4.17)).toEqual(true);
   expect(isNearRefresh(0.5, 1)).toEqual(false);       // too fast to wait for: every moment is close to one
   expect(isNearRefresh(0, 0)).toEqual(false);         // Windows doesn't say
+}
+
+test "a key pressed has the name its Windows number has" {
+  expect(keyOf(0x74, keyCode) == Key.f5).toEqual(true);
+  expect(keyOf(0x41, keyCode) == Key.a).toEqual(true);
+  expect(keyOf(0x2E, keyCode) == Key.forwardDelete).toEqual(true);
+  expect(keyOf(0x6D, keyCode) == Key.other).toEqual(true);   // the keypad's minus
+  expect(keyOf(0, keyCode) == Key.other).toEqual(true);
 }

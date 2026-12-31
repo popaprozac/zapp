@@ -1162,6 +1162,49 @@ opens in the screen's top left corner.
   window, and the user's moves set it. Values compare with `==` (an enum
   without payloads, a `String`, a number). Its effect belongs to the
   current owner, as `effect`'s do.
+- `onKey: (in press: KeyPress) => boolean` hears a key before the control with
+  the keyboard uses it, on every view that takes focus but `WebView`, and on
+  `Row`, `Column`, and `Overlay` for whatever is inside them. The innermost
+  view's runs first, then those around it, and `true` keeps the key from all
+  that would come after:
+
+  ```tsx
+  <List<Track>
+    selections={picked}
+    onKey={(in press) => {
+      if (press.key != Key.delete || picked.get().length == 0) return false;
+      all.set(without(all.get(), picked.get()));
+      return true;
+    }}
+  >
+  ```
+
+  The window's own shortcuts come before `onKey`, the menu bar after it, so a
+  List's `onKey` can have a key that Edit > Copy has too. A popover's or a
+  sheet's views have none around them; in a sheet the window's shortcuts don't
+  run. A page's keys are the page's, and a text being composed keeps its keys
+  until it's done. Each handler that hears a key settles.
+  `press.key` is the key by what's on it without modifiers, or by its place on a
+  US keyboard for a letter or a digit `Key` has no name for (a Cyrillic
+  keyboard's), else `Key.other`. `press.text` is what it types, empty for
+  Return, arrows, and with Command or Control held. `command`, `shift`,
+  `option` and `control` are as a `Shortcut`'s, so Ctrl on Windows and Linux
+  is both `command` and `control`, and `repeated` says the key is held down.
+  A modifier alone, or a key with the Windows or Super key held, isn't told.
+  On macOS a click doesn't give a button the keyboard, so its own `onKey`
+  hears nothing until Tab reaches it.
+  AppKit's keys come from a local event monitor (`macos/keys.zs`), since a
+  window's `sendEvent:` would hold the window while the handler runs; WinUI's
+  from the message loop, before its own translation; GTK's from a controller
+  on the window, and one on each popover and sheet, which keep their keys.
+- `tooltip: () => String` is the text shown while the pointer rests on a view,
+  by the platform's own means (`toolTip`, `ToolTipService`,
+  `gtk_widget_set_tooltip_text`). An empty one shows nothing. Containers,
+  texts, images and every control take it, and the views that fill an area
+  (`WebView`, `List`, `Scroll`, `Split`, `Tabs`) don't. A container's shows
+  over the views inside it that have none; AppKit and WinUI start it as the
+  pointer comes in from outside the container, GTK also when it leaves a view
+  inside that has its own. WinUI shows none on a disabled control.
 - `Row`, `Column`, and `Overlay` take an optional `box: () => Box`, how the
   container is painted: `background`, `border` (width and color), `radius`,
   and `shadow` (`none`, `small`, `medium`, `large`). The border draws inside

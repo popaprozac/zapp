@@ -14,7 +14,7 @@ import transforms from "QuartzCore/CATransform3D.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -23,6 +23,7 @@ import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
 import { paneFloor, paneWidths } from "../split.zs";
 import { Covered, coveredPart } from "../titlebar.zs";
+import { KeyHandler, KeyHandlers } from "./keys.zs";
 import { ShortcutMenu, attachContextMenu, shortcutMenu, shortcutRan } from "./menu.zs";
 import { Page, PageWebView, holdPage, openPage, putOff } from "./page.zs";
 import { NativePopover, makePopover } from "./popover.zs";
@@ -84,6 +85,7 @@ export class MacWindow implements NativeWindow {
   private inspectorFloor: f64;
   private toolbar: Option<NativeToolbar>;
   private shortcuts: Option<ShortcutMenu>;   // the window's shortcuts, which it holds weakly
+  private keys: KeyHandlers;
   private placed: boolean;   // the spec gave a position, so show() doesn't center it
   private behind: PaneView | null;         // what the content is in, for a spec with hasBackground
   private background: WindowBackground;    // setBackground's
@@ -105,6 +107,7 @@ export class MacWindow implements NativeWindow {
     this.inspectorFloor = -1;
     this.toolbar = Option.none;
     this.shortcuts = Option.none;
+    this.keys = new KeyHandlers({ window: this.window, shortcuts: Option.none, handlers: Array<KeyHandler>(), monitor: null });
     this.placed = false;
     this.behind = null;
     this.background = WindowBackground.standard;
@@ -382,6 +385,8 @@ export class MacWindow implements NativeWindow {
     const menu = shortcutMenu(in shortcuts, pressed);
     let window = this.window;
     window.setShortcuts(menu);
+    let keys = this.keys;
+    keys.shortcuts = Option.some(weak menu);
     this.shortcuts = Option.some(menu);
   }
 
@@ -600,6 +605,8 @@ export class MacWindow implements NativeWindow {
     this.splits = Array<Kept<SplitLimitsParts>>();
     this.toolbar = Option.none;
     this.areas = Array<Kept<TextAreaParts>>();
+    let keys = this.keys;
+    keys.stop();
   }
 
   // Costs what's removed and what the window still holds, not every view it
@@ -667,6 +674,12 @@ export class MacWindow implements NativeWindow {
       index = index + 1;
     }
     this.dropTargets = move dropTargets;
+    let heard = Array<KeyHandler>();
+    let keys = this.keys;
+    for (const handler of keys.handlers) {
+      if (!gone.has(handler.view)) heard.push(handler);
+    }
+    keys.handlers = move heard;
     return removed;
   }
 
@@ -1172,6 +1185,17 @@ export class MacWindow implements NativeWindow {
 
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     this.menus.push(new Kept<objc.Adapter<WebKit.NSMenuDelegate>>({ view: view.index, item: attachContextMenu(this.views[view.index], items, settle, quit) }));
+  }
+
+  function setKeyHandler(inout this, view: ViewId, pressed: @thread(main) (in press: KeyPress) => boolean): void {
+    let keys = this.keys;
+    keys.add(new KeyHandler({ view: view.index, native: this.views[view.index], pressed: pressed }));
+  }
+
+  function setTooltip(view: ViewId, in text: String): void {
+    const native = this.views[view.index];
+    if (text == "") native.toolTip = null;
+    else native.toolTip = copy text;
   }
 
   function setText(view: ViewId, in text: String): boolean {

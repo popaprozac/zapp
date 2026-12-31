@@ -92,12 +92,27 @@ enum {
   GDK_ALT_MASK = 8,
   GDK_BUTTON1_MASK = 256,
   GDK_CONTROL_MASK = 4,
+  GDK_KEY_0 = 48,
+  GDK_KEY_Delete = 65535,
   GDK_KEY_Escape = 65307,
+  GDK_KEY_Home = 65360,
+  GDK_KEY_Hyper_R = 65518,
+  GDK_KEY_ISO_Level3_Shift = 65027,
+  GDK_KEY_KP_0 = 65456,
+  GDK_KEY_KP_9 = 65465,
+  GDK_KEY_KP_Delete = 65439,
+  GDK_KEY_KP_End = 65436,
   GDK_KEY_KP_Enter = 65421,
+  GDK_KEY_KP_Home = 65429,
   GDK_KEY_Left = 65361,
+  GDK_KEY_Num_Lock = 65407,
   GDK_KEY_Return = 65293,
+  GDK_KEY_Shift_L = 65505,
+  GDK_KEY_dead_grave = 65104,
+  GDK_KEY_dead_greek = 65164,
   GDK_KEY_space = 32,
   GDK_SHIFT_MASK = 1,
+  GDK_SUPER_MASK = 67108864,
   GSK_MASK_MODE_ALPHA = 0,
   GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM = 1,
   GTK_ACCESSIBLE_PROPERTY_LABEL = 4,
@@ -621,6 +636,7 @@ size_t gdk_file_list_get_type(void);
 int64_t gdk_frame_clock_get_frame_time(GObject *frame_clock);
 const char *gdk_keyval_name(uint32_t keyval);
 uint32_t gdk_keyval_to_lower(uint32_t keyval);
+uint32_t gdk_keyval_to_unicode(uint32_t keyval);
 void gdk_monitor_get_geometry(GObject *monitor, GdkRectangle *geometry);
 const char *gdk_monitor_get_model(GObject *monitor);
 double gdk_monitor_get_scale(GObject *monitor);
@@ -707,6 +723,7 @@ static inline void gtk_drop_target_on_enter(GObject *self, GdkDragAction (*handl
 static inline void gtk_drop_target_on_leave(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "leave", (void (*)(void))handler, data, release, 0);
 }
+GObject *gtk_editable_get_delegate(GObject *editable);
 const char *gtk_editable_get_text(GObject *editable);
 static inline void gtk_editable_on_changed(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "changed", (void (*)(void))handler, data, release, 0);
@@ -738,6 +755,9 @@ GObject *gtk_event_controller_get_widget(GObject *controller);
 GObject *gtk_event_controller_key_new(void);
 static inline void gtk_event_controller_key_on_key_pressed(GObject *self, int32_t (*handler)(GObject *self, uint32_t keyval, uint32_t keycode, GdkModifierType state, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "key-pressed", (void (*)(void))handler, data, release, 0);
+}
+static inline void gtk_event_controller_key_on_key_released(GObject *self, void (*handler)(GObject *self, uint32_t keyval, uint32_t keycode, GdkModifierType state, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "key-released", (void (*)(void))handler, data, release, 0);
 }
 GObject *gtk_event_controller_motion_new(void);
 static inline void gtk_event_controller_motion_on_enter(GObject *self, void (*handler)(GObject *self, double x, double y, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
@@ -947,8 +967,14 @@ static inline void gtk_text_buffer_on_changed(GObject *self, void (*handler)(GOb
   g_signal_connect_data(self, "changed", (void (*)(void))handler, data, release, 0);
 }
 void gtk_text_buffer_set_text(GObject *buffer, const char *text, int32_t len);
+static inline void gtk_text_on_preedit_changed(GObject *self, void (*handler)(GObject *self, const char *preedit, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "preedit-changed", (void (*)(void))handler, data, release, 0);
+}
 GObject *gtk_text_view_get_buffer(GObject *text_view);
 GObject *gtk_text_view_new(void);
+static inline void gtk_text_view_on_preedit_changed(GObject *self, void (*handler)(GObject *self, const char *preedit, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "preedit-changed", (void (*)(void))handler, data, release, 0);
+}
 void gtk_text_view_set_wrap_mode(GObject *text_view, GtkWrapMode wrap_mode);
 int32_t gtk_widget_activate_action_variant(GObject *widget, const char *name, GVariant *args);
 void gtk_widget_add_controller(GObject *widget, GObject *controller);

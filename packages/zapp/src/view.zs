@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, PageAction, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSelection, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
+import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, KeyPress, PageAction, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSelection, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Drag } from "./drag.zs";
 import { mostSpeed } from "./motion.zs";
@@ -28,9 +28,11 @@ export struct Row implements View {
   box?: @thread(main) () => Box throws NotReady;   // paint; layout stays in style
   label?: @thread(main) () => String throws NotReady;   // what a screen reader calls the controls in it without a label of their own
   contextMenu?: @thread(main) () => Array<MenuItem>;   // built each time it opens
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // a key pressed while the keyboard is in a view inside it; true: it goes no further
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.row, parent, this.label);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.row, parent, this.label, this.onKey, this.tooltip);
   }
 }
 
@@ -42,9 +44,11 @@ export struct Column implements View {
   box?: @thread(main) () => Box throws NotReady;
   label?: @thread(main) () => String throws NotReady;   // what a screen reader calls the controls in it without a label of their own
   contextMenu?: @thread(main) () => Array<MenuItem>;
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a Row's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.column, parent, this.label);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.column, parent, this.label, this.onKey, this.tooltip);
   }
 }
 
@@ -55,9 +59,11 @@ export struct Overlay implements View {
   children: Array<View> = Array<View>();
   box?: @thread(main) () => Box throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a Row's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.overlay, parent);
+    return tree.mountStack(in this.children, this.style, this.box, this.contextMenu, Direction.overlay, parent, Option.none, this.onKey, this.tooltip);
   }
 }
 
@@ -872,6 +878,7 @@ export struct List<T> implements View {
   selection?: Signal<Option<String>>;           // the key of the row the user selected
   selections?: Signal<Array<String>>;           // in place of `selection`, for any number of rows: their keys, from the first row to the last
   onOpen?: @thread(main) (in key: String) => void;   // the user double-clicked a row, or pressed Return on it
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // a key pressed while the keyboard is in the list, before it uses the key: Delete for the selected rows; true: it goes no further
   // The user dragged the row at `index` to a new place: set items so that
   // item is at `to`. Unset, rows don't drag.
   // shortcut: rows drag one at a time, not while several are selected; give it all their indexes once an app moves several.
@@ -955,6 +962,7 @@ export struct List<T> implements View {
       picked.set(in names);
       settle();
     }, opened, moved);
+    tree.bindKeys(list, this.onKey);
     const node = tree.leaf(list, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     const items = this.items;
     const keys = this.key;
@@ -1303,12 +1311,14 @@ export struct Text implements View {
   align?: @thread(main) () => TextAlign throws NotReady;         // the platform's natural alignment when unset
   lines?: @thread(main) () => u32 throws NotReady;               // most lines; 0 or unset: no limit
   selectable?: @thread(main) () => boolean throws NotReady;      // the user can select and copy it; unset: not
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const label = tree.native.addText(parent);
     tree.attachMenu(label, this.contextMenu);
+    tree.bindTooltip(label, this.tooltip);
     const node = tree.leaf(label, tree.native.measure(label), this.style);
     tree.bindText(label, node, this.value);
     match (this.font) {
@@ -1345,12 +1355,14 @@ export struct Image implements View {
   font?: @thread(main) () => Font throws NotReady;      // an icon's size, and its weight on Apple's systems; body text when unset
   color?: @thread(main) () => Color throws NotReady;    // an icon's color; Color.label when unset
   label?: @thread(main) () => String throws NotReady;   // what a screen reader says; unset, it skips the image
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const image = tree.native.addImage(parent, this.scaling);
     tree.attachMenu(image, this.contextMenu);
+    tree.bindTooltip(image, this.tooltip);
     const node = tree.leaf(image, tree.native.measure(image), this.style);
     tree.bindImage(image, node, this.source);
     match (this.font) {
@@ -1400,6 +1412,8 @@ export struct Button implements View {
   box?: @thread(main) (state: PressState) => Box throws NotReady;   // as it says, whatever the pointer does; dimmed while disabled
   color?: @thread(main) () => Color throws NotReady;          // the title's
   focused?: Signal<boolean>;   // two-way, as a TextField's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a TextField's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
@@ -1437,6 +1451,8 @@ function platformButton(inout tree: WindowTree, parent: ViewId, in button: Butto
     settle();
   });
   tree.attachMenu(control, button.contextMenu);
+  tree.bindKeys(control, button.onKey);
+  tree.bindTooltip(control, button.tooltip);
   const node = tree.leaf(control, tree.native.measure(control), button.style);
   tree.bindText(control, node, button.title);
   tree.bindEnabled(control, button.enabled);
@@ -1531,6 +1547,8 @@ function drawnButton(inout tree: WindowTree, parent: ViewId, in button: Button):
       return Style({ ...own, padding: isPadded(own.padding) ? own.padding : paddingOf(asked), alignX: Align.center, alignY: Align.center });
     },
     contextMenu: button.contextMenu,
+    onKey: button.onKey,
+    tooltip: button.tooltip,
   });
   let node = pressable.mount(inout tree, parent);
   node.keepSize();   // so its title isn't cut in a narrow row, as the platform's isn't
@@ -1613,6 +1631,8 @@ export struct Pressable implements View {
   expanded?: @thread(main) () => boolean throws NotReady;      // when a press opens and closes something: whether it's open, for a screen reader
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   focused?: Signal<boolean>;   // two-way, as a TextField's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a TextField's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
@@ -1640,6 +1660,8 @@ export struct Pressable implements View {
       if (reported.apply(interaction)) settles();
     });
     tree.attachMenu(pressable, this.contextMenu);
+    tree.bindKeys(pressable, this.onKey);
+    tree.bindTooltip(pressable, this.tooltip);
     const surface = tree.native.addContainer(pressable);
     match (this.box) {
       some(paint) => {
@@ -1760,6 +1782,7 @@ export struct DropTarget implements View {
   onDrop: @thread(main) (paths: Array<String>) => void;   // the dropped files' paths
   content: @thread(main) (state: DropState) => View;   // one view, inside the padding
   box?: @thread(main) (state: DropState) => Box throws NotReady;
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1774,6 +1797,7 @@ export struct DropTarget implements View {
       drop(paths);
       settle();
     });
+    tree.bindTooltip(target, this.tooltip);
     const surface = tree.native.addContainer(target);
     match (this.box) {
       some(paint) => {
@@ -1830,6 +1854,8 @@ export struct TextField implements View {
   focused?: Signal<boolean>;   // two-way: true while it has keyboard focus; set true to take focus, false to give it back
   box?: @thread(main) (field: FieldState) => Box throws NotReady;   // as it says, in place of the platform's frame; dimmed while disabled
   color?: @thread(main) () => Color throws NotReady;   // its text's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // a key pressed while the keyboard is in it, before it uses the key; true: it goes no further
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;   // unset: as wide as it can be
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -1860,6 +1886,8 @@ export struct TextField implements View {
       settle();
     }, submitted);
     tree.bindName(control, this.label);
+    tree.bindKeys(control, this.onKey);
+    tree.bindTooltip(control, this.tooltip);
     return control;
   }
 
@@ -1996,6 +2024,8 @@ export struct Checkbox implements View {
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   tint?: @thread(main) () => Color throws NotReady;           // while it's on; Zapp draws one with a tint
   focused?: Signal<boolean>;   // two-way, as a TextField's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a TextField's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -2022,6 +2052,8 @@ struct CheckboxLook implements View {
     tree.bindOn(control, this.checkbox.value);
     tree.bindControl(control, node, this.checkbox.enabled, this.checkbox.size);
     tree.bindFocus(control, this.checkbox.focused);
+    tree.bindKeys(control, this.checkbox.onKey);
+    tree.bindTooltip(control, this.checkbox.tooltip);
     return node;
   }
 }
@@ -2097,6 +2129,8 @@ function drawnCheckbox(inout tree: WindowTree, parent: ViewId, in checkbox: Chec
     label: checkbox.title,
     enabled: checkbox.enabled,
     focused: checkbox.focused,
+    onKey: checkbox.onKey,
+    tooltip: checkbox.tooltip,
     style: given,
   });
   const node = pressable.mountAs(inout tree, parent, PressableRole.checkbox);
@@ -2125,6 +2159,8 @@ export struct Switch implements View {
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   tint?: @thread(main) () => Color throws NotReady;           // as a Checkbox's
   focused?: Signal<boolean>;   // two-way, as a TextField's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a TextField's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -2151,6 +2187,8 @@ struct SwitchLook implements View {
     tree.bindOn(control, this.toggle.value);
     tree.bindControl(control, node, this.toggle.enabled, this.toggle.size);
     tree.bindFocus(control, this.toggle.focused);
+    tree.bindKeys(control, this.toggle.onKey);
+    tree.bindTooltip(control, this.toggle.tooltip);
     return node;
   }
 }
@@ -2224,6 +2262,8 @@ function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch):
     label: toggle.label,
     enabled: toggle.enabled,
     focused: toggle.focused,
+    onKey: toggle.onKey,
+    tooltip: toggle.tooltip,
     style: move (): Style => {
       let own = Style();
       match (in given) {
@@ -2281,6 +2321,8 @@ export struct Slider implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a TextField's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;   // unset: as wide as it can be
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -2298,6 +2340,8 @@ export struct Slider implements View {
     tree.bindAccent(control, (): ButtonKind => ButtonKind.primary);
     tree.bindName(control, this.label);
     tree.bindFocus(control, this.focused);
+    tree.bindKeys(control, this.onKey);
+    tree.bindTooltip(control, this.tooltip);
     return node;
   }
 }
@@ -2313,6 +2357,8 @@ export struct TextArea implements View {
   focused?: Signal<boolean>;   // two-way, as a TextField's
   box?: @thread(main) (field: FieldState) => Box throws NotReady;   // as a TextField's; dimmed while disabled
   color?: @thread(main) () => Color throws NotReady;   // its text's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a TextField's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -2328,6 +2374,8 @@ export struct TextArea implements View {
       settle();
     });
     tree.bindName(control, this.label);
+    tree.bindKeys(control, this.onKey);
+    tree.bindTooltip(control, this.tooltip);
     return control;
   }
 }
@@ -2369,6 +2417,8 @@ export struct Stepper implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a TextField's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -2386,6 +2436,8 @@ export struct Stepper implements View {
     tree.bindControl(control, node, this.enabled, this.size);
     tree.bindName(control, this.label);
     tree.bindFocus(control, this.focused);
+    tree.bindKeys(control, this.onKey);
+    tree.bindTooltip(control, this.tooltip);
     return node;
   }
 }
@@ -2399,6 +2451,8 @@ export struct DatePicker implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a TextField's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -2417,6 +2471,8 @@ export struct DatePicker implements View {
     tree.bindControl(control, node, this.enabled, this.size);
     tree.bindName(control, this.label);
     tree.bindFocus(control, this.focused);
+    tree.bindKeys(control, this.onKey);
+    tree.bindTooltip(control, this.tooltip);
     return node;
   }
 }
@@ -2436,10 +2492,12 @@ export struct Picker implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a TextField's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return mountChoice(inout tree, parent, false, this.selection, this.options, this.enabled, this.size, this.focused, this.style, this.label);
+    return mountChoice(inout tree, parent, false, this.selection, this.options, this.enabled, this.size, this.focused, this.style, this.label, this.onKey, this.tooltip);
   }
 }
 
@@ -2452,15 +2510,17 @@ export struct Segmented implements View {
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
   focused?: Signal<boolean>;   // two-way, as a TextField's
+  onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a TextField's
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return mountChoice(inout tree, parent, true, this.selection, this.options, this.enabled, this.size, this.focused, this.style, this.label);
+    return mountChoice(inout tree, parent, true, this.selection, this.options, this.enabled, this.size, this.focused, this.style, this.label, this.onKey, this.tooltip);
   }
 }
 
 @thread(main)
-function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: @thread(main) () => Array<String> throws NotReady, enabled: @thread(main) () => boolean throws NotReady, size: Option<@thread(main) () => ControlSize throws NotReady>, focused: Option<Signal<boolean>>, style: Option<@thread(main) () => Style throws NotReady>, label: Option<@thread(main) () => String throws NotReady>): Node {
+function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: @thread(main) () => Array<String> throws NotReady, enabled: @thread(main) () => boolean throws NotReady, size: Option<@thread(main) () => ControlSize throws NotReady>, focused: Option<Signal<boolean>>, style: Option<@thread(main) () => Style throws NotReady>, label: Option<@thread(main) () => String throws NotReady>, onKey: Option<@thread(main) (in press: KeyPress) => boolean>, tooltip: Option<@thread(main) () => String throws NotReady>): Node {
   const chosen = selection;
   const settle = tree.settle;
   const control = tree.native.addChoice(parent, segmented, move (index: usize): void => {
@@ -2473,6 +2533,8 @@ function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean,
   if (segmented) tree.bindAccent(control, () => ButtonKind.primary);
   tree.bindName(control, label);
   tree.bindFocus(control, focused);
+  tree.bindKeys(control, onKey);
+  tree.bindTooltip(control, tooltip);
   return node;
 }
 
@@ -2483,6 +2545,7 @@ export struct Progress implements View {
   value?: @thread(main) () => f64 throws NotReady;
   kind: ProgressKind = ProgressKind.bar;
   label?: @thread(main) () => String throws NotReady;   // what a screen reader calls it; unset, its Row's or Column's label
+  tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
   style?: @thread(main) () => Style throws NotReady;   // unset: a bar grows across, a spinner takes its own size
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -2499,6 +2562,7 @@ export struct Progress implements View {
     const control = tree.native.addProgress(parent, spinner, indeterminate);
     const node = tree.leaf(control, tree.native.measure(control), this.style, spinner ? Style() : Style({ width: Length.grow(1) }));
     tree.bindName(control, this.label);
+    tree.bindTooltip(control, this.tooltip);
     match (value) {
       some(read) => tree.bindValue(control, read);
       none => {}

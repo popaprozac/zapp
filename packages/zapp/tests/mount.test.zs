@@ -5,9 +5,9 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
 import { Runtime, RuntimeOptions, Signal, Status } from "signals";
-import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, scriptAnswer } from "../src/host.zs";
+import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, KeyPress, PopoverEdge, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, scriptAnswer } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
-import { MenuItem } from "../src/menu.zs";
+import { Key, MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
 import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Errored, FieldKind, Image, List, Loading, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView, WebViewRef } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
@@ -1396,6 +1396,99 @@ test "a control is called by its own label, or by the row's around it, also when
   name.set("Loudness");
   rt.flush();
   expect(log.takeStarting(in watched)).toEqual("label 3 = Loudness\nlabel 6 = Loudness");
+}
+
+@thread(main)
+function pressing(key: Key, text: String = ""): KeyPress {
+  return KeyPress({ key: key, text: text, command: false, shift: false, option: false, control: false, repeated: false });
+}
+
+@thread(main)
+test "a key goes to the view with the keyboard, then outward, until one uses it; each that hears it settles" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const draft = rt.signal("");
+  const content: View = Column({
+    onKey: move (in press: KeyPress): boolean => {
+      log.add(`column ${press.text}`);
+      return press.key == Key.escape;
+    },
+    children: Array<View>(
+      TextField({
+        value: draft,
+        onKey: move (in press: KeyPress): boolean => {
+          log.add(`field ${press.text}`);
+          if (press.key == Key.a) draft.set("typed");
+          return press.key == Key.a;
+        },
+      }),
+      Button({ title: () => "Go", onPress: () => {} }),
+    ),
+  });
+  let tree = mount(window, rt, in content, move (): void => {
+    log.add("settled");
+  });
+  log.clear();
+  expect(window.key(2, pressing(Key.a, "a"))).toEqual(true);
+  expect(log.take()).toEqual("field a\nsettled");
+  rt.flush();
+  expect(draft.get()).toEqual("typed");
+  log.clear();
+  expect(window.key(2, pressing(Key.b, "b"))).toEqual(false);
+  expect(log.take()).toEqual("field b\nsettled\ncolumn b\nsettled");
+  expect(window.key(3, pressing(Key.escape))).toEqual(true);
+  expect(log.take()).toEqual("column \nsettled");
+}
+
+@thread(main)
+test "every kind of view with a tooltip shows it, also as Zapp draws it, and follows its signals" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const on = rt.signal(false);
+  const at = rt.signal(usize(0));
+  const level = rt.signal(f64(0));
+  const hint = rt.signal("first");
+  const day = rt.signal(CalendarDate({ year: 2026, month: 12, day: 31 }));
+  const options = Array<String>("One");
+  const others = Array<String>("One");
+  const content: View = Column({
+    tooltip: (): String => "column",
+    children: Array<View>(
+      Row({ tooltip: (): String => "row" }),
+      Overlay({ tooltip: (): String => "overlay" }),
+      Text({ value: () => "", tooltip: move (): String => hint.get() }),
+      Image({ source: () => ImageSource.icon(Icon.check), tooltip: (): String => "image" }),
+      Button({ title: () => "", onPress: () => {}, tooltip: (): String => "button" }),
+      Button({ title: () => "", onPress: () => {}, box: (state: PressState): Box => Box(), tooltip: (): String => "drawn button" }),
+      Pressable({ onPress: () => {}, content: (state: PressState): View => Text({ value: () => "" }), tooltip: (): String => "pressable" }),
+      DropTarget({ onDrop: (paths: Array<String>): void => {}, content: (state: DropState): View => Text({ value: () => "" }), tooltip: (): String => "drop target" }),
+      TextField({ value: rt.signal(""), tooltip: (): String => "field" }),
+      TextArea({ value: rt.signal(""), tooltip: (): String => "area" }),
+      Checkbox({ value: on, title: () => "", tooltip: (): String => "checkbox" }),
+      Checkbox({ value: on, title: () => "", tint: (): Color => Color.accent, tooltip: (): String => "drawn checkbox" }),
+      Switch({ value: on, label: () => "", tooltip: (): String => "switch" }),
+      Switch({ value: on, label: () => "", tint: (): Color => Color.accent, tooltip: (): String => "drawn switch" }),
+      Slider({ value: level, tooltip: (): String => "slider" }),
+      Stepper({ value: level, tooltip: (): String => "stepper" }),
+      DatePicker({ value: day, tooltip: (): String => "date picker" }),
+      Picker({ selection: at, options: move () => copy options, tooltip: (): String => "picker" }),
+      Segmented({ selection: at, options: move () => copy others, tooltip: (): String => "segmented" }),
+      Progress({ tooltip: (): String => "progress" }),
+    ),
+  });
+  let tree = started(window, log, rt, in content);
+  const watched = Array<String>("tooltip");
+  let shown = "";
+  const lines = log.takeStarting(in watched).split("\n");
+  for (const line of lines) {
+    shown = `${shown}${line.split(" = ")[1]}, `;
+  }
+  expect(shown).toEqual("drawn button, drawn checkbox, drawn switch, column, row, overlay, first, image, button, pressable, drop target, field, area, checkbox, switch, slider, stepper, date picker, picker, segmented, progress, ");
+  hint.set("second");
+  rt.flush();
+  expect(log.takeStarting(in watched)).toEqual("tooltip 4 = second");
 }
 
 @thread(main)

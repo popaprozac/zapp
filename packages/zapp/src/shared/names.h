@@ -10,6 +10,9 @@ enum {
   ZAPP_PRESSED,       // a button
   ZAPP_EDITED,        // a field; its text is zapp_event_text
   ZAPP_SUBMITTED,     // Return in a field with ZAPP_SUBMITS
+  ZAPP_TYPED,         // a key was pressed with the keyboard in the view, before the view gets it:
+                      // zapp_event_number is its code, zapp_event_place its modifiers and ZAPP_HELD, zapp_event_text what
+                      // it types. 1 keeps it from the view. Not in a page, or while an input method has text underway
   ZAPP_PICKED,        // a control's value: zapp_event_number, a stepper's 1 or -1, -1 for none. A list with
                       // any number of rows selected: ask zapp_rows_picked
   ZAPP_POINTED,       // the pointer went down on a pressable, or moved while it holds it: zapp_event_number and
@@ -96,7 +99,7 @@ enum { ZAPP_OVER = 1, ZAPP_DOWN = 2, ZAPP_FOCUS = 4 };
 // What zapp_menu_add adds, what an item is like, and a key's modifiers.
 enum { ZAPP_ITEM = 1, ZAPP_SUBMENU, ZAPP_SEPARATOR };
 enum { ZAPP_ITEM_ON = 1, ZAPP_ITEM_CHECKS = 2, ZAPP_ITEM_CHECKED = 4, ZAPP_ITEM_HIDDEN = 8 };
-enum { ZAPP_CONTROL = 1, ZAPP_SHIFT = 2, ZAPP_ALT = 4 };
+enum { ZAPP_CONTROL = 1, ZAPP_SHIFT = 2, ZAPP_ALT = 4, ZAPP_HELD = 8 };   // held: the key is being held down
 
 // What zapp_edit does, and the dialogs zapp_ask opens.
 enum { ZAPP_UNDO = 1, ZAPP_REDO, ZAPP_CUT, ZAPP_COPY, ZAPP_PASTE, ZAPP_SELECT_ALL };

@@ -2,6 +2,7 @@
 // nothing shows on screen.
 import math from "std/math";
 import objc from "std/objc";
+import { TextBuffer } from "std/text";
 import { Channel, OneshotSender } from "std/channel";
 import { expect } from "std/test";
 import { thread } from "std/thread";
@@ -19,7 +20,7 @@ import { addFontFile, appFile, nsFont, symbolConfiguration } from "../src/macos/
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer, underButtons } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, PressableRole, RowSelection, RowSpan, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
+import { Animation, CalendarDate, Curve, ImageSource, Interaction, KeyPress, PaneLimits, PressableRole, RowSelection, RowSpan, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { TitleBarAction, allowing, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
@@ -966,6 +967,79 @@ test "a window's shortcut runs ahead of a page that has focus; one that doesn't 
   expect(presses.count).toEqual(2);
   expect(commandKey(native, "x", 7)).toEqual(false);   // no shortcut
   expect(presses.count).toEqual(2);
+}
+
+// A key as the app gets it. Whether anything heard it: `log` has what.
+@thread(main)
+function typeKey(native: WebKit.NSWindow, character: u32, code: u16, flags: u64 = 0): void {
+  const app = WebKit.NSApplication.sharedApplication;
+  let text = TextBuffer();
+  text.appendCodePoint(character);
+  const characters = text.finish();
+  const event = WebKit.NSEvent.keyEventWithType(WebKit.NSEventTypeKeyDown, location: WebKit.NSMakePoint(0, 0),
+    modifierFlags: flags, timestamp: 0, windowNumber: native.windowNumber, context: null,
+    characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code);
+  if (event != null) app.sendEvent(event);
+}
+
+@thread(main)
+test "a view hears the keys pressed in it, after the window's shortcuts, by name and by what they type, until it goes" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  let log = new Log({ lines: Array<String>() });
+  const outer = window.addContainer(ViewId({ index: 0 }));
+  const field = window.addTextField(outer, false, (in text: String): void => {}, Option.none);
+  window.setKeyHandler(outer, move (in press: KeyPress): boolean => {
+    log.add(`outer ${press.text}`);
+    return true;
+  });
+  window.setKeyHandler(field, move (in press: KeyPress): boolean => {
+    log.add(`${press.text}|${press.key == Key.a}${press.key == Key.delete}${press.key == Key.left}${press.key == Key.enter}${press.key == Key.other}|${press.command}${press.shift}`);
+    return press.key != Key.escape;
+  });
+  const keys = Array<Shortcut>(Shortcut({ key: Key.k, command: false }));
+  window.setShortcuts(in keys, move (index: usize): boolean => {
+    log.add("shortcut");
+    return true;
+  });
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  typeKey(native, 97, 0);   // nothing has the keyboard
+  expect(log.take()).toEqual("");
+  window.setFocus(field, true);
+  typeKey(native, 97, 0);
+  typeKey(native, 65, 0, u64(WebKit.NSEventModifierFlagShift));
+  typeKey(native, 97, 0, u64(WebKit.NSEventModifierFlagCommand));
+  typeKey(native, 0x7F, 51);
+  typeKey(native, 0xF702, 123);
+  typeKey(native, 13, 36);
+  typeKey(native, 0xA7, 10);   // a European keyboard's extra key
+  typeKey(native, 107, 40);
+  typeKey(native, 27, 53);
+  expect(log.take()).toEqual("a|truefalsefalsefalsefalse|falsefalse\nA|truefalsefalsefalsefalse|falsetrue\n|truefalsefalsefalsefalse|truefalse\n|falsetruefalsefalsefalse|falsefalse\n|falsefalsetruefalsefalse|falsefalse\n|falsefalsefalsetruefalse|falsefalse\n§|falsefalsefalsefalsetrue|falsefalse\nshortcut\n|falsefalsefalsefalsefalse|falsefalse\nouter ");
+  const gone = window.removeView(field);
+  typeKey(native, 97, 0);
+  expect(log.take()).toEqual("");
+  window.release();
+}
+
+@thread(main)
+test "a view's tooltip is AppKit's; an empty one is none" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const box = window.addContainer(ViewId({ index: 0 }));
+  const shows = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  if (shows == null) return;
+  const content = shows.contentView;
+  if (content == null) return;
+  const native = content.subviews.objectAtIndex(0);
+  if (!(native instanceof WebKit.NSView)) return;
+  window.setTooltip(box, "Saves the file");
+  const shown: String = native.toolTip ?? "";
+  expect(shown).toEqual("Saves the file");
+  window.setTooltip(box, "");
+  expect(native.toolTip == null).toEqual(true);
 }
 
 // Return, typed into whatever has keyboard focus in `window`.

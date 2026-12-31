@@ -6,7 +6,7 @@ import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
 import { Icon, Symbol } from "./icon.zs";
-import { Menu, MenuItem, Shortcut } from "./menu.zs";
+import { Key, Menu, MenuItem, Shortcut } from "./menu.zs";
 import { NavigationPolicy, NavigationRequest } from "./navigation.zs";
 import { NotificationClick } from "./platform.zs";
 import { PageRequest, PageResponse } from "./requests.zs";
@@ -549,6 +549,18 @@ export struct PointerStep {
   ended: boolean;   // it was let go there, or the platform took it away
 }
 
+// A key pressed, for a view's onKey. `key` is the one pressed, by its place
+// for a letter of an alphabet Key doesn't have; `text` is what it types.
+export struct KeyPress {
+  key: Key;
+  text: String;        // "" for a key that types nothing, or with Command or Control
+  command: boolean;    // the platform's primary modifier, as a Shortcut's: Ctrl on Windows and Linux
+  shift: boolean;
+  option: boolean;     // Alt on Windows and Linux
+  control: boolean;
+  repeated: boolean;   // it's being held down
+}
+
 // What a pressable is to a screen reader. A disclosure is a button that opens
 // and closes something.
 export enum PressableRole { button, checkbox, toggle, disclosure }
@@ -781,6 +793,13 @@ export trait NativeWindow {
   // A menu built from `items` each time it opens. A view without one passes
   // the right-click to its parent.
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
+  // `pressed` hears each key pressed while the keyboard is in the view or in
+  // one inside it, except in a page: after the window's shortcuts, and before
+  // the menu bar and the control with the keyboard. The innermost view with one
+  // is first, and one in a popover or a sheet has none around it. True keeps the
+  // key from everything after. An input method with text underway has its own.
+  function setKeyHandler(inout this, view: ViewId, pressed: @thread(main) (in press: KeyPress) => boolean): void;
+  function setTooltip(view: ViewId, in text: String): void;   // shows while the pointer rests on it; "" for none
 
   // A text's value or a button's title; whether it changed.
   function setText(view: ViewId, in text: String): boolean;

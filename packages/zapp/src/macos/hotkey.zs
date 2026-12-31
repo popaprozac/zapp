@@ -84,7 +84,7 @@ function modifiers(in shortcut: Shortcut): i32 {
 }
 
 // The virtual key code of each key on an ANSI keyboard, from Carbon's Events.h.
-function keyCode(key: Key): i32 {
+internal function keyCode(key: Key): i32 {
   return match (key) {
     a => Carbon.kVK_ANSI_A; b => Carbon.kVK_ANSI_B; c => Carbon.kVK_ANSI_C; d => Carbon.kVK_ANSI_D;
     e => Carbon.kVK_ANSI_E; f => Carbon.kVK_ANSI_F; g => Carbon.kVK_ANSI_G; h => Carbon.kVK_ANSI_H;
@@ -109,5 +109,6 @@ function keyCode(key: Key): i32 {
     f1 => Carbon.kVK_F1; f2 => Carbon.kVK_F2; f3 => Carbon.kVK_F3; f4 => Carbon.kVK_F4;
     f5 => Carbon.kVK_F5; f6 => Carbon.kVK_F6; f7 => Carbon.kVK_F7; f8 => Carbon.kVK_F8;
     f9 => Carbon.kVK_F9; f10 => Carbon.kVK_F10; f11 => Carbon.kVK_F11; f12 => Carbon.kVK_F12;
+    other => 0xFFFF;   // no key's
   };
 }

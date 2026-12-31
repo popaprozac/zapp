@@ -9,8 +9,8 @@ import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
-import { MenuItem, Shortcut } from "../menu.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { MenuItem, Shortcut, keyOf } from "../menu.zs";
 import { MoveTarget } from "../navigation.zs";
 import { dragPane, paneWidths } from "../split.zs";
 import { Covered, coveredPart } from "../titlebar.zs";
@@ -63,6 +63,7 @@ class View {
   dropped: Option<@thread(main) (paths: Array<String>) => void>;
   moved: Option<@thread(main) (step: PointerStep) => void>;   // where the pointer is while it holds a pressable
   menu: Option<ContextMenu>;
+  keys: Option<@thread(main) (in press: KeyPress) => boolean>;   // hears those pressed in it
   split: Option<SplitPanes>;
   tabs: Option<TabPages>;
   stack: Option<ScreenStack>;
@@ -76,6 +77,7 @@ class View {
     gone.picked = Option.none;
     gone.dropped = Option.none;
     gone.moved = Option.none;
+    gone.keys = Option.none;
     gone.stack = Option.none;
     gone.list = Option.none;
     const menu = gone.menu;
@@ -238,7 +240,8 @@ export class SharedWindow implements NativeWindow {
   private family: String;          // text's without one of its own, or ""
   private title: String;           // setTitle's, shown while no stack's is
   private ticks: Ticks;
-  private shortcut: Option<@thread(main) (index: usize) => boolean>;
+  private shortcuts: Array<Shortcut>;
+  private shortcut: Option<@thread(main) (index: usize) => boolean>;   // runs one, by its place there
   private resized: Option<@thread(main) () => void>;     // listen's
   private closed: Option<@thread(main) () => void>;
   private changed: Option<@thread(main) () => void>;
@@ -257,6 +260,7 @@ export class SharedWindow implements NativeWindow {
     this.family = "";
     this.title = "";
     this.ticks = new Ticks({ run: Option.none });
+    this.shortcuts = Array<Shortcut>();
     this.shortcut = Option.none;
     this.resized = Option.none;
     this.closed = Option.none;
@@ -380,6 +384,13 @@ export class SharedWindow implements NativeWindow {
       }
     }
     const text = eventText();
+    if (kind == names.ZAPP_TYPED) {
+      const code = i32(native.zapp_event_number());
+      const held = i32(native.zapp_event_place());
+      const control = (held & names.ZAPP_CONTROL) != 0;
+      const press = KeyPress({ key: keyOf(code, keyCode), text: text, command: control, shift: (held & names.ZAPP_SHIFT) != 0, option: (held & names.ZAPP_ALT) != 0, control: control, repeated: (held & names.ZAPP_HELD) != 0 });
+      return this.typed(view, code, held & (names.ZAPP_HELD - 1), in press) ? 1 : 0;
+    }
     if (kind == names.ZAPP_EDITED) {
       this.fieldSays(index, text);
       return 0;
@@ -397,6 +408,42 @@ export class SharedWindow implements NativeWindow {
       return 0;
     }
     return this.pageTold(kind, index, in text);
+  }
+
+  // A key pressed with the keyboard in `view`: whether one of the window's
+  // shortcuts, which come first but not in a sheet, or a handler took it. The
+  // handlers go from the inside out, up to the popover or the sheet it's in.
+  private function typed(view: i32, code: i32, modifiers: i32, in press: KeyPress): boolean {
+    let handlers = Array<@thread(main) (in press: KeyPress) => boolean>();
+    let sheet = false;
+    let at = view;
+    while (at >= 0) {
+      const around = this.views[usize(at)];
+      const keys = around.keys;
+      match (keys) {
+        some(hears) => handlers.push(hears);
+        none => {}
+      }
+      sheet = around.kind == names.ZAPP_SHEET;
+      at = sheet || around.kind == names.ZAPP_POPOVER ? -1 : around.parent;
+    }
+    if (handlers.length == 0) return false;
+    const shortcut = this.shortcut;
+    match (shortcut) {
+      some(pressed) => {
+        const shortcuts = sheet ? Array<Shortcut>() : copy this.shortcuts;
+        let index: usize = 0;
+        while (index < shortcuts.length) {
+          if (keyCode(shortcuts[index].key) == code && modifiersOf(in shortcuts[index]) == modifiers && pressed(index)) return true;
+          index = index + 1;
+        }
+      }
+      none => {}
+    }
+    for (const hears of handlers) {
+      if (hears(in press)) return true;
+    }
+    return false;
   }
 
   // The context menu native.h knows by `number`, if one of these views has it.
@@ -882,6 +929,7 @@ export class SharedWindow implements NativeWindow {
       dropped: Option.none,
       moved: Option.none,
       menu: Option.none,
+      keys: Option.none,
       split: Option.none,
       tabs: Option.none,
       stack: Option.none,
@@ -1090,6 +1138,7 @@ export class SharedWindow implements NativeWindow {
   }
 
   function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {
+    this.shortcuts = copy shortcuts;
     this.shortcut = Option.some(pressed);
     for (const shortcut of shortcuts) {
       native.zapp_shortcut(this.window, keyCode(shortcut.key), modifiersOf(in shortcut));
@@ -1799,6 +1848,15 @@ export class SharedWindow implements NativeWindow {
     let shown = this.views[view.index];
     shown.menu = Option.some(new ContextMenu({ items: items, settle: settle, quit: quit, shown: Option.none }));
     native.zapp_menu_of(this.window, i32(view.index));
+  }
+
+  function setKeyHandler(inout this, view: ViewId, pressed: @thread(main) (in press: KeyPress) => boolean): void {
+    let heard = this.views[view.index];
+    heard.keys = Option.some(pressed);
+  }
+
+  function setTooltip(view: ViewId, in text: String): void {
+    native.zapp_tip(this.window, i32(view.index), text);
   }
 
   function setText(view: ViewId, in text: String): boolean {
