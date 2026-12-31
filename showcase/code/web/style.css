@@ -1,0 +1,17 @@
+/* The editor's color is look.zs's `editor` too, so a page looks like the pane it's in. */
+:root {
+  color-scheme: light dark;
+  background: #fafbf9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    background: #171d1f;
+  }
+}
+
+body {
+  height: 100vh;
+  margin: 0;
+  overflow: hidden;
+}
