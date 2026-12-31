@@ -61,6 +61,8 @@ typedef int32_t GtkJustification;
 typedef int32_t PangoWrapMode;
 typedef int32_t GtkListScrollFlags;
 typedef struct GtkScrollInfo GtkScrollInfo;
+typedef int32_t GtkSortType;
+typedef int32_t GtkSorterChange;
 typedef int32_t GtkContentFit;
 typedef int32_t GtkPositionType;
 typedef int32_t GtkPolicyType;
@@ -144,11 +146,14 @@ enum {
   GTK_PACK_END = 1,
   GTK_PHASE_CAPTURE = 1,
   GTK_POLICY_AUTOMATIC = 1,
+  GTK_POLICY_EXTERNAL = 3,
   GTK_POLICY_NEVER = 2,
   GTK_POS_BOTTOM = 3,
   GTK_POS_LEFT = 0,
   GTK_POS_RIGHT = 1,
   GTK_POS_TOP = 2,
+  GTK_SORT_ASCENDING = 0,
+  GTK_SORT_DESCENDING = 1,
   GTK_STYLE_PROVIDER_PRIORITY_APPLICATION = 600,
   GTK_WRAP_WORD_CHAR = 3,
   G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE = 4,
@@ -696,6 +701,27 @@ void gtk_check_button_set_label(GObject *self, const char *label);
 static inline void gtk_check_button_set_label_or_null(GObject *self, const char *label) {
   gtk_check_button_set_label(self, *label ? label : 0);
 }
+void gtk_column_view_append_column(GObject *self, GObject *column);
+int32_t gtk_column_view_column_get_fixed_width(GObject *self);
+GObject *gtk_column_view_column_new(const char *title, GObject *factory);
+static inline void gtk_column_view_column_on_notify_fixed_width(GObject *self, void (*handler)(GObject *self, GParamSpec *what, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "notify::fixed-width", (void (*)(void))handler, data, release, 0);
+}
+void gtk_column_view_column_set_fixed_width(GObject *self, int32_t fixed_width);
+void gtk_column_view_column_set_resizable(GObject *self, int32_t resizable);
+void gtk_column_view_column_set_sorter(GObject *self, GObject *sorter);
+void gtk_column_view_column_set_title(GObject *self, const char *title);
+GObject *gtk_column_view_get_model(GObject *self);
+GObject *gtk_column_view_get_sorter(GObject *self);
+GObject *gtk_column_view_new(GObject *model);
+static inline void gtk_column_view_on_activate(GObject *self, void (*handler)(GObject *self, uint32_t position, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "activate", (void (*)(void))handler, data, release, 0);
+}
+void gtk_column_view_scroll_to(GObject *self, uint32_t pos, GObject *column, GtkListScrollFlags flags, GtkScrollInfo *scroll);
+void gtk_column_view_set_model(GObject *self, GObject *model);
+void gtk_column_view_sort_by_column(GObject *self, GObject *column, GtkSortType direction);
+GObject *gtk_column_view_sorter_get_primary_sort_column(GObject *self);
+GtkSortType gtk_column_view_sorter_get_primary_sort_order(GObject *self);
 void gtk_css_provider_load_from_string(GObject *css_provider, const char *string);
 GObject *gtk_css_provider_new(void);
 GObject *gtk_drag_source_new(void);
@@ -954,8 +980,12 @@ GObject *gtk_snapshot_new(void);
 void gtk_snapshot_pop(GObject *snapshot);
 void gtk_snapshot_push_mask(GObject *snapshot, GskMaskMode mask_mode);
 GskRenderNode *gtk_snapshot_to_node(GObject *snapshot);
+static inline void gtk_sorter_on_changed(GObject *self, void (*handler)(GObject *self, GtkSorterChange change, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "changed", (void (*)(void))handler, data, release, 0);
+}
 const char *gtk_string_list_get_string(GObject *self, uint32_t position);
 GObject *gtk_string_list_new(const void *strings);
+GObject *gtk_string_sorter_new(GtkExpression *expression);
 void gtk_style_context_add_provider_for_display(GObject *display, GObject *provider, uint32_t priority);
 int32_t gtk_switch_get_active(GObject *self);
 GObject *gtk_switch_new(void);

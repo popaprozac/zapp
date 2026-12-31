@@ -13,8 +13,9 @@ import transitions from "QuartzCore/CAAnimation.h";
 import transforms from "QuartzCore/CATransform3D.h";
 import WebKit from "WebKit/WebKit.h";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
+import { leastColumn } from "../columns.zs";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -864,23 +865,30 @@ export class MacWindow implements NativeWindow {
   }
 
   // An NSTableView in a scroll view, which is the list's view. Each row's
-  // container is a view of the list's; the table holds it in a row view.
+  // container, or each cell's, is a view of the list's; the table holds it in a
+  // row view.
   // With `moved`, a row drags within its table only.
-  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId {
     const scroll = WebKit.NSScrollView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
     scroll.hasVerticalScroller = true;
     scroll.automaticallyAdjustsContentInsets = false;
     scroll.drawsBackground = false;   // the table paints its own, and none in a sidebar
     let table = new ListTable();
-    const column = WebKit.NSTableColumn.alloc().initWithIdentifier("rows");
-    table.addTableColumn(column);
-    table.headerView = null;
+    if (columns.length == 0) {
+      table.addTableColumn(WebKit.NSTableColumn.alloc().initWithIdentifier("0"));
+      table.headerView = null;
+    } else {
+      scroll.hasHorizontalScroller = true;   // for columns that don't fit
+      scroll.autohidesScrollers = true;
+    }
+    addColumns(table, in columns);
     // Rows without a height tell theirs as they're made, so a scroll upward
     // doesn't jump: asked for heights, the table would take them too late.
+    const fits = rowHeight <= 0 && columns.length == 0;
     if (rowHeight > 0) table.rowHeight = f64(rowHeight);
-    else table.usesAutomaticRowHeights = true;
+    else if (fits) table.usesAutomaticRowHeights = true;
     table.allowsMultipleSelection = selection == RowSelection.several;
-    table.columnAutoresizingStyle = WebKit.NSTableViewLastColumnOnlyAutoresizingStyle;
+    table.columnAutoresizingStyle = columns.length == 0 ? WebKit.NSTableViewLastColumnOnlyAutoresizingStyle : WebKit.NSTableViewUniformColumnAutoresizingStyle;
     scroll.documentView = table;
     const id = this.add(parent, scroll, false);
     const makes = weak this;
@@ -888,14 +896,12 @@ export class MacWindow implements NativeWindow {
     const list = id;
     const owner = id;
     const height = rowHeight > 0 ? f64(rowHeight) : table.rowHeight;
-    const fits = rowHeight <= 0;
-    const widths = column;
     const rows = new TableRows({
       count: 0,
       quiet: false,
       selectable: selection != RowSelection.none,
-      make: move (index: usize): WebKit.NSView => {
-        let container = new HostView(WebKit.NSMakeRect(0, 0, widths.width, height));
+      make: move (index: usize, column: WebKit.NSTableColumn): WebKit.NSView => {
+        let container = new HostView(WebKit.NSMakeRect(0, 0, column.width, height));
         if (fits) container.saysHeight(height);
         const upgraded = attempt makes.upgrade();
         match (upgraded) {
@@ -904,7 +910,7 @@ export class MacWindow implements NativeWindow {
             const made = live.register(list, container, false);
             const sized = resized;
             container.listen(live.keep(made.index, move (): void => sized(made)));
-            row(index, made);
+            row(index, numberOf(in column), made);
           }
           failure(error) => {}
         }
@@ -926,6 +932,7 @@ export class MacWindow implements NativeWindow {
       selected: selected,
       opened: opened,
       moved: moved,
+      pressed: pressed,
       drag: new RowDrag({ row: Option.none }),
       place: new ListPlace({ top: 0 }),
     });
@@ -993,6 +1000,36 @@ export class MacWindow implements NativeWindow {
         let owner = told;
         owner.quiet = true;
         table.selectRowIndexes(wanted, byExtendingSelection: false);
+        owner.quiet = false;
+      }
+      none => {}
+    }
+  }
+
+  function setColumnTitle(table: ViewId, column: usize, in title: String): void {
+    const native = this.tableOf(table);
+    if (native == null) return;
+    const found = native.tableColumnWithIdentifier(`${column}`);
+    if (found != null) found.title = title;
+  }
+
+  function setSorted(table: ViewId, column: Option<usize>, descending: boolean): void {
+    const native = this.tableOf(table);
+    if (native == null) return;
+    const now = sortedBy(native.sortDescriptors);
+    let order = WebKit.NSArray.array();
+    match (column) {
+      some(place) => {
+        if (now != null && numberIn(now.key) == place && now.ascending != descending) return;
+        order = WebKit.NSArray.arrayWithObject(WebKit.NSSortDescriptor.sortDescriptorWithKey(`${place}`, ascending: !descending));
+      }
+      none => if (now == null) return;
+    }
+    match (this.rowsOf(table)) {
+      some(told) => {
+        let owner = told;
+        owner.quiet = true;
+        native.sortDescriptors = order;
         owner.quiet = false;
       }
       none => {}
@@ -2158,11 +2195,12 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
   count: usize;
   quiet: boolean;       // MacWindow changes the rows or the selection
   selectable: boolean;
-  make: @thread(main) (index: usize) => WebKit.NSView;
+  make: @thread(main) (index: usize, column: WebKit.NSTableColumn) => WebKit.NSView;
   dropped: @thread(main) (view: WebKit.NSView) => void;
   selected: @thread(main) (in rows: Array<RowSpan>) => void;
   opened: Option<@thread(main) (index: usize) => void>;
   moved: Option<@thread(main) (index: usize, to: usize) => void>;
+  pressed: @thread(main) (column: usize) => void;
   drag: RowDrag;
   place: ListPlace;
 
@@ -2171,13 +2209,25 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
   }
 
   function viewFor(in table: WebKit.NSTableView, in column: WebKit.NSTableColumn | null, row: isize): WebKit.NSView | null as "tableView:viewForTableColumn:row:" {
-    return this.make(usize(row));
+    if (column == null) return null;
+    return this.make(usize(row), column);
   }
 
-  // The row's off screen or gone; its container goes with it.
+  // A click on a sortable column's title turned its mark around already.
+  function didSort(in table: WebKit.NSTableView, in before: WebKit.NSArray): void as "tableView:sortDescriptorsDidChange:" {
+    if (this.quiet) return;
+    const now = sortedBy(table.sortDescriptors);
+    if (now != null) this.pressed(numberIn(now.key));
+  }
+
+  // The row's off screen or gone; its containers go with it.
   function didRemove(in table: WebKit.NSTableView, in rowView: WebKit.NSTableRowView, row: isize): void as "tableView:didRemoveRowView:forRow:" {
-    const container = rowView.viewAtColumn(0);
-    if (container instanceof WebKit.NSView) this.dropped(container);
+    let column: isize = 0;
+    while (column < rowView.numberOfColumns) {
+      const container = rowView.viewAtColumn(column);
+      if (container instanceof WebKit.NSView) this.dropped(container);
+      column = column + 1;
+    }
   }
 
   function shouldSelect(in table: WebKit.NSTableView, row: isize): boolean as "tableView:shouldSelectRow:" {
@@ -2259,6 +2309,41 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
     let drag = this.drag;
     drag.row = Option.none;
   }
+}
+
+// A table's columns, named by their numbers: the user can put them in another
+// order.
+@thread(main)
+function addColumns(table: ListTable, in columns: Array<RowColumn>): void {
+  let index: usize = 0;
+  for (const column of columns) {
+    const name = `${index}`;
+    const made = WebKit.NSTableColumn.alloc().initWithIdentifier(name);
+    // Without a width it grows into its share: AppKit never narrows a table
+    // that starts out too wide.
+    made.width = f64(column.width > 0 ? column.width : leastColumn);
+    if (column.width > 0) made.resizingMask = WebKit.NSTableColumnUserResizingMask;
+    made.minWidth = f64(column.width > 0 && column.width < leastColumn ? column.width : leastColumn);
+    if (column.sortable) made.sortDescriptorPrototype = WebKit.NSSortDescriptor.sortDescriptorWithKey(name, ascending: true);
+    table.addTableColumn(made);
+    index = index + 1;
+  }
+}
+
+@thread(main)
+function numberOf(in column: WebKit.NSTableColumn): usize {
+  return numberIn(column.identifier);
+}
+
+function numberIn(name: WebKit.NSString | null): usize {
+  return name == null ? 0 : usize(name.integerValue);
+}
+
+function sortedBy(in order: WebKit.NSArray): WebKit.NSSortDescriptor | null {
+  if (order.count == 0) return null;
+  const first = order.objectAtIndex(0);
+  if (first instanceof WebKit.NSSortDescriptor) return first;
+  return null;
 }
 
 function spansIn(rows: WebKit.NSIndexSet): Array<RowSpan> {

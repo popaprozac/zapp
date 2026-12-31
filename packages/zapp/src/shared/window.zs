@@ -9,9 +9,10 @@ import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { MenuItem, Shortcut, keyOf } from "../menu.zs";
 import { MoveTarget } from "../navigation.zs";
+import { columnWidths, dragColumn } from "../columns.zs";
 import { dragPane, paneWidths } from "../split.zs";
 import { Covered, coveredPart } from "../titlebar.zs";
 import { isAdaptive } from "./color.zs";
@@ -24,7 +25,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { SharedPage } from "./page.zs";
-import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, setBehind, setThrough, shadowRise, sidebarIcon, textLook, zoomPage } from "./system.zs";
+import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, headerHeight, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, setBehind, setThrough, shadowRise, sidebarIcon, textLook, zoomPage } from "./system.zs";
 
 function isPressable(kind: i32): boolean {
   return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH || kind == names.ZAPP_PRESS_OPENS;
@@ -147,22 +148,48 @@ class ScreenStack {
   popped: @thread(main) (depth: usize) => void;
 }
 
-// A list's rows on screen, by their containers.
+// A list's rows on screen, or a table's.
 @thread(main)
 class ListRows {
+  view: usize;     // the native list: inside a table's own view where Zapp makes the header
   height: f32;     // each one's; 0: setRowHeight says
   several: boolean;   // can be selected at once
   count: usize;    // all of them
-  shown: Array<usize>;
-  row: @thread(main) (index: usize, container: ViewId) => void;
+  shown: Array<ShownRow>;
+  columns: Array<RowColumn>;   // a table's, as wide as the app or the user said
+  widths: Array<f32>;          // and as they show
+  header: Array<HeaderTitle>;  // none where the system's table has its own
+  sorted: Option<usize>;       // whose title says so
+  descending: boolean;
+  row: @thread(main) (index: usize, column: usize, container: ViewId) => void;
   resized: @thread(main) (container: ViewId) => void;
   removed: @thread(main) (container: ViewId) => void;
   opened: Option<@thread(main) (index: usize) => void>;
   moved: Option<@thread(main) (index: usize, to: usize) => void>;
+  pressed: @thread(main) (column: usize) => void;
 }
 
-// How tall a row is until setRowHeight says.
+// What a row's content goes in: its container. A table by the system has one
+// for each cell, and one with Zapp's header has them in the row's, added right
+// after it.
+struct ShownRow {
+  view: usize;
+  column: usize;
+}
+
+struct HeaderTitle {
+  view: usize;     // a button if its column sorts, or a text
+  divider: usize;  // at its right edge
+  text: String;
+}
+
+// How tall a row is until setRowHeight says, and a table's that says nothing.
 const newRowHeight: f32 = 24;
+const tableRowHeight: f32 = 32;
+// Between the content of two cells, and how far in a button's title starts.
+const cellGap: f32 = 12;
+const titleInset: f32 = 9;
+const rowStart: f32 = 16;    // where WinUI puts a row's content
 
 // The rows of a list that are selected.
 @thread(main)
@@ -177,6 +204,10 @@ function pickedRows(window: i32, list: i32): Array<RowSpan> {
     next = at + count;
   }
   return rows;
+}
+
+function holdsRows(kind: i32): boolean {
+  return kind == names.ZAPP_LIST || kind == names.ZAPP_TABLE;
 }
 
 function sameRows(in some: Array<RowSpan>, in others: Array<RowSpan>): boolean {
@@ -325,11 +356,24 @@ export class SharedWindow implements NativeWindow {
       return 0;
     }
     if (kind == names.ZAPP_ROW) {
-      this.showRow(index, usize(native.zapp_event_number()));
+      this.showRow(index, usize(native.zapp_event_number()), usize(native.zapp_event_place()));
       return 0;
     }
     if (kind == names.ZAPP_ROW_GONE) {
       this.dropRow(index);
+      return 0;
+    }
+    if (kind == names.ZAPP_SORTED || kind == names.ZAPP_WIDENED) {
+      const list = this.views[index].list;
+      const column = usize(native.zapp_event_number());
+      match (list) {
+        some(rows) => {
+          const pressed = rows.pressed;
+          if (kind == names.ZAPP_SORTED) pressed(column);
+          else this.widen(rows, column, math.toF32(native.zapp_event_place()));
+        }
+        none => {}
+      }
       return 0;
     }
     if (kind == names.ZAPP_ROW_MOVED) {
@@ -515,7 +559,7 @@ export class SharedWindow implements NativeWindow {
       if (value > control.most) value = control.most;
       if (value < control.least) value = control.least;
     }
-    if (value == control.value && control.kind != names.ZAPP_LIST) return;
+    if (value == control.value && !holdsRows(control.kind)) return;
     // A day the user picked again is no day to WinUI: it stays.
     if (value < 0 && (control.kind == names.ZAPP_DATE || control.kind == names.ZAPP_CALENDAR)) {
       native.zapp_number(this.window, i32(index), names.ZAPP_VALUE, control.value);
@@ -723,16 +767,76 @@ export class SharedWindow implements NativeWindow {
     const list = view.list;
     match (list) {
       some(rows) => {
-        const shown = copy rows.shown;
-        for (const row of shown) {
-          const before = this.views[row].frame.width;
-          this.placeRow(rows, row, index);
-          const resized = rows.resized;
-          if (this.views[row].frame.width != before) resized(ViewId({ index: row }));
-        }
+        if (rows.view == index) this.placeRows(rows, true);
+        else this.place(rows.view, Frame({ x: 0, y: headerHeight, width: frame.width, height: frame.height > headerHeight ? frame.height - headerHeight : 0 }));
       }
       none => {}
     }
+  }
+
+  // Everything a list shows, in its width now. `tells` says so for each row
+  // that changed.
+  private function placeRows(list: ListRows, tells: boolean): void {
+    let rows = list;
+    if (rows.columns.length > 0) {
+      const columns = copy rows.columns;
+      const asked = askedWidths(in columns);
+      rows.widths = columnWidths(in asked, this.rowWidth(rows));
+      this.placeHeader(rows);
+    }
+    const shown = copy rows.shown;
+    for (const row of shown) {
+      this.placeRow(rows, row, tells);
+    }
+  }
+
+  private function placeHeader(rows: ListRows): void {
+    let x = rowStart;
+    let column: usize = 0;
+    while (column < rows.widths.length) {
+      const width = rows.widths[column];
+      if (rows.header.length == 0) {
+        native.zapp_column_width(this.window, i32(rows.view), i32(column), width);
+      } else {
+        const title = copy rows.header[column];
+        if (rows.columns[column].sortable) {
+          this.place(title.view, Frame({ x: x - titleInset, y: 0, width: width, height: headerHeight }));
+        } else {
+          const tall = measured(this.window, i32(title.view), names.ZAPP_TEXT, Option.none).height;
+          this.place(title.view, Frame({ x: x, y: this.pixel((headerHeight - tall) / 2), width: width > cellGap ? width - cellGap : 0, height: tall }));
+        }
+        this.place(title.divider, Frame({ x: x + width - titleInset - dividerWidth / 2, y: 0, width: dividerWidth, height: headerHeight }));
+      }
+      x = x + width;
+      column = column + 1;
+    }
+  }
+
+  // The user dragged a column's right edge.
+  private function widen(list: ListRows, column: usize, width: f32): void {
+    let rows = list;
+    const before = copy rows.columns;
+    const asked = askedWidths(in before);
+    const shown = copy rows.widths;
+    const next = dragColumn(in asked, in shown, column, this.pixel(width), this.rowWidth(rows));
+    let columns = Array<RowColumn>();
+    let index: usize = 0;
+    while (index < next.length) {
+      columns.push(RowColumn({ width: next[index], sortable: before[index].sortable }));
+      index = index + 1;
+    }
+    rows.columns = move columns;
+    this.placeRows(rows, true);
+  }
+
+  private function showTitle(rows: ListRows, column: usize): void {
+    const title = copy rows.header[column];
+    const sorted = match (rows.sorted) {
+      some(by) => by == column;
+      none => false;
+    };
+    const text = sorted ? `${title.text} ${rows.descending ? "↓" : "↑"}` : copy title.text;
+    this.setText(ViewId({ index: title.view }), in text);
   }
 
   // An icon in the middle of its image's frame, as big as the image's scaling
@@ -799,6 +903,20 @@ export class SharedWindow implements NativeWindow {
 
   // The user drags divider `index` to `x`.
   private function slide(index: usize, x: f32): void {
+    const holder = this.views[index].parent;
+    let table: Option<ListRows> = Option.none;
+    if (holder >= 0) table = this.views[usize(holder)].list;
+    match (table) {
+      some(rows) => {
+        let column: usize = 0;
+        while (rows.header[column].divider != index) {
+          column = column + 1;
+        }
+        this.widen(rows, column, x - this.views[index].frame.x + rows.widths[column]);
+        return;
+      }
+      none => {}
+    }
     const all = native.zapp_width(this.window);
     for (const kept of this.panes) {
       if (kept.divider != index) continue;
@@ -827,11 +945,38 @@ export class SharedWindow implements NativeWindow {
     }
   }
 
-  private function placeRow(rows: ListRows, row: usize, list: usize): void {
-    const inside = this.widthIn(list) - rowPadding;
-    const own = this.views[row].frame.height;
+  private function placeRow(rows: ListRows, row: ShownRow, tells: boolean): void {
+    const own = this.views[row.view].frame.height;
     const height = rows.height > 0 ? rows.height : own > 0 ? own : newRowHeight;
-    this.place(row, Frame({ x: 0, y: 0, width: inside > 0 ? inside : 0, height: height }));
+    if (rows.columns.length == 0) {
+      this.fitRow(rows, row.view, 0, this.rowWidth(rows), height, tells);
+      return;
+    }
+    if (rows.header.length == 0) {
+      this.fitRow(rows, row.view, 0, rows.widths[row.column] - cellGap, height, tells);
+      return;
+    }
+    this.place(row.view, Frame({ x: 0, y: 0, width: this.rowWidth(rows), height: height }));
+    let x: f32 = 0;
+    let cell = row.view + 1;
+    for (const width of rows.widths) {
+      this.fitRow(rows, cell, x, width - cellGap, height, tells);
+      x = x + width;
+      cell = cell + 1;
+    }
+  }
+
+  private function fitRow(rows: ListRows, container: usize, x: f32, width: f32, height: f32, tells: boolean): void {
+    const before = this.views[container].frame.width;
+    this.place(container, Frame({ x: x, y: 0, width: width > 0 ? width : 0, height: height }));
+    const resized = rows.resized;
+    if (tells && this.views[container].frame.width != before) resized(ViewId({ index: container }));
+  }
+
+  // GTK's table has no room around its rows.
+  private function rowWidth(rows: ListRows): f32 {
+    const inside = this.widthIn(rows.view) - (rows.columns.length > 0 && rows.header.length == 0 ? f32(0) : rowPadding);
+    return inside > 0 ? inside : 0;
   }
 
   // How wide what a scroll or a list holds is: all of it, but for a scroll bar
@@ -840,34 +985,56 @@ export class SharedWindow implements NativeWindow {
     return this.views[scrolls].frame.width - native.zapp_scroll_bar(this.window, i32(scrolls));
   }
 
-  // Row `index` of the list came on screen.
-  private function showRow(inout this, list: usize, index: usize): void {
+  // Row `index` of the list came on screen, or its cell in `column`.
+  private function showRow(inout this, list: usize, index: usize, column: usize): void {
     const found = this.views[list].list;
     match (found) {
       some(shown) => {
         let rows = shown;
         const container = this.add(i32(list), names.ZAPP_CONTAINER);
-        rows.shown.push(container.index);
-        this.placeRow(rows, container.index, list);
+        const shows = ShownRow({ view: container.index, column: column });
+        rows.shown.push(shows);
         const row = rows.row;
-        row(index, container);
+        if (rows.header.length == 0) {
+          this.placeRow(rows, shows, false);
+          row(index, column, container);
+          return;
+        }
+        for (const title of rows.header) {
+          this.add(i32(container.index), names.ZAPP_CONTAINER);
+        }
+        this.placeRow(rows, shows, false);
+        let cell: usize = 0;
+        while (cell < rows.header.length) {
+          row(index, cell, ViewId({ index: container.index + 1 + cell }));
+          cell = cell + 1;
+        }
       }
       none => {}
     }
   }
 
-  private function dropRow(container: usize): void {
+  private function dropRow(inout this, container: usize): void {
     const found = this.views[usize(this.views[container].parent)].list;
     match (found) {
       some(shown) => {
         let rows = shown;
-        let kept = Array<usize>();
+        let kept = Array<ShownRow>();
         for (const row of rows.shown) {
-          if (row != container) kept.push(row);
+          if (row.view != container) kept.push(row);
         }
         rows.shown = move kept;
         const removed = rows.removed;
-        removed(ViewId({ index: container }));
+        if (rows.header.length == 0) {
+          removed(ViewId({ index: container }));
+          return;
+        }
+        let cell: usize = 0;
+        while (cell < rows.header.length) {
+          cell = cell + 1;
+          removed(ViewId({ index: container + cell }));
+        }
+        this.removeView(ViewId({ index: container }));
       }
       none => {}
     }
@@ -1730,8 +1897,10 @@ export class SharedWindow implements NativeWindow {
     native.zapp_scroll_to(this.window, i32(scroll.index), y);
   }
 
-  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
-    const id = this.add(i32(parent.index), names.ZAPP_LIST);
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId {
+    const table = columns.length > 0;
+    const around = table && headerHeight > 0 ? this.add(i32(parent.index), names.ZAPP_CONTAINER) : parent;
+    const id = this.add(i32(around.index), table && headerHeight == 0 ? names.ZAPP_TABLE : names.ZAPP_LIST);
     let list = this.views[id.index];
     const window = this.window;
     const number = i32(id.index);
@@ -1742,15 +1911,90 @@ export class SharedWindow implements NativeWindow {
       else if (value >= 0) rows.push(RowSpan({ at: usize(value), count: 1 }));
       selected(in rows);
     });
-    list.list = Option.some(new ListRows({ height: rowHeight, several: several, count: 0, shown: Array<usize>(), row: row, resized: resized, removed: removed, opened: opened, moved: moved }));
-    const look = rowLook(rowHeight);
+    const height = table && rowHeight <= 0 ? tableRowHeight : rowHeight;
+    const rows = new ListRows({ view: id.index, height: height, several: several, count: 0, shown: Array<ShownRow>(), columns: copy columns, widths: Array<f32>(), header: Array<HeaderTitle>(), sorted: Option.none, descending: false, row: row, resized: resized, removed: removed, opened: opened, moved: moved, pressed: pressed });
+    list.list = Option.some(rows);
+    const look = rowLook(height);
     native.zapp_style(this.window, i32(id.index), look);
     if (selection != RowSelection.none) this.set(id, names.ZAPP_SELECTABLE, several ? 2 : 1);
     match (in moved) {
       some(tell) => this.set(id, names.ZAPP_DRAGS, 1);
       none => {}
     }
+    if (!table) return id;
+    if (headerHeight > 0) {
+      this.addHeader(around, rows);
+      let outer = this.views[around.index];
+      outer.list = Option.some(rows);
+      return around;
+    }
+    let column: usize = 0;
+    while (column < columns.length) {
+      native.zapp_column(this.window, i32(id.index), i32(column), "", columns[column].sortable ? 1 : 0);
+      column = column + 1;
+    }
     return id;
+  }
+
+  // The row of titles over a table's rows, each with a line to drag at its end.
+  private function addHeader(inout this, table: ViewId, list: ListRows): void {
+    let rows = list;
+    let column: usize = 0;
+    while (column < rows.columns.length) {
+      const press = rows.pressed;
+      const number = column;
+      const sortable = rows.columns[column].sortable;
+      const title = this.add(i32(table.index), sortable ? names.ZAPP_BUTTON : names.ZAPP_TEXT);
+      let view = this.views[title.index];
+      view.button = ButtonKind.plain;
+      view.size = ControlSize.small;
+      view.font = Font.text(TextStyle.caption);
+      this.style(title.index);
+      if (sortable) view.run = Option.some(move (): void => press(number));
+      this.set(title, sortable ? names.ZAPP_ALIGN : names.ZAPP_LINES, 1);
+      const divider = this.add(i32(table.index), names.ZAPP_DIVIDER);
+      rows.header.push(HeaderTitle({ view: title.index, divider: divider.index, text: "" }));
+      column = column + 1;
+    }
+  }
+
+  function setColumnTitle(table: ViewId, column: usize, in title: String): void {
+    const found = this.views[table.index].list;
+    match (found) {
+      some(all) => {
+        let rows = all;
+        if (rows.header.length == 0) {
+          native.zapp_column(this.window, i32(rows.view), i32(column), title, rows.columns[column].sortable ? 1 : 0);
+          return;
+        }
+        rows.header[column].text = copy title;
+        this.showTitle(rows, column);
+      }
+      none => {}
+    }
+  }
+
+  function setSorted(table: ViewId, column: Option<usize>, descending: boolean): void {
+    const found = this.views[table.index].list;
+    match (found) {
+      some(all) => {
+        let rows = all;
+        rows.sorted = column;
+        rows.descending = descending;
+        let index: usize = 0;
+        while (index < rows.header.length) {
+          this.showTitle(rows, index);
+          index = index + 1;
+        }
+        if (rows.header.length > 0) return;
+        const by = match (column) {
+          some(place) => i32(place);
+          none => i32(-1);
+        };
+        native.zapp_sorted(this.window, i32(rows.view), by, descending ? 1 : 0);
+      }
+      none => {}
+    }
   }
 
   function setRowHeight(container: ViewId, height: f32): void {
@@ -1760,13 +2004,13 @@ export class SharedWindow implements NativeWindow {
 
   function selectRows(list: ViewId, in rows: Array<RowSpan>): void {
     const found = this.views[list.index].list;
-    const view = i32(list.index);
     match (found) {
       some(all) => {
+        const view = i32(all.view);
         if (!all.several) {
           // Rows that came or went moved the selected one: always said again.
           const row = rows.length > 0 ? f64(rows[0].at) : -1.0;
-          let shown = this.views[list.index];
+          let shown = this.views[all.view];
           shown.value = row;
           native.zapp_number(this.window, view, names.ZAPP_VALUE, row);
           return;
@@ -1784,10 +2028,10 @@ export class SharedWindow implements NativeWindow {
 
   function updateRows(list: ViewId, in changes: Array<RowChange>): void {
     const found = this.views[list.index].list;
-    const view = i32(list.index);
     match (found) {
       some(all) => {
         let rows = all;
+        const view = i32(rows.view);
         for (const change of changes) {
           match (in change) {
             inserted(span) => {
@@ -1801,10 +2045,7 @@ export class SharedWindow implements NativeWindow {
             moved(step) => native.zapp_rows_move(this.window, view, i32(step.row), i32(step.to));
           }
         }
-        const shown = copy rows.shown;   // a scroll bar may have come or gone
-        for (const row of shown) {
-          this.placeRow(rows, row, list.index);
-        }
+        this.placeRows(rows, false);   // a scroll bar may have come or gone
       }
       none => {}
     }
@@ -1890,7 +2131,8 @@ export class SharedWindow implements NativeWindow {
 
   private function isRow(index: usize): boolean {
     const around = this.views[index].parent;
-    return this.views[index].kind != 0 && around >= 0 && this.views[usize(around)].kind == names.ZAPP_LIST;
+    if (this.views[index].kind == 0 || around < 0) return false;
+    return holdsRows(this.views[usize(around)].kind);
   }
 
   function setFieldText(view: ViewId, in text: String): void {
@@ -2335,6 +2577,14 @@ function paneWidth(pane: Pane, width: f32): f32 {
 }
 
 // How big the platform wants the view.
+function askedWidths(in columns: Array<RowColumn>): Array<f32> {
+  let asked = Array<f32>();
+  for (const column of columns) {
+    asked.push(column.width);
+  }
+  return asked;
+}
+
 @thread(main)
 function measured(window: i32, view: i32, kind: i32, offered: Option<f32>): Size {
   let available: f32 = 0;   // any width

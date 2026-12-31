@@ -10,7 +10,7 @@ import { thread } from "std/thread";
 import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, KeyPress, PageAction, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowMove, RowSelection, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
+import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, KeyPress, PageAction, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowColumn, RowMove, RowSelection, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, WebStorage } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { Drag } from "./drag.zs";
 import { mostSpeed } from "./motion.zs";
@@ -886,6 +886,191 @@ export struct List<T> implements View {
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
+    const row = this.row;
+    const rows = Rows<T>({
+      items: this.items,
+      key: this.key,
+      cell: move (item: @thread(main) () => T, column: usize): View => row(item),
+      columns: Array<RowColumn>(),
+      pressed: (column: usize): void => {},
+      height: this.rowHeight ?? 0,
+      selection: this.selection,
+      selections: this.selections,
+      onOpen: this.onOpen,
+      onKey: this.onKey,
+      onMove: this.onMove,
+      style: this.style,
+    });
+    const { node } = rows.mount(inout tree, parent);
+    return node;
+  }
+}
+
+// The column a Table's rows are in the order of.
+export struct TableSort {
+  column: String;                // its name
+  descending: boolean = false;
+}
+
+// A column of a Table: `text` is what it says about an item, or `cell` builds
+// a view for it, as a List's row does.
+@thread(main)
+export struct TableColumn<T> {
+  name: String;                  // what a TableSort calls it
+  title: @thread(main) () => String throws NotReady;
+  width?: f32;                   // unset: an equal share of what the others leave; the user can drag any column's edge
+  sortable: boolean = false;     // a click on its title sets the Table's sort, if it has one
+  text?: @thread(main) (in item: T) => String;   // on one line, cut off with an ellipsis
+  cell?: @thread(main) (item: @thread(main) () => T) => View;   // in place of text
+}
+
+// Rows with columns, under a header with their titles: the platform's table,
+// or on Windows, which has none, its list with a header by Zapp. Rows come and
+// go as a List's do.
+@thread(main)
+export struct Table<T> implements View {
+  items: @thread(main) () => Array<T> throws NotReady;   // in the order they show: sort them by `sort`
+  key: @thread(main) (in item: T) => String;
+  columns: Array<TableColumn<T>>;
+  sort?: Signal<Option<TableSort>>;             // a click on a sortable column's title sets it, or turns it around
+  rowHeight?: f32;                              // every row's; unset: the platform's, for a line of text
+  selection?: Signal<Option<String>>;           // these four as a List's
+  selections?: Signal<Array<String>>;
+  onOpen?: @thread(main) (in key: String) => void;
+  onKey?: @thread(main) (in press: KeyPress) => boolean;
+  style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
+
+  function mount(inout tree: WindowTree, parent: ViewId): Node {
+    let specs = Array<RowColumn>();
+    let names = Array<String>();
+    const sorts = match (this.sort) {
+      some(order) => true;
+      none => false;
+    };
+    for (const column of this.columns) {
+      specs.push(RowColumn({ width: column.width ?? 0, sortable: sorts && column.sortable }));
+      names.push(copy column.name);
+    }
+    const columns = copy this.columns;
+    const sort = this.sort;
+    const settle = tree.settle;
+    const pressed = copy names;
+    const rows = Rows<T>({
+      items: this.items,
+      key: this.key,
+      cell: move (item: @thread(main) () => T, column: usize): View => cellOf<T>(in columns[column], item),
+      columns: specs,
+      pressed: move (column: usize): void => {
+        match (in sort) {
+          some(order) => {
+            order.set(Option.some(turned(order.peek(), in pressed[column])));
+            settle();
+          }
+          none => {}
+        }
+      },
+      height: this.rowHeight ?? 0,
+      selection: this.selection,
+      selections: this.selections,
+      onOpen: this.onOpen,
+      onKey: this.onKey,
+      onMove: Option.none,
+      style: this.style,
+    });
+    const { node, list } = rows.mount(inout tree, parent);
+    let index: usize = 0;
+    for (const column of this.columns) {
+      const at = index;
+      const title = column.title;
+      const says = weak tree;
+      tree.addEffect(move (): void => {
+        const now = try title();
+        const upgraded = attempt says.upgrade();
+        match (upgraded) {
+          success(live) => live.native.setColumnTitle(list, at, in now);
+          failure(error) => {}
+        }
+      });
+      index = index + 1;
+    }
+    match (this.sort) {
+      some(order) => {
+        const marks = weak tree;
+        tree.addEffect(move (): void => {
+          const now = order.get();
+          const upgraded = attempt marks.upgrade();
+          match (upgraded) {
+            success(live) => match (now) {
+              some(sorted) => live.native.setSorted(list, placeOf(in names, in sorted.column), sorted.descending);
+              none => live.native.setSorted(list, Option.none, false);
+            }
+            failure(error) => {}
+          }
+        });
+      }
+      none => {}
+    }
+    return node;
+  }
+}
+
+// The order after a click on column `name`'s title.
+function turned(order: Option<TableSort>, in name: String): TableSort {
+  const again = match (in order) {
+    some(now) => now.column == name && !now.descending;
+    none => false;
+  };
+  return TableSort({ column: copy name, descending: again });
+}
+
+function placeOf(in names: Array<String>, in name: String): Option<usize> {
+  let index: usize = 0;
+  while (index < names.length) {
+    if (names[index] == name) return Option.some(index);
+    index = index + 1;
+  }
+  return Option.none;
+}
+
+@thread(main)
+function cellOf<T>(in column: TableColumn<T>, item: @thread(main) () => T): View {
+  match (column.cell) {
+    some(build) => return build(item);
+    none => {}
+  }
+  const says = column.text;
+  return Text({
+    value: move (): String => {
+      match (in says) {
+        some(text) => {
+          const now = item();
+          return text(in now);
+        }
+        none => return "";
+      }
+    },
+    lines: (): u32 => 1,
+  });
+}
+
+// What a List and a Table are made of: a native list, and the views in the rows
+// it has on screen.
+@thread(main)
+struct Rows<T> {
+  items: @thread(main) () => Array<T> throws NotReady;
+  key: @thread(main) (in item: T) => String;
+  cell: @thread(main) (item: @thread(main) () => T, column: usize) => View;
+  columns: Array<RowColumn>;   // none: a list, whose `cell` is all of a row
+  pressed: @thread(main) (column: usize) => void;
+  height: f32;                 // 0: see NativeWindow.addList
+  selection: Option<Signal<Option<String>>>;
+  selections: Option<Signal<Array<String>>>;
+  onOpen: Option<@thread(main) (in key: String) => void>;
+  onKey: Option<@thread(main) (in press: KeyPress) => boolean>;
+  onMove: Option<@thread(main) (index: usize, to: usize) => void>;
+  style: Option<@thread(main) () => Style throws NotReady>;
+
+  function mount(inout tree: WindowTree, parent: ViewId): MountedRows {
     const settle = tree.settle;
     let moved: Option<@thread(main) (index: usize, to: usize) => void> = Option.none;
     match (this.onMove) {
@@ -898,7 +1083,12 @@ export struct List<T> implements View {
       }
       none => {}
     }
-    const rows = new ListRows<T>({ items: Array<T>(), keys: Array<String>(), at: Map<String, usize>(), shown: Array<ListRow<T>>(), closed: false });
+    const selected = new SelectedKeys({ one: this.selection, several: this.selections });
+    const selects = selected.kind();
+    const selectable = selects != RowSelection.none;
+    const height = this.height;
+    const table = this.columns.length > 0;
+    const rows = new ListRows<T>({ build: this.cell, selectable: selectable, fits: height == 0, table: table, items: Array<T>(), keys: Array<String>(), at: Map<String, usize>(), shown: Array<ListRow<T>>(), closed: false });
     const rt = tree.runtime();
     const key = this.key;
     let opened: Option<@thread(main) (index: usize) => void> = Option.none;
@@ -916,11 +1106,6 @@ export struct List<T> implements View {
       }
       none => {}
     }
-    const build = this.row;
-    const selected = new SelectedKeys({ one: this.selection, several: this.selections });
-    const selects = selected.kind();
-    const selectable = selects != RowSelection.none;
-    const height = this.rowHeight ?? 0;
     const shows = weak tree;
     const shown = rows;
     const resizes = weak tree;
@@ -928,13 +1113,13 @@ export struct List<T> implements View {
     const dropped = rows;
     const picks = rows;
     const picked = selected;
-    const list = tree.native.addList(parent, height, selects, move (index: usize, container: ViewId): void => {
+    const list = tree.native.addList(parent, height, selects, move (index: usize, column: usize, container: ViewId): void => {
       const upgraded = attempt shows.upgrade();
       match (upgraded) {
         success(live) => {
           let window = live;
           let state = shown;
-          state.show(inout window, rt, build, index, container, selectable, height == 0);
+          state.show(inout window, index, column, container);
         }
         failure(error) => {}
       }
@@ -961,7 +1146,7 @@ export struct List<T> implements View {
       const names = picks.namesIn(in spans, key);
       picked.set(in names);
       settle();
-    }, opened, moved);
+    }, opened, moved, in this.columns, this.pressed);
     tree.bindKeys(list, this.onKey);
     const node = tree.leaf(list, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     const items = this.items;
@@ -974,10 +1159,11 @@ export struct List<T> implements View {
       const upgraded = attempt updates.upgrade();
       match (upgraded) {
         success(live) => {
+          let window = live;
           let state = updated;
           const before = follows.peek();
           const had = state.shows(in before);
-          const changes = state.update(in all, keys);
+          const changes = state.update(inout window, in all, keys);
           if (changes.length > 0) live.native.updateRows(list, in changes);
           if (!selectable) return;
           const names = state.staying(in before, in had);
@@ -1020,8 +1206,13 @@ export struct List<T> implements View {
         }
       });
     });
-    return node;
+    return MountedRows({ node: node, list: list });
   }
+}
+
+struct MountedRows {
+  node: Node;
+  list: ViewId;
 }
 
 // The keys of a List's selected rows, in the signal the app gave.
@@ -1087,20 +1278,28 @@ function listOf(name: Option<String>): Array<String> {
   return names;
 }
 
+// The most rows that a list moves one by one.
+const mostMoves: usize = 20;
+
 // A List's items and the rows it has on screen.
 @thread(main)
 class ListRows<T> {
+  readonly build: @thread(main) (item: @thread(main) () => T, column: usize) => View;
+  readonly selectable: boolean;
+  readonly fits: boolean;     // each as tall as what's in it
+  readonly table: boolean;
   items: Array<T>;
   keys: Array<String>;        // by row; a repeated key's later rows numbered
   at: Map<String, usize>;     // the row by its key in `keys`
-  shown: Array<ListRow<T>>;   // the rows on screen
+  shown: Array<ListRow<T>>;   // the rows on screen, or a table's cells
   closed: boolean;            // its views are gone: it makes no more rows
 
   // The changes that turn the rows into `all`'s, in order: gone rows, then
   // moves, then new rows. Keeps `all`, and gives each row on screen its
-  // item's new value.
-  // shortcut: each move scans and rebuilds the kept keys, so a big shuffle costs rows squared; keep a position index if lists that size reorder often.
-  function update(inout this, in all: Array<T>, key: @thread(main) (in item: T) => String): Array<RowChange> {
+  // item's new value. Past `mostMoves`, as when a table is sorted, the native
+  // rows stay where they are and those on screen get other items' views: a
+  // list does each move on its own, which took GTK 20 ms and more.
+  function update(inout this, inout tree: WindowTree, in all: Array<T>, key: @thread(main) (in item: T) => String): Array<RowChange> {
     let keys = Array<String>();
     let at = Map<String, usize>();
     let repeats = Map<String, usize>();
@@ -1140,17 +1339,31 @@ class ListRows<T> {
     for (const name of keys) {
       if (this.at.has(name)) wanted.push(copy name);
     }
+    const kept = copy current;
+    let moves = Array<RowMove>();
     let place: usize = 0;
-    while (place < wanted.length) {
+    while (place < wanted.length && moves.length <= mostMoves) {
       if (current[place] != wanted[place]) {
         let row = place + 1;
         while (current[row] != wanted[place]) {
           row = row + 1;
         }
-        changes.push(RowChange.moved(RowMove({ row: row, to: place })));
+        moves.push(RowMove({ row: row, to: place }));
         current = movedTo(in current, row, place);
       }
       place = place + 1;
+    }
+    let shuffled = Map<String, String>();   // by a kept row's key, the one that takes its place
+    if (moves.length > mostMoves) {
+      place = 0;
+      while (place < wanted.length) {
+        shuffled.set(copy kept[place], copy wanted[place]);
+        place = place + 1;
+      }
+    } else {
+      for (const move of moves) {
+        changes.push(RowChange.moved(RowMove({ row: move.row, to: move.to })));
+      }
     }
     index = 0;
     while (index < keys.length) {
@@ -1165,11 +1378,18 @@ class ListRows<T> {
         index = past;
       }
     }
-    for (const row of this.shown) {
-      match (at.get(row.key)) {
+    const shown = copy this.shown;
+    for (const row of shown) {
+      let name = copy row.key;
+      match (shuffled.get(row.key)) {
+        some(other) => name = copy other;
+        none => {}
+      }
+      match (at.get(name)) {
         some(found) => {
           const newRow: usize = found;
-          row.item.set(copy all[newRow]);
+          if (name == row.key) row.item.set(copy all[newRow]);
+          else this.refill(tree, row, name, copy all[newRow]);
         }
         none => {}
       }
@@ -1180,18 +1400,38 @@ class ListRows<T> {
     return changes;
   }
 
-  // Row `index` came on screen in `container`. The list asks while it
-  // scrolls, outside any flush, so the row flushes to fill its views before
-  // it's laid out. Within a flush, that flush fills them and the settle after
-  // it lays the row out.
-  function show(inout this, inout tree: WindowTree, rt: Runtime, build: @thread(main) (item: @thread(main) () => T) => View, index: usize, container: ViewId, selectable: boolean, fits: boolean): void {
+  // Another item's views in a row on screen.
+  private function refill(tree: WindowTree, on: ListRow<T>, name: String, value: T): void {
+    let window = tree;
+    let row = on;
+    const rt = window.runtime();
+    const before = row.mounted;
+    window.unmount(in before);
+    row.key = name;
+    row.item = rt.signal<T>(value);
+    window.inRow = this.selectable;
+    row.mounted = window.mountLater(this.viewOf(row.item, row.column), row.container, before.fragment, 0);
+    window.inRow = false;
+  }
+
+  private function viewOf(item: Signal<T>, column: usize): @thread(main) () => View {
+    const build = this.build;
+    return move () => build(move (): T => item.get(), column);
+  }
+
+  // Row `index`, or a table's cell in it, came on screen in `container`. The
+  // list asks while it scrolls, outside any flush, so the row flushes to fill
+  // its views before it's laid out. Within a flush, that flush fills them and
+  // the settle after it lays the row out.
+  function show(inout this, inout tree: WindowTree, index: usize, column: usize, container: ViewId): void {
     if (this.closed || index >= this.items.length) return;
+    const rt = tree.runtime();
     const item = rt.signal<T>(copy this.items[index]);
-    const reads = item;
-    tree.inRow = selectable;
-    const mounted = tree.mountRow(move (): View => build(move (): T => reads.get()), container, fits);
+    const build = this.viewOf(item, column);
+    tree.inRow = this.selectable;
+    const mounted = this.table ? tree.mountCell(build, container) : tree.mountRow(build, container, this.fits);
     tree.inRow = false;
-    this.shown.push(new ListRow<T>({ key: copy this.keys[index], container: container, item: item, mounted: mounted }));
+    this.shown.push(new ListRow<T>({ key: copy this.keys[index], column: column, container: container, item: item, mounted: mounted }));
     rt.flush();
     tree.arrangeRoot(container);
   }
@@ -1281,12 +1521,13 @@ class ListRows<T> {
   }
 }
 
-// A List's row on screen: its key, its item, its container, and what it
-// mounted there.
+// A List's row on screen, or a Table's cell: its key, its item, its container,
+// and what it mounted there.
 @thread(main)
 class ListRow<T> {
   key: String;
-  container: ViewId;
+  readonly column: usize;
+  readonly container: ViewId;
   item: Signal<T>;
   mounted: Mounted;
 }

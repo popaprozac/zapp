@@ -23,22 +23,115 @@ function rowOf(item: gnome.GObject): i32 {
   return i32(gnome.g_object_get_data(holder, ROW)) - 1;
 }
 
-internal function makeList(window: i32, list: i32, model: gnome.GObject): gnome.GObject {
+internal function isList(kind: i32): boolean {
+  return kind == names.ZAPP_LIST || kind == names.ZAPP_TABLE;
+}
+
+// Makes a list's rows, or the cells of a table's column.
+function rowMaker(window: i32, list: i32, column: i32): gnome.GObject {
   const factory = gnome.gtk_signal_list_item_factory_new();
-  gnome.gtk_signal_list_item_factory_on_setup(factory, move (self, item) => setUp(window, list, copy item));
+  gnome.gtk_signal_list_item_factory_on_setup(factory, move (self, item) => setUp(window, list, column, copy item));
   gnome.gtk_signal_list_item_factory_on_bind(factory, move (self, item) => show(rowOf(copy item), Option.some(copy item)));
   gnome.gtk_signal_list_item_factory_on_unbind(factory, move (self, item) => show(rowOf(copy item), Option.none));
   gnome.gtk_signal_list_item_factory_on_teardown(factory, move (self, item) => tearDown(rowOf(copy item)));
-  const made = gnome.gtk_list_view_new(gnome.gtk_no_selection_new(move model), move factory);
+  return factory;
+}
+
+internal function makeList(window: i32, list: i32, model: gnome.GObject): gnome.GObject {
+  const made = gnome.gtk_list_view_new(gnome.gtk_no_selection_new(move model), rowMaker(window, list, 0));
   gnome.gtk_widget_add_css_class(made, "zapp-list");
   gnome.gtk_list_view_on_activate(made, move (self, place) => { tellNumber(names.ZAPP_ROW_OPENED, window, list, f64(place)); });
   return made;
 }
 
-// What a screen reader calls the row.
+internal function makeTable(window: i32, list: i32, model: gnome.GObject): gnome.GObject {
+  const made = gnome.gtk_column_view_new(gnome.gtk_no_selection_new(move model));
+  gnome.gtk_widget_add_css_class(made, "zapp-table");
+  gnome.gtk_column_view_on_activate(made, move (self, place) => { tellNumber(names.ZAPP_ROW_OPENED, window, list, f64(place)); });
+  const sorter = gnome.gtk_column_view_get_sorter(made);
+  if (sorter != null) gnome.gtk_sorter_on_changed(sorter, move (self, change) => {
+    if (desk().quiet > 0) return;
+    const by = gnome.gtk_column_view_sorter_get_primary_sort_column(self);
+    if (by != null) tellNumber(names.ZAPP_SORTED, window, list, f64(gnome.g_object_get_data(by, ROW)));
+  });
+  return made;
+}
+
+export function zapp_column(window: i32, view: i32, column: i32, in title: String, sorts: i32): void {
+  match (viewAt(window, view)) {
+    some(found) => {
+      let table = found;
+      if (usize(column) < table.columns.length) {
+        gnome.gtk_column_view_column_set_title(table.columns[usize(column)], title);
+        return;
+      }
+      const made = gnome.gtk_column_view_column_new(title, rowMaker(window, view, column));
+      gnome.g_object_set_data(made, ROW, isize(column));
+      gnome.gtk_column_view_column_set_resizable(made, 1);
+      // GTK marks a title and takes clicks on it for a column with a sorter.
+      // Z sorts the rows, so this one has nothing to compare.
+      if (sorts != 0) gnome.gtk_column_view_column_set_sorter(made, gnome.gtk_string_sorter_new(null));
+      gnome.gtk_column_view_column_on_notify_fixed_width(made, move (self, what) => {
+        if (desk().quiet > 0) return;
+        let all = desk();
+        all.place = f64(gnome.gtk_column_view_column_get_fixed_width(self));
+        tellNumber(names.ZAPP_WIDENED, window, view, f64(column));
+      });
+      gnome.gtk_column_view_append_column(table.inner, made);
+      table.columns.push(made);
+    }
+    none => {}
+  }
+}
+
+export function zapp_column_width(window: i32, view: i32, column: i32, width: f32): void {
+  match (viewAt(window, view)) {
+    some(table) => {
+      hush(1);
+      gnome.gtk_column_view_column_set_fixed_width(table.columns[usize(column)], whole(width));
+      hush(-1);
+    }
+    none => {}
+  }
+}
+
+export function zapp_sorted(window: i32, view: i32, column: i32, down: i32): void {
+  match (viewAt(window, view)) {
+    some(table) => {
+      const order = down != 0 ? gnome.GTK_SORT_DESCENDING : gnome.GTK_SORT_ASCENDING;
+      hush(1);
+      if (column < 0) gnome.gtk_column_view_sort_by_column(table.inner, null, order);
+      else gnome.gtk_column_view_sort_by_column(table.inner, table.columns[usize(column)], order);
+      hush(-1);
+    }
+    none => {}
+  }
+}
+
+internal function modelOf(in list: LinuxView): gnome.GObject | null {
+  if (list.kind == names.ZAPP_TABLE) return gnome.gtk_column_view_get_model(list.inner);
+  return gnome.gtk_list_view_get_model(list.inner);
+}
+
+function setModel(in list: LinuxView, in model: gnome.GObject): void {
+  if (list.kind == names.ZAPP_TABLE) gnome.gtk_column_view_set_model(list.inner, model);
+  else gnome.gtk_list_view_set_model(list.inner, model);
+}
+
+// What a screen reader calls the row, or the cell.
 internal function nameRow(number: i32, in text: String): void {
   match (rowAt(number)) {
     some(row) => {
+      match (viewAt(row.window, row.list)) {
+        some(list) => {
+          const cell = gnome.gtk_widget_get_parent(row.holder);
+          if (list.kind == names.ZAPP_TABLE) {
+            if (cell != null) gnome.gtk_accessible_update_text(cell, gnome.GTK_ACCESSIBLE_PROPERTY_LABEL, text);
+            return;
+          }
+        }
+        none => {}
+      }
       const item = copy row.item;
       match (item) {
         some(shown) => gnome.gtk_list_item_set_accessible_label(shown, text);
@@ -49,14 +142,14 @@ internal function nameRow(number: i32, in text: String): void {
   }
 }
 
-function setUp(window: i32, list: i32, item: gnome.GObject): void {
+function setUp(window: i32, list: i32, column: i32, item: gnome.GObject): void {
   let all = desk();
   let number: usize = 0;
   while (number < all.rows.length && isUsed(i32(number))) {
     number = number + 1;
   }
   const holder = canvas(window, NO_VIEW, gnome.GTK_ACCESSIBLE_ROLE_GENERIC);
-  const row = new LinuxRow({ window: window, list: list, holder: holder, item: Option.none, view: -1, waits: false });
+  const row = new LinuxRow({ window: window, list: list, column: column, holder: holder, item: Option.none, view: -1, waits: false });
   if (number == all.rows.length) all.rows.push(Option.some(row));
   else all.rows[number] = Option.some(row);
   gnome.g_object_set_data(holder, ROW, isize(number) + 1);
@@ -124,6 +217,7 @@ function tellRow(number: i32, found: LinuxRow): void {
       if (place < 0) return;
       let all = desk();
       all.filling = number;
+      all.place = f64(row.column);
       tellNumber(names.ZAPP_ROW, row.window, row.list, f64(place));
       all.filling = -1;
     }
@@ -226,7 +320,7 @@ internal function selectRows(window: i32, number: i32, view: LinuxView, several:
       if (several) {
         const all = gnome.gtk_multi_selection_new(copy model);
         gnome.gtk_selection_model_on_selection_changed(all, move (self, place, count) => picked(window, number, 0));
-        gnome.gtk_list_view_set_model(list.inner, all);
+        setModel(in list, all);
         return;
       }
       const selection = gnome.gtk_single_selection_new(copy model);
@@ -237,7 +331,7 @@ internal function selectRows(window: i32, number: i32, view: LinuxView, several:
         const at = gnome.gtk_single_selection_get_selected(self);
         picked(window, number, at == gnome.GTK_INVALID_LIST_POSITION() ? -1 : f64(at));
       });
-      gnome.gtk_list_view_set_model(list.inner, selection);
+      setModel(in list, selection);
       list.selects = true;
     }
     none => {}
@@ -248,7 +342,7 @@ internal function selectRows(window: i32, number: i32, view: LinuxView, several:
 export function zapp_rows_mark(window: i32, view: i32, at: i32, count: i32, on: i32): void {
   match (viewAt(window, view)) {
     some(list) => {
-      const rows = gnome.gtk_list_view_get_model(list.inner);
+      const rows = modelOf(in list);
       if (rows == null || count <= 0) return;
       hush(1);
       if (on != 0) gnome.gtk_selection_model_select_range(rows, u32(at), u32(count), 0);
@@ -263,7 +357,7 @@ export function zapp_rows_picked(window: i32, view: i32, next: i32, out at: i32)
   at = next;
   match (viewAt(window, view)) {
     some(list) => {
-      const rows = gnome.gtk_list_view_get_model(list.inner);
+      const rows = modelOf(in list);
       if (rows == null) return 0;
       const all = i32(gnome.g_list_model_get_n_items(rows));
       let first = next;
@@ -296,7 +390,10 @@ internal function changeRows(window: i32, view: i32, at: i32, removed: i32, adde
         some(model) => {
           hush(1);
           gnome.gtk_string_list_splice_same(model, u32(at), u32(removed), "", u32(added));
-          if (at == 0 && added > 0 && isAtTop(in list)) gnome.gtk_list_view_scroll_to(list.inner, 0, gnome.GTK_LIST_SCROLL_NONE, null);
+          if (at == 0 && added > 0 && isAtTop(in list)) {
+            if (list.kind == names.ZAPP_TABLE) gnome.gtk_column_view_scroll_to(list.inner, 0, null, gnome.GTK_LIST_SCROLL_NONE, null);
+            else gnome.gtk_list_view_scroll_to(list.inner, 0, gnome.GTK_LIST_SCROLL_NONE, null);
+          }
           hush(-1);
         }
         none => {}

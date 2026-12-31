@@ -42,6 +42,9 @@ export function buttonLook(kind: ButtonKind, size: ControlSize): String {
 // Windows 11's, for what lies on a page: a dialog's and a card's.
 export const cardCorner: f32 = 8;
 
+// A table's header, which WinUI has none of: Zapp makes one from its controls.
+export const headerHeight: f32 = 32;
+
 // Letters of Windows' icon font: U+E72B Back, U+E90C DockLeft, U+E90D DockRight.
 export const backIcon: String = "";
 export const sidebarIcon: String = "";

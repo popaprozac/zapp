@@ -15,6 +15,7 @@ internal class LinuxView {
   readonly outer: gnome.GObject;   // what is in its parent
   inner: gnome.GObject;            // the control itself, or the canvas its views go in
   model: Option<gnome.GObject>;    // a list's or a choice's
+  columns: Array<gnome.GObject>;   // a table's
   web: Option<LinuxPage>;
   row: i32;                        // the row it is in, or -1
   label: String;                   // a date's or a drop-down's, said before what it shows
@@ -65,6 +66,7 @@ internal class LinuxPage {
 internal class LinuxRow {
   readonly window: i32;
   readonly list: i32;
+  readonly column: i32;              // a table's row has one of these for each
   readonly holder: gnome.GObject;
   item: Option<gnome.GObject>;       // GTK's, which knows the place; none while it shows no row
   view: i32;                         // what Z put in it, or -1
@@ -377,7 +379,7 @@ internal function loadRules(): void {
   let sheet = TextBuffer();
   sheet.append(all.accent);
   sheet.append(".zapp-line{background-image:linear-gradient(@borders,@borders);background-size:1px 100%;background-position:center;background-repeat:no-repeat;}");
-  sheet.append(".zapp-list{background:transparent;}.zapp-list>row{padding:0 14px;min-height:0;border-radius:6px;}");
+  sheet.append(".zapp-list{background:transparent;}.zapp-list>row{padding:0 14px;min-height:0;border-radius:6px;}.zapp-table{background:transparent;}.zapp-table>listview>row>cell{padding:0 6px;min-height:0;}");
   sheet.append(".zapp-press:focus-visible>*{outline:2px solid alpha(var(--accent-color),0.6);outline-offset:1px;}");   // its box, which has the corners
   sheet.append(".zapp-area{padding:8px 0 0 8px;}.zapp-bare,.zapp-bare>text{min-height:0;padding:0;background:none;border:none;box-shadow:none;outline:none;}.zapp-bare:disabled{filter:none;}");
   sheet.append("entry.zapp-bare>text,textview.zapp-bare{padding:var(--zapp-inside);}");   // not on the entry, whose padding takes no click

@@ -139,7 +139,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | Works | Not yet (a dev build logs each one an app uses, once) |
 |---|---|
 | Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | |
-| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
+| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Table`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars | |
 | `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, zoom, scripts, reload, `onLoad`, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
@@ -300,7 +300,7 @@ opens in the screen's top left corner.
 | Works | Not yet |
 |---|---|
 | Windows: size and smallest size, title, state, full screen, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | Placing or centering a window, and a largest size: Wayland and GTK have neither |
-| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
+| Every view and control, with its box, size, tint and animations; `Split`, `List`, `Table`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars, in the title bar | |
 | `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, zoom, scripts, reload, `onLoad`, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
@@ -1201,7 +1201,7 @@ opens in the screen's top left corner.
   by the platform's own means (`toolTip`, `ToolTipService`,
   `gtk_widget_set_tooltip_text`). An empty one shows nothing. Containers,
   texts, images and every control take it, and the views that fill an area
-  (`WebView`, `List`, `Scroll`, `Split`, `Tabs`) don't. A container's shows
+  (`WebView`, `List`, `Table`, `Scroll`, `Split`, `Tabs`) don't. A container's shows
   over the views inside it that have none; AppKit and WinUI start it as the
   pointer comes in from outside the container, GTK also when it leaves a view
   inside that has its own. WinUI shows none on a disabled control.
@@ -1756,9 +1756,10 @@ opens in the screen's top left corner.
   have once moved, and sets the items so it does; the rows follow the new
   items by key, as for any change. Without it, rows don't drag. One row drags
   at a time: dragging one of several selected rows does nothing on macOS and
-  Windows, and moves only that row on Linux. Keys are matched by a map, and
-  each move rebuilds the kept keys, so a big reorder of a long list costs rows
-  squared. The list has no size of its own: its default style grows on both
+  Windows, and moves only that row on Linux. Keys are matched by a map. When
+  more than 20 rows change places at once, as in a sort, the platform's rows
+  stay where they are, and each on screen is built again for the item that
+  belongs there. The list has no size of its own: its default style grows on both
   axes. On macOS it is an NSTableView with one column and no header, in an
   NSScrollView; the table asks for rows as they scroll on screen, drops them
   as they leave, and draws the selection and, while a row drags, the line
@@ -1776,6 +1777,43 @@ opens in the screen's top left corner.
     onOpen: (in key: String): void => openTodo(in key),
     onMove: move (index: usize, to: usize): void => todos.set(moving(todos.get(), index, to)),
   })
+  ```
+
+- `Table` is a `List` with columns, under a header with their titles. Rows
+  come and go, are selected, open, and hear keys as a `List`'s do; they don't
+  drag, and all have one height, `rowHeight` or the platform's for a line of
+  text. Each `TableColumn` has a `name`, a `title`, and what its cells show:
+  `text: (in item: T) => String`, on one line that ends in an ellipsis when
+  it's cut off, or `cell`, which builds a view from `item: () => T` as a
+  `List`'s `row` does.
+
+  `sort: Signal<Option<TableSort>>` holds the `column` the rows are in the
+  order of, by its name, and whether they go down (`descending`); the header
+  marks it. A click on the title of a `sortable` column sets it, and a second
+  click turns it around. The table never sorts anything: `items` reads the
+  signal and gives the rows in that order.
+
+  A column with a `width` keeps it, the others share what's left, and the
+  user can drag any column's edge. On macOS the user can also drag a title to
+  move its column; `name` still says which it is. Columns that don't fit get
+  narrower together on Windows and Linux, and scroll sideways on macOS.
+
+  The table is an NSTableView and a GtkColumnView. WinUI has no table, so on
+  Windows it's the ListView that a `List` is, under a header Zapp makes of
+  WinUI's buttons and texts (`src/shared/window.zs`; the widths, Linux's too,
+  are `src/columns.zs`).
+
+  ```tsx
+  <Table<Track>
+    items={() => sorted(tracks.get(), sort.get())}
+    key={(in track) => `${track.id}`}
+    selections={picked}
+    sort={sort}   // Signal<Option<TableSort>>
+  >
+    <TableColumn name="title" title="Title" text={(in track) => copy track.title} sortable />
+    <TableColumn name="plays" title="Plays" text={(in track) => `${track.plays}`} width={80} sortable />
+    <TableColumn name="loved" title="Loved" width={60}>{track => <Heart track={track} />}</TableColumn>
+  </Table>
   ```
 
 - `Scroll` scrolls its `content` vertically when it's taller than the
@@ -1821,6 +1859,7 @@ opens in the screen's top left corner.
   | `Popover` | none in place: its anchor's views sit in its parent; its content in a transient NSPopover's flipped NSView | its anchor's |
   | `Sheet` | none in place; its content is a titled NSWindow's flipped content view, begun as a sheet on its window or sheet | none |
   | `List` | NSTableView, one column and no header, in an NSScrollView; each row a flipped NSView the table holds | grow on both axes |
+  | `Table` | NSTableView with a header, in an NSScrollView; each cell a flipped NSView the table holds | grow on both axes |
   | `Scroll` | NSScrollView; a flipped NSView as its document view | grow on both axes |
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
   | `Button` | push NSButton; borderless when plain; a `Pressable` when Zapp draws it | fit |
@@ -1845,7 +1884,7 @@ opens in the screen's top left corner.
 - The window's content, its sidebar and inspector, and each split pane are
   layout roots, laid out at their view's size; their `fit` axes grow. A scroll's content is one too,
   laid out at the scroll's visible width and its own height, and so is each
-  row a `List` has on screen, at the row's size, and each tab's content a
+  row a `List` has on screen, at the row's size, each cell of a `Table`'s, and each tab's content a
   `Tabs` has built, at the tab view's content area, and each open screen of
   a `NavigationStack`, at the stack's size. A popover's or a sheet's
   content is one, laid out at its fit size, which then sizes what shows it.
@@ -2170,8 +2209,13 @@ const toasts = new Toasts();
     the one named `child` (`Loading`'s, beside its `fallback`), else its one
     required trait-typed field (`Scroll`'s and `Window`'s `content`). An
     `Array<T>` field with a default comes after those two, so `Window`'s
-    `shortcuts` leave its children to `content`. A closure child,
+    `shortcuts` leave its children to `content`. With none of these, they
+    fill the only closure returning a trait that can be left out
+    (`TableColumn`'s `cell`). A closure child,
     `{state => <Text>...</Text>}`, is that closure.
+  - Where `T` has the tag's own type arguments, the children get the tag's:
+    `<Table<Track>>` writes `columns: Array<TableColumn<Track>>(...)`, so a
+    `<TableColumn>` in it needs none.
   - An element whose tag is the struct type of one of the parent's fields
     fills that field instead: `<Window>`'s `<Sidebar>` child is `sidebar:
     Sidebar({ ... })`. The other children fill as above and stay together,

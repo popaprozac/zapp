@@ -680,6 +680,12 @@ static void win_element_set(win_view *v, int32_t what, int32_t value) {
     win_check(v->element, value != 0);
     return;
   }
+  if (what == ZAPP_ALIGN && v->kind == ZAPP_BUTTON) {
+    IControl *button = WIN_AS(IControl, v->element);
+    button->v->put_HorizontalContentAlignment(button, value == 1 ? 0 : 1);   // left, or in the middle
+    win_release(button);
+    return;
+  }
   ITextBlock *text = WIN_AS(ITextBlock, v->element);
   if (!text) return;
   if (what == ZAPP_ALIGN) text->v->put_TextAlignment(text, value);

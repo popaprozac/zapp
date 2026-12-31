@@ -19,10 +19,13 @@ enum {
                       // zapp_event_place are how far right and down of there, zapp_event_time when, in seconds
   ZAPP_LET_GO,        // and it was let go, after that press's ZAPP_PRESSED
   ZAPP_FILES,         // files dropped on a view: zapp_event_text's lines
-  ZAPP_ROW,           // a list shows its row zapp_event_number: call zapp_add for it
+  ZAPP_ROW,           // a list shows its row zapp_event_number: call zapp_add for it. A ZAPP_TABLE does so for each cell, in
+                      // column zapp_event_place
   ZAPP_ROW_GONE,      // that view's row went off screen, or is another now
   ZAPP_ROW_MOVED,     // the user dragged row zapp_event_number to zapp_event_place
   ZAPP_ROW_OPENED,    // a double click on row zapp_event_number, or Return; 1 when that did something
+  ZAPP_SORTED,        // a click on the title of a ZAPP_TABLE's column zapp_event_number
+  ZAPP_WIDENED,       // the user drags its edge: it's zapp_event_place wide now
   ZAPP_DEFAULT,       // Return that no control took, in that popover or sheet, or -1
   ZAPP_DISMISSED,     // the user closed that popover, or wants that sheet closed
   ZAPP_TICK,          // a frame is about to be drawn, at zapp_event_number seconds
@@ -65,6 +68,7 @@ enum {
   ZAPP_BAR, ZAPP_BUSY_BAR, ZAPP_RING, ZAPP_BUSY_RING,
   ZAPP_TABS,                    // the row of tabs alone
   ZAPP_LIST,
+  ZAPP_TABLE,                   // a list with zapp_column's columns, on a platform with one of its own
   ZAPP_IMAGE, ZAPP_SCROLL,
   ZAPP_PRESSABLE, ZAPP_PRESS_CHECK, ZAPP_PRESS_SWITCH,   // to a screen reader a button, a checkbox, a switch
   ZAPP_PRESS_OPENS,             // and a button that opens and closes something
@@ -74,7 +78,8 @@ enum {
   ZAPP_DIVIDER,                 // a line the user drags sideways: ZAPP_PICKED with its new x
 };
 
-// What zapp_set sets. ZAPP_ALIGN: 0 center, 1 start, 2 end. ZAPP_FILLS, how an
+// What zapp_set sets. ZAPP_ALIGN: 0 center, 1 start, 2 end, or on Windows 1
+// for a button's title at its start. ZAPP_FILLS, how an
 // image fills its frame: 0 its own size, 1 the frame's, 2 all of it with its
 // shape kept, 3 over the whole frame. ZAPP_DRAGS is a list's rows. A
 // list's ZAPP_SELECTABLE is 1 for one row, or 2 for any number. ZAPP_EDGE is

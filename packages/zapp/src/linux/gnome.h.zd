@@ -286,6 +286,27 @@ declare module "gnome.h" {
   }
   export function gtk_check_button_set_active(in self: _, setting: _): _;
   export function gtk_check_button_set_label_or_null(in self: _, in label: _): _;
+  export function gtk_column_view_append_column(in self: _, in column: _): _;
+  export function gtk_column_view_column_get_fixed_width(in self: _): _;
+  export function gtk_column_view_column_new(in title: _, move factory: _ | null): _ { owned; }
+  export function gtk_column_view_column_on_notify_fixed_width(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, in what: _, data: _) => _; }
+  }
+  export function gtk_column_view_column_set_fixed_width(in self: _, fixed_width: _): _;
+  export function gtk_column_view_column_set_resizable(in self: _, resizable: _): _;
+  export function gtk_column_view_column_set_sorter(in self: _, in sorter: _ | null): _;
+  export function gtk_column_view_column_set_title(in self: _, in title: _): _;
+  export function gtk_column_view_get_model(in self: _): _ | null { borrowed; }
+  export function gtk_column_view_get_sorter(in self: _): _ | null { borrowed; }
+  export function gtk_column_view_new(move model: _ | null): _ { unclaimed; }
+  export function gtk_column_view_on_activate(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, position: _, data: _) => _; }
+  }
+  export function gtk_column_view_scroll_to(in self: _, pos: _, in column: _ | null, flags: _, move scroll: _ | null): _;
+  export function gtk_column_view_set_model(in self: _, in model: _ | null): _;
+  export function gtk_column_view_sort_by_column(in self: _, in column: _ | null, direction: _): _;
+  export function gtk_column_view_sorter_get_primary_sort_column(in self: _): _ | null { borrowed; }
+  export function gtk_column_view_sorter_get_primary_sort_order(in self: _): _;
   export function gtk_css_provider_load_from_string(in css_provider: _, in string: _): _;
   export function gtk_css_provider_new(): _ { owned; }
   export function gtk_drag_source_new(): _ { owned; }
@@ -533,9 +554,13 @@ declare module "gnome.h" {
   export function gtk_snapshot_pop(in snapshot: _): _;
   export function gtk_snapshot_push_mask(in snapshot: _, mask_mode: _): _;
   export function gtk_snapshot_to_node(in snapshot: _): _ | null { owned; }
+  export function gtk_sorter_on_changed(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, change: _, data: _) => _; }
+  }
   export function gtk_string_list_get_string(in self: _, position: _): _ | null { borrowed; }
   export function gtk_string_list_new(strings: null): _ { owned; }
   export function gtk_string_list_splice_same(in self: _, position: _, removed: _, in text: _, added: _): _;
+  export function gtk_string_sorter_new(move expression: _ | null): _ { owned; }
   export function gtk_style_context_add_provider_for_display(in display: _, in provider: _, priority: _): _;
   export function gtk_switch_get_active(in self: _): _;
   export function gtk_switch_new(): _ { unclaimed; }
