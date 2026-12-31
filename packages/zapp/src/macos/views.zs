@@ -2369,6 +2369,13 @@ function inPressable(in view: WebKit.NSView): boolean {
   return around != null && inPressable(around);
 }
 
+// A right-click, or a click with Control held.
+@thread(main)
+function opensMenu(in event: WebKit.NSEvent): boolean {
+  if (event.type == WebKit.NSEventTypeRightMouseDown) return true;
+  return event.type == WebKit.NSEventTypeLeftMouseDown && (event.modifierFlags & WebKit.NSEventModifierFlagControl) != 0;
+}
+
 // A list's table, which tells its rows of a double click and of Return.
 @thread(main)
 class ListTable extends WebKit.NSTableView {
@@ -2396,7 +2403,9 @@ class ListTable extends WebKit.NSTableView {
   }
 
   // A table keeps the clicks in its rows, but for those on AppKit's controls.
+  // What's in a row has the row's menu, so it gets the clicks that open one.
   override function validateProposedFirstResponder(in responder: WebKit.NSResponder, in event: WebKit.NSEvent | null): boolean as "validateProposedFirstResponder:forEvent:" {
+    if (event != null && opensMenu(event)) return true;
     if (responder instanceof WebKit.NSView && inPressable(responder)) return true;
     return super.validateProposedFirstResponder(responder, forEvent: event);
   }
