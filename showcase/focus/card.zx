@@ -1,0 +1,109 @@
+// A paper card: a row in the queue, or raised over the panel's edge with its
+// countdown. It's one view all along, so it can move between the two.
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Border, Box, Color, Column, Enter, Font, FontWeight, Icon, Image, ImageSource, Pressable, PressState, Row, Shadow, Show, Spacer, SystemFont, Text, TextAlign, TextStyle, View, signal } from "zapp";
+import { Deck, Task, clock } from "./deck.zs";
+import { edge, ink, onInk, sheet } from "./look.zs";
+
+export const cardWidth: f32 = 244;
+const raisedHeight: f32 = 128;
+const rowHeight: f32 = 44;
+const rowGap: f32 = 10;
+
+export struct CardProps {
+  deck: Deck;
+  task: Task;
+  panelTop: f32;
+}
+
+export function Card(props: CardProps): View {
+  const { deck, task, panelTop } = move props;
+  const { running } = deck;
+  const id = copy task.id;
+  // The keyboard starts here, and not on what closes the app.
+  const focused = signal(deck.isFirst(task));
+  return (
+    <Column
+      style={{
+        width: Length.fixed(cardWidth),
+        height: Length.fixed(deck.isRaised(task) ? raisedHeight : rowHeight),
+        padding: Insets.axes(14, 11),
+        gap: 8,
+      }}
+      box={Box({
+        y: topOf(deck, task, panelTop),
+        rotate: deck.isRaised(task) ? 0 : task.tilt,
+        background: sheet(task.sheet),
+        border: Border({ width: 1, color: edge() }),
+        radius: 7,
+        // The same raised and in the queue: a box whose shadow changes as it grows
+        // is see-through on the way.
+        shadow: Shadow.medium,
+        clip: true,
+      })}
+    >
+      <Row style={{ width: Length.grow(1), height: Length.fixed(22), gap: 8, alignY: Align.center }}>
+        <Text lines={1} font={Font.text(TextStyle.headline)}>{task.title}</Text>
+        <Spacer />
+        <Text lines={1} font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>{`${task.minutes} min`}</Text>
+        <Show when={!deck.isRaised(task)} enter={{ opacity: 0 }}>
+          <Pressable
+            label={`Start ${task.title}`}
+            onPress={deck.start(copy id)}
+            focused={focused}
+            style={{ width: Length.fixed(22), height: Length.fixed(22), alignX: Align.center, alignY: Align.center }}
+            box={(state: PressState) => Box({
+              background: state.hovered() ? edge() : Color.clear,
+              border: Border({ width: state.focused() ? 2 : 1, color: state.focused() ? ink() : edge() }),
+              radius: 11,
+              opacity: state.pressed() ? 0.6 : 1,
+            })}
+          >
+            {(state: PressState) => <Image source={ImageSource.icon(Icon.play)} color={ink()} font={Font.system(SystemFont({ size: 10 }))} />}
+          </Pressable>
+        </Show>
+      </Row>
+      <Show when={deck.isRaised(task)} enter={{ opacity: 0 }}>
+        <Column style={{ width: Length.grow(1), gap: 8, alignX: Align.center }}>
+          <Text font={Font.monospaced(SystemFont({ size: 28, weight: FontWeight.medium }))}>{clock(task.left.get())}</Text>
+          <Row style={{ gap: 8 }}>
+            {paperButton(move (): String => running.get() ? "Pause" : "Resume", false, move () => deck.pause(task))}
+            {paperButton(move (): String => "Done", true, move () => deck.done(task))}
+          </Row>
+        </Column>
+      </Show>
+    </Column>
+  );
+}
+
+// Half above the panel's edge while its time runs, a quarter while it's paused,
+// when the queue makes room for it.
+@thread(main)
+function topOf(deck: Deck, task: Task, panelTop: f32): f32 {
+  const { raised, running } = deck;
+  const runs = running.get();
+  if (deck.isRaised(task)) return panelTop - (runs ? raisedHeight / 2 : raisedHeight / 4);
+  const room: f32 = raised.get() != "" && !runs ? raisedHeight / 4 : 0;
+  return panelTop + raisedHeight / 2 + 14 + room + f32(deck.row(task)) * (rowHeight + rowGap);
+}
+
+// Its title is as wide as it is, so a longer one isn't cut short as it grows.
+function paperButton(title: @thread(main) () => String, filled: boolean, press: @thread(main) () => void): View {
+  return (
+    <Pressable
+      label={title()}
+      onPress={press()}
+      style={{ padding: Insets.axes(0, 6) }}
+      box={(state: PressState) => Box({
+        background: filled ? ink() : Color.clear,
+        border: Border({ width: state.focused() ? 2 : 1, color: state.focused() ? Color.accent : filled ? ink() : edge() }),
+        radius: 6,
+        opacity: state.pressed() ? 0.6 : state.hovered() ? 0.85 : 1,
+      })}
+    >
+      {(state: PressState) => <Text align={TextAlign.center} color={filled ? onInk() : ink()} style={{ width: Length.fixed(88) }}>{title()}</Text>}
+    </Pressable>
+  );
+}

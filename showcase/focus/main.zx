@@ -1,0 +1,95 @@
+// A focus queue: a short stack of tasks on paper cards. The one you're doing
+// stands out over the top of the panel. See README.md.
+@thread(main);
+
+import { delay } from "std/time";
+import { Align, Insets, Length, Style } from "layout";
+import { App, Border, Box, Button, Color, Column, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Shadow, Show, SystemFont, Text, View, WindowBackground, schedule } from "zapp";
+import { TitleBar, Window, WindowRef } from "zapp/window";
+import { Card } from "./card.zs";
+import { Deck, Task } from "./deck.zs";
+import { board, edge, ink, paperTheme } from "./look.zs";
+
+// The clear margin around the panel: above, for half a card, its shadow and
+// the way it leaves; elsewhere for the panel's own shadow.
+const above: f32 = 100;
+const beside: f32 = 14;
+const below: f32 = 16;
+const panelWidth: f32 = 300;
+const panelHeight: f32 = 356;
+
+function focusWindow(deck: Deck): Window {
+  const window = new WindowRef();
+  const { tasks } = deck;
+  const width = panelWidth + beside * 2;
+  const height = above + panelHeight + below;
+  return (
+    <Window title="Focus" width={width} height={height} resizable={false} zoomable={false} ref={window}
+      titleBar={TitleBar.none} background={WindowBackground.clear}>
+      <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center }}>
+        {panel(deck)}
+        <Each<Task> items={tasks} key={(in task: Task) => copy task.id} enter={{ opacity: 0, y: -40 }}>
+          {(task) => <Card deck={deck} task={task()} panelTop={above} />}
+        </Each>
+        {closeButton(window)}
+      </Overlay>
+    </Window>
+  );
+}
+
+function panel(deck: Deck): View {
+  const { tasks, raised } = deck;
+  return (
+    <Column
+      style={{ width: Length.fixed(panelWidth), height: Length.fixed(panelHeight), padding: Insets({ top: 24 }) }}
+      box={{ y: above, background: board(), border: Border({ width: 1, color: edge() }), radius: 20, shadow: Shadow.medium }}
+    >
+      <Column style={{ width: Length.grow(1), alignX: Align.center, gap: 10 }}>
+        <Show when={raised.get() == ""} enter={{ opacity: 0 }}>
+          <Text color={Color.secondaryLabel}>{tasks.get().length == 0 ? "All done" : "What are you doing now?"}</Text>
+        </Show>
+        <Show when={tasks.get().length == 0} enter={{ opacity: 0 }}>
+          <Button onPress={deck.startOver()}>Start Over</Button>
+        </Show>
+      </Column>
+    </Column>
+  );
+}
+
+// In the corner the raised card leaves free.
+function closeButton(window: WindowRef): View {
+  return (
+    <Pressable
+      label="Close"
+      onPress={window.close()}
+      style={{ width: Length.fixed(20), height: Length.fixed(20), alignX: Align.center, alignY: Align.center }}
+      box={(state: PressState) => Box({
+        x: panelWidth / 2 - 15,
+        y: above + 5,
+        background: state.hovered() || state.focused() ? edge() : Color.clear,
+        radius: 10,
+        opacity: state.pressed() ? 0.6 : 1,
+      })}
+    >
+      {(state: PressState) => <Image source={ImageSource.icon(Icon.close)} color={ink()} font={Font.system(SystemFont({ size: 9 }))} />}
+    </Pressable>
+  );
+}
+
+function run(): i32 {
+  let app = App.create();
+  app.theme(() => paperTheme());
+  const deck = Deck.create();
+  schedule(async move (): void => {
+    while (true) {
+      await delay(1000);
+      deck.tick();
+    }
+  });
+  app.open(focusWindow(deck));
+  return app.run();   // until the window closes
+}
+
+export function main(): i32 {
+  return run();
+}
