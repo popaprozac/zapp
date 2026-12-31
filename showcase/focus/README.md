@@ -5,8 +5,9 @@ top of the panel, with its time left. All native views, in a clear window with
 no title bar.
 
 The countdown keeps the time a task ends, so it's right after the computer
-slept. When a task's time is up, its card waits for **Done** or five more
-minutes. **Skip** sends it to the end of the queue with the time it has left.
+slept. When a task's time is up, a notification says so, and its card waits for
+**Done** or five more minutes. macOS asks about notifications as you start the
+first task; clicking one brings the window forward. **Skip** sends it to the end of the queue with the time it has left.
 
 **Add a task** opens a card for its title and length. Pressing a task's title in
 the queue opens the same card to change or delete it. Return saves, and Esc

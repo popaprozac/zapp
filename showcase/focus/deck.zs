@@ -5,9 +5,12 @@
 import { delay } from "std/time";
 import { Signal } from "signals";
 import { animate, schedule, setting, signal } from "zapp";
+import { Notification, notify, removeNotification, requestPermission } from "zapp/notification";
 import { paperSpring, tilt } from "./look.zs";
 import { now } from "./now.zs";
 import { Queue, Task, isTitle, minute, minutesOf, newTask, none, stepFrom } from "./queue.zs";
+
+const timeUp = "time-up";   // the notification's id: one at a time
 
 export const perPage: usize = 4;   // the cards the panel has room for
 export const rowPitch: f32 = 54;   // from one card's top to the next's
@@ -21,6 +24,7 @@ export class Deck {
   title: Signal<String>;     // what's typed in it
   length: Signal<String>;
   typing: Signal<boolean>;   // the keyboard is in its title
+  told: Signal<i64>;         // the end the user was last told of
   picked: Signal<i32>;       // by the arrow keys; pick() has it while its card shows
   held: Signal<i32>;         // the card being dragged, or going to its place after
   heldAt: Signal<f32>;       // its top, below the first row's
@@ -34,6 +38,8 @@ export class Deck {
     const queue = setting("queue", samples());
     let read = queue.peek();
     read.mend();
+    // One that ended while the app was closed shows as it opens.
+    const told: i64 = read.isUp(now()) ? read.endsAt : 0;
     queue.set(move read);
     return new Deck({
       queue: queue,
@@ -44,6 +50,7 @@ export class Deck {
       title: signal(""),
       length: signal("25"),
       typing: signal(false),
+      told: signal(told),
       picked: signal(none),
       held: signal(none),
       heldAt: signal(f32(0)),
@@ -59,7 +66,13 @@ export class Deck {
     let queue = this.queue.peek();
     const at = now();
     queue.start(id, at);
+    const upAlready: i64 = queue.isUp(at) ? queue.endsAt : 0;
     this.show(move queue, at);
+    if (upAlready != 0) this.told.set(upAlready);
+    // The system asks the user once: now, since they may be away when time's up.
+    schedule(async (): void => {
+      const answer = await requestPermission();
+    });
   }
 
   // These are for the raised card. One on its way back or out still shows its
@@ -278,6 +291,12 @@ export class Deck {
     // A task that's gone, as when the raised one is done, can't be changed.
     const editing = this.editing.peek();
     if (editing != none && !queue.holds(editing)) this.toggleEditor(false);
+    // What was told of is dealt with.
+    if (this.told.peek() != 0 && queue.endsAt != this.told.peek()) {
+      this.told.set(0);
+      const id = copy timeUp;   // Z can't build `in timeUp`, a file's own constant, yet
+      removeNotification(in id);
+    }
     const picked = this.picked.peek();
     if (picked == queue.current || !queue.holds(picked)) this.unpick();
     animate(() => {
@@ -288,7 +307,16 @@ export class Deck {
 
   function tick(): void {
     const queue = this.queue.peek();
-    if (queue.runs()) this.time.set(now());
+    if (!queue.runs()) return;
+    const at = now();
+    this.time.set(at);
+    if (!queue.rings(this.told.peek(), at)) return;
+    this.told.set(queue.endsAt);
+    const note = Notification({ id: copy timeUp, title: "Time's up", body: this.titleOf(queue.current) });
+    schedule(async move (): void => {
+      // Without the user's leave, the card alone shows it.
+      const shown = attempt await notify(in note);
+    });
   }
 
   function current(): i32 {

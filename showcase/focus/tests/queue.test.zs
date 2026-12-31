@@ -287,3 +287,17 @@ test "an arrow key enters at the end it comes from, goes on past what shows, and
   expect(stepFrom(Option.some(6), true, 4, 6, 7)).toEqual(6);
   expect(stepFrom(Option.some(0), false, 0, 3, 7)).toEqual(0);
 }
+
+test "a task's time being up is told once, and again after more time" {
+  let queue = sample();
+  expect(queue.rings(0, noon)).toEqual(false);
+  queue.start(2, noon);
+  expect(queue.rings(0, noon + 9 * minute)).toEqual(false);
+  const late = noon + 60 * minute;   // the computer slept
+  expect(queue.rings(0, late)).toEqual(true);
+  const told = queue.endsAt;
+  expect(queue.rings(told, late + 1)).toEqual(false);
+  queue.extend(5 * minute, late);
+  expect(queue.rings(told, late + 1)).toEqual(false);
+  expect(queue.rings(told, late + 5 * minute)).toEqual(true);
+}

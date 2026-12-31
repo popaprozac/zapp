@@ -39,6 +39,12 @@ export struct Queue {
     return this.current != none && this.left(this.current, now) == 0;
   }
 
+  // Whether to tell that the current one's time is up: not when `told` has this
+  // end already.
+  function rings(told: i64, now: i64): boolean {
+    return this.runs() && this.isUp(now) && this.endsAt != told;
+  }
+
   // The current one, if another is, stops with the time it has left.
   function start(inout this, id: i32, now: i64): void {
     if (id == this.current || !this.holds(id)) return;
