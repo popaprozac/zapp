@@ -2,6 +2,7 @@
 
 // The menu bar, and the menu a right click on a note in the list opens. Every
 // command is a function of Notes, as the buttons' are.
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
 import { WindowRef } from "zapp/window";
@@ -30,11 +31,12 @@ export function menuBar(notes: Notes, window: WindowRef): Menu {
         shortcut: Shortcut({ key: Key.r, shift: true }),
         onSelect: move () => notes.askName(notes.file()),
       }),
-      // Not Cmd-Delete: in the text that deletes to the start of the line.
+      // Not Cmd-Delete: in the text that deletes to the start of the line. On
+      // Linux so does Ctrl-Shift-Backspace, and the text gets its keys first.
       MenuItem.item({
-        title: () => "Move to Trash",
+        title: () => target.windows ? "Move to Recycle Bin" : "Move to Trash",
         enabled: move () => notes.ready() && notes.file() != "",
-        shortcut: Shortcut({ key: Key.delete, shift: true }),
+        shortcut: Shortcut({ key: target.linux ? Key.d : Key.delete, shift: true }),
         onSelect: move () => notes.discard(notes.file()),
       })
     )}),
@@ -47,6 +49,6 @@ export function noteMenu(notes: Notes, file: String): Array<MenuItem> {
   const other = copy file;
   return Array<MenuItem>(
     MenuItem.item({ title: () => "Rename…", onSelect: move () => notes.askName(copy file) }),
-    MenuItem.item({ title: () => "Move to Trash", onSelect: move () => notes.discard(copy other) })
+    MenuItem.item({ title: () => target.windows ? "Move to Recycle Bin" : "Move to Trash", onSelect: move () => notes.discard(copy other) })
   );
 }

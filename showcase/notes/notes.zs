@@ -1,6 +1,7 @@
 // The app's state: the folder, the notes in it, the open one, and what isn't
 // saved yet. The list and the page both show it.
 import fs from "std/fs";
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { delay } from "std/time";
 import { AsyncMemo, NotReady, Signal } from "signals";
@@ -170,7 +171,7 @@ export class Notes {
 
   // Opens the Notes folder in the user's Documents, and makes it if it's missing.
   function useDocuments(): void {
-    const path = `${documentsFolder()}/Notes`;
+    const path = `${documentsFolder()}${target.windows ? "\\" : "/"}Notes`;
     const notes = this;
     match (attempt fs.createDirectories(path)) {
       success => schedule(async move (): void => {
@@ -311,6 +312,7 @@ export class Notes {
   // Reads the folder again, and the open note if it changed there. One with
   // changes of its own stays, and so does one whose file is gone.
   private async function reread(): void {
+    if (this.folder.get() == "") return;
     match (this.loaded.state()) {
       ready => {}
       loading => return;   // it's being read now

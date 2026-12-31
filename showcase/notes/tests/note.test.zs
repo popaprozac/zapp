@@ -196,6 +196,27 @@ test "on a Mac a note keeps its permissions and tags, and a read-only one its te
   }
 }
 
+test "on a Mac a private note's conflict is private, and a read-only one's is written" {
+  if comptime (target.macos) {
+    const folder = oneNote();
+    const lock = ["600", `${folder}/a.md`];
+    const locked = attempt process.run("chmod", lock);
+    const ours = saved(folder, "a.md", "changed since", "ours");
+    expect(ours.file).toEqual("a (conflict).md");
+    const look = ["-c", `[ "$(stat -f %Lp "${folder}/a (conflict).md")" = 600 ]`];
+    match (attempt process.run("sh", look)) {
+      success(code) => expect(code).toEqual(0);
+      failure(problem) => fail(problem);
+    }
+
+    const freeze = ["444", `${folder}/a.md`];
+    const frozen = attempt process.run("chmod", freeze);
+    const kept = saved(folder, "a.md", "changed since", "ours too");
+    expect(textOf(`${folder}/${kept.file}`)).toEqual("ours too");
+    expect(filesIn(folder)).toEqual("a (conflict 2).md, a (conflict).md, a.md");
+  }
+}
+
 test "a note that's a link to a file stays one" {
   if comptime (!target.windows) {
     const folder = oneNote();

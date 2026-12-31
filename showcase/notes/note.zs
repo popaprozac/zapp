@@ -4,6 +4,10 @@
 // thread.
 @if(target.macos)
 import c from "copyfile.h";
+@if(target.windows)
+import windows from "./replacefile.h";
+@if(target.linux)
+import linux from "./copyattributes.h";
 import fs from "std/fs";
 import { target } from "std/target";
 
@@ -122,12 +126,17 @@ export struct Saved {
 export function saveNote(in folder: String, in file: String, in before: String, in text: String): Saved throws String {
   const path = `${folder}/${file}`;
   if (!fs.exists(path) || holds(path, before, text)) {
-    try write(path, text);
+    try write(path, path, text);
     return Saved({ file: copy file, notes: Array<Note>(describe(file, text)) });
   }
   const conflict = `${nameOf(file)} (conflict`;
   const beside = freeName(folder, conflict, ")");
-  try write(`${folder}/${beside}`, text);
+  const ours = `${folder}/${beside}`;
+  match (attempt write(ours, path, text)) {
+    success => {}
+    // A read-only note's copy refuses the text too, and that has to go somewhere.
+    failure(_) => { try write(ours, ours, text); }
+  }
   return Saved({ file: copy beside, notes: Array<Note>(noteIn(folder, file), describe(beside, text)) });
 }
 
@@ -153,11 +162,12 @@ function freeName(in folder: String, in name: String, in ending: String): String
 }
 
 // The text goes into a file beside the note, which then takes the note's
-// place, so a crash can't leave half a note. A link stays a link.
-function write(in path: String, in text: String): void throws String {
+// place, so a crash can't leave half a note. A link stays a link. The new file
+// gets the permissions and tags of `like`, if there is one.
+function write(in path: String, in like: String, in text: String): void throws String {
   const place = fs.exists(path) ? try fs.realPath(path) : copy path;
   const beside = `${place}.saving`;
-  match (attempt swap(place, beside, text)) {
+  match (attempt swap(place, beside, like, text)) {
     success => {}
     failure(problem) => {
       const cleared = attempt fs.delete(beside);
@@ -166,15 +176,45 @@ function write(in path: String, in text: String): void throws String {
   }
 }
 
-function swap(in place: String, in beside: String, in text: String): void throws String {
-  // fs.replace keeps nothing of the old file, so on a Mac the new one starts
-  // with its permissions and tags. A read-only note then refuses the text.
+function swap(in place: String, in beside: String, in like: String, in text: String): void throws String {
+  // fs.replace keeps nothing of the old file, so the new one starts with the
+  // permissions and tags. A read-only note then refuses the text.
   if comptime (target.macos) {
     const keep = u32(c.COPYFILE_ACL | c.COPYFILE_STAT | c.COPYFILE_XATTR);
-    if (fs.exists(place) && c.copyfile(place, beside, null, keep) != 0) throw "its permissions and tags can't be kept";
+    if (fs.exists(like) && c.copyfile(like, beside, null, keep) != 0) throw "its permissions and tags can't be kept";
+  }
+  if comptime (target.linux) {
+    if (fs.exists(like)) {
+      try fs.writeText(beside, "");
+      if (linux.copy_attributes(like, beside) == 0) throw "its permissions and tags can't be kept";
+    }
   }
   try fs.writeText(beside, text);
+  if comptime (target.windows) {
+    if (fs.exists(place)) {
+      try replaceKeeping(place, beside);
+      return;
+    }
+  }
   try fs.replace(beside, place);
+}
+
+// Windows' own way to save: the new file takes the old one's permissions,
+// attributes and creation date.
+@if(target.windows)
+function replaceKeeping(in place: String, in beside: String): void throws String {
+  // A virus scanner can hold a new file for a moment, so it's tried for a second.
+  let wait: u32 = 1;
+  while (windows.ReplaceFileW(place, beside, null, 0, null, null) == 0) {
+    // It can fail with the old file gone already, and the new one still beside it.
+    if (!fs.exists(place)) {
+      try fs.replace(beside, place);
+      return;
+    }
+    if (wait > 512) throw "it's read-only, or another program has it open";
+    windows.Sleep(wait);
+    wait = wait * 2;
+  }
 }
 
 // The title is the first line that says something, without a heading's marks,

@@ -21,7 +21,10 @@ note, which is a page with [CodeMirror](https://codemirror.net).
 | New Note | Command-N | Ctrl+N |
 | Choose Folder… | Command-O | Ctrl+O |
 | Rename… | Shift-Command-R | Ctrl+Shift+R |
-| Move to Trash | Shift-Command-Delete | Ctrl+Shift+Backspace |
+| Move to Trash, or on Windows to the Recycle Bin | Shift-Command-Delete | Ctrl+Shift+Backspace, or on Linux Ctrl+Shift+D |
+
+Linux has its own key for that as the editor there takes Ctrl+Shift+Backspace
+first, and deletes to the start of the line.
 
 ## From a key press to the file
 
@@ -75,9 +78,18 @@ Rename and Move to Trash go the same way. A trashed note has your last changes.
 - **The app stops halfway:** the file has its old text or the new, never half of
   it. A `Name.md.saving` left beside it can be deleted.
 
-On a Mac a note keeps its permissions and tags. `fs.replace` keeps neither, so
-`note.zs` copies them with the system's `copyfile`; other systems need their own
-way first.
+A saved note keeps its permissions and tags. Z's `fs.replace` keeps neither, so
+`note.zs` has each system's own way:
+
+- **On a Mac**, `copyfile` gives them to the new file before the text goes in.
+- **On Linux**, `copy_attributes` in `copyattributes.h` does the same, access
+  rules included.
+- **On Windows**, `ReplaceFileW` puts the new file in the old one's place, which
+  also keeps the creation date and whether the note is hidden.
+
+On a Mac and Linux the conflict file gets the note's permissions too, so what
+only you can read stays that way. On Windows it gets the folder's. A read-only
+note's conflict file is an ordinary one, as the text couldn't go into it.
 
 ## Limits
 
@@ -91,6 +103,8 @@ way first.
   has changes of its own.
 - No key puts the cursor in the search field: Zapp's `ToolbarSearch` can't take
   it yet.
+- On Windows, what you type in the first second or so after the first new note is
+  lost, while WebView2 starts.
 - A file with both kinds of line ending gets Windows ones on its first change.
 
 ## The files
@@ -100,7 +114,7 @@ way first.
 | `note.zs` | Reads a folder of notes, finds each one's title and preview, and makes, renames and saves one. |
 | `search.zs` | Finds the notes with some text in them, and the line it's in. |
 | `notes.zs` | The state: the folder, its notes, the search, the open one and what isn't saved, and what changes them. |
-| `copyfile.h.zd` | Tells Z about the one C function `note.zs` calls. |
+| `copyfile.h.zd`, `replacefile.h`, `copyattributes.h` | What `note.zs` calls in C to keep a note's permissions: on a Mac, on Windows and on Linux. The `.h.zd` files tell Z about them. |
 | `main.zx` | The window: the toolbar, the list, and what's beside it. |
 | `menus.zs` | The menu bar, and the menu of a note in the list. |
 | `rename.zx` | The sheet that asks for a note's new name. |
@@ -132,4 +146,8 @@ without it the check passes any signal name.
 
 ## Platforms
 
-It has only been tried on macOS.
+It has been tried by hand on macOS, and on Windows 11 and Ubuntu in arm64
+virtual machines, not on x64.
+
+`z.json` is set for macOS. To build on Windows or Linux, take `"platform"` and
+`"minimumVersion"` out of its `"target"`.

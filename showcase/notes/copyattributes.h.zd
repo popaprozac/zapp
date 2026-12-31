@@ -1,0 +1,3 @@
+declare module "copyattributes.h" {
+  export function copy_attributes(in from: _, in to: _): _;
+}
