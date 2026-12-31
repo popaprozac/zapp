@@ -20,6 +20,7 @@ internal class LinuxView {
   label: String;                   // a date's or a drop-down's, said before what it shows
   submits: boolean;
   menu: boolean;
+  composes: boolean;               // an input method has text underway in it
   open: boolean;
   drags: boolean;                  // a list's rows can be moved
   selects: boolean;                // and chosen
@@ -151,6 +152,7 @@ internal class LinuxWindow {
   bar: Option<gnome.GObject>;      // the title bar's menu button
   views: Array<Option<LinuxView>>;
   keys: Array<Key>;
+  down: u32;                       // the key held down, or 0
   width: f32;                      // the canvas's, once it has one
   height: f32;
   placed: boolean;

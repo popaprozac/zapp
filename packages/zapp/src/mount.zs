@@ -14,7 +14,7 @@ import math from "std/math";
 import { Swing, plain } from "./motion.zs";
 import { bridgeOrigin, originOf } from "./navigation.zs";
 import { Placement } from "./placement.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, KeyPress, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { ControlLook, Theming } from "./theme.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
@@ -1699,9 +1699,11 @@ export class WindowTree {
     this.native.sendPages();
   }
 
-  function mountStack(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId, label: Option<@thread(main) () => String throws NotReady> = Option.none): Node {
+  function mountStack(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId, label: Option<@thread(main) () => String throws NotReady> = Option.none, onKey: Option<@thread(main) (in press: KeyPress) => boolean> = Option.none, tooltip: Option<@thread(main) () => String throws NotReady> = Option.none): Node {
     const container = this.native.addContainer(parent);
     this.attachMenu(container, contextMenu);
+    this.bindKeys(container, onKey);
+    this.bindTooltip(container, tooltip);
     match (box) {
       some(paint) => this.bindBox(container, paint);
       none => {}
@@ -2000,6 +2002,27 @@ export class WindowTree {
         some(read) => this.bindLabel(view, read);
         none => {}
       }
+    }
+  }
+
+  function bindKeys(inout this, view: ViewId, onKey: Option<@thread(main) (in press: KeyPress) => boolean>): void {
+    match (onKey) {
+      some(pressed) => {
+        const settle = this.settle;
+        this.native.setKeyHandler(view, move (in press: KeyPress): boolean => {
+          const used = pressed(in press);
+          settle();
+          return used;
+        });
+      }
+      none => {}
+    }
+  }
+
+  function bindTooltip(inout this, view: ViewId, tooltip: Option<@thread(main) () => String throws NotReady>): void {
+    match (tooltip) {
+      some(read) => this.bindProp(read, move (tree: WindowTree, value: String): void => tree.native.setTooltip(view, in value));
+      none => {}
     }
   }
 

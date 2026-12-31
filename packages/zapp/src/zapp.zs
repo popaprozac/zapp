@@ -98,6 +98,7 @@ export {
   FontWeight,
   ImageScaling,
   ImageSource,
+  KeyPress,
   MacMaterial,
   Materials,
   PopoverEdge,
@@ -110,6 +111,7 @@ export {
   WindowBackground,
   WindowsMaterial,
 } from "./host.zs";
+export { Key } from "./menu.zs";   // a KeyPress's; zapp/menu has it for shortcuts
 export { NavigationPolicy, NavigationRequest } from "./navigation.zs";
 export { PageHeader, PageRequest, PageResponse } from "./requests.zs";
 export { Controls, Theme } from "./theme.zs";

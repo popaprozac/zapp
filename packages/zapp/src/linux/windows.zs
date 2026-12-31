@@ -5,13 +5,15 @@ import { build } from "std/build";
 import console from "std/console";
 import fs from "std/fs";
 import math from "std/math";
+import { TextBuffer } from "std/text";
 import names from "../shared/names.h";
 import { appId, executable, zapp_app_name } from "./app.zs";
-import { Key, LinuxView, LinuxWindow, VIEW, desk, later, loadRules, openDesk, presenterOf, say, tell, tellNumber, viewAt, viewOf, windowAt } from "./desk.zs";
+import { Key, LinuxView, LinuxWindow, VIEW, desk, later, loadRules, openDesk, presenterOf, say, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 import { menuKey, modifiersFrom, showBar } from "./menus.zs";
 import { givenLeave, onlyCopy } from "./opened.zs";
 import { joinSession } from "./session.zs";
+import { keyNamed } from "./words.zs";
 
 export function zapp_start(): void {
   const first = onlyCopy(opened, zapp_come_forward);
@@ -240,16 +242,73 @@ internal function whole(value: f32): i32 {
   return i32(math.floor(value));
 }
 
-function keyPressed(number: i32, value: u32, code: u32, state: i32): i32 {
+// The key as Zapp names it: without Shift, and the keypad's as the others.
+function keyAt(value: u32, code: u32): i32 {
+  const key = i32(value);
+  if (key == gnome.GDK_KEY_KP_Enter) return gnome.GDK_KEY_Return;
+  if (key == gnome.GDK_KEY_KP_Delete) return gnome.GDK_KEY_Delete;
+  if (key >= gnome.GDK_KEY_KP_0 && key <= gnome.GDK_KEY_KP_9) return key - gnome.GDK_KEY_KP_0 + gnome.GDK_KEY_0;
+  if (key >= gnome.GDK_KEY_KP_Home && key <= gnome.GDK_KEY_KP_End) return key - gnome.GDK_KEY_KP_Home + gnome.GDK_KEY_Home;
   const display = gnome.gdk_display_get_default();
-  if (display == null) return 0;
-  let plain: u32;   // the key without Shift, as Zapp names it
+  if (display == null) return key;
+  let plain: u32;
   let group: i32;
   let level: i32;
   let used: i32;
   const known = gnome.gdk_display_translate_key(display, code, 0, 0, out plain, out group, out level, out used);
-  let key = i32(gnome.gdk_keyval_to_lower(known != 0 ? plain : value));
-  if (key == gnome.GDK_KEY_KP_Enter) key = gnome.GDK_KEY_Return;
+  return keyNamed(i32(gnome.gdk_keyval_to_lower(known != 0 ? plain : value)), code);
+}
+
+// What a key types: nothing for one such as Return, or a dead key.
+function textOf(value: u32): String {
+  const point = gnome.gdk_keyval_to_unicode(value);
+  if (point < 32 || point == 127 || (value >= u32(gnome.GDK_KEY_dead_grave) && value <= u32(gnome.GDK_KEY_dead_greek))) return "";
+  let text = TextBuffer();
+  text.appendCodePoint(point);
+  return text.finish();
+}
+
+// Tells of the keys on their way to what has the focus in the window, or in a
+// popover or sheet of its own, which GTK keeps from the window: `presenter`.
+internal function hearKeys(number: i32, presenter: i32, in widget: gnome.GObject): void {
+  const keys = gnome.gtk_event_controller_key_new();
+  gnome.gtk_event_controller_set_propagation_phase(keys, gnome.GTK_PHASE_CAPTURE);
+  gnome.gtk_event_controller_key_on_key_pressed(keys, move (self, value, code, state) => keyTyped(number, presenter, value, code, state));
+  gnome.gtk_event_controller_key_on_key_released(keys, move (self, value, code, state) => keyLeft(number, code));
+  gnome.gtk_widget_add_controller(widget, move keys);
+}
+
+function keyTyped(number: i32, presenter: i32, value: u32, code: u32, state: i32): i32 {
+  const key = i32(value);
+  if (key >= gnome.GDK_KEY_Shift_L && key <= gnome.GDK_KEY_Hyper_R) return 0;   // those keys, and Caps Lock, on their own
+  if (key == gnome.GDK_KEY_ISO_Level3_Shift || key == gnome.GDK_KEY_Num_Lock || (state & gnome.GDK_SUPER_MASK) != 0) return 0;
+  const view = viewOf(number);
+  match (windowAt(number)) {
+    some(found) => {
+      let window = found;
+      const repeated = window.down == code;
+      window.down = code;
+      if (presenterOf(in found, view) != presenter) return 0;
+      match (viewIn(in found, view)) {
+        some(own) => { if (own.kind == names.ZAPP_WEB || own.composes) return 0; }
+        none => return 0;
+      }
+      let all = desk();
+      const before = all.place;
+      const beside = all.number;
+      all.place = f64(modifiersFrom(state) | (repeated ? names.ZAPP_HELD : 0));
+      all.number = f64(keyAt(value, code));
+      const took = tell(names.ZAPP_TYPED, number, view, (state & (gnome.GDK_CONTROL_MASK | gnome.GDK_ALT_MASK)) == 0 ? textOf(value) : "");
+      all.place = before;
+      all.number = beside;
+      return took;
+    }
+    none => return 0;
+  }
+}
+
+function keyPressed(number: i32, value: u32, code: u32, state: i32): i32 {
+  const key = keyAt(value, code);
   const modifiers = modifiersFrom(state);
   match (windowAt(number)) {
     some(window) => {
@@ -272,6 +331,16 @@ function keyPressed(number: i32, value: u32, code: u32, state: i32): i32 {
   }
 }
 
+function keyLeft(number: i32, code: u32): void {
+  match (windowAt(number)) {
+    some(found) => {
+      let window = found;
+      if (window.down == code) window.down = 0;
+    }
+    none => {}
+  }
+}
+
 function changed(number: i32): void {
   tell(names.ZAPP_CHANGED, number, -1, "");
 }
@@ -287,7 +356,7 @@ export function zapp_open(width: f32, height: f32, resizable: i32, tray: i32, be
   const controls = gnome.gtk_window_controls_new(gnome.GTK_PACK_END);
   const floats = gnome.gtk_box_new(gnome.GTK_ORIENTATION_HORIZONTAL, FLOATS);
   gnome.gtk_box_append(floats, controls);
-  const window = new LinuxWindow({ number: number, handle: handle, frame: box, header: header, floats: floats, controls: controls, top: names.ZAPP_TITLED, pulled: false, pulledX: 0, pulledY: 0, root: canvas(number, -1, gnome.GTK_ACCESSIBLE_ROLE_GENERIC), starts: starts, ends: ends, bar: Option.none, views: Array<Option<LinuxView>>(), keys: Array<Key>(), width: width, height: height, placed: false, shown: false, ticking: 0, closes: true, minimizes: true, zooms: true, panel: -1, looked: false, through: false, passes: false });
+  const window = new LinuxWindow({ number: number, handle: handle, frame: box, header: header, floats: floats, controls: controls, top: names.ZAPP_TITLED, pulled: false, pulledX: 0, pulledY: 0, root: canvas(number, -1, gnome.GTK_ACCESSIBLE_ROLE_GENERIC), starts: starts, ends: ends, bar: Option.none, views: Array<Option<LinuxView>>(), keys: Array<Key>(), down: 0, width: width, height: height, placed: false, shown: false, ticking: 0, closes: true, minimizes: true, zooms: true, panel: -1, looked: false, through: false, passes: false });
   all.windows.push(Option.some(window));
   gnome.adw_header_bar_pack_start(header, starts);
   showBar(number);
@@ -305,6 +374,7 @@ export function zapp_open(width: f32, height: f32, resizable: i32, tray: i32, be
   const keys = gnome.gtk_event_controller_key_new();
   gnome.gtk_event_controller_key_on_key_pressed(keys, move (self, value, code, state) => keyPressed(number, value, code, state));
   gnome.gtk_widget_add_controller(handle, move keys);
+  hearKeys(number, -1, in handle);
   gnome.gtk_window_on_close_request(handle, move (self) => {
     if (!leavePanel(number) && tell(names.ZAPP_CLOSING, number, -1, "") == 0) zapp_close(number);
     return 1;   // Z closes it
@@ -318,6 +388,7 @@ export function zapp_open(width: f32, height: f32, resizable: i32, tray: i32, be
     match (windowAt(number)) {
       some(found) => {
         let window = found;
+        window.down = 0;
         if (gnome.gtk_window_is_active(self) != 0) {
           window.looked = true;
           cameUp(window.number);

@@ -7,7 +7,8 @@ import { Notification, NotificationAction } from "../src/platform.zs";
 import { accentLook, iconLook, textLook } from "../src/linux/look.zs";
 import { languagesIn, regionIn } from "../src/linux/languages.zs";
 import { actionIn, busName, noticeOf, objectPath, plain, portalNotice, quoted, quotedList } from "../src/linux/notice.zs";
-import { badgeText } from "../src/linux/words.zs";
+import { badgeText, keyCode, keyNamed } from "../src/linux/words.zs";
+import { Key } from "../src/menu.zs";
 
 test "a notification's text keeps what the app wrote" {
   const both = Notification({ id: "a", title: "Tom & 'Jo' <3", subtitle: "one", body: "<b>two</b> \\ é" });
@@ -78,6 +79,15 @@ test "a dock's badge is a whole number" {
   expect(badgeText("99+")).toEqual("");
   expect(badgeText("-1")).toEqual("");
   expect(badgeText("9223372036854775808")).toEqual("");   // more than a dock can hold
+}
+
+test "a key without a name goes by its place, where a US keyboard has a letter or a digit" {
+  expect(keyNamed(97, 24)).toEqual(keyCode(Key.a));      // a French keyboard's a, where a US one has q
+  expect(keyNamed(0x6c6, 38)).toEqual(keyCode(Key.a));   // a Russian one's ф
+  expect(keyNamed(38, 10)).toEqual(keyCode(Key.digit1)); // a French one's &
+  expect(keyNamed(0xe8, 16)).toEqual(keyCode(Key.digit7));
+  expect(keyNamed(0xfc, 34)).toEqual(0xfc);              // a German one's ü
+  expect(keyNamed(0xff51, 113)).toEqual(keyCode(Key.left));
 }
 
 function joined(all: Array<String>): String {

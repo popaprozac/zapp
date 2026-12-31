@@ -6,7 +6,7 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, Locale, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -628,6 +628,11 @@ struct DateHook {
   run: @thread(main) (in date: CalendarDate) => void;
 }
 
+struct KeyHook {
+  view: usize;
+  run: @thread(main) (in press: KeyPress) => boolean;
+}
+
 // What setToolbar gave the window.
 struct ToolbarHooks {
   pressed: @thread(main) (index: usize) => void;
@@ -690,6 +695,7 @@ export class RecordingWindow implements NativeWindow {
   private slides: Array<SlideHook>;
   private choices: Array<ChoiceHook>;
   private dates: Array<DateHook>;
+  private keys: Array<KeyHook>;
   private lists: Array<ListHook>;
   private tabs: Array<usize>;     // tabs' views
   private toolbar: Option<ToolbarHooks>;
@@ -726,6 +732,7 @@ export class RecordingWindow implements NativeWindow {
     this.slides = Array<SlideHook>();
     this.choices = Array<ChoiceHook>();
     this.dates = Array<DateHook>();
+    this.keys = Array<KeyHook>();
     this.lists = Array<ListHook>();
     this.tabs = Array<usize>();
     this.toolbar = Option.none;
@@ -916,6 +923,25 @@ export class RecordingWindow implements NativeWindow {
       }
       index = index + 1;
     }
+  }
+
+  // A key pressed while `view` has the keyboard: each handler from it outward,
+  // until one uses it. Whether one did.
+  function key(view: usize, press: KeyPress): boolean {
+    let at = view;
+    while (true) {
+      let index: usize = 0;
+      while (index < this.keys.length) {
+        if (this.keys[index].view == at && !this.shown.removed[at]) {
+          const run = this.keys[index].run;
+          if (run(in press)) return true;
+        }
+        index = index + 1;
+      }
+      if (at == 0) return false;
+      at = this.shown.parents[at];
+    }
+    return false;
   }
 
   // The list `list` puts row `index` on screen, as when it scrolls there: in
@@ -1539,6 +1565,14 @@ export class RecordingWindow implements NativeWindow {
 
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     this.record(`context menu on ${view.index}`);
+  }
+
+  function setKeyHandler(inout this, view: ViewId, pressed: @thread(main) (in press: KeyPress) => boolean): void {
+    this.keys.push(KeyHook({ view: view.index, run: pressed }));
+  }
+
+  function setTooltip(view: ViewId, in text: String): void {
+    this.record(`tooltip ${view.index} = ${text}`);
   }
 
   function setText(view: ViewId, in text: String): boolean {

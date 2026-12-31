@@ -851,3 +851,7 @@ static inline void zapp_style(int32_t window, int32_t view, const char *look) {
   if (v->kind == ZAPP_LIST) win_items_style(v->element, look);
   else win_use_style(v->element, look);
 }
+// WinUI passes the pointer through a container that paints nothing.
+static void win_catch(win_window *w, int32_t view) {
+  if (w->views[view].kind == ZAPP_CONTAINER) win_use_style(w->views[view].element, "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Canvas'><Setter Property='Background' Value='Transparent'/></Style>");
+}

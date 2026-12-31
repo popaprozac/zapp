@@ -125,8 +125,10 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 - **Chat**: a bottom-anchored `Scroll` of bubbles, one per message by `Each`,
   that keeps its place when older messages load.
 - **List**: 10,000 tracks in a native `List`, which makes only the rows on
-  screen. Remove, To top and Rename change the selected track, and a row
-  drags to a new place.
+  screen, each as tall as what's in it. Remove, To top and Note change the
+  selected tracks, a double click opens one, and a row drags to a new place.
+  Its `onKey` loves the selected tracks with Space and removes them with
+  Delete, and the heart and the buttons have a `tooltip`.
 - **Images**: a picture the app ships (`images/dunes.png`) scaled to fit,
   fill, and stretch a square, and system icons at a font's size and in a
   color. Star switches one icon for another.

@@ -406,7 +406,7 @@ function applyShortcut(in shortcut: Shortcut, item: WebKit.NSMenuItem): void {
 
 // The character AppKit matches for each key: ASCII, or AppKit's function-key
 // range (NSUpArrowFunctionKey = 0xF700 and on).
-function keyPoint(key: Key): u32 {
+internal function keyPoint(key: Key): u32 {
   return match (key) {
     a => 97; b => 98; c => 99; d => 100; e => 101; f => 102; g => 103;
     h => 104; i => 105; j => 106; k => 107; l => 108; m => 109;
@@ -424,6 +424,7 @@ function keyPoint(key: Key): u32 {
     f1 => 0xF704; f2 => 0xF705; f3 => 0xF706; f4 => 0xF707;
     f5 => 0xF708; f6 => 0xF709; f7 => 0xF70A; f8 => 0xF70B;
     f9 => 0xF70C; f10 => 0xF70D; f11 => 0xF70E; f12 => 0xF70F;
+    other => 0;
   };
 }
 
