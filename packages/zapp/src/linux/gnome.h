@@ -75,6 +75,7 @@ typedef struct SecretSchema SecretSchema;
 typedef int32_t SecretSearchFlags;
 typedef struct SoupMessageHeaders SoupMessageHeaders;
 typedef int32_t SoupStatus;
+typedef int32_t SoupMessageHeadersType;
 typedef struct WebKitNavigationAction WebKitNavigationAction;
 typedef int32_t WebKitScriptDialogType;
 typedef struct WebKitUserScript WebKitUserScript;
@@ -155,6 +156,7 @@ enum {
   PANGO_ELLIPSIZE_NONE = 0,
   PANGO_WRAP_WORD_CHAR = 2,
   SECRET_SEARCH_NONE = 0,
+  SOUP_MESSAGE_HEADERS_RESPONSE = 1,
   WEBKIT_LOAD_FINISHED = 3,
   WEBKIT_LOAD_STARTED = 0,
   WEBKIT_NETWORK_ERROR_CANCELLED = 302,
@@ -165,6 +167,7 @@ enum {
   WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM = 3,
   WEBKIT_SCRIPT_DIALOG_CONFIRM = 1,
   WEBKIT_SCRIPT_DIALOG_PROMPT = 2,
+  WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES = 0,
   WEBKIT_USER_CONTENT_INJECT_TOP_FRAME = 1,
   WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START = 0,
 };
@@ -243,6 +246,7 @@ void cairo_set_line_width(cairo_t *cairo, double width);
 void cairo_set_source_rgba(cairo_t *cairo, double red, double green, double blue, double alpha);
 void cairo_stroke(cairo_t *cairo);
 double g_ascii_strtod(const char *text, void **end);
+GBytes *g_bytes_new(const void *data, size_t size);
 #include "../shared/embedded.h"
 GBytes *g_bytes_new_static(const void *data, size_t size);
 static inline GBytes *g_bytes_new_embedded(const char *path) {
@@ -291,6 +295,7 @@ static inline int32_t g_exec(const char *path) {
   close_range(3, ~0u, 4);   // CLOSE_RANGE_CLOEXEC
   return execv(path, (char *const[]){ (char *)path, NULL });
 }
+ssize_t g_input_stream_read(GObject *stream, void *buffer, size_t count, GObject *cancellable, GError **error);
 intptr_t g_object_get_data(GObject *object, const char *key);
 static inline int32_t g_object_get_flag(GObject *object, const char *key) {
   int32_t on = 0;
@@ -1050,6 +1055,7 @@ SoupStatus soup_message_get_status(GObject *msg);
 void soup_message_headers_append(SoupMessageHeaders *hdrs, const char *name, const char *value);
 void soup_message_headers_foreach(SoupMessageHeaders *hdrs, void (*func)(const char *name, const char *value, void *data), void *user_data);
 const char *soup_message_headers_get_one(SoupMessageHeaders *hdrs, const char *name);
+SoupMessageHeaders *soup_message_headers_new(SoupMessageHeadersType type);
 GObject *soup_message_new(const char *method, const char *uri_string);
 void soup_message_set_request_body(GObject *msg, const char *content_type, GObject *stream, ptrdiff_t content_length);
 static inline void soup_message_set_request_body_or_null(GObject *msg, const char *content_type, GObject *stream, ptrdiff_t content_length) {

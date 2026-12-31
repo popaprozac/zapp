@@ -24,7 +24,8 @@ packages/
     src/view.zs        the view kinds (Row, Text, WebView, ...); each mounts itself
     src/components/    zapp/components, in .zx, with the .zs zx makes of it
     src/mount.zs       the View trait and WindowTree, a window's mounted views
-    src/navigation.zs  where a page may go: navigationPolicy
+    src/navigation.zs  where a page may go: PageRules, and onNavigate's types
+    src/requests.zs    what a page asks of the app's onRequest, and its answers
     src/macos/         the macOS backend
     src/shared/        what the Windows and Linux backends have in common
     src/linux/         the Linux backend's own part, not complete yet
@@ -140,7 +141,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars | |
-| `WebView` with its bridge, storage, zoom, scripts, reload, `onLoad`, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
+| `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, zoom, scripts, reload, `onLoad`, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), opening at log-in (`zapp/login`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
@@ -301,7 +302,7 @@ opens in the screen's top left corner.
 | Windows: size and smallest size, title, state, full screen, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | Placing or centering a window, and a largest size: Wayland and GTK have neither |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars, in the title bar | |
-| `WebView` with its bridge, storage, zoom, scripts, reload, `onLoad`, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
+| `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, zoom, scripts, reload, `onLoad`, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), opening at log-in (`zapp/login`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
@@ -1824,11 +1825,8 @@ opens in the screen's top left corner.
   folder: inside the program, for what `build.embed` put there; else inside the
   bundle's `Contents/Resources` when the app runs from a `.app`; else relative to
   the working directory. Its main frame stays on
-  `zapp://app`; http, https, and mailto links open in the default browser.
-  `navigationPolicy` in `src/navigation.zs` decides each navigation without
-  WebKit; the backend reports it (scheme, host, target frame, download) and
-  acts on the answer. Its `storage` says where it keeps cookies,
-  localStorage, IndexedDB and its cache (see below). When its web process
+  `zapp://app`; http, https, and mailto links open in the default browser. Its
+  `storage` says where it keeps cookies, localStorage, IndexedDB and its cache (see below). When its web process
   ends (it crashed, or macOS reclaimed it), the view goes blank. With
   `onProcessEnded`, the app chooses what happens, such as calling its
   `WebViewRef`'s `reload()` or showing other views in its place, and Zapp
@@ -1841,6 +1839,65 @@ opens in the screen's top left corner.
   a row) goes to the nearest `Errored`, and the reason to the console; without
   an `Errored` the view stays blank, or a `Loading` around it keeps its
   fallback. After a page has loaded once, a later failure leaves what it showed.
+- With `url` in place of `entry`, a WebView shows a web site. It's reactive:
+  another value goes there. The site goes where its own links lead, and what asks
+  for a new window opens in the browser. Only http, https and the app's own pages
+  can ever show, and a site can't read the app's files at `zapp://app`.
+
+  ```tsx
+  <WebView
+    url="https://app.example.com"
+    onNavigate={(in going: NavigationRequest): NavigationPolicy => {
+      if (going.host == "app.example.com") return NavigationPolicy.allow;
+      return NavigationPolicy.openOutside;
+    }}
+  />
+  ```
+
+- `onNavigate` decides where a page may go, an app's own or a site's: `allow`
+  shows it in the page, also what asked for a new window; `openOutside` opens it
+  in the browser; `cancel` does nothing. It's asked for each link, redirect, step
+  back or forward and new window of the main frame, and not for the app's own
+  pages, for an iframe, or as the app itself goes to `url`. A redirect is asked about as it happens on macOS and
+  Windows; on Linux only where it ends up is. `PageRules` in `src/navigation.zs`
+  keeps these rules without a browser: a backend reports each move (its address,
+  frame, and whether it's a download) and does what the `PageStep` says.
+- A site's `bridge` counts only while the main frame is on `url`'s own origin,
+  over https, or over http on this computer. Elsewhere, such as at a login page
+  it goes to, a page finds no `__zapp`, gets no values, and can't send anything.
+  Over plain http from another computer it has no bridge at all, and the console
+  says so.
+- `startScript` runs before each page's own scripts, on any site, in the main
+  frame. It's in a block of its own, so what it leaves for the page goes on
+  `globalThis`.
+- `onRequest` answers what an app's own page asks for at its own address, before
+  the app's files and the dev server do: a cover from a database, a report made on
+  the spot. `Option.none` leaves it to them.
+
+  ```tsx
+  async function answer(in request: PageRequest): Option<PageResponse> {
+    if (!request.path.startsWith("/covers/")) return Option.none;
+    const picture = await loadCover(request.path);
+    return Option.some(PageResponse({ type: "image/png", body: picture }));
+  }
+
+  <WebView entry="web/index.html" onRequest={answer} />
+  ```
+
+  - A `PageRequest` has the `method`, `path`, `query`, `headers` (`header("Range")`
+    finds one however it's cased) and the whole `body`; a `PageResponse` a `status`,
+    `type`, `headers` and `body`. The page gets an answer once it's whole. Answers
+    still being made stop when the view goes.
+  - Another site in an iframe can ask for the app's addresses too. `asksForApp`
+    keeps those from the app: what says it's from another origin is refused, and
+    so is anything but a GET that doesn't say who asks. WebKit says nothing for an
+    `<img>` or a `<script>`, so a GET shouldn't change anything.
+  - WebKit gives an app no body with a Blob or a file in it (WebKitGTK 2.52 crashes
+    the app that asks for one), so there `wholeBodies` has a page's `fetch` and
+    `XMLHttpRequest` send the bytes. A worker and a plain `<form>` are out of its
+    reach. What they lose is answered with 415 and named in the console: on Linux
+    everything but text and JSON, on macOS a file in a form or a Blob with a type.
+    A worker's Blob without a type arrives empty on macOS. Windows takes them all.
 - On macOS a WebView shows only once its first page has drawn, so the window's
   color is there until then, not WebKit's white.
 - `WebView`'s `zoom` (page zoom, as View > Zoom In in Safari; default 1) is
@@ -1910,21 +1967,24 @@ opens in the screen's top left corner.
   `--release` build compiles none of it in (`if comptime` on `std/build`'s
   `build.release`), so the private key isn't in a release binary. A dev
   build's pages can also come from a dev server (see Web tooling).
-- `window.open` opens http, https, and mailto links in the default browser
-  and never a new WebView. Only a click can open one: Zapp turns off
-  WebKit's `javaScriptCanOpenWindowsAutomatically`, which macOS defaults on.
+- `window.open` opens http, https, and mailto links in the default browser,
+  unless `onNavigate` lets one into the page, and never a new WebView. Only a
+  click can open one: Zapp turns off WebKit's
+  `javaScriptCanOpenWindowsAutomatically`, which macOS defaults on.
 - `alert()`, `confirm()`, and `prompt()` show as sheets on the page's window
   (OK, and Cancel for the last two); the page's script waits for the
-  answer. Only pages on `zapp://app` get them; an embedded site gets the
-  answer a dismissed dialog gives. `<input type=file>` opens an open panel as
-  a sheet from any frame, since the user picks every file; it honors
-  `multiple` and `webkitdirectory`, not `accept`.
+  answer. Only pages on the WebView's own origin get them, `zapp://app` or its
+  `url`'s; another site gets the answer a dismissed dialog gives.
+  `<input type=file>` opens an open panel as a sheet from any frame, since the
+  user picks every file; it honors `multiple` and `webkitdirectory`, not
+  `accept`.
 - `<a download>` of a `blob:` or `data:` URL in the main frame saves to
   `~/Downloads` under the page's file name (last path component only),
   numbered like Finder ("report 2.csv") instead of replacing a file. To save
   one of its own files, a page fetches it and links to
   `URL.createObjectURL(blob)`: WebKit's downloader can't fetch `zapp://`, so
-  other downloads, and any from an iframe, are cancelled.
+  other downloads, and any from an iframe, are cancelled. A web site's page can
+  also save from http and https addresses.
 - Camera and microphone need packaging: without the Info.plist usage
   descriptions WebKit leaves `navigator.mediaDevices` undefined.
 - Closing a window disposes its effects and action connections.
@@ -2471,18 +2531,18 @@ WebView({
   `{"failed":"why"}`, and the snapshot marks its signal `"loads":true`.
 - Snapshot: a document-start script in the main frame defines
   `globalThis.__zapp`, the bridge's shape and every signal's value, so a page
-  reads them synchronously at load. It is refreshed before each main-frame load
-  on the app origin. Native sends a page nothing until its `hello`, which also
-  makes native resend every value.
+  reads them synchronously at load. It is refreshed before each main-frame load,
+  and defines nothing on another origin than the page's own. Native sends a page
+  nothing until its `hello`, which also makes native resend every value.
 - Page writes are optimistic. `set` changes the page's value at once. After the
   flush, native acks the write in a patch carrying the signal's value, changed
   or not, and the page adopts it once its latest write is acked, so native
   wins. A refused write (read-only, wrong type) is acked with the current value,
   so the page reverts, and the page's console logs why.
-- Security: messages count only from the main frame on `zapp://app` (iframes
-  there are refused). Names are checked against the bridge, access per entry;
-  values decode strictly with Z's derived codecs; messages over 8 MiB are
-  dropped. Pages have no OS API of their own, only the bridge's entries.
+- Security: messages count only from the main frame on `zapp://app`, or on a web
+  site's own origin (iframes there are refused). Names are checked against the
+  bridge, access per entry; values decode strictly with Z's derived codecs;
+  messages over 8 MiB are dropped. Pages have no OS API of their own, only the bridge's entries.
 - `zapp dev` and `zapp build` write the page's types to `zapp.gen.d.ts` at
   the app's root, from `z metadata` on the app. It adds an entry to
   `@zapp/client`'s `Bridges` for each `Bridge({ name: "...", ... })`, so
@@ -2939,7 +2999,7 @@ in a backend's `private.zs` too.
 ## Web tooling
 
 - A WebView's entry is a path relative to the application (`"web/index.html"`),
-  never a URL.
+  never a URL; a web site goes in `url`.
 - In dev mode a page's files can come from a dev server such as Vite. When
   `ZAPP_DEV_URL` is an http address on this machine (`localhost`,
   `127.0.0.1`, or `[::1]`, with an optional port), each `zapp://app` request

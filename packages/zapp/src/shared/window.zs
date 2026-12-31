@@ -11,7 +11,7 @@ import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
-import { NavigationTarget } from "../navigation.zs";
+import { MoveTarget } from "../navigation.zs";
 import { dragPane, paneWidths } from "../split.zs";
 import { Covered, coveredPart } from "../titlebar.zs";
 import { isAdaptive } from "./color.zs";
@@ -455,8 +455,10 @@ export class SharedWindow implements NativeWindow {
         let asker = page;
         asker.answered(i32(math.floor(native.zapp_event_number())), in text);
       }
-      if (kind == names.ZAPP_NAVIGATE) return page.navigates(in text, NavigationTarget.mainFrame) ? 0 : 1;
-      if (kind == names.ZAPP_POPUP) page.navigates(in text, NavigationTarget.newWindow);
+      if (kind == names.ZAPP_NAVIGATE || kind == names.ZAPP_POPUP) {
+        let going = page;
+        return going.navigates(in text, kind == names.ZAPP_POPUP ? MoveTarget.newWindow : MoveTarget.mainFrame) ? 0 : 1;
+      }
     }
     return 0;
   }
@@ -1393,7 +1395,7 @@ export class SharedWindow implements NativeWindow {
 
   function addWebView(inout this, parent: ViewId, in spec: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): ViewId {
     const id = this.add(i32(parent.index), names.ZAPP_WEB);
-    const page = new SharedPage(this.window, id.index, in spec.entry, session, settle);
+    const page = new SharedPage(this.window, id.index, in spec, session, settle);
     this.pages.push(page);
     page.load(in spec);
     return id;
@@ -2056,6 +2058,12 @@ export class SharedWindow implements NativeWindow {
     for (const page of this.pages) {
       let kept = page;
       if (kept.view == view.index) kept.ended = Option.some(ended);
+    }
+  }
+
+  function showSite(view: ViewId, in url: String): void {
+    for (const page of this.pages) {
+      if (page.view == view.index) page.showSite(in url);
     }
   }
 

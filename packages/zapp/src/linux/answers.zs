@@ -4,6 +4,7 @@
 
 import { build } from "std/build";
 import console from "std/console";
+import { PageHeader, PageRequest, PageResponse, answerHeaders, requestFor, wholeMark } from "../requests.zs";
 import { zapp_folder } from "./app.zs";
 import { desk } from "./desk.zs";
 import gnome from "./gnome.h";
@@ -39,6 +40,102 @@ function reply(in request: gnome.GObject, bytes: gnome.GObject, size: i64, statu
   gnome.webkit_uri_scheme_request_finish_with_response(request, response);
 }
 
+// A request to answer later.
+export class HeldRequest {
+  readonly request: Option<gnome.GObject>;
+}
+
+// What the page asks now, for onRequest; its body is askedBody's.
+export function askedRequest(in address: String): PageRequest {
+  let method = "GET";
+  let headers = Array<PageHeader>();
+  const asked = copy desk().request;
+  match (asked) {
+    some(request) => {
+      const named = gnome.webkit_uri_scheme_request_get_http_method(request);
+      method = String.from(named);
+      const given = gnome.webkit_uri_scheme_request_get_http_headers(request);
+      gnome.soup_message_headers_foreach(given, (name, value) => headers.push(PageHeader({ name: String.from(name), value: String.from(value) })));
+    }
+    none => {}
+  }
+  return requestFor(in address, method, headers, Array<u8>());
+}
+
+// None for one the app can't ask for.
+export function askedBody(): Option<Array<u8>> {
+  let bytes = Array<u8>();
+  const asked = copy desk().request;
+  match (asked) {
+    some(request) => {
+      if (!isWhole(in request)) return Option.none;
+      const body = gnome.webkit_uri_scheme_request_get_http_body(request);
+      if (body == null) return Option.some(bytes);
+      let room = Array<u8>();
+      room.appendRepeated(0, 65536);
+      let got = gnome.g_input_stream_read(body, inout room, null, null);
+      while (got > 0) {
+        bytes.append(room.slice(0, usize(got)));
+        got = gnome.g_input_stream_read(body, inout room, null, null);
+      }
+    }
+    none => {}
+  }
+  return Option.some(bytes);
+}
+
+// Whether the app can ask for a request's body. For one with a Blob in it,
+// WebKitGTK 2.52 crashes the app, so a page marks what it sends as wholeBodies
+// says. A worker and a plain <form> don't: theirs counts when it has a type that
+// a text has. shortcut: a worker's Blob of type application/json has it too, and
+// still crashes the app; refuse JSON from workers if one ever sends it.
+function isWhole(in request: gnome.GObject): boolean {
+  const headers = gnome.webkit_uri_scheme_request_get_http_headers(request);
+  if (gnome.soup_message_headers_get_one(headers, wholeMark) != null) return true;
+  const named = gnome.webkit_uri_scheme_request_get_http_method(request);
+  const method = String.from(named);
+  const uploads = method == "POST" || method == "PUT" || method == "PATCH";
+  const given = gnome.soup_message_headers_get_one(headers, "Content-Type");
+  const type = given == null ? "" : String.from(given);
+  if (type == "" && !uploads) return true;
+  if (type == "text/plain;charset=UTF-8" || type.startsWith("application/json") || type.startsWith("application/x-www-form-urlencoded")) return true;
+  const address = gnome.webkit_uri_scheme_request_get_uri(request);
+  console.error(`WebKit can't give the app what's sent to ${String.from(address)}: only text and JSON come through from a worker or a <form>. Send it with fetch from the page.`);
+  return false;
+}
+
+// Leaves the request the page makes now to be answered later: takeRequest makes
+// it the one to answer again.
+export function holdRequest(): HeldRequest {
+  return new HeldRequest({ request: copy desk().request });
+}
+
+export function takeRequest(held: HeldRequest): void {
+  let all = desk();
+  all.request = copy held.request;
+}
+
+// Answers it with what onRequest gave.
+export function respondPage(in given: PageResponse): void {
+  const asked = copy desk().request;
+  match (asked) {
+    some(request) => {
+      const bytes = gnome.g_bytes_new(given.body);
+      const response = gnome.webkit_uri_scheme_response_new(gnome.g_memory_input_stream_new_from_bytes(bytes), i64(given.body.length));
+      gnome.webkit_uri_scheme_response_set_status_or_null(response, u32(given.status), "");
+      gnome.webkit_uri_scheme_response_set_content_type(response, given.type);
+      const headers = gnome.soup_message_headers_new(gnome.SOUP_MESSAGE_HEADERS_RESPONSE);
+      const all = answerHeaders(in given);
+      for (const header of all) {
+        gnome.soup_message_headers_append(headers, header.name, header.value);
+      }
+      gnome.webkit_uri_scheme_response_set_http_headers(response, headers);
+      gnome.webkit_uri_scheme_request_finish_with_response(request, response);
+    }
+    none => {}
+  }
+}
+
 // The dev server `zapp dev` names, or "".
 export function zapp_dev_url(): String {
   const named = gnome.g_getenv("ZAPP_DEV_URL");
@@ -51,6 +148,10 @@ export function zapp_forward(in address: String): void {
   const asked = copy desk().request;
   match (asked) {
     some(request) => {
+      if (!isWhole(in request)) {
+        reply(in request, gnome.g_memory_input_stream_new(), 0, 415, "text/plain");
+        return;
+      }
       const method = gnome.webkit_uri_scheme_request_get_http_method(request);
       const asks = String.from(method);
       const message = gnome.soup_message_new(asks, address);
@@ -101,17 +202,4 @@ function session(): gnome.GObject {
       return made;
     }
   }
-}
-
-// WebKitGTK 2.52 crashes the app that asks for a body with a Blob in it, as an
-// upload has: only its other processes can read one. So in `zapp dev` a page
-// sends the bytes. shortcut: XMLHttpRequest sends a Blob without its type; add
-// it when a dev server needs it. See https://bugs.webkit.org/show_bug.cgi?id=205685
-const BYTES: String = "{const ask=globalThis.fetch,send=XMLHttpRequest.prototype.send;globalThis.fetch=async(what,how)=>{const q=new Request(what,how);if(q.method==='GET'||q.method==='HEAD'||!q.url.startsWith('zapp:'))return ask(q);return ask(q,{body:await q.arrayBuffer()})};XMLHttpRequest.prototype.send=function(body){const form=body instanceof FormData;if(!form&&!(body instanceof Blob))return send.call(this,body);const all=new Response(body);all.arrayBuffer().then((bytes)=>{if(form)this.setRequestHeader('Content-Type',all.headers.get('Content-Type'));send.call(this,bytes)})}};";
-
-internal function wholeBodies(): String {
-  if comptime (!build.release) {
-    if (zapp_dev_url() != "") return copy BYTES;
-  }
-  return "";
 }

@@ -4,7 +4,7 @@
 // is undocumented, and would open an app they turned off.
 
 import { build } from "std/build";
-import { lower } from "../shared/files.zs";
+import { lower } from "../navigation.zs";
 import { AT_LOGIN } from "../shared/login.zs";
 import native from "../shared/native.h";
 import win from "./login.h";

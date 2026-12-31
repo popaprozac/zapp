@@ -6,9 +6,9 @@ import { TextBuffer } from "std/text";
 import { Accent, Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, ImageSource, Rgb, SystemFont, TextStyle } from "../src/host.zs";
 import { Icon, Symbol } from "../src/icon.zs";
 import { Key, Shortcut } from "../src/menu.zs";
-import { NavigationTarget } from "../src/navigation.zs";
+import { hostOf, schemeOf } from "../src/navigation.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
-import { contentType, firstOf, linesOf, navigationTo, pageFile, patternOf, placeOf, schemeOf } from "../src/shared/files.zs";
+import { contentType, firstOf, linesOf, pageFile, patternOf, placeOf } from "../src/shared/files.zs";
 import { keysText, modifiersOf } from "../src/shared/keys.zs";
 import { ListedItem, isLineOf, listOf } from "../src/shared/listed.zs";
 import names from "../src/shared/names.h";
@@ -25,11 +25,6 @@ function file(address: String): String {
     some(path) => return path;
     none => return "refused";
   }
-}
-
-function hostOf(address: String): String {
-  const request = navigationTo(in address, NavigationTarget.mainFrame);
-  return copy request.host;
 }
 
 test "a page's address names a file under its folder" {
@@ -62,9 +57,7 @@ test "an address's scheme and host" {
   expect(schemeOf("C:\\Windows")).toEqual("");
   expect(schemeOf("no scheme: here")).toEqual("");
   expect(schemeOf("")).toEqual("");
-  const page = navigationTo("zapp://app/index.html", NavigationTarget.mainFrame);
-  expect(page.scheme).toEqual("zapp");
-  expect(page.host).toEqual("app");
+  expect(hostOf("zapp://app/index.html")).toEqual("app");
   expect(hostOf("https://Example.com?q")).toEqual("example.com");
   expect(hostOf("https://app:80@evil.com/") == "app").toEqual(false);
   expect(hostOf("mailto:a@b.c")).toEqual("");

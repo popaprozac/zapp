@@ -79,13 +79,13 @@ static DWORD WINAPI win_fetch_run(void *data) {
 }
 
 // Answers what a page asked with what the dev server has at `address`, once it
-// has answered.
-static inline HRESULT win_forward(LPCWSTR address, ICoreWebView2Environment *browser, ICoreWebView2WebResourceRequestedEventArgs *asked) {
+// has answered. `waits` is NULL while WebView2 still tells of the request.
+static inline HRESULT win_forward(LPCWSTR address, ICoreWebView2Environment *browser, ICoreWebView2WebResourceRequestedEventArgs *asked, ICoreWebView2Deferral *waits) {
   ICoreWebView2WebResourceRequest *request = NULL;
-  ICoreWebView2Deferral *waits = NULL;
   HRESULT made = asked->lpVtbl->get_Request(asked, &request);
   if (FAILED(made)) return made;
-  if (FAILED(made = asked->lpVtbl->GetDeferral(asked, &waits))) {
+  if (waits) waits->lpVtbl->AddRef(waits);
+  else if (FAILED(made = asked->lpVtbl->GetDeferral(asked, &waits))) {
     win_release(request);
     return made;
   }
@@ -121,6 +121,7 @@ static inline HRESULT win_forward(LPCWSTR address, ICoreWebView2Environment *bro
 
   IStream *body = NULL;
   request->lpVtbl->get_Content(request, &body);
+  if (body) body->lpVtbl->Seek(body, (LARGE_INTEGER){ 0 }, STREAM_SEEK_SET, NULL);   // onRequest has read it, where there is one
   for (ULONG read = 1; body && read; f->size += read) {
     f->body = realloc(f->body, f->size + 65536);
     if (FAILED(body->lpVtbl->Read(body, f->body + f->size, 65536, &read))) read = 0;

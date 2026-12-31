@@ -6,6 +6,8 @@ import math from "std/math";
 import { Once, OnceLifetime, OnceState } from "std/sync";
 import { Animation, Curve } from "../host.zs";
 import { Swing } from "../motion.zs";
+import { appOrigin, originOf } from "../navigation.zs";
+import { PageHeader, PageRequest, PageResponse, answerHeaders, requestFor } from "../requests.zs";
 import names from "../shared/names.h";
 import { refusal } from "../shared/files.zs";
 import host from "./pages.h";
@@ -39,7 +41,9 @@ class WindowsPage {
   readonly clear: boolean;   // the window's own background shows in place of that
   readonly tools: boolean;
   readonly pinch: boolean;
-  address: String;
+  readonly own: String;      // the app's startScript, "" for none
+  home: String;              // the origin whose messages and dialogs count
+  address: String;           // "" until a web site's is known
   start: String;             // the document-start script
   startId: String;           // and WebView2's id for it, "" before there is one
   going: String;             // what it loads
@@ -70,6 +74,14 @@ struct Question {
   waits: WebView2.ICoreWebView2Deferral;
 }
 
+// What a page asks for at zapp://app.
+export struct HeldRequest {
+  args: WebView2.ICoreWebView2WebResourceRequestedEventArgs;
+  waits: WebView2.ICoreWebView2Deferral | null;   // once it's answered later
+  page: WindowsPage;
+  address: String;
+}
+
 // What every page shares.
 class Browsers {
   pages: Array<WindowsPage>;
@@ -78,8 +90,7 @@ class Browsers {
   count: i32;                // how many times it was started
   alone: i32;                // how many pages in memory there have been
   waits: i32;                // closed ones whose profile isn't deleted yet
-  asked: Option<WebView2.ICoreWebView2WebResourceRequestedEventArgs>;   // the request zapp_answer is for
-  missing: boolean;          // and the app has no file for it
+  asked: Option<HeldRequest>;   // the request to answer now
   questions: Array<Question>;
   life: Option<OnceLifetime<Browsers>>;   // its own: it stays for as long as the app runs
 }
@@ -91,7 +102,7 @@ function browsers(): Browsers {
 }
 
 function openBrowsers(): void {
-  const made = new Browsers({ pages: Array<WindowsPage>(), environment: null, started: false, count: 0, alone: 0, waits: 0, asked: Option.none, missing: false, questions: Array<Question>(), life: Option.none });
+  const made = new Browsers({ pages: Array<WindowsPage>(), environment: null, started: false, count: 0, alone: 0, waits: 0, asked: Option.none, questions: Array<Question>(), life: Option.none });
   let kept = made;
   kept.life = Option.some(root.initialize(move made));
   host.win_page_listen((what, window, view, first, second) => heard(what, window, view, first, second));
@@ -210,8 +221,9 @@ function show(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller
   report("set a page up", attempt settle(page, controller, core));
   try listen(page, controller, core);
   begin(page);
+  if (page.own != "") try core.AddScriptToExecuteOnDocumentCreated(page.own, (status, id) => {});
   const wanted = host.win_page_made(page.window, page.view, 1) != 0;
-  try core.Navigate(page.address);
+  if (page.address != "") try core.Navigate(page.address);
   if (wanted) try controller.MoveFocus(FOCUS_FROM_APP);
 }
 
@@ -260,10 +272,10 @@ function begin(page: WindowsPage): void {
 
 function listen(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller, in core: WebView2.ICoreWebView2): void throws WebView2.HRESULT {
   // Only the top document's messages come here; an iframe's don't. They count
-  // only while it's the app's own.
+  // only while it's the page's own.
   try core.add_WebMessageReceived(move (sender, args): void throws WebView2.HRESULT => {
     const source = try args.get_Source();
-    if (!source.startsWith("zapp://app/")) return;
+    if (originOf(in source) != page.home) return;
     const text = try args.TryGetWebMessageAsString();
     host.win_page_says(names.ZAPP_MESSAGE, page.window, page.view, text);
   });
@@ -305,7 +317,7 @@ function navigated(page: WindowsPage, in args: WebView2.ICoreWebView2NavigationC
     return;
   }
   const error = try args.get_WebErrorStatus();
-  if (error == STOPPED) return;   // another took its place, or navigationPolicy sent it elsewhere
+  if (error == STOPPED) return;   // another took its place, or the page's rules sent it elsewhere
   // WebView2 doesn't say which status a zapp:// address was answered with.
   const reason = page.missing ? refusal(404) : error == 0 ? "The answer was an error." : `WebView2 couldn't load it, error ${error}.`;
   host.win_page_says(names.ZAPP_UNLOADED, page.window, page.view, reason);
@@ -316,17 +328,14 @@ function requested(page: WindowsPage, in args: WebView2.ICoreWebView2WebResource
   const address = try request.get_Uri();
   let all = browsers();
   const before = copy all.asked;
-  all.asked = Option.some(copy args);
-  all.missing = false;
+  all.asked = Option.some(HeldRequest({ args: copy args, waits: null, page: page, address: copy address }));
   host.win_page_told(names.ZAPP_REQUEST, page.window, page.view, 0, address);
   answerPage("", "text/plain");   // if nothing answered
   all.asked = before;
-  let own = page;
-  if (all.missing && address == page.going) own.missing = true;
 }
 
 // The request being told, which gets one answer.
-function takeAsked(): Option<WebView2.ICoreWebView2WebResourceRequestedEventArgs> {
+function takeAsked(): Option<HeldRequest> {
   let all = browsers();
   const asked = copy all.asked;
   all.asked = Option.none;
@@ -340,26 +349,128 @@ export function answerPage(in path: String, in type: String): void {
   const environment = all.environment;
   if (environment == null) return;
   match (takeAsked()) {
-    some(asked) => report("answer a page", attempt answer(environment, asked, in path, in type));
+    some(asked) => report("answer a page", attempt answer(environment, in asked, in path, in type));
     none => {}
   }
 }
 
-function answer(in environment: WebView2.ICoreWebView2Environment, in asked: WebView2.ICoreWebView2WebResourceRequestedEventArgs, in path: String, in type: String): void throws WebView2.HRESULT {
+function answer(in environment: WebView2.ICoreWebView2Environment, in asked: HeldRequest, in path: String, in type: String): void throws WebView2.HRESULT {
   const headers = `Content-Type: ${type}`;
   const opened = path == "" ? Option<WebView2.IStream>.none : fileAt(in path);
   match (opened) {
     some(file) => {
       const found = try environment.CreateWebResourceResponse(file, 200, "OK", headers);
-      try asked.put_Response(found);
+      try give(in asked, found);
     }
     none => {
-      let all = browsers();
-      all.missing = true;
+      let page = asked.page;
+      if (asked.address == page.going) page.missing = true;
       const missing = try environment.CreateWebResourceResponse(null, 404, "Not Found", headers);
-      try asked.put_Response(missing);
+      try give(in asked, missing);
     }
   }
+}
+
+function give(in asked: HeldRequest, in response: WebView2.ICoreWebView2WebResourceResponse): void throws WebView2.HRESULT {
+  try asked.args.put_Response(response);
+  const waits = asked.waits;
+  if (waits != null) try waits.Complete();
+}
+
+// What the page asks now, for onRequest; its body is askedBody's.
+export function askedRequest(in address: String): PageRequest {
+  let method = "";
+  let headers = Array<PageHeader>();
+  const asked = copy browsers().asked;
+  match (in asked) {
+    some(held) => report("read what a page asks", attempt readRequest(in held, inout method, inout headers));
+    none => {}
+  }
+  return requestFor(in address, method, headers, Array<u8>());
+}
+
+function readRequest(in held: HeldRequest, inout method: String, inout headers: Array<PageHeader>): void throws WebView2.HRESULT {
+  const request = try held.args.get_Request();
+  method = try request.get_Method();
+  const all = try request.get_Headers();
+  const each = try all.GetIterator();
+  let more = try each.get_HasCurrentHeader();
+  while (more) {
+    let name = "";
+    let value = "";
+    const read = each.GetCurrentHeader(out name, out value);
+    if (read < 0) throw read;
+    headers.push(PageHeader({ name: name, value: value }));
+    more = try each.MoveNext();
+  }
+}
+
+export function askedBody(): Option<Array<u8>> {
+  let body = Array<u8>();
+  const asked = copy browsers().asked;
+  match (in asked) {
+    some(held) => match (attempt readBody(in held, inout body)) {
+      success => return Option.some(body);
+      failure(status) => host.win_page_failed("read what a page sends", status);
+    }
+    none => {}
+  }
+  return Option.none;
+}
+
+function readBody(in held: HeldRequest, inout body: Array<u8>): void throws WebView2.HRESULT {
+  const request = try held.args.get_Request();
+  const content = try request.get_Content();
+  if (content == null) return;
+  let room = Array<u8>();
+  room.appendRepeated(0, 65536);
+  let got = host.win_page_read(content, inout room);
+  while (got > 0) {
+    body.append(room.slice(0, usize(got)));
+    got = host.win_page_read(content, inout room);
+  }
+}
+
+// Leaves the request the page makes now to be answered later: takeRequest makes
+// it the one to answer again.
+export function holdRequest(): Option<HeldRequest> {
+  match (takeAsked()) {
+    some(asked) => {
+      let held = asked;
+      match (attempt held.args.GetDeferral()) {
+        success(waits) => held.waits = copy waits;
+        failure(status) => return Option.none;
+      }
+      return Option.some(held);
+    }
+    none => return Option.none;
+  }
+}
+
+export function takeRequest(held: Option<HeldRequest>): void {
+  let all = browsers();
+  all.asked = held;
+}
+
+// Answers it with what onRequest gave.
+export function respondPage(in given: PageResponse): void {
+  const environment = browsers().environment;
+  if (environment == null) return;
+  match (takeAsked()) {
+    some(asked) => report("answer a page", attempt respond(environment, in asked, in given));
+    none => {}
+  }
+}
+
+function respond(in environment: WebView2.ICoreWebView2Environment, in asked: HeldRequest, in given: PageResponse): void throws WebView2.HRESULT {
+  let lines = "";
+  const headers = answerHeaders(in given);
+  for (const header of headers) {
+    lines = `${lines}${header.name}: ${header.value}\r\n`;
+  }
+  const content = host.win_page_stream(given.body);   // also when it's empty: a fetch fails without one
+  const response = try environment.CreateWebResourceResponse(content, given.status, "OK", lines);
+  try give(in asked, response);
 }
 
 function fileAt(in path: String): Option<WebView2.IStream> {
@@ -375,13 +486,16 @@ export function forwardPage(in address: String): void {
   const environment = all.environment;
   if (environment == null) return;
   match (takeAsked()) {
-    some(asked) => report("ask the dev server", attempt host.win_forward(address, environment, asked));
+    some(asked) => {
+      const status = host.win_forward(address, environment, asked.args, asked.waits);
+      if (status < 0) host.win_page_failed("ask the dev server", status);
+    }
     none => {}
   }
 }
 
-// WebView2's own dialogs are cut off by a narrow page. Only the app's own pages
-// get one; another gets the answer a dismissed dialog gives.
+// WebView2's own dialogs are cut off by a narrow page. Only the page's own
+// origin gets one; another site gets the answer a dismissed dialog gives.
 function scriptAsks(page: WindowsPage, in args: WebView2.ICoreWebView2ScriptDialogOpeningEventArgs): void throws WebView2.HRESULT {
   const kind = try args.get_Kind();
   if (kind == BEFORE_UNLOAD) {   // macOS doesn't ask about it either
@@ -389,7 +503,7 @@ function scriptAsks(page: WindowsPage, in args: WebView2.ICoreWebView2ScriptDial
     return;
   }
   const source = try args.get_Uri();
-  if (!source.startsWith("zapp://app/")) return;
+  if (originOf(in source) != page.home) return;
   const message = try args.get_Message();
   const start = try args.get_DefaultText();
   const waits = try args.GetDeferral();
@@ -444,7 +558,7 @@ function ended(page: WindowsPage, which: i32): void {
 
 // What the app does with a page
 
-export function openPage(window: i32, view: i32, in address: String, in start: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, clear: i32, tools: i32, pinch: i32): void {
+export function openPage(window: i32, view: i32, in address: String, in start: String, in own: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, clear: i32, tools: i32, pinch: i32): void {
   if (root.state() == OnceState.empty) openBrowsers();
   let all = browsers();
   let kept = copy store;
@@ -452,11 +566,28 @@ export function openPage(window: i32, view: i32, in address: String, in start: S
     all.alone = all.alone + 1;
     kept = `alone-${host.win_page_process()}-${all.alone}`;
   }
-  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, clear: clear != 0, tools: tools != 0, pinch: pinch != 0, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, shown: 1, fade: Option.none, opening: false, closed: false, over: false, browser: 0, controller: null, core: null });
+  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, clear: clear != 0, tools: tools != 0, pinch: pinch != 0, own: copy own, home: copy appOrigin, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, shown: 1, fade: Option.none, opening: false, closed: false, over: false, browser: 0, controller: null, core: null });
   all.pages.push(page);
   fade(page, 0, names.ZAPP_LINEAR);   // what it's in may be faint
   startBrowser();
   open(page);
+}
+
+// Has the page load `address`, a web site's: messages and dialogs count from
+// its pages at `home`.
+export function showInPage(window: i32, view: i32, in home: String, in address: String, in start: String): void {
+  match (pageAt(window, view)) {
+    some(page) => {
+      let own = page;
+      own.home = copy home;
+      own.address = copy address;
+      own.start = copy start;
+      begin(page);
+      const core = page.core;
+      if (core != null) report("load a page", attempt core.Navigate(address));   // else show does
+    }
+    none => {}
+  }
 }
 
 export function setPageStart(window: i32, view: i32, in start: String): void {

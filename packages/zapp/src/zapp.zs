@@ -110,6 +110,8 @@ export {
   WindowBackground,
   WindowsMaterial,
 } from "./host.zs";
+export { NavigationPolicy, NavigationRequest } from "./navigation.zs";
+export { PageHeader, PageRequest, PageResponse } from "./requests.zs";
 export { Controls, Theme } from "./theme.zs";
 export { Icon, Symbol } from "./icon.zs";
 export { Dock, Tray } from "./tray.zs";

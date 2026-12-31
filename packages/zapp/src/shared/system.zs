@@ -25,10 +25,13 @@ export { answerOf, askOf, postScript } from "../windows/page.zs";
 export { answerOf, askOf, postScript } from "../linux/page.zs";
 
 @if(target.windows)
-export { actOnPage, answerPage, askPage, forwardPage, openPage, runInPage, setPageStart, zoomPage } from "../windows/pages.zs";
+export { actOnPage, answerPage, askedBody, askedRequest, askPage, forwardPage, holdRequest, openPage, respondPage, runInPage, setPageStart, showInPage, takeRequest, zoomPage } from "../windows/pages.zs";
 
 @if(target.linux)
-export { zapp_page_act as actOnPage, zapp_answer as answerPage, zapp_page_ask as askPage, zapp_forward as forwardPage, zapp_page as openPage, zapp_page_script as runInPage, zapp_page_start as setPageStart, zapp_page_zoom as zoomPage } from "../linux/native.zs";
+export { zapp_page_act as actOnPage, zapp_answer as answerPage, zapp_page_ask as askPage, zapp_forward as forwardPage, zapp_page as openPage, zapp_page_script as runInPage, zapp_page_show as showInPage, zapp_page_start as setPageStart, zapp_page_zoom as zoomPage } from "../linux/native.zs";
+
+@if(target.linux)
+export { askedBody, askedRequest, holdRequest, respondPage, takeRequest } from "../linux/answers.zs";
 
 @if(target.windows)
 export { deleteUpdateFolder, download, prepareUpdate, readListing, replaceApp, updateFolder, updateSource } from "../windows/updates.zs";

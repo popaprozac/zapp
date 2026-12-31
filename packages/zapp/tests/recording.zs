@@ -1516,6 +1516,10 @@ export class RecordingWindow implements NativeWindow {
     this.hooks.push(Hook({ event: "ended", view: view.index, run: ended }));
   }
 
+  function showSite(view: ViewId, in url: String): void {
+    this.record(`site ${view.index}: ${url}`);
+  }
+
   function setPageLoads(inout this, view: ViewId, loaded: @thread(main) () => void, failed: @thread(main) (in reason: String) => void): void {
     this.pageLoads.push(new PageLoads({ view: view.index, loaded: loaded, failed: failed }));
   }

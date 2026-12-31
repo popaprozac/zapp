@@ -42,6 +42,9 @@ static inline GBytes *g_bytes_new_embedded(const char *path) {
 }`,
     "(in path: _): _ | null { owned; }",
   ],
+  // A buffer, which is a bare pointer in C.
+  g_bytes_new: ["GBytes *g_bytes_new(const void *data, size_t size);", "(in data: _, size: _): _ { owned; project bytes: Slice<u8> { data data; length size; } }"],
+  g_input_stream_read: ["ssize_t g_input_stream_read(GObject *stream, void *buffer, size_t count, GObject *cancellable, GError **error);", "(in stream: _, inout buffer: _, count: _, cancellable: null, error: null): _ { project inout room: Slice<u8> { data buffer; length count; } }"],
   g_ascii_strtod: ["double g_ascii_strtod(const char *text, void **end);", "(in text: _, end: null): _;"],
   // Its fields. Z would take a struct it can see by value, and this one has a text.
   g_error_get_code: ["typedef struct { uint32_t domain; int32_t code; const char *message; } gnome_error;\nstatic inline int32_t g_error_get_code(const GError *error) { return ((const gnome_error *)error)->code; }", "(in error: _): _;"],

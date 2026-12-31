@@ -7,7 +7,9 @@ import { Frame, Insets, Measure, Position, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
 import { Icon, Symbol } from "./icon.zs";
 import { Menu, MenuItem, Shortcut } from "./menu.zs";
+import { NavigationPolicy, NavigationRequest } from "./navigation.zs";
 import { NotificationClick } from "./platform.zs";
+import { PageRequest, PageResponse } from "./requests.zs";
 
 @thread(main)
 export trait Host {
@@ -263,7 +265,10 @@ export enum ToolbarKind {
 
 // What a page is made with: a WebView's options.
 export struct PageSpec {
-  entry: String;                   // "web/index.html", never a URL
+  entry: String;                   // "web/index.html", never a URL; "" for a web site, which showSite says
+  startScript: Option<String>;     // runs before each page's own
+  asks: Option<@thread(main) (in going: NavigationRequest) => NavigationPolicy>;
+  answers: Option<@thread(main) async (in request: PageRequest) => Option<PageResponse>>;
   inspectable: boolean;
   pinchToZoom: boolean;
   underPageColor: Option<Color>;
@@ -299,6 +304,12 @@ export enum ScriptAnswer {
 // so the platform gets back one string either way.
 export function scriptBody(in script: String): String {
   return `try {\n  const value = await (async () => {\n${script}\n  })();\n  return "=" + (JSON.stringify(value) ?? "null");\n} catch (error) {\n  return "!" + String(error);\n}`;
+}
+
+// A WebView's startScript as each document runs it: in a block of its own, and
+// not in an iframe.
+export function startBody(in script: String): String {
+  return `if (self === top) {\n${script}\n}`;
 }
 
 // Answers once the page has drawn, or at once in a document that isn't on
@@ -781,6 +792,8 @@ export trait NativeWindow {
   // Calls `ended` when a WebView's web process ends (it crashed, or the
   // system reclaimed it), in place of loading the page again.
   function setProcessEnded(inout this, view: ViewId, ended: @thread(main) () => void): void;
+  // Has a WebView made without an entry load the web site at `url`, or another.
+  function showSite(view: ViewId, in url: String): void;
   // Calls `loaded` each time a WebView's page has loaded, and `failed` with
   // why when one couldn't start or couldn't load.
   function setPageLoads(inout this, view: ViewId, loaded: @thread(main) () => void, failed: @thread(main) (in reason: String) => void): void;
