@@ -72,4 +72,9 @@ bun test ./tests
 
 ## Platforms
 
-It has only been tried on macOS.
+Tried on macOS, Windows 11 and Ubuntu 26.04, the last two on ARM.
+
+- **Windows:** a double click on a room opens its window behind the main one.
+  Return opens it in front.
+- **Ubuntu:** the reactions need an emoji font, such as `fonts-noto-color-emoji`.
+  Without one, most show as empty boxes.
