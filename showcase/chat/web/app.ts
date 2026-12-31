@@ -1,12 +1,13 @@
-// The open room's messages. This page also carries the connection: it passes
-// each event to Z, and draws only what Z's signals say.
-import { connect as connectBridge } from "@zapp/client";
+// A window's room: its messages, drawn from only what Z says. The main window's
+// page, main.ts, has the connection too.
+import { connect } from "@zapp/client";
 import type { OpenRoom, Outgoing, PageChange } from "../zapp.gen.d.ts";
 import { EMOJI, type Message, type Reaction } from "../protocol.ts";
-import { connect } from "./connection.ts";
 import { continues, sameDay } from "./groups.ts";
 
-const zapp = connectBridge("chat");   // the Bridge named "chat" in page.zx
+// The Bridge in page.zx: "room" in a room's own window. The main window's is
+// "main", which has all that "room" has.
+const zapp = connect(document.body.dataset.bridge as "room");
 const scroller = document.querySelector<HTMLElement>("main")!;
 const list = document.querySelector<HTMLElement>("#messages")!;
 const waiting = document.querySelector<HTMLElement>("#waiting")!;
@@ -256,14 +257,17 @@ zapp.channels.messages.listen((change: PageChange) => {
   const newer: Message[] = [];
   const first = shown[0]?.id ?? 0;
   const last = shown.at(-1)?.id ?? change.after;
-  const next = change.messages.some(({ id }) => id > last) && (change.after === last || indexOf(change.after) >= 0);
+  // Only those that touch what's shown, with none left out between them.
+  const has = (id: number) => change.messages.some((message) => message.id === id);
+  const next = change.after === last || indexOf(change.after) >= 0 || has(last);
+  const back = change.before === first || has(first);
   for (const message of change.messages) {
     const index = indexOf(message.id);
     if (index >= 0) {
       shown[index] = message;
       holdPlace(() => redraw(index));
     } else if (message.id > last && next) newer.push(message);
-    else if (message.id < first) older.push(message);
+    else if (message.id < first && back) older.push(message);
   }
   if (older.length > 0) {
     holdPlace(() => {
@@ -276,7 +280,7 @@ zapp.channels.messages.listen((change: PageChange) => {
     const start = shown.length;
     shown.push(...newer);
     list.append(...newer.map((message, i) => row(shown[start + i - 1], message, me)));
-    atEnd = change.newest;
+    atEnd = change.before === 0;
     if (asking === "newer") asking = "";
   }
   if (older.length > 0 || change.messages.length === 0 || change.reset) {
@@ -303,9 +307,4 @@ zapp.signals.offline.subscribe((is) => {
   document.body.classList.toggle("offline", is);
 });
 
-const connection = connect({
-  heard: (event) => void zapp.commands.heard(event).catch((error) => console.error("Z refused an event:", error)),
-  lost: () => void zapp.commands.lost({}),
-});
-zapp.channels.outgoing.listen((ask) => connection.send(ask));
 void zapp.commands.ready({});   // what's open already, after a reload

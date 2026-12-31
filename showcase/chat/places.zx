@@ -1,9 +1,11 @@
 @thread(main);
 
 // The sidebar: the rooms, and the people to write to, with what's unread.
+// A double click or Return opens one in a window of its own.
 import { Align, Insets, Length, Style } from "layout";
 import { Box, Color, Column, Font, List, Row, Show, Spacer, Text, TextStyle, View } from "zapp";
 import { Badge } from "zapp/components";
+import { openWindow } from "zapp/window";
 import { Chat, Place } from "./chat.zs";
 
 const ROW: f32 = 28;
@@ -23,6 +25,7 @@ export function Places(props: PlacesProps): View {
         key={(in place) => copy place.id}
         rowHeight={ROW}
         selection={chat.groupRow}
+        onOpen={(in id) => openWindow("room", copy id)}
         style={(): Style => {
           const all = rooms.get();
           return Style({ width: Length.grow(1), height: Length.fixed(ROW * f32(all.length)) });
@@ -31,7 +34,7 @@ export function Places(props: PlacesProps): View {
         {place => placeRow(place, false)}
       </List>
       {heading("People")}
-      <List<Place> items={chat.people} key={(in place) => copy place.id} rowHeight={ROW} selection={chat.personRow}>
+      <List<Place> items={chat.people} key={(in place) => copy place.id} rowHeight={ROW} selection={chat.personRow} onOpen={(in id) => openWindow("room", copy id)}>
         {place => placeRow(place, true)}
       </List>
     </Column>

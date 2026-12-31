@@ -1,7 +1,7 @@
-// The app's state: the rooms and people, their messages, which one is open,
-// what's unread, and what's waiting to be sent. Events go in; the sidebar and
-// the message box follow the signals here, and the page gets each change to the
-// open room's messages.
+// The app's state: the rooms and people, their messages, what's unread and
+// what's waiting to be sent, and which room each window shows. Events go in; the
+// sidebar and the message boxes follow the signals here, and each window's page
+// gets each change to its room's messages.
 import { Signal } from "signals";
 import { signal, watch } from "zapp";
 import { Channel } from "zapp/bridge";
@@ -100,7 +100,7 @@ export struct Outgoing {
   problem: String;   // why it wasn't sent, "" while it's on its way
 }
 
-// The open room. No name before the first welcome.
+// The room a window shows. No name before the first welcome.
 export struct OpenRoom {
   id: String;
   name: String;
@@ -117,7 +117,7 @@ export struct PageChange {
   messages: Array<Message>;
   more: boolean;             // there are older ones than these
   after: i32;                // the message just before these, 0 for none here
-  newest: boolean;           // the room's last message is one of these
+  before: i32;               // the message just after these, 0 for none
 }
 
 // A row in the sidebar.
@@ -128,24 +128,41 @@ export struct Place {
   unread: i32;
 }
 
+// A message for the user that they haven't seen: from a person, or with their
+// name in it.
+export struct Notice {
+  room: String;    // the room's id
+  title: String;
+  body: String;
+}
+
 const OFFLINE = "The server didn't answer.";
 const PAGE: usize = 100;   // the most messages given to the page at once
 
-// All about one room or person.
+// All about one room or person. Its message box is here too, so a room open in
+// two windows has the same draft in both.
 @thread(main)
-class Talk {
+export class Talk {
   room: Room;
   messages: Array<Message>;   // oldest first, none left out between them
   more: boolean;              // the server has older ones
   asked: boolean;             // for those, and no answer yet
   read: i32;                  // the last message seen, by id
   unread: i32;
-  draft: String;              // what's typed, kept here while another room is open
-  editing: i32;               // the message the draft is new text for, 0 for none
-  kept: String;               // the draft from before that
-  saving: String;             // the key of the edit on its way, "" for none
-  sent: String;               // its text
-  problem: String;            // why the edit wasn't saved
+  calls: i32;                 // those of the unread that are for the user
+  draft: Signal<String>;
+  editing: Signal<i32>;       // the message the draft is new text for, 0 for none
+  saving: Signal<String>;     // the key of the edit on its way, "" for none
+  problem: Signal<String>;    // why the edit wasn't saved
+  kept: String;               // the draft from before the edit
+  sent: String;               // the text of the edit on its way
+
+  static function create(room: Room): Talk {
+    return new Talk({
+      room: room, messages: Array<Message>(), more: false, asked: false, read: 0, unread: 0, calls: 0,
+      draft: signal(""), editing: signal(i32(0)), saving: signal(""), problem: signal(""), kept: "", sent: "",
+    });
+  }
 
   function lastId(): i32 {
     return this.messages.length == 0 ? 0 : this.messages[this.messages.length - 1].id;
@@ -162,39 +179,64 @@ class Talk {
     }
     return low < this.messages.length && this.messages[low].id == id ? low : this.messages.length;
   }
+
+  // Back to the draft from before the edit.
+  function endEdit(inout this): void {
+    this.draft.set(copy this.kept);
+    this.kept = "";
+    this.editing.set(0);
+    this.saving.set("");
+    this.problem.set("");
+  }
+}
+
+// A window on a room.
+@thread(main)
+export class Pane {
+  room: String;               // its id, "" before there are any
+  own: boolean;               // the window is that room's own, not the main one
+  active: boolean;            // it has the keyboard, so the user sees what comes
+  wanted: i32;                // its page waits for messages before this one, 0 for none
+  open: Signal<OpenRoom>;
+  typing: Signal<boolean>;    // the message box has the keyboard
+  page: Channel<PageChange>;  // what its page has to show
+
+  static function create(room: String, own: boolean): Pane {
+    return new Pane({
+      room: room, own: own, active: false, wanted: 0,
+      open: signal(OpenRoom({ id: "", name: "", me: "", waiting: Array<Outgoing>() })), typing: signal(false), page: new Channel<PageChange>(),
+    });
+  }
 }
 
 @thread(main)
 export class Chat {
-  open: Signal<OpenRoom>;
+  main: Pane;                           // the main window, where the sidebar picks the room
   offline: Signal<boolean>;
   groups: Signal<Array<Place>>;
   people: Signal<Array<Place>>;
   groupRow: Signal<Option<String>>;     // the sidebar lists' selections: a list
   personRow: Signal<Option<String>>;    // clears its own when its room isn't open
-  draft: Signal<String>;                // the message box, for the open room
-  typing: Signal<boolean>;              // it has keyboard focus
-  editing: Signal<i32>;
-  saving: Signal<boolean>;
-  problem: Signal<String>;
-  page: Channel<PageChange>;                // what the page has to show
+  calls: Signal<i32>;                   // the messages for the user in every room, not seen
   outgoing: Channel<Ask>;               // what the connection has to send
+  notices: Channel<Notice>;             // the newest message for the user in a room
+  seen: Channel<String>;                // a room whose notice is out of date, by id
+  panes: Array<Pane>;                   // the main window's first
   talks: Array<Talk>;
   waiting: Array<Outgoing>;             // every room's, oldest first
-  wanted: i32;                          // the page waits for messages before this one, 0 for none
-  picked: String;                       // the open room's id
+  connected: boolean;                   // not offline; a signal's value changes only later
   me: String;
   session: i32;
   count: i32;                           // of messages and edits sent, for their keys
 
   // Call it once, after App.create().
   static function create(): Chat {
+    const main = Pane.create("", false);
     const chat = new Chat({
-      open: signal(OpenRoom({ id: "", name: "", me: "", waiting: Array<Outgoing>() })), offline: signal(false),
-      groups: signal(Array<Place>()), people: signal(Array<Place>()), groupRow: signal(Option<String>.none), personRow: signal(Option<String>.none),
-      draft: signal(""), typing: signal(false), editing: signal(i32(0)), saving: signal(false), problem: signal(""),
-      page: new Channel<PageChange>(), outgoing: new Channel<Ask>(),
-      talks: Array<Talk>(), waiting: Array<Outgoing>(), wanted: 0, picked: "", me: "", session: 0, count: 0,
+      main: main, offline: signal(false),
+      groups: signal(Array<Place>()), people: signal(Array<Place>()), groupRow: signal(Option<String>.none), personRow: signal(Option<String>.none), calls: signal(i32(0)),
+      outgoing: new Channel<Ask>(), notices: new Channel<Notice>(), seen: new Channel<String>(),
+      panes: Array<Pane>(main), talks: Array<Talk>(), waiting: Array<Outgoing>(), connected: true, me: "", session: 0, count: 0,
     });
     // Picking a row opens its room.
     const groupRow = chat.groupRow;
@@ -215,47 +257,86 @@ export class Chat {
   private function choose(inout this, row: Option<String>, direct: boolean): void {
     match (row) {
       some(id) => {
-        if (id != this.picked) this.pick(id);
+        if (id != this.main.room) this.pick(id);
       }
       none => {
-        const index = this.openIndex();
+        const index = this.paneIndex(this.main);
         if (index < this.talks.length && this.talks[index].room.direct == direct) this.showRow();
       }
     }
   }
 
-  // Opens a room. Each keeps its own draft, so none is sent to someone else.
+  // Opens a room in the main window. Before the first welcome, it's the one to
+  // open then.
   function pick(inout this, id: String): void {
-    const before = this.openIndex();
-    if (before < this.talks.length) {
-      let left = this.talks[before];
-      left.draft = this.draft.peek();
-    }
-    this.picked = id;
+    let main = this.main;
+    main.room = id;
     this.showRow();
-    this.showBox();
     this.showOpen();
+    this.look(main);
+    this.showPage(main);
+  }
+
+  // A room's own window opened.
+  function openPane(inout this, id: String): Pane {
+    const pane = Pane.create(id, true);
+    this.panes.push(pane);
+    this.showOpen();
+    return pane;
+  }
+
+  function closePane(inout this, in id: String): void {
+    let kept = Array<Pane>();
+    for (const pane of this.panes) {
+      if (!pane.own || pane.room != id) kept.push(pane);
+    }
+    this.panes = kept;
+  }
+
+  // A window got the keyboard, or lost it.
+  function focus(inout this, one: Pane, active: boolean): void {
+    let pane = one;
+    pane.active = active;
+    this.look(pane);
+  }
+
+  // The user sees what's in the window, if it's the one they're in.
+  private function look(inout this, pane: Pane): void {
+    const index = this.paneIndex(pane);
+    if (!pane.active || index >= this.talks.length) return;
+    const talk = this.talks[index];
+    this.see(talk);
+  }
+
+  private function see(inout this, one: Talk): void {
+    let talk = one;
+    talk.read = talk.lastId();
+    if (talk.unread == 0) return;
+    talk.unread = 0;
+    const id = copy talk.room.id;
+    if (talk.calls > 0) this.seen.post(in id);
+    talk.calls = 0;
     this.showPlaces();
-    this.showPage();
   }
 
-  // Whether there's something to send, and somewhere.
-  function canSend(): boolean {
-    const text = this.draft.get();
-    const { id } = this.open.get();
-    return id != "" && !this.saving.get() && !isBlank(in text);
+  // The room with this id, for its message box. An empty one if it's gone.
+  function talk(in id: String): Talk {
+    const index = this.find(in id);
+    if (index < this.talks.length) return this.talks[index];
+    return Talk.create(Room({ id: "", name: "", direct: false, online: false }));
   }
 
-  // Sends the draft to the open room, or saves the edit.
-  function send(inout this): void {
-    const text = this.draft.peek();
-    if (this.picked == "" || isBlank(in text)) return;
-    if (this.editing.peek() != 0) {
-      this.save(text);
+  // Sends the draft to the room, or saves the edit.
+  function send(inout this, one: Talk): void {
+    let talk = one;
+    const text = talk.draft.peek();
+    if (isBlank(in text)) return;
+    if (talk.editing.peek() != 0) {
+      this.save(talk, text);
       return;
     }
-    const message = Outgoing({ key: this.nextKey(), room: copy this.picked, text: text, problem: this.offline.peek() ? OFFLINE : "" });
-    this.draft.set("");
+    const message = Outgoing({ key: this.nextKey(), room: copy talk.room.id, text: text, problem: this.connected ? "" : OFFLINE });
+    talk.draft.set("");
     this.deliver(in message);
     this.waiting.push(message);
     this.showOpen();
@@ -267,7 +348,7 @@ export class Chat {
     let index: usize = 0;
     while (index < this.waiting.length) {
       if (this.waiting[index].key == key) {
-        this.waiting[index].problem = this.offline.peek() ? OFFLINE : "";
+        this.waiting[index].problem = this.connected ? "" : OFFLINE;
         this.deliver(in this.waiting[index]);
       }
       index = index + 1;
@@ -286,84 +367,76 @@ export class Chat {
   }
 
   // Puts one of the user's messages in the message box, to change it.
-  function edit(inout this, id: i32): void {
-    const index = this.openIndex();
+  function edit(pane: Pane, id: i32): void {
+    const index = this.paneIndex(pane);
     if (index >= this.talks.length) return;
     let talk = this.talks[index];
     const at = talk.indexOf(id);
-    if (at >= talk.messages.length || talk.messages[at].author != this.me || talk.saving != "") return;
-    if (talk.editing == 0) talk.kept = this.draft.peek();
-    talk.editing = id;
-    talk.problem = "";
-    talk.draft = copy talk.messages[at].text;
-    this.showBox();
-    this.typing.set(true);
-  }
-
-  function cancelEdit(inout this): void {
-    const index = this.openIndex();
-    if (index >= this.talks.length || this.talks[index].editing == 0) return;
-    endEdit(this.talks[index]);
-    this.showBox();
+    if (at >= talk.messages.length || talk.messages[at].author != this.me || talk.saving.peek() != "") return;
+    if (talk.editing.peek() == 0) talk.kept = talk.draft.peek();
+    talk.editing.set(id);
+    talk.problem.set("");
+    talk.draft.set(copy talk.messages[at].text);
+    pane.typing.set(true);
   }
 
   // The box keeps the new text until the server has it, so none is lost.
-  private function save(inout this, text: String): void {
-    const index = this.openIndex();
-    if (index >= this.talks.length) return;
-    let talk = this.talks[index];
-    if (talk.saving != "") return;
-    talk.draft = copy text;
+  private function save(inout this, one: Talk, text: String): void {
+    let talk = one;
+    if (talk.saving.peek() != "") return;
+    const offline = !this.connected;
+    talk.problem.set(offline ? OFFLINE : "");
+    if (offline) return;
     talk.sent = copy text;
-    talk.problem = this.offline.peek() ? OFFLINE : "";
-    if (talk.problem == "") {
-      talk.saving = this.nextKey();
-      this.ask(Option.none, Option.none, Option.some(Edit({ key: copy talk.saving, id: talk.editing, text: text })), Option.none);
-    }
-    this.showBox();
+    const key = this.nextKey();
+    talk.saving.set(copy key);
+    this.ask(Option.none, Option.none, Option.some(Edit({ key: key, id: talk.editing.peek(), text: text })), Option.none);
   }
 
   // Adds the user's reaction to a message, or takes it away.
   function react(in reaction: React): void {
-    if (!this.offline.peek()) this.ask(Option.none, Option.none, Option.none, Option.some(copy reaction));
+    if (this.connected) this.ask(Option.none, Option.none, Option.none, Option.some(copy reaction));
   }
 
-  // The page has room for messages older than `before`, the oldest it shows.
-  // From here if they are here, or else from the server.
-  function older(inout this, before: i32): void {
-    const index = this.openIndex();
+  // A page has room for messages older than `before`, the oldest it shows.
+  // From here if they are here, or else from the server, once there is one.
+  function older(one: Pane, before: i32): void {
+    let pane = one;
+    pane.wanted = 0;
+    const index = this.paneIndex(pane);
     if (index >= this.talks.length) return;
     let talk = this.talks[index];
     const end = talk.indexOf(before);
     if (end > 0 && end < talk.messages.length) {
-      this.give(talk, end, false);
-    } else if (end == 0 && talk.more && !this.offline.peek()) {
-      this.wanted = before;
-      if (talk.asked) return;
+      this.give(pane, talk, end, false);
+    } else if (end == 0 && talk.more) {
+      pane.wanted = before;
+      if (talk.asked || !this.connected) return;
       talk.asked = true;
       this.ask(Option.none, Option.some(Older({ room: copy talk.room.id, before: talk.messages[0].id })), Option.none, Option.none);
     }
   }
 
-  // The page wants the messages after `after`, the newest it still shows: it
+  // A page wants the messages after `after`, the newest it still shows: it
   // keeps only those near what's in view.
-  function newer(after: i32): void {
-    const index = this.openIndex();
+  function newer(pane: Pane, after: i32): void {
+    const index = this.paneIndex(pane);
     if (index >= this.talks.length) return;
     const talk = this.talks[index];
     const at = talk.indexOf(after);
     const count = talk.messages.length;
     if (at >= count) return;
     const end = at + 1 + PAGE < count ? at + 1 + PAGE : count;
-    this.give(talk, end, false, end - at - 1);
+    this.give(pane, talk, end, false, end - at - 1);
   }
 
-  // Gives the page the open room from the start: it just loaded,
-  // another room opened, or the user goes to the newest.
-  function showPage(inout this): void {
-    this.wanted = 0;
-    const index = this.openIndex();
-    if (index < this.talks.length) this.give(this.talks[index], this.talks[index].messages.length, true);
+  // Gives a page its room from the start: it just loaded, another room opened,
+  // or the user goes to the newest.
+  function showPage(one: Pane): void {
+    let pane = one;
+    pane.wanted = 0;
+    const index = this.paneIndex(pane);
+    if (index < this.talks.length) this.give(pane, this.talks[index], this.talks[index].messages.length, true);
   }
 
   function heard(inout this, in event: ServerEvent): void {
@@ -401,6 +474,7 @@ export class Chat {
   }
 
   function lost(inout this): void {
+    this.connected = false;
     this.offline.set(true);
     this.fail();
   }
@@ -413,27 +487,59 @@ export class Chat {
     // A message sent twice comes back twice, with the same id.
     if (message.id <= talk.lastId()) return;
     talk.messages.push(copy message);
-    if (message.room == this.picked) {
-      talk.read = message.id;
-      this.give(talk, talk.messages.length, false, 1);
-    } else if (message.author != this.me) {
-      talk.unread = talk.unread + 1;
-      this.showPlaces();
+    for (const pane of this.panes) {
+      if (pane.room == message.room) this.give(pane, talk, talk.messages.length, false, 1);
     }
+    this.tally(talk, talk.messages.length - 1);
+  }
+
+  // Counts the messages from index `start` on as unread, and tells the user of
+  // the last one that's for them if its id is over `told`, unless they're
+  // looking at the room.
+  private function tally(inout this, one: Talk, start: usize, told: i32 = 0): void {
+    let talk = one;
+    let looking = false;
+    for (const pane of this.panes) {
+      if (pane.active && pane.room == talk.room.id) looking = true;
+    }
+    if (looking) {
+      this.see(talk);
+      return;
+    }
+    const before = talk.unread;
+    let last = talk.messages.length;
+    let index = start;
+    while (index < talk.messages.length) {
+      if (talk.messages[index].id > talk.read && talk.messages[index].author != this.me) {
+        talk.unread = talk.unread + 1;
+        if (talk.room.direct || talk.messages[index].text.contains(`@${this.me}`)) {
+          talk.calls = talk.calls + 1;
+          last = index;
+        }
+      }
+      index = index + 1;
+    }
+    if (talk.unread != before) this.showPlaces();
+    if (last == talk.messages.length || talk.messages[last].id <= told) return;
+    const author = copy talk.messages[last].author;
+    this.notices.post(Notice({
+      room: copy talk.room.id,
+      title: talk.room.direct ? author : `${author} in ${talk.room.name}`,
+      body: copy talk.messages[last].text,
+    }));
   }
 
   private function changed(inout this, in message: Message): void {
     const index = this.find(in message.room);
     if (index >= this.talks.length) return;
     let talk = this.talks[index];
-    if (talk.saving != "" && talk.editing == message.id && talk.sent == message.text) {
-      endEdit(talk);
-      if (message.room == this.picked) this.showBox();
-    }
+    if (talk.saving.peek() != "" && talk.editing.peek() == message.id && talk.sent == message.text) talk.endEdit();
     const at = talk.indexOf(message.id);
     if (at >= talk.messages.length) return;   // older than any here
     talk.messages[at] = copy message;
-    if (message.room == this.picked) this.give(talk, at + 1, false, 1);
+    for (const pane of this.panes) {
+      if (pane.room == message.room) this.give(pane, talk, at + 1, false, 1);
+    }
   }
 
   private function gotOlder(inout this, in history: History): void {
@@ -452,10 +558,13 @@ export class Chat {
       all.push(copy message);
     }
     talk.messages = all;
-    // Only next to what the page shows: it may have started over since it asked.
-    if (history.room == this.picked && this.wanted == oldest) {
-      this.wanted = 0;
-      this.give(talk, added, false);
+    for (const one of this.panes) {
+      let pane = one;
+      // Only next to what the page shows: it may have started over since it asked.
+      if (pane.room == history.room && pane.wanted == oldest) {
+        pane.wanted = 0;
+        this.give(pane, talk, added, false);
+      }
     }
   }
 
@@ -465,70 +574,87 @@ export class Chat {
       if (this.waiting[index].key == refused.key) this.waiting[index].problem = copy refused.reason;
       index = index + 1;
     }
-    for (const one of this.talks) {
-      let talk = one;
-      if (talk.saving != "" && talk.saving == refused.key) {
-        talk.saving = "";
-        talk.problem = copy refused.reason;
-        if (talk.room.id == this.picked) this.showBox();
+    for (const talk of this.talks) {
+      const saving = talk.saving.peek();
+      if (saving != "" && saving == refused.key) {
+        talk.saving.set("");
+        talk.problem.set(copy refused.reason);
       }
     }
     this.showOpen();
   }
 
-  // The server's word replaces what was here. The open room stays open if it's
-  // still there, and is the first one otherwise.
+  // A connection opened. The main window's room stays open if it's still there,
+  // and is the first one otherwise.
   private function welcomed(inout this, in welcome: Welcome): void {
     const first = this.talks.length == 0;
-    const open = this.openIndex();
-    if (open < this.talks.length) {
-      let talk = this.talks[open];
-      talk.draft = this.draft.peek();
-    }
     this.fail();
-    let talks = Array<Talk>();
-    for (const room of welcome.rooms) {
-      let talk = new Talk({ room: copy room, messages: Array<Message>(), more: false, asked: false, read: 0, unread: 0, draft: "", editing: 0, kept: "", saving: "", sent: "", problem: "" });
-      for (const history of welcome.latest) {
-        if (history.room == room.id) {
-          talk.messages = copy history.messages;
-          talk.more = history.more;
-        }
-      }
-      const last = talk.lastId();
-      const index = this.find(in room.id);
-      if (index < this.talks.length) {
-        const was = this.talks[index];
-        talk.draft = copy was.draft;
-        talk.editing = was.editing;
-        talk.kept = copy was.kept;
-        talk.problem = copy was.problem;
-        talk.read = was.read;
-      }
-      // What was said before the app opened counts as read. A server that
-      // started over has lower ids than the app saw.
-      if (first || talk.read > last) talk.read = last;
-      // shortcut: only those in the welcome count, at most 100 a room.
-      const read = talk.read;
-      let unread: i32 = 0;
-      for (const message of talk.messages) {
-        if (message.id > read && message.author != welcome.me) unread = unread + 1;
-        // One that did arrive before the connection went isn't waiting anymore.
-        if (message.key != "") this.discard(in message.key);
-      }
-      talk.unread = unread;
-      talks.push(talk);
-    }
     this.session = welcome.session;
     this.me = copy welcome.me;
-    this.talks = talks;
+    this.connected = true;
     this.offline.set(false);
-    if (this.openIndex() >= this.talks.length) this.picked = this.talks.length == 0 ? "" : copy this.talks[0].room.id;
+    let talks = Array<Talk>();
+    for (const room of welcome.rooms) {
+      const index = this.find(in room.id);
+      let talk = index < this.talks.length ? this.talks[index] : Talk.create(copy room);
+      talk.room = copy room;
+      talks.push(talk);
+    }
+    this.talks = talks;
+    let main = this.main;
+    if (this.paneIndex(main) >= this.talks.length) main.room = this.talks.length == 0 ? "" : copy this.talks[0].room.id;
     this.showRow();
-    this.showBox();
     this.showOpen();
+    for (const history of welcome.latest) {
+      const index = this.find(in history.room);
+      if (index < this.talks.length) {
+        const talk = this.talks[index];
+        this.catchUp(talk, in history, first);
+      }
+    }
     this.showPlaces();
-    this.showPage();
+  }
+
+  // Puts a room's newest messages after the ones that are here. If some were
+  // missed between them, or the server started over, they replace them.
+  private function catchUp(inout this, one: Talk, in history: History, first: boolean): void {
+    let talk = one;
+    const count = history.messages.length;
+    const told = talk.lastId();
+    let start = count == 0 ? talk.messages.length : talk.indexOf(history.messages[0].id);
+    // A server that started over gives the same ids to messages of other times.
+    const joins = start < talk.messages.length && talk.messages[start].at == history.messages[0].at;
+    if (!joins) {
+      start = 0;
+      talk.messages = Array<Message>();
+      talk.more = history.more;
+    }
+    // shortcut: a change to a message before these isn't seen until the app
+    // starts again; ask the server for changes since a time if that matters.
+    let index: usize = 0;
+    while (index < count) {
+      const at = start + index;
+      if (at < talk.messages.length) talk.messages[at] = copy history.messages[index];
+      else talk.messages.push(copy history.messages[index]);
+      // One that did arrive before the connection went isn't waiting anymore.
+      const key = copy history.messages[index].key;
+      if (key != "") this.discard(in key);
+      index = index + 1;
+    }
+    // What was said before the app opened counts as read. A server that
+    // started over has lower ids than the app saw.
+    if (first || talk.read > talk.lastId()) talk.read = talk.lastId();
+    talk.unread = 0;
+    talk.calls = 0;
+    for (const pane of this.panes) {
+      if (pane.room == talk.room.id) {
+        const wanted = pane.wanted;
+        if (joins) this.give(pane, talk, start + count, false, count);
+        else this.showPage(pane);
+        if (joins && wanted != 0) this.older(pane, wanted);
+      }
+    }
+    this.tally(talk, 0, told);
   }
 
   // Everything on its way was on a connection that's gone.
@@ -541,15 +667,12 @@ export class Chat {
     for (const one of this.talks) {
       let talk = one;
       talk.asked = false;
-      if (talk.saving != "") {
-        talk.saving = "";
-        talk.problem = OFFLINE;
+      if (talk.saving.peek() != "") {
+        talk.saving.set("");
+        talk.problem.set(OFFLINE);
       }
     }
     this.showOpen();
-    this.saving.set(false);
-    const open = this.openIndex();
-    if (open < this.talks.length) this.problem.set(copy this.talks[open].problem);
   }
 
   private function nextKey(inout this): String {
@@ -574,83 +697,69 @@ export class Chat {
     return index;
   }
 
-  // The same, for the open room.
-  private function openIndex(): usize {
+  // The same, for a window's room.
+  private function paneIndex(pane: Pane): usize {
     let index: usize = 0;
-    while (index < this.talks.length && this.talks[index].room.id != this.picked) {
+    while (index < this.talks.length && this.talks[index].room.id != pane.room) {
       index = index + 1;
     }
     return index;
   }
 
-  // Gives the page the `most` messages before index `end`.
-  private function give(talk: Talk, end: usize, reset: boolean, most: usize = PAGE): void {
+  // Gives a page the `most` messages before index `end`.
+  private function give(pane: Pane, talk: Talk, end: usize, reset: boolean, most: usize = PAGE): void {
     const start: usize = end > most ? end - most : 0;
+    const count = talk.messages.length;
     let some = Array<Message>();
     let index = start;
     while (index < end) {
       some.push(copy talk.messages[index]);
       index = index + 1;
     }
-    this.page.post(PageChange({ room: copy talk.room.id, me: copy this.me, reset: reset, messages: some, more: talk.more || start > 0, after: start > 0 ? talk.messages[start - 1].id : 0, newest: end == talk.messages.length }));
+    pane.page.post(PageChange({
+      room: copy talk.room.id, me: copy this.me, reset: reset, messages: some, more: talk.more || start > 0,
+      after: start > 0 ? talk.messages[start - 1].id : 0, before: end < count ? talk.messages[end].id : 0,
+    }));
   }
 
+  // Each window's room, with what's waiting in it.
   private function showOpen(): void {
-    let mine = Array<Outgoing>();
-    for (const message of this.waiting) {
-      if (message.room == this.picked) mine.push(copy message);
+    for (const pane of this.panes) {
+      let mine = Array<Outgoing>();
+      for (const message of this.waiting) {
+        if (message.room == pane.room) mine.push(copy message);
+      }
+      const index = this.paneIndex(pane);
+      const found = index < this.talks.length;
+      pane.open.set(OpenRoom({ id: found ? copy pane.room : "", name: found ? copy this.talks[index].room.name : "", me: copy this.me, waiting: mine }));
     }
-    const index = this.openIndex();
-    const name = index < this.talks.length ? copy this.talks[index].room.name : "";
-    this.open.set(OpenRoom({ id: copy this.picked, name: name, me: copy this.me, waiting: mine }));
   }
 
   private function showRow(): void {
-    const index = this.openIndex();
+    const index = this.paneIndex(this.main);
     const found = index < this.talks.length;
     const direct = found && this.talks[index].room.direct;
-    this.groupRow.set(found && !direct ? Option.some(copy this.picked) : Option.none);
-    this.personRow.set(direct ? Option.some(copy this.picked) : Option.none);
-  }
-
-  // The message box, from what the open room has. It's opened now, so it's read.
-  private function showBox(): void {
-    const index = this.openIndex();
-    if (index >= this.talks.length) return;
-    let talk = this.talks[index];
-    talk.unread = 0;
-    talk.read = talk.lastId();
-    this.draft.set(copy talk.draft);
-    this.editing.set(talk.editing);
-    this.saving.set(talk.saving != "");
-    this.problem.set(copy talk.problem);
+    this.groupRow.set(found && !direct ? Option.some(copy this.main.room) : Option.none);
+    this.personRow.set(direct ? Option.some(copy this.main.room) : Option.none);
   }
 
   private function showPlaces(): void {
     let groups = Array<Place>();
     let people = Array<Place>();
+    let calls: i32 = 0;
     for (const talk of this.talks) {
       const place = Place({ id: copy talk.room.id, name: copy talk.room.name, online: talk.room.online, unread: talk.unread });
       if (talk.room.direct) people.push(place);
       else groups.push(place);
+      calls = calls + talk.calls;
     }
     this.groups.set(groups);
     this.people.set(people);
+    this.calls.set(calls);
   }
 }
 
-// Back to the draft from before the edit.
-@thread(main)
-function endEdit(one: Talk): void {
-  let talk = one;
-  talk.draft = copy talk.kept;
-  talk.kept = "";
-  talk.editing = 0;
-  talk.saving = "";
-  talk.problem = "";
-}
-
-function isBlank(in text: String): boolean {
+export function isBlank(in text: String): boolean {
   let at: usize = 0;
   while (at < text.byteLength) {
     if (text.byteAt(at) > 32) return false;

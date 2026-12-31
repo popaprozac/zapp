@@ -8,7 +8,7 @@ const lines: Record<string, [author: string, text: string][]> = {
   engine: [
     ["Tove", "Morning. The second pump turns over by hand now."],
     ["Rafael", "By hand is further than last week."],
-    ["Rafael", "Did the new gasket hold?"],
+    ["Rafael", "@Sam did the new gasket hold?"],
     ["Tove", "Overnight, yes. Not a drop on the plate."],
     ["Imani", "I'd like to run it for ten minutes before anyone celebrates. If the pressure stays where it is, we close up the housing, and then we can finally move the workbench out of the passage and stop climbing over it every time somebody wants tea."],
     ["Wen", "Seconded, mostly for the tea."],
@@ -28,7 +28,7 @@ const lines: Record<string, [author: string, text: string][]> = {
     ["Wen", "I leaned on it."],
   ],
   galley: [
-    ["Imani", "Soup at one. Who's in?"],
+    ["Imani", "Soup at one. Who's in? @Sam?"],
     ["Wen", "Two bowls, one person."],
     ["Tove", "In, if I may keep my boots on."],
     ["Rafael", "Bringing bread."],
@@ -87,7 +87,7 @@ export class World {
 
   // Starts with messages from the days before `now`: 600 in each room, a few
   // from each person. `busy` has 50 rooms, with 20,000 messages in the first.
-  constructor(now: number, busy = false) {
+  constructor(now: number, private busy = false) {
     if (busy) {
       const people = this.rooms.splice(3);
       for (let i = this.rooms.length + people.length; i < 50; i++) this.rooms.push(room(`cabin-${i}`, `Cabin ${i}`));
@@ -117,7 +117,8 @@ export class World {
     const turn = this.said.get(room) ?? 0;
     this.said.set(room, turn + 1);
     const [author, text] = script[turn % script.length]!;
-    return this.add({ key: "", room, text }, author, at);
+    // Busy rooms would name the user twice a second, each time a notification.
+    return this.add({ key: "", room, text: this.busy ? text.replaceAll("@", "") : text }, author, at);
   }
 
   // The message a Post made, which is the one it made before if it comes again.
