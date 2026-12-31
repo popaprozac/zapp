@@ -1,3 +1,4 @@
+import json from "std/json";
 import { expect } from "std/test";
 import { Queue, Task, clock, minute, newTask, none } from "../queue.zs";
 
@@ -135,6 +136,48 @@ test "the only task can't be skipped" {
   queue.skip(noon + minute);
   expect(queue.current).toEqual(1);
   expect(queue.left(1, noon + minute)).toEqual(24 * minute);
+}
+
+// As the app's settings file keeps it.
+function reopened(in queue: Queue): Queue throws String {
+  const text = match (attempt json.encode(in queue)) {
+    success(written) => copy written;
+    failure(error) => "";
+  };
+  match (attempt json.decode<Queue>(text)) {
+    success(read) => return copy read;
+    failure(error) => throw "the queue can't be read back";
+  }
+}
+
+test "a running task goes on while the app is closed" {
+  let queue = sample();
+  queue.start(2, noon);
+  let later = try reopened(in queue);
+  later.mend();
+  expect(order(in later)).toEqual("123");
+  expect(later.left(2, noon + 4 * minute)).toEqual(6 * minute);
+  expect(later.isUp(noon + 10 * minute)).toEqual(true);
+}
+
+test "a paused task is still paused after the app was closed" {
+  let queue = sample();
+  queue.start(1, noon);
+  queue.pause(noon + 5 * minute);
+  let later = try reopened(in queue);
+  later.mend();
+  expect(later.current).toEqual(1);
+  expect(later.runs()).toEqual(false);
+  expect(later.left(1, noon + 900 * minute)).toEqual(20 * minute);
+}
+
+test "a file whose current task is gone opens with none" {
+  let queue = sample();
+  queue.start(2, noon);
+  queue.current = 9;
+  queue.mend();
+  expect(queue.current).toEqual(none);
+  expect(queue.runs()).toEqual(false);
 }
 
 test "the clock pads its seconds" {

@@ -8,7 +8,8 @@ The countdown keeps the time a task ends, so it's right after the computer
 slept. When a task's time is up, its card waits for **Done** or five more
 minutes. **Skip** sends it to the end of the queue with the time it has left.
 
-The tasks are samples, and nothing is saved.
+The queue is saved as it changes, and a running task goes on while the app is
+closed. The first tasks are samples.
 
 ## Run it
 
@@ -29,7 +30,7 @@ window; the button in the panel's corner closes it.
   moves, straightens and grows that view instead of swapping it for another.
 - `queue.zs`: the rules, as plain values with no views and no clock.
   `z test tests/queue.test.zs` tests them.
-- `deck.zs`: the queue as signals the cards read, animated.
+- `deck.zs`: the queue as signals the cards read, animated. `setting()` saves it.
 - `now.zs`: the computer's clock, from C's `time.h`. `time.h.zd` tells Z how to
   call it.
 - `look.zs`: the colors, and the spring everything moves on.

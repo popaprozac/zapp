@@ -3,17 +3,21 @@
 @thread(main);
 
 import { Signal } from "signals";
-import { animate, signal } from "zapp";
+import { animate, setting, signal } from "zapp";
 import { paperSpring } from "./look.zs";
 import { now } from "./now.zs";
 import { Queue, Task, minute, newTask, none } from "./queue.zs";
 
 export class Deck {
-  queue: Signal<Queue>;
+  queue: Signal<Queue>;  // saved: it's as it was when the app opens again
   time: Signal<i64>;     // now, to the second, while a task runs
 
   static function create(): Deck {
-    return new Deck({ queue: signal(samples()), time: signal(now()) });
+    const queue = setting("queue", samples());
+    let read = queue.peek();
+    read.mend();
+    queue.set(move read);
+    return new Deck({ queue: queue, time: signal(now()) });
   }
 
   function start(id: i32): void {

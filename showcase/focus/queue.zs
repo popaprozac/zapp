@@ -88,6 +88,14 @@ export struct Queue {
     this.startFirst(now);
   }
 
+  // For a queue read from a file, which someone may have edited: a current task
+  // it doesn't hold would leave nothing to press.
+  function mend(inout this): void {
+    if (this.holds(this.current)) return;
+    this.current = none;
+    this.endsAt = 0;
+  }
+
   private function startFirst(inout this, now: i64): void {
     if (this.tasks.length == 0) return;
     const first = this.tasks[0].id;
