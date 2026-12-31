@@ -1366,6 +1366,18 @@ test "a click on a pressable's label reaches it: pressed while down and inside, 
 }
 
 @thread(main)
+test "dragging a pressable doesn't move a window dragged by its background, and dragging what's around it does" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const pressable = window.addPressable(window.content(), PressableRole.button, move (): void => {}, (state: Interaction): void => {});
+  const around = window.addContainer(window.content());
+  const button = viewAt(window, Array<usize>(0));
+  expect(button != null && !button.mouseDownCanMoveWindow).toEqual(true);
+  const beside = viewAt(window, Array<usize>(1));
+  expect(beside != null && beside.mouseDownCanMoveWindow).toEqual(true);
+}
+
+@thread(main)
 test "a pressable is a button to accessibility, with its label, and a screen reader's press presses it" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));

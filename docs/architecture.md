@@ -735,7 +735,7 @@ opens in the screen's top left corner.
   window. It stays a titled window with hidden buttons, not a borderless
   one, which would lose the rounded corners, the shadow, edge resizing and
   key focus. Dragging the content's background moves it (AppKit's
-  `movableByWindowBackground`: controls and pages don't move it, and a
+  `movableByWindowBackground`: controls, a `Pressable` and pages don't move it, and a
   page's `data-zapp-drag` regions do).
 - `closable`, `minimizable`, `zoomable` and `alwaysOnTop` are closures, read
   live. While one of the first three is false, the user can't use that
