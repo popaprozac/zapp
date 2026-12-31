@@ -2,13 +2,15 @@
 // moves on one spring.
 @thread(main);
 
+import { delay } from "std/time";
 import { Signal } from "signals";
-import { animate, setting, signal } from "zapp";
-import { paperSpring } from "./look.zs";
+import { animate, schedule, setting, signal } from "zapp";
+import { paperSpring, tilt } from "./look.zs";
 import { now } from "./now.zs";
 import { Queue, Task, isTitle, minute, minutesOf, newTask, none } from "./queue.zs";
 
 export const perPage: usize = 4;   // the cards the panel has room for
+export const rowPitch: f32 = 54;   // from one card's top to the next's
 
 export class Deck {
   queue: Signal<Queue>;  // saved: it's as it was when the app opens again
@@ -19,6 +21,12 @@ export class Deck {
   title: Signal<String>;     // what's typed in it
   length: Signal<String>;
   typing: Signal<boolean>;   // the keyboard is in its title
+  held: Signal<i32>;         // the card being dragged, or going to its place after
+  heldAt: Signal<f32>;       // its top, below the first row's
+  heldTurn: Signal<f32>;     // straight while it's dragged
+  drags: Signal<i32>;        // counted, so a drag's end doesn't let go of the next one's card
+  grabbedAt: f32;            // heldAt as the drag began
+  dragging: boolean;
   focusTaken: boolean;       // by the first card, as the app opened
 
   static function create(): Deck {
@@ -35,6 +43,12 @@ export class Deck {
       title: signal(""),
       length: signal("25"),
       typing: signal(false),
+      held: signal(none),
+      heldAt: signal(f32(0)),
+      heldTurn: signal(f32(0)),
+      drags: signal(0),
+      grabbedAt: 0,
+      dragging: false,
       focusTaken: false,
     });
   }
@@ -133,6 +147,80 @@ export class Deck {
     this.show(move queue, at);
   }
 
+  // The card follows the pointer, `y` from where it was caught, and the others
+  // make room as it passes their middle.
+  function drag(inout this, id: i32, y: f32, ended: boolean): void {
+    if (this.isRaised(id) || this.editor.peek()) return;
+    if (!this.dragging || this.held.peek() != id) {
+      this.dragging = true;
+      this.drags.set(this.drags.peek() + 1);
+      this.grabbedAt = f32(this.row(id)) * rowPitch;
+      this.held.set(id);
+      this.heldTurn.set(0);
+    }
+    const last = f32(this.rows() - 1) * rowPitch;
+    const pulled = this.grabbedAt + y;
+    const at = pulled < -rowPitch / 2 ? -rowPitch / 2 : pulled > last + rowPitch / 2 ? last + rowPitch / 2 : pulled;
+    this.heldAt.set(at);
+    let row: usize = 0;
+    while (row + 1 < this.rows() && at > (f32(row) + 0.5) * rowPitch) {
+      row = row + 1;
+    }
+    if (row != this.row(id)) this.place(id, this.pageOf() * perPage + row);
+    if (ended) this.drop(f32(row) * rowPitch);
+  }
+
+  // One place up or down, onto another page too.
+  function moveUp(id: i32): void {
+    this.shift(id, false);
+  }
+
+  function moveDown(id: i32): void {
+    this.shift(id, true);
+  }
+
+  function canMoveUp(id: i32): boolean {
+    return this.pageOf() * perPage + this.row(id) > 0;
+  }
+
+  function canMoveDown(id: i32): boolean {
+    const queue = this.queue.get();
+    return this.pageOf() * perPage + this.row(id) + 1 < waitingIn(in queue);
+  }
+
+  private function shift(id: i32, down: boolean): void {
+    if (down ? !this.canMoveDown(id) : !this.canMoveUp(id)) return;
+    const place = this.pageOf() * perPage + this.row(id);
+    const to = down ? place + 1 : place - 1;
+    this.place(id, to);
+    this.turnTo(to / perPage);
+  }
+
+  private function place(id: i32, place: usize): void {
+    let queue = this.queue.peek();
+    queue.move(id, place);
+    this.show(move queue, now());
+  }
+
+  // The held card goes to its row, and then the one in the queue shows again.
+  private function drop(inout this, top: f32): void {
+    this.dragging = false;
+    const at = this.heldAt;
+    const turn = this.heldTurn;
+    const rest = tilt(this.held.peek());
+    animate(() => {
+      at.set(top);
+      turn.set(rest);
+    }, paperSpring());
+    const held = this.held;
+    const drags = this.drags;
+    const own = drags.peek();
+    schedule(async move (): void => {
+      await delay(600);
+      if (drags.peek() == own) held.set(none);
+    });
+  }
+
   // The next cards of the queue, and after the last the first ones again.
   function turn(): void {
     const queue = this.queue.peek();
@@ -192,6 +280,21 @@ export class Deck {
       place = place + 1;
     }
     return shown;
+  }
+
+  // The cards in the queue on the page that shows.
+  private function rows(): usize {
+    const queue = this.queue.get();
+    const rest = waitingIn(in queue) - this.pageOf() * perPage;
+    return rest > perPage ? perPage : rest;
+  }
+
+  // The drag that holds a card, if one does: a list, so each drag has a view of
+  // its own, and none leaves with the last one's motion.
+  function holding(): Array<i32> {
+    let holds = Array<i32>();
+    if (this.held.get() != none) holds.push(this.drags.get());
+    return holds;
   }
 
   // How many wait where they can't be seen.
@@ -259,9 +362,12 @@ export class Deck {
   }
 }
 
+function waitingIn(in queue: Queue): usize {
+  return queue.current == none ? queue.tasks.length : queue.tasks.length - 1;
+}
+
 function lastPage(in queue: Queue): usize {
-  let waiting = queue.tasks.length;
-  if (queue.current != none) waiting = waiting - 1;
+  const waiting = waitingIn(in queue);
   return waiting == 0 ? 0 : (waiting - 1) / perPage;
 }
 

@@ -7,7 +7,7 @@ import { Align, Insets, Length, Style } from "layout";
 import { App, Border, Box, Button, Color, Column, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, Shadow, Show, Spacer, SystemFont, Text, TextStyle, View, WindowBackground, schedule } from "zapp";
 import { Key, Shortcut } from "zapp/menu";
 import { TitleBar, Window, WindowRef, WindowShortcut } from "zapp/window";
-import { Card, cardWidth } from "./card.zs";
+import { Card, HeldCard, cardWidth } from "./card.zs";
 import { Deck } from "./deck.zs";
 import { Editor } from "./editor.zs";
 import { board, edge, ink, paperTheme, sheet } from "./look.zs";
@@ -29,17 +29,15 @@ function focusWindow(deck: Deck): Window {
     <Window title="Focus" width={width} height={height} resizable={false} zoomable={false} ref={window}
       titleBar={TitleBar.none} background={WindowBackground.clear}
       shortcuts={Array<WindowShortcut>(
-        // Workaround: scheduled, since on macOS a shortcut that starts an animation
-        // itself ends the app. Call cancel() here once Zapp allows that.
-        WindowShortcut({ shortcut: Shortcut({ key: Key.escape, command: false }), enabled: move () => deck.editor.get(), onPress: move () => schedule(async move (): void => {
-          await delay(1);
-          deck.cancel();
-        }) })
+        WindowShortcut({ shortcut: Shortcut({ key: Key.escape, command: false }), enabled: move () => deck.editor.get(), onPress: move () => deck.cancel() })
       )}>
       <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center }}>
         {panel(deck)}
         <Each<Task> items={deck.shown()} key={(in task: Task) => `${task.id}`} enter={{ opacity: 0, y: -40 }}>
           {(task) => <Card deck={deck} task={task()} panelTop={above} />}
+        </Each>
+        <Each<i32> items={deck.holding()} key={(in drag: i32) => `${drag}`}>
+          {(drag) => <HeldCard deck={deck} panelTop={above} />}
         </Each>
         {bottomRow(deck)}
         {closeButton(window)}

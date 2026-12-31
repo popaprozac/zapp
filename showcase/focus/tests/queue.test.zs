@@ -245,3 +245,27 @@ test "spaces aren't a title" {
   expect(isTitle("  ")).toEqual(false);
   expect(isTitle(" a")).toEqual(true);
 }
+
+test "a task moves among those that wait" {
+  let queue = sample();
+  queue.move(1, 2);
+  expect(order(in queue)).toEqual("231");
+  queue.move(1, 0);
+  expect(order(in queue)).toEqual("123");
+  queue.move(1, 1);
+  expect(order(in queue)).toEqual("213");
+  queue.move(2, 99);
+  expect(order(in queue)).toEqual("132");
+  queue.move(9, 0);
+  expect(order(in queue)).toEqual("132");
+}
+
+test "the current task keeps its place and its time as others move, and can't be moved" {
+  let queue = sample();
+  queue.start(2, noon);
+  queue.move(3, 0);
+  expect(order(in queue)).toEqual("321");
+  expect(queue.left(2, noon + minute)).toEqual(9 * minute);
+  queue.move(2, 0);
+  expect(order(in queue)).toEqual("321");
+}

@@ -3,19 +3,24 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Border, Box, Color, Column, Enter, Font, FontWeight, Icon, Image, ImageSource, Pressable, PressState, Row, Shadow, Show, Spacer, SystemFont, Text, TextAlign, TextStyle, View, signal } from "zapp";
-import { Deck } from "./deck.zs";
-import { Task, clock, minute } from "./queue.zs";
+import { Border, Box, Color, Column, DragState, Enter, Font, FontWeight, Icon, Image, ImageSource, Pressable, PressState, Row, Shadow, Show, Spacer, SystemFont, Text, TextAlign, TextStyle, View, signal } from "zapp";
+import { MenuItem } from "zapp/menu";
+import { Deck, rowPitch } from "./deck.zs";
+import { Task, clock, minute, none } from "./queue.zs";
 import { edge, ink, onInk, sheet, tilt } from "./look.zs";
 
 export const cardWidth: f32 = 244;
 export const raisedHeight: f32 = 128;
 const rowHeight: f32 = 44;
-const rowGap: f32 = 10;
 
 export struct CardProps {
   deck: Deck;
   task: Task;
+  panelTop: f32;
+}
+
+export struct HeldProps {
+  deck: Deck;
   panelTop: f32;
 }
 
@@ -27,44 +32,36 @@ export function Card(props: CardProps): View {
   const focused = signal(deck.takesFocus(id));
   return (
     <Column
-      style={{
-        width: Length.fixed(cardWidth),
-        height: Length.fixed(deck.isRaised(id) ? raisedHeight : rowHeight),
-        padding: Insets.axes(14, 11),
-        gap: 8,
-      }}
-      box={Box({
-        y: topOf(deck, id, panelTop),
-        rotate: deck.isRaised(id) ? 0 : tilt(id),
-        background: sheet(id),
-        border: Border({ width: 1, color: edge() }),
-        radius: 7,
-        // The same raised and in the queue: a box whose shadow changes as it grows
-        // is see-through on the way.
-        shadow: Shadow.medium,
-        clip: true,
-      })}
+      style={{ width: Length.fixed(cardWidth), height: Length.fixed(deck.isRaised(id) ? raisedHeight : rowHeight) }}
+      box={paper(id, topOf(deck, id, panelTop), deck.isRaised(id) ? 0 : tilt(id), deck.held.get() == id ? 0 : 1)}
     >
-      <Row style={{ width: Length.grow(1), height: Length.fixed(22), gap: 8, alignY: Align.center }}>
+      <Row style={{ width: Length.grow(1), height: Length.fixed(rowHeight), padding: Insets({ right: 14 }), alignY: Align.center }}>
         <Show when={!deck.isRaised(id)}>
           <Pressable
             label={`Edit ${deck.titleOf(id)}`}
             onPress={deck.edit(id)}
+            onDrag={(drag: DragState) => {
+              let live = deck;
+              live.drag(id, drag.y, drag.ended);
+            }}
+            contextMenu={() => Array<MenuItem>(
+              MenuItem.item({ title: () => "Move Up", enabled: move () => deck.canMoveUp(id), onSelect: move () => deck.moveUp(id) }),
+              MenuItem.item({ title: () => "Move Down", enabled: move () => deck.canMoveDown(id), onSelect: move () => deck.moveDown(id) })
+            )}
             enabled={!deck.editor.get()}
-            style={{ width: Length.grow(1) }}
+            style={{ width: Length.grow(1), height: Length.grow(1), alignY: Align.center }}
             box={(state: PressState) => Box({
               border: Border({ width: state.focused() ? 2 : 0, color: ink() }),
-              radius: 4,
-              opacity: state.pressed() ? 0.6 : 1,
+              radius: 7,
+              opacity: state.pressed() && !state.dragged() ? 0.6 : 1,
             })}
           >
-            {(state: PressState) => <Text lines={1} font={Font.text(TextStyle.headline)}>{deck.titleOf(id)}</Text>}
+            {(state: PressState) => heading(deck, id)}
           </Pressable>
         </Show>
         <Show when={deck.isRaised(id)}>
-          <Text lines={1} font={Font.text(TextStyle.headline)} style={{ width: Length.grow(1) }}>{deck.titleOf(id)}</Text>
+          {heading(deck, id)}
         </Show>
-        <Text lines={1} font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>{lengthOf(deck, id)}</Text>
         <Show when={!deck.isRaised(id)} enter={{ opacity: 0 }}>
           <Pressable
             label={`Start ${deck.titleOf(id)}`}
@@ -79,12 +76,12 @@ export function Card(props: CardProps): View {
               opacity: state.pressed() ? 0.6 : 1,
             })}
           >
-            {(state: PressState) => <Image source={ImageSource.icon(Icon.play)} color={ink()} font={Font.system(SystemFont({ size: 10 }))} />}
+            {(state: PressState) => playIcon()}
           </Pressable>
         </Show>
       </Row>
       <Show when={deck.isRaised(id)} enter={{ opacity: 0 }}>
-        <Column style={{ width: Length.grow(1), gap: 8, alignX: Align.center }}>
+        <Column style={{ width: Length.grow(1), padding: Insets.axes(14, 0), gap: 8, alignX: Align.center }}>
           <Row style={{ width: Length.grow(1), alignY: Align.center }}>
             {smallButton("+5", "5 more minutes", move () => deck.extend(id))}
             <Spacer />
@@ -105,14 +102,69 @@ export function Card(props: CardProps): View {
   );
 }
 
+// The held card, over all the others: an Overlay keeps its views in the order
+// they came, so the one in the queue would go under those that came later.
+export function HeldCard(props: HeldProps): View {
+  const { deck, panelTop } = move props;
+  return (
+    <Row
+      style={{ width: Length.fixed(cardWidth), height: Length.fixed(rowHeight), padding: Insets({ right: 14 }), alignY: Align.center }}
+      box={paper(deck.held.get(), rowsTop(deck, panelTop) + deck.heldAt.get(), deck.heldTurn.get(), 1)}
+    >
+      {heading(deck, none)}
+      <Column
+        style={{ width: Length.fixed(22), height: Length.fixed(22), alignX: Align.center, alignY: Align.center }}
+        box={{ border: Border({ width: 1, color: edge() }), radius: 11 }}
+      >
+        {playIcon()}
+      </Column>
+    </Row>
+  );
+}
+
+// The task's title and length; with `none`, the held one's.
+function heading(deck: Deck, id: i32): View {
+  return (
+    <Row style={{ width: Length.grow(1), padding: Insets({ left: 14, right: deck.isRaised(id) ? 0 : 8 }), gap: 8, alignY: Align.center }}>
+      <Text lines={1} font={Font.text(TextStyle.headline)} style={{ width: Length.grow(1) }}>{deck.titleOf(id == none ? deck.held.get() : id)}</Text>
+      <Text lines={1} font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>{lengthOf(deck, id == none ? deck.held.get() : id)}</Text>
+    </Row>
+  );
+}
+
+function playIcon(): View {
+  return <Image source={ImageSource.icon(Icon.play)} color={ink()} font={Font.system(SystemFont({ size: 10 }))} />;
+}
+
+@thread(main)
+function paper(id: i32, y: f32, turn: f32, opacity: f32): Box {
+  return Box({
+    y: y,
+    rotate: turn,
+    background: sheet(id),
+    border: Border({ width: 1, color: edge() }),
+    radius: 7,
+    // The same raised and in the queue: a box whose shadow changes as it grows
+    // is see-through on the way.
+    shadow: Shadow.medium,
+    clip: true,
+    opacity: opacity,
+  });
+}
+
 // Half above the panel's edge while its time runs, a quarter while it's paused,
 // when the queue makes room for it.
 @thread(main)
 export function topOf(deck: Deck, id: i32, panelTop: f32): f32 {
   const paused = deck.isPaused();
   if (deck.isRaised(id)) return panelTop - (paused ? raisedHeight / 4 : raisedHeight / 2);
-  const room: f32 = paused ? raisedHeight / 4 : 0;
-  return panelTop + raisedHeight / 2 + 14 + room + f32(deck.row(id)) * (rowHeight + rowGap);
+  return rowsTop(deck, panelTop) + f32(deck.row(id)) * rowPitch;
+}
+
+@thread(main)
+function rowsTop(deck: Deck, panelTop: f32): f32 {
+  const room: f32 = deck.isPaused() ? raisedHeight / 4 : 0;
+  return panelTop + raisedHeight / 2 + 14 + room;
 }
 
 // In the queue, the minutes a task still has, one begun counting whole; raised,

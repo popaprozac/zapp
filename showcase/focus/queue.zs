@@ -114,6 +114,37 @@ export struct Queue {
     }
   }
 
+  // Puts a waiting task at `place` among those that wait, the last at most. The
+  // current one keeps its own place.
+  function move(inout this, id: i32, place: usize): void {
+    if (id == this.current || !this.holds(id)) return;
+    let moved = Array<Task>();
+    let waiting = Array<Task>();
+    for (const task of this.tasks) {
+      if (task.id == id) moved.push(copy task);
+      else if (task.id != this.current) waiting.push(copy task);
+    }
+    let order = Array<Task>();
+    let index: usize = 0;
+    while (index < waiting.length) {
+      if (index == place) order.push(copy moved[0]);
+      order.push(copy waiting[index]);
+      index = index + 1;
+    }
+    if (place >= waiting.length) order.push(copy moved[0]);
+    let tasks = Array<Task>();
+    let next: usize = 0;
+    for (const task of this.tasks) {
+      if (task.id == this.current) {
+        tasks.push(copy task);
+        continue;
+      }
+      tasks.push(copy order[next]);
+      next = next + 1;
+    }
+    this.tasks = move tasks;
+  }
+
   // The current one leaves as if it were done.
   function remove(inout this, id: i32, now: i64): void {
     if (id == this.current) this.done(now);

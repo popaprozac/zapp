@@ -13,6 +13,9 @@ the queue opens the same card to change or delete it. Return saves, and Esc
 cancels. The panel shows four tasks of the queue; the pile at the bottom counts
 the rest, and pressing it shows the next four.
 
+Drag a queued card to another place, or right-click it for **Move Up** and
+**Move Down**, which also go past the four that show.
+
 The queue is saved as it changes, and a running task goes on while the app is
 closed. The first tasks are samples.
 
@@ -25,8 +28,8 @@ this folder:
 zapp dev
 ```
 
-Press a card's play button to start it. Drag the panel, or a card, to move the
-window; the button in the panel's corner closes it.
+Press a card's play button to start it. Drag the panel, or the raised card, to
+move the window; the button in the panel's corner closes it.
 
 ## How it's built
 
