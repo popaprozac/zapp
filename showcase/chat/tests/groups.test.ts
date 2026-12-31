@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Message } from "../protocol.ts";
 import { continues } from "../web/groups.ts";
 
-const at = (author: string, time: string): Message => ({ id: 1, room: "engine", author, text: "", at: new Date(`2026-12-30T${time}`).getTime() });
+const at = (author: string, time: string): Message => ({ id: 1, key: "", room: "engine", author, text: "", at: new Date(`2026-12-30T${time}`).getTime() });
 
 test("a message carries on from the same author's, minutes before", () => {
   expect(continues(at("Wen", "10:00:00"), at("Wen", "10:04:00"))).toBe(true);

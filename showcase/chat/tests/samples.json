@@ -1,16 +1,7 @@
 [
-  {
-    "welcome": {
-      "rooms": [{ "id": "engine", "name": "Engine Room" }, { "id": "deck", "name": "Deck and Paint" }],
-      "messages": [
-        { "id": 1, "room": "engine", "author": "Tove", "text": "Morning.", "at": 1798693200000 },
-        { "id": 2, "room": "deck", "author": "Odile", "text": "Wet paint.", "at": 1798693260000 }
-      ]
-    },
-    "message": null
-  },
-  {
-    "welcome": null,
-    "message": { "id": 3, "room": "engine", "author": "Åse 京", "text": "<b>PORT</b> & \"starboard\"\n👏", "at": 1798693320123 }
-  }
+  {"welcome": {"session": 7, "me": "Sam", "rooms": [{"id": "engine", "name": "Engine Room", "direct": false, "online": true}, {"id": "deck", "name": "Deck and Paint", "direct": false, "online": true}, {"id": "wen", "name": "Wen", "direct": true, "online": false}], "messages": [{"id": 1, "key": "", "room": "engine", "author": "Tove", "text": "Morning.", "at": 1798693200000}, {"id": 2, "key": "", "room": "deck", "author": "Odile", "text": "Wet paint.", "at": 1798693260000}]}, "message": null, "presence": null, "refused": null},
+  {"welcome": null, "message": {"id": 3, "key": "", "room": "engine", "author": "Åse 京", "text": "<b>PORT</b> & \"starboard\"\n👏", "at": 1798693320123}, "presence": null, "refused": null},
+  {"welcome": null, "message": {"id": 4, "key": "7-1", "room": "engine", "author": "Sam", "text": "On my way.", "at": 1798693380000}, "presence": null, "refused": null},
+  {"welcome": null, "message": null, "presence": {"room": "wen", "online": true}, "refused": null},
+  {"welcome": null, "message": null, "presence": null, "refused": {"key": "7-2", "reason": "It's too long."}}
 ]

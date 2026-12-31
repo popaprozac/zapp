@@ -30,8 +30,13 @@ main:focus-visible {
 ol {
   max-width: 52em;
   margin: 0 auto;
-  padding: 12px 20px 20px;
+  padding: 12px 20px 0;
   list-style: none;
+}
+
+#waiting {
+  padding-top: 0;
+  padding-bottom: 20px;
 }
 
 .message {
@@ -55,6 +60,10 @@ ol {
   color: light-dark(oklch(46% 0.11 var(--hue)), oklch(80% 0.09 var(--hue)));
 }
 
+.me {
+  color: var(--ink);
+}
+
 /* Out of sight, and still there for a screen reader. */
 .more .author {
   opacity: 0;
@@ -70,6 +79,34 @@ time {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--faint);
+}
+
+/* Only a slow one says so: most arrive before anyone could read it. */
+.sending {
+  font-size: 12px;
+  color: var(--faint);
+  animation: appear 0s 0.5s both;
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}
+
+.failed {
+  grid-column: 2 / -1;
+  margin-top: -14px;
+  font-size: 13px;
+  color: light-dark(#a3341f, #f0a08e);
+}
+
+.failed button {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  text-decoration: underline;
+  color: var(--ink);
+  background: none;
 }
 
 .day {

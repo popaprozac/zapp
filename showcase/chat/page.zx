@@ -4,7 +4,7 @@
 // server too, since Z has no networking yet.
 import { build } from "std/build";
 import { View, WebView, WebViewRef } from "zapp";
-import { Bridge, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
+import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
 import { Chat, ServerEvent } from "./chat.zs";
 
 export struct ChatPageProps {
@@ -12,23 +12,38 @@ export struct ChatPageProps {
   page: WebViewRef;
 }
 
+// Which waiting message a button in the page is for.
+export struct Waiting {
+  key: String;
+}
+
 export function ChatPage(props: ChatPageProps): View {
   const chat = props.chat;
-  // All the page can reach: the open room, to read, and what the server sent,
-  // to pass on.
+  // All the page can reach: the open room, to read, what the server sent, to
+  // pass on, what to send it, and the buttons on a message that failed.
   const bridge = Bridge({
     name: "chat",
     signals: Array<BridgeSignal>(BridgeSignal.memo("room", chat.open), BridgeSignal.read("offline", chat.offline)),
     commands: Array<BridgeCommand>(
       BridgeCommand.sync("heard", move (in event: ServerEvent): Nothing throws Nothing => {
-        chat.heard(in event);
+        let state = chat;
+        state.heard(in event);
         return Nothing();
       }),
       BridgeCommand.sync("lost", move (in input: Nothing): Nothing throws Nothing => {
         chat.lost();
         return Nothing();
       }),
+      BridgeCommand.sync("retry", move (in message: Waiting): Nothing throws Nothing => {
+        chat.retry(in message.key);
+        return Nothing();
+      }),
+      BridgeCommand.sync("discard", move (in message: Waiting): Nothing throws Nothing => {
+        chat.discard(in message.key);
+        return Nothing();
+      }),
     ),
+    channels: Array<BridgeChannel>(BridgeChannel.listen("outgoing", chat.outgoing)),
   });
   return <WebView entry="web/index.html" bridge={bridge} ref={props.page} inspectable={!build.release} />;
 }

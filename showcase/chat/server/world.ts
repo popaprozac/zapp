@@ -1,6 +1,8 @@
-// The made-up people: three rooms of volunteers who are fixing up an old ferry.
-// Each room says its lines in order, then starts over.
-import type { Message, Room } from "../protocol.ts";
+// The made-up people: volunteers who are fixing up an old ferry. Each room, and
+// each person, says their lines in order, then starts over.
+import type { Message, Post, Room } from "../protocol.ts";
+
+export const me = "Sam";   // who the app's user is
 
 const lines: Record<string, [author: string, text: string][]> = {
   engine: [
@@ -32,24 +34,58 @@ const lines: Record<string, [author: string, text: string][]> = {
     ["Rafael", "Bringing bread."],
     ["Imani", "Bring a knife too, ours is holding a door open."],
   ],
+  imani: [
+    ["Imani", "Do you have the key to the tool locker?"],
+    ["Imani", "Never mind, it was in my pocket."],
+    ["Imani", "Good question. Let me ask Tove."],
+  ],
+  odile: [
+    ["Odile", "Could you bring the small brushes tomorrow?"],
+    ["Odile", "Perfect, thank you."],
+    ["Odile", "I'll show you when you're here, it's easier to point at."],
+  ],
+  rafael: [
+    ["Rafael", "Are we still on for Saturday?"],
+    ["Rafael", "Great. I'll drive."],
+    ["Rafael", "Ha! Don't tell Wen."],
+  ],
+  tove: [
+    ["Tove", "Your notes on the pump helped a lot."],
+    ["Tove", "Makes sense. I'll try it that way round."],
+    ["Tove", "Can it wait until after lunch?"],
+  ],
+  wen: [
+    ["Wen", "I may have some paint on my coat."],
+    ["Wen", "It was an accident."],
+    ["Wen", "The second time too."],
+  ],
 };
 
-export const rooms: Room[] = [
-  { id: "engine", name: "Engine Room" },
-  { id: "deck", name: "Deck and Paint" },
-  { id: "galley", name: "Galley" },
-];
+const room = (id: string, name: string): Room => ({ id, name, direct: false, online: true });
+const person = (id: string, name: string, online = true): Room => ({ id, name, direct: true, online });
 
 export class World {
+  readonly rooms = [
+    room("engine", "Engine Room"),
+    room("deck", "Deck and Paint"),
+    room("galley", "Galley"),
+    person("imani", "Imani"),
+    person("odile", "Odile"),
+    person("rafael", "Rafael", false),
+    person("tove", "Tove"),
+    person("wen", "Wen"),
+  ];
   readonly messages: Message[] = [];   // every room's, oldest first
   private lastId = 0;
   private said = new Map<string, number>();
 
-  // Starts with `count` messages a room, spread over the day and a half before `now`.
-  constructor(now: number, count = 60) {
-    const total = count * rooms.length;
-    const step = (36 * 60 * 60 * 1000) / total;
-    for (let i = 0; i < total; i++) this.say(rooms[i % rooms.length]!.id, now - (total - i) * step);
+  // Starts with 60 messages a room and one from each person, spread over the
+  // day and a half before `now`.
+  constructor(now: number) {
+    const speakers = this.rooms.flatMap(({ id, direct }) => Array<string>(direct ? 1 : 60).fill(id));
+    const turns = speakers.map((id, i) => ({ id, order: (i * 61) % speakers.length })).sort((a, b) => a.order - b.order);
+    const step = (36 * 60 * 60 * 1000) / turns.length;
+    turns.forEach(({ id }, i) => this.say(id, now - (turns.length - i) * step));
   }
 
   say(room: string, at: number): Message {
@@ -57,7 +93,16 @@ export class World {
     const turn = this.said.get(room) ?? 0;
     this.said.set(room, turn + 1);
     const [author, text] = script[turn % script.length]!;
-    const message = { id: ++this.lastId, room, author, text, at: Math.round(at) };
+    return this.add({ key: "", room, text }, author, at);
+  }
+
+  // The message a Post made, which is the one it made before if it comes again.
+  take(post: Post, at: number): Message {
+    return this.messages.find(({ key }) => key === post.key) ?? this.add(post, me, at);
+  }
+
+  private add({ key, room, text }: Post, author: string, at: number): Message {
+    const message = { id: ++this.lastId, key, room, author, text, at: Math.round(at) };
     this.messages.push(message);
     if (this.messages.length > 1000) this.messages.shift();   // so a server left running doesn't grow
     return message;

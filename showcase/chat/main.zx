@@ -1,11 +1,14 @@
 @thread(main);
 
-// A chat app: one window with a native toolbar over the open room's messages,
-// which are a web page. Both show the state in chat.zs.
-import { App, Icon, ImageSource, WebViewRef } from "zapp";
-import { Toolbar, ToolbarButton, ToolbarItem, Window } from "zapp/window";
+// A chat app: one window with a native sidebar, toolbar and message box
+// around the open room's messages, which are a web page. All show the state in chat.zs.
+import { Length, Style } from "layout";
+import { App, Column, Icon, ImageSource, View, WebViewRef } from "zapp";
+import { Toolbar, ToolbarButton, ToolbarItem, Sidebar, Window } from "zapp/window";
 import { Chat } from "./chat.zs";
+import { Composer } from "./composer.zs";
 import { ChatPage } from "./page.zs";
+import { Places } from "./places.zs";
 
 function run(): i32 {
   let app = App.create();
@@ -17,9 +20,9 @@ function run(): i32 {
         const { name } = chat.open.get();
         return name == "" ? "Chat" : name;
       }}
-      width={760}
+      width={860}
       height={620}
-      minWidth={420}
+      minWidth={560}
       minHeight={320}
       toolbar={Toolbar({
         content: Array<ToolbarItem>(
@@ -34,7 +37,13 @@ function run(): i32 {
         ),
       })}
     >
-      <ChatPage chat={chat} page={page} />
+      <Sidebar minWidth={160} maxWidth={320}>
+        <Places chat={chat} />
+      </Sidebar>
+      <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
+        <ChatPage chat={chat} page={page} />
+        <Composer chat={chat} />
+      </Column>
     </Window>
   );
   return app.run();   // until the window closes
