@@ -7,6 +7,7 @@ declare module "gnome.h" {
   export type GObject { share g_object_ref; claim g_object_ref_sink; deinit g_object_unref; }
   export type GVariant { share g_variant_ref; claim g_variant_ref_sink; deinit g_variant_unref; }
   export type WebKitScriptDialog { share webkit_script_dialog_ref; deinit webkit_script_dialog_unref; }
+  export type GBytes { share g_bytes_ref; deinit g_bytes_unref; }
   export type GDBusNodeInfo { share g_dbus_node_info_ref; deinit g_dbus_node_info_unref; }
   export type GMainContext { share g_main_context_ref; deinit g_main_context_unref; }
   export type GdkEvent { share gdk_event_ref; deinit gdk_event_unref; }
@@ -90,6 +91,8 @@ declare module "gnome.h" {
   export function g_app_launch_context_get_startup_notify_id(in context: _, in info: _ | null, in files: _ | null): _ | null { deinit g_free; }
   export function g_ascii_strdown(in str: _, len: _): _ { deinit g_free; }
   export function g_ascii_strtod(in text: _, end: null): _;
+  export function g_bytes_get_size(in bytes: _): _;
+  export function g_bytes_new_embedded(in path: _): _ | null { owned; }
   export function g_child_watch_add_full(priority: _, pid: _, move function: _, data: _, notify: _): _ {
     callback function { context data; deinit notify; thread caller; invoked repeatedly; type (pid: _, wait_status: _, data: _) => _; }
   }
@@ -153,6 +156,7 @@ declare module "gnome.h" {
   export function g_main_loop_quit(in loop: _): _;
   export function g_main_loop_run(in loop: _): _;
   export function g_memory_input_stream_new(): _ { owned; }
+  export function g_memory_input_stream_new_from_bytes(in bytes: _): _ { owned; }
   export function g_menu_append_item(in menu: _, in item: _): _;
   export function g_menu_append_section_or_null(in menu: _, in label: _, in section: _): _;
   export function g_menu_append_submenu_or_null(in menu: _, in label: _, in submenu: _): _;
@@ -231,6 +235,7 @@ declare module "gnome.h" {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, width: _, height: _, data: _) => _; }
   }
   export function gdk_surface_take_no_input(in surface: _): _;
+  export function gdk_texture_new_from_bytes(in bytes: _, error: null): _ | null { owned; }
   export function gdk_texture_new_from_filename(in path: _, error: null): _ | null { owned; }
   export function gdk_texture_save_to_png(in texture: _, in filename: _): _;
   export function gdk_toplevel_begin_move(in toplevel: _, in device: _, button: _, x: _, y: _, timestamp: _): _;
@@ -450,10 +455,9 @@ declare module "gnome.h" {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
   }
   export function gtk_password_entry_set_show_peek_icon(in entry: _, show_peek_icon: _): _;
-  export function gtk_picture_get_paintable(in self: _): _ | null { borrowed; }
   export function gtk_picture_new(): _ { unclaimed; }
   export function gtk_picture_set_content_fit(in self: _, content_fit: _): _;
-  export function gtk_picture_set_filename_or_null(in self: _, in filename: _): _;
+  export function gtk_picture_set_paintable(in self: _, in paintable: _ | null): _;
   export function gtk_popover_menu_new_from_model(in model: _ | null): _ { unclaimed; }
   export function gtk_popover_new(): _ { unclaimed; }
   export function gtk_popover_on_closed(in self: _, move handler: _, data: _, release: _): _ {

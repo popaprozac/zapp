@@ -23,6 +23,7 @@ enum { WIN_FETCHED = 200 };   // the dev server answered a page: devserver.h's, 
 #include <stdio.h>
 #include <stdlib.h>
 #include <wchar.h>
+#include "../shared/embedded.h"
 #include "resize.h"
 
 typedef struct win_web win_web;   // page.h's
@@ -860,6 +861,25 @@ static inline const char *zapp_folder(void) {
   folder = win_narrow(path);
   for (char *at = folder; *at; at++) if (*at == '\\') *at = '/';
   return folder;
+}
+
+// Where one of the app's files is when it isn't inside the .exe, to be freed.
+static wchar_t *win_app_path(const char *path) {
+  char *whole = malloc(strlen(zapp_folder()) + strlen(path) + 2);
+  sprintf(whole, "%s/%s", zapp_folder(), path);
+  wchar_t *wide = win_wide(whole);
+  free(whole);
+  return wide;
+}
+// Opens one of the app's files, inside the .exe or not.
+static inline HRESULT win_app_file(const char *path, IStream **file) {
+  size_t length = 0;
+  const char *inside = zapp_embedded(path, &length);
+  if (inside) return (*file = SHCreateMemStream((const BYTE *)inside, (UINT)length)) ? S_OK : E_OUTOFMEMORY;
+  wchar_t *place = win_app_path(path);
+  HRESULT opened = SHCreateStreamOnFileEx(place, STGM_READ | STGM_SHARE_DENY_WRITE, 0, FALSE, NULL, file);
+  free(place);
+  return opened;
 }
 
 // Opens a URL in its default app. Z has checked that it is one: Windows

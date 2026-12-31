@@ -63,9 +63,7 @@ export class SharedTray implements NativeTray {
   function setIcon(in icon: ImageSource): void {
     match (in icon) {
       file(path) => {
-        const base = resourceFolder();
-        const file = `${base}/${path}`;
-        if (native.zapp_tray_icon(file, 0) == 0) console.log(`No image Zapp can read at ${file}, so the tray shows the app's icon`);
+        if (native.zapp_tray_icon(path, 0) == 0) console.log(`No image Zapp can read at ${resourceFolder()}/${path}, so the tray shows the app's icon`);
       }
       _ => {
         const shown = iconText(in icon);

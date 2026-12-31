@@ -7,7 +7,7 @@
 @thread(main);
 
 import names from "../shared/names.h";
-import { appId, onDesktop, zapp_app_name } from "./app.zs";
+import { appId, appImage, onDesktop, zapp_app_name } from "./app.zs";
 import { call, connect, emit, property, reply, textIn } from "./bus.zs";
 import { menuChanged, serveMenu } from "./dbusmenu.zs";
 import { desk, later, say, tell, viewAt, windowAt } from "./desk.zs";
@@ -144,7 +144,7 @@ function draw(): boolean {
   let tray = desk().tray;
   const before = tray.drawn ? copy tray.icon : "";
   const source = copy tray.source;
-  const image = tray.named || source == "" ? iconToDraw(in source) : gnome.gdk_texture_new_from_filename(source, null);
+  const image = tray.named || source == "" ? iconToDraw(in source) : appImage(in source);
   const file = image == null ? "" : drawn(in image);
   tray.drawn = file != "";
   tray.icon = tray.drawn ? file : tray.named ? copy source : "";

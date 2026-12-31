@@ -31,6 +31,17 @@ const written: Record<string, [c: string, z: string]> = {
   g_object_get_data: ["intptr_t g_object_get_data(GObject *object, const char *key);", "(in object: _, in key: _): _;"],
   g_object_set_data: ["void g_object_set_data(GObject *object, const char *key, intptr_t data);", "(in object: _, in key: _, data: _): _;"],
   g_value_get_boxed: ["GdkFileList *g_value_get_boxed(const GValue *value);", "(in value: _): _ | null { borrowed; }"],
+  // One of the files zapp build put inside the program, or NULL.
+  g_bytes_new_embedded: [
+    `#include "../shared/embedded.h"
+GBytes *g_bytes_new_static(const void *data, size_t size);
+static inline GBytes *g_bytes_new_embedded(const char *path) {
+  size_t length = 0;
+  const char *bytes = zapp_embedded(path, &length);
+  return bytes ? g_bytes_new_static(bytes, length) : 0;
+}`,
+    "(in path: _): _ | null { owned; }",
+  ],
   g_ascii_strtod: ["double g_ascii_strtod(const char *text, void **end);", "(in text: _, end: null): _;"],
   // Its fields. Z would take a struct it can see by value, and this one has a text.
   g_error_get_code: ["typedef struct { uint32_t domain; int32_t code; const char *message; } gnome_error;\nstatic inline int32_t g_error_get_code(const GError *error) { return ((const gnome_error *)error)->code; }", "(in error: _): _;"],

@@ -1259,9 +1259,10 @@ opens in the screen's top left corner.
   any case; when there is none the text uses the system font at that size,
   and Zapp logs a line saying so. An app adds font files before opening the
   windows that use them: `app.fonts(Array<String>("fonts/Archivo.ttf"))`.
-  Each path is like a WebView entry: from the working folder, or the app's
-  `Resources` once bundled, so ship the folder with `build.resources`
-  (`{ "fonts": "fonts" }`). A file that's missing, isn't a font, or was
+  Each path is from the working folder, or the app's `Resources` once bundled,
+  so ship the folder with `build.resources` (`{ "fonts": "fonts" }`). Not with
+  `build.embed`: WinUI takes a font only from a file, and macOS has deprecated
+  adding one from memory. A file that's missing, isn't a font, or was
   already added logs a line (on Windows, only a missing one). A font change
   remeasures the text. On macOS a text style is
   `NSFont.preferredFontForTextStyle` (`title` is Title1, `subtitle` Title2,
@@ -1287,9 +1288,9 @@ opens in the screen's top left corner.
   ```
 
 - `Image` shows `source: () => ImageSource`: a file the app ships
-  (`ImageSource.file("images/cover.jpg")`), found like a font file, from the
-  working folder or the app's `Resources` once bundled, so ship its folder
-  with `build.resources`; an icon (`ImageSource.icon(Icon.starFill)`) from
+  (`ImageSource.file("images/cover.jpg")`), found like a WebView's entry, so
+  ship its folder with `build.embed`, or as files with `build.resources`; an
+  icon (`ImageSource.icon(Icon.starFill)`) from
   Zapp's list of everyday ones, which each platform draws as its own; or a
   `Symbol`, for anything outside that list, with each platform's own name for
   it (`ImageSource.symbol(Symbol({ apple: "waveform", windows: 0xE9D9, linux:
@@ -1820,8 +1821,9 @@ opens in the screen's top left corner.
   that late turn does nothing.
 - A WebView is a leaf view. It has no special status beyond the bridge rules
   below. It loads `zapp://app/<entry's file name>`, served from the entry's
-  folder: inside the bundle's `Contents/Resources` when the app runs from a
-  `.app`, else relative to the working directory. Its main frame stays on
+  folder: inside the program, for what `build.embed` put there; else inside the
+  bundle's `Contents/Resources` when the app runs from a `.app`; else relative to
+  the working directory. Its main frame stays on
   `zapp://app`; http, https, and mailto links open in the default browser.
   `navigationPolicy` in `src/navigation.zs` decides each navigation without
   WebKit; the backend reports it (scheme, host, target frame, download) and
@@ -2580,7 +2582,8 @@ only through grants (below).
   `logFolder()` are the app's own, and make the folder when it isn't there; one
   that can't be made is logged, and writing in it fails. `resourceFolder()` is
   where the files in `build.resources` are, by the names given there, or the
-  app's own folder in `zapp dev`: read it, don't write in it. `homeFolder()`,
+  app's own folder in `zapp dev`: read it, don't write in it. The files in
+  `build.embed` aren't in any folder. `homeFolder()`,
   `desktopFolder()`, `documentsFolder()` and `downloadsFolder()` are the user's,
   wherever they moved them. macOS asks the user before an app reads the last
   three. Each is a full path. Pages have no grant for them.
@@ -3044,26 +3047,41 @@ in a backend's `private.zs` too.
 - `zapp build` makes a macOS app bundle, `build/<name>.app`. It runs
   `build.command`, compiles `.zx` files, then runs `z build --release` while
   it writes the page's types (`zapp.gen.d.ts`, see the Bridge section), and
-  copies the executable to
+  copies the executable, with the files in `build.embed` inside it, to
   `Contents/MacOS` and each `build.resources` folder to `Contents/Resources`:
 
   ```json
   {
     "app": { "id": "com.example.notes", "name": "Notes" },
-    "build": { "command": "bunx vite build web", "resources": { "web": "web/dist" } }
+    "build": {
+      "command": "bunx vite build web",
+      "embed": { "web": "web/dist", "images": "images" },
+      "resources": { "fonts": "fonts" }
+    }
   }
   ```
 
-  A `build.resources` key is a folder in `Resources` and matches the WebView
-  entry's folder, so `"web/index.html"` loads the built
-  `web/dist/index.html`. `Info.plist` gets `app.id`, `app.name` (z.json's
+  A key is the path in the app, for pages the folder a WebView's entry names, so
+  `"web/index.html"` loads the built `web/dist/index.html`. `Info.plist` gets `app.id`, `app.name` (z.json's
   target name when left out; the menu bar and the app menu use it),
   `app.version` as both version keys, the icon's names,
   `app.urlSchemes` as `CFBundleURLTypes`, `app.fileTypes` as
   `CFBundleDocumentTypes` (with an exported type for each with `own`),
   `app.dock: false` as `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
-  Anyone can still read the files by opening the bundle.
+- `build.embed` is for what only Zapp reads: pages and images. The app names them
+  as it names files, and Zapp looks inside the program first. A name has to match
+  exactly there, capitals included, as on Linux. `src/embed.ts` writes a C file in
+  `build/.embedded` that has the compiler read each file in, and that finds one by
+  its path, and gives it to `z build`. Its `zapp_embedded` takes the place of the
+  one in `packages/zapp/src/shared/embedded.h`, which finds none; so `zapp dev`,
+  `z run` and tests read the files from their folders. The C file is named for
+  what's in it, since z reuses its last build while its arguments and the code
+  are the same. On macOS and Windows the files have a section of their own, so a
+  small change to a page doesn't move the rest of the program and its patch stays
+  small. Anyone who wants the files can still get them out of the program.
+  `build.resources` is for what needs a file: fonts for native text, and
+  whatever another program opens.
 - On Windows, `zapp build` makes a folder, `build/<name>`, with `<name>.exe`,
   and beside it `WebView2Loader.dll`, which pages start with, its license, and
   each `build.resources` folder. The .exe's resources, made in
@@ -3071,8 +3089,7 @@ in a backend's `private.zs` too.
   Windows shows, `app.name` and `app.version` for Explorer, the names, URL
   schemes and file types the backend reads, and a manifest that asks for the common controls dialogs need
   and for Windows 10, and that runs the app as the user. They reach the linker through `z build`'s own arguments,
-  in a file named for its contents: z reuses its last build while its arguments
-  and the code are the same, without looking in what's only linked.
+  in a file named for its contents, as `build.embed`'s is.
   `app.name` may have characters a Windows file name can't; they're hyphens
   there. `z.json` names one platform, so an app whose target says
   `"platform": "macos"` stops with an error there; `zapp create` on Windows

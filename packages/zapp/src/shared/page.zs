@@ -19,7 +19,7 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { actOnPage, answerOf, answerPage, askOf, askPage, forwardPage, openPage, postScript, resourceFolder, runInPage, serverUrl, setPageStart } from "./system.zs";
+import { actOnPage, answerOf, answerPage, askOf, askPage, forwardPage, openPage, postScript, runInPage, serverUrl, setPageStart } from "./system.zs";
 
 const DEV = !build.release;
 
@@ -73,9 +73,8 @@ internal class SharedPage {
     this.loaded = Option.none;
     this.failed = Option.none;
     this.again = false;
-    const base = resourceFolder();
     const cut = nameStart(in entry);
-    this.folder = cut == 0 ? base : `${base}/${entry.copyBytes(0, cut - 1)}`;
+    this.folder = cut == 0 ? "" : entry.copyBytes(0, cut - 1);
     this.upstream = upstreamServer();
   }
 

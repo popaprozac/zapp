@@ -73,7 +73,9 @@ static HICON win_tray_write(const wchar_t *letter, UINT size) {
   return made;
 }
 // The image, as an icon this big.
-static HICON win_tray_read(const wchar_t *path, UINT size) {
+static HICON win_tray_read(const wchar_t *shown, UINT size) {
+  char *path = win_narrow(shown);
+  IStream *bytes = NULL;
   IWICImagingFactory *images = NULL;
   IWICBitmapDecoder *file = NULL;
   IWICBitmapFrameDecode *frame = NULL;
@@ -83,7 +85,7 @@ static HICON win_tray_read(const wchar_t *path, UINT size) {
   UINT width = 0, height = 0;
   HICON made = NULL;
   CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)&images);
-  if (images) images->lpVtbl->CreateDecoderFromFilename(images, path, NULL, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &file);
+  if (images && SUCCEEDED(win_app_file(path, &bytes))) images->lpVtbl->CreateDecoderFromStream(images, bytes, NULL, WICDecodeMetadataCacheOnDemand, &file);
   if (file) file->lpVtbl->GetFrame(file, 0, &frame);
   if (frame) frame->lpVtbl->GetSize(frame, &width, &height);
   if (width && height) {
@@ -103,6 +105,8 @@ static HICON win_tray_read(const wchar_t *path, UINT size) {
   win_release(frame);
   win_release(file);
   win_release(images);
+  win_release(bytes);
+  free(path);
   return made;
 }
 

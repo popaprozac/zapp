@@ -44,7 +44,7 @@ Zapp is written for Ubuntu 26.04 on Wayland, and its Linux side
 ```json
 {
   "app": { "id": "com.example.notes", "name": "Notes", "version": "1.2.0", "icon": "icon.png" },
-  "build": { "command": "bunx vite build web", "resources": { "web": "web/dist" } },
+  "build": { "command": "bunx vite build web", "embed": { "web": "web/dist" } },
   "dev": { "command": "bunx vite web" }
 }
 ```
@@ -206,7 +206,7 @@ in both commands:
 
 ```json
 {
-  "build": { "command": "rm -rf web/dist && bun build web/index.html web/settings.html --outdir web/dist", "resources": { "web": "web/dist" } },
+  "build": { "command": "rm -rf web/dist && bun build web/index.html web/settings.html --outdir web/dist", "embed": { "web": "web/dist" } },
   "dev": { "command": "bun web/index.html web/settings.html --port 0" }
 }
 ```
@@ -226,9 +226,9 @@ export default defineConfig({
 ## zapp build
 
 On macOS, makes a signed app bundle, `build/<name>.app`. On Windows, makes a
-folder, `build/<name>`, with `<name>.exe` and the pages beside it; keep them
-together. On Linux, makes a folder, `build/linux/<name>`, with the executable and
-the pages, [for this computer](#on-linux).
+folder, `build/<name>`, with `<name>.exe` and the files it needs beside it; keep
+them together. On Linux, makes a folder, `build/linux/<name>`, with the executable
+and its files, [for this computer](#on-linux).
 
 | Field | What it does |
 |---|---|
@@ -245,12 +245,18 @@ the pages, [for this computer](#on-linux).
 | `app.updates` | The `https` address of the folder an app gets its updates from; see [Updates](#updates). Optional. |
 | `app.updateKey` | The public half of the key that signs updates for Windows; `zapp update-key` puts it there, see [On Windows](#on-windows). Optional. |
 | `build.command` | Builds the pages; runs like `dev.command`. Optional. |
-| `build.resources` | Files and folders to copy into `Contents/Resources`, or beside the .exe: the key is the path there, for pages the folder the WebView's entry names; the value is the path here. |
+| `build.embed` | Files and folders to put inside the program, for pages and images: the key is the path in the app, for pages the folder the WebView's entry names; the value is the path here. |
+| `build.resources` | The same, but copied as files into `Contents/Resources`, or beside the .exe. For fonts that native text uses, and for anything another program opens; `resourceFolder()` in the app says where they are. |
 
 It runs `build.command`, compiles `.zx` files with [zx](../zx), runs
-`z build --release`, assembles the bundle with its icon, and signs it ad hoc. The app serves its pages from `Contents/Resources`, so it
-runs from anywhere on this Mac, or on Windows and Linux from beside the
-executable. To give it to others, use `zapp package`.
+`z build --release`, assembles the bundle with its icon, and signs it ad hoc. The
+app runs from anywhere on this computer. To give it to others, use `zapp package`.
+
+Files in `build.embed` can't be browsed or changed by accident, and on Windows a
+signature on the .exe covers them. They aren't secret: someone who wants them can
+still get them out of the program. Their names have to match exactly, capitals
+included, even where `zapp dev` lets a wrong one pass. They can make a patch
+[a few KB larger](#updates).
 
 On macOS, Finder offers the app for its file types once the app is in a folder
 that isn't temporary. On Windows, links and files go to the copy of the app that
@@ -512,6 +518,19 @@ it's the version that was offered, so the host need not be trusted. When the
 new version doesn't start, the old one comes back and doesn't offer that
 version again. On Windows, the same developer means the key: the listing is
 signed with it, and has the hash of all the rest.
+
+A page is as quick to update in `build.embed` as in `build.resources`, or nearly.
+These are patches for Kitchen Sink on macOS, 1.4 MB as a whole, when only its page
+changes:
+
+| Change | `build.resources` | `build.embed` |
+|---|---|---|
+| One line | 0.4 KB | 0.5 KB |
+| 20 KB of text | 10 KB | 20 KB |
+
+A large change moves other parts of the program, and the patch has to say where
+each went: about 10 KB here on macOS, less on Windows, and more in a larger
+program. The whole app is the same size either way.
 
 A copy that can't write to its own folder, such as one run from the disk
 image or in `/Applications` for a user who isn't an administrator, throws an

@@ -1,12 +1,11 @@
 // zapp build: builds the pages with build.command, compiles .zx files with zx,
-// and builds the app with `z build --release` while it writes the page's types
-// (zapp.gen.d.ts), then puts the app and the pages together for the system it
-// runs on. On macOS, in an app bundle, build/<name>.app:
-// the executable in Contents/MacOS, each build.resources folder and the icon in
-// Contents/Resources, and an Info.plist. Signed ad hoc, so the signature seals
-// Resources. An app run from the bundle serves its pages from Resources. On
-// Windows, in a folder, build/<name>: <name>.exe, with the icon in it, and each
-// build.resources folder beside it, where the app serves its pages from. On
+// and builds the app with `z build --release`, with the files in build.embed
+// inside it (see embed.ts), while it writes the page's types (zapp.gen.d.ts).
+// Then it makes the app for the system it runs on. On macOS, in an app bundle,
+// build/<name>.app: the executable in Contents/MacOS, each build.resources folder
+// and the icon in Contents/Resources, and an Info.plist. Signed ad hoc, so the
+// signature seals Resources. On Windows, in a folder, build/<name>: <name>.exe,
+// with the icon in it, and each build.resources folder beside it. On
 // Linux the same, in build/linux/<name>, as build/<name> can be z's own
 // executable there, with the app's id, icon and .desktop file (see linux.ts).
 
@@ -16,6 +15,7 @@ import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { ZxError, generate, sourceLocations } from "../../zx/src/zx.ts";
+import { writeEmbedded } from "./embed.ts";
 import { desktopEntry, writeFacts } from "./linux.ts";
 import { type AppSettings, type FileType, SettingsError, readManifest, readSettings } from "./settings.ts";
 import { logTypes } from "./types.ts";
@@ -50,6 +50,8 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   if (command) await run("the build command", ...shell(command), folder, (line) => log(`[build] ${line}`));
   const markup = await zx(folder, log);
   const link = windows ? await linkArguments(folder, { ...settings.app, name, updates: options.updates ? settings.app.updates : undefined }, log, options.winui?.manifest) : [];
+  const embedded = writeEmbedded(folder, settings.build?.embed ?? {}, platform);
+  if (embedded) link.push(...(link.length ? [] : ["--"]), embedded);
   await Promise.all([
     run("z build", "z", ["build", folder, "--release", ...link], folder, (line) => log(`[z] ${sourceLocations(line, markup, folder)}`)),
     logTypes(folder, log),

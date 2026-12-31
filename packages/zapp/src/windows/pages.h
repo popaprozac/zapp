@@ -44,5 +44,5 @@ int32_t win_page_key(int32_t window, int32_t key, int32_t down);
 int32_t win_page_left(int32_t window, int32_t view, int32_t back);
 int32_t win_page_ask(int32_t window, int32_t kind, const char *message, const char *start);
 HRESULT win_forward(LPCWSTR address, ICoreWebView2Environment *browser, ICoreWebView2WebResourceRequestedEventArgs *asked);
-HRESULT win_page_file(LPCWSTR path, IStream **file);
+HRESULT win_app_file(const char *path, IStream **file);
 #endif

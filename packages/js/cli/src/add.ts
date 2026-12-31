@@ -22,7 +22,7 @@ export async function addWeb(folder: string): Promise<void> {
   const { app, build, dev } = await readSettings(target);
   const file = ["web", "page.zx", "page.zs"].find((name) => existsSync(join(target, name)));
   if (file) throw new AddError(`the app already has ${file}, so nothing changed`);
-  const field = dev ? "dev" : build?.command ? "build.command" : build?.resources?.web ? "build.resources.web" : undefined;
+  const field = dev ? "dev" : build?.command ? "build.command" : build?.embed?.web ? "build.embed.web" : build?.resources?.web ? "build.resources.web" : undefined;
   if (field) throw new AddError(`zapp.json already has "${field}", so nothing changed`);
 
   const template = JSON.parse(readFileSync(join(source, "zapp.json"), "utf8"));
@@ -31,7 +31,7 @@ export async function addWeb(folder: string): Promise<void> {
   copyFileSync(join(source, "page.zx"), join(target, "page.zx"));
 
   const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
-  settings.build = { ...template.build, resources: { ...build?.resources, ...template.build.resources } };
+  settings.build = { ...build, ...template.build, embed: { ...build?.embed, ...template.build.embed } };
   settings.dev = template.dev;
   writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
 

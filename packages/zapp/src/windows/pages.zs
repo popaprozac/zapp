@@ -333,8 +333,8 @@ function takeAsked(): Option<WebView2.ICoreWebView2WebResourceRequestedEventArgs
   return asked;
 }
 
-// While ZAPP_REQUEST is told: answers with the file at `path`, or that there's
-// none.
+// While ZAPP_REQUEST is told: answers with the app's file at `path`, or that
+// there's none.
 export function answerPage(in path: String, in type: String): void {
   const all = browsers();
   const environment = all.environment;
@@ -363,7 +363,7 @@ function answer(in environment: WebView2.ICoreWebView2Environment, in asked: Web
 }
 
 function fileAt(in path: String): Option<WebView2.IStream> {
-  match (attempt host.win_page_file(path)) {
+  match (attempt host.win_app_file(path)) {
     success(file) => return Option.some(file);
     failure(status) => return Option.none;
   }

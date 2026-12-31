@@ -44,7 +44,8 @@ export type LinuxSettings = {
 
 export type BuildSettings = {
   command?: string; // builds the pages, run by the shell from zapp.json's folder
-  resources?: Record<string, string>; // folder in the app's Resources <- folder here, like { "web": "web/dist" }
+  embed?: Record<string, string>; // inside the program <- folder or file here, like { "web": "web/dist" }
+  resources?: Record<string, string>; // in the app's Resources, as files <- folder or file here, like { "fonts": "fonts" }
 };
 
 export type Settings = { app?: AppSettings; build?: BuildSettings; dev?: DevSettings };
@@ -189,7 +190,7 @@ function parseLinux(linux: Record<string, unknown>): LinuxSettings {
 }
 
 function parseBuild(build: Record<string, unknown>): BuildSettings {
-  only(build, ["command", "resources"], "build.");
+  only(build, ["command", "embed", "resources"], "build.");
   const parsed: BuildSettings = {};
   if (build.command !== undefined) {
     if (typeof build.command !== "string" || build.command.trim() === "") {
@@ -197,16 +198,17 @@ function parseBuild(build: Record<string, unknown>): BuildSettings {
     }
     parsed.command = build.command;
   }
-  if (build.resources !== undefined) {
-    const resources = record(build.resources, "build.resources");
-    for (const [to, from] of Object.entries(resources)) {
+  for (const field of ["embed", "resources"] as const) {
+    if (build[field] === undefined) continue;
+    const files = record(build[field], `build.${field}`);
+    for (const [to, from] of Object.entries(files)) {
       if (!inside(to) || typeof from !== "string" || !inside(from)) {
         throw new SettingsError(
-          `zapp.json: "build.resources" maps folders in the app's Resources to folders here, like { "web": "web/dist" }, with relative paths and no ".."`,
+          `zapp.json: "build.${field}" maps folders in the app to folders here, like { "web": "web/dist" }, with relative paths and no ".."`,
         );
       }
     }
-    parsed.resources = resources as Record<string, string>;
+    parsed[field] = files as Record<string, string>;
   }
   return parsed;
 }

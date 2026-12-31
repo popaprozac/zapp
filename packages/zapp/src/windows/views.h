@@ -1,5 +1,6 @@
 // native.h's other views: what a container paints, images, scrolling, and
 // the views the user presses or drops files on.
+#include <shcore.h>
 #include <wincodec.h>
 
 static const GUID win_ref_double = { 0x2f2d6c29, 0x5473, 0x5f3e, { 0x92, 0xe7, 0x96, 0x57, 0x2b, 0xb9, 0x90, 0xe2 } };
@@ -276,9 +277,8 @@ static inline void zapp_turn(int32_t window, int32_t view, double scale, double 
 static char *win_fonts[32];   // shortcut: 32 files; grow it if an app ships more
 static int32_t win_font_count;
 static inline int32_t zapp_font_add(const char *path) {
-  char *whole = malloc(strlen(zapp_folder()) + strlen(path) + 2), *name = malloc(strlen(path) * 3 + 1), *at = name;
-  sprintf(whole, "%s/%s", zapp_folder(), path);
-  wchar_t *from = win_wide(whole);
+  char *name = malloc(strlen(path) * 3 + 1), *at = name;
+  wchar_t *from = win_app_path(path);
   bool there = PathFileExistsW(from) && win_font_count < 32;
 #ifndef NDEBUG
   wchar_t to[2048], *under = win_wide(path);
@@ -299,7 +299,6 @@ static inline int32_t zapp_font_add(const char *path) {
   if (there) win_fonts[win_font_count++] = name;
   else free(name);
   free(from);
-  free(whole);
   return there;
 }
 // The names a text asks for: the family in each file, then on the PC.
@@ -314,7 +313,32 @@ static inline const char *zapp_font_family(const char *family) {
   return names;
 }
 
-// Shows the image file at `path` in an image, or in a button in place of its
+// Has a BitmapImage show the image in `bytes`.
+static void win_image_read(void *made, IStream *bytes) {
+  void *stream = NULL;
+  bytes->lpVtbl->Seek(bytes, (LARGE_INTEGER){ 0 }, STREAM_SEEK_SET, NULL);
+  if (win_failed("read an image", CreateRandomAccessStreamOverStream(bytes, BSOS_DEFAULT, &ID_IRandomAccessStream, &stream))) return;
+  IBitmapSource *source = WIN_AS(IBitmapSource, made);
+  win_failed("show an image", source->v->SetSource(source, stream));
+  win_release(source);
+  win_release(stream);
+}
+// The same from its file, which WinUI reads once however often it shows.
+static void win_image_open(IBitmapImage *bitmap, const char *path) {
+  wchar_t *place = win_app_path(path), whole[2048];
+  if (GetFullPathNameW(place, 2048, whole, NULL)) {
+    IUriRuntimeClassFactory *uris = win_factory(L"Windows.Foundation.Uri", &ID_IUriRuntimeClassFactory);
+    HSTRING address = win_string(whole);
+    void *uri = NULL;
+    win_failed("name an image file", uris->v->CreateUri(uris, address, &uri));
+    bitmap->v->put_UriSource(bitmap, uri);
+    win_release(uri);
+    win_ro.drop(address);
+    win_release(uris);
+  }
+  free(place);
+}
+// Shows the app's image file `path` in an image, or in a button in place of its
 // title. 0: it can't be read, and an image then shows nothing.
 static inline int32_t zapp_image(int32_t window, int32_t view, const char *path) {
   win_view *v = win_at(win_find(window), view);
@@ -322,14 +346,14 @@ static inline int32_t zapp_image(int32_t window, int32_t view, const char *path)
   void *picture = v->kind == ZAPP_BUTTON ? win_load(L"<Image Width=\"16\" Height=\"16\"/>") : win_as(v->element, &IID_IUnknown);
   IImage *shown = WIN_AS(IImage, picture);
   // Its size now, which WinUI only knows once it has loaded the file.
-  wchar_t *wide = win_wide(path), whole[2048];
   UINT width = 0, height = 0;
   double across = 0, down = 0;
+  IStream *bytes = NULL;
   IWICImagingFactory *images = NULL;
   IWICBitmapDecoder *file = NULL;
   IWICBitmapFrameDecode *frame = NULL;
-  if (*path) CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)&images);
-  if (images) images->lpVtbl->CreateDecoderFromFilename(images, wide, NULL, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &file);
+  if (*path && SUCCEEDED(win_app_file(path, &bytes))) CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)&images);
+  if (images) images->lpVtbl->CreateDecoderFromStream(images, bytes, NULL, WICDecodeMetadataCacheOnDemand, &file);
   if (file) file->lpVtbl->GetFrame(file, 0, &frame);
   if (frame) {
     frame->lpVtbl->GetSize(frame, &width, &height);
@@ -343,23 +367,19 @@ static inline int32_t zapp_image(int32_t window, int32_t view, const char *path)
   v->own_width = width * (across > 0 && across != 96 ? 72 / across : 1);
   v->own_height = height * (down > 0 && down != 96 ? 72 / down : 1);
   void *source = NULL;
-  if (width && GetFullPathNameW(wide, 2048, whole, NULL)) {
-    IUriRuntimeClassFactory *uris = win_factory(L"Windows.Foundation.Uri", &ID_IUriRuntimeClassFactory);
-    HSTRING address = win_string(whole);
-    void *uri = NULL, *made = win_new(L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage");
-    win_failed("name an image file", uris->v->CreateUri(uris, address, &uri));
+  if (width) {
+    size_t length;
+    void *made = win_new(L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage");
     IBitmapImage *bitmap = WIN_AS(IBitmapImage, made);
     if (v->own_width != width) {   // it draws at its size in points
       bitmap->v->put_DecodePixelType(bitmap, 1 /* Logical */);
       bitmap->v->put_DecodePixelWidth(bitmap, (int32_t)ceilf(v->own_width));
     }
-    bitmap->v->put_UriSource(bitmap, uri);
+    if (zapp_embedded(path, &length)) win_image_read(made, bytes);
+    else win_image_open(bitmap, path);
     source = win_as(made, &ID_IImageSource);
     win_release(bitmap);
     win_release(made);
-    win_release(uri);
-    win_ro.drop(address);
-    win_release(uris);
   }
   shown->v->put_Source(shown, source);
   if (v->kind == ZAPP_IMAGE) win_image_size(v);
@@ -369,7 +389,7 @@ static inline int32_t zapp_image(int32_t window, int32_t view, const char *path)
   win_release(source);
   win_release(shown);
   win_release(picture);
-  free(wide);
+  win_release(bytes);
   return width > 0;
 }
 

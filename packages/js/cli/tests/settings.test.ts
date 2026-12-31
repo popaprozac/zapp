@@ -25,10 +25,10 @@ test("a missing command, a URL off this machine, and bad JSON are errors", () =>
 
 test("app and build, for zapp build", () => {
   const text = `{ "app": { "id": "com.example.notes", "name": "Notes" },
-    "build": { "command": "bunx vite build web", "resources": { "web": "web/dist", ".": "static" } } }`;
+    "build": { "command": "bunx vite build web", "embed": { "web": "web/dist", ".": "static" }, "resources": { "fonts": "fonts" } } }`;
   expect(parseSettings(text)).toEqual({
     app: { id: "com.example.notes", name: "Notes" },
-    build: { command: "bunx vite build web", resources: { web: "web/dist", ".": "static" } },
+    build: { command: "bunx vite build web", embed: { web: "web/dist", ".": "static" }, resources: { fonts: "fonts" } },
   });
   expect(parseSettings(`{ "app": { "id": "com.example.notes" }, "build": {} }`)).toEqual({ app: { id: "com.example.notes" }, build: {} });
   expect(parseSettings(`{ "app": { "id": "com.example.notes", "urlSchemes": ["notes", "x-notes+v2", "notes"] } }`)).toEqual({
@@ -81,5 +81,6 @@ test("a bad bundle identifier, name, or resource path is an error", () => {
   expect(() => parseSettings(`{ "build": { "resources": { "web": "../dist" } } }`)).toThrow(`"build.resources"`);
   expect(() => parseSettings(`{ "build": { "resources": { "/web": "dist" } } }`)).toThrow(`"build.resources"`);
   expect(() => parseSettings(`{ "build": { "resources": { "web": 1 } } }`)).toThrow(`"build.resources"`);
+  expect(() => parseSettings(`{ "build": { "embed": { "web": "../dist" } } }`)).toThrow(`"build.embed"`);
   expect(() => parseSettings(`{ "build": { "commmand": "vite build" } }`)).toThrow(`unknown field "build.commmand"`);
 });
