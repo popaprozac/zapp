@@ -1304,9 +1304,17 @@ export class SharedWindow implements NativeWindow {
     setThrough(this.window, on ? 1 : 0);
   }
 
-  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {
+  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => Option<@thread(main) () => void>): void {
     this.shortcuts = copy shortcuts;
-    this.shortcut = Option.some(pressed);
+    this.shortcut = Option.some(move (index: usize): boolean => {
+      match (pressed(index)) {
+        some(run) => {
+          run();
+          return true;
+        }
+        none => return false;
+      }
+    });
     for (const shortcut of shortcuts) {
       native.zapp_shortcut(this.window, keyCode(shortcut.key), modifiersOf(in shortcut));
     }

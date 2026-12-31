@@ -188,6 +188,19 @@ function backEnabled(native: WebKit.NSWindow): boolean {
   return false;
 }
 
+// Runs what waits for the current event to end.
+@thread(main)
+function runQueued(): void {
+  const last = new Popped({ depths: "" });
+  WebKit.NSOperationQueue.mainQueue.addOperationWithBlock(move (): void => {
+    last.depths = "run";
+  });
+  const start = WebKit.NSDate.date();
+  while (last.depths == "" && start.timeIntervalSinceNow > -5) {
+    WebKit.NSRunLoop.currentRunLoop.runUntilDate(WebKit.NSDate.dateWithTimeIntervalSinceNow(0.01));
+  }
+}
+
 // ⌘[, as AppKit asks the window about a key equivalent.
 @thread(main)
 function commandBracket(native: WebKit.NSWindow): boolean {
@@ -238,6 +251,7 @@ test "the macOS window shows the last screen, its title, and a Back button and C
   expect(title).toEqual("Note 1");
   expect(backEnabled(native)).toEqual(true);
   expect(commandBracket(native)).toEqual(true);
+  runQueued();
   expect(popped.depths).toEqual("0 ");
 
   window.setStackScreens(stack, in first);

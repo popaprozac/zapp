@@ -155,6 +155,11 @@ internal class PressableView extends WebKit.NSView {
     return true;
   }
 
+  // Like a button: dragging it doesn't move a window dragged by its background.
+  override function mouseDownCanMoveWindow(): boolean as "mouseDownCanMoveWindow" {
+    return false;
+  }
+
   // Its container fills it.
   override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {
     const children = this.subviews;

@@ -382,7 +382,7 @@ export class MacWindow implements NativeWindow {
     window.invalidateShadow();
   }
 
-  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {
+  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => Option<@thread(main) () => void>): void {
     const menu = shortcutMenu(in shortcuts, pressed);
     let window = this.window;
     window.setShortcuts(menu);
@@ -1105,7 +1105,7 @@ export class MacWindow implements NativeWindow {
     this.stacks.push(new Kept<NativeStack>({ view: id.index, item: new NativeStack({ view: this.views[id.index], depth: 0, top: 0, shown: null, popped: popped }) }));
     if (this.backItem() == null) {
       const link = weak this;
-      const controls = makeBackControls(move (): boolean => wentBack(in link));
+      const controls = makeBackControls(move (): Option<@thread(main) () => void> => backOf(in link));
       const item = controls.item;
       let window = this.window;
       window.setBackKey(controls.key);
@@ -1146,9 +1146,9 @@ export class MacWindow implements NativeWindow {
     native.followStack();
   }
 
-  // One screen back in the window's stack; false at its first.
-  internal function goBack(): boolean {
-    if (this.stacks.length == 0) return false;
+  // What goes one screen back in the window's stack; none at its first.
+  internal function goBack(): Option<@thread(main) () => void> {
+    if (this.stacks.length == 0) return Option.none;
     return this.stacks[this.stacks.length - 1].item.back();
   }
 
@@ -1854,11 +1854,11 @@ export class MacWindow implements NativeWindow {
 }
 
 @thread(main)
-function wentBack(in link: Weak<MacWindow>): boolean {
+function backOf(in link: Weak<MacWindow>): Option<@thread(main) () => void> {
   const upgraded = attempt link.upgrade();
   match (upgraded) {
     success(window) => return window.goBack();
-    failure(error) => return false;
+    failure(error) => return Option.none;
   }
 }
 

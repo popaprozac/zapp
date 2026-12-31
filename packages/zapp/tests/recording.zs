@@ -1305,8 +1305,16 @@ export class RecordingWindow implements NativeWindow {
     this.record(`clickThrough ${on}`);
   }
 
-  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void {
-    this.shortcutPressed = Option.some(pressed);
+  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => Option<@thread(main) () => void>): void {
+    this.shortcutPressed = Option.some(move (index: usize): boolean => {
+      match (pressed(index)) {
+        some(run) => {
+          run();
+          return true;
+        }
+        none => return false;
+      }
+    });
     this.record(`shortcuts ${shortcuts.length}`);
   }
 

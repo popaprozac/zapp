@@ -736,7 +736,7 @@ opens in the screen's top left corner.
   window. It stays a titled window with hidden buttons, not a borderless
   one, which would lose the rounded corners, the shadow, edge resizing and
   key focus. Dragging the content's background moves it (AppKit's
-  `movableByWindowBackground`: controls and pages don't move it, and a
+  `movableByWindowBackground`: controls, a `Pressable` and pages don't move it, and a
   page's `data-zapp-drag` regions do).
 - `closable`, `minimizable`, `zoomable` and `alwaysOnTop` are closures, read
   live. While one of the first three is false, the user can't use that
@@ -770,9 +770,11 @@ opens in the screen's top left corner.
   `blurred` and a material; with `TitleBar.hidden` they reach the top. A plain
   color isn't one of these: it's the content's own `box`. A clear window takes
   clicks everywhere, also where you see through it, until `clickThrough`; that
-  one needs a way to turn it off that isn't in the window. On a Mac a clear
-  window has no shadow, since AppKit would draw one around each letter; its
-  content can have its own (`Box`'s `shadow`). A page paints its own background;
+  one needs a way to turn it off that isn't in the window. A clear window has
+  no shadow or border: AppKit would draw the shadow around each letter, and
+  Windows and GTK around the whole window, showing its size. On Windows only
+  one with `TitleBar.none` loses them, since a title bar's buttons go with them.
+  Its content can have its own shadow (`Box`'s `shadow`). A page paints its own background;
   see `WebView`'s `background`.
 
   On Windows a window that is given a `background` is made without a picture of
@@ -949,7 +951,8 @@ opens in the screen's top left corner.
   While it's the key window, a matching key runs `onPress` and settles, ahead
   of the focused view, a page in the window, and the menu bar: AppKit asks
   the key window before the menu bar, and `AppWindow.performKeyEquivalent`
-  tries the shortcuts before its views. On macOS they're the items of a menu
+  tries the shortcuts before its views, then runs `onPress` once the current
+  event ends, so it can change the window. On macOS they're the items of a menu
   that's never shown, so a key matches as a menu item's shortcut does.
   `enabled` is read at each press; a shortcut that's disabled leaves the key
   to the views and the menu bar, as if it weren't there (AppKit counts a

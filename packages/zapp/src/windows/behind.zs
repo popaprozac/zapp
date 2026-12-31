@@ -11,6 +11,8 @@ import win from "./behind.h";
 
 // Windows' numbers.
 const BACKDROP: i32 = 38;          // DWMWA_SYSTEMBACKDROP_TYPE, from Windows 11 22H2
+const FRAME: i32 = 2;              // DWMWA_NCRENDERING_POLICY
+const EDGE: i32 = 34;              // DWMWA_BORDER_COLOR, from Windows 11
 const EXTENDED_STYLE: i32 = -20;   // GWL_EXSTYLE
 const PASSES: i64 = 0x80020;       // WS_EX_LAYERED | WS_EX_TRANSPARENT: together the mouse goes to what's behind it
 const BY_ALPHA: u32 = 2;           // LWA_ALPHA
@@ -34,6 +36,12 @@ export function setBehind(window: i32, kind: i32): void {
   // clear window with so much is white.
   const frame = win.MARGINS({ cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 0, cyBottomHeight: drawn && !clear ? ALL : 0 });
   win.DwmExtendFrameIntoClientArea(handle, frame);
+  // Windows' own border and shadow would show how big a clear window is. A
+  // title bar and its buttons are part of that frame, so a window with those
+  // keeps it.
+  const alone = clear && win.win_bare(window) != 0;
+  win.win_look(handle, FRAME, alone ? 1 : 0);   // DWMNCRP_DISABLED, or as the window's style has it
+  win.win_look(handle, EDGE, alone ? -2 : -1);  // DWMWA_COLOR_NONE, or the usual
   win.win_backs(window, drawn || clear ? 0 : 1);   // an older Windows: WinUI's own
   match (attempt showCaption(window)) {
     success => {}

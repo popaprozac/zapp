@@ -1,0 +1,109 @@
+// The card that adds a task or changes one, over the others.
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Border, Box, Color, Column, FieldState, Pressable, PressState, Row, Shadow, Show, Spacer, Text, TextField, View } from "zapp";
+import { topOf } from "./card.zs";
+import { Deck } from "./deck.zs";
+import { edge, ink, onInk, sheet } from "./look.zs";
+import { minutesOf, none } from "./queue.zs";
+
+const width: f32 = 256;   // wider than a card, so no corner of a tilted one shows beside it
+const height: f32 = 132;
+
+export struct EditorProps {
+  deck: Deck;
+  panelTop: f32;
+  panelBottom: f32;
+}
+
+export function Editor(props: EditorProps): View {
+  const { deck, panelTop, panelBottom } = move props;
+  return (
+    <Column
+      style={{ width: Length.fixed(width), height: Length.fixed(height), padding: Insets.axes(14, 12), gap: 10 }}
+      box={{
+        y: placeOf(deck, panelTop, panelBottom),
+        background: sheet(1),
+        border: Border({ width: 1, color: edge() }),
+        radius: 7,
+        shadow: Shadow.large,
+      }}
+    >
+      <TextField value={deck.title} focused={deck.typing} label="Task" placeholder="What needs doing?"
+        onSubmit={deck.save()} color={ink()} box={(field: FieldState) => fieldBox(field)} />
+      <Row style={{ width: Length.grow(1), gap: 6, alignY: Align.center }}>
+        {choice(deck, 10)}
+        {choice(deck, 25)}
+        {choice(deck, 50)}
+        <Spacer />
+        <TextField value={deck.length} label="Minutes" onSubmit={deck.save()} color={ink()}
+          box={(field: FieldState) => fieldBox(field)} style={{ width: Length.fixed(46) }} />
+        <Text color={Color.secondaryLabel}>min</Text>
+      </Row>
+      <Row style={{ width: Length.grow(1), gap: 6, alignY: Align.center }}>
+        <Show when={deck.editing.get() != none}>
+          {textButton("Delete", move () => true, false, move () => deck.remove())}
+        </Show>
+        <Spacer />
+        {textButton("Cancel", move () => true, false, move () => deck.cancel())}
+        {textButton("Save", move () => deck.canSave(), true, move () => deck.save())}
+      </Row>
+    </Column>
+  );
+}
+
+// Over the card it changes, or at the bottom for a new one, inside the panel.
+@thread(main)
+function placeOf(deck: Deck, panelTop: f32, panelBottom: f32): f32 {
+  const lowest = panelBottom - height - 12;
+  const id = deck.editing.get();
+  if (id == none || deck.isRaised(id)) return lowest;
+  const top = topOf(deck, id, panelTop);
+  return top < lowest ? top : lowest;
+}
+
+@thread(main)
+function fieldBox(field: FieldState): Box {
+  return Box({
+    background: Color.clear,
+    border: Border({ width: field.focused() ? 2 : 1, color: field.focused() ? ink() : edge() }),
+    radius: 5,
+  });
+}
+
+function choice(deck: Deck, minutes: i32): View {
+  return (
+    <Pressable
+      label={`${minutes} minutes`}
+      onPress={deck.length.set(`${minutes}`)}
+      style={{ width: Length.fixed(34), height: Length.fixed(24), alignX: Align.center, alignY: Align.center }}
+      box={(state: PressState) => Box({
+        background: minutesOf(deck.length.get()) == minutes ? ink() : state.hovered() ? edge() : Color.clear,
+        border: Border({ width: state.focused() ? 2 : 1, color: state.focused() ? Color.accent : edge() }),
+        radius: 12,
+        opacity: state.pressed() ? 0.6 : 1,
+      })}
+    >
+      {(state: PressState) => <Text color={minutesOf(deck.length.get()) == minutes ? onInk() : ink()}>{`${minutes}`}</Text>}
+    </Pressable>
+  );
+}
+
+function textButton(title: String, enabled: @thread(main) () => boolean, filled: boolean, press: @thread(main) () => void): View {
+  return (
+    <Pressable
+      onPress={press()}
+      enabled={enabled()}
+      style={{ padding: Insets.axes(10, 5) }}
+      box={(state: PressState) => Box({
+        background: filled ? ink() : state.hovered() ? edge() : Color.clear,
+        border: Border({ width: state.focused() ? 2 : 0, color: filled ? Color.accent : ink() }),
+        radius: 6,
+        opacity: !enabled() ? 0.4 : state.pressed() ? 0.6 : 1,
+      })}
+    >
+      {(state: PressState) => <Text color={filled ? onInk() : ink()}>{title}</Text>}
+    </Pressable>
+  );
+}

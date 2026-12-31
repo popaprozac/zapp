@@ -31,11 +31,11 @@ export class NativeStack {
   }
 
   // One screen back; false at the first.
-  function back(): boolean {
-    if (this.depth == 0) return false;
+  function back(): Option<@thread(main) () => void> {
+    if (this.depth == 0) return Option.none;
     const run = this.popped;
-    run(this.depth - 1);
-    return true;
+    const depth = this.depth - 1;
+    return Option.some(move (): void => run(depth));
   }
 }
 
@@ -51,7 +51,7 @@ export const backIdentifier: String = "zapp.back";
 
 // `back` goes back, and says whether there was a screen to go back to.
 @thread(main)
-export function makeBackControls(back: @thread(main) () => boolean): BackControls {
+export function makeBackControls(back: @thread(main) () => Option<@thread(main) () => void>): BackControls {
   const item = WebKit.NSToolbarItem.alloc().initWithItemIdentifier(backIdentifier);
   item.navigational = true;   // before the title, at the content's edge
   item.bordered = true;
@@ -63,8 +63,11 @@ export function makeBackControls(back: @thread(main) () => boolean): BackControl
   item.image = WebKit.NSImage.imageWithSystemSymbolName("chevron.backward", accessibilityDescription: "Back");
   const presses = back;
   const connection = objc.connect(item, move (): void => {
-    presses();
+    match (presses()) {
+      some(run) => run();
+      none => {}
+    }
   });
-  const key = shortcutMenu(Array<Shortcut>(Shortcut({ key: Key.bracketLeft })), move (index: usize): boolean => back());
+  const key = shortcutMenu(Array<Shortcut>(Shortcut({ key: Key.bracketLeft })), move (index: usize): Option<@thread(main) () => void> => back());
   return new BackControls({ item: item, connection: connection, key: key });
 }
