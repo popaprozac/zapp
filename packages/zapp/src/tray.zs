@@ -42,7 +42,9 @@ export struct Dock {
   // "" for none. macOS draws it only for an app the user lets show
   // notifications with badges: zapp/notification's requestPermission asks.
   // Windows has room for two characters: a number over 99 is "99+" there, and
-  // a longer text a plain dot. Linux shows only whole numbers.
+  // a longer text a plain dot. While the taskbar's icons are small, as when it's
+  // full, Windows 11 shows a dot of its own in place of any badge. Linux shows
+  // only whole numbers.
   badge?: @thread(main) () => String throws NotReady;
   // Items above the system's own on a right-click on the icon. On Windows and
   // Linux their titles and states follow only signals, not plain fields.
