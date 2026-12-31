@@ -96,9 +96,10 @@ export function start(port: number, busy = false) {
     }
     talk();
   });
-  // Busy: 50 messages a second, half of them in the first room.
+  // Busy: 50 messages a second, half of them in the first room, and none from
+  // people, whose every message is a notification.
   const chatter = () => after(20, () => {
-    say(Math.random() < 0.5 ? world.rooms[0]!.id : pick(world.rooms).id);
+    say(Math.random() < 0.5 ? world.rooms[0]!.id : pick(world.rooms.filter(({ direct }) => !direct)).id);
     chatter();
   });
   const move = () => after(10_000 + Math.random() * 10_000, () => {
