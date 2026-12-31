@@ -628,9 +628,10 @@ export trait NativeWindow {
   function setClickThrough(on: boolean): void;
   // The window's own shortcuts, set once. While it's the key window, a key
   // that matches one calls `pressed` with its index, ahead of the focused
-  // view, a page and the menu bar. `pressed` answers whether it ran; when it
-  // didn't, the key goes on as if no shortcut matched.
-  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): void;
+  // view, a page and the menu bar. `pressed` gives what it runs; with none, the
+  // key goes on as if no shortcut matched. A platform whose window can't change
+  // while it handles a key runs it right after.
+  function setShortcuts(inout this, in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => Option<@thread(main) () => void>): void;
   // The window's toolbar, replacing any before it; its buttons and search
   // fields are unlabeled until setToolbarLabel. `pressed` with a button's
   // index in `items`; `edited` with a search field's index and its text as the

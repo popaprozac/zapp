@@ -21,7 +21,7 @@ import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintCon
 import { nsTextAlignment } from "../src/macos/text.zs";
 import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, PressableRole, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
-import { TitleBarAction, allowing, centeredFrame, titleBarAction } from "../src/macos/window.zs";
+import { TitleBarAction, allowing, center, centeredFrame, titleBarAction, zoom } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
 import { message } from "../src/macos/dialog.zs";
 import { MessageOptions } from "../src/platform.zs";
@@ -926,6 +926,19 @@ class Unlock {
   on: boolean;
 }
 
+// Runs what waits for the current event to end.
+@thread(main)
+function runQueued(): void {
+  const last = new Unlock({ on: false });
+  WebKit.NSOperationQueue.mainQueue.addOperationWithBlock(move (): void => {
+    last.on = true;
+  });
+  const start = WebKit.NSDate.date();
+  while (!last.on && start.timeIntervalSinceNow > -5) {
+    WebKit.NSRunLoop.currentRunLoop.runUntilDate(WebKit.NSDate.dateWithTimeIntervalSinceNow(0.01));
+  }
+}
+
 // ⌘ and a letter, as AppKit asks the window about a key equivalent.
 @thread(main)
 function commandKey(native: WebKit.NSWindow, letter: String, keyCode: u16): boolean {
@@ -943,10 +956,11 @@ test "a window's shortcut runs ahead of a page that has focus; one that doesn't 
   const presses = new Presses({ count: 0 });
   const unlock = new Unlock({ on: false });
   const keys = Array<Shortcut>(Shortcut({ key: Key.k }), Shortcut({ key: Key.j }));
-  window.setShortcuts(in keys, move (index: usize): boolean => {
-    if (index == 1 && !unlock.on) return false;
-    presses.count = presses.count + 1;
-    return true;
+  window.setShortcuts(in keys, move (index: usize): Option<@thread(main) () => void> => {
+    if (index == 1 && !unlock.on) return Option.none;
+    return Option.some(move (): void => {
+      presses.count = presses.count + 1;
+    });
   });
   const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
   expect(native != null).toEqual(true);
@@ -956,16 +970,53 @@ test "a window's shortcut runs ahead of a page that has focus; one that doesn't 
   if (content != null) content.addSubview(page);
   native.makeFirstResponder(page);
   expect(commandKey(native, "k", 40)).toEqual(true);   // kVK_ANSI_K
+  expect(presses.count).toEqual(0);    // it runs once the window is done with the key
+  runQueued();
   expect(presses.count).toEqual(1);
   const passed = commandKey(native, "j", 38);          // kVK_ANSI_J, while it can't run
+  runQueued();
   expect(presses.count).toEqual(1);
   native.makeFirstResponder(null);
   expect(commandKey(native, "j", 38)).toEqual(false);  // nothing else in the window takes it
   unlock.on = true;
   expect(commandKey(native, "j", 38)).toEqual(true);
+  runQueued();
   expect(presses.count).toEqual(2);
   expect(commandKey(native, "x", 7)).toEqual(false);   // no shortcut
   expect(presses.count).toEqual(2);
+}
+
+// Each of these changes the window, which it can't take while it's answering
+// AppKit about the key.
+@thread(main)
+test "a window's shortcut can start views moving, and zoom and center its window" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const number = window.number();
+  const presses = new Presses({ count: 0 });
+  const moving = weak window;
+  const keys = Array<Shortcut>(Shortcut({ key: Key.k }));
+  window.setShortcuts(in keys, move (index: usize): Option<@thread(main) () => void> => {
+    const link = copy moving;
+    return Option.some(move (): void => {
+      match (attempt link.upgrade()) {
+        success(live) => {
+          let ticking = live;
+          ticking.startTicks((time: f64): boolean => false);
+        }
+        failure(error) => {}
+      }
+      zoom(number);
+      center(number, false);
+      presses.count = presses.count + 1;
+    });
+  });
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(number);
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  expect(commandKey(native, "k", 40)).toEqual(true);
+  runQueued();
+  expect(presses.count).toEqual(1);
 }
 
 // Return, typed into whatever has keyboard focus in `window`.

@@ -2041,17 +2041,19 @@ function mountShortcuts(inout tree: WindowTree, in shortcuts: Array<WindowShortc
   }
   const all = copy shortcuts;
   const settle = tree.settle;
-  tree.native.setShortcuts(in keys, move (index: usize): boolean => {
+  tree.native.setShortcuts(in keys, move (index: usize): Option<@thread(main) () => void> => {
     match (in all[index].enabled) {
       some(enabled) => {
-        if (!enabled()) return false;
+        if (!enabled()) return Option.none;
       }
       none => {}
     }
     const run = all[index].onPress;
-    run();
-    settle();
-    return true;
+    const settles = settle;
+    return Option.some(move (): void => {
+      run();
+      settles();
+    });
   });
 }
 

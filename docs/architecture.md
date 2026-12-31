@@ -948,7 +948,8 @@ opens in the screen's top left corner.
   While it's the key window, a matching key runs `onPress` and settles, ahead
   of the focused view, a page in the window, and the menu bar: AppKit asks
   the key window before the menu bar, and `AppWindow.performKeyEquivalent`
-  tries the shortcuts before its views. On macOS they're the items of a menu
+  tries the shortcuts before its views, then runs `onPress` once the current
+  event ends, so it can change the window. On macOS they're the items of a menu
   that's never shown, so a key matches as a menu item's shortcut does.
   `enabled` is read at each press; a shortcut that's disabled leaves the key
   to the views and the menu bar, as if it weren't there (AppKit counts a

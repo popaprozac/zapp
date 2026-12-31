@@ -337,7 +337,9 @@ internal function appName(): String {
 // A window's shortcuts as a menu that's never shown, so AppKit matches keys
 // against them as it does against the menu bar. Each item asks `pressed`
 // and records in `press` whether its shortcut ran: AppKit counts a matched
-// item as handled even when it does nothing.
+// item as handled even when it does nothing. What it runs waits for the current
+// event to end, as WindowRef's close() does: the window is answering AppKit about
+// the key until then, and changing it, as an animation or zoom() does, would trap.
 @thread(main)
 internal class ShortcutPress {
   ran: boolean;
@@ -351,7 +353,7 @@ internal class ShortcutMenu {
 }
 
 @thread(main)
-internal function shortcutMenu(in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => boolean): ShortcutMenu {
+internal function shortcutMenu(in shortcuts: Array<Shortcut>, pressed: @thread(main) (index: usize) => Option<@thread(main) () => void>): ShortcutMenu {
   const menu = WebKit.NSMenu.alloc().initWithTitle("");
   menu.autoenablesItems = false;
   const press = new ShortcutPress({ ran: false });
@@ -364,7 +366,13 @@ internal function shortcutMenu(in shortcuts: Array<Shortcut>, pressed: @thread(m
     const asks = pressed;
     const records = press;
     connections.push(objc.connect(item, move (): void => {
-      records.ran = asks(at);
+      match (asks(at)) {
+        some(run) => {
+          records.ran = true;
+          WebKit.NSOperationQueue.mainQueue.addOperationWithBlock(move (): void => run());
+        }
+        none => records.ran = false;
+      }
     }));
     menu.addItem(item);
     index = index + 1;
