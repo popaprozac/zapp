@@ -1,0 +1,7 @@
+main.zs
+page.zs
+placeholder.zs
+node_modules/
+build/
+web/dist/
+zapp.gen.d.ts

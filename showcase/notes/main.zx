@@ -1,0 +1,119 @@
+@thread(main);
+
+// Markdown notes in a folder of .md files: a native list beside the open note,
+// which is a web page. Both show the state in notes.zs, so picking a note in
+// the list changes the page.
+import { Align, Insets, Length, Style } from "layout";
+import { App, Async, Button, ButtonKind, Color, Column, Font, Icon, ImageSource, List, Progress, ProgressKind, Show, Text, TextStyle, View, signal } from "zapp";
+import { Sidebar, Toolbar, ToolbarButton, ToolbarItem, Window, WindowRef } from "zapp/window";
+import { Note } from "./note.zs";
+import { Notes } from "./notes.zs";
+import { NotePage } from "./page.zs";
+import { Placeholder } from "./placeholder.zs";
+
+function noteRow(note: @thread(main) () => Note): View {
+  return (
+    <Column style={{ padding: Insets.axes(6, 0), gap: 2, alignY: Align.center }}>
+      <Text
+        font={Font.text(TextStyle.headline)}
+        lines={1}
+        value={(): String => {
+          const { title } = note();
+          return title;
+        }}
+      />
+      <Text
+        color={Color.secondaryLabel}
+        lines={1}
+        value={(): String => {
+          const { preview } = note();
+          return preview;
+        }}
+      />
+    </Column>
+  );
+}
+
+function welcome(notes: Notes, window: WindowRef): View {
+  return (
+    <Placeholder
+      title="Where are your notes?"
+      detail={(): String => {
+        const problem = notes.problem.get();
+        return problem == "" ? "Notes shows the Markdown files in one folder." : problem;
+      }}
+    >
+      <Button onPress={notes.useDocuments()}>Use Documents/Notes</Button>
+      <Button kind={ButtonKind.primary} onPress={notes.choose(window)}>Choose a Folder…</Button>
+    </Placeholder>
+  );
+}
+
+// The chosen folder: the open note, or a screen that says why there is none.
+function content(notes: Notes, window: WindowRef): View {
+  return (
+    <Async
+      status={notes.loaded.state()}
+      loading={<Column style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.center }}><Progress kind={ProgressKind.spinner} /></Column>}
+      failed={(reason) => (
+        <Placeholder title="The folder can't be opened" detail={`${notes.folder.get()}: ${reason}`}>
+          <Button onPress={notes.choose(window)}>Choose a Folder…</Button>
+        </Placeholder>
+      )}
+      ready={
+        <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
+          <Show when={(try notes.loaded.get()).length == 0}>
+            <Placeholder title="No notes yet" detail={`There are no .md files in ${notes.folder.get()}.`}>
+              <Button onPress={notes.choose(window)}>Choose Another Folder…</Button>
+            </Placeholder>
+          </Show>
+          <Show when={(try notes.loaded.get()).length > 0 && notes.title() == ""}>
+            <Placeholder title="No note open" detail="Pick one in the list." />
+          </Show>
+          <Show when={notes.title() != ""}><NotePage notes={notes} /></Show>
+        </Column>
+      }
+    />
+  );
+}
+
+function run(): i32 {
+  let app = App.create();
+  const notes = Notes.create();
+  const window = new WindowRef();
+  app.open(
+    <Window
+      title={(): String => {
+        const title = notes.title();
+        return title == "" ? "Notes" : title;
+      }}
+      width={900}
+      height={600}
+      minWidth={560}
+      minHeight={360}
+      ref={window}
+      toolbar={Toolbar({
+        sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
+        content: Array<ToolbarItem>(
+          ToolbarItem.flexibleSpace,
+          ToolbarItem.button(ToolbarButton({ label: () => "Choose Folder", icon: () => ImageSource.icon(Icon.folder), onPress: move (): void => notes.choose(window) })),
+        ),
+      })}
+    >
+      <Sidebar minWidth={180} maxWidth={360}>
+        <List<Note> items={notes.list} key={(in note) => copy note.file} rowHeight={48} selection={notes.picked}>
+          {note => noteRow(note)}
+        </List>
+      </Sidebar>
+      <Column>
+        <Show when={notes.folder.get() == ""}>{welcome(notes, window)}</Show>
+        <Show when={notes.folder.get() != ""}>{content(notes, window)}</Show>
+      </Column>
+    </Window>
+  );
+  return app.run();   // until the window closes
+}
+
+export function main(): i32 {
+  return run();
+}

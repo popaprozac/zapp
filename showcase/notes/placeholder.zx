@@ -1,0 +1,23 @@
+@thread(main);
+
+// What fills the window while no note is open: a title, a line about it, and
+// buttons for what the user can do.
+import { Align, Insets, Length, Style } from "layout";
+import { Color, Column, Font, Row, Text, TextStyle, View } from "zapp";
+
+export struct PlaceholderProps {
+  title: String;
+  detail: @thread(main) () => String;
+  children: Array<View> = Array<View>();
+}
+
+export function Placeholder(props: PlaceholderProps): View {
+  const { title, detail, children } = move props;
+  return (
+    <Column style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets.all(32), gap: 12, alignX: Align.center, alignY: Align.center }}>
+      <Text font={Font.text(TextStyle.title)}>{title}</Text>
+      <Text color={Color.secondaryLabel} value={detail()} />
+      <Row style={{ gap: 8 }} children={children} />
+    </Column>
+  );
+}

@@ -1,0 +1,21 @@
+@thread(main);
+
+// The open note, in the page in web/.
+import { build } from "std/build";
+import { View, WebView } from "zapp";
+import { Bridge, BridgeSignal } from "zapp/bridge";
+import { Notes } from "./notes.zs";
+
+export struct NotePageProps {
+  notes: Notes;
+}
+
+export function NotePage(props: NotePageProps): View {
+  // All the page can reach: the open note's text, to read. It never gets the
+  // folder, the other notes, or a way to open a file.
+  const bridge = Bridge({
+    name: "note",
+    signals: Array<BridgeSignal>(BridgeSignal.asyncMemo("text", props.notes.text)),
+  });
+  return <WebView entry="web/index.html" bridge={bridge} inspectable={!build.release} />;
+}
