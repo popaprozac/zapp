@@ -2009,7 +2009,9 @@ const toasts = new Toasts();
     the parameter and return types from the field. For an async field
     (`async () => boolean`) the closure is `async`, so the body may await:
     `onCloseRequest={await closeNotes()}` is
-    `async move () => await closeNotes()`.
+    `async move () => await closeNotes()`. A closure that takes parameters
+    can also be a function by name, `onRequest={answer}`: one the file declares
+    or imports.
   - A closure that returns a value (`() => boolean`, not `() => void` or an
     async one) reads its body with signals' `read`, imported as `zxRead` on
     a line after the file's last: a Signal or Memo given as is gives its

@@ -469,6 +469,8 @@ class Compiler {
     }
     const names = field.params.map((p, k) => (p.includes(":") ? splitTop(p, ":")[0]!.trim() : `p${k}`)).join(", ");
     if (field.kind === "closure" && field.params.length > 0) {
+      const name = unmarked(v).trim();
+      if (/^[\w$]+$/.test(name) && this.outside.has(name)) return name;   // a function of the file's, or an import
       this.fail(at, `${field.name} takes (${field.params.join(", ")}); write it as a closure, like {(${names}) => ...}`);
     }
     const body = field.kind === "closure" && !async && field.returns !== "void" ? this.read(v) : v;
