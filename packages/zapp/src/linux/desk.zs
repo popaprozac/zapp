@@ -50,8 +50,11 @@ internal class LinuxView {
 
 internal class LinuxPage {
   readonly content: gnome.GObject;   // its scripts, and what they post
+  readonly own: String;              // the app's startScript, "" for none
+  home: String;                      // the origin whose messages and dialogs count
   clicked: String;                   // the link just clicked in the page itself, not in a frame
   saves: boolean;                    // and that link has `download`
+  agreed: String;                    // where it may go, until that answers
   trouble: String;                   // why what it loads failed, or ""
   stopped: boolean;                  // or it was stopped, or went elsewhere
   wants: boolean;                    // the focus, once it shows

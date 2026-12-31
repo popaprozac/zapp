@@ -6,11 +6,13 @@
 
 import { TaskScope } from "std/async";
 import { Set } from "std/collections";
+import console from "std/console";
 import { thread } from "std/thread";
 import { Align, Frame, Insets, Length, Measure, Node, Position, Proposal, Size, Stack as Direction, Style, layout } from "layout";
 import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
 import { Swing, plain } from "./motion.zs";
+import { bridgeOrigin, originOf } from "./navigation.zs";
 import { Placement } from "./placement.zs";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
@@ -1827,6 +1829,20 @@ export class WindowTree {
 
   function bindStackTitle(inout this, screen: ViewId, title: @thread(main) () => String throws NotReady): void {
     this.bindProp(title, move (tree: WindowTree, value: String): void => tree.native.setStackTitle(screen, in value));
+  }
+
+  // The web site a page shows; `refused` with why when it isn't one.
+  function bindSite(inout this, view: ViewId, url: @thread(main) () => String throws NotReady, bridged: boolean, refused: @thread(main) (in reason: String) => void): void {
+    this.bindProp(url, move (tree: WindowTree, address: String): void => {
+      const origin = originOf(in address);
+      if (!origin.startsWith("http")) {
+        console.error(`A WebView's url isn't a web address: ${address}`);
+        refused("It isn't a web address.");
+        return;
+      }
+      if (bridged && bridgeOrigin(in origin) == "") console.error(`${origin} gets no bridge: a page over http can be changed on its way here`);
+      tree.native.showSite(view, in address);
+    });
   }
 
   function bindPageZoom(inout this, view: ViewId, zoom: @thread(main) () => f64 throws NotReady): void {

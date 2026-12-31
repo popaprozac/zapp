@@ -1272,6 +1272,12 @@ export class MacWindow implements NativeWindow {
     }
   }
 
+  function showSite(view: ViewId, in url: String): void {
+    for (const kept of this.pages) {
+      if (kept.view == view.index) kept.item.showSite(in url);
+    }
+  }
+
   function setPageLoads(inout this, view: ViewId, loaded: @thread(main) () => void, failed: @thread(main) (in reason: String) => void): void {
     for (const kept of this.pages) {
       if (kept.view == view.index) {

@@ -1,0 +1,38 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Button, Color, Column, Font, NavigationPolicy, NavigationRequest, Picker, Row, Text, TextStyle, View, WebView, WebViewRef, signal } from "zapp";
+import { Window } from "zapp/window";
+
+// A web site in a window of the app's. Z is asked where each of its links may
+// go: GitHub's own stay, and the picker decides about the others. The page has no
+// bridge, so it can't call Z.
+export function siteWindow(): Window {
+  const site = new WebViewRef();
+  const others = signal(usize(0));
+  const asked = signal("Follow a link, and Z says where it goes");
+  return (
+    <Window title="Web Site" width={980} height={680} minWidth={560}>
+      <Column>
+        <Row style={{ padding: Insets.axes(12, 8), gap: 8, alignY: Align.center }}>
+          <Button onPress={site.goBack()}>Back</Button>
+          <Text>Links to other sites</Text>
+          <Picker selection={others} options={Array<String>("Open in the browser", "Stay in this window", "Go nowhere")} label="Links to other sites" />
+          <Text font={Font.text(TextStyle.callout)} color={Color.secondaryLabel} lines={1} style={{ width: Length.grow(1) }}>{asked}</Text>
+        </Row>
+        <WebView
+          url="https://github.com/popaprozac/zapp"
+          ref={site}
+          onNavigate={(in going: NavigationRequest): NavigationPolicy => {
+            const own = going.host == "github.com";
+            const picked = others.get();
+            const policy = own || picked == 1 ? NavigationPolicy.allow : picked == 0 ? NavigationPolicy.openOutside : NavigationPolicy.cancel;
+            const went = own || picked == 1 ? "stays here" : picked == 0 ? "opens in the browser" : "goes nowhere";
+            asked.set(`${going.host} ${went}`);
+            return policy;
+          }}
+        />
+      </Column>
+    </Window>
+  );
+}

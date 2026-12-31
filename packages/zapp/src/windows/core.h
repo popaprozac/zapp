@@ -882,6 +882,15 @@ static inline HRESULT win_app_file(const char *path, IStream **file) {
   return opened;
 }
 
+// An IStream reads into a bare pointer, which Z can't pass to a method.
+static inline int32_t win_page_read(IStream *from, uint8_t *room, uint32_t size) {
+  ULONG got = 0;
+  return SUCCEEDED(from->lpVtbl->Read(from, room, size, &got)) ? (int32_t)got : 0;
+}
+static inline IStream *win_page_stream(const uint8_t *bytes, uint32_t size) {
+  return SHCreateMemStream(bytes, size);
+}
+
 // Opens a URL in its default app. Z has checked that it is one: Windows
 // would run a program named here.
 static inline int32_t zapp_outside(const char *address) {

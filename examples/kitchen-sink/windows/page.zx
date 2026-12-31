@@ -4,6 +4,7 @@ import { Align, Length, Style } from "layout";
 import { Bridge } from "zapp/bridge";
 import { Button, Column, Enter, Errored, Loading, Progress, ProgressKind, Text, View, WebStorage, WebView, animate, signal } from "zapp";
 import { Window } from "zapp/window";
+import { answerPage, startScript } from "../answers.zs";
 
 // The demo page in a window of its own, keeping its cookies, localStorage
 // and cache in `storage`. The page's Storage section counts its visits there.
@@ -29,7 +30,7 @@ function loadedPage(storage: WebStorage, bridge: Bridge): View {
   const drawn = signal(false);
   return (
     <Loading until={drawn} enter={{ opacity: 0 }} fallback={middle(<Progress kind={ProgressKind.spinner} />)}>
-      <WebView entry="web/index.html" storage={copy storage} bridge={copy bridge} onLoad={animate(() => drawn.set(true))} />
+      <WebView entry="web/index.html" storage={copy storage} bridge={copy bridge} onLoad={animate(() => drawn.set(true))} onRequest={answerPage} startScript={copy startScript} />
     </Loading>
   );
 }

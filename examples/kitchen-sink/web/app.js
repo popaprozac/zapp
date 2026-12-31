@@ -198,3 +198,12 @@ const visits = Number(localStorage.getItem("visits") ?? 0) + 1;
 localStorage.setItem("visits", String(visits));
 $("visits").textContent = `Opened ${visits} ${visits === 1 ? "time" : "times"} in this store`;
 $("agent").textContent = navigator.userAgent;
+count.subscribe((shown) => { $("drawn").src = `/z/count.svg?${shown}`; });   // a new address, or the page keeps the old picture
+$("started").textContent = globalThis.startedByZ;
+$("sent").onchange = async (event) => {
+  const [file] = event.target.files;
+  if (!file) return;
+  const answer = await fetch("/z/size", { method: "POST", body: file });
+  $("answer").textContent = await answer.text();
+  log(`sent ${file.name} → ${$("answer").textContent}`);
+};

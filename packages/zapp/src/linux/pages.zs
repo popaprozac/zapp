@@ -10,10 +10,9 @@
 
 import { unseen } from "../host.zs";
 import names from "../shared/names.h";
-import { NavigationPolicy, NavigationTarget, navigationPolicy } from "../navigation.zs";
-import { navigationTo, refusal, schemeOf } from "../shared/files.zs";
+import { appOrigin, maySave, originOf, schemeOf } from "../navigation.zs";
+import { refusal } from "../shared/files.zs";
 import { zapp_app_name } from "./app.zs";
-import { wholeBodies } from "./answers.zs";
 import { VIEW, LinuxPage, LinuxView, LinuxWindow, Store, desk, tell, tellNumber, viewAt, viewIn, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 
@@ -21,8 +20,9 @@ const WINDOW: String = "zapp-window";   // on a web view, which has VIEW too
 const WORLD: String = "zapp";
 
 // Runs in Zapp's world, before the page's own scripts. page.zs's postScript is
-// what it hears.
-const LISTENS: String = "{const post=(name,text)=>webkit.messageHandlers[name].postMessage(text);addEventListener('zapp-post',(e)=>post('zapp',String(e.detail)),true);addEventListener('click',(e)=>{const link=e.composedPath().find((n)=>n.localName==='a'&&n.href);if(link)post('link',(link.hasAttribute('download')?'1':'0')+link.href);},true);}";
+// what it hears. It says which origin posted: WebKit may already name the next
+// page's address.
+const LISTENS: String = "{const post=(name,text)=>webkit.messageHandlers[name].postMessage(text);addEventListener('zapp-post',(e)=>post('zapp',location.origin+'\\n'+String(e.detail)),true);addEventListener('click',(e)=>{const link=e.composedPath().find((n)=>n.localName==='a'&&n.href);if(link)post('link',(link.hasAttribute('download')?'1':'0')+link.href);},true);}";
 
 function pageAt(window: i32, view: i32): Option<LinuxPage> {
   match (viewAt(window, view)) {
@@ -50,6 +50,15 @@ function clicked(window: i32, view: i32, in link: String): void {
       page.saves = link.startsWith("1");
       page.clicked = link.copyBytes(1, link.byteLength);
     }
+    none => {}
+  }
+}
+
+// What the page posts, after the line LISTENS puts before it.
+function posted(window: i32, view: i32, in said: String): void {
+  const cut = said.byteIndexOf("\n") ?? 0;
+  match (pageAt(window, view)) {
+    some(page) => if (said.copyBytes(0, cut) == page.home) tell(names.ZAPP_MESSAGE, window, view, said.copyBytes(cut + 1, said.byteLength));
     none => {}
   }
 }
@@ -97,6 +106,20 @@ function responded(window: i32, view: i32, in decision: gnome.GObject): void {
       none => {}
     }
   }
+  if (main) {
+    match (pageAt(window, view)) {
+      some(found) => {
+        let page = found;
+        const agreed = page.agreed == text;
+        page.agreed = "";
+        if (agreed) {
+          gnome.webkit_policy_decision_use(decision);
+          return;
+        }
+      }
+      none => {}
+    }
+  }
   use(in decision, !main || goes(window, view, in text));
 }
 
@@ -139,15 +162,14 @@ function navigated(window: i32, view: i32, in decision: gnome.GObject): void {
       if (page.clicked == address) {
         page.clicked = "";
         if (page.saves) {
-          let wanted = navigationTo(in address, NavigationTarget.mainFrame);
-          wanted.download = true;
-          match (navigationPolicy(in wanted)) {
-            download => gnome.webkit_policy_decision_download(decision);
-            _ => gnome.webkit_policy_decision_ignore(decision);
-          }
+          const home = copy page.home;
+          if (maySave(in home, in address)) gnome.webkit_policy_decision_download(decision);
+          else gnome.webkit_policy_decision_ignore(decision);
           return;
         }
-        use(in decision, goes(window, view, in address));
+        const yes = goes(window, view, in address);
+        if (yes) page.agreed = copy address;   // its answer is still to come
+        use(in decision, yes);
         return;
       }
       // Nothing answers these, so there will be no response to judge.
@@ -190,13 +212,16 @@ function wanted(request: gnome.GObject): void {
 }
 
 // alert(), confirm() and prompt(). The page's scripts wait for the answer.
-function asks(window: i32, dialog: gnome.WebKitScriptDialog, in address: String): void {
+function asks(window: i32, view: i32, dialog: gnome.WebKitScriptDialog, in address: String): void {
   const kind = gnome.webkit_script_dialog_get_dialog_type(dialog);
   if (kind == gnome.WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM) {
     gnome.webkit_script_dialog_confirm_set_confirmed(dialog, 1);   // macOS doesn't ask about it either
     return;
   }
-  if (!address.startsWith("zapp://app/")) return;
+  match (pageAt(window, view)) {
+    some(page) => if (originOf(in address) != page.home) return;
+    none => return;
+  }
   match (windowAt(window)) {
     some(over) => {
       const said = gnome.webkit_script_dialog_get_message(dialog);
@@ -312,11 +337,15 @@ export function zapp_page_start(window: i32, view: i32, in start: String): void 
   match (pageAt(window, view)) {
     some(page) => {
       gnome.webkit_user_content_manager_remove_all_scripts(page.content);
-      const scripts = `${wholeBodies()}${start}`;
-      const first = gnome.webkit_user_script_new(scripts, gnome.WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, gnome.WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, null, null);
+      // In each frame, as on Windows: an iframe uploads too.
+      const first = gnome.webkit_user_script_new(start, gnome.WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, gnome.WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, null, null);
       const listens = gnome.webkit_user_script_new_for_world(LISTENS, gnome.WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, gnome.WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, WORLD, null, null);
       gnome.webkit_user_content_manager_add_script(page.content, listens);
       gnome.webkit_user_content_manager_add_script(page.content, first);
+      if (page.own != "") {
+        const own = gnome.webkit_user_script_new(page.own, gnome.WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, gnome.WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, null, null);
+        gnome.webkit_user_content_manager_add_script(page.content, own);
+      }
     }
     none => {}
   }
@@ -394,7 +423,7 @@ function keepDrawing(number: i32, page: i32): void {
   }
 }
 
-export function zapp_page(window: i32, view: i32, in address: String, in start: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, clear: i32, tools: i32, pinch: i32): void {   // clear is a background of 0; pinch is WebKitGTK's own, always on
+export function zapp_page(window: i32, view: i32, in address: String, in start: String, in script: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, clear: i32, tools: i32, pinch: i32): void {   // clear is a background of 0; pinch is WebKitGTK's own, always on
   match (viewAt(window, view)) {
     some(found) => {
       if (found.kind != names.ZAPP_WEB) return;
@@ -402,7 +431,8 @@ export function zapp_page(window: i32, view: i32, in address: String, in start: 
       const content = gnome.webkit_user_content_manager_new();
       gnome.webkit_user_content_manager_on_script_message_received(content, "zapp", move (self, value) => {
         const text = gnome.jsc_value_to_string(value);
-        tell(names.ZAPP_MESSAGE, window, view, String.from(text));
+        const said = String.from(text);
+        posted(window, view, in said);
       });
       gnome.webkit_user_content_manager_on_script_message_received(content, "link", move (self, value) => {
         const text = gnome.jsc_value_to_string(value);
@@ -414,7 +444,7 @@ export function zapp_page(window: i32, view: i32, in address: String, in start: 
       const context = browser();
       const web = gnome.webkit_web_view_new_with(context, storeOf(in store, alone != 0), content);
       own.inner = web;
-      own.web = Option.some(new LinuxPage({ content: content, clicked: "", saves: false, trouble: "", stopped: false, wants: false }));
+      own.web = Option.some(new LinuxPage({ content: content, own: copy script, home: copy appOrigin, clicked: "", agreed: "", saves: false, trouble: "", stopped: false, wants: false }));
       gnome.g_object_set_data(web, WINDOW, isize(window));
       gnome.g_object_set_data(web, VIEW, isize(view) + 1);
       gnome.webkit_web_view_on_decide_policy(web, move (self, decision, kind) => {
@@ -424,7 +454,7 @@ export function zapp_page(window: i32, view: i32, in address: String, in start: 
       gnome.webkit_web_view_on_script_dialog(web, move (self, dialog) => {
         const shown = gnome.webkit_web_view_get_uri(self);
         const page = shown == null ? "" : String.from(shown);
-        asks(window, copy dialog, in page);
+        asks(window, view, copy dialog, in page);
         return 1;
       });
       gnome.webkit_web_view_on_web_process_terminated(web, move (self, reason) => { tell(names.ZAPP_ENDED, window, view, ""); });
@@ -448,10 +478,25 @@ export function zapp_page(window: i32, view: i32, in address: String, in start: 
       zapp_page_start(window, view, in start);
       gnome.adw_bin_set_child(own.outer, web);
       keepDrawing(window, view);
-      gnome.webkit_web_view_load_uri(web, address);
+      if (address != "") gnome.webkit_web_view_load_uri(web, address);   // else zapp_page_show says where
     }
     none => {}
   }
+}
+
+// Has the page load `address`, a web site's: messages and dialogs count from its
+// pages at `home`.
+export function zapp_page_show(window: i32, view: i32, in home: String, in address: String, in start: String): void {
+  match (pageAt(window, view)) {
+    some(found) => {
+      let page = found;
+      page.home = copy home;
+    }
+    none => {}
+  }
+  zapp_page_start(window, view, in start);
+  const web = webAt(window, view);
+  if (web != null) gnome.webkit_web_view_load_uri(web, address);
 }
 
 function part(value: u32): f32 {

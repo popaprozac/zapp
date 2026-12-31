@@ -2,33 +2,7 @@
 // page's folder that zapp://app/<path> means. And the text a file dialog takes
 // and answers. Plain text.
 
-import { NavigationRequest, NavigationTarget } from "../navigation.zs";
-
-// The navigation to `address`, as navigationPolicy takes it.
-export function navigationTo(in address: String, target: NavigationTarget): NavigationRequest {
-  const scheme = schemeOf(in address);
-  let host = "";
-  const start = scheme.byteLength + 3;
-  if (scheme != "" && address.byteLength >= start && address.copyBytes(scheme.byteLength, start) == "://") {
-    host = lower(address.copyBytes(start, endOf(in address, start, true)));
-  }
-  return NavigationRequest({ scheme: scheme, host: host, target: target, download: false });
-}
-
-// `address`'s scheme in lowercase; "" when it has none. A single letter is a
-// drive, not a scheme.
-export function schemeOf(in address: String): String {
-  let index: usize = 0;
-  while (index < address.byteLength) {
-    const byte = address.byteAt(index);
-    if (byte == 58) return index > 1 ? lower(address.copyBytes(0, index)) : "";   // ":"
-    const letter = (byte | 32) >= 97 && (byte | 32) <= 122;
-    const later = (byte >= 48 && byte <= 57) || byte == 43 || byte == 45 || byte == 46;   // digits + - .
-    if (!letter && (index == 0 || !later)) return "";
-    index = index + 1;
-  }
-  return "";
-}
+import { lower } from "../navigation.zs";
 
 // The path of the file zapp://app/<path> names, under the page's folder and
 // starting with "/"; none for an address that isn't one, or that could name a
@@ -143,20 +117,6 @@ export function hexDigit(byte: u8): u8 {
   const letter = byte | 32;
   if (letter >= 97 && letter <= 102) return letter - 87;
   return 16;
-}
-
-internal function lower(text: String): String {
-  let bytes = Array<u8>();
-  let index: usize = 0;
-  while (index < text.byteLength) {
-    const byte = text.byteAt(index);
-    bytes.push(byte >= 65 && byte <= 90 ? byte + 32 : byte);
-    index = index + 1;
-  }
-  match (attempt String.fromBytes(bytes.slice(0, bytes.length))) {
-    success(made) => return made;
-    failure(error) => return "";
-  }
 }
 
 // A file filter as native.h takes it, "*.png;*.jpg".

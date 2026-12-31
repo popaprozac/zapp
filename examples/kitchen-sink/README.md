@@ -13,6 +13,7 @@ git ignores.
   `zapp/components` (`<Card>`, `<FormRow>`).
 - `web/` is the page, with a `<section>` for each of its cards.
 - `state.zs` is plain Z for the state the whole app shares.
+- `answers.zs` has what Z answers the page's requests with.
 - `themes.zs` has the looks the Themes topic offers, and gives the page the same
   colors as CSS variables.
 - `TERMS.txt` is what people who install a release agree to. It goes in the app.
@@ -103,7 +104,11 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 - **Web View**: Reload, Back, Forward, and Read, which runs a script in the
   page and shows the JSON it returns, all through a `WebViewRef`; the page's
   zoom; and the page in windows with stores of their own. The page counts its
-  visits, and its history link makes an entry to go back from.
+  visits, and its history link makes an entry to go back from. Open Web Site
+  shows GitHub in a window, with a picker for where links to other sites go,
+  which `onNavigate` in `windows/site.zx` answers. The page's picture of the count
+  and the size of a file it sends come from `answers.zs`, its `onRequest`, and the
+  time under them from its `startScript`.
 - **Updates**: Check looks for a newer version, and Install and Restart shows
   once one is ready. A copy that `zapp package` signed on a Mac, or that its
   setup installed on Windows, looks at `app.updates` in `zapp.json`, this

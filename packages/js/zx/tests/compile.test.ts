@@ -120,6 +120,9 @@ test("{{ }} is the struct a closure returns, made each time it's read", () => {
   const own = owned({ "tile.zs": { functions: { Tile: ["TileProps", "View"] }, structs: { TileProps: [["look", "@thread(main) (id: i32) => Style"]] } } });
   expect(withOwn("<Tile look={{ gap: 4 }} />", own)).toBe("Tile({ look: move (zx1) => Style({ gap: 4 }) })");
   expect(() => withOwn("<Tile look={narrow} />", own)).toThrow("look takes (id: i32); write it as a closure");
+  // A function goes by name, as in JSX: the file's own, or one it imports.
+  expect(withOwn('import { wide } from "./look.zs";\nconst a = <Tile look={wide} />;', own)).toEndWith("Tile({ look: wide });");
+  expect(withOwn("function tall(id: i32): Style { return Style(); }\nconst a = <Tile look={ tall } />;", own)).toEndWith("Tile({ look: tall });");
 });
 
 test("text children follow JSX's whitespace rule and fill the first required String field", () => {

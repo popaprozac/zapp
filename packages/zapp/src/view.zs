@@ -14,6 +14,8 @@ import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, C
 import { MenuItem } from "./menu.zs";
 import { Drag } from "./drag.zs";
 import { mostSpeed } from "./motion.zs";
+import { NavigationPolicy, NavigationRequest } from "./navigation.zs";
+import { PageRequest, PageResponse } from "./requests.zs";
 import { Mounted, Presentation, Slide, View, WindowTree } from "./mount.zs";
 import { inkOn } from "./theme.zs";
 import { Icon } from "./icon.zs";
@@ -2404,8 +2406,25 @@ export enum ProgressKind {
 
 @thread(main)
 export struct WebView implements View {
-  entry: String;                   // "web/index.html", never a URL
+  entry: String = "";              // "web/index.html", one of the app's own files
+  // A web site in place of the app's files: "https://example.com". Another value
+  // goes there. Its `bridge` counts only on this url's own origin, over https or
+  // on this computer, whatever sites the page goes to.
+  url?: @thread(main) () => String throws NotReady;
   bridge: Bridge = Bridge();       // what the page may reach in native; empty installs nothing
+  // Asked where the page may go, for each link, redirect, step back or forward
+  // and new window, but not for the app's own pages, or as the app itself goes
+  // to `url`. Without it, the app's page stays on the app and its web links open
+  // in the browser; a web site goes where it leads, and its new windows open in
+  // the browser.
+  onNavigate?: @thread(main) (in going: NavigationRequest) => NavigationPolicy;
+  // Answers what the app's own page asks for at its own address, before the
+  // app's files do: none leaves it to them. A GET shouldn't change anything:
+  // WebKit doesn't always say which page one is from.
+  onRequest?: @thread(main) async (in request: PageRequest) => Option<PageResponse>;
+  // Runs before each page's own scripts, on any site, in a block of its own:
+  // what it leaves for the page goes on globalThis. Set when it's made.
+  startScript?: String;
   focused?: Signal<boolean>;   // two-way, as a TextField's
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
   inspectable: boolean = false;    // Safari's Web Inspector may attach (Develop menu); macOS 13.3+
@@ -2492,7 +2511,7 @@ export struct WebView implements View {
     const link = weak tree;
     const settle = tree.settle;
     const onLoad = this.onLoad;
-    const entry = copy this.entry;
+    const entry = isSite(in this) ? "the web site" : copy this.entry;
     const seen = loads;
     tree.native.setPageLoads(page, move (): void => {
       let now = seen;
@@ -2518,6 +2537,10 @@ export struct WebView implements View {
       trouble.set(copy reason);
       settle();
     });
+    match (this.url) {
+      some(address) => tree.bindSite(page, address, !isEmpty(in this.bridge), move (in reason: String): void => trouble.set(copy reason));
+      none => {}
+    }
     tree.addEffect(move (): void => {
       const reason = trouble.get();
       if (reason != "") throw NotReady.failed(copy reason);
@@ -2781,9 +2804,20 @@ export struct Split implements View {
 
 // What the platform makes a WebView's page with.
 @thread(main)
+function isSite(in web: WebView): boolean {
+  match (in web.url) {
+    some(address) => return true;
+    none => return false;
+  }
+}
+
+@thread(main)
 internal function pageSpecOf(in web: WebView): PageSpec {
   return PageSpec({
-    entry: copy web.entry,
+    entry: isSite(in web) ? "" : copy web.entry,
+    startScript: copy web.startScript,
+    asks: web.onNavigate,
+    answers: web.onRequest,
     inspectable: web.inspectable,
     pinchToZoom: web.pinchToZoom,
     underPageColor: web.underPageColor,
