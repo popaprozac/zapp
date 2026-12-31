@@ -239,6 +239,15 @@ static int32_t win_row_around(win_window *w, int32_t view, void *at) {
   while (row < v->row_count && v->rows[row] != number) row++;
   return row < v->row_count ? row : -1;
 }
+// A double click in the list is over. Its item may have moved since, or gone.
+static void win_row_clicked(win_window *w, int32_t view) {
+  win_view *v = win_at(w, view);
+  if (!v || !v->opens) return;
+  int32_t row = 0;
+  while (row < v->row_count && v->rows[row] != v->opens) row++;
+  v->opens = 0;
+  if (row < v->row_count) win_tell_number(ZAPP_ROW_OPENED, w->number, view, row);
+}
 // A double click in the list, or a key before the row with the focus has it.
 static HRESULT win_row_opens(void *self, void *sender, void *details) {
   (void)sender;
@@ -251,7 +260,11 @@ static HRESULT win_row_opens(void *self, void *sender, void *details) {
   bool held = key && (GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_MENU) < 0);
   if (event && code == VK_RETURN && !held) event->v->get_OriginalSource(event, &source);
   int32_t row = source ? win_row_around(win_find(h->window), h->view, source) : -1;
-  if (row >= 0 && win_tell_with(ZAPP_ROW_OPENED, h->window, h->view, row, NULL) && key) key->v->put_Handled(key, 1);
+  // WinUI tells of a double click as its second press goes down. Coming up brings
+  // this window forward, over one opened before that.
+  win_view *v = win_at(win_find(h->window), h->view);
+  if (row >= 0 && !key) v->opens = v->rows[row];
+  else if (row >= 0 && win_tell_with(ZAPP_ROW_OPENED, h->window, h->view, row, NULL)) key->v->put_Handled(key, 1);
   win_release(source);
   win_release(event);
   win_release(key);
@@ -259,8 +272,11 @@ static HRESULT win_row_opens(void *self, void *sender, void *details) {
 }
 // Z moves one row at a time.
 static HRESULT win_rows_lift(void *self, void *sender, void *details) {
-  (void)self; (void)sender;
+  (void)sender;
+  win_handler *h = self;
   void *items = NULL;
+  win_view *v = win_at(win_find(h->window), h->view);
+  if (v) v->opens = 0;   // the second press of a double click drags
   IDragItemsStartingEventArgs *lift = details;
   lift->v->get_Items(lift, &items);
   if (win_count_of(items) > 1) lift->v->put_Cancel(lift, 1);
@@ -291,6 +307,13 @@ static void win_rows_hear(win_window *w, int32_t view, void *element) {
   win_handler *key = win_handler_make(&win_row_opens_table, &ID_KeyEventHandler, ZAPP_ROW_OPENED, w->number, view);
   e->v->add_PreviewKeyDown(e, key, &token);
   win_handler_drop(key);
+  IUIElementStatics *events = win_factory(L"Microsoft.UI.Xaml.UIElement", &ID_IUIElementStatics);
+  void *down = NULL, *up = NULL;
+  events->v->get_PointerPressedEvent(events, &down);
+  events->v->get_PointerReleasedEvent(events, &up);
+  win_hear_pointer(e, w, view, down, WIN_ROW_DOWN);
+  win_hear_pointer(e, w, view, up, WIN_ROW_UP);
+  win_release(events);
   win_release(e);
   win_release(list);
 }
