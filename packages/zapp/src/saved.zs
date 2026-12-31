@@ -15,6 +15,12 @@ struct SavedValue {
   text: Signal<String>;
 }
 
+// What a signal and the file last agreed on, as text.
+@thread(main)
+class Agreed {
+  text: String;
+}
+
 @thread(main)
 internal class SavedValues {
   private rt: Runtime;
@@ -41,15 +47,29 @@ internal class SavedValues {
   function signal<T>(inout this, name: String, first: T): Signal<T> {
     const text = this.textOf(in name);
     const shown = text;
-    const start = copy first;
-    const value = this.rt.signal<T>(move (): T => valueOf<T>(shown.get(), copy start));
+    const agreed = new Agreed({ text: "" });
+    let taken = agreed;
+    const value = this.rt.signal<T>(move (in previous: Option<T>): T => {
+      const saved = shown.get();
+      match (in previous) {
+        // An effect set it while its last change was on its way to the file.
+        // That one is older, so it doesn't come back.
+        some(now) => if (textFor(copy now) != taken.text) return copy now;
+        none => {}
+      }
+      const next = valueOf<T>(saved, copy first);
+      taken.text = textFor(copy next);
+      return next;
+    });
     const watched = value;
     const saves = weak this;
+    let given = agreed;
     this.rt.effect(move (): void => {
       const now = textFor(watched.get());
       // Not when it's what the file says already, or what stands in for a
       // value in the file of another type, which stays there until a change.
-      if (now == textFor(valueOf<T>(text.peek(), copy first))) return;
+      if (now == given.text) return;
+      given.text = copy now;
       text.set(now);
       match (attempt saves.upgrade()) {
         success(live) => live.changes();

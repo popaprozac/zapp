@@ -98,3 +98,34 @@ test "a file that isn't JSON is set aside, and one that isn't there is made with
   expect(text).toEqual("{\n  \"name\": \"Zapp \\\"quoted\\\"\"\n}\n");
   try fs.deleteTree(folder);
 }
+
+@thread(main)
+test "of two changes effects make one after the other, the last one stays" {
+  const folder = try folderFor("twice");
+  const rt = new Runtime(RuntimeOptions());
+  let saved = new SavedValues(rt, copy folder, "settings.json", (): void => {});
+  const note = saved.signal("note", "");
+  const again = saved.signal("note", "");
+  const open = rt.signal("One");
+  const heard = open;
+  const kept = note;
+  rt.effect(move (): void => kept.set(heard.get()));
+  const moves = open;
+  rt.effect(move (): void => {
+    if (moves.get() == "") moves.set("Two");
+  });
+  rt.flush();
+  open.set("");
+  rt.flush();
+  expect(note.get()).toEqual("Two");
+  expect(again.get()).toEqual("Two");
+  note.set("Three");
+  again.set("Four");
+  rt.flush();
+  expect(note.get()).toEqual("Four");
+  expect(again.get()).toEqual("Four");
+  saved.save();
+  const text = try fs.readText(`${folder}/settings.json`);
+  expect(text).toEqual("{\n  \"note\": \"Four\"\n}\n");
+  try fs.deleteTree(folder);
+}
