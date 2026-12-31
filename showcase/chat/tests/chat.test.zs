@@ -3,7 +3,7 @@ import json from "std/json";
 import { expect, fail } from "std/test";
 import { Signal } from "signals";
 import { App } from "zapp";
-import { Chat, Message, Presence, Refused, Room, ServerEvent, Welcome } from "../chat.zs";
+import { Ask, Chat, History, Message, PageChange, Presence, React, Reaction, Refused, Room, ServerEvent, Welcome } from "../chat.zs";
 
 struct Samples {
   events: Array<ServerEvent>;
@@ -20,29 +20,87 @@ function readSamples(): Array<ServerEvent> throws String {
 }
 
 function event(message: Option<Message>, welcome: Option<Welcome>): ServerEvent {
-  return ServerEvent({ welcome: welcome, message: message, presence: Option<Presence>.none, refused: Option<Refused>.none });
+  return ServerEvent({ welcome: welcome, message: message, changed: Option<Message>.none, older: Option<History>.none, presence: Option<Presence>.none, refused: Option<Refused>.none });
+}
+
+function made(id: i32, room: String, key: String): Message {
+  const author = key == "" ? "Wen" : "Sam";
+  return Message({ id: id, key: key, room: room, author: author, text: "Hello", at: 0, edited: false, reactions: Array<Reaction>() });
 }
 
 function said(id: i32, room: String, key: String): ServerEvent {
-  const author = key == "" ? "Wen" : "Sam";
-  return event(Option.some(Message({ id: id, key: key, room: room, author: author, text: "Hello", at: 0 })), Option.none);
+  return event(Option.some(made(id, room, key)), Option.none);
 }
 
+// One room, with messages 1001 to 1250 and older ones on the server.
 function welcome(room: String): ServerEvent {
   const rooms = Array<Room>(Room({ id: copy room, name: `The ${room}`, direct: false, online: true }));
-  return event(Option.none, Option.some(Welcome({ session: 8, me: "Sam", rooms: rooms, messages: Array<Message>() })));
+  let messages = Array<Message>();
+  let id: i32 = 1001;
+  while (id <= 1250) {
+    messages.push(made(id, copy room, ""));
+    id = id + 1;
+  }
+  const latest = Array<History>(History({ room: copy room, messages: messages, more: true }));
+  return event(Option.none, Option.some(Welcome({ session: 8, me: "Sam", rooms: rooms, latest: latest })));
+}
+
+function older(room: String, first: i32, last: i32): ServerEvent {
+  let messages = Array<Message>();
+  let id = first;
+  while (id <= last) {
+    messages.push(made(id, copy room, ""));
+    id = id + 1;
+  }
+  let answer = event(Option.none, Option.none);
+  answer.older = Option.some(History({ room: room, messages: messages, more: false }));
+  return answer;
+}
+
+// What the store told the page and the server, one line for each.
+@thread(main)
+class Log {
+  text: String;
+
+  // What was added since the last time.
+  function take(inout this): String {
+    const now = copy this.text;
+    this.text = "";
+    return now;
+  }
+}
+
+function told(in change: PageChange): String {
+  const count = change.messages.length;
+  const span = count == 0 ? "nothing" : `${change.messages[0].id}-${change.messages[count - 1].id}`;
+  const more = change.more ? " more" : "";
+  return `${change.room} ${change.reset ? "all " : ""}${span}${more}; `;
+}
+
+function asked(in ask: Ask): String {
+  match (in ask.post) {
+    some(post) => return `post ${post.key}; `;
+    none => {}
+  }
+  match (in ask.older) {
+    some(want) => return `older ${want.room} ${want.before}; `;
+    none => {}
+  }
+  match (in ask.edit) {
+    some(edit) => return `edit ${edit.key} ${edit.id} ${edit.text}; `;
+    none => {}
+  }
+  match (in ask.react) {
+    some(react) => return `react ${react.id} ${react.emoji} ${react.on}; `;
+    none => {}
+  }
+  return "nothing; ";
 }
 
 @thread(main)
 function openName(chat: Chat): String {
   const room = chat.open.peek();
   return copy room.name;
-}
-
-@thread(main)
-function openCount(chat: Chat): usize {
-  const room = chat.open.peek();
-  return room.messages.length;
 }
 
 // Each waiting message in the open room, as "key problem".
@@ -82,10 +140,22 @@ function row(selection: Signal<Option<String>>): String {
 
 // One app for the whole test: a store takes its signals from the app's runtime.
 @thread(main)
-test "the store follows the server, the sidebar and the message box" {
+test "the store follows the server, the sidebar, the message box and the page" {
   let app = App.create();
   const runtime = app.runtime();
   let chat = Chat.create();
+  let page = new Log({ text: "" });
+  let server = new Log({ text: "" });
+  const pageLog = page;
+  const serverLog = server;
+  const pageSubscription = chat.page.listen(move (in change: PageChange): void => {
+    let log = pageLog;
+    log.text = `${log.text}${told(in change)}`;
+  });
+  const serverSubscription = chat.outgoing.listen(move (in ask: Ask): void => {
+    let log = serverLog;
+    log.text = `${log.text}${asked(in ask)}`;
+  });
   runtime.flush();
   let events = Array<ServerEvent>();
   match (attempt readSamples()) {
@@ -94,27 +164,23 @@ test "the store follows the server, the sidebar and the message box" {
     }
     failure(problem) => fail(problem);
   }
-  expect(events.length).toEqual(5);
+  expect(events.length).toEqual(7);
   expect(openName(chat)).toEqual("");
 
   // The first room opens, with its own messages only, and nothing is unread.
   chat.heard(in events[0]);
   runtime.flush();
-  const opened = chat.open.peek();
-  expect(opened.name).toEqual("Engine Room");
-  expect(opened.messages.length).toEqual(1);
-  expect(opened.messages[0].author).toEqual("Tove");
-  expect(opened.messages[0].at).toEqual(1798693200000);
+  expect(openName(chat)).toEqual("Engine Room");
+  expect(page.take()).toEqual("engine all 11-11 more; ");
   expect(unread(chat)).toEqual("engine 0, deck 0, wen 0");
   expect(row(chat.groupRow)).toEqual("engine");
 
-  // A new message goes last, with its text as it was sent.
+  // The page gets a new message alone, with its text as it was sent.
   chat.heard(in events[1]);
   runtime.flush();
-  const grown = chat.open.peek();
-  expect(grown.messages.length).toEqual(2);
-  expect(grown.messages[1].author).toEqual("Åse 京");
-  expect(grown.messages[1].text).toEqual("<b>PORT</b> & \"starboard\"\n👏");
+  expect(page.take()).toEqual("engine 13-13 more; ");
+  expect(chat.talks[0].messages[1].author).toEqual("Åse 京");
+  expect(chat.talks[0].messages[1].text).toEqual("<b>PORT</b> & \"starboard\"\n👏");
 
   // A blank draft isn't sent. A real one waits until the server gives it back.
   chat.draft.set("  ");
@@ -128,10 +194,11 @@ test "the store follows the server, the sidebar and the message box" {
   runtime.flush();
   expect(chat.draft.peek()).toEqual("");
   expect(unsent(chat)).toEqual("[7-1 ]");
+  expect(server.take()).toEqual("post 7-1; ");
   chat.heard(in events[2]);
   runtime.flush();
   expect(unsent(chat)).toEqual("");
-  expect(openCount(chat)).toEqual(3);
+  expect(page.take()).toEqual("engine 14-14 more; ");
 
   // A refused one stays, with the reason. Tried again, it can still arrive, and
   // arriving twice it counts once.
@@ -144,36 +211,89 @@ test "the store follows the server, the sidebar and the message box" {
   chat.retry("7-2");
   runtime.flush();
   expect(unsent(chat)).toEqual("[7-2 ]");
-  const arrived = said(5, "engine", "7-2");
+  expect(server.take()).toEqual("post 7-2; post 7-2; ");
+  const arrived = said(15, "engine", "7-2");
   chat.heard(in arrived);
   chat.heard(in arrived);
   runtime.flush();
   expect(unsent(chat)).toEqual("");
-  expect(openCount(chat)).toEqual(4);
+  expect(page.take()).toEqual("engine 15-15 more; ");
 
-  // Unread counts other rooms' messages, but not the user's own.
-  const deck = said(6, "deck", "");
-  const mine = said(7, "deck", "9-1");
-  const wen = said(8, "wen", "");
+  // Unread counts other rooms' messages, but not the user's own, and the page
+  // hears nothing of them.
+  const deck = said(16, "deck", "");
+  const mine = said(17, "deck", "9-1");
+  const wen = said(18, "wen", "");
   chat.heard(in deck);
   chat.heard(in mine);
   chat.heard(in wen);
   chat.heard(in events[3]);
   runtime.flush();
   expect(unread(chat)).toEqual("engine 0, deck 1, wen 1");
+  expect(page.take()).toEqual("");
   const people = chat.people.peek();
   expect(people[0].online).toEqual(true);
 
+  // Older ones come once from the server, and a second ask waits for the first.
+  chat.older(11);
+  chat.older(11);
+  expect(server.take()).toEqual("older engine 11; ");
+  chat.heard(in events[6]);
+  expect(page.take()).toEqual("engine 3-8; ");
+  chat.older(3);
+  expect(server.take()).toEqual("");   // there are no more
+  chat.older(13);
+  expect(page.take()).toEqual("engine 3-11; ");   // from here
+
+  // Someone else's message can't be edited. The user's can: the box has its text
+  // until the server has it, then what was typed before.
+  chat.edit(13);
+  runtime.flush();
+  expect(chat.editing.peek()).toEqual(0);
+  chat.draft.set("Half a thou");
+  runtime.flush();
+  chat.edit(14);
+  runtime.flush();
+  expect(chat.draft.peek()).toEqual("On my way.");
+  expect(chat.typing.peek()).toEqual(true);
+  chat.draft.set("On my way now.");
+  runtime.flush();
+  chat.send();
+  runtime.flush();
+  expect(server.take()).toEqual("edit 7-3 14 On my way now.; ");
+  expect(chat.saving.peek()).toEqual(true);
+  let no = event(Option.none, Option.none);
+  no.refused = Option.some(Refused({ key: "7-3", reason: "Not now." }));
+  chat.heard(in no);
+  runtime.flush();
+  expect(chat.saving.peek()).toEqual(false);
+  expect(chat.problem.peek()).toEqual("Not now.");
+  expect(chat.draft.peek()).toEqual("On my way now.");
+  chat.send();
+  chat.heard(in events[5]);
+  runtime.flush();
+  expect(server.take()).toEqual("edit 7-4 14 On my way now.; ");
+  expect(chat.editing.peek()).toEqual(0);
+  expect(chat.draft.peek()).toEqual("Half a thou");
+  expect(page.take()).toEqual("engine 14-14 more; ");
+  chat.edit(14);
+  chat.cancelEdit();
+  runtime.flush();
+  expect(chat.draft.peek()).toEqual("Half a thou");
+  const reaction = React({ id: 13, emoji: "👍", on: true });
+  chat.react(in reaction);
+  expect(server.take()).toEqual("react 13 👍 true; ");
+
   // Picking a person opens them, reads theirs, clears the other list's row, and
   // keeps the draft where it was typed.
-  chat.draft.set("Half a thou");
   chat.personRow.set(Option.some("wen"));
   runtime.flush();
   expect(openName(chat)).toEqual("Wen");
+  expect(page.take()).toEqual("wen all 18-18; ");
   expect(row(chat.groupRow)).toEqual("none");
   expect(chat.draft.peek()).toEqual("");
   expect(unread(chat)).toEqual("engine 0, deck 1, wen 0");
-  const later = said(9, "engine", "");
+  const later = said(19, "engine", "");
   chat.heard(in later);
   runtime.flush();
   expect(unread(chat)).toEqual("engine 1, deck 1, wen 0");
@@ -189,26 +309,56 @@ test "the store follows the server, the sidebar and the message box" {
 
   // A lost connection keeps the messages, and what was on its way has failed.
   chat.send();
+  runtime.flush();
+  chat.edit(14);
+  runtime.flush();
+  chat.send();
   chat.lost();
   runtime.flush();
   expect(chat.offline.peek()).toEqual(true);
-  expect(openCount(chat)).toEqual(5);
-  expect(unsent(chat)).toEqual("[7-3 The server didn't answer.]");
+  expect(chat.talks[0].messages.length).toEqual(7);
+  expect(unsent(chat)).toEqual("[7-5 The server didn't answer.]");
+  expect(chat.problem.peek()).toEqual("The server didn't answer.");
   // The next welcome replaces the messages, and a server that started over has
-  // nothing unread.
+  // nothing unread. The edit is still in the box.
+  expect(page.take()).toEqual("engine all 3-19; ");
   chat.heard(in events[0]);
   runtime.flush();
   expect(chat.offline.peek()).toEqual(false);
-  expect(openCount(chat)).toEqual(1);
+  expect(page.take()).toEqual("engine all 11-11 more; ");
   expect(unread(chat)).toEqual("engine 0, deck 0, wen 0");
-  chat.discard("7-3");
+  expect(chat.draft.peek()).toEqual("On my way now.");
+  chat.cancelEdit();
+  chat.discard("7-5");
   runtime.flush();
   expect(unsent(chat)).toEqual("");
 
-  // The open room is gone, so the first one opens.
+  // The open room is gone, so the first one opens. The page gets a long one in
+  // parts.
   const moved = welcome("galley");
   chat.heard(in moved);
   runtime.flush();
   expect(openName(chat)).toEqual("The galley");
   expect(row(chat.groupRow)).toEqual("galley");
+  expect(page.take()).toEqual("galley all 1151-1250 more; ");
+  expect(chat.talks[0].lastId()).toEqual(1250);
+  chat.older(1151);
+  chat.older(1051);
+  expect(page.take()).toEqual("galley 1051-1150 more; galley 1001-1050 more; ");
+  // Back down from there, in parts too.
+  chat.newer(1150);
+  chat.newer(1240);
+  expect(page.take()).toEqual("galley 1151-1250 more; galley 1241-1250 more; ");
+  // The page started over before the answer, so it isn't given a part that
+  // doesn't touch what it shows. It gets those when it's there again.
+  const before = server.take();
+  chat.older(1001);
+  chat.showPage();
+  expect(page.take()).toEqual("galley all 1151-1250 more; ");
+  const answer = older("galley", 901, 1000);
+  chat.heard(in answer);
+  expect(page.take()).toEqual("");
+  chat.older(1001);
+  expect(page.take()).toEqual("galley 901-1000; ");
+  expect(server.take()).toEqual("older galley 1001; ");
 }

@@ -5,7 +5,7 @@
 import { build } from "std/build";
 import { View, WebView, WebViewRef } from "zapp";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
-import { Chat, ServerEvent } from "./chat.zs";
+import { Chat, React, ServerEvent } from "./chat.zs";
 
 export struct ChatPageProps {
   chat: Chat;
@@ -17,13 +17,18 @@ export struct Waiting {
   key: String;
 }
 
+// Which message it's about.
+export struct Shown {
+  id: i32;
+}
+
 export function ChatPage(props: ChatPageProps): View {
   const chat = props.chat;
-  // All the page can reach: the open room, to read, what the server sent, to
-  // pass on, what to send it, and the buttons on a message that failed.
+  // All the page can reach: the open room and its messages, to show, what the
+  // server sent, to pass on, what to send it, and what the user does to a message.
   const bridge = Bridge({
     name: "chat",
-    signals: Array<BridgeSignal>(BridgeSignal.memo("room", chat.open), BridgeSignal.read("offline", chat.offline)),
+    signals: Array<BridgeSignal>(BridgeSignal.read("room", chat.open), BridgeSignal.read("offline", chat.offline)),
     commands: Array<BridgeCommand>(
       BridgeCommand.sync("heard", move (in event: ServerEvent): Nothing throws Nothing => {
         let state = chat;
@@ -31,19 +36,45 @@ export function ChatPage(props: ChatPageProps): View {
         return Nothing();
       }),
       BridgeCommand.sync("lost", move (in input: Nothing): Nothing throws Nothing => {
-        chat.lost();
+        let state = chat;
+        state.lost();
         return Nothing();
       }),
       BridgeCommand.sync("retry", move (in message: Waiting): Nothing throws Nothing => {
-        chat.retry(in message.key);
+        let state = chat;
+        state.retry(in message.key);
         return Nothing();
       }),
       BridgeCommand.sync("discard", move (in message: Waiting): Nothing throws Nothing => {
-        chat.discard(in message.key);
+        let state = chat;
+        state.discard(in message.key);
+        return Nothing();
+      }),
+      BridgeCommand.sync("ready", move (in input: Nothing): Nothing throws Nothing => {
+        let state = chat;
+        state.showPage();
+        return Nothing();
+      }),
+      BridgeCommand.sync("older", move (in oldest: Shown): Nothing throws Nothing => {
+        let state = chat;
+        state.older(oldest.id);
+        return Nothing();
+      }),
+      BridgeCommand.sync("newer", move (in newest: Shown): Nothing throws Nothing => {
+        chat.newer(newest.id);
+        return Nothing();
+      }),
+      BridgeCommand.sync("edit", move (in message: Shown): Nothing throws Nothing => {
+        let state = chat;
+        state.edit(message.id);
+        return Nothing();
+      }),
+      BridgeCommand.sync("react", move (in reaction: React): Nothing throws Nothing => {
+        chat.react(in reaction);
         return Nothing();
       }),
     ),
-    channels: Array<BridgeChannel>(BridgeChannel.listen("outgoing", chat.outgoing)),
+    channels: Array<BridgeChannel>(BridgeChannel.listen("messages", chat.page), BridgeChannel.listen("outgoing", chat.outgoing)),
   });
   return <WebView entry="web/index.html" bridge={bridge} ref={props.page} inspectable={!build.release} />;
 }

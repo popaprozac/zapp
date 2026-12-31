@@ -5,10 +5,13 @@ ferry and talk about it. The sidebar, the toolbar and the message box are
 native, and the messages are a page.
 
 - **New messages** appear as they arrive. At the bottom, the newest one stays in
-  view; scroll up, and your place stays where it is.
+  view; scroll up, and your place stays where it is. Older ones load on the way
+  up, and Newest messages goes back down.
 - **Pick a room or a person** in the sidebar. The others count what you haven't
   read, and a dot says who's online. Each keeps what you typed and didn't send.
 - **Send a message** with Return. People who are online answer.
+- **Point at a message** to react to it, or to edit it if it's yours. An edit is
+  made in the message box, which keeps your text until the server has it.
 - **Stop the server**: the page says it isn't connected. Start it again and
   press Reconnect in the toolbar. A message that wasn't sent stays, with Try
   again and Discard; one that did arrive isn't sent twice.
@@ -43,6 +46,11 @@ In a second terminal, start the app:
 ```sh
 zapp dev
 ```
+
+For a lot of rooms and messages, start the server with `bun run server --busy`:
+50 rooms and people, 20,000 messages in the first room, and up to 50 new ones a
+second. The page keeps only the few hundred rows around what's in view, and Z
+gives it others as you scroll.
 
 The server listens on this computer only, on port 47800, and lets only a Zapp
 page connect. It keeps nothing: each start makes new messages.
