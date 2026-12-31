@@ -33,7 +33,7 @@ export function Card(props: CardProps): View {
   return (
     <Column
       style={{ width: Length.fixed(cardWidth), height: Length.fixed(deck.isRaised(id) ? raisedHeight : rowHeight) }}
-      box={paper(id, topOf(deck, id, panelTop), deck.isRaised(id) ? 0 : tilt(id), deck.held.get() == id ? 0 : 1)}
+      box={paper(id, topOf(deck, id, panelTop), deck.isRaised(id) ? 0 : tilt(id), deck.held.get() == id ? 0 : 1, deck.pick() == id)}
     >
       <Row style={{ width: Length.grow(1), height: Length.fixed(rowHeight), padding: Insets({ right: 14 }), alignY: Align.center }}>
         <Show when={!deck.isRaised(id)}>
@@ -109,7 +109,7 @@ export function HeldCard(props: HeldProps): View {
   return (
     <Row
       style={{ width: Length.fixed(cardWidth), height: Length.fixed(rowHeight), padding: Insets({ right: 14 }), alignY: Align.center }}
-      box={paper(deck.held.get(), rowsTop(deck, panelTop) + deck.heldAt.get(), deck.heldTurn.get(), 1)}
+      box={paper(deck.held.get(), rowsTop(deck, panelTop) + deck.heldAt.get(), deck.heldTurn.get(), 1, deck.picked.get() == deck.held.get())}
     >
       {heading(deck, none)}
       <Column
@@ -137,12 +137,12 @@ function playIcon(): View {
 }
 
 @thread(main)
-function paper(id: i32, y: f32, turn: f32, opacity: f32): Box {
+function paper(id: i32, y: f32, turn: f32, opacity: f32, picked: boolean): Box {
   return Box({
     y: y,
     rotate: turn,
     background: sheet(id),
-    border: Border({ width: 1, color: edge() }),
+    border: Border({ width: picked ? 2 : 1, color: picked ? ink() : edge() }),
     radius: 7,
     // The same raised and in the queue: a box whose shadow changes as it grows
     // is see-through on the way.

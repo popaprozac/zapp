@@ -16,6 +16,18 @@ the rest, and pressing it shows the next four.
 Drag a queued card to another place, or right-click it for **Move Up** and
 **Move Down**, which also go past the four that show.
 
+| Key | |
+| --- | --- |
+| Up, Down | Pick a queued card; Esc lets go of it |
+| Return, E | Start or change the picked card |
+| Option-Up, Option-Down | Move the picked card |
+| Command-N | Add a task |
+| P, S | Pause or resume the running task, or skip it |
+| = | Give it five more minutes |
+| Command-Return | Done |
+
+Command is Ctrl on Windows and Linux, and Option is Alt.
+
 The queue is saved as it changes, and a running task goes on while the app is
 closed. The first tasks are samples.
 

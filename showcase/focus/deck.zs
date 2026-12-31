@@ -7,7 +7,7 @@ import { Signal } from "signals";
 import { animate, schedule, setting, signal } from "zapp";
 import { paperSpring, tilt } from "./look.zs";
 import { now } from "./now.zs";
-import { Queue, Task, isTitle, minute, minutesOf, newTask, none } from "./queue.zs";
+import { Queue, Task, isTitle, minute, minutesOf, newTask, none, stepFrom } from "./queue.zs";
 
 export const perPage: usize = 4;   // the cards the panel has room for
 export const rowPitch: f32 = 54;   // from one card's top to the next's
@@ -21,6 +21,7 @@ export class Deck {
   title: Signal<String>;     // what's typed in it
   length: Signal<String>;
   typing: Signal<boolean>;   // the keyboard is in its title
+  picked: Signal<i32>;       // by the arrow keys; pick() has it while its card shows
   held: Signal<i32>;         // the card being dragged, or going to its place after
   heldAt: Signal<f32>;       // its top, below the first row's
   heldTurn: Signal<f32>;     // straight while it's dragged
@@ -43,6 +44,7 @@ export class Deck {
       title: signal(""),
       length: signal("25"),
       typing: signal(false),
+      picked: signal(none),
       held: signal(none),
       heldAt: signal(f32(0)),
       heldTurn: signal(f32(0)),
@@ -188,6 +190,38 @@ export class Deck {
     return this.pageOf() * perPage + this.row(id) + 1 < waitingIn(in queue);
   }
 
+  // What the arrow keys picked in the queue, while it shows.
+  function pick(): i32 {
+    const id = this.picked.get();
+    if (id == none || this.isRaised(id)) return none;
+    const shown = this.shown();
+    for (const task of shown) {
+      if (task.id == id) return id;
+    }
+    return none;
+  }
+
+  function pickNext(down: boolean): void {
+    const queue = this.queue.peek();
+    const waiting = queue.waiting();
+    if (waiting.length == 0) return;
+    const first = this.pageOf() * perPage;
+    const id = this.pick();
+    const place: Option<usize> = id == none ? Option.none : Option.some(first + this.row(id));
+    const to = stepFrom(place, down, first, first + this.rows() - 1, waiting.length);
+    this.picked.set(waiting[to]);
+    if (to / perPage != this.pageOf()) this.turnTo(to / perPage);
+  }
+
+  function unpick(): void {
+    this.picked.set(none);
+  }
+
+  // Not while someone types a task or drags a card.
+  function takesKeys(): boolean {
+    return !this.editor.get() && !this.dragging;
+  }
+
   private function shift(id: i32, down: boolean): void {
     if (down ? !this.canMoveDown(id) : !this.canMoveUp(id)) return;
     const place = this.pageOf() * perPage + this.row(id);
@@ -244,6 +278,8 @@ export class Deck {
     // A task that's gone, as when the raised one is done, can't be changed.
     const editing = this.editing.peek();
     if (editing != none && !queue.holds(editing)) this.toggleEditor(false);
+    const picked = this.picked.peek();
+    if (picked == queue.current || !queue.holds(picked)) this.unpick();
     animate(() => {
       time.set(at);
       shown.set(copy queue);

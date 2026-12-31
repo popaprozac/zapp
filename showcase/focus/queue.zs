@@ -145,6 +145,15 @@ export struct Queue {
     this.tasks = move tasks;
   }
 
+  // The ids of those that wait, in order.
+  function waiting(): Array<i32> {
+    let ids = Array<i32>();
+    for (const task of this.tasks) {
+      if (task.id != this.current) ids.push(task.id);
+    }
+    return ids;
+  }
+
   // The current one leaves as if it were done.
   function remove(inout this, id: i32, now: i64): void {
     if (id == this.current) this.done(now);
@@ -194,6 +203,18 @@ export struct Queue {
       if (task.id != id) rest.push(copy task);
     }
     return rest;
+  }
+}
+
+// Where an arrow key goes from `place`, or with none from outside the places
+// `first` to `last` that show, of `count`.
+export function stepFrom(place: Option<usize>, down: boolean, first: usize, last: usize, count: usize): usize {
+  match (place) {
+    some(at) => {
+      if (down) return at + 1 < count ? at + 1 : at;
+      return at > 0 ? at - 1 : 0;
+    }
+    none => return down ? first : last;
   }
 }
 

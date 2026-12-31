@@ -1,6 +1,6 @@
 import json from "std/json";
 import { expect } from "std/test";
-import { Queue, Task, clock, isTitle, minute, minutesOf, newTask, none } from "../queue.zs";
+import { Queue, Task, clock, isTitle, minute, minutesOf, newTask, none, stepFrom } from "../queue.zs";
 
 const noon: i64 = 1800000000;
 
@@ -268,4 +268,22 @@ test "the current task keeps its place and its time as others move, and can't be
   expect(queue.left(2, noon + minute)).toEqual(9 * minute);
   queue.move(2, 0);
   expect(order(in queue)).toEqual("321");
+}
+
+test "the current task isn't among those that wait" {
+  let queue = sample();
+  queue.start(2, noon);
+  const waiting = queue.waiting();
+  expect(waiting.length).toEqual(2);
+  expect(waiting[0]).toEqual(1);
+  expect(waiting[1]).toEqual(3);
+}
+
+test "an arrow key enters at the end it comes from, goes on past what shows, and stops at the ends" {
+  expect(stepFrom(Option.none, true, 4, 6, 7)).toEqual(4);
+  expect(stepFrom(Option.none, false, 4, 6, 7)).toEqual(6);
+  expect(stepFrom(Option.some(3), true, 0, 3, 7)).toEqual(4);
+  expect(stepFrom(Option.some(4), false, 4, 6, 7)).toEqual(3);
+  expect(stepFrom(Option.some(6), true, 4, 6, 7)).toEqual(6);
+  expect(stepFrom(Option.some(0), false, 0, 3, 7)).toEqual(0);
 }

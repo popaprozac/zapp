@@ -28,9 +28,7 @@ function focusWindow(deck: Deck): Window {
   return (
     <Window title="Focus" width={width} height={height} resizable={false} zoomable={false} ref={window}
       titleBar={TitleBar.none} background={WindowBackground.clear}
-      shortcuts={Array<WindowShortcut>(
-        WindowShortcut({ shortcut: Shortcut({ key: Key.escape, command: false }), enabled: move () => deck.editor.get(), onPress: move () => deck.cancel() })
-      )}>
+      shortcuts={keys(deck)}>
       <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center }}>
         {panel(deck)}
         <Each<Task> items={deck.shown()} key={(in task: Task) => `${task.id}`} enter={{ opacity: 0, y: -40 }}>
@@ -46,6 +44,31 @@ function focusWindow(deck: Deck): Window {
         </Show>
       </Overlay>
     </Window>
+  );
+}
+
+// Return starts a card and never Space, which presses the focused button: a
+// window's keys come ahead of it.
+function keys(deck: Deck): Array<WindowShortcut> {
+  const onPick: @thread(main) () => boolean = move (): boolean => deck.takesKeys() && deck.pick() != none;
+  const onCurrent: @thread(main) () => boolean = move (): boolean => deck.takesKeys() && deck.current() != none;
+  const onAny: @thread(main) () => boolean = move (): boolean => deck.takesKeys();
+  return Array<WindowShortcut>(
+    WindowShortcut({ shortcut: Shortcut({ key: Key.escape, command: false }), enabled: move () => deck.editor.get() || onPick(), onPress: move () => {
+      if (deck.editor.peek()) deck.cancel();
+      else deck.unpick();
+    } }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.up, command: false }), enabled: onAny, onPress: move () => deck.pickNext(false) }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.down, command: false }), enabled: onAny, onPress: move () => deck.pickNext(true) }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.enter, command: false }), enabled: onPick, onPress: move () => deck.start(deck.pick()) }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.e, command: false }), enabled: onPick, onPress: move () => deck.edit(deck.pick()) }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.up, command: false, option: true }), enabled: onPick, onPress: move () => deck.moveUp(deck.pick()) }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.down, command: false, option: true }), enabled: onPick, onPress: move () => deck.moveDown(deck.pick()) }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.n }), enabled: onAny, onPress: move () => deck.edit(none) }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.p, command: false }), enabled: onCurrent, onPress: move () => deck.pause(deck.current()) }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.equal, command: false }), enabled: onCurrent, onPress: move () => deck.extend(deck.current()) }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.s, command: false }), enabled: onCurrent, onPress: move () => deck.skip(deck.current()) }),
+    WindowShortcut({ shortcut: Shortcut({ key: Key.enter }), enabled: onCurrent, onPress: move () => deck.done(deck.current()) })
   );
 }
 
