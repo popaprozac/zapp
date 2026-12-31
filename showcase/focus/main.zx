@@ -4,14 +4,15 @@
 
 import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
-import { App, Border, Box, Button, Color, Column, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, Shadow, Show, Spacer, SystemFont, Text, TextStyle, View, WindowBackground, schedule } from "zapp";
-import { Key, Shortcut } from "zapp/menu";
-import { TitleBar, Window, WindowRef, WindowShortcut } from "zapp/window";
+import { App, AppOptions, Border, Box, Button, Color, Column, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, Shadow, Show, Spacer, SystemFont, Text, TextStyle, Tray, View, WindowBackground, schedule } from "zapp";
+import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
+import { NotificationClick } from "zapp/notification";
+import { NamedWindow, TitleBar, Window, WindowRef, WindowShortcut, closeWindow, focusedWindow, openWindow } from "zapp/window";
 import { Card, HeldCard, cardWidth } from "./card.zs";
 import { Deck } from "./deck.zs";
 import { Editor } from "./editor.zs";
 import { board, edge, ink, paperTheme, sheet } from "./look.zs";
-import { Task, none } from "./queue.zs";
+import { Task, clock, none } from "./queue.zs";
 
 // The clear margin around the panel: above, for half a card, its shadow and
 // the way it leaves; elsewhere for the panel's own shadow.
@@ -21,13 +22,15 @@ const below: f32 = 16;
 const panelWidth: f32 = 300;
 const panelHeight: f32 = 356;
 
+const windowName = "focus";
+
 function focusWindow(deck: Deck): Window {
   const window = new WindowRef();
   const width = panelWidth + beside * 2;
   const height = above + panelHeight + below;
   return (
     <Window title="Focus" width={width} height={height} resizable={false} zoomable={false} ref={window}
-      titleBar={TitleBar.none} background={WindowBackground.clear}
+      titleBar={TitleBar.none} background={WindowBackground.clear} alwaysOnTop={deck.onTop.get()}
       shortcuts={keys(deck)}>
       <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center }}>
         {panel(deck)}
@@ -171,8 +174,32 @@ function closeButton(window: WindowRef): View {
   );
 }
 
+// The time left, in the menu bar. Zapp can't hide a window, so it closes, and
+// another opens where it was: what it shows is all in the deck.
+function tray(deck: Deck): Tray {
+  return Tray({
+    icon: () => ImageSource.icon(Icon.clock),
+    title: move () => deck.current() == none ? "" : clock(deck.left(deck.current())),
+    tooltip: move () => deck.current() == none ? "Focus" : deck.titleOf(deck.current()),
+    onClick: () => {
+      match (focusedWindow()) {
+        some(window) => closeWindow(windowName);
+        none => openWindow(windowName);
+      }
+    },
+    menu: Menu({ items: Array<MenuItem>(
+      MenuItem.item({ title: move () => deck.isPaused() ? "Resume" : "Pause", enabled: move () => deck.current() != none && !deck.isUp(), onSelect: move () => deck.pause(deck.current()) }),
+      MenuItem.item({ title: () => "Done", enabled: move () => deck.current() != none, onSelect: move () => deck.done(deck.current()) }),
+      MenuItem.separator,
+      MenuItem.item({ title: () => "Keep on Top", checked: move () => deck.onTop.get(), onSelect: move () => deck.onTop.set(!deck.onTop.get()) }),
+      MenuItem.separator,
+      MenuItem.role(MenuRole.quit)
+    ) }),
+  });
+}
+
 function run(): i32 {
-  let app = App.create();
+  let app = App.create(AppOptions({ quitsWithLastWindow: false }));
   app.theme(() => paperTheme());
   const deck = Deck.create();
   schedule(async move (): void => {
@@ -181,8 +208,14 @@ function run(): i32 {
       deck.tick();
     }
   });
-  app.open(focusWindow(deck));
-  return app.run();   // until the window closes
+  app.tray(tray(deck));
+  app.windows(Array<NamedWindow>(
+    NamedWindow({ name: windowName, window: move (key: String): Window => focusWindow(deck), single: true, savePlacement: true })
+  ));
+  app.onReopen((visibleWindows: boolean): void => openWindow(windowName));   // the Dock icon
+  app.onNotificationClick((click: NotificationClick): void => openWindow(windowName));
+  openWindow(windowName);
+  return app.run();   // until the user quits
 }
 
 export function main(): i32 {

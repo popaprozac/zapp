@@ -17,6 +17,7 @@ export const rowPitch: f32 = 54;   // from one card's top to the next's
 
 export class Deck {
   queue: Signal<Queue>;  // saved: it's as it was when the app opens again
+  onTop: Signal<boolean>;  // saved: the window stays over other apps' windows
   time: Signal<i64>;     // now, to the second, while a task runs
   page: Signal<usize>;   // of the cards in the queue; pageOf() has the one that shows
   editor: Signal<boolean>;   // the card that adds or changes a task is there
@@ -43,6 +44,7 @@ export class Deck {
     queue.set(move read);
     return new Deck({
       queue: queue,
+      onTop: setting("onTop", false),
       time: signal(now()),
       page: signal(usize(0)),
       editor: signal(false),
@@ -391,6 +393,11 @@ export class Deck {
   function isPaused(): boolean {
     const queue = this.queue.get();
     return queue.current != none && !queue.runs();
+  }
+
+  function isUp(): boolean {
+    const queue = this.queue.get();
+    return queue.isUp(this.time.get());
   }
 
   function titleOf(id: i32): String {

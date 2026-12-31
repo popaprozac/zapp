@@ -29,8 +29,13 @@ Drag a queued card to another place, or right-click it for **Move Up** and
 
 Command is Ctrl on Windows and Linux, and Option is Alt.
 
-The queue is saved as it changes, and a running task goes on while the app is
-closed. The first tasks are samples.
+The menu bar shows the time left. Clicking it opens the window, brings it
+forward, or closes it when it's in front; right-click it to pause, finish the
+task, keep the window on top, or quit. Closing the window leaves the app running
+there, so it still tells you when time is up.
+
+The queue is saved as it changes, and a running task goes on after the app
+quits. The first tasks are samples.
 
 ## Run it
 
@@ -42,7 +47,7 @@ zapp dev
 ```
 
 Press a card's play button to start it. Drag the panel, or the raised card, to
-move the window; the button in the panel's corner closes it.
+move the window; the button in the panel's corner closes it. Command-Q quits.
 
 ## How it's built
 
