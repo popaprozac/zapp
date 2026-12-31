@@ -233,8 +233,9 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
   if (!w) return S_OK;
   if (h->kind == ZAPP_CHANGED) {   // focus moved: tell once the move is over
     int32_t in = win_island_focus(w);
+    bool other = in >= 0 && in != w->acting;
     if (in >= 0) w->acting = in;
-    if (in >= 0 && w->wants >= 0 && !win_waits(&w->views[w->wants])) w->wants = -1;   // the user moved on
+    if (in >= 0 && w->wants >= 0 && ((other && w->views[w->wants].web) || !win_waits(&w->views[w->wants]))) w->wants = -1;   // the user moved on
     PostMessageW(w->handle, WM_APP, 0, 0);
     return S_OK;
   }
