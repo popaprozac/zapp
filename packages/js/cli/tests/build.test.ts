@@ -70,6 +70,49 @@ test("puts the executable and the built pages in a signed app bundle", async () 
   expect(Bun.spawnSync(["codesign", "--verify", "--strict", bundle]).exitCode).toBe(0);
 });
 
+test("puts the files in build.embed inside the program", async () => {
+  // Builds a program that prints each file it's asked for, in place of the app.
+  const print = `#include <stdio.h>
+const char *zapp_embedded(const char *path, size_t *length);
+int main(int count, char **paths) {
+  for (int i = 1; i < count; i++) {
+    size_t length = 0;
+    const char *bytes = zapp_embedded(paths[i], &length);
+    if (bytes) printf("%zu:%.*s\\n", length, (int)length, bytes);
+    else puts("none");
+  }
+}`;
+  app({ app: { id: "dev.zapp.notes" }, build: { embed: { web: "dist", ".": "top", "a/./b.txt": "one.txt" } } }, 'mkdir -p build && clang print.c "$5" -o build/notes && echo "$5" > linked');
+  writeFileSync(join(folder, "print.c"), print);
+  mkdirSync(join(folder, "dist", "sub"), { recursive: true });
+  mkdirSync(join(folder, "top"));
+  writeFileSync(join(folder, "dist", "index.html"), "hi");
+  writeFileSync(join(folder, "dist", "empty.js"), "");
+  writeFileSync(join(folder, "dist", "sub", 'é "1" \\.txt'), "odd");
+  writeFileSync(join(folder, "top", ".hidden"), "top");
+  writeFileSync(join(folder, "one.txt"), "one");
+  const bundle = await build(folder, { log: () => {} });
+  const program = join(bundle, "Contents", "MacOS", "notes");
+  const found = (...paths: string[]) => Bun.spawnSync([program, ...paths]).stdout.toString().trimEnd().split("\n");
+  expect(found("web/index.html", "./web/index.html", "/web/index.html", "web/empty.js", 'web/sub/é "1" \\.txt', ".hidden", "a/b.txt")).toEqual(["2:hi", "2:hi", "2:hi", "0:", "3:odd", "3:top", "3:one"]);
+  expect(found("", "web", "web/none", "Web/index.html", "../web/index.html")).toEqual(["none", "none", "none", "none", "none"]);
+  expect(readdirSync(join(bundle, "Contents"))).not.toContain("web");
+  expect(existsSync(join(bundle, "Contents", "Resources", "web"))).toBe(false);
+
+  // z builds again only when its arguments change, and doesn't look in the files.
+  const linked = () => readFileSync(join(folder, "linked"), "utf8");
+  const before = linked();
+  await build(folder, { log: () => {} });
+  expect(linked()).toBe(before);
+  writeFileSync(join(folder, "dist", "index.html"), "ho");
+  await build(folder, { log: () => {} });
+  expect(linked()).not.toBe(before);
+  expect(found("web/index.html")).toEqual(["2:ho"]);
+
+  rmSync(join(folder, "dist"), { recursive: true });
+  await expect(build(folder, { log: () => {} })).rejects.toThrow("build.embed: dist doesn't exist; did the build command make it?");
+});
+
 test("app.urlSchemes become the bundle's URL types", async () => {
   app({ app: { id: "dev.zapp.notes", urlSchemes: ["notes", "x-notes"] } });
   const bundle = await build(folder, { log: () => {} });

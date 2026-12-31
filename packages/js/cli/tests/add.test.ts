@@ -35,12 +35,13 @@ test("a native app gets the page the web template has, and keeps its own files",
 
 test("keeps the settings and ignored files the app has", async () => {
   const app = create(join(folder, "notes")).folder;
-  const own = { ...settings(app), build: { resources: { sounds: "sounds" } } };
+  const own = { ...settings(app), build: { embed: { images: "images" }, resources: { sounds: "sounds" } } };
   writeFileSync(join(app, "zapp.json"), JSON.stringify(own));
   writeFileSync(join(app, ".gitignore"), "web/dist/\nsecrets.txt");
   await addWeb(app);
   expect(settings(app).app).toEqual(own.app);
-  expect(settings(app).build.resources).toEqual({ sounds: "sounds", web: "web/dist" });
+  expect(settings(app).build.embed).toEqual({ images: "images", web: "web/dist" });
+  expect(settings(app).build.resources).toEqual({ sounds: "sounds" });
   expect(readFileSync(join(app, ".gitignore"), "utf8")).toBe("web/dist/\nsecrets.txt\nzapp.gen.d.ts\npage.zs\n");
 });
 
@@ -56,6 +57,7 @@ test("stops before it writes when something is in the way", async () => {
   for (const [field, more] of [
     ["dev", { dev: { command: "vite" } }],
     ["build.command", { build: { command: "make" } }],
+    ["build.embed.web", { build: { embed: { web: "site" } } }],
     ["build.resources.web", { build: { resources: { web: "site" } } }],
   ] as const) {
     writeFileSync(join(app, "zapp.json"), JSON.stringify({ ...own, ...more }));
