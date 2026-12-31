@@ -62,6 +62,31 @@ test("children fill a required view ahead of a list with a default", () => {
   expect(compile("<Frame keys={k}><Line/></Frame>", "app.zx", small)).toBe("Frame({ keys: k, content: Line({}) })");
 });
 
+test("a generic tag's children take its type, and a column's cell is its child", () => {
+  const view = { name: "View", kind: "trait", exported: true, typeSignature: null };
+  const text = { name: "Label", kind: "struct", exported: true, typeSignature: { fields: [], implementedTraits: ["View"] } };
+  const column = {
+    name: "Column",
+    kind: "struct",
+    exported: true,
+    typeSignature: {
+      fields: [
+        { name: "title", typeName: "@thread(main) () => String", hasDefault: false, optionalField: false },
+        { name: "sortable", typeName: "boolean", hasDefault: true, optionalField: false },
+        { name: "cell", typeName: "Option<@thread(main) (item: @thread(main) () => T) => View>", hasDefault: true, optionalField: true },
+      ],
+      implementedTraits: [],
+    },
+  };
+  const table = { name: "Table", kind: "struct", exported: true, typeSignature: { fields: [{ name: "columns", typeName: "Array<Column<T>>", hasDefault: false, optionalField: false }], implementedTraits: ["View"] } };
+  const small = contract([{ schemaVersion: 1, modules: [{ path: "/ui.zs", symbols: [view, text, column, table] }] } as Metadata]);
+  const z = (source: string) => compile(source, "app.zx", small);
+  expect(z('<Table<Track>><Column title="Song" sortable /><Column<Track> title="">{track => <Label/>}</Column></Table>')).toBe(
+    'Table<Track>({ columns: Array<Column<Track>>(Column({ title: move () => "Song", sortable: true }),Column<Track>({ title: move () => "", cell: move (track) => Label({}) }),) })',
+  );
+  expect(() => z('<Table><Column title="Song" /></Table>')).toThrow("<Table> needs its type, as in <Table<Item>>, for its <Column> children");
+});
+
 test("an async closure prop's value is the body of an async closure", () => {
   const field = { name: "onCloseRequest", typeName: "Option<@thread(main) async () => boolean>", hasDefault: true, optionalField: true };
   const window = { name: "Frame", kind: "struct", exported: true, typeSignature: { fields: [field], implementedTraits: [] } };
