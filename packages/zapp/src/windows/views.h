@@ -436,7 +436,7 @@ static double win_touched(win_view *v) {
   return (over ? ZAPP_OVER : 0) | (down ? ZAPP_DOWN : 0) | (focus ? ZAPP_FOCUS : 0);
 }
 
-enum { WIN_DRAGGED = 300, WIN_LEFT_OVER, WIN_LET_GO, WIN_MOVED, WIN_GRABBED, WIN_SLID, WIN_HOLDS, WIN_POINTS, WIN_LOST };   // what win_view_event hears, besides native.h's
+enum { WIN_DRAGGED = 300, WIN_LEFT_OVER, WIN_LET_GO, WIN_MOVED, WIN_GRABBED, WIN_SLID, WIN_HOLDS, WIN_POINTS, WIN_LOST, WIN_ROW_DOWN, WIN_ROW_UP };   // what win_view_event hears, besides native.h's
 // Tells where the pointer that holds a pressable is. A button keeps the pointer
 // from its press on, and lets it go after its Click.
 static void win_pointed(win_view *v, win_handler *h, IPointerRoutedEventArgs *pointer) {
@@ -536,6 +536,8 @@ static HRESULT win_view_event(void *self, void *sender, void *details) {
     v->down = (float)down;
     win_webs_place(w, false);
   }
+  if (h->kind == WIN_ROW_DOWN) v->opens = 0;   // a press that became a scroll never came up
+  if (h->kind == WIN_ROW_UP && v->opens) PostMessageW(w->handle, WM_APP, 6, h->view);
   if (h->kind == WIN_GRABBED) v->grabbed = v->x;
   if (h->kind == WIN_SLID) {   // by how much since the last time
     double change = 0;

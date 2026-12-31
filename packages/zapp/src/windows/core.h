@@ -50,6 +50,7 @@ typedef struct {
   int32_t *rows;           // a list's items by row, as Z has them
   int32_t row_count, row_last, chosen;
   int32_t row;             // a list's row: which of the list's numbers it shows
+  int32_t opens;           // the number of the item a double click is on, until it ends, or 0
   bool several;            // a list's rows can be selected at once
   bool dragged;            // the user moved a row, which Z is told of
   void *host, *shade;      // a popover's flyout or a sheet's popup, and what a sheet covers the rest with
@@ -203,6 +204,7 @@ static void win_webs_back(void);
 typedef struct win_fetch win_fetch;
 static void win_fetched(win_fetch *f);
 static void win_dialogs_close(HWND owner);
+static void win_row_clicked(win_window *w, int32_t view);
 enum { WIN_TRAY_SAYS = WM_APP + 1, WIN_TRAY_SHUT = 500, WIN_TRAY_CLASSIC };   // Windows about the tray's icon, its menu closed, and a classic one opens
 static int32_t win_tray_host;   // the window the tray's menu is in, which nobody sees
 static bool win_tray_heard(UINT message, LPARAM what);
@@ -374,6 +376,10 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       }
       if (wide == 5) {
         win_beat(w->number);
+        return 0;
+      }
+      if (wide == 6) {
+        win_row_clicked(w, (int32_t)long_);
         return 0;
       }
       if (wide == 2) win_tell(ZAPP_RESIZED, w->number, 0, NULL);
