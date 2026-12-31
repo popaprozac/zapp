@@ -5,7 +5,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Length, Style } from "layout";
 import { Runtime, RuntimeOptions, Signal, Status } from "signals";
-import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, scriptAnswer } from "../src/host.zs";
+import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, PopoverEdge, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, scriptAnswer } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
@@ -1662,8 +1662,8 @@ test "a list's selection holds the selected row's key, and setting the key selec
     selection: selected,
   });
   let tree = mount(window, rt, in content, (): void => {});
-  expect(log.takeStarting(Array<String>("list", "rows", "selection"))).toEqual("list 1 in 0, rows 24 tall, selectable\nrows 1: insert 0+3\nselection 1 = 3\nselection 1 = 3");
-  window.selectRow(1, Option.some(usize(1)));
+  expect(log.takeStarting(Array<String>("list", "rows", "selection"))).toEqual("list 1 in 0, rows as tall as their content, selectable\nrows 1: insert 0+3\nselection 1 = none\nselection 1 = none");
+  window.pickRows(1, Array<RowSpan>(RowSpan({ at: 1, count: 1 })));
   rt.flush();
   expect(keyOf(selected)).toEqual("b");
   expect(log.take()).toEqual("selection 1 = 1");
@@ -1674,10 +1674,122 @@ test "a list's selection holds the selected row's key, and setting the key selec
   names.set(Array<String>("c", "a", "b"));
   rt.flush();
   expect(log.take()).toEqual("rows 1: move 2 to 0\nselection 1 = 0");
-  window.selectRow(1, Option.none);
+  window.pickRows(1, Array<RowSpan>());
   rt.flush();
   expect(keyOf(selected)).toEqual("none");
-  expect(log.take()).toEqual("selection 1 = 3");
+  expect(log.take()).toEqual("selection 1 = none");
+  // A key with no row yet stays; one whose row goes doesn't.
+  selected.set(Option.some("d"));
+  rt.flush();
+  names.set(Array<String>("c", "d"));
+  rt.flush();
+  expect(keyOf(selected)).toEqual("d");
+  names.set(Array<String>("c"));
+  rt.flush();
+  expect(keyOf(selected)).toEqual("none");
+}
+
+@thread(main)
+test "a list's selections hold the keys of all the selected rows, in the rows' order, without the ones that go" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const names = rt.signal(Array<String>("a", "b", "c", "d", "e"));
+  const selected = rt.signal(Array<String>("e", "a"));
+  const content: View = List<String>({
+    items: move () => names.get(),
+    key: (in name: String): String => copy name,
+    row: (name: @thread(main) () => String): View => Text({ value: move () => name() }),
+    selections: selected,
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  expect(log.takeStarting(Array<String>("list", "selection"))).toEqual("list 1 in 0, rows as tall as their content, several selectable\nselection 1 = 0, 4\nselection 1 = 0, 4");
+  window.pickRows(1, Array<RowSpan>(RowSpan({ at: 0, count: 1 }), RowSpan({ at: 2, count: 2 })));
+  rt.flush();
+  expect(joined(selected)).toEqual("a c d");
+  expect(log.take()).toEqual("selection 1 = 0, 2+2");
+  names.set(Array<String>("d", "b", "a"));
+  rt.flush();
+  expect(joined(selected)).toEqual("a d");
+  expect(log.takeStarting(Array<String>("selection"))).toEqual("selection 1 = 0, 2\nselection 1 = 0, 2");
+}
+
+@thread(main)
+test "a list's rows are as tall as their content, again when it or the list's width changes, and 24 while empty" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const tall = rt.signal<f32>(40);
+  const names = rt.signal(Array<String>("a", "b"));
+  const content: View = List<String>({
+    items: move () => names.get(),
+    key: (in name: String): String => copy name,
+    row: move (name: @thread(main) () => String): View => {
+      if (name() == "b") return Row({ children: Array<View>() });
+      return Row({ style: move () => Style({ width: Length.grow(1), height: Length.fixed(tall.get()) }), children: Array<View>() });
+    },
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const before = log.take();
+  const first = window.showRow(1, 0);
+  expect(log.takeStarting(Array<String>("row", "frame"))).toEqual("row 2 in 1 for 0\nrow 2 is 40 tall\nframe 3 = 0,0 400x40");
+  window.showRow(1, 1);
+  expect(log.takeStarting(Array<String>("row"))).toEqual("row 4 in 1 for 1\nrow 4 is 24 tall");
+  tall.set(60);
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(Array<String>("row", "frame"))).toEqual("row 2 is 60 tall\nframe 3 = 0,0 400x60");
+  window.resizeRow(1, first, 250);
+  expect(log.takeStarting(Array<String>("row", "frame"))).toEqual("frame 3 = 0,0 250x60");
+}
+
+@thread(main)
+test "a row grows and shrinks as a Show in it does, each time" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const names = rt.signal(Array<String>("a"));
+  const noted = rt.signal(false);
+  const content: View = List<String>({
+    items: move () => names.get(),
+    key: (in name: String): String => copy name,
+    row: move (name: @thread(main) () => String): View => Column({
+      children: Array<View>(
+        Row({ style: () => Style({ height: Length.fixed(20) }), children: Array<View>() }),
+        Show({ when: move () => noted.get(), child: (): View => Row({ style: () => Style({ height: Length.fixed(15) }), children: Array<View>() }) })
+      ),
+    }),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  window.showRow(1, 0);
+  log.clear();
+  let times: i32 = 0;
+  while (times < 4) {
+    noted.set(times % 2 == 0);
+    rt.flush();
+    tree.arrange();
+    times = times + 1;
+  }
+  expect(log.takeStarting(Array<String>("row"))).toEqual("row 2 is 35 tall\nrow 2 is 20 tall\nrow 2 is 35 tall\nrow 2 is 20 tall");
+}
+
+@thread(main)
+test "a list's onOpen gets the key of the row the user opens, then settles" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const names = rt.signal(Array<String>("a", "b"));
+  const content: View = List<String>({
+    items: move () => names.get(),
+    key: (in name: String): String => copy name,
+    row: (name: @thread(main) () => String): View => Text({ value: move () => name() }),
+    onOpen: move (in name: String): void => log.add(`opened ${name}`),
+  });
+  let tree = mount(window, rt, in content, move (): void => log.add("settled"));
+  expect(log.takeStarting(Array<String>("list"))).toEqual("list 1 in 0, rows as tall as their content, rows open");
+  window.openRow(1, 1);
+  window.openRow(1, 2);   // gone since
+  expect(log.takeStarting(Array<String>("opened", "settled"))).toEqual("opened b\nsettled");
 }
 
 @thread(main)
@@ -1698,7 +1810,7 @@ test "a list with onMove lets its rows drag: a drag runs onMove, then settles, a
   let tree = mount(window, rt, in content, move (): void => {
     log.add("settled");
   });
-  expect(log.takeStarting(Array<String>("list", "rows"))).toEqual("list 1 in 0, rows 24 tall, rows drag\nrows 1: insert 0+3");
+  expect(log.takeStarting(Array<String>("list", "rows"))).toEqual("list 1 in 0, rows as tall as their content, rows drag\nrows 1: insert 0+3");
   window.moveRow(1, 0, 2);
   rt.flush();
   // The moves apply in order: a, b, c to b, a, c to b, c, a.
@@ -1723,6 +1835,16 @@ test "a list gives a repeated key's items a row each, and selecting the key sele
   names.set(Array<String>("y", "x"));
   rt.flush();
   expect(log.takeStarting(Array<String>("rows", "selection"))).toEqual("rows 1: remove 2+1, move 1 to 0\nselection 1 = 1");
+}
+
+@thread(main)
+function joined(names: Signal<Array<String>>): String {
+  const each = names.peek();
+  let all = "";
+  for (const name of each) {
+    all = `${all}${all == "" ? "" : " "}${name}`;
+  }
+  return all;
 }
 
 // A selection's key, or "none".

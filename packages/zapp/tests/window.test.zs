@@ -19,7 +19,7 @@ import { addFontFile, appFile, nsFont, symbolConfiguration } from "../src/macos/
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer, underButtons } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, PressableRole, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
+import { Animation, CalendarDate, Curve, ImageSource, Interaction, PaneLimits, PressableRole, RowSelection, RowSpan, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { TitleBarAction, allowing, centeredFrame, titleBarAction } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
@@ -1461,8 +1461,8 @@ test "a row dropped above a row lands at that row's index, one less when it came
 test "a list's table takes its own row drags only when the list has moved" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
-  const fixed = window.addList(window.content(), 24, false, (index: usize, container: ViewId): void => {}, (container: ViewId): void => {}, (container: ViewId): void => {}, (index: Option<usize>): void => {}, Option.none);
-  const sorted = window.addList(window.content(), 24, false, (index: usize, container: ViewId): void => {}, (container: ViewId): void => {}, (container: ViewId): void => {}, (index: Option<usize>): void => {}, Option.some((index: usize, to: usize): void => {}));
+  const fixed = window.addList(window.content(), 24, RowSelection.none, (index: usize, container: ViewId): void => {}, (container: ViewId): void => {}, (container: ViewId): void => {}, (in rows: Array<RowSpan>): void => {}, Option.none, Option.none);
+  const sorted = window.addList(window.content(), 24, RowSelection.none, (index: usize, container: ViewId): void => {}, (container: ViewId): void => {}, (container: ViewId): void => {}, (in rows: Array<RowSpan>): void => {}, Option.none, Option.some((index: usize, to: usize): void => {}));
   expect(draggedTypes(window, 0)).toEqual(0);
   expect(draggedTypes(window, 1)).toEqual(1);
 }

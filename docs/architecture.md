@@ -1684,28 +1684,42 @@ opens in the screen's top left corner.
   ```
 
 - `List` shows one row per item of `items: () => Array<T>` in a view that
-  scrolls, and makes a row only while it's on screen: for long lists, where
-  an `Each` in a `Scroll` makes every child. Rows are `rowHeight` tall (24
-  by default), and `row` builds each one from `item: () => T`, as `Each`'s
-  `view` does. When the items change, rows change by key as `Each`'s
-  children do: a row that stays keeps its views and gets the new item, and
-  moves rather than being rebuilt; a gone key's row goes. A row that leaves
-  the screen has its views removed and its effects stopped, and is built
-  again if it comes back. Each row is its own layout root, laid out at the
-  row's size. With `selection: Signal<Option<String>>` the user can select
-  one row, and the signal holds its key; setting the signal selects that
-  key's row. Without it, no row can be selected. A repeated key's items each
-  get a row, and selecting the key selects the first. With
-  `onMove: (index, to) => void` the user can drag a row to a new place
-  within the list: `onMove` runs with the row's index and the index it
-  should have once moved, and sets the items so it does; the rows follow
-  the new items by key, as for any change. Without it, rows don't drag.
-  Keys are matched by a map, and each move rebuilds the kept keys, so a big
-  reorder of a long list costs rows squared. The list has no size of its
-  own: its default style grows on both axes. On macOS it is an NSTableView
-  with one column and no header, in an NSScrollView; the table asks for
-  rows as they scroll on screen, drops them as they leave, and draws the
-  selection and, while a row drags, the line where it would land.
+  scrolls, and makes a row only while it's on screen: for long lists, where an
+  `Each` in a `Scroll` makes every child. `row` builds each one from
+  `item: () => T`, as `Each`'s `view` does. When the items change, rows change
+  by key as `Each`'s children do: a row that stays keeps its views and gets
+  the new item, and moves rather than being rebuilt; a gone key's row goes. A
+  row that leaves the screen has its views removed and its effects stopped,
+  and is built again if it comes back. Each row is its own layout root, laid
+  out at the row's size.
+
+  Without `rowHeight` a row is as tall as what's in it, and grows or shrinks
+  with it; the height of a row that hasn't been on screen is estimated, so the
+  scroll bar settles as the user scrolls. With `rowHeight` every row is that
+  tall. With `selection: Signal<Option<String>>` the user
+  can select one row, and the signal holds its key; with
+  `selections: Signal<Array<String>>`, any number of rows, and the signal
+  holds their keys in the rows' order. Setting the signal selects those keys'
+  rows. Without either, no row can be selected. When a selected row's item
+  leaves the list, its key leaves the signal; a key that has had no row yet
+  stays, since its item may be on its way. A repeated key's items each get a
+  row, and selecting the key selects the first. `onOpen` runs with a row's key
+  when the user double-clicks it, or presses Return with it selected (of
+  several, the one with the keyboard). A `Button` or a `Pressable` in a row
+  has its own clicks: they neither select the row nor open it.
+
+  With `onMove: (index, to) => void` the user can drag a row to a new place
+  within the list: `onMove` runs with the row's index and the index it should
+  have once moved, and sets the items so it does; the rows follow the new
+  items by key, as for any change. Without it, rows don't drag. One row drags
+  at a time: dragging one of several selected rows does nothing on macOS and
+  Windows, and moves only that row on Linux. Keys are matched by a map, and
+  each move rebuilds the kept keys, so a big reorder of a long list costs rows
+  squared. The list has no size of its own: its default style grows on both
+  axes. On macOS it is an NSTableView with one column and no header, in an
+  NSScrollView; the table asks for rows as they scroll on screen, drops them
+  as they leave, and draws the selection and, while a row drags, the line
+  where it would land.
 
   ```z
   List<Todo>({
@@ -1715,8 +1729,8 @@ opens in the screen's top left corner.
       const current = todo();
       return copy current.title;
     } }),
-    rowHeight: 28,
-    selection: selected,   // Signal<Option<String>>
+    selections: selected,   // Signal<Array<String>>
+    onOpen: (in key: String): void => openTodo(in key),
     onMove: move (index: usize, to: usize): void => todos.set(moving(todos.get(), index, to)),
   })
   ```

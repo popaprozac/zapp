@@ -26,7 +26,7 @@ function run(): i32 {
             No drag makes a pane narrower than 140. */}
         <Split firstWidth={180} minPaneWidth={140}>
           <List<String> items={sections} key={(in name) => copy name} selection={selection}>
-            {name => <Text style={{ padding: Insets.axes(10, 0) }}>{name()}</Text>}
+            {name => <Text style={{ padding: Insets.axes(10, 4) }}>{name()}</Text>}
           </List>
           <Column style={{ padding: Insets.all(12), gap: 8 }}>
             <Text font={Font.text(TextStyle.headline)}>{selection.get() ?? "Nothing selected"}</Text>

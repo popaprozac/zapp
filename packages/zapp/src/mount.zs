@@ -251,15 +251,20 @@ class Built {
   node: Node;
 }
 
+// How tall a List's row is while there's nothing in it, where its content says.
+const emptyRow: f32 = 24;
+
 // A tree laid out at its view's full size: the window's content, or a split
 // pane, whose size the platform sets. Or a scroll's content, laid out at the
 // scroll's visible width and its own height. Or a popover's or a sheet's
-// content, laid out at its own size, which then sizes what shows it.
+// content, laid out at its own size, which then sizes what shows it. Or a
+// list's row that `fits`: as wide as its view and as tall as its content.
 struct LayoutRoot {
   node: Node;
   view: ViewId;
   scroll: Option<Scrolling>;
   presented: Option<Presenting> = Option.none;
+  fits: boolean = false;
 }
 
 // A popover's or a sheet's content view and the size last given it.
@@ -926,11 +931,8 @@ export class WindowTree {
         none => match (presented) {
           some(presenting) => this.arrangePresented(root, presenting, scale);
           none => {
-            const size = this.native.size(this.roots[index].view);
-            const proposal = Proposal({ width: size.width, height: size.height });
-            this.arrangeWaits(root, proposal, scale);
-            layout(root, proposal, scale);
-            this.applyFrames();
+            this.arrangeWaits(root, this.room(index), scale);
+            this.arrangeAt(index, scale);
           }
         }
       }
@@ -939,6 +941,22 @@ export class WindowTree {
     this.entering = Array<Entering>();
     this.stack();
     this.arranging = false;
+  }
+
+  // What the root at `index` is laid out in: its view, or for a row that fits
+  // its content, that wide.
+  private function room(index: usize): Proposal {
+    const size = this.native.size(this.roots[index].view);
+    if (this.roots[index].fits) return Proposal({ width: size.width });
+    return Proposal({ width: size.width, height: size.height });
+  }
+
+  private function arrangeAt(inout this, index: usize, scale: f32): void {
+    const size = layout(this.roots[index].node, this.room(index), scale);
+    // Rows with nothing in them yet still take room, or a list would make all
+    // of its rows to fill itself.
+    if (this.roots[index].fits) this.native.setRowHeight(this.roots[index].view, size.height > 0 ? size.height : emptyRow);
+    this.applyFrames();
   }
 
   // Gives what waits in a Loading in `root` the frames it will have as it
@@ -2171,9 +2189,9 @@ export class WindowTree {
   // A list's row or a tab's content: what `build` makes fills `container`, a
   // layout root of its own. Like mountLater's, its effects run at the next
   // flush.
-  function mountRow(inout this, build: @thread(main) () => View, container: ViewId): Mounted {
+  function mountRow(inout this, build: @thread(main) () => View, container: ViewId, fits: boolean = false): Mounted {
     const root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
-    this.roots.push(LayoutRoot({ node: root, view: container, scroll: Option.none }));
+    this.roots.push(LayoutRoot({ node: root, view: container, scroll: Option.none, fits: fits }));
     return this.mountLater(build, container, root, 0);
   }
 
@@ -2183,14 +2201,12 @@ export class WindowTree {
     this.removeViews(container);
   }
 
-  // Lays out the root whose view is `view` at that view's size.
+  // Lays out the root whose view is `view`, after that view's size changed.
   function arrangeRoot(inout this, view: ViewId): void {
     let index: usize = 0;
     while (index < this.roots.length) {
       if (this.roots[index].view.index == view.index) {
-        const size = this.native.size(view);
-        layout(this.roots[index].node, Proposal({ width: size.width, height: size.height }), this.native.scale());
-        this.applyFrames();
+        this.arrangeAt(index, this.native.scale());
         return;
       }
       index = index + 1;
@@ -2249,7 +2265,7 @@ export class WindowTree {
     let roots = Array<LayoutRoot>();
     index = 0;
     while (index < this.roots.length) {
-      if (!removed.has(this.roots[index].view.index)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view, scroll: this.roots[index].scroll, presented: this.roots[index].presented }));
+      if (!removed.has(this.roots[index].view.index)) roots.push(LayoutRoot({ node: this.roots[index].node, view: this.roots[index].view, scroll: this.roots[index].scroll, presented: this.roots[index].presented, fits: this.roots[index].fits }));
       index = index + 1;
     }
     this.roots = move roots;

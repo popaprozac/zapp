@@ -809,6 +809,7 @@ static inline void gtk_gesture_drag_on_drag_update(GObject *self, void (*handler
   g_signal_connect_data(self, "drag-update", (void (*)(void))handler, data, release, 0);
 }
 int32_t gtk_gesture_get_point(GObject *gesture, const GdkEventSequence *sequence, double *x, double *y);
+void gtk_gesture_group(GObject *group_gesture, GObject *gesture);
 int32_t gtk_gesture_set_state(GObject *gesture, GtkEventSequenceState state);
 void gtk_gesture_single_set_button(GObject *gesture, uint32_t button);
 GObject *gtk_icon_paintable_get_file(GObject *self);
@@ -843,6 +844,9 @@ void gtk_list_item_set_accessible_label(GObject *self, const char *label);
 void gtk_list_item_set_child(GObject *self, GObject *child);
 GObject *gtk_list_view_get_model(GObject *self);
 GObject *gtk_list_view_new(GObject *model, GObject *factory);
+static inline void gtk_list_view_on_activate(GObject *self, void (*handler)(GObject *self, uint32_t position, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "activate", (void (*)(void))handler, data, release, 0);
+}
 void gtk_list_view_scroll_to(GObject *self, uint32_t pos, GtkListScrollFlags flags, GtkScrollInfo *scroll);
 void gtk_list_view_set_model(GObject *self, GObject *model);
 const char *gtk_menu_button_get_label(GObject *menu_button);
@@ -852,6 +856,7 @@ void gtk_menu_button_set_icon_name(GObject *menu_button, const char *icon_name);
 void gtk_menu_button_set_label(GObject *menu_button, const char *label);
 void gtk_menu_button_set_popover(GObject *menu_button, GObject *popover);
 void gtk_menu_button_set_primary(GObject *menu_button, int32_t primary);
+GObject *gtk_multi_selection_new(GObject *model);
 GObject *gtk_native_get_surface(GObject *self);
 void gtk_native_get_surface_transform(GObject *self, double *x, double *y);
 GObject *gtk_no_selection_new(GObject *model);
@@ -896,6 +901,12 @@ GObject *gtk_scrolled_window_get_vscrollbar(GObject *scrolled_window);
 GObject *gtk_scrolled_window_new(void);
 void gtk_scrolled_window_set_child(GObject *scrolled_window, GObject *child);
 void gtk_scrolled_window_set_policy(GObject *scrolled_window, GtkPolicyType hscrollbar_policy, GtkPolicyType vscrollbar_policy);
+int32_t gtk_selection_model_is_selected(GObject *model, uint32_t position);
+static inline void gtk_selection_model_on_selection_changed(GObject *self, void (*handler)(GObject *self, uint32_t position, uint32_t n_items, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "selection-changed", (void (*)(void))handler, data, release, 0);
+}
+int32_t gtk_selection_model_select_range(GObject *model, uint32_t position, uint32_t n_items, int32_t unselect_rest);
+int32_t gtk_selection_model_unselect_range(GObject *model, uint32_t position, uint32_t n_items);
 GObject *gtk_settings_get_default(void);
 GObject *gtk_signal_list_item_factory_new(void);
 static inline void gtk_signal_list_item_factory_on_bind(GObject *self, void (*handler)(GObject *self, GObject *object, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {

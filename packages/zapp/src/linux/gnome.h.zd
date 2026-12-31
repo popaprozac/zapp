@@ -404,6 +404,7 @@ declare module "gnome.h" {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, offset_x: _, offset_y: _, data: _) => _; }
   }
   export function gtk_gesture_get_point(in gesture: _, in sequence: _ | null, out x: _, out y: _): _;
+  export function gtk_gesture_group(in group_gesture: _, in gesture: _): _;
   export function gtk_gesture_set_state(in gesture: _, state: _): _;
   export function gtk_gesture_single_set_button(in gesture: _, button: _): _;
   export function gtk_icon_paintable_get_file(in self: _): _ | null { owned; }
@@ -435,6 +436,9 @@ declare module "gnome.h" {
   export function gtk_list_item_set_child(in self: _, in child: _ | null): _;
   export function gtk_list_view_get_model(in self: _): _ | null { borrowed; }
   export function gtk_list_view_new(move model: _ | null, move factory: _ | null): _ { unclaimed; }
+  export function gtk_list_view_on_activate(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, position: _, data: _) => _; }
+  }
   export function gtk_list_view_scroll_to(in self: _, pos: _, flags: _, move scroll: _ | null): _;
   export function gtk_list_view_set_model(in self: _, in model: _ | null): _;
   export function gtk_menu_button_get_label(in menu_button: _): _ | null { borrowed; }
@@ -446,6 +450,7 @@ declare module "gnome.h" {
   export function gtk_menu_button_set_label(in menu_button: _, in label: _): _;
   export function gtk_menu_button_set_popover(in menu_button: _, in popover: _ | null): _;
   export function gtk_menu_button_set_primary(in menu_button: _, primary: _): _;
+  export function gtk_multi_selection_new(move model: _ | null): _ { owned; }
   export function gtk_native_get_surface(in self: _): _ | null { borrowed; }
   export function gtk_native_get_surface_transform(in self: _, out x: _, out y: _): _;
   export function gtk_no_selection_new(move model: _ | null): _ { owned; }
@@ -490,6 +495,12 @@ declare module "gnome.h" {
   export function gtk_scrolled_window_new(): _ { unclaimed; }
   export function gtk_scrolled_window_set_child(in scrolled_window: _, in child: _ | null): _;
   export function gtk_scrolled_window_set_policy(in scrolled_window: _, hscrollbar_policy: _, vscrollbar_policy: _): _;
+  export function gtk_selection_model_is_selected(in model: _, position: _): _;
+  export function gtk_selection_model_on_selection_changed(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, position: _, n_items: _, data: _) => _; }
+  }
+  export function gtk_selection_model_select_range(in model: _, position: _, n_items: _, unselect_rest: _): _;
+  export function gtk_selection_model_unselect_range(in model: _, position: _, n_items: _): _;
   export function gtk_settings_get_default(): _ | null { borrowed; }
   export function gtk_signal_list_item_factory_new(): _ { owned; }
   export function gtk_signal_list_item_factory_on_bind(in self: _, move handler: _, data: _, release: _): _ {

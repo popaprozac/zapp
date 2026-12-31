@@ -570,6 +570,13 @@ export enum RowChange {
   moved RowMove,      // row `row`, to `to`; the rows between shift over
 }
 
+// How many of a list's rows the user can select.
+export enum RowSelection {
+  none,
+  one,
+  several,
+}
+
 export struct RowSpan {
   at: usize;
   count: usize;
@@ -739,17 +746,23 @@ export trait NativeWindow {
   function visibleRect(scroll: ViewId): Frame;
   // Scrolls so the content's `y` is at the top, within what the content allows.
   function scrollTo(scroll: ViewId, y: f32): void;
-  // A one-column list that scrolls vertically, its rows `rowHeight` tall, made
-  // as they come on screen and dropped once they're off it: `row` with each
-  // new row's index and its container, which the row fills, `resized` after a
-  // container's size changes, `removed` with the container of a row the list
-  // dropped. `selected` with the row the user selects, or none; unless
-  // `selectable`, no row can be selected. `moved` when the user drags a row
-  // to a new place: its index, and the index it has once moved; with none,
-  // rows don't drag. It starts with no rows.
-  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId;
+  // A one-column list that scrolls vertically, its rows `rowHeight` tall, or
+  // with 0 each as tall as setRowHeight says, made as they come on screen and
+  // dropped once they're off it: `row` with each new row's index and its
+  // container, which the row fills, `resized` after a container's size
+  // changes, `removed` with the container of a row the list dropped.
+  // `selected` with all the selected rows when the user changes them, not
+  // when selectRows or updateRows does. `opened` with the row the user double-
+  // clicks, or presses Return on. `moved` when the user drags a row to a new
+  // place: its index, and the index it has once moved; with none, rows don't
+  // drag. It starts with no rows.
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId;
+  // How tall the row in `container` is, in a list whose rows have no height.
+  function setRowHeight(container: ViewId, height: f32): void;
   // A list's rows changed: `changes` in order.
   function updateRows(list: ViewId, in changes: Array<RowChange>): void;
+  // Selects these rows of a list, from its first to its last, and no others.
+  function selectRows(list: ViewId, in rows: Array<RowSpan>): void;
   // A view that takes every click inside it and holds one container, which
   // fills it: `pressed` on a press (a click released inside it, Space while
   // it has keyboard focus, or a screen reader's), `changed` when what it
@@ -803,7 +816,7 @@ export trait NativeWindow {
   function setDate(view: ViewId, in date: CalendarDate): void;
   // A choice's options, when they differ; whether they did.
   function setOptions(view: ViewId, in options: Array<String>): boolean;
-  function setSelection(view: ViewId, index: usize): void;      // a choice's, a list's or a tab view's; past its options or rows, none (a tab view keeps its tab)
+  function setSelection(view: ViewId, index: usize): void;      // a choice's or a tab view's; past its options, none (a tab view keeps its tab)
   // A container's paint, or the content's: then only the window's background,
   // the platform's when clear. With an animation, its opacity changes over it.
   // All of a box but its scale and turn, which core steps with setTurn, and

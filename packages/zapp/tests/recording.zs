@@ -6,7 +6,7 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, Locale, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, Locale, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -641,7 +641,8 @@ struct ListHook {
   row: @thread(main) (index: usize, container: ViewId) => void;
   resized: @thread(main) (container: ViewId) => void;
   removed: @thread(main) (container: ViewId) => void;
-  selected: @thread(main) (index: Option<usize>) => void;
+  selected: @thread(main) (in rows: Array<RowSpan>) => void;
+  opened: Option<@thread(main) (index: usize) => void>;
   moved: Option<@thread(main) (index: usize, to: usize) => void>;
 }
 
@@ -957,12 +958,24 @@ export class RecordingWindow implements NativeWindow {
     }
   }
 
-  // The user selects row `index` of `list`, or no row.
-  function selectRow(list: usize, index: Option<usize>): void {
+  // The user selects these rows of `list`, and no others.
+  function pickRows(list: usize, in rows: Array<RowSpan>): void {
     for (const hook of this.lists) {
       if (hook.view == list && !this.shown.removed[list]) {
         const run = hook.selected;
-        run(index);
+        run(in rows);
+      }
+    }
+  }
+
+  // The user double-clicks row `index` of `list`.
+  function openRow(list: usize, index: usize): void {
+    for (const hook of this.lists) {
+      if (hook.view == list && !this.shown.removed[list]) {
+        match (in hook.opened) {
+          some(run) => run(index);
+          none => {}
+        }
       }
     }
   }
@@ -1641,16 +1654,40 @@ export class RecordingWindow implements NativeWindow {
     this.record(`color ${view.index} = ${colorName(in color)}`);
   }
 
-  function addList(inout this, parent: ViewId, rowHeight: f32, selectable: boolean, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (index: Option<usize>) => void, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>): ViewId {
     const view = this.add(parent);
     const drags = match (in moved) {
       some(run) => ", rows drag";
       none => "";
     };
-    this.lists.push(ListHook({ view: view.index, rowHeight: rowHeight, row: row, resized: resized, removed: removed, selected: selected, moved: moved }));
-    if (selectable) this.record(`list ${view.index} in ${parent.index}, rows ${i32(rowHeight)} tall, selectable${drags}`);
-    else this.record(`list ${view.index} in ${parent.index}, rows ${i32(rowHeight)} tall${drags}`);
+    const opens = match (in opened) {
+      some(run) => ", rows open";
+      none => "";
+    };
+    const selects = match (selection) {
+      none => "";
+      one => ", selectable";
+      several => ", several selectable";
+    };
+    const tall = rowHeight > 0 ? `${i32(rowHeight)} tall` : "as tall as their content";
+    this.lists.push(ListHook({ view: view.index, rowHeight: rowHeight, row: row, resized: resized, removed: removed, selected: selected, opened: opened, moved: moved }));
+    this.record(`list ${view.index} in ${parent.index}, rows ${tall}${selects}${opens}${drags}`);
     return view;
+  }
+
+  function setRowHeight(container: ViewId, height: f32): void {
+    let shown = this.shown;
+    if (shown.sizes[container.index].height == height) return;
+    shown.sizes[container.index] = Size({ width: shown.sizes[container.index].width, height: height });
+    this.record(`row ${container.index} is ${i32(height)} tall`);
+  }
+
+  function selectRows(list: ViewId, in rows: Array<RowSpan>): void {
+    let shown = "";
+    for (const span of rows) {
+      shown = `${shown}${shown == "" ? "" : ", "}${span.at}${span.count > 1 ? `+${span.count}` : ""}`;
+    }
+    this.record(`selection ${list.index} = ${shown == "" ? "none" : shown}`);
   }
 
   function updateRows(list: ViewId, in changes: Array<RowChange>): void {
