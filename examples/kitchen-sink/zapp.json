@@ -15,7 +15,8 @@
   },
   "build": {
     "command": "rm -rf web/dist && bun build web/index.html --outdir web/dist",
-    "resources": { "web": "web/dist", "fonts": "fonts", "images": "images", "TERMS.txt": "TERMS.txt" }
+    "embed": { "web": "web/dist", "images": "images" },
+    "resources": { "fonts": "fonts", "TERMS.txt": "TERMS.txt" }
   },
   "dev": { "command": "bun web/index.html --port 0" }
 }
