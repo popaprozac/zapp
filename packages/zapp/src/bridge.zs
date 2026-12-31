@@ -596,6 +596,8 @@ export class BridgeSession {
   // The document-start script: the bridge's shape and every signal's value,
   // so the page reads them synchronously at load. The client replaces `b`;
   // until then batches are dropped, and its hello asks for every value again.
+  // Only the app's own page gets it: WebView2 runs it in every frame, also one
+  // that shows another site.
   function snapshot(): String {
     let signals = "";
     let index: usize = 0;
@@ -624,7 +626,7 @@ export class BridgeSession {
       index = index + 1;
     }
     const shape = `{"name":${quote(copy this.name)},"signals":{${signals}},"commands":[${commands}],"channels":{${channels}}}`;
-    return `globalThis.__zapp={bridge:${shape},b(batch){}};`;
+    return `if(self===top&&location.origin==="zapp://app")globalThis.__zapp={bridge:${shape},b(batch){}};`;
   }
 
   // A page message: a header line, then the body.
