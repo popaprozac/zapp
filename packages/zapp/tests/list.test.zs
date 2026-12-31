@@ -4,6 +4,7 @@ import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { Runtime, RuntimeOptions } from "signals";
 import { MacWindow } from "../src/macos/views.zs";
+import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
 import { List, Pressable, Row, Spacer, Text } from "../src/view.zs";
 import { Window } from "../src/window.zs";
@@ -43,6 +44,14 @@ function press(in table: WebKit.NSTableView, in characters: String, code: u16): 
     timestamp: 0, windowNumber: 0, context: null, characters: characters, charactersIgnoringModifiers: characters,
     isARepeat: false, keyCode: code);
   if (event != null) table.keyDown(event);
+}
+
+// Whether the table leaves such a click to `view`, which is in one of its rows.
+@thread(main)
+function leaves(in table: WebKit.NSTableView, in view: WebKit.NSView, kind: WebKit.NSEventType, held: WebKit.NSEventModifierFlags): boolean {
+  const event = WebKit.NSEvent.mouseEventWithType(kind, location: WebKit.NSMakePoint(0, 0), modifierFlags: held,
+    timestamp: 0, windowNumber: 0, context: null, eventNumber: 0, clickCount: 1, pressure: 1);
+  return event != null && table.validateProposedFirstResponder(view, forEvent: event);
 }
 
 function joined(in keys: Array<String>): String {
@@ -139,6 +148,41 @@ test "a click on a Pressable in a macOS list's row is the Pressable's; beside it
   expect(found.length).toEqual(usize(2));
   expect(table.validateProposedFirstResponder(found[0], forEvent: null)).toEqual(true);
   expect(table.validateProposedFirstResponder(found[1], forEvent: null)).toEqual(false);
+}
+
+@thread(main)
+test "a right-click or a Control-click on a macOS list's row is its content's, whose menu it opens" {
+  const options = Window({ title: () => "", width: 300, height: 400, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const rt = new Runtime(RuntimeOptions());
+  const content: View = List<String>({
+    items: () => Array<String>("a"),
+    key: (in item: String): String => copy item,
+    row: (item: @thread(main) () => String): View => Row({
+      contextMenu: () => Array<MenuItem>(MenuItem.item({ title: () => "One", onSelect: () => {} })),
+      children: Array<View>(Text({ value: () => "text" })),
+    }),
+  });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  tree.start();
+  rt.flush();
+  tree.arrange();
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  if (native == null) return;
+  const root = native.contentView;
+  if (root == null) return;
+  const table = tableIn(root);
+  if (table == null) return;
+  table.layoutSubtreeIfNeeded();
+  let found = Array<WebKit.NSView>();
+  labelsIn(table, inout found);
+  expect(found.length).toEqual(usize(1));
+  const none = WebKit.NSEventModifierFlagControl ^ WebKit.NSEventModifierFlagControl;
+  expect(leaves(table, found[0], WebKit.NSEventTypeRightMouseDown, none)).toEqual(true);
+  expect(leaves(table, found[0], WebKit.NSEventTypeLeftMouseDown, WebKit.NSEventModifierFlagControl)).toEqual(true);
+  expect(leaves(table, found[0], WebKit.NSEventTypeLeftMouseDown, none)).toEqual(false);
+  expect(leaves(table, found[0], WebKit.NSEventTypeLeftMouseDown, WebKit.NSEventModifierFlagCommand)).toEqual(false);
 }
 
 @thread(main)

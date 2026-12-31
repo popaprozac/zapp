@@ -1756,7 +1756,8 @@ opens in the screen's top left corner.
   row, and selecting the key selects the first. `onOpen` runs with a row's key
   when the user double-clicks it, or presses Return with it selected (of
   several, the one with the keyboard). A `Button` or a `Pressable` in a row
-  has its own clicks: they neither select the row nor open it.
+  has its own clicks: they neither select the row nor open it. A right-click
+  opens the `contextMenu` of what's in the row, without selecting the row.
 
   With `onMove: (index, to) => void` the user can drag a row to a new place
   within the list: `onMove` runs with the row's index and the index it should
