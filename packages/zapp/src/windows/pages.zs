@@ -222,7 +222,8 @@ function show(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller
   try listen(page, controller, core);
   begin(page);
   if (page.own != "") try core.AddScriptToExecuteOnDocumentCreated(page.own, (status, id) => {});
-  const wanted = host.win_page_made(page.window, page.view, 1) != 0;
+  const loads = page.home == appOrigin && page.address != "";   // a web site may take long
+  const wanted = host.win_page_made(page.window, page.view, 1, loads ? 1 : 0) != 0;
   if (page.address != "") try core.Navigate(page.address);
   if (wanted) try controller.MoveFocus(FOCUS_FROM_APP);
 }
@@ -286,6 +287,7 @@ function listen(page: WindowsPage, in controller: WebView2.ICoreWebView2Controll
     own.missing = false;
     if (host.win_page_told(names.ZAPP_NAVIGATE, page.window, page.view, 0, address) != 0) try args.put_Cancel(true);
   });
+  if (core instanceof WebView2.ICoreWebView2_13) try core.add_DOMContentLoaded(move (sender, args) => host.win_page_loaded(page.window, page.view));
   try core.add_NavigationCompleted(move (sender, args): void throws WebView2.HRESULT => { try navigated(page, args); });
   try core.add_NewWindowRequested(move (sender, args): void throws WebView2.HRESULT => {
     try args.put_Handled(true);   // no window of WebView2's own
@@ -312,6 +314,7 @@ function listen(page: WindowsPage, in controller: WebView2.ICoreWebView2Controll
 }
 
 function navigated(page: WindowsPage, in args: WebView2.ICoreWebView2NavigationCompletedEventArgs): void throws WebView2.HRESULT {
+  host.win_page_loaded(page.window, page.view);   // also one that failed
   if (try args.get_IsSuccess()) {
     host.win_page_says(names.ZAPP_LOADED, page.window, page.view, "");
     return;
@@ -642,7 +645,7 @@ function again(page: WindowsPage): void {
   own.startId = "";
   own.over = false;
   own.opening = false;
-  host.win_page_made(page.window, page.view, 0);
+  host.win_page_made(page.window, page.view, 0, 0);
   if (page.browser == all.count) {
     all.environment = null;
     all.started = false;

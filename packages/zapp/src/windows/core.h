@@ -63,6 +63,7 @@ typedef struct {
   int32_t number, count, webs;
   int32_t acting;          // the view of its own that last had the focus, or -1
   int32_t wants;           // the view that was given the focus and has yet to take it, or -1
+  ULONGLONG asked;         // and when that was
   HWND had;                // what in it last had the focus, itself or one inside it
   win_view *views;
   int32_t *web_views;      // the pages' views
@@ -163,6 +164,8 @@ static void win_island_size(win_window *w);
 static void win_island_close(win_window *w);
 static bool win_island_key(MSG *message);
 static bool win_step(void);
+static bool win_early_key(const MSG *message);
+static bool win_early_passes(void);
 static void win_webs_place(win_window *w, bool moved);
 static void win_web_close(win_view *v);
 static void win_web_finish(void);
@@ -567,11 +570,17 @@ static inline const char *zapp_event_text(void) { return win_told ? win_told : "
 // it leaves for zapp_run to see again.
 static bool win_step(void) {
   MSG message;
-  if (GetMessageW(&message, NULL, 0, 0) <= 0) {
+  // The page that's about to have the focus gets the keys from now on.
+  bool passes = win_early_passes();
+  if (passes && !PeekMessageW(&message, NULL, 0, WM_KEYFIRST - 1, PM_REMOVE) && !PeekMessageW(&message, NULL, WM_KEYLAST + 1, UINT_MAX, PM_REMOVE)) {
+    MsgWaitForMultipleObjectsEx(0, NULL, 50, QS_ALLINPUT & ~QS_KEY, MWMO_INPUTAVAILABLE);
+    return true;
+  }
+  if (passes ? message.message == WM_QUIT : GetMessageW(&message, NULL, 0, 0) <= 0) {
     PostQuitMessage(0);
     return false;
   }
-  if (win_menu_key(&message) || win_island_key(&message)) return true;
+  if (win_early_key(&message) || win_menu_key(&message) || win_island_key(&message)) return true;
   TranslateMessage(&message);
   DispatchMessageW(&message);
   return true;
@@ -1084,9 +1093,12 @@ static inline void zapp_focus(int32_t window, int32_t view, int32_t on) {
     SetFocus(w->handle);
     return;
   }
+  int32_t in = win_island_focus(w);
+  if (in >= 0) w->acting = in;   // from which the user may yet move on
   // A page takes it later, a control only once it's on screen, and the call
   // itself puts the window in front, which asks who has the focus.
   w->wants = view;
+  w->asked = GetTickCount64();
   if (v->web) {
     if (win_web_ready(v)) win_web_focus(v);
   } else if (win_waits(v)) win_hear_loaded(w, view);

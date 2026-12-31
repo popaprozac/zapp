@@ -231,7 +231,12 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   `supportedOS` below; without it a page shows or goes at once.
 - Windows moves keyboard focus after the call that asks for it returns, and a
   control takes none until it's on screen. A view that was given the focus
-  counts as focused from then on, and takes it once it can.
+  counts as focused from then on, and takes it once it can. A page of the
+  app's own can once its scripts have run, which takes a second or more for an
+  app's first, as WebView2 starts with it. `page.h` keeps what's typed
+  meanwhile, for 5 seconds at most, and types it again as the page takes the
+  focus. The keys can't wait in Windows' queue: the mouse would wait behind
+  them.
 - A sheet is drawn above its window, which can't be used until it closes. A
   page under one is dimmed by a see-through window over it, which Windows
   makes only for an app whose manifest names Windows 10 or later in

@@ -71,6 +71,7 @@ typedef struct ICoreWebView2ProcessFailedEventArgs ICoreWebView2ProcessFailedEve
 typedef struct ICoreWebView2WebMessageReceivedEventArgs ICoreWebView2WebMessageReceivedEventArgs;
 typedef struct ICoreWebView2NavigationStartingEventArgs ICoreWebView2NavigationStartingEventArgs;
 typedef struct ICoreWebView2NavigationCompletedEventArgs ICoreWebView2NavigationCompletedEventArgs;
+typedef struct ICoreWebView2DOMContentLoadedEventArgs ICoreWebView2DOMContentLoadedEventArgs;
 typedef struct ICoreWebView2NewWindowRequestedEventArgs ICoreWebView2NewWindowRequestedEventArgs;
 typedef struct ICoreWebView2WebResourceRequestedEventArgs ICoreWebView2WebResourceRequestedEventArgs;
 typedef struct ICoreWebView2WebResourceRequest ICoreWebView2WebResourceRequest;
@@ -100,6 +101,7 @@ typedef struct ICoreWebView2FocusChangedEventHandler ICoreWebView2FocusChangedEv
 typedef struct ICoreWebView2AcceleratorKeyPressedEventHandler ICoreWebView2AcceleratorKeyPressedEventHandler;
 typedef struct ICoreWebView2ProcessFailedEventHandler ICoreWebView2ProcessFailedEventHandler;
 typedef struct ICoreWebView2ScriptDialogOpeningEventHandler ICoreWebView2ScriptDialogOpeningEventHandler;
+typedef struct ICoreWebView2DOMContentLoadedEventHandler ICoreWebView2DOMContentLoadedEventHandler;
 typedef struct ICoreWebView2CallDevToolsProtocolMethodCompletedHandler ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
 typedef struct ICoreWebView2ExecuteScriptCompletedHandler ICoreWebView2ExecuteScriptCompletedHandler;
 
@@ -382,6 +384,15 @@ typedef struct ICoreWebView2NavigationCompletedEventArgsVtbl {
 } ICoreWebView2NavigationCompletedEventArgsVtbl;
 struct ICoreWebView2NavigationCompletedEventArgs { const ICoreWebView2NavigationCompletedEventArgsVtbl *lpVtbl; };
 
+static const IID IID_ICoreWebView2DOMContentLoadedEventArgs = {0x16b1e21a, 0xc503, 0x44f2, {0x84, 0xc9, 0x70, 0xab, 0xa5, 0x03, 0x12, 0x83}};
+typedef struct ICoreWebView2DOMContentLoadedEventArgsVtbl {
+  HRESULT (*QueryInterface)(ICoreWebView2DOMContentLoadedEventArgs *This, REFIID riid, void **ppvObject);
+  ULONG (*AddRef)(ICoreWebView2DOMContentLoadedEventArgs *This);
+  ULONG (*Release)(ICoreWebView2DOMContentLoadedEventArgs *This);
+  HRESULT (*get_NavigationId)(ICoreWebView2DOMContentLoadedEventArgs *This, UINT64 *value);
+} ICoreWebView2DOMContentLoadedEventArgsVtbl;
+struct ICoreWebView2DOMContentLoadedEventArgs { const ICoreWebView2DOMContentLoadedEventArgsVtbl *lpVtbl; };
+
 static const IID IID_ICoreWebView2NewWindowRequestedEventArgs = {0x34acb11c, 0xfc37, 0x4418, {0x91, 0x32, 0xf9, 0xc2, 0x1d, 0x1e, 0xaf, 0xb9}};
 typedef struct ICoreWebView2NewWindowRequestedEventArgsVtbl {
   HRESULT (*QueryInterface)(ICoreWebView2NewWindowRequestedEventArgs *This, REFIID riid, void **ppvObject);
@@ -607,7 +618,7 @@ typedef struct ICoreWebView2_13Vtbl {
   HRESULT (*add_WebResourceResponseReceived)(ICoreWebView2_13 *This, void *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_WebResourceResponseReceived)(ICoreWebView2_13 *This, EventRegistrationToken token);
   HRESULT (*NavigateWithWebResourceRequest)(ICoreWebView2_13 *This, ICoreWebView2WebResourceRequest *request);
-  HRESULT (*add_DOMContentLoaded)(ICoreWebView2_13 *This, void *eventHandler, EventRegistrationToken *token);
+  HRESULT (*add_DOMContentLoaded)(ICoreWebView2_13 *This, ICoreWebView2DOMContentLoadedEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_DOMContentLoaded)(ICoreWebView2_13 *This, EventRegistrationToken token);
   HRESULT (*get_CookieManager)(ICoreWebView2_13 *This, void **cookieManager);
   HRESULT (*get_Environment)(ICoreWebView2_13 *This, ICoreWebView2Environment **environment);
@@ -839,6 +850,15 @@ typedef struct ICoreWebView2ScriptDialogOpeningEventHandlerVtbl {
   HRESULT (*Invoke)(ICoreWebView2ScriptDialogOpeningEventHandler *This, ICoreWebView2 *sender, ICoreWebView2ScriptDialogOpeningEventArgs *args);
 } ICoreWebView2ScriptDialogOpeningEventHandlerVtbl;
 struct ICoreWebView2ScriptDialogOpeningEventHandler { const ICoreWebView2ScriptDialogOpeningEventHandlerVtbl *lpVtbl; };
+
+static const IID IID_ICoreWebView2DOMContentLoadedEventHandler = {0x4bac7e9c, 0x199e, 0x49ed, {0x87, 0xed, 0x24, 0x93, 0x03, 0xac, 0xf0, 0x19}};
+typedef struct ICoreWebView2DOMContentLoadedEventHandlerVtbl {
+  HRESULT (*QueryInterface)(ICoreWebView2DOMContentLoadedEventHandler *This, REFIID riid, void **ppvObject);
+  ULONG (*AddRef)(ICoreWebView2DOMContentLoadedEventHandler *This);
+  ULONG (*Release)(ICoreWebView2DOMContentLoadedEventHandler *This);
+  HRESULT (*Invoke)(ICoreWebView2DOMContentLoadedEventHandler *This, ICoreWebView2 *sender, ICoreWebView2DOMContentLoadedEventArgs *args);
+} ICoreWebView2DOMContentLoadedEventHandlerVtbl;
+struct ICoreWebView2DOMContentLoadedEventHandler { const ICoreWebView2DOMContentLoadedEventHandlerVtbl *lpVtbl; };
 
 static const IID IID_ICoreWebView2CallDevToolsProtocolMethodCompletedHandler = {0x5c4889f0, 0x5ef6, 0x4c5a, {0x95, 0x2c, 0xd8, 0xf1, 0xb9, 0x2d, 0x05, 0x74}};
 typedef struct ICoreWebView2CallDevToolsProtocolMethodCompletedHandlerVtbl {

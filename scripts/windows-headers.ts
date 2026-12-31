@@ -18,7 +18,7 @@ const webviewInterfaces = names(`
   ICoreWebView2 ICoreWebView2Controller ICoreWebView2Controller2 ICoreWebView2Environment
   ICoreWebView2Settings ICoreWebView2Settings2 ICoreWebView2Settings5 ICoreWebView2ProcessFailedEventArgs
   ICoreWebView2WebMessageReceivedEventArgs ICoreWebView2NavigationStartingEventArgs
-  ICoreWebView2NavigationCompletedEventArgs
+  ICoreWebView2NavigationCompletedEventArgs ICoreWebView2DOMContentLoadedEventArgs
   ICoreWebView2NewWindowRequestedEventArgs ICoreWebView2WebResourceRequestedEventArgs
   ICoreWebView2WebResourceRequest ICoreWebView2HttpRequestHeaders ICoreWebView2HttpHeadersCollectionIterator
   ICoreWebView2MoveFocusRequestedEventArgs ICoreWebView2AcceleratorKeyPressedEventArgs
@@ -33,7 +33,7 @@ const webviewHandlers = names(`
   WebMessageReceivedEventHandler NavigationStartingEventHandler NavigationCompletedEventHandler NewWindowRequestedEventHandler
   WebResourceRequestedEventHandler MoveFocusRequestedEventHandler FocusChangedEventHandler
   AcceleratorKeyPressedEventHandler ProcessFailedEventHandler ScriptDialogOpeningEventHandler
-  CallDevToolsProtocolMethodCompletedHandler ExecuteScriptCompletedHandler
+  DOMContentLoadedEventHandler CallDevToolsProtocolMethodCompletedHandler ExecuteScriptCompletedHandler
 `).map((name) => `ICoreWebView2${name}`);
 
 const winrtTypes: Record<string, string> = {

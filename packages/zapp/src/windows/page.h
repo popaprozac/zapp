@@ -8,6 +8,7 @@ struct win_web {
   HWND handle, shade;               // the shade is over it while a sheet is open
   int32_t window, view;
   bool made;                        // it has its WebView2
+  bool loads;                       // it's the app's own, and its scripts have yet to run
   bool waits;                       // it draws on unseen
   bool sheer;                       // what's under it shows through
   ULONGLONG began;                  // when its fade did
@@ -18,6 +19,7 @@ static void *win_pages_context;
 static void win_data_folder(wchar_t *path);
 static bool win_menu_ran(win_window *w, int32_t key, const MSG *message);
 static bool win_bar_key(win_window *w, int32_t key, bool down);
+static void win_early_give(win_window *w);
 
 static inline void win_page_listen(win_page_listener listener, void *context, void (*drop)(void *context)) {
   (void)drop;   // it listens until the process ends
@@ -96,12 +98,23 @@ static inline uint32_t win_page_backdrop(void) {   // as 0xRRGGBBAA
   return (uint32_t)GetRValue(color) << 24 | (uint32_t)GetGValue(color) << 16 | (uint32_t)GetBValue(color) << 8 | 255;
 }
 // The page has its WebView2, or lost it. Answers whether it should have the focus.
-static inline int32_t win_page_made(int32_t window, int32_t view, int32_t made) {
+static inline int32_t win_page_made(int32_t window, int32_t view, int32_t made, int32_t loads) {
   win_web *p = win_web_of(window, view);
   if (!p) return 0;
   p->made = made;
+  p->loads = loads;
   if (made) win_webs_place(win_find(window), true);
-  return win_find(window)->wants == view && !p->waits;
+  if (win_find(window)->wants != view || p->loads || p->waits) return 0;
+  win_early_give(win_find(window));
+  return 1;
+}
+// The page's scripts have run, so it has use for the keys.
+static inline void win_page_loaded(int32_t window, int32_t view) {
+  win_web *p = win_web_of(window, view);
+  if (!p || !p->loads) return;
+  p->loads = false;
+  win_window *w = win_find(window);
+  if (w->wants == view && !p->waits) win_web_focus(&w->views[view]);
 }
 static inline int32_t win_page_told(int32_t kind, int32_t window, int32_t view, double number, const char *text) {
   wchar_t *wide = win_wide(text);
@@ -306,7 +319,7 @@ static void win_webs_place(win_window *w, bool changed) {
     if (p->shade) SetWindowPos(p->shade, after, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     win_page_tell(p, WIN_PAGE_SIZED, place.right - place.left, place.bottom - place.top);
     win_page_tell(p, WIN_PAGE_SHOWS, !hidden, 0);
-    if (waited && !waits && w->wants == w->web_views[i]) win_web_focus(v);
+    if (waited && !waits && !p->loads && w->wants == w->web_views[i]) win_web_focus(v);
   }
   if (!changed || !w->bridge) return;
   HRGN region = CreateRectRgn(0, 0, INT16_MAX, INT16_MAX);   // cuts nothing off at any size
@@ -343,8 +356,80 @@ static bool win_web_focused(win_view *v) {
   HWND focused = GetFocus();
   return v->web && focused && (focused == v->web->handle || IsChild(v->web->handle, focused));
 }
-static bool win_web_ready(win_view *v) { return v->web->made && !v->web->waits; }
-static void win_web_focus(win_view *v) { win_page_tell(v->web, WIN_PAGE_FOCUS, 0 /* Programmatic */, 0); }
+static bool win_web_ready(win_view *v) { return v->web->made && !v->web->loads && !v->web->waits; }
+static void win_web_focus(win_view *v) {
+  win_early_give(win_find(v->web->window));
+  win_page_tell(v->web, WIN_PAGE_FOCUS, 0 /* Programmatic */, 0);
+}
+
+// What's typed for a page that was given the focus and can't take it yet, as
+// WebView2 starts with an app's first. Windows gives those keys to the window.
+// They can't wait in Windows' queue, where the mouse would wait behind them.
+static INPUT win_early[256];
+static int32_t win_early_count;
+static ULONGLONG win_early_asked, win_early_until;   // when the page they're for was given it, and until when keys pass to it
+
+// The window in front, if it waits for such a page.
+static win_window *win_early_window(void) {
+  HWND front = GetActiveWindow();
+  for (int32_t i = 1; front && i < win_count; i++) {
+    win_window *w = win_all[i];
+    if (w && w->handle == front) return w->wants >= 0 && w->views[w->wants].web && GetTickCount64() - w->asked < 5000 ? w : NULL;
+  }
+  return NULL;
+}
+// Whether a key that was kept hasn't been let go of.
+static bool win_early_down(WORD key, WORD scan) {
+  for (int32_t i = win_early_count; i-- > 0;) {
+    const KEYBDINPUT *kept = &win_early[i].ki;
+    if (kept->wVk == key && kept->wScan == scan) return !(kept->dwFlags & KEYEVENTF_KEYUP);
+  }
+  return false;
+}
+static bool win_early_keep(win_window *w, const MSG *message) {
+  bool up = message->message == WM_KEYUP || message->message == WM_SYSKEYUP;
+  if (!up && message->message != WM_KEYDOWN && message->message != WM_SYSKEYDOWN) return false;
+  switch (message->wParam) {
+    case VK_CAPITAL: case VK_NUMLOCK: case VK_SCROLL: return false;   // a second press would undo it
+    case VK_PROCESSKEY: case VK_PACKET: return false;                 // an input method's, or another program's text
+  }
+  if (win_early_asked != w->asked) win_early_count = 0;
+  win_early_asked = w->asked;
+  WORD key = (WORD)message->wParam, scan = HIWORD(message->lParam) & 0xFF;
+  if (up && !win_early_down(key, scan)) return false;     // it was pressed before
+  if (win_early_count >= (up ? 256 : 240)) return true;   // with room to let go of those that are down
+  DWORD flags = (up ? KEYEVENTF_KEYUP : 0) | (message->lParam & (1 << 24) ? KEYEVENTF_EXTENDEDKEY : 0);
+  win_early[win_early_count++] = (INPUT){ .type = INPUT_KEYBOARD, .ki = { .wVk = key, .wScan = scan, .dwFlags = flags } };
+  return true;
+}
+// Keeps a key for the page, unless the menus take it as they would from one.
+static bool win_early_key(const MSG *message) {
+  if (message->message == WM_SYSKEYDOWN) return false;   // with Alt it's the window's
+  win_window *w = win_early_window();
+  if (!w) return false;
+  int32_t key = (int32_t)message->wParam;
+  bool menus = message->message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) < 0 || (key >= VK_F1 && key <= VK_F24));
+  return (menus && win_page_key(w->number, key, true)) || win_early_keep(w, message);
+}
+// Types them again as the page takes the focus. Keys stay in Windows' queue
+// until it has, so that newer ones can't come first.
+static void win_early_give(win_window *w) {
+  if (win_early_window() != w) return;
+  MSG more;
+  while (PeekMessageW(&more, NULL, WM_KEYFIRST, WM_KEYLAST, PM_REMOVE)) win_early_keep(w, &more);
+  if (win_early_count && win_early_asked == w->asked) {
+    for (int32_t i = 0; i < win_early_count; i++) {
+      INPUT held = win_early[i];   // a Shift that's still down isn't for what came before it
+      if (held.ki.wVk < VK_SHIFT || held.ki.wVk > VK_MENU || !win_early_down(held.ki.wVk, held.ki.wScan)) continue;
+      held.ki.dwFlags |= KEYEVENTF_KEYUP;
+      SendInput(1, &held, sizeof held);
+    }
+    SendInput((UINT)win_early_count, win_early, sizeof *win_early);
+  }
+  win_early_count = 0;
+  win_early_until = GetTickCount64() + 500;
+}
+static bool win_early_passes(void) { return GetTickCount64() < win_early_until && win_early_window(); }
 static void win_web_close(win_view *v) {
   win_web *p = v->web;
   if (!p) return;
