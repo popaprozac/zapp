@@ -84,6 +84,7 @@ internal class LinuxItem {
   flags: i32;
   key: i32;
   modifiers: i32;
+  standard: boolean;   // its key is what the field, the page or the window has for it
 }
 
 // The dialog Z is describing.

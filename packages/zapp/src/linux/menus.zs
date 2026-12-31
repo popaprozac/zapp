@@ -37,7 +37,7 @@ export function zapp_menu_add(number: i32, parent: i32, kind: i32, in title: Str
   match (menuAt(number)) {
     some(found) => {
       let menu = found;
-      menu.items.push(new LinuxItem({ kind: kind, parent: parent, title: copy title, flags: flags, key: 0, modifiers: 0 }));
+      menu.items.push(new LinuxItem({ kind: kind, parent: parent, title: copy title, flags: flags, key: 0, modifiers: 0, standard: false }));
       return i32(menu.items.length) - 1;
     }
     none => return -1;
@@ -57,6 +57,7 @@ export function zapp_menu_keys(number: i32, item: i32, in shown: String, key: i3
       if (gnome.gtk_accelerator_parse(shown, out value, out state) == 0) return;
       own.key = i32(value);
       own.modifiers = modifiersFrom(state);
+      own.standard = true;
     }
     none => {}
   }
@@ -227,14 +228,16 @@ export function zapp_menu_bar(menu: i32): void {
   }
 }
 
-internal function menuKey(key: i32, modifiers: i32): boolean {
+// Whether the key ran an item of the menu bar. Before what has the keyboard gets
+// it, only the app's own: Copy there and in the field would copy twice.
+internal function menuKey(key: i32, modifiers: i32, before: boolean): boolean {
   const bar = desk().bar;
   match (menuAt(bar)) {
     some(menu) => {
       let index: usize = 0;
       while (index < menu.items.length) {
         const item = menu.items[index];
-        if (item.key == key && item.modifiers == modifiers && tell(names.ZAPP_KEY, bar, i32(index), "") != 0) return true;
+        if (item.key == key && item.modifiers == modifiers && !(before && item.standard) && tell(names.ZAPP_KEY, bar, i32(index), "") != 0) return true;
         index = index + 1;
       }
       return false;

@@ -7,8 +7,9 @@ import { Notification, NotificationAction } from "../src/platform.zs";
 import { accentLook, iconLook, textLook } from "../src/linux/look.zs";
 import { languagesIn, regionIn } from "../src/linux/languages.zs";
 import { actionIn, busName, noticeOf, objectPath, plain, portalNotice, quoted, quotedList } from "../src/linux/notice.zs";
-import { badgeText, keyCode, keyNamed } from "../src/linux/words.zs";
-import { Key } from "../src/menu.zs";
+import { badgeText, isCommand, keyCode, keyNamed } from "../src/linux/words.zs";
+import { Key, Shortcut } from "../src/menu.zs";
+import { modifiersOf } from "../src/shared/keys.zs";
 
 test "a notification's text keeps what the app wrote" {
   const both = Notification({ id: "a", title: "Tom & 'Jo' <3", subtitle: "one", body: "<b>two</b> \\ é" });
@@ -88,6 +89,20 @@ test "a key without a name goes by its place, where a US keyboard has a letter o
   expect(keyNamed(0xe8, 16)).toEqual(keyCode(Key.digit7));
   expect(keyNamed(0xfc, 34)).toEqual(0xfc);              // a German one's ü
   expect(keyNamed(0xff51, 113)).toEqual(keyCode(Key.left));
+}
+
+test "a menu's key comes before what has the keyboard, unless it may be typed there" {
+  const plain = Shortcut({ key: Key.delete, command: false });
+  const shifted = Shortcut({ key: Key.delete, command: false, shift: true });
+  const control = Shortcut({ key: Key.delete, shift: true });
+  const alt = Shortcut({ key: Key.left, command: false, option: true });
+  expect(isCommand(keyCode(plain.key), modifiersOf(in plain))).toEqual(false);
+  expect(isCommand(keyCode(shifted.key), modifiersOf(in shifted))).toEqual(false);
+  expect(isCommand(keyCode(control.key), modifiersOf(in control))).toEqual(true);
+  expect(isCommand(keyCode(alt.key), modifiersOf(in alt))).toEqual(true);
+  expect(isCommand(keyCode(Key.f1), 0)).toEqual(true);
+  expect(isCommand(keyCode(Key.f12), 0)).toEqual(true);
+  expect(isCommand(keyCode(Key.forwardDelete), 0)).toEqual(false);
 }
 
 function joined(all: Array<String>): String {

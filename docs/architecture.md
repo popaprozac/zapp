@@ -1017,6 +1017,14 @@ opens in the screen's top left corner.
   time the menu opens and before its shortcut runs, so they follow any
   state, a signal or a plain field; a disabled or hidden item's shortcut
   does nothing. The shortcut is set once, when the menu is built.
+  It runs before a native field gets the key, even one the field has a use for,
+  as Ctrl+Shift+Backspace is in a text on Linux. On Windows and Linux it runs
+  before a page gets the key too, and the page doesn't hear it. On macOS WebKit
+  gives a page the key first, and the item runs only if the page had no use for
+  it; a window's own shortcut (`Window.shortcuts`) runs before a page on all
+  three. On Linux a key without Ctrl or Alt that isn't a function key goes to
+  what has the keyboard first, as it may be typed there. On Windows and Linux
+  the standard `edit` items leave their keys to the field or the page.
   Shortcuts are typed: `Shortcut({ key: Key.d, shift: true })`, where
   `command` defaults to true and `Key` names letters, `digit0`–`digit9`,
   punctuation, `enter`, `tab`, `space`, `escape`, `delete`, `forwardDelete`,

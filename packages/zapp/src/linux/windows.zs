@@ -13,7 +13,7 @@ import gnome from "./gnome.h";
 import { menuKey, modifiersFrom, showBar } from "./menus.zs";
 import { givenLeave, onlyCopy } from "./opened.zs";
 import { joinSession } from "./session.zs";
-import { keyNamed } from "./words.zs";
+import { isCommand, keyNamed } from "./words.zs";
 
 export function zapp_start(): void {
   const first = onlyCopy(opened, zapp_come_forward);
@@ -278,6 +278,8 @@ internal function hearKeys(number: i32, presenter: i32, in widget: gnome.GObject
   gnome.gtk_widget_add_controller(widget, move keys);
 }
 
+// The window's shortcuts, the views' handlers, then the menu bar's commands: all
+// before what has the keyboard, since a page or a field may have a use for one.
 function keyTyped(number: i32, presenter: i32, value: u32, code: u32, state: i32): i32 {
   const key = i32(value);
   if (key >= gnome.GDK_KEY_Shift_L && key <= gnome.GDK_KEY_Hyper_R) return 0;   // those keys, and Caps Lock, on their own
@@ -289,26 +291,34 @@ function keyTyped(number: i32, presenter: i32, value: u32, code: u32, state: i32
       const repeated = window.down == code;
       window.down = code;
       if (presenterOf(in found, view) != presenter) return 0;
+      const named = keyAt(value, code);
+      const modifiers = modifiersFrom(state);
+      const command = isCommand(named, modifiers);
       match (viewIn(in found, view)) {
         some(own) => {
           if (own.composes) return 0;
-          if (presenter < 0 && shortcutRan(in found, keyAt(value, code), modifiersFrom(state))) return 1;
-          if (own.kind == names.ZAPP_WEB) return 0;
+          if (presenter < 0 && shortcutRan(in found, named, modifiers)) return 1;
+          if (own.kind != names.ZAPP_WEB && viewTook(number, view, named, modifiers | (repeated ? names.ZAPP_HELD : 0), value)) return 1;
         }
-        none => return 0;
+        none => if (command && shortcutRan(in found, named, modifiers)) return 1;   // a toolbar's search has the keyboard, or nothing
       }
-      let all = desk();
-      const before = all.place;
-      const beside = all.number;
-      all.place = f64(modifiersFrom(state) | (repeated ? names.ZAPP_HELD : 0));
-      all.number = f64(keyAt(value, code));
-      const took = tell(names.ZAPP_TYPED, number, view, (state & (gnome.GDK_CONTROL_MASK | gnome.GDK_ALT_MASK)) == 0 ? textOf(value) : "");
-      all.place = before;
-      all.number = beside;
-      return took;
+      return presenter < 0 && command && isOpen(number) && menuKey(named, modifiers, true) ? 1 : 0;
     }
     none => return 0;
   }
+}
+
+// Whether the view with the keyboard, or one around it, took the key.
+function viewTook(number: i32, view: i32, key: i32, held: i32, value: u32): boolean {
+  let all = desk();
+  const before = all.place;
+  const beside = all.number;
+  all.place = f64(held);
+  all.number = f64(key);
+  const took = tell(names.ZAPP_TYPED, number, view, (held & (names.ZAPP_CONTROL | names.ZAPP_ALT)) == 0 ? textOf(value) : "");
+  all.place = before;
+  all.number = beside;
+  return took != 0;
 }
 
 function shortcutRan(in window: LinuxWindow, key: i32, modifiers: i32): boolean {
@@ -327,7 +337,7 @@ function keyPressed(number: i32, value: u32, code: u32, state: i32): i32 {
   match (windowAt(number)) {
     some(window) => {
       if (viewOf(number) < 0 && shortcutRan(in window, key, modifiers)) return 1;   // else keyTyped asked
-      if (menuKey(key, modifiers)) return 1;
+      if (menuKey(key, modifiers, false)) return 1;
       if (key == gnome.GDK_KEY_Return && modifiers == 0) {
         tell(names.ZAPP_DEFAULT, number, presenterOf(in window, viewOf(number)), "");
         return 1;
