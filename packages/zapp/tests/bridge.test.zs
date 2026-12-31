@@ -77,7 +77,7 @@ test "the snapshot carries the shape and every value" {
     channels: Array<BridgeChannel>(BridgeChannel.both("presence", presence)),
   }));
   const script = session.snapshot();
-  expect(script).toEqual(`globalThis.__zapp={bridge:{"name":"editor","signals":{"title":{"writable":true,"wire":{"value":"Draft"}},"count":{"writable":false,"wire":{"value":2}},"doubled":{"writable":false,"wire":{"value":4}}},"commands":["save"],"channels":{"presence":{"listen":true,"post":true}}},b(batch){}};`);
+  expect(script).toEqual(`if(self===top&&location.origin==="zapp://app")globalThis.__zapp={bridge:{"name":"editor","signals":{"title":{"writable":true,"wire":{"value":"Draft"}},"count":{"writable":false,"wire":{"value":2}},"doubled":{"writable":false,"wire":{"value":4}}},"commands":["save"],"channels":{"presence":{"listen":true,"post":true}}},b(batch){}};`);
 }
 
 @thread(main)
@@ -391,7 +391,7 @@ test "a value that loads reaches the page as loading, then ready or why it faile
     signals: Array<BridgeSignal>(BridgeSignal.write("who", who), BridgeSignal.asyncMemo("notes", notes), BridgeSignal.asyncValue("greeting", greeting)),
   }));
   const owner = watch(rt, session);
-  expect(session.snapshot()).toEqual(`globalThis.__zapp={bridge:{"name":"editor","signals":{"who":{"writable":true,"wire":{"value":"Ada"}},"notes":{"writable":false,"loads":true,"wire":{"loading":true}},"greeting":{"writable":false,"loads":true,"wire":{"loading":true}}},"commands":[],"channels":{}},b(batch){}};`);
+  expect(session.snapshot()).toEqual(`if(self===top&&location.origin==="zapp://app")globalThis.__zapp={bridge:{"name":"editor","signals":{"who":{"writable":true,"wire":{"value":"Ada"}},"notes":{"writable":false,"loads":true,"wire":{"loading":true}},"greeting":{"writable":false,"loads":true,"wire":{"loading":true}}},"commands":[],"channels":{}},b(batch){}};`);
   session.receive("{\"kind\":\"hello\"}");
   const first = session.batch();
   greeting.resolve("Hi");
