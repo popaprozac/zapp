@@ -10,7 +10,7 @@ import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";
 
 export function webViewTopic(): View {
-  const { page, pageZoom } = state.get();
+  const { count, page, pageZoom } = state.get();
   const answered = signal("Read runs a script in the page and shows what it returns.");
   return (
     <Topic title="Web View">
@@ -33,6 +33,15 @@ export function webViewTopic(): View {
         <Row style={{ gap: 8 }}>
           <Button onPress={openWindow("private-page")}>Private Page</Button>
           <Button onPress={openWindow("work-page")}>Work Page</Button>
+        </Row>
+      </Card>
+      <Card title="A web site as the page" detail="GitHub in a window of its own. Z is asked where each link may go.">
+        <Button onPress={openWindow("site")}>Open Web Site</Button>
+      </Card>
+      <Card title="What the page asks for" detail="Z answers before the app's files do. The page's picture is drawn from this count, with no file behind it.">
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          <Button onPress={count.set(count.get() + 1)}>Add One</Button>
+          <Text>{`count = ${count.get()}`}</Text>
         </Row>
       </Card>
     </Topic>
