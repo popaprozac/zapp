@@ -1,0 +1,67 @@
+// A code editor whose sidebar, tabs, panes and status row are native, with a
+// web page only for each pane's text. See README.md.
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { App, Box, Column, Icon, ImageSource, List, Row, Spacer, Split, Text, View } from "zapp";
+import { Sidebar, Toolbar, ToolbarButton, ToolbarItem, Window } from "zapp/window";
+import { Editors } from "./editors.zs";
+import { frame, quiet } from "./look.zs";
+import { EditorPane } from "./pane.zs";
+import { File } from "./sample.zs";
+
+function panes(editors: Editors): Split {
+  let all = Array<View>();
+  while (all.length < editors.panes.length) {
+    all.push(<EditorPane editors={editors} place={all.length} />);
+  }
+  return Split({ panes: all, minPaneWidth: 160 });
+}
+
+function statusRow(editors: Editors): View {
+  return (
+    <Row
+      style={{ width: Length.grow(1), height: Length.fixed(26), padding: Insets.axes(12, 0), gap: 16, alignY: Align.center }}
+      box={{ background: frame() }}
+    >
+      <Text lines={1} color={quiet()} value={editors.shown()} />
+      <Spacer />
+      <Text lines={1} color={quiet()} value={editors.status()} />
+      <Text lines={1} color={quiet()}>TypeScript</Text>
+    </Row>
+  );
+}
+
+function run(): i32 {
+  let app = App.create();
+  const editors = Editors.create();
+  app.open(
+    <Window title={editors.shown()} width={1200} height={760} minWidth={760} minHeight={360}
+      toolbar={Toolbar({ sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar) })}>
+      <Sidebar minWidth={160} maxWidth={360}>
+        <List<File> items={editors.files} key={(in file) => copy file.name} rowHeight={28} selection={editors.picked}>
+          {file => (
+            <Row style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets.axes(8, 0), alignY: Align.center }}>
+              <Text
+                lines={1}
+                value={(): String => {
+                  const { name } = file();
+                  return name;
+                }}
+              />
+            </Row>
+          )}
+        </List>
+      </Sidebar>
+      <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
+        {panes(editors)}
+        {statusRow(editors)}
+      </Column>
+    </Window>
+  );
+  return app.run();   // until the window closes
+}
+
+export function main(): i32 {
+  return run();
+}

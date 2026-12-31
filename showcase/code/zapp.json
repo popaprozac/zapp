@@ -1,0 +1,5 @@
+{
+  "app": { "id": "dev.zapp.showcase.code", "name": "Code" },
+  "build": { "command": "bun run build", "embed": { "web": "web/dist" } },
+  "dev": { "command": "bun run dev" }
+}
