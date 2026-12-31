@@ -1,44 +1,51 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Button, Color, Column, List, Row, Spacer, Text, View, signal } from "zapp";
+import { Button, Color, Column, Font, List, Pressable, Row, Show, Spacer, Text, TextStyle, View, signal } from "zapp";
 import { Window } from "zapp/window";
+import { Signal } from "signals";
 
-// One of the list window's tracks. Its key is its id, so a renamed track
+// One of the list window's tracks. Its key is its id, so a track that changes
 // keeps its row.
 struct Track {
   id: i32;
   title: String;
+  note: String;      // on lines of its own, unless it's ""
+  loved: boolean;
 }
 
-// Tracks 1 to `count`.
+// Tracks 1 to `count`, every fourth with a note.
 function tracks(count: i32): Array<Track> {
   let all = Array<Track>();
   let at: i32 = 1;
   while (at <= count) {
-    all.push(Track({ id: at, title: `Track ${at}` }));
+    all.push(Track({ id: at, title: `Track ${at}`, note: at % 4 == 0 ? noteFor(at) : "", loved: false }));
     at = at + 1;
   }
   return all;
 }
 
-// `all` without the track whose key is `key`, or with it first, or with it
-// renamed.
-function without(all: Array<Track>, key: Option<String>): Array<Track> {
+function noteFor(id: i32): String {
+  if (id % 8 != 0) return "Recorded live";
+  return "Recorded live over two nights, then mixed again a year later, so this note takes as many lines as the window's width needs";
+}
+
+// `all` without the tracks whose keys are in `keys`, or with those first.
+function without(in all: Array<Track>, in keys: Array<String>): Array<Track> {
   let kept = Array<Track>();
   for (const track of all) {
-    if (!isKey(in track, in key)) kept.push(copy track);
+    if (!isIn(in track, in keys)) kept.push(copy track);
   }
   return kept;
 }
 
-function toTop(all: Array<Track>, key: Option<String>): Array<Track> {
+function toTop(in all: Array<Track>, in keys: Array<String>): Array<Track> {
   let moved = Array<Track>();
   for (const track of all) {
-    if (isKey(in track, in key)) moved.push(copy track);
+    if (isIn(in track, in keys)) moved.push(copy track);
   }
   for (const track of all) {
-    if (!isKey(in track, in key)) moved.push(copy track);
+    if (!isIn(in track, in keys)) moved.push(copy track);
   }
   return moved;
 }
@@ -59,82 +66,140 @@ function moving(all: Array<Track>, index: usize, to: usize): Array<Track> {
   return moved;
 }
 
-function renaming(all: Array<Track>, key: Option<String>): Array<Track> {
-  let renamed = Array<Track>();
+// `all` with a note on the tracks whose keys are in `keys`, or without theirs
+// where they have one.
+function noting(in all: Array<Track>, in keys: Array<String>): Array<Track> {
+  let noted = Array<Track>();
   for (const track of all) {
-    if (isKey(in track, in key)) {
-      renamed.push(Track({ id: track.id, title: `Track ${track.id}, renamed` }));
-    } else {
-      renamed.push(copy track);
-    }
+    const note = !isIn(in track, in keys) ? copy track.note : track.note == "" ? noteFor(track.id) : "";
+    noted.push(Track({ id: track.id, title: copy track.title, note: note, loved: track.loved }));
   }
-  return renamed;
+  return noted;
 }
 
-function isKey(in track: Track, in key: Option<String>): boolean {
-  match (in key) {
-    some(name) => return `${track.id}` == name;
-    none => return false;
+function loving(in all: Array<Track>, id: i32): Array<Track> {
+  let changed = Array<Track>();
+  for (const track of all) {
+    changed.push(Track({ id: track.id, title: copy track.title, note: copy track.note, loved: track.id == id ? !track.loved : track.loved }));
   }
+  return changed;
 }
 
-function trackRow(track: @thread(main) () => Track): View {
+function isIn(in track: Track, in keys: Array<String>): boolean {
+  const own = `${track.id}`;
+  for (const key of keys) {
+    if (key == own) return true;
+  }
+  return false;
+}
+
+// A click on the heart is the heart's: it doesn't select the row, and two
+// don't open it.
+function trackRow(track: @thread(main) () => Track, all: Signal<Array<Track>>): View {
   const first = track();
   const id = first.id;   // the row's key, so it never changes
   return (
-    <Row style={{ padding: Insets.axes(12, 0), gap: 8, alignY: Align.center }}>
-      <Text
-        value={(): String => {
-          const current = track();
-          return copy current.title;
-        }}
-      />
-      <Spacer />
+    <Row style={{ padding: Insets.axes(12, 5), gap: 8, width: Length.grow(1) }}>
+      <Column style={{ gap: 2, width: Length.grow(1) }}>
+        <Text
+          value={(): String => {
+            const current = track();
+            return copy current.title;
+          }}
+        />
+        <Show
+          when={() => {
+            const current = track();
+            return current.note != "";
+          }}
+        >
+          <Text
+            font={Font.text(TextStyle.caption)}
+            color={Color.secondaryLabel}
+            value={(): String => {
+              const current = track();
+              return copy current.note;
+            }}
+          />
+        </Show>
+      </Column>
+      <Pressable onPress={all.update(move (in now) => loving(in now, id))} label="Love">
+        {state => (
+          <Text
+            value={(): String => {
+              const { loved } = track();
+              return loved ? "♥" : "♡";
+            }}
+          />
+        )}
+      </Pressable>
       <Text color={Color.secondaryLabel}>#{id}</Text>
     </Row>
   );
 }
 
-// A native list of 10,000 tracks: AppKit's table, with only the rows on
-// screen made. Remove, To top and Rename change the selected track, and a
-// row drags to a new place; its row stays while it moves or changes.
+function summary(in keys: Array<String>, in opened: String): String {
+  const count = keys.length == 0 ? "Nothing" : keys.length == 1 ? `#${keys[0]}` : `${keys.length}`;
+  return opened == "" ? `${count} selected` : `${count} selected, opened #${opened}`;
+}
+
+// A native list of 10,000 tracks, each row as tall as what's in it, with only
+// the rows on screen made. Shift and Command (Control on Windows and Linux)
+// select several, a double click or Return opens one, and a row drags to a new
+// place.
 export function listWindow(): Window {
   const all = signal(tracks(10000));
-  const picked = signal(Option<String>.none);
+  const picked = signal(Array<String>());
+  const opened = signal("");
   return (
     <Window title="List" width={420} height={520} minWidth={360} minHeight={300}>
       <Column>
         <List<Track>
           items={all}
           key={(in track) => `${track.id}`}
-          rowHeight={28}
-          selection={picked}
+          selections={picked}
+          onOpen={(in key) => opened.set(copy key)}
           onMove={(index, to) => all.set(moving(all.get(), index, to))}
         >
-          {track => trackRow(track)}
+          {track => trackRow(track, all)}
         </List>
         <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
           <Text
             color={Color.secondaryLabel}
             value={(): String => {
-              const current = picked.get();
-              match (current) {
-                some(key) => return `#${key} selected`;
-                none => return "Nothing selected";
-              }
+              const keys = picked.get();
+              const last = opened.get();
+              return summary(in keys, in last);
             }}
           />
           <Spacer />
           <Button
             onPress={() => {
-              all.set(without(all.get(), picked.get()));
-              picked.set(Option<String>.none);
+              const keys = picked.get();
+              const now = all.get();
+              all.set(without(in now, in keys));
             }}
           >
             Remove
           </Button>
-          <Button onPress={all.set(toTop(all.get(), picked.get()))}>To top</Button>
-          <Button onPress={all.set(renaming(all.get(), picked.get()))}>Rename</Button>
+          <Button
+            onPress={() => {
+              const keys = picked.get();
+              const now = all.get();
+              all.set(toTop(in now, in keys));
+            }}
+          >
+            To top
+          </Button>
+          <Button
+            onPress={() => {
+              const keys = picked.get();
+              const now = all.get();
+              all.set(noting(in now, in keys));
+            }}
+          >
+            Note
+          </Button>
         </Row>
       </Column>
     </Window>
