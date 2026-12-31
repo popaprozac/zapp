@@ -9,7 +9,7 @@ import { Adaptive, Animation, Color, Curve, Rgb, Theme } from "zapp";
 export function paperTheme(): Theme {
   return Theme({
     label: ink(),
-    secondaryLabel: pair(rgb(112, 88, 60), rgb(210, 190, 162)),
+    secondaryLabel: pair(rgb(98, 76, 50), rgb(210, 190, 162)),
   });
 }
 
