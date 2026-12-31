@@ -4,7 +4,8 @@
 // which is a web page. Both show the state in notes.zs, so picking a note in
 // the list changes the page.
 import { Align, Insets, Length, Style } from "layout";
-import { App, Async, Button, ButtonKind, Color, Column, Font, Icon, ImageSource, List, Progress, ProgressKind, Show, Text, TextStyle, View, signal } from "zapp";
+import { App, Async, Box, Button, ButtonKind, Color, Column, Font, Icon, ImageSource, List, Progress, ProgressKind, Row, Show, Text, TextStyle, View, signal } from "zapp";
+import { MessageOptions } from "zapp/dialog";
 import { Sidebar, Toolbar, ToolbarButton, ToolbarItem, Window, WindowRef } from "zapp/window";
 import { Note } from "./note.zs";
 import { Notes } from "./notes.zs";
@@ -49,6 +50,18 @@ function welcome(notes: Notes, window: WindowRef): View {
   );
 }
 
+// A line above the page about a save, with a button. Empty, it isn't there.
+function bar(message: @thread(main) () => String, action: String, press: @thread(main) () => void): View {
+  return (
+    <Show when={message() != ""}>
+      <Row style={{ width: Length.grow(1), padding: Insets.axes(16, 8), gap: 12, alignY: Align.center }} box={{ background: Color.fill }}>
+        <Text style={{ width: Length.grow(1) }} value={message()} />
+        <Button onPress={press()}>{action}</Button>
+      </Row>
+    </Show>
+  );
+}
+
 // The chosen folder: the open note, or a screen that says why there is none.
 function content(notes: Notes, window: WindowRef): View {
   return (
@@ -67,14 +80,35 @@ function content(notes: Notes, window: WindowRef): View {
               <Button onPress={notes.choose(window)}>Choose Another Folder…</Button>
             </Placeholder>
           </Show>
-          <Show when={(try notes.loaded.get()).length > 0 && notes.title() == ""}>
+          <Show when={(try notes.loaded.get()).length > 0 && notes.shown() == 0 && notes.unreadable() == ""}>
             <Placeholder title="No note open" detail="Pick one in the list." />
           </Show>
-          <Show when={notes.title() != ""}><NotePage notes={notes} /></Show>
+          <Show when={notes.unreadable() != ""}>
+            <Placeholder title="This note can't be shown" detail={notes.unreadable()} />
+          </Show>
+          {bar(move () => notes.problem.get(), "Try Again", move () => notes.retry())}
+          {bar(move () => notes.conflict.get(), "OK", move () => notes.conflict.set(""))}
+          <Show when={notes.shown() != 0}><NotePage notes={notes} /></Show>
         </Column>
       }
     />
   );
+}
+
+// Saves first. If that fails, the user decides whether the change is lost.
+async function mayClose(notes: Notes, window: WindowRef): boolean {
+  const problem = await notes.settle();
+  if (problem == "") return true;
+  const options = MessageOptions({
+    message: "Close without saving?",
+    detail: `${problem}. Your last changes to it are lost if you close now.`,
+    buttons: Array<String>("Keep Open", "Close Without Saving"),
+  });
+  const pressed = await window.message(in options);
+  match (pressed) {
+    some(index) => return index == 1;
+    none => return false;
+  }
 }
 
 function run(): i32 {
@@ -92,6 +126,7 @@ function run(): i32 {
       minWidth={560}
       minHeight={360}
       ref={window}
+      onCloseRequest={await mayClose(notes, window)}
       toolbar={Toolbar({
         sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
         content: Array<ToolbarItem>(

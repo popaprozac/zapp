@@ -1,7 +1,8 @@
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { Compartment, EditorState } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { connect } from "@zapp/client";
 
@@ -12,7 +13,7 @@ const look = EditorView.theme({
   "&": { height: "100vh" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { font: "inherit", overflow: "auto" },
-  ".cm-content": { maxWidth: "44em", margin: "0 auto", padding: "24px 32px" },
+  ".cm-content": { maxWidth: "44em", margin: "0 auto", padding: "24px 32px", caretColor: "var(--text)" },
   ".cm-line": { padding: "0" },
   ".cm-content ::selection": { backgroundColor: "var(--selection)" },
 });
@@ -29,24 +30,47 @@ const markdownLook = HighlightStyle.define([
   { tag: [tags.quote, tags.processingInstruction, tags.contentSeparator], color: "var(--muted)" },
 ]);
 
+// Every change sends the whole text, and the bridge drops a message over 8 MiB.
+// A character takes 6 bytes there at most, so this many always fit.
+const longest = 1_000_000;
+
+let note = 0;           // the open note, by the app's number for it
+let lineBreak = "\n";   // the file's: the editor has its own, and a save keeps the file's
+
+const editing = new Compartment();
+const readOnly = [EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: "0" })];
+
 const extensions = [
   markdown({ base: markdownLanguage }),   // with GitHub's tables, tasks and strikethrough
   syntaxHighlighting(markdownLook),
   look,
+  history(),
+  keymap.of([...defaultKeymap, ...historyKeymap]),
   EditorView.lineWrapping,
-  EditorView.contentAttributes.of({ "aria-label": "Note", tabindex: "0" }),
-  EditorState.readOnly.of(true),
-  EditorView.editable.of(false),
+  EditorView.contentAttributes.of({ "aria-label": "Note" }),
+  EditorState.changeFilter.of((change) => change.newDoc.length <= longest),
+  EditorView.updateListener.of((update) => {
+    if (!update.docChanged) return;
+    // Half of a character in two parts, as a bad paste can leave, can't go over the bridge.
+    const text = update.state.doc.sliceString(0, undefined, lineBreak).toWellFormed();
+    void zapp.commands.change({ note, text });
+  }),
 ];
 
-const editor = new EditorView({ parent: document.body, extensions });
+const editor = new EditorView({ parent: document.body, extensions: [extensions, editing.of(readOnly)] });
 
-// Each note gets a new state, so it starts at its top.
+// Each note gets a new state, so it starts at its top with nothing to undo.
 function show(text: string): void {
-  editor.setState(EditorState.create({ doc: text, extensions }));
+  lineBreak = text.includes("\r\n") ? "\r\n" : "\n";
+  editor.setState(EditorState.create({ doc: text, extensions: [extensions, editing.of(text.length > longest ? readOnly : [])] }));
   editor.scrollDOM.scrollTop = 0;
 }
 
-zapp.signals.text.subscribe((text) => {
-  text.then(show, (error: Error) => show(`This note can't be shown: ${error.message}`));
+zapp.signals.open.subscribe(async (next) => {
+  if (next === note || next === 0) return;
+  // Asking for the next note tells the app this page is done with the last one.
+  editor.dispatch({ effects: editing.reconfigure(readOnly) });
+  note = next;
+  const text = await zapp.commands.text(next);
+  if (next === note) show(text);
 });

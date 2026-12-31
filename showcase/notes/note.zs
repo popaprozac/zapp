@@ -1,6 +1,10 @@
-// A note is a .md file. This reads a folder of them, and what the list shows
-// for each. Nothing here touches the window, so it can run on any thread.
+// A note is a .md file. This reads a folder of them, finds what the list shows
+// for each, and saves one without losing another program's changes. Nothing
+// here touches the window, so it can run on any thread.
+@if(target.macos)
+import c from "copyfile.h";
 import fs from "std/fs";
+import { target } from "std/target";
 
 export struct Note {
   file: String;      // its name in the folder, such as "Kyoto.md"
@@ -13,14 +17,107 @@ export function readNotes(folder: String): Array<Note> throws String {
   const files = try fs.list(folder);   // sorted already
   let notes = Array<Note>();
   for (const file of files) {
-    const path = `${folder}/${file}`;
-    if (file.startsWith(".") || !file.endsWith(".md") || fs.isDirectory(path)) continue;
-    match (attempt fs.readText(path)) {
-      success(text) => notes.push(describe(file, text));
-      failure(problem) => notes.push(Note({ file: copy file, title: nameOf(file), preview: `Can't be read: ${problem}` }));
-    }
+    if (file.startsWith(".") || !file.endsWith(".md") || fs.isDirectory(`${folder}/${file}`)) continue;
+    notes.push(noteIn(folder, file));
   }
   return notes;
+}
+
+function noteIn(in folder: String, in file: String): Note {
+  match (attempt fs.readText(`${folder}/${file}`)) {
+    success(text) => return describe(file, text);
+    failure(problem) => return Note({ file: copy file, title: nameOf(file), preview: `Can't be read: ${problem}` });
+  }
+}
+
+// `notes` with `changed` in place of its old self. A new one goes where
+// readNotes would have it.
+export function withChange(in notes: Array<Note>, in changed: Note): Array<Note> {
+  let all = Array<Note>();
+  let placed = false;
+  for (const note of notes) {
+    if (!placed && !sortsBefore(note.file, changed.file)) {
+      all.push(copy changed);
+      placed = true;
+    }
+    if (note.file != changed.file) all.push(copy note);
+  }
+  if (!placed) all.push(copy changed);
+  return all;
+}
+
+// By bytes, as fs.list sorts.
+function sortsBefore(in one: String, in other: String): boolean {
+  let at: usize = 0;
+  while (at < one.byteLength && at < other.byteLength && one.byteAt(at) == other.byteAt(at)) {
+    at = at + 1;
+  }
+  if (at == other.byteLength) return false;
+  return at == one.byteLength || one.byteAt(at) < other.byteAt(at);
+}
+
+export struct Saved {
+  file: String;         // where the text is now
+  notes: Array<Note>;   // what the list shows now for each file this touched
+}
+
+// Puts `text` in `file`, which had `before` when it was last read or saved. If
+// another program has changed the file since, that change stays, and `text`
+// goes into a new file beside it.
+export function saveNote(in folder: String, in file: String, in before: String, in text: String): Saved throws String {
+  const path = `${folder}/${file}`;
+  if (!fs.exists(path) || holds(path, before, text)) {
+    try write(path, text);
+    return Saved({ file: copy file, notes: Array<Note>(describe(file, text)) });
+  }
+  const beside = conflictName(folder, file);
+  try write(`${folder}/${beside}`, text);
+  return Saved({ file: copy beside, notes: Array<Note>(noteIn(folder, file), describe(beside, text)) });
+}
+
+// Whether the file still has one of the two texts. One that can't be read
+// can't be compared, so it counts as changed.
+function holds(in path: String, in before: String, in text: String): boolean {
+  match (attempt fs.readText(path)) {
+    success(now) => return now == before || now == text;
+    failure(_) => return false;
+  }
+}
+
+function conflictName(in folder: String, in file: String): String {
+  const name = nameOf(file);
+  let free = `${name} (conflict).md`;
+  let number = 2;
+  while (fs.exists(`${folder}/${free}`)) {
+    free = `${name} (conflict ${number}).md`;
+    number = number + 1;
+  }
+  return free;
+}
+
+// The text goes into a file beside the note, which then takes the note's
+// place, so a crash can't leave half a note. A link stays a link.
+function write(in path: String, in text: String): void throws String {
+  const place = fs.exists(path) ? try fs.realPath(path) : copy path;
+  const beside = `${place}.saving`;
+  match (attempt swap(place, beside, text)) {
+    success => {}
+    failure(problem) => {
+      const cleared = attempt fs.delete(beside);
+      throw problem;
+    }
+  }
+}
+
+function swap(in place: String, in beside: String, in text: String): void throws String {
+  // fs.replace keeps nothing of the old file, so on a Mac the new one starts
+  // with its permissions and tags. A read-only note then refuses the text.
+  if comptime (target.macos) {
+    const keep = u32(c.COPYFILE_ACL | c.COPYFILE_STAT | c.COPYFILE_XATTR);
+    if (fs.exists(place) && c.copyfile(place, beside, null, keep) != 0) throw "its permissions and tags can't be kept";
+  }
+  try fs.writeText(beside, text);
+  try fs.replace(beside, place);
 }
 
 // The title is the first line that says something, without a heading's marks,

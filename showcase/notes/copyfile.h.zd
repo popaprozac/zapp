@@ -1,0 +1,3 @@
+declare module "copyfile.h" {
+  export function copyfile(from: _, to: _, state: null, flags: _): _;
+}
