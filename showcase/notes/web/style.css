@@ -1,0 +1,28 @@
+:root {
+  color-scheme: light dark;
+  --page: #ffffff;
+  --text: #1d1d1f;
+  --muted: #6e6e73;
+  --link: #0a5fd8;
+  --code: #f2f2f4;
+  --selection: #b9d6fb;
+  font: 15px/1.6 -apple-system, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--page);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #1c1c1e;
+    --text: #f2f2f4;
+    --muted: #a1a1a6;
+    --link: #6cb0ff;
+    --code: #2c2c2e;
+    --selection: #2f5583;
+  }
+}
+
+body {
+  height: 100vh;
+  margin: 0;
+}

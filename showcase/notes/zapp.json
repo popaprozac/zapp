@@ -1,0 +1,9 @@
+{
+  "app": {
+    "id": "dev.zapp.showcase.notes",
+    "name": "Notes",
+    "fileTypes": [{ "name": "Markdown", "extensions": ["md"] }]
+  },
+  "build": { "command": "bun run build", "embed": { "web": "web/dist" } },
+  "dev": { "command": "bun run dev" }
+}

@@ -1,0 +1,3 @@
+declare module "replacefile.h" {
+  export function ReplaceFileW(in replaced: _, in replacement: _, backup: null, flags: _, exclude: null, reserved: null): _;
+}
