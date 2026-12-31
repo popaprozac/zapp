@@ -63,6 +63,7 @@ typedef struct {
   int32_t number, count, webs;
   int32_t acting;          // the view of its own that last had the focus, or -1
   int32_t wants;           // the view that was given the focus and has yet to take it, or -1
+  HWND had;                // what in it last had the focus, itself or one inside it
   win_view *views;
   int32_t *web_views;      // the pages' views
   float scale, min_width, min_height, max_width, max_height;
@@ -291,6 +292,16 @@ static inline void win_refresh(double *left, double *every) {
   *every = 1000.0 * period / second.QuadPart;
 }
 
+// Notes what in the window has the focus, for when it's in front again.
+static void win_had(win_window *w) {
+  HWND now = GetFocus();   // none while it's minimized
+  if (now && (now == w->handle || IsChild(w->handle, now))) w->had = now;
+}
+// Windows gives the focus of a window in front again to the window itself,
+// where keys do nothing.
+static void win_give_back(win_window *w) {
+  SetFocus(w->wants < 0 && IsChild(w->handle, w->had) ? w->had : w->handle);
+}
 static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARAM long_) {
   win_window *w = (win_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
   if (!w) return DefWindowProcW(handle, message, wide, long_);
@@ -337,6 +348,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
     case WM_SIZE:
       w->leads = false;
       if (wide != SIZE_MINIMIZED) win_sized(w);
+      if (wide != SIZE_MINIMIZED && GetActiveWindow() == handle && !GetFocus()) win_give_back(w);   // Win+D the second time
       win_tell(ZAPP_CHANGED, w->number, 0, NULL);
       return 0;
     case WM_KEYDOWN: {   // nothing in it has the focus, as when it has just opened
@@ -346,11 +358,16 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       win_focus_on(w, back ? 0 : w->webs, back);
       return 0;
     }
-    case WM_MOVE:
     case WM_ACTIVATE:
+      if (LOWORD(wide) == WA_INACTIVE) win_had(w);
+      else if (!IsIconic(handle)) win_give_back(w);
       win_alt = false;   // Alt+Tab
-      if (message == WM_ACTIVATE) win_caption_draw(w);
-      if (message == WM_ACTIVATE && LOWORD(wide) == WA_INACTIVE && GetWindow((HWND)long_, GW_OWNER) != handle) win_panel_leave(w, true);   // a dialog of its own leaves it open
+      win_caption_draw(w);
+      if (LOWORD(wide) == WA_INACTIVE && GetWindow((HWND)long_, GW_OWNER) != handle) win_panel_leave(w, true);   // a dialog of its own leaves it open
+      win_tell(ZAPP_CHANGED, w->number, 0, NULL);
+      return 0;
+    case WM_MOVE:
+      win_alt = false;
       win_tell(ZAPP_CHANGED, w->number, 0, NULL);
       break;
     case WM_NCACTIVATE:   // all that comes when a click brings forward an app Windows had started behind another
@@ -382,6 +399,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
         win_row_clicked(w, (int32_t)long_);
         return 0;
       }
+      if (wide == 0) win_had(w);
       if (wide == 2) win_tell(ZAPP_RESIZED, w->number, 0, NULL);
       win_tell(ZAPP_CHANGED, w->number, 0, NULL);
       return 0;
@@ -1062,6 +1080,7 @@ static inline void zapp_focus(int32_t window, int32_t view, int32_t on) {
   if (!v) return;
   if (!on) {
     w->wants = -1;
+    w->had = w->handle;
     SetFocus(w->handle);
     return;
   }
