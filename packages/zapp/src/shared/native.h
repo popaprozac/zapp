@@ -26,6 +26,7 @@ double zapp_event_place(void);
 double zapp_event_time(void);
 void zapp_run(void);
 void zapp_stop(void);
+void zapp_start_again(void);   // the app anew, once zapp_run has returned
 void zapp_wake(void);
 void zapp_watch(int32_t descriptor);   // tell ZAPP_AWAKE each time it can be read
 int32_t zapp_active(void);

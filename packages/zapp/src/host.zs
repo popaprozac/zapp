@@ -23,6 +23,10 @@ export trait Host {
   function run(): void;
   // Ends run() after the current event.
   function stop(): void;
+  // Ends run() too, and opens the app again, with nothing of what it was
+  // started with. On Linux run() then never returns. On macOS a program that
+  // isn't in an .app can't be opened again, and goes on.
+  function restart(inout this): void;
   // Runs `run` once on the main thread, after the current event.
   function later(run: @thread(main) () => void): void;
   // Before run(): calls `opened` with each URL the app is asked to open (a
@@ -85,12 +89,20 @@ export trait Host {
   // same folder but on Linux. It may not be there yet; "" to keep nothing.
   function settingsFolder(): String;
   function stateFolder(): String;
+  function locale(): Locale;             // `changed` hears it too, where the system says so
   // The accent of the platform's own controls, in place of the user's; none
   // for the user's. False: the platform has none for a whole app (macOS), so
   // Zapp tints each primary button, slider and segmented control.
   function setAccent(inout this, in accent: Option<Accent>): boolean;
   function cornerRadius(): f32;          // a card's, on this system
   function announce(in message: String): void;   // has a screen reader say it, once it's done speaking
+}
+
+// The user's languages, best first, as web pages name them ("fr-CA"), and none
+// when the system has none; and their region ("CA"), or "".
+export struct Locale {
+  languages: Array<String>;
+  region: String;
 }
 
 // The system's light or dark look, which Adaptive colors follow.

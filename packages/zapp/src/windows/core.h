@@ -485,7 +485,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       win_tell(ZAPP_GLOBAL, 0, (int32_t)wide, NULL);
       return 0;
     case WM_SETTINGCHANGE:
-      if (wide != SPI_SETHIGHCONTRAST && (!long_ || wcscmp((const wchar_t *)long_, L"ImmersiveColorSet"))) break;
+      if (wide != SPI_SETHIGHCONTRAST && (!long_ || (wcscmp((const wchar_t *)long_, L"ImmersiveColorSet") && wcscmp((const wchar_t *)long_, L"intl")))) break;   // "intl": the user's languages or region
       for (int32_t i = 1; i < win_count; i++) {
         if (!win_all[i]) continue;
         win_paint_title(win_all[i]->handle);

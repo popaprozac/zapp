@@ -230,9 +230,20 @@ function run(): i32 {
   const privateBridge = copy bridge;
   const workBridge = copy bridge;
   const glassBridge = bridgeFor(signal("Glass"));
+  // For the button in System. Weak, or the app would hold itself through its window.
+  const own = weak app;
+  const restart: @thread(main) () => void = move (): void => {
+    match (attempt own.upgrade()) {
+      success(live) => {
+        let again = live;
+        again.restart();
+      }
+      failure(error) => {}
+    }
+  };
   allowSeeThroughPages();   // for the glass window's page: a private API on a Mac, so off unless the app asks
   app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(copy bridge), single: true, savePlacement: true }),
+    NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(copy bridge, restart), single: true, savePlacement: true }),
     NamedWindow({ name: "controls", window: (key: String): Window => controlsWindow(), single: true }),
     NamedWindow({ name: "chat", window: (key: String): Window => chatWindow(key) }),   // the key is the chat's room
     NamedWindow({ name: "list", window: (key: String): Window => listWindow() }),

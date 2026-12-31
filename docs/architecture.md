@@ -70,9 +70,10 @@ doesn't compile, so a new platform's work list is the traits, its
 `backend.zs`, and one `@if` re-export line in `target.zs`.
 
 - `Platform` holds calls that need no state of Zapp's: the clipboard, shell,
-  secrets, dialogs, notifications, and window actions by the platform's number for a
-  window (`NSWindow.windowNumber` on macOS). `zapp/clipboard`, `zapp/shell`,
-  `zapp/secrets`, `zapp/dialog`, `zapp/notification`, `zapp/grants`, and `WindowRef` call it.
+  secrets, dialogs, notifications, where folders are, and window actions by the
+  platform's number for a window (`NSWindow.windowNumber` on macOS).
+  `zapp/clipboard`, `zapp/files`, `zapp/shell`, `zapp/secrets`, `zapp/dialog`,
+  `zapp/notification`, `zapp/grants`, and `WindowRef` call it.
   Its types (`ClipboardError`, `ShellError`, `FileFilter`, the dialog
   options, `Notification`, a page's pop-up menu) are declared in
   `platform.zs`, and the public modules export them under the
@@ -393,7 +394,7 @@ opens in the screen's top left corner.
   entry point is `export function main(): i32` in `app.zs`.
 - `App.create()` sets up the AppKit application and a signals `Runtime`,
   and publishes that runtime for as long as the App lives: `zapp`'s free
-  `signal`, `asyncValue`, `memo`, `asyncMemo`, and `effect` make state in it,
+  `signal`, `asyncValue`, `memo`, `asyncMemo`, `effect`, and `watch` make state in it,
   so window-building functions need no runtime parameter. Each takes what the
   `Runtime` method of its name takes.
   `app.runtime()` gives the runtime itself, for `root`, `onCleanup`, and
@@ -409,6 +410,16 @@ opens in the screen's top left corner.
   keeps it running with no windows until `quit`; `AppOptions` holds how the
   app behaves for the whole run, while what it is (id, name, URL schemes)
   is `zapp.json`'s, since the system reads those from the bundle.
+- `app.restart()` quits as `quit` does, asking each window first, and opens the
+  app again: for a setting read only as the app starts. What the app was started
+  with, such as a file, isn't passed on. macOS opens a second copy of the `.app`,
+  and this one ends once that has started; a bare program, as `z run` starts,
+  can't be opened that way, so it logs a line and goes on. On Windows the new
+  copy waits until this one has ended. On Linux the app starts again in the same
+  process, since the desktop runs an app as a service and ends what it started
+  along with it: there `app.run()` doesn't return, and code after it doesn't run.
+  Under `zapp dev` the app exits with code 75 instead, by which `zapp dev` starts
+  it, so `main` has to return what `app.run()` does.
 - `app.onOpenURL((url) => ...)` gets each link with one of `zapp.json`'s
   `app.urlSchemes`, at launch or while the app runs; links that come before
   a handler wait for it, and the app settles after each. `app.onOpenFile((path)
@@ -828,6 +839,18 @@ opens in the screen's top left corner.
   once the app's windows have it too. A page has these from the web
   platform already: `prefers-color-scheme`, focus and blur, and
   `window.screen`.
+- `languages()`, from `"zapp"`, is the user's languages, best first, named as in a
+  page's `navigator.languages` (`"fr-CA"`, `"en-US"`), and `region()` is the
+  region they set (`"CA"`), whose ways of writing dates and numbers they expect
+  whatever the language. Both are tracked. `languages()` is never empty: it's
+  `"en"` when the system has none; `region()` is then `""`. They're what the user
+  chose, not what the app is translated to, so an app picks the first one it has.
+  They come from `Host.locale`, and change while the app runs on macOS and
+  Windows, through `Host.listenSystem`. macOS tells a running app nothing when
+  the user picks another region and keeps the language: that one shows once
+  the app starts again. On Linux they're from the environment (`LANGUAGE`,
+  `LC_ALL`, `LC_MESSAGES` or `LC_TIME`, `LANG`), which stays the same until
+  the user logs in again.
 - Sleep and wake come through `Host.listenSleep`, which is called once, by an
   app that sets a handler for either. macOS tells them through `NSWorkspace`'s
   notification center and Windows with `WM_POWERBROADCAST`. On Linux it is
@@ -2144,6 +2167,18 @@ view.dispose();  // disposes the effect and runs its cleanups
   at the next flush, then at each flush after a dependency changed. Memos are
   brought up to date before an effect reads them, so an effect sees one
   consistent set of values and runs at most once per flush round.
+- `rt.watch(read, heard)` hears changes: `heard(previous, next)` runs after each
+  flush in which what `read` read changed, with both values, and not at the
+  start. An effect also runs at the start, and has no value from before. Only
+  `read`'s reads count; `heard` can read and write anything. It stops with its
+  owner. A `read` of something that's still loading waits, and the first value
+  it gets is where it starts. A write of the same value is heard too, unless the
+  signal or memo has an `equals`:
+
+  ```z
+  const opens = openAtLogin();
+  watch(move () => opens.get(), (previous, next) => console.log(`${previous} to ${next}`));
+  ```
 - Every write notifies. `rt.signal` and `rt.memo` also take an `equals`
   function; a write or recompute equal to the previous value notifies
   nothing. Z structs have no implicit `==`, so equality is opt-in.
@@ -2541,8 +2576,28 @@ only through grants (below).
 - `zapp/shell`: `openURL(address)` opens it in the default app for its scheme
   and refuses text without one; `openPath(path)`, `reveal(path)` (Finder), and
   `trash(path)` refuse a missing file. Each throws `ShellError { message }`.
-- `zapp/files`: `addRecentFile(path)` puts a file first in the app's recent
-  files, `recentFiles()` gives their full paths, newest first and 10 at most, and
+- `zapp/files` says where files go. `dataFolder()`, `cacheFolder()` and
+  `logFolder()` are the app's own, and make the folder when it isn't there; one
+  that can't be made is logged, and writing in it fails. `resourceFolder()` is
+  where the files in `build.resources` are, by the names given there, or the
+  app's own folder in `zapp dev`: read it, don't write in it. `homeFolder()`,
+  `desktopFolder()`, `documentsFolder()` and `downloadsFolder()` are the user's,
+  wherever they moved them. macOS asks the user before an app reads the last
+  three. Each is a full path. Pages have no grant for them.
+
+  | | `dataFolder()` | `cacheFolder()` | `logFolder()` |
+  |---|---|---|---|
+  | macOS | `~/Library/Application Support/<id>` | `~/Library/Caches/<id>` | `~/Library/Logs/<id>` |
+  | Windows | `%LOCALAPPDATA%\<id>` | `%LOCALAPPDATA%\<id>\Cache` | `%LOCALAPPDATA%\<id>\Logs` |
+  | Linux | `$XDG_DATA_HOME/<id>`, or `~/.local/share` | `$XDG_CACHE_HOME/<id>`, or `~/.cache` | `$XDG_STATE_HOME/<id>/logs`, or `~/.local/state` |
+
+  On macOS and Windows the data folder is also where Zapp keeps `settings.json`,
+  `windows.json` and its folders for secrets and web pages, so an app uses other
+  names, and doesn't empty it. On macOS the cache folder has the web pages' cache
+  too: delete files there one by one, not the folder.
+- `zapp/files` also has the app's recent files: `addRecentFile(path)` puts a
+  file first in the list, `recentFiles()` gives their full paths, newest first
+  and 10 at most, and
   `clearRecentFiles()` empties the list. `recentFiles()` read in a view or an
   effect updates it. Zapp adds no file by itself: the app calls `addRecentFile`
   where it has read or written one. The list lasts between runs, without the
@@ -2984,7 +3039,8 @@ in a backend's `private.zs` too.
   change to a `.zs` or `.zx` file or `z.json`, in the app's folder or a path
   dependency, rebuilds and restarts the app while the dev server keeps
   running; an app that fails to build or exits with an error, or a `.zx`
-  mistake, starts again at the next change.
+  mistake, starts again at the next change, and one that calls
+  `app.restart()` at once.
 - `zapp build` makes a macOS app bundle, `build/<name>.app`. It runs
   `build.command`, compiles `.zx` files, then runs `z build --release` while
   it writes the page's types (`zapp.gen.d.ts`, see the Bridge section), and

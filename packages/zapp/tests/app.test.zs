@@ -9,10 +9,10 @@ import { NotReady, Signal } from "signals";
 import { View } from "../src/mount.zs";
 import { Button, Column, Each, Loading, Overlay, Popover, Row, Show, Spacer, Text, WebView } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
-import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Screen, WindowBackground, WindowState } from "../src/host.zs";
+import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Locale, Screen, WindowBackground, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
-import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, memo, schedule, setting, signal } from "../src/zapp.zs";
+import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, languages, memo, region, schedule, setting, signal, watch } from "../src/zapp.zs";
 import { NamedWindow, OpenWindow, TitleBar, Window, WindowRef, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
@@ -763,6 +763,24 @@ test "signal, memo, effect, schedule, and zapp/window's, zapp/screen's and the a
   host.changeScreens(Array<Screen>(testScreen(1, "Built-in", 0, 0, 1440, 900, true), testScreen(2, "Studio Display", 1440, -300, 2560, 1440, false)));
   expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("text 1 = false dark 2");
   host.activate(false);   // no change: nothing redraws
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("");
+  // So are the user's languages and region.
+  const spoken: View = Text({ value: () => {
+    const all = languages();
+    return `${all[0]} of ${all.length} in ${region()}`;
+  } });
+  app.open(Window({ title: () => "Languages", width: 300, height: 200, content: spoken }));
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("text 1 = en-US of 1 in US");
+  const moves = signal("");
+  const rt = app.runtime();
+  const listens = rt.root(move (): void => watch(() => region(), move (previous, next) => moves.set(`${moves.peek()}${previous} to ${next};`)));
+  host.changeLocale(Locale({ languages: Array<String>("fr-CA", "en-US"), region: "US" }));
+  expect(moves.peek()).toEqual("");   // the region is the same
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("text 1 = fr-CA of 2 in US");
+  host.changeLocale(Locale({ languages: Array<String>(), region: "CA" }));
+  expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("text 1 = en of 1 in CA");
+  expect(moves.peek()).toEqual("US to CA;");
+  host.changeLocale(Locale({ languages: Array<String>(), region: "CA" }));
   expect(log.takeStarting(Array<String>("text 1 ="))).toEqual("");
   match (primaryScreen()) {
     some(screen) => expect(screen.name).toEqual("Built-in");

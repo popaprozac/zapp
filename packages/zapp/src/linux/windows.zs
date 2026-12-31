@@ -2,9 +2,11 @@
 @thread(main);
 
 import { build } from "std/build";
+import console from "std/console";
+import fs from "std/fs";
 import math from "std/math";
 import names from "../shared/names.h";
-import { appId, zapp_app_name } from "./app.zs";
+import { appId, executable, zapp_app_name } from "./app.zs";
 import { Key, LinuxView, LinuxWindow, VIEW, desk, later, loadRules, openDesk, presenterOf, say, tell, tellNumber, viewAt, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 import { menuKey, modifiersFrom, showBar } from "./menus.zs";
@@ -15,6 +17,7 @@ export function zapp_start(): void {
   const first = onlyCopy(opened, zapp_come_forward);
   const id = appId();   // how the desktop knows whose windows these are, by the .desktop file with that name
   gnome.g_set_prgname(id == "" ? zapp_app_name() : id);
+  endOldHelpers();
   gnome.adw_init();
   openDesk();
   let all = desk();
@@ -78,6 +81,39 @@ export function zapp_run(): void {
 
 export function zapp_stop(): void {
   gnome.g_main_loop_quit(desk().loop);
+}
+
+// In this process, whose name on D-Bus goes with its connection. A new one
+// would end with this one: the desktop runs an app as a service, and ends all
+// that it started.
+export function zapp_start_again(): void {
+  const own = executable();
+  const gone = " (deleted)";   // a newer version is installed there
+  const path = own.endsWith(gone) ? own.copyBytes(0, own.byteLength - gone.byteLength) : copy own;
+  gnome.g_exec(path);
+  console.log(`${path} couldn't be started again`);
+}
+
+// A web page's helper processes from the run before are still this process's own,
+// and each stays listed after it ends until its end is asked for.
+function endOldHelpers(): void {
+  match (attempt fs.readText("/proc/thread-self/children")) {
+    success(old) => {
+      let id: i32 = 0;
+      let at: usize = 0;
+      while (at < old.byteLength) {   // "2572 2573 ", with a space after each
+        const byte = old.byteAt(at);
+        at = at + 1;
+        if (byte != 32) {
+          id = id * 10 + i32(byte) - 48;
+          continue;
+        }
+        gnome.g_child_watch_add_full(0, id, (process, status) => {});
+        id = 0;
+      }
+    }
+    failure(error) => {}   // a kernel without the list
+  }
 }
 
 export function zapp_wake(): void {

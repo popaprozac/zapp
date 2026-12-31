@@ -5,7 +5,7 @@ import { OnceLifetime } from "std/sync";
 import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame } from "layout";
-import { Accent, Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
+import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { NotificationClick } from "../platform.zs";
 import { Dialogs, publishDialogs } from "./dialog.zs";
@@ -20,7 +20,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { clickOn } from "./notice.zs";
-import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, opensAtLogin, screenName, setOpensAtLogin, settingsFolder, startSystem, stateFolder } from "./system.zs";
+import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, locale, opensAtLogin, screenName, setOpensAtLogin, settingsFolder, startSystem, stateFolder } from "./system.zs";
 import { SharedTray } from "./tray.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -32,7 +32,7 @@ export class SharedHost implements Host {
   constructor() {
     startSystem();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, openedFile: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none, sleeping: Option.none, woke: Option.none, asleep: false });
+    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, openedFile: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none, sleeping: Option.none, woke: Option.none, asleep: false, restarts: false });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
     native.zapp_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
@@ -72,9 +72,16 @@ export class SharedHost implements Host {
       none => {}
     }
     native.zapp_run();
+    if (this.events.restarts) native.zapp_start_again();
   }
 
   function stop(): void {
+    native.zapp_stop();
+  }
+
+  function restart(inout this): void {
+    let events = this.events;
+    events.restarts = true;
     native.zapp_stop();
   }
 
@@ -209,6 +216,10 @@ export class SharedHost implements Host {
     return stateFolder();
   }
 
+  function locale(): Locale {
+    return locale();
+  }
+
   function highContrast(): boolean {
     return native.zapp_contrast() != 0;
   }
@@ -278,6 +289,7 @@ internal class Events {
   sleeping: Option<@thread(main) () => void>;   // listenSleep's, as the next
   woke: Option<@thread(main) () => void>;
   asleep: boolean;
+  restarts: boolean;   // the app starts again once run()'s loop has ended
 
   // 1 to refuse what's about to happen.
   function heard(kind: i32, number: i32, view: i32): i32 {

@@ -90,6 +90,9 @@ declare module "gnome.h" {
   export function g_app_launch_context_get_startup_notify_id(in context: _, in info: _ | null, in files: _ | null): _ | null { deinit g_free; }
   export function g_ascii_strdown(in str: _, len: _): _ { deinit g_free; }
   export function g_ascii_strtod(in text: _, end: null): _;
+  export function g_child_watch_add_full(priority: _, pid: _, move function: _, data: _, notify: _): _ {
+    callback function { context data; deinit notify; thread caller; invoked repeatedly; type (pid: _, wait_status: _, data: _) => _; }
+  }
   export function g_date_time_format(in datetime: _, in format: _): _ | null { deinit g_free; }
   export function g_date_time_get_day_of_month(in datetime: _): _;
   export function g_date_time_get_month(in datetime: _): _;
@@ -112,6 +115,7 @@ declare module "gnome.h" {
   export function g_dbus_method_invocation_return_value(move invocation: _, in parameters: _ | null): _;
   export function g_error_get_code(in error: _): _;
   export function g_error_get_text(in error: _): _ { borrowed; }
+  export function g_exec(in path: _): _;
   export function g_file_delete(in file: _, cancellable: null, error: null): _;
   export function g_file_get_path(in file: _): _ | null { deinit g_free; }
   export function g_file_icon_new(in file: _): _ { owned; }

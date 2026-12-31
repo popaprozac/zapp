@@ -3,7 +3,8 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { App } from "../src/zapp.zs";
-import { addRecentFile, nameOf, recentFiles } from "../src/files.zs";
+import { downloadsFolder, logFolder, resourceFolder } from "../src/files.zs";
+import { addRecentFile, nameOf, recentFiles } from "../src/recent.zs";
 import { buildMenu } from "../src/macos/menu.zs";
 import { Menu, MenuItem } from "../src/menu.zs";
 import { Log, RecordingHost } from "./recording.zs";
@@ -102,4 +103,16 @@ test "a file's name is what follows its last slash, Windows' too" {
   expect(nameOf("/Users/me/A note.txt")).toEqual("A note.txt");
   expect(nameOf("C:\\Users\\me\\A note.txt")).toEqual("A note.txt");
   expect(nameOf("alone.txt")).toEqual("alone.txt");
+}
+
+@thread(main)
+test "the app's folders are full paths, and its own are there once asked for" {
+  const logs = logFolder();
+  expect(logs.startsWith("/") && logs.contains("/Library/Logs/")).toEqual(true);
+  expect(fs.isDirectory(logs)).toEqual(true);
+  expect(logFolder()).toEqual(logs);
+  try fs.delete(logs);   // fails unless it's empty
+  expect(downloadsFolder().endsWith("/Downloads")).toEqual(true);
+  const shipped = resourceFolder();
+  expect(fs.isDirectory(shipped)).toEqual(true);   // no bundle: the working folder
 }

@@ -1,0 +1,4 @@
+declare module "folders.h" {
+  // No token means the user the app runs as.
+  export function SHGetKnownFolderPath(rfid: _, dwFlags: _, hToken: null): _;
+}

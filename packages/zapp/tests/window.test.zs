@@ -2099,7 +2099,7 @@ test "a pane's limits set how far AppKit lets the user drag it and whether they 
 // An App over a RecordingHost, here for AppKit's run loop, where an ask
 // resumes.
 @thread(main)
-test "onCloseRequest keeps a window open until it answers, for a close, a quit and the Dock's Quit" {
+test "onCloseRequest keeps a window open until it answers, for a close, a quit, the Dock's Quit and a restart" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let app = App.withHost(host);
@@ -2141,12 +2141,18 @@ test "onCloseRequest keeps a window open until it answers, for a close, a quit a
   app.quit(0);
   asked.answer(true);
   expect(log.take()).toEqual("stop");
+  app.restart();
+  asked.answer(false);
+  expect(log.take()).toEqual("");
+  app.restart();
+  asked.answer(true);
+  expect(log.take()).toEqual("restart");
   // A yes to the close button closes it, without asking again, and onClosed
   // runs once.
   expect(host.windows[0].requestClose()).toEqual(false);
   asked.answer(true);
   expect(log.take()).toEqual("destroy\nrelease");
-  expect(asked.senders.length).toEqual(6);
+  expect(asked.senders.length).toEqual(8);
   host.runLater();
   expect(closes.peek()).toEqual(1);
 }

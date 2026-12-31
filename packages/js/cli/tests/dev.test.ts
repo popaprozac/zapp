@@ -237,6 +237,17 @@ test("a change in a path dependency outside the app's folder restarts it too", a
   }
 });
 
+test("an app that restarts itself starts again at once, with the same dev server", async () => {
+  app("bun server.ts", `echo "in $ZAPP_DEV_FOLDER, dev server says $(curl -s $ZAPP_DEV_URL)"; ${counted("exit 75")}`);
+  const lines: string[] = [];
+  const code = await dev(folder, { lsregister: lsregister(), codesign: codesign(), log: (line) => lines.push(line) });
+  expect(code).toBe(0);
+  expect(lines.filter((line) => line === `[app] in ${folder}, dev server says ok`).length).toBe(2);
+  expect(lines).toContain("[dev] the app restarts itself");
+  expect(lines).toContain("[app] run 2");
+  expect(lines.filter((line) => line.includes("Local:")).length).toBe(1);
+});
+
 test("an app that fails to build starts again at the next change", async () => {
   app("bun server.ts", counted("exit 3"));
   const lines: string[] = [];

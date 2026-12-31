@@ -93,12 +93,13 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 - **Commands**: the page calls Z functions, one as a task it can cancel, and
   waits for a full name Z loads for the picked person (Nobody fails). The
   native half shows the same value with `Async`.
-- **System**: `appActive()`, `appearance()`, `allScreens()` and a count of
-  `app.onWake`, which update as you switch apps, change the appearance, plug in
-  a display, or sleep the Mac, a made-up password to save, read back after
-  quitting, and delete, and the last `kitchensink://` link opened. The
-  page copies to and pastes from the Mac's clipboard, and has links that open
-  in the browser.
+- **System**: `appActive()`, `appearance()`, `allScreens()`, `languages()`,
+  `region()` and a count of `app.onWake`, which update as you switch apps,
+  change the appearance, plug in a display, change your languages, or sleep the
+  Mac, the app's folders, a button that restarts the app, a made-up password to
+  save, read back after quitting, and delete, and the last `kitchensink://`
+  link opened. The page copies to and pastes from the Mac's clipboard, and has
+  links that open in the browser.
 - **Web View**: Reload, Back, Forward, and Read, which runs a script in the
   page and shows the JSON it returns, all through a `WebViewRef`; the page's
   zoom; and the page in windows with stores of their own. The page counts its

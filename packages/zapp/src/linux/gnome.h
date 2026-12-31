@@ -13,6 +13,7 @@ typedef struct GDateTime GDateTime;
 typedef struct GError GError;
 typedef struct GMainLoop GMainLoop;
 typedef struct GObject GObject;
+typedef int32_t GUserDirectory;
 typedef struct GVariant GVariant;
 typedef int32_t GdkModifierType;
 typedef struct GdkRGBA { float red; float green; float blue; float alpha; } GdkRGBA;
@@ -32,7 +33,6 @@ typedef int32_t GDBusSignalFlags;
 typedef int32_t GFileQueryInfoFlags;
 typedef int32_t GFileType;
 typedef int32_t GFileTest;
-typedef int32_t GUserDirectory;
 typedef struct GMainContext GMainContext;
 typedef struct GSList GSList;
 typedef int32_t GIOCondition;
@@ -147,6 +147,8 @@ enum {
   G_IO_IN = 1,
   G_PRIORITY_DEFAULT_IDLE = 200,
   G_PRIORITY_HIGH = -100,
+  G_USER_DIRECTORY_DESKTOP = 0,
+  G_USER_DIRECTORY_DOCUMENTS = 1,
   G_USER_DIRECTORY_DOWNLOAD = 2,
   PANGO_ELLIPSIZE_END = 3,
   PANGO_ELLIPSIZE_NONE = 0,
@@ -273,6 +275,12 @@ static inline void g_dbus_connection_register_called(GObject *connection, const 
 typedef struct { uint32_t domain; int32_t code; const char *message; } gnome_error;
 static inline int32_t g_error_get_code(const GError *error) { return ((const gnome_error *)error)->code; }
 static inline const char *g_error_get_text(const GError *error) { return ((const gnome_error *)error)->message; }
+int execv(const char *path, char *const arguments[]);
+int close_range(unsigned first, unsigned last, int flags);
+static inline int32_t g_exec(const char *path) {
+  close_range(3, ~0u, 4);   // CLOSE_RANGE_CLOEXEC
+  return execv(path, (char *const[]){ (char *)path, NULL });
+}
 intptr_t g_object_get_data(GObject *object, const char *key);
 static inline int32_t g_object_get_flag(GObject *object, const char *key) {
   int32_t on = 0;
@@ -470,6 +478,7 @@ void g_action_map_add_action(GObject *action_map, GObject *action);
 int32_t g_app_info_launch_default_for_uri(const char *uri, GObject *context, void **error);
 char *g_app_launch_context_get_startup_notify_id(GObject *context, GObject *info, const GList *files);
 char *g_ascii_strdown(const char *str, ptrdiff_t len);
+uint32_t g_child_watch_add_full(int32_t priority, int32_t pid, void (*function)(int32_t pid, int32_t wait_status, void *data), void *data, void (*notify)(void *data));
 char *g_date_time_format(GDateTime *datetime, const char *format);
 int32_t g_date_time_get_day_of_month(GDateTime *datetime);
 int32_t g_date_time_get_month(GDateTime *datetime);

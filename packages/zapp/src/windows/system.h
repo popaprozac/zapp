@@ -64,7 +64,12 @@ static inline int32_t zapp_exists(const char *path) {
 }
 static inline int32_t zapp_open_path(const char *path) {
   wchar_t *full = win_path(path);
-  bool opened = (INT_PTR)ShellExecuteW(NULL, NULL, full, NULL, NULL, SW_SHOWNORMAL) > 32;
+  // The very item: given the path of a folder, Windows starts a program of the
+  // same name beside it, as with notes and notes.exe.
+  LPITEMIDLIST item = ILCreateFromPathW(full);
+  SHELLEXECUTEINFOW what = { .cbSize = sizeof what, .fMask = SEE_MASK_IDLIST | SEE_MASK_FLAG_NO_UI, .lpIDList = item, .nShow = SW_SHOWNORMAL };
+  bool opened = item && ShellExecuteExW(&what);
+  ILFree(item);
   free(full);
   return opened;
 }

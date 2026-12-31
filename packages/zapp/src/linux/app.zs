@@ -2,6 +2,7 @@
 
 import { build } from "std/build";
 import fs from "std/fs";
+import { Folder } from "../platform.zs";
 import gnome from "./gnome.h";
 
 internal function executable(): String {
@@ -49,6 +50,26 @@ export function zapp_settings_folder(): String {
 
 export function zapp_state_folder(): String {
   return `${String.from(gnome.g_get_user_state_dir())}/${ownName()}`;
+}
+
+export function folderAt(which: Folder): String {
+  return match (which) {
+    data => `${String.from(gnome.g_get_user_data_dir())}/${ownName()}`;
+    cache => `${String.from(gnome.g_get_user_cache_dir())}/${ownName()}`;
+    log => `${zapp_state_folder()}/logs`;
+    resources => zapp_folder();
+    home => String.from(gnome.g_get_home_dir());
+    desktop => known(gnome.G_USER_DIRECTORY_DESKTOP);
+    documents => known(gnome.G_USER_DIRECTORY_DOCUMENTS);
+    downloads => known(gnome.G_USER_DIRECTORY_DOWNLOAD);
+  };
+}
+
+// By the name the user's language gives it, or their home where they have none,
+// as on a computer without a desktop.
+function known(which: gnome.GUserDirectory): String {
+  const path = gnome.g_get_user_special_dir(which);
+  return path == null ? String.from(gnome.g_get_home_dir()) : String.from(path);
 }
 
 internal function ownName(): String {

@@ -3,20 +3,23 @@
 // menu bar), unless its Info.plist says LSUIElement, as zapp.json's
 // app.dock false writes.
 
+import { TaskScope } from "std/async";
 import objc from "std/objc";
 import { thread } from "std/thread";
 import UN from "UserNotifications/UserNotifications.h";
 import WebKit from "WebKit/WebKit.h";
-import { Accent, Appearance, Host, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
-import { NotificationClick } from "../platform.zs";
+import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
+import { Folder, NotificationClick } from "../platform.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { addFontFile } from "./font.zs";
 import { HotKeys } from "./hotkey.zs";
 import { launchedAtLogin, opensAtLogin, setOpensAtLogin } from "./login.zs";
 import { NativeMenu, buildMenu, installMenuBar } from "./menu.zs";
 import { NotificationEvents, listen as listenToNotifications } from "./notification.zs";
+import { bundleResources } from "./page.zs";
 import { AppearanceWatch, appearance as currentAppearance, screens as allScreens, watchAppearance } from "./screen.zs";
 import { MacTray } from "./tray.zs";
+import { startAnother } from "./updates.zs";
 import { MacWindow } from "./views.zs";
 
 @thread(main)
@@ -29,12 +32,15 @@ export class MacHost implements Host {
   private dockMenu: Option<NativeMenu>;   // its connections run the items
   private hotKeys: HotKeys;   // registers nothing until set
   // listenSystem's and listenSleep's, which the centers keep calling. shortcut:
-  // three fields, since Z can't yet put an objc.Object a method returns in an
+  // four fields, since Z can't yet put an objc.Object a method returns in an
   // Array; one Array once it can.
   private sleepObserver: objc.Object | null;
   private wakeObserver: objc.Object | null;
   private contrastObserver: objc.Object | null;
+  private localeObserver: objc.Object | null;
   private appearanceWatch: Option<AppearanceWatch>;   // listenSystem's
+  private starting: TaskScope;   // restart()'s work
+  private restarts: boolean;     // it has begun
 
   constructor() {
     this.bar = Option.none;
@@ -47,7 +53,10 @@ export class MacHost implements Host {
     this.sleepObserver = null;
     this.wakeObserver = null;
     this.contrastObserver = null;
+    this.localeObserver = null;
     this.appearanceWatch = Option.none;
+    this.starting = new TaskScope();
+    this.restarts = false;
     // A bare executable, as z build makes, has no Dock icon until this.
     const application = WebKit.NSApplication.sharedApplication;
     if (!agentApp()) application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
@@ -73,6 +82,28 @@ export class MacHost implements Host {
 
   function stop(): void {
     stopRunning();
+  }
+
+  // The new copy first: macOS answers from its own threads, which this one
+  // has to be there for.
+  function restart(inout this): void {
+    if (this.restarts) return;
+    this.restarts = true;
+    const waits = weak this;
+    const opens: @thread(main) async () => void = async move (): void => {
+      if (await startAnother()) {
+        stopRunning();
+        return;
+      }
+      match (attempt waits.upgrade()) {
+        success(host) => {
+          let live = host;
+          live.restarts = false;
+        }
+        failure(error) => {}
+      }
+    };
+    this.starting.schedule(thread.main, async move (): void => await opens());
   }
 
   function later(run: @thread(main) () => void): void {
@@ -119,6 +150,8 @@ export class MacHost implements Host {
     const workspace = WebKit.NSWorkspace.sharedWorkspace.notificationCenter;
     const contrasts = changed;
     this.contrastObserver = workspace.addObserverForName(WebKit.NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => contrasts());
+    const places = changed;
+    this.localeObserver = WebKit.NSNotificationCenter.defaultCenter.addObserverForName(WebKit.NSCurrentLocaleDidChangeNotification, object: null, queue: queue, usingBlock: move (note: WebKit.NSNotification): void => places());
     this.appearanceWatch = Option.some(watchAppearance(changed));
   }
 
@@ -166,6 +199,23 @@ export class MacHost implements Host {
 
   function stateFolder(): String {
     return dataFolder();
+  }
+
+  // Not NSLocale.currentLocale's language, which is one the bundle names: the
+  // user's own, whatever the app is translated to.
+  function locale(): Locale {
+    let languages = Array<String>();
+    const all = WebKit.NSLocale.preferredLanguages;
+    let index: usize = 0;
+    while (index < all.count) {
+      const language = all.objectAtIndex(index);
+      if (language instanceof WebKit.NSString) {
+        const name: String = language;
+        languages.push(name);
+      }
+      index = index + 1;
+    }
+    return Locale({ languages: languages, region: WebKit.NSLocale.currentLocale.regionCode ?? "" });
   }
 
   function highContrast(): boolean {
@@ -258,6 +308,26 @@ export class MacHost implements Host {
 internal function dataFolder(): String {
   const home: String = WebKit.NSHomeDirectory();
   return `${home}/Library/Application Support/${ownName()}`;
+}
+
+@thread(main)
+internal function folderAt(which: Folder): String {
+  const home: String = WebKit.NSHomeDirectory();
+  return match (which) {
+    data => dataFolder();
+    cache => `${home}/Library/Caches/${ownName()}`;
+    log => `${home}/Library/Logs/${ownName()}`;
+    resources => bundleResources() ?? workingFolder();   // `z run` makes no bundle
+    home => copy home;
+    desktop => `${home}/Desktop`;
+    documents => `${home}/Documents`;
+    downloads => `${home}/Downloads`;
+  };
+}
+
+@thread(main)
+function workingFolder(): String {
+  return WebKit.NSFileManager.defaultManager.currentDirectoryPath;
 }
 
 // What the app's files and secrets are by: its bundle's id, or the program's

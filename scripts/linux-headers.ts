@@ -274,6 +274,12 @@ static inline void gdk_surface_take_no_input(GObject *surface) {
 }`,
     "(in surface: _): _;",
   ],
+  // execv's list of texts, which Z can't make. It returns only when it failed.
+  // Files that WebKit and the desktop left open for the next program close first.
+  g_exec: [
+    "int execv(const char *path, char *const arguments[]);\nint close_range(unsigned first, unsigned last, int flags);\nstatic inline int32_t g_exec(const char *path) {\n  close_range(3, ~0u, 4);   // CLOSE_RANGE_CLOEXEC\n  return execv(path, (char *const[]){ (char *)path, NULL });\n}",
+    "(in path: _): _;",
+  ],
   // Cairo has no .gir file with its functions.
   cairo_arc: ["void cairo_arc(cairo_t *cairo, double x, double y, double radius, double from, double to);", "(in cairo: _, x: _, y: _, radius: _, from: _, to: _): _;"],
   cairo_fill: ["void cairo_fill(cairo_t *cairo);", "(in cairo: _): _;"],

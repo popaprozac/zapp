@@ -5,6 +5,7 @@ import { expect } from "std/test";
 import { Accent, Adaptive, Color, Font, Rgb, SystemFont, TextStyle } from "../src/host.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
 import { accentLook, iconLook, textLook } from "../src/linux/look.zs";
+import { languagesIn, regionIn } from "../src/linux/languages.zs";
 import { actionIn, busName, noticeOf, objectPath, plain, portalNotice, quoted, quotedList } from "../src/linux/notice.zs";
 import { badgeText } from "../src/linux/words.zs";
 
@@ -77,4 +78,23 @@ test "a dock's badge is a whole number" {
   expect(badgeText("99+")).toEqual("");
   expect(badgeText("-1")).toEqual("");
   expect(badgeText("9223372036854775808")).toEqual("");   // more than a dock can hold
+}
+
+function joined(all: Array<String>): String {
+  let text = "";
+  for (const each of all) {
+    text = text == "" ? copy each : `${text}, ${each}`;
+  }
+  return text;
+}
+
+test "the desktop's languages are named as web pages name them" {
+  expect(joined(languagesIn("fr_CA:fr:en"))).toEqual("fr-CA, fr, en");
+  expect(joined(languagesIn("fr_CA.UTF-8"))).toEqual("fr-CA");
+  expect(joined(languagesIn("sr_RS.UTF-8@latin:sr_RS@latin:de_DE@euro"))).toEqual("sr-Latn-RS, de-DE");
+  expect(joined(languagesIn("uz@cyrillic"))).toEqual("uz-Cyrl");
+  expect(joined(languagesIn("C.UTF-8:POSIX"))).toEqual("");
+  expect(joined(languagesIn(""))).toEqual("");
+  expect(regionIn("fr_CA.UTF-8")).toEqual("CA");
+  expect(regionIn("C.UTF-8")).toEqual("");
 }

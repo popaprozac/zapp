@@ -58,6 +58,18 @@ export { setBehind, setThrough } from "../windows/behind.zs";
 export { zapp_behind as setBehind, zapp_through as setThrough } from "../linux/native.zs";
 
 @if(target.windows)
+export { folderAt } from "../windows/folders.zs";
+
+@if(target.linux)
+export { folderAt } from "../linux/app.zs";
+
+@if(target.windows)
+export { locale } from "../windows/languages.zs";
+
+@if(target.linux)
+export { locale } from "../linux/languages.zs";
+
+@if(target.windows)
 export { noticeOf } from "../windows/toast.zs";
 
 @if(target.linux)
