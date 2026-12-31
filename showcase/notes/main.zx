@@ -6,7 +6,7 @@
 import { Align, Insets, Length, Style } from "layout";
 import { App, Async, Box, Button, ButtonKind, Color, Column, Font, Icon, ImageSource, List, Progress, ProgressKind, Row, Show, Text, TextStyle, View, signal } from "zapp";
 import { MessageOptions } from "zapp/dialog";
-import { Sidebar, Toolbar, ToolbarButton, ToolbarItem, Window, WindowRef } from "zapp/window";
+import { Sidebar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, Window, WindowRef } from "zapp/window";
 import { Note } from "./note.zs";
 import { Notes } from "./notes.zs";
 import { NotePage } from "./page.zs";
@@ -131,12 +131,18 @@ function run(): i32 {
         sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
         content: Array<ToolbarItem>(
           ToolbarItem.flexibleSpace,
+          ToolbarItem.search(ToolbarSearch({ value: notes.query, placeholder: () => "Search Notes" })),
           ToolbarItem.button(ToolbarButton({ label: () => "Choose Folder", icon: () => ImageSource.icon(Icon.folder), onPress: move (): void => notes.choose(window) })),
         ),
       })}
     >
       <Sidebar minWidth={180} maxWidth={360}>
-        <List<Note> items={notes.list} key={(in note) => copy note.file} rowHeight={48} selection={notes.picked}>
+        <Show when={notes.missing() != ""}>
+          <Column style={{ padding: Insets.axes(24, 8) }}>
+            <Text color={Color.secondaryLabel} value={`No notes have “${notes.missing()}”`} />
+          </Column>
+        </Show>
+        <List<Note> items={notes.listed()} key={(in note) => copy note.file} rowHeight={48} selection={notes.picked}>
           {note => noteRow(note)}
         </List>
       </Sidebar>

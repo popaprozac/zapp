@@ -9,6 +9,7 @@ import { OpenDialogOptions } from "zapp/dialog";
 import { documentsFolder } from "zapp/files";
 import { WindowRef } from "zapp/window";
 import { Note, Saved, readNotes, saveNote, withChange } from "./note.zs";
+import { Found, find } from "./search.zs";
 
 // What's open beside the list.
 export struct Open {
@@ -33,6 +34,8 @@ export class Notes {
   folder: Signal<String>;           // remembered between runs; "" until the user chooses one
   loaded: AsyncMemo<Array<Note>>;   // the notes in the folder, once they're read
   list: Signal<Array<Note>>;        // the same, and what saves have changed since
+  query: Signal<String>;            // the search field's text
+  found: Signal<Found>;             // what the list shows: every note, or the last search's
   picked: Signal<Option<String>>;   // the list's selection; `open` follows once the last note is saved
   open: Signal<Open>;
   problem: Signal<String>;          // why the last choice or save didn't work, or ""
@@ -49,13 +52,26 @@ export class Notes {
     const folder = setting("folder", "");
     const loaded = memo(move () => folder.get(), load);
     const list = signal(Array<Note>());
+    const query = signal("");
+    const search = memo(move (): Search => Search({ notes: list.get(), query: query.get() }), run);
+    const found = signal(Found({ query: "", notes: Array<Note>() }));
     const picked = signal(Option<String>.none);
+    const open = signal(nothing("", ""));
     const notes = new Notes({
-      folder: folder, loaded: loaded, list: list, picked: picked,
-      open: signal(nothing("", "")), problem: signal(""), conflict: signal(""), page: new WebViewRef(),
+      folder: folder, loaded: loaded, list: list, query: query, found: found, picked: picked,
+      open: open, problem: signal(""), conflict: signal(""), page: new WebViewRef(),
       drafts: Array<Draft>(), newest: 0, changes: 0, opening: false, saving: false,
     });
     effect(move (): void throws NotReady => list.set(try loaded.get()));
+    // While a search runs, the list keeps what the one before it found.
+    effect(move (): void throws NotReady => found.set(try search.get()));
+    // A search without the open note takes away its row, and the selection
+    // with it. The note stays open, and is picked again once its row is back.
+    effect(move (): void => {
+      const { file } = open.get();
+      const shown = found.get();
+      if ((picked.get() ?? "") == "" && has(shown.notes, file)) picked.set(Option.some(file));
+    });
     watch(move () => picked.get(), move (before, now): void => schedule(async move (): void => await notes.follow()));
     return notes;
   }
@@ -68,6 +84,17 @@ export class Notes {
       if (note.file == open.file) return copy note.title;
     }
     return "";
+  }
+
+  function listed(): Array<Note> {
+    const found = this.found.get();
+    return copy found.notes;
+  }
+
+  // What the user searched for, when no note has it, or "".
+  function missing(): String {
+    const found = this.found.get();
+    return found.notes.length == 0 ? copy found.query : "";
   }
 
   // Why the open note can't be shown, or "".
@@ -109,11 +136,12 @@ export class Notes {
     this.picked.set(Option<String>.none);
     this.open.set(nothing("", ""));
     this.list.set(Array<Note>());
+    this.query.set("");
     this.folder.set(path);
   }
 
   // Opens the picked note once the one before it is saved. One that can't be
-  // saved stays open and picked.
+  // saved stays open and picked. With none picked, the open one stays too.
   private async function follow(): void {
     const notes = this;
     if (notes.opening) return;   // the run under way sees the new pick
@@ -122,14 +150,11 @@ export class Notes {
     while (!done) {
       const file = this.picked.get() ?? "";
       const open = this.open.get();
-      if (file == open.file) {
+      if (file == "" || file == open.file) {
         done = true;
       } else if ((await this.settle()) != "") {
         const stays = this.open.get();
         this.picked.set(stays.file == "" ? Option<String>.none : Option.some(copy stays.file));
-        done = true;
-      } else if (file == "") {
-        this.open.set(nothing("", ""));
         done = true;
       } else {
         const folder = this.folder.get();
@@ -270,6 +295,13 @@ export class Notes {
   }
 }
 
+function has(in notes: Array<Note>, in file: String): boolean {
+  for (const note of notes) {
+    if (note.file == file) return true;
+  }
+  return false;
+}
+
 function nothing(file: String, problem: String): Open {
   return Open({ file: file, note: 0, problem: problem });
 }
@@ -289,4 +321,16 @@ async function load(folder: String): Array<Note> throws NotReady {
 async function read(path: String): String throws String {
   const worker = thread.spawn(move (): String throws String => { return try fs.readText(path); });
   return try await worker;
+}
+
+struct Search {
+  notes: Array<Note>;
+  query: String;
+}
+
+// Typing never waits for a search, and a newer one drops this one's answer.
+@thread(main)
+async function run(search: Search): Found throws NotReady {
+  const worker = thread.spawn(move (): Found => find(search.notes, search.query));
+  return await worker;
 }

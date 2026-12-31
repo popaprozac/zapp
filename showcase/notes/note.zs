@@ -10,6 +10,14 @@ export struct Note {
   file: String;      // its name in the folder, such as "Kyoto.md"
   title: String;     // its first line
   preview: String;   // the next line, or why the file can't be read
+  body: Body;
+}
+
+// A note's text, kept in memory so a search reads no files. It never changes,
+// so copies of a Note share it, on any thread.
+export class Body {
+  readonly text: String;
+  readonly lower: String;   // see lowerCase()
 }
 
 // The notes in `folder`, by file name. Not the ones in folders inside it.
@@ -26,7 +34,7 @@ export function readNotes(folder: String): Array<Note> throws String {
 function noteIn(in folder: String, in file: String): Note {
   match (attempt fs.readText(`${folder}/${file}`)) {
     success(text) => return describe(file, text);
-    failure(problem) => return Note({ file: copy file, title: nameOf(file), preview: `Can't be read: ${problem}` });
+    failure(problem) => return Note({ file: copy file, title: nameOf(file), preview: `Can't be read: ${problem}`, body: bodyOf("") });
   }
 }
 
@@ -128,10 +136,31 @@ export function describe(in file: String, in text: String): Note {
   for (const line of lines) {
     const said = withoutMarks(line);
     if (said == "") continue;
-    if (title != "") return Note({ file: copy file, title: title, preview: said });
+    if (title != "") return Note({ file: copy file, title: title, preview: said, body: bodyOf(text) });
     title = said;
   }
-  return Note({ file: copy file, title: title == "" ? nameOf(file) : title, preview: "" });
+  return Note({ file: copy file, title: title == "" ? nameOf(file) : title, preview: "", body: bodyOf(text) });
+}
+
+function bodyOf(in text: String): Body {
+  return new Body({ text: copy text, lower: lowerCase(text) });
+}
+
+// `text` with A to Z in lower case. Every byte keeps its place, so what's found
+// in this is at the same place in `text`.
+// shortcut: É and é stay different letters; use Unicode's case folding once Z has it.
+export function lowerCase(in text: String): String {
+  let bytes = Array<u8>();
+  let at: usize = 0;
+  while (at < text.byteLength) {
+    const byte = text.byteAt(at);
+    bytes.push(byte >= 65 && byte <= 90 ? byte + 32 : byte);
+    at = at + 1;
+  }
+  return match (attempt String.fromBytes(bytes)) {
+    success(lower) => lower;
+    failure(_) => copy text;   // never: only ASCII letters changed
+  };
 }
 
 function nameOf(in file: String): String {
@@ -139,7 +168,7 @@ function nameOf(in file: String): String {
 }
 
 // "## Packing " is "Packing". "#packing" is a tag, not a heading, and stays.
-function withoutMarks(in line: String): String {
+export function withoutMarks(in line: String): String {
   const text = trimmed(line, 0);
   let marks: usize = 0;
   while (marks < text.byteLength && text.byteAt(marks) == 35) {   // "#"
@@ -151,7 +180,7 @@ function withoutMarks(in line: String): String {
 }
 
 // `text` after its first `skip` bytes, without the spaces around it.
-function trimmed(in text: String, skip: usize): String {
+export function trimmed(in text: String, skip: usize): String {
   let start = skip;
   let end = text.byteLength;
   while (start < end && isSpace(text.byteAt(start))) {
