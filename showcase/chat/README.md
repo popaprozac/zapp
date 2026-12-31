@@ -41,7 +41,8 @@ zapp dev
 The server listens on this computer only, on port 47800, and lets only a Zapp
 page connect. It keeps nothing: each start makes new messages.
 
-The tests:
+The tests, once `zapp dev` or `zapp build` has run, since the first needs the
+`main.zs` they make:
 
 ```sh
 z test tests/chat.test.zs
