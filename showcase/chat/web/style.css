@@ -19,7 +19,9 @@ body {
 
 main {
   flex: 1;
+  position: relative;
   overflow-y: auto;
+  overflow-anchor: none;   /* app.ts holds the reader's place, on every system */
   outline: none;
 }
 
@@ -40,6 +42,7 @@ ol {
 }
 
 .message {
+  position: relative;
   display: grid;
   grid-template-columns: 6em minmax(0, 1fr) auto;
   gap: 16px;
@@ -109,8 +112,106 @@ time {
   background: none;
 }
 
+.edited {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.reactions button {
+  padding: 1px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 99px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: none;
+}
+
+.reactions [aria-pressed="true"] {
+  border-color: var(--ink);
+  font-weight: 600;
+}
+
+/* Over the time, for the row the pointer or the keyboard is on. */
+.actions {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  opacity: 0;
+}
+
+.message:hover .actions,
+.actions:focus-within {
+  opacity: 1;
+}
+
+.actions button,
+#emoji button {
+  padding: 2px 8px;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+}
+
+.actions button:hover,
+#emoji button:hover {
+  background: var(--rule);
+}
+
+.offline .actions {
+  visibility: hidden;
+}
+
+.offline .reactions {
+  pointer-events: none;
+}
+
+#down {
+  position: fixed;
+  right: 24px;
+  bottom: 16px;
+  padding: 6px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 99px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: var(--paper);
+}
+
+.offline #down {
+  bottom: 60px;
+}
+
+#emoji {
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  color: inherit;
+  background: var(--paper);
+}
+
+#emoji button {
+  font-size: 18px;
+}
+
 .day {
-  margin-top: 28px;
+  grid-column: 1 / -1;
+  margin-top: 16px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--rule);
   font-size: 13px;

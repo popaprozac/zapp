@@ -1,6 +1,6 @@
 // The connection to the server. The rest of the page knows only connect(), so
 // it can move into Z without changing anything else.
-import { PORT, type Post, type ServerEvent } from "../protocol.ts";
+import { PORT, type Ask, type ServerEvent } from "../protocol.ts";
 
 export interface Listener {
   heard(event: ServerEvent): void;
@@ -8,7 +8,7 @@ export interface Listener {
 }
 
 export interface Connection {
-  send(post: Post): void;
+  send(ask: Ask): void;
 }
 
 export function connect(listener: Listener): Connection {
@@ -16,8 +16,8 @@ export function connect(listener: Listener): Connection {
   socket.onmessage = ({ data }) => listener.heard(JSON.parse(data));
   socket.onclose = () => listener.lost();
   return {
-    send(post) {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(post));
+    send(ask) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(ask));
       else listener.lost();   // a closed socket drops what it's given without a word
     },
   };
