@@ -1,7 +1,7 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
-import { Button, Color, Column, Font, List, Pressable, Row, Show, Spacer, Text, TextStyle, View, signal } from "zapp";
+import { Button, Color, Column, Font, Key, KeyPress, List, Pressable, Row, Show, Spacer, Text, TextStyle, View, signal } from "zapp";
 import { Window } from "zapp/window";
 import { Signal } from "signals";
 
@@ -85,6 +85,25 @@ function loving(in all: Array<Track>, id: i32): Array<Track> {
   return changed;
 }
 
+// Space loves the selected tracks, and Delete or Backspace removes them. The
+// list gets every other key.
+function listKey(in press: KeyPress, all: Signal<Array<Track>>, picked: Signal<Array<String>>): boolean {
+  const keys = picked.get();
+  if (keys.length == 0 || press.command || press.option) return false;
+  const now = all.get();
+  if (press.key == Key.space) {
+    let changed = Array<Track>();
+    for (const track of now) {
+      changed.push(Track({ id: track.id, title: copy track.title, note: copy track.note, loved: isIn(in track, in keys) ? !track.loved : track.loved }));
+    }
+    all.set(changed);
+    return true;
+  }
+  if (press.key != Key.delete && press.key != Key.forwardDelete) return false;
+  all.set(without(in now, in keys));
+  return true;
+}
+
 function isIn(in track: Track, in keys: Array<String>): boolean {
   const own = `${track.id}`;
   for (const key of keys) {
@@ -123,7 +142,7 @@ function trackRow(track: @thread(main) () => Track, all: Signal<Array<Track>>): 
           />
         </Show>
       </Column>
-      <Pressable onPress={all.update(move (in now) => loving(in now, id))} label="Love">
+      <Pressable onPress={all.update(move (in now) => loving(in now, id))} label="Love" tooltip="Love this track">
         {state => (
           <Text
             value={(): String => {
@@ -146,7 +165,7 @@ function summary(in keys: Array<String>, in opened: String): String {
 // A native list of 10,000 tracks, each row as tall as what's in it, with only
 // the rows on screen made. Shift and Command (Control on Windows and Linux)
 // select several, a double click or Return opens one, and a row drags to a new
-// place.
+// place. listKey has the keys of its own.
 export function listWindow(): Window {
   const all = signal(tracks(10000));
   const picked = signal(Array<String>());
@@ -160,6 +179,7 @@ export function listWindow(): Window {
           selections={picked}
           onOpen={(in key) => opened.set(copy key)}
           onMove={(index, to) => all.set(moving(all.get(), index, to))}
+          onKey={(in press) => listKey(in press, all, picked)}
         >
           {track => trackRow(track, all)}
         </List>
@@ -179,6 +199,7 @@ export function listWindow(): Window {
               const now = all.get();
               all.set(without(in now, in keys));
             }}
+            tooltip="Or press Delete"
           >
             Remove
           </Button>
@@ -188,6 +209,7 @@ export function listWindow(): Window {
               const now = all.get();
               all.set(toTop(in now, in keys));
             }}
+            tooltip="Moves the selected tracks to the top"
           >
             To top
           </Button>
@@ -197,6 +219,7 @@ export function listWindow(): Window {
               const now = all.get();
               all.set(noting(in now, in keys));
             }}
+            tooltip="Adds a note, which makes the row taller"
           >
             Note
           </Button>
