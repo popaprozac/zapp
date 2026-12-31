@@ -489,7 +489,11 @@ opens in the screen's top left corner.
   - On Windows the badge is a small icon the app draws over the button, in the
     user's accent color: two characters, "99+" for a number over 99, and a plain
     dot for a longer text. Windows' own badges are only for apps with a package
-    identity. The items are the "Tasks" of the button's jump list. Windows keeps
+    identity. While the taskbar's icons are small, Windows 11 shows a small dot
+    of its own in place of any app's badge, so the number is gone, and the dot
+    blinks at each change. Its setting is "Show smaller app icons", which starts
+    as "When taskbar is full".
+    The items are the "Tasks" of the button's jump list. Windows keeps
     them, for a pinned app that isn't running too, and one starts the app's .exe
     with `--item`, the item's place and its title; that copy hands them to the
     one that runs, or becomes it. An item whose title changed since does
