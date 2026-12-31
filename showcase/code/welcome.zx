@@ -1,0 +1,104 @@
+@thread(main);
+
+// What fills the window while no file is open: a few lines of code with the
+// words left out, how to open a file, and those opened last.
+import { delay } from "std/time";
+import { Align, Insets, Length, Style } from "layout";
+import { Box, Button, ButtonKind, Color, Column, Each, Enter, Font, Pressable, PressState, Row, Show, SystemFont, Text, TextStyle, View, animate, schedule, signal } from "zapp";
+import { homeFolder, recentFiles } from "zapp/files";
+import { Editors } from "./editors.zs";
+import { endOf, folderOf, nameOf } from "./files.zs";
+import { call, ink, keyword, number, paper, quiet, spring, string, type } from "./look.zs";
+
+export struct WelcomeProps {
+  editors: Editors;
+}
+
+export function Welcome(props: WelcomeProps): View {
+  const { editors } = move props;
+  return (
+    <Column
+      style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets.all(32), gap: 10, alignX: Align.center, alignY: Align.center }}
+      box={{ background: paper() }}
+    >
+      {drawing()}
+      <Text font={Font.text(TextStyle.title)} color={ink()}>Open a file to start</Text>
+      <Text color={quiet()}>Or drop some here</Text>
+      <Row style={{ padding: Insets.axes(0, 8) }}>
+        <Button kind={ButtonKind.primary} onPress={editors.choose()}>Open Files…</Button>
+      </Row>
+      <Column style={{ width: Length.fixed(320) }}>
+        <Each<String> items={last()} key={(in path: String) => copy path}>
+          {(path) => recent(editors, path())}
+        </Each>
+      </Column>
+    </Column>
+  );
+}
+
+function last(): Array<String> {
+  const all = recentFiles();
+  let few = Array<String>();
+  for (const path of all) {
+    if (few.length < 5) few.push(copy path);
+  }
+  return few;
+}
+
+function recent(editors: Editors, path: String): View {
+  const name = nameOf(path);
+  const label = copy name;
+  const home = homeFolder();
+  const folder = folderOf(path, home);
+  const end = endOf(folder);
+  return (
+    <Pressable
+      label={`Open ${label}`}
+      tooltip={`${folder}`}
+      onPress={editors.open(Array<String>(copy path))}
+      style={{ width: Length.grow(1), height: Length.fixed(30), padding: Insets.axes(10, 0), alignY: Align.center }}
+      box={(state: PressState) => Box({
+        background: state.hovered() ? Color.fill : Color.clear,
+        radius: 7,
+        opacity: state.pressed() ? 0.6 : 1,
+      })}
+    >
+      {(state: PressState) => (
+        <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
+          <Text lines={1} color={ink()}>{name}</Text>
+          <Text lines={1} style={{ width: Length.grow(1) }} font={Font.system(SystemFont({ size: 11 }))} color={quiet()}>{end}</Text>
+        </Row>
+      )}
+    </Pressable>
+  );
+}
+
+// Its lines come in one after another.
+function drawing(): View {
+  const lines = signal(0);
+  schedule(async move (): void => {
+    let next = 1;
+    while (next < 6) {
+      await delay(70);
+      animate(() => lines.set(next), spring());
+      next = next + 1;
+    }
+  });
+  return (
+    <Column style={{ width: Length.fixed(180), height: Length.fixed(96), gap: 9 }}>
+      <Show when={lines.get() > 0} enter={{ opacity: 0, x: -14 }}>{codeLine(0, Array<View>(word(keyword(), 30), word(call(), 52), word(quiet(), 16)))}</Show>
+      <Show when={lines.get() > 1} enter={{ opacity: 0, x: -14 }}>{codeLine(18, Array<View>(word(keyword(), 24), word(ink(), 34), word(string(), 58)))}</Show>
+      <Show when={lines.get() > 2} enter={{ opacity: 0, x: -14 }}>{codeLine(18, Array<View>(word(type(), 44), word(number(), 18)))}</Show>
+      <Show when={lines.get() > 3} enter={{ opacity: 0, x: -14 }}>{codeLine(18, Array<View>(word(keyword(), 32), word(call(), 46), word(ink(), 20)))}</Show>
+      <Show when={lines.get() > 4} enter={{ opacity: 0, x: -14 }}>{codeLine(0, Array<View>(word(quiet(), 10)))}</Show>
+    </Column>
+  );
+}
+
+function codeLine(indent: f32, words: Array<View>): View {
+  return <Row style={{ height: Length.fixed(8), padding: Insets({ left: indent }), gap: 7 }} children={words} />;
+}
+
+function word(color: Color, width: f32): View {
+  return <Row style={{ width: Length.fixed(width), height: Length.fixed(8) }} box={{ background: color, radius: 4 }} />;
+}

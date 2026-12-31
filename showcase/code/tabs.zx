@@ -1,0 +1,156 @@
+@thread(main);
+
+// The open files along the window's top edge, where its title would be. The
+// part with no tabs moves the window. It's as tall as macOS makes a title bar,
+// so its middle is the middle of the window's buttons.
+import { target } from "std/target";
+import { Align, Insets, Length, Style } from "layout";
+import { Border, Box, Color, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, SystemFont, Text, View, effect, signal } from "zapp";
+import { MenuItem } from "zapp/menu";
+import { Editors, Tab } from "./editors.zs";
+import { frame, ink, lamp, line, paper, quiet, spring } from "./look.zs";
+
+const widest: f32 = 200;   // a tab, which gives way when there are many
+const tall: f32 = 26;
+
+export struct TabRowProps {
+  editors: Editors;
+  startsAt: @thread(main) () => f32;   // past the window's buttons, when they are over it
+  children: Array<View>;               // before the tabs
+}
+
+export function TabRow(props: TabRowProps): View {
+  const { editors, startsAt, children } = move props;
+  return (
+    <Row
+      style={{ width: Length.grow(1), height: Length.fixed(32), padding: Insets({ left: startsAt(), right: target.macos ? 10 : 190 }), gap: 4, alignY: Align.center }}
+      box={{ background: frame() }}
+    >
+      <Row children={children} />
+      <Overlay style={{ width: Length.grow(1), height: Length.fixed(tall) }}>
+        {highlight(editors)}
+        <Row style={{ width: Length.grow(1), height: Length.grow(1) }}>
+          <Each<Tab> items={editors.tabs} key={(in tab: Tab) => `${tab.file}`} enter={{ opacity: 0, x: -12 }}>
+            {(tab) => tabView(editors, tab)}
+          </Each>
+        </Row>
+      </Overlay>
+    </Row>
+  );
+}
+
+// Under the tab that shows. It's laid out like the tabs, with as much space
+// before it as they take, so it slides along when another one shows.
+function highlight(editors: Editors): View {
+  return (
+    <Row style={{ width: Length.grow(1), height: Length.grow(1) }}>
+      {space(move () => editors.before())}
+      <Row
+        style={{ width: Length.grow(1), maxWidth: widest, height: Length.grow(1) }}
+        box={{ background: paper(), border: Border({ width: 1, color: line() }), radius: 8, opacity: editors.shown.get() == 0 ? 0 : 1 }}
+      />
+      {space(move () => editors.after())}
+    </Row>
+  );
+}
+
+function space(tabs: @thread(main) () => usize): View {
+  return <Row style={{ width: Length.grow(f32(tabs())), maxWidth: widest * f32(tabs()) }} />;
+}
+
+function tabView(editors: Editors, tab: @thread(main) () => Tab): View {
+  const { file, name, folder } = tab();
+  const label = copy name;
+  const over = signal(false);
+  return (
+    <Overlay style={{ width: Length.grow(1), maxWidth: widest, height: Length.grow(1), alignX: Align.end, alignY: Align.center }}>
+      <Pressable
+        label={(): String => {
+          const { unsaved } = tab();
+          return unsaved ? `${label}, not saved` : copy label;
+        }}
+        tooltip={`${folder}`}
+        onPress={editors.press(file)}
+        contextMenu={(): Array<MenuItem> => tabMenu(editors, file)}
+        style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets({ left: 12, right: 28 }), alignY: Align.center }}
+        box={(state: PressState) => Box({
+          background: state.hovered() && editors.shown.get() != file ? Color.fill : Color.clear,
+          radius: 8,
+        })}
+      >
+        {(state: PressState) => {
+          effect(move (): void => over.set(state.hovered()));
+          return <Text lines={1} font={Font.system(SystemFont({ size: 12 }))} color={editors.shown.get() == file ? ink() : quiet()}>{name}</Text>;
+        }}
+      </Pressable>
+      <UnsavedDot unsaved={(): boolean => {
+        const { unsaved } = tab();
+        return unsaved && !over.get();
+      }} />
+      <Pressable
+        label="Close"
+        tooltip="Close"
+        onPress={editors.close(file)}
+        style={{ width: Length.fixed(18), height: Length.fixed(18), alignX: Align.center, alignY: Align.center }}
+        box={(state: PressState) => Box({
+          x: -6,
+          background: state.hovered() ? Color.fill : Color.clear,
+          radius: 5,
+          opacity: over.get() || state.hovered() || state.focused() ? 1 : 0,
+        })}
+      >
+        {(state: PressState) => <Image source={ImageSource.icon(Icon.close)} color={quiet()} font={Font.system(SystemFont({ size: 9 }))} />}
+      </Pressable>
+    </Overlay>
+  );
+}
+
+function tabMenu(editors: Editors, file: i32): Array<MenuItem> {
+  return Array<MenuItem>(
+    MenuItem.item({ title: () => "Close", onSelect: move () => editors.close(file) }),
+    MenuItem.item({ title: () => target.macos ? "Show in Finder" : "Show in Folder", onSelect: move () => editors.reveal(file) })
+  );
+}
+
+export struct UnsavedDotProps {
+  unsaved: @thread(main) () => boolean;
+}
+
+// Lit while a file isn't saved.
+export function UnsavedDot(props: UnsavedDotProps): View {
+  const { unsaved } = move props;
+  return (
+    <Row style={{ width: Length.fixed(18), height: Length.fixed(18), alignX: Align.center, alignY: Align.center }} box={{ x: -6 }}>
+      <Row
+        style={{ width: Length.fixed(7), height: Length.fixed(7) }}
+        box={{ background: lamp(), radius: 3.5, opacity: unsaved() ? 1 : 0, scale: unsaved() ? 1 : 0.2, transition: spring() }}
+      />
+    </Row>
+  );
+}
+
+export struct IconButtonProps {
+  icon: Icon;
+  label: String;
+  onPress: @thread(main) () => void;
+}
+
+export function IconButton(props: IconButtonProps): View {
+  const { icon, label, onPress } = move props;
+  const hint = copy label;
+  return (
+    <Pressable
+      label={label}
+      tooltip={hint}
+      onPress={onPress()}
+      style={{ width: Length.fixed(30), height: Length.fixed(tall), alignX: Align.center, alignY: Align.center }}
+      box={(state: PressState) => Box({
+        background: state.hovered() ? Color.fill : Color.clear,
+        radius: 8,
+        opacity: state.pressed() ? 0.6 : 1,
+      })}
+    >
+      {(state: PressState) => <Image source={ImageSource.icon(icon)} color={quiet()} font={Font.system(SystemFont({ size: 14 }))} />}
+    </Pressable>
+  );
+}
