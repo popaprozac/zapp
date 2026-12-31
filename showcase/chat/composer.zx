@@ -1,0 +1,37 @@
+@thread(main);
+
+// The message box under the open room. Return sends.
+import { Align, Insets, Length, Style } from "layout";
+import { Button, ButtonKind, Row, TextField, View } from "zapp";
+import { Chat } from "./chat.zs";
+
+export struct ComposerProps {
+  chat: Chat;
+}
+
+function send(chat: Chat): void {
+  let state = chat;
+  state.send();
+}
+
+export function Composer(props: ComposerProps): View {
+  const chat = props.chat;
+  return (
+    <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(12), alignY: Align.center }}>
+      <TextField
+        value={chat.draft}
+        label={(): String => {
+          const { name } = chat.open.get();
+          return `Message to ${name}`;
+        }}
+        placeholder={(): String => {
+          const { name } = chat.open.get();
+          return name == "" ? "" : `Message ${name}`;
+        }}
+        enabled={chat.picked.get() != ""}
+        onSubmit={send(chat)}
+      />
+      <Button kind={ButtonKind.primary} enabled={chat.canSend()} onPress={send(chat)}>Send</Button>
+    </Row>
+  );
+}

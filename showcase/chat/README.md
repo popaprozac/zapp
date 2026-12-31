@@ -1,23 +1,29 @@
 # Chat
 
 A chat app over a small demo server, where a few made-up people fix up an old
-ferry and talk about it. The toolbar is native and the messages are a page. It
-shows one room, read only so far.
+ferry and talk about it. The sidebar, the toolbar and the message box are
+native, and the messages are a page.
 
 - **New messages** appear as they arrive. At the bottom, the newest one stays in
   view; scroll up, and your place stays where it is.
+- **Pick a room or a person** in the sidebar. The others count what you haven't
+  read, and a dot says who's online. Each keeps what you typed and didn't send.
+- **Send a message** with Return. People who are online answer.
 - **Stop the server**: the page says it isn't connected. Start it again and
-  press Reconnect in the toolbar.
+  press Reconnect in the toolbar. A message that wasn't sent stays, with Try
+  again and Discard; one that did arrive isn't sent twice.
 
 The page also holds the WebSocket to the server, since Z has no networking yet.
-It passes each event to Z and draws only what Z's signals say, so Z has all the
+It passes each event to Z, sends what Z gives it, and draws only what Z's signals say, so Z has all the
 state. Message text is shown as text, never as HTML.
 
 | File | What it is |
 |---|---|
-| `protocol.ts` | What the server sends, for the server and the page. |
-| `chat.zs` | The state: the rooms, their messages, the open room, and what changes them. It has the structs in `protocol.ts` too. |
+| `protocol.ts` | What the server and the app send each other. |
+| `chat.zs` | The state: the rooms and people, their messages, what's unread and what's waiting to be sent. It has the structs in `protocol.ts` too. |
 | `main.zx` | The window and its toolbar. |
+| `places.zx` | The sidebar, `<Places>`. |
+| `composer.zx` | The message box, `<Composer>`. |
 | `page.zx` | The open room, `<ChatPage>`: the page with its bridge. |
 | `web/` | The page: `app.ts` draws the messages, and `connection.ts` is the only file that knows about the WebSocket. |
 | `server/` | The demo server: `server.ts` answers the app, and `world.ts` has the people and what they say. |

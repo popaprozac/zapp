@@ -1,0 +1,87 @@
+@thread(main);
+
+// The sidebar: the rooms, and the people to write to, with what's unread.
+import { Align, Insets, Length, Style } from "layout";
+import { Box, Color, Column, Font, List, Row, Show, Spacer, Text, TextStyle, View } from "zapp";
+import { Badge } from "zapp/components";
+import { Chat, Place } from "./chat.zs";
+
+const ROW: f32 = 28;
+
+export struct PlacesProps {
+  chat: Chat;
+}
+
+export function Places(props: PlacesProps): View {
+  const chat = props.chat;
+  const rooms = chat.groups;
+  return (
+    <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
+      {heading("Rooms")}
+      <List<Place>
+        items={rooms}
+        key={(in place) => copy place.id}
+        rowHeight={ROW}
+        selection={chat.groupRow}
+        style={(): Style => {
+          const all = rooms.get();
+          return Style({ width: Length.grow(1), height: Length.fixed(ROW * f32(all.length)) });
+        }}
+      >
+        {place => placeRow(place, false)}
+      </List>
+      {heading("People")}
+      <List<Place> items={chat.people} key={(in place) => copy place.id} rowHeight={ROW} selection={chat.personRow}>
+        {place => placeRow(place, true)}
+      </List>
+    </Column>
+  );
+}
+
+function heading(title: String): View {
+  return (
+    <Row style={{ width: Length.grow(1), padding: Insets({ left: 16, right: 16, top: 12, bottom: 4 }) }}>
+      <Text font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>{copy title}</Text>
+    </Row>
+  );
+}
+
+function placeRow(place: @thread(main) () => Place, person: boolean): View {
+  return (
+    <Row style={{ padding: Insets.axes(12, 0), gap: 8, alignY: Align.center }}>
+      <Show when={person}>
+        <Row
+          style={{ width: Length.fixed(8), height: Length.fixed(8) }}
+          box={(): Box => {
+            const { online } = place();
+            return Box({ background: online ? Color.success : Color.fill, radius: 99 });
+          }}
+        />
+      </Show>
+      <Text
+        color={(): Color => {
+          const { online } = place();
+          return online ? Color.label : Color.secondaryLabel;
+        }}
+        value={(): String => {
+          const current = place();
+          return copy current.name;
+        }}
+      />
+      <Spacer />
+      <Show
+        when={(): boolean => {
+          const { unread } = place();
+          return unread > 0;
+        }}
+      >
+        <Badge
+          text={(): String => {
+            const { unread } = place();
+            return unread > 99 ? "99+" : `${unread}`;
+          }}
+        />
+      </Show>
+    </Row>
+  );
+}
