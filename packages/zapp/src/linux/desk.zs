@@ -382,7 +382,7 @@ internal function loadRules(): void {
   sheet.append(".zapp-area{padding:8px 0 0 8px;}.zapp-bare,.zapp-bare>text{min-height:0;padding:0;background:none;border:none;box-shadow:none;outline:none;}.zapp-bare:disabled{filter:none;}");
   sheet.append("entry.zapp-bare>text,textview.zapp-bare{padding:var(--zapp-inside);}");   // not on the entry, whose padding takes no click
   sheet.append("entry.zapp-bare>image{margin:0 8px 0 0;}");   // a password's eye, inside the box
-  sheet.append("window.zapp-clear,window.zapp-clear>*{background:transparent;}");
+  sheet.append("window.zapp-clear,window.zapp-clear>*{background:transparent;}window.zapp-clear,window.zapp-clear:backdrop{box-shadow:none;outline:none;}");
   // The theme's for a window that isn't in front, reaching 1 px further: GNOME
   // looks again for the window under the mouse when one's size changes, and not
   // when only its input region does.

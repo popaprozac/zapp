@@ -73,6 +73,7 @@ typedef void (*win_caption_listener)(void *context, int32_t window, int32_t left
 #include "../shared/native.h"
 HRESULT DCompositionCreateDevice(IUnknown *dxgiDevice, const IID *const iid, void **dcompositionDevice);
 static inline int32_t win_look(HWND window, int32_t what, int32_t value) { return DwmSetWindowAttribute(window, (DWORD)what, &value, sizeof value); }
+static inline int32_t win_bare(int32_t window) { win_window *w = win_find(window); return w && w->title == ZAPP_BARE; }
 static inline HWND win_caption_window(int32_t window) { win_window *w = win_find(window); return w ? w->caption : NULL; }
 static inline void win_caption_listen(win_caption_listener listener, void *context, void (*drop)(void *context)) {
   (void)drop;   // it listens until the process ends
@@ -98,5 +99,6 @@ HWND win_caption_window(int32_t window);
 void win_caption_listen(win_caption_listener listener, void *context, void (*drop)(void *context));
 void win_caption_again(int32_t window);
 int32_t win_look(HWND window, int32_t what, int32_t value);
+int32_t win_bare(int32_t window);
 void win_backs(int32_t window, int32_t on);
 #endif

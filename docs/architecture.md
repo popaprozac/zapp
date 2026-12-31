@@ -770,9 +770,11 @@ opens in the screen's top left corner.
   `blurred` and a material; with `TitleBar.hidden` they reach the top. A plain
   color isn't one of these: it's the content's own `box`. A clear window takes
   clicks everywhere, also where you see through it, until `clickThrough`; that
-  one needs a way to turn it off that isn't in the window. On a Mac a clear
-  window has no shadow, since AppKit would draw one around each letter; its
-  content can have its own (`Box`'s `shadow`). A page paints its own background;
+  one needs a way to turn it off that isn't in the window. A clear window has
+  no shadow or border: AppKit would draw the shadow around each letter, and
+  Windows and GTK around the whole window, showing its size. On Windows only
+  one with `TitleBar.none` loses them, since a title bar's buttons go with them.
+  Its content can have its own shadow (`Box`'s `shadow`). A page paints its own background;
   see `WebView`'s `background`.
 
   On Windows a window that is given a `background` is made without a picture of

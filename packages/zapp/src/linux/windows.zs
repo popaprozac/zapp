@@ -290,7 +290,11 @@ function keyTyped(number: i32, presenter: i32, value: u32, code: u32, state: i32
       window.down = code;
       if (presenterOf(in found, view) != presenter) return 0;
       match (viewIn(in found, view)) {
-        some(own) => { if (own.kind == names.ZAPP_WEB || own.composes) return 0; }
+        some(own) => {
+          if (own.composes) return 0;
+          if (presenter < 0 && shortcutRan(in found, keyAt(value, code), modifiersFrom(state))) return 1;
+          if (own.kind == names.ZAPP_WEB) return 0;
+        }
         none => return 0;
       }
       let all = desk();
@@ -307,17 +311,22 @@ function keyTyped(number: i32, presenter: i32, value: u32, code: u32, state: i32
   }
 }
 
+function shortcutRan(in window: LinuxWindow, key: i32, modifiers: i32): boolean {
+  let index: usize = 0;
+  while (index < window.keys.length) {
+    const own = window.keys[index];
+    if (own.key == key && own.modifiers == modifiers && tell(names.ZAPP_SHORTCUT, window.number, i32(index), "") != 0) return true;
+    index = index + 1;
+  }
+  return false;
+}
+
 function keyPressed(number: i32, value: u32, code: u32, state: i32): i32 {
   const key = keyAt(value, code);
   const modifiers = modifiersFrom(state);
   match (windowAt(number)) {
     some(window) => {
-      let index: usize = 0;
-      while (index < window.keys.length) {
-        const own = window.keys[index];
-        if (own.key == key && own.modifiers == modifiers && tell(names.ZAPP_SHORTCUT, number, i32(index), "") != 0) return 1;
-        index = index + 1;
-      }
+      if (viewOf(number) < 0 && shortcutRan(in window, key, modifiers)) return 1;   // else keyTyped asked
       if (menuKey(key, modifiers)) return 1;
       if (key == gnome.GDK_KEY_Return && modifiers == 0) {
         tell(names.ZAPP_DEFAULT, number, presenterOf(in window, viewOf(number)), "");
@@ -454,11 +463,28 @@ export function zapp_title_bar(number: i32, kind: i32): void {
 function moves(number: i32, in root: gnome.GObject): void {
   const click = gnome.gtk_gesture_click_new();
   gnome.gtk_gesture_click_on_pressed(click, move (self, times, x, y) => {
-    if (!holds(number, y)) return;
+    if (!holds(number, y) || holdsView(number)) return;
     if (times == 2) zapp_title_press(number);
     else zapp_drag(number);
   });
   gnome.gtk_widget_add_controller(root, move click);
+}
+
+// Whether the mouse holds a pressable, which heard of the press before this.
+function holdsView(number: i32): boolean {
+  match (windowAt(number)) {
+    some(window) => {
+      const views = copy window.views;
+      for (const view of views) {
+        match (view) {
+          some(own) => { if ((own.side & names.ZAPP_DOWN) != 0) return true; }
+          none => {}
+        }
+      }
+      return false;
+    }
+    none => return false;
+  }
 }
 
 function holds(number: i32, y: f64): boolean {
