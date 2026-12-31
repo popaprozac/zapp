@@ -88,6 +88,38 @@ export struct Queue {
     this.startFirst(now);
   }
 
+  // At the end of the queue.
+  function add(inout this, title: String, minutes: i32): void {
+    let id: i32 = 1;
+    for (const task of this.tasks) {
+      if (task.id >= id) id = task.id + 1;
+    }
+    this.tasks.push(newTask(id, title, minutes));
+  }
+
+  // Another length gives the task all of it again; another title alone leaves
+  // its time as it is.
+  function change(inout this, id: i32, title: String, minutes: i32, now: i64): void {
+    let index: usize = 0;
+    while (index < this.tasks.length) {
+      if (this.tasks[index].id == id) {
+        this.tasks[index].title = copy title;
+        if (this.tasks[index].minutes != minutes) {
+          this.tasks[index].minutes = minutes;
+          this.tasks[index].left = i64(minutes) * minute;
+          if (id == this.current && this.runs()) this.endsAt = now + i64(minutes) * minute;
+        }
+      }
+      index = index + 1;
+    }
+  }
+
+  // The current one leaves as if it were done.
+  function remove(inout this, id: i32, now: i64): void {
+    if (id == this.current) this.done(now);
+    else this.tasks = this.without(id);
+  }
+
   // For a queue read from a file, which someone may have edited: a current task
   // it doesn't hold would leave nothing to press.
   function mend(inout this): void {
@@ -118,7 +150,7 @@ export struct Queue {
     }
   }
 
-  private function holds(id: i32): boolean {
+  function holds(id: i32): boolean {
     for (const task of this.tasks) {
       if (task.id == id) return true;
     }
@@ -141,4 +173,28 @@ export function newTask(id: i32, title: String, minutes: i32): Task {
 export function clock(left: i64): String {
   const rest = left % 60;
   return `${left / 60}:${rest < 10 ? "0" : ""}${rest}`;
+}
+
+// What someone typed as a length: 1 to 999 minutes, or 0 when it isn't one.
+export function minutesOf(text: String): i32 {
+  if (text.byteLength == 0 || text.byteLength > 3) return 0;
+  let minutes: i32 = 0;
+  let index: usize = 0;
+  while (index < text.byteLength) {
+    const digit = text.byteAt(index);
+    if (digit < 48 || digit > 57) return 0;
+    minutes = minutes * 10 + i32(digit) - 48;
+    index = index + 1;
+  }
+  return minutes;
+}
+
+// Whether there's more to a title than spaces.
+export function isTitle(text: String): boolean {
+  let index: usize = 0;
+  while (index < text.byteLength) {
+    if (text.byteAt(index) != 32) return true;
+    index = index + 1;
+  }
+  return false;
 }

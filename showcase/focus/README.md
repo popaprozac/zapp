@@ -8,6 +8,11 @@ The countdown keeps the time a task ends, so it's right after the computer
 slept. When a task's time is up, its card waits for **Done** or five more
 minutes. **Skip** sends it to the end of the queue with the time it has left.
 
+**Add a task** opens a card for its title and length. Pressing a task's title in
+the queue opens the same card to change or delete it. Return saves, and Esc
+cancels. The panel shows four tasks of the queue; the pile at the bottom counts
+the rest, and pressing it shows the next four.
+
 The queue is saved as it changes, and a running task goes on while the app is
 closed. The first tasks are samples.
 
@@ -28,6 +33,7 @@ window; the button in the panel's corner closes it.
 - `main.zx`: the window, a little larger than the panel, and the panel.
 - `card.zx`: a card. It's one view in the queue and raised, so starting it
   moves, straightens and grows that view instead of swapping it for another.
+- `editor.zx`: the card that adds or changes a task.
 - `queue.zs`: the rules, as plain values with no views and no clock.
   `z test tests/queue.test.zs` tests them.
 - `deck.zs`: the queue as signals the cards read, animated. `setting()` saves it.

@@ -1,6 +1,6 @@
 import json from "std/json";
 import { expect } from "std/test";
-import { Queue, Task, clock, minute, newTask, none } from "../queue.zs";
+import { Queue, Task, clock, isTitle, minute, minutesOf, newTask, none } from "../queue.zs";
 
 const noon: i64 = 1800000000;
 
@@ -185,4 +185,63 @@ test "the clock pads its seconds" {
   expect(clock(61)).toEqual("1:01");
   expect(clock(59)).toEqual("0:59");
   expect(clock(0)).toEqual("0:00");
+}
+
+test "a new task goes to the end with an id of its own, and starts nothing" {
+  let queue = sample();
+  queue.start(3, noon);
+  queue.done(noon);
+  queue.add("Plants", 15);
+  expect(order(in queue)).toEqual("123");
+  expect(queue.left(3, noon)).toEqual(15 * minute);
+  expect(queue.current).toEqual(1);
+  let empty = Queue({ tasks: Array<Task>() });
+  empty.add("First", 10);
+  expect(order(in empty)).toEqual("1");
+  expect(empty.current).toEqual(none);
+}
+
+test "a new title leaves the time a task has left, and a new length gives it all of it" {
+  let queue = sample();
+  queue.start(1, noon);
+  queue.start(2, noon + 5 * minute);
+  queue.change(1, "Opening", 25, noon);
+  expect(queue.tasks[0].title).toEqual("Opening");
+  expect(queue.left(1, noon)).toEqual(20 * minute);
+  queue.change(1, "Opening", 50, noon);
+  expect(queue.left(1, noon)).toEqual(50 * minute);
+}
+
+test "a new length for a running task counts from now" {
+  let queue = sample();
+  queue.start(2, noon);
+  queue.change(2, "Sam", 25, noon + 4 * minute);
+  expect(queue.left(2, noon + 5 * minute)).toEqual(24 * minute);
+}
+
+test "a removed task leaves the current one alone" {
+  let queue = sample();
+  queue.start(2, noon);
+  queue.remove(1, noon);
+  expect(order(in queue)).toEqual("23");
+  expect(queue.current).toEqual(2);
+  queue.remove(2, noon);
+  expect(order(in queue)).toEqual("3");
+  expect(queue.current).toEqual(3);
+}
+
+test "a length is 1 to 999 minutes" {
+  expect(minutesOf("25")).toEqual(25);
+  expect(minutesOf("999")).toEqual(999);
+  expect(minutesOf("0")).toEqual(0);
+  expect(minutesOf("")).toEqual(0);
+  expect(minutesOf("1000")).toEqual(0);
+  expect(minutesOf("-5")).toEqual(0);
+  expect(minutesOf("1h")).toEqual(0);
+}
+
+test "spaces aren't a title" {
+  expect(isTitle("")).toEqual(false);
+  expect(isTitle("  ")).toEqual(false);
+  expect(isTitle(" a")).toEqual(true);
 }

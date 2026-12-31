@@ -9,7 +9,7 @@ import { Task, clock, minute } from "./queue.zs";
 import { edge, ink, onInk, sheet, tilt } from "./look.zs";
 
 export const cardWidth: f32 = 244;
-const raisedHeight: f32 = 128;
+export const raisedHeight: f32 = 128;
 const rowHeight: f32 = 44;
 const rowGap: f32 = 10;
 
@@ -19,12 +19,12 @@ export struct CardProps {
   panelTop: f32;
 }
 
+// What's in the queue can't be pressed while the editor is open: it's over some
+// of it, and clicks go through its paper.
 export function Card(props: CardProps): View {
   const { deck, task, panelTop } = move props;
-  const { id, title, minutes } = move task;
-  const startLabel = `Start ${title}`;
-  // The keyboard starts here, and not on what closes the app.
-  const focused = signal(deck.isFirst(id));
+  const id = task.id;
+  const focused = signal(deck.takesFocus(id));
   return (
     <Column
       style={{
@@ -46,13 +46,30 @@ export function Card(props: CardProps): View {
       })}
     >
       <Row style={{ width: Length.grow(1), height: Length.fixed(22), gap: 8, alignY: Align.center }}>
-        <Text lines={1} font={Font.text(TextStyle.headline)}>{title}</Text>
-        <Spacer />
-        <Text lines={1} font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>{lengthOf(deck, id, minutes)}</Text>
+        <Show when={!deck.isRaised(id)}>
+          <Pressable
+            label={`Edit ${deck.titleOf(id)}`}
+            onPress={deck.edit(id)}
+            enabled={!deck.editor.get()}
+            style={{ width: Length.grow(1) }}
+            box={(state: PressState) => Box({
+              border: Border({ width: state.focused() ? 2 : 0, color: ink() }),
+              radius: 4,
+              opacity: state.pressed() ? 0.6 : 1,
+            })}
+          >
+            {(state: PressState) => <Text lines={1} font={Font.text(TextStyle.headline)}>{deck.titleOf(id)}</Text>}
+          </Pressable>
+        </Show>
+        <Show when={deck.isRaised(id)}>
+          <Text lines={1} font={Font.text(TextStyle.headline)} style={{ width: Length.grow(1) }}>{deck.titleOf(id)}</Text>
+        </Show>
+        <Text lines={1} font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>{lengthOf(deck, id)}</Text>
         <Show when={!deck.isRaised(id)} enter={{ opacity: 0 }}>
           <Pressable
-            label={startLabel}
+            label={`Start ${deck.titleOf(id)}`}
             onPress={deck.start(id)}
+            enabled={!deck.editor.get()}
             focused={focused}
             style={{ width: Length.fixed(22), height: Length.fixed(22), alignX: Align.center, alignY: Align.center }}
             box={(state: PressState) => Box({
@@ -91,7 +108,7 @@ export function Card(props: CardProps): View {
 // Half above the panel's edge while its time runs, a quarter while it's paused,
 // when the queue makes room for it.
 @thread(main)
-function topOf(deck: Deck, id: i32, panelTop: f32): f32 {
+export function topOf(deck: Deck, id: i32, panelTop: f32): f32 {
   const paused = deck.isPaused();
   if (deck.isRaised(id)) return panelTop - (paused ? raisedHeight / 4 : raisedHeight / 2);
   const room: f32 = paused ? raisedHeight / 4 : 0;
@@ -101,10 +118,10 @@ function topOf(deck: Deck, id: i32, panelTop: f32): f32 {
 // In the queue, the minutes a task still has, one begun counting whole; raised,
 // beside its countdown, the ones it was given.
 @thread(main)
-function lengthOf(deck: Deck, id: i32, minutes: i32): String {
+function lengthOf(deck: Deck, id: i32): String {
   const left = deck.left(id);
   if (left == 0) return "Time's up";
-  return deck.isRaised(id) ? `${minutes} min` : `${(left + minute - 1) / minute} min`;
+  return deck.isRaised(id) ? `${deck.lengthOf(id)} min` : `${(left + minute - 1) / minute} min`;
 }
 
 // Beside the time: quieter than the two below it.
@@ -127,7 +144,7 @@ function smallButton(title: String, label: String, press: @thread(main) () => vo
 }
 
 // Its title is as wide as it is, so a longer one isn't cut short as it grows.
-function paperButton(title: @thread(main) () => String, filled: boolean, press: @thread(main) () => void): View {
+export function paperButton(title: @thread(main) () => String, filled: boolean, press: @thread(main) () => void): View {
   return (
     <Pressable
       label={title()}
