@@ -30,11 +30,21 @@ export function edge(): Color {
   return pair(rgb(190, 166, 130), rgb(104, 87, 70));
 }
 
-// No two neighbors in the queue are cut from the same sheet.
-export function sheet(index: usize): Color {
-  if (index % 3 == 1) return pair(rgb(253, 236, 220), rgb(88, 67, 56));
-  if (index % 3 == 2) return pair(rgb(250, 241, 208), rgb(84, 74, 50));
+// A task keeps its paper and its angle wherever it goes.
+export function sheet(id: i32): Color {
+  if (id % 3 == 2) return pair(rgb(253, 236, 220), rgb(88, 67, 56));
+  if (id % 3 == 0) return pair(rgb(250, 241, 208), rgb(84, 74, 50));
   return pair(rgb(255, 250, 238), rgb(78, 67, 56));
+}
+
+// Degrees, in the queue.
+export function tilt(id: i32): f32 {
+  const turn = id % 5;
+  if (turn == 1) return -1.3;
+  if (turn == 2) return 0.9;
+  if (turn == 3) return -0.6;
+  if (turn == 4) return 1.4;
+  return -1;
 }
 
 // Pressed again on the way, a card turns back with the speed it has.

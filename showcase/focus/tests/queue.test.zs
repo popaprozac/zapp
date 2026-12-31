@@ -1,0 +1,145 @@
+import { expect } from "std/test";
+import { Queue, Task, clock, minute, newTask, none } from "../queue.zs";
+
+const noon: i64 = 1800000000;
+
+function sample(): Queue {
+  return Queue({ tasks: Array<Task>(newTask(1, "Intro", 25), newTask(2, "Sam", 10), newTask(3, "Slides", 50)) });
+}
+
+function order(in queue: Queue): String {
+  let ids = "";
+  for (const task of queue.tasks) {
+    ids = `${ids}${task.id}`;
+  }
+  return ids;
+}
+
+test "nothing runs until a task starts" {
+  let queue = sample();
+  expect(queue.current).toEqual(none);
+  expect(queue.isUp(noon)).toEqual(false);
+  queue.pause(noon);
+  queue.extend(5 * minute, noon);
+  queue.done(noon);
+  queue.skip(noon);
+  queue.start(9, noon);
+  expect(queue.current).toEqual(none);
+  expect(queue.runs()).toEqual(false);
+  expect(order(in queue)).toEqual("123");
+}
+
+test "a started task counts down" {
+  let queue = sample();
+  queue.start(2, noon);
+  expect(queue.left(2, noon)).toEqual(10 * minute);
+  expect(queue.left(2, noon + 3 * minute)).toEqual(7 * minute);
+  expect(queue.left(1, noon + 3 * minute)).toEqual(25 * minute);
+}
+
+test "starting it again doesn't give it its time back" {
+  let queue = sample();
+  queue.start(2, noon);
+  queue.start(2, noon + 3 * minute);
+  expect(queue.left(2, noon + 3 * minute)).toEqual(7 * minute);
+}
+
+test "a paused task keeps its time, however long the pause" {
+  let queue = sample();
+  queue.start(1, noon);
+  queue.pause(noon + 5 * minute);
+  expect(queue.runs()).toEqual(false);
+  expect(queue.left(1, noon + 90 * minute)).toEqual(20 * minute);
+  queue.pause(noon + 90 * minute);
+  expect(queue.runs()).toEqual(true);
+  expect(queue.left(1, noon + 91 * minute)).toEqual(19 * minute);
+}
+
+test "starting another keeps the first one's time and place" {
+  let queue = sample();
+  queue.start(1, noon);
+  queue.start(3, noon + 5 * minute);
+  expect(queue.current).toEqual(3);
+  expect(queue.left(1, noon + 30 * minute)).toEqual(20 * minute);
+  expect(order(in queue)).toEqual("123");
+}
+
+test "starting another over a paused one runs it" {
+  let queue = sample();
+  queue.start(1, noon);
+  queue.pause(noon + 5 * minute);
+  queue.start(2, noon + 6 * minute);
+  expect(queue.runs()).toEqual(true);
+  expect(queue.left(1, noon + 7 * minute)).toEqual(20 * minute);
+  expect(queue.left(2, noon + 7 * minute)).toEqual(9 * minute);
+}
+
+test "a task whose time is up waits, also when it ended while the computer slept" {
+  let queue = sample();
+  queue.start(2, noon);
+  expect(queue.isUp(noon + 10 * minute - 1)).toEqual(false);
+  expect(queue.isUp(noon + 10 * minute)).toEqual(true);
+  const morning = noon + 900 * minute;
+  expect(queue.isUp(morning)).toEqual(true);
+  expect(queue.left(2, morning)).toEqual(0);
+  queue.pause(morning);
+  expect(queue.current).toEqual(2);
+  expect(order(in queue)).toEqual("123");
+}
+
+test "more time adds to what's left, and once it's up counts from now" {
+  let queue = sample();
+  queue.start(2, noon);
+  queue.extend(5 * minute, noon + minute);
+  expect(queue.left(2, noon + minute)).toEqual(14 * minute);
+  queue.extend(5 * minute, noon + 900 * minute);
+  expect(queue.isUp(noon + 900 * minute)).toEqual(false);
+  expect(queue.left(2, noon + 901 * minute)).toEqual(4 * minute);
+}
+
+test "more time for a paused task leaves it paused" {
+  let queue = sample();
+  queue.start(2, noon);
+  queue.pause(noon + minute);
+  queue.extend(5 * minute, noon + 2 * minute);
+  expect(queue.runs()).toEqual(false);
+  expect(queue.left(2, noon + 60 * minute)).toEqual(14 * minute);
+}
+
+test "done takes the task out and starts the first in the queue" {
+  let queue = sample();
+  queue.start(2, noon);
+  queue.done(noon + minute);
+  expect(order(in queue)).toEqual("13");
+  expect(queue.current).toEqual(1);
+  expect(queue.left(1, noon + 2 * minute)).toEqual(24 * minute);
+  queue.done(noon + 2 * minute);
+  queue.done(noon + 3 * minute);
+  expect(queue.tasks.length).toEqual(0);
+  expect(queue.current).toEqual(none);
+  expect(queue.runs()).toEqual(false);
+}
+
+test "skip sends the task to the end with the time it has left" {
+  let queue = sample();
+  queue.start(1, noon);
+  queue.skip(noon + 5 * minute);
+  expect(order(in queue)).toEqual("231");
+  expect(queue.current).toEqual(2);
+  expect(queue.left(1, noon + 60 * minute)).toEqual(20 * minute);
+}
+
+test "the only task can't be skipped" {
+  let queue = Queue({ tasks: Array<Task>(newTask(1, "Intro", 25)) });
+  queue.start(1, noon);
+  queue.skip(noon + minute);
+  expect(queue.current).toEqual(1);
+  expect(queue.left(1, noon + minute)).toEqual(24 * minute);
+}
+
+test "the clock pads its seconds" {
+  expect(clock(25 * minute)).toEqual("25:00");
+  expect(clock(61)).toEqual("1:01");
+  expect(clock(59)).toEqual("0:59");
+  expect(clock(0)).toEqual("0:00");
+}

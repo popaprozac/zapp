@@ -1,0 +1,136 @@
+// The rules: a queue of tasks, the one being done, and when its time is up.
+// Plain values with no views and no clock: each call is told the time, in
+// seconds since 1970.
+
+export const minute: i64 = 60;
+export const none: i32 = 0;   // no task's id
+
+export struct Task {
+  id: i32;
+  title: String;
+  minutes: i32;
+  left: i64;       // seconds, as it last stopped
+}
+
+export struct Queue {
+  tasks: Array<Task>;
+  current: i32 = none;   // the id of the one being done
+  // When the current one's time is up; 0 while it's paused. A time and not a
+  // count, so it stays right while the computer sleeps or the app is closed.
+  // shortcut: it follows the computer's clock, so setting that moves the end too;
+  // use a clock that counts sleep and can't be set once Z has one.
+  endsAt: i64 = 0;
+
+  function runs(): boolean {
+    return this.endsAt != 0;
+  }
+
+  // The time a task has left, in seconds.
+  function left(id: i32, now: i64): i64 {
+    if (id == this.current && this.runs()) return this.endsAt > now ? this.endsAt - now : 0;
+    for (const task of this.tasks) {
+      if (task.id == id) return task.left;
+    }
+    return 0;
+  }
+
+  // The current one's time is up: it waits for done or more time.
+  function isUp(now: i64): boolean {
+    return this.current != none && this.left(this.current, now) == 0;
+  }
+
+  // The current one, if another is, stops with the time it has left.
+  function start(inout this, id: i32, now: i64): void {
+    if (id == this.current || !this.holds(id)) return;
+    this.stop(now);
+    this.current = id;
+    this.endsAt = now + this.left(id, now);
+  }
+
+  // Pauses the current one or runs it again. Once its time is up there's
+  // nothing to pause.
+  function pause(inout this, now: i64): void {
+    if (this.current == none || this.isUp(now)) return;
+    if (this.runs()) this.stop(now);
+    else this.endsAt = now + this.left(this.current, now);
+  }
+
+  // More time for the current one; once it's up, from now.
+  function extend(inout this, time: i64, now: i64): void {
+    if (this.current == none) return;
+    const left = this.left(this.current, now) + time;
+    if (this.runs()) this.endsAt = now + left;
+    else this.keep(this.current, left);
+  }
+
+  // The current one leaves, and the first in the queue starts.
+  function done(inout this, now: i64): void {
+    const gone = this.current;
+    if (gone == none) return;
+    this.tasks = this.without(gone);
+    this.current = none;
+    this.endsAt = 0;
+    this.startFirst(now);
+  }
+
+  // The current one goes to the end with the time it has left, and the next
+  // starts. The only one stays.
+  function skip(inout this, now: i64): void {
+    const skipped = this.current;
+    if (skipped == none || this.tasks.length < 2) return;
+    this.stop(now);
+    let tasks = this.without(skipped);
+    for (const task of this.tasks) {
+      if (task.id == skipped) tasks.push(copy task);
+    }
+    this.tasks = move tasks;
+    this.current = none;
+    this.startFirst(now);
+  }
+
+  private function startFirst(inout this, now: i64): void {
+    if (this.tasks.length == 0) return;
+    const first = this.tasks[0].id;
+    this.start(first, now);
+  }
+
+  // The current one's time stands still.
+  private function stop(inout this, now: i64): void {
+    if (!this.runs()) return;
+    const left = this.left(this.current, now);
+    this.keep(this.current, left);
+    this.endsAt = 0;
+  }
+
+  private function keep(inout this, id: i32, left: i64): void {
+    let index: usize = 0;
+    while (index < this.tasks.length) {
+      if (this.tasks[index].id == id) this.tasks[index].left = left;
+      index = index + 1;
+    }
+  }
+
+  private function holds(id: i32): boolean {
+    for (const task of this.tasks) {
+      if (task.id == id) return true;
+    }
+    return false;
+  }
+
+  private function without(id: i32): Array<Task> {
+    let rest = Array<Task>();
+    for (const task of this.tasks) {
+      if (task.id != id) rest.push(copy task);
+    }
+    return rest;
+  }
+}
+
+export function newTask(id: i32, title: String, minutes: i32): Task {
+  return Task({ id: id, title: title, minutes: minutes, left: i64(minutes) * minute });
+}
+
+export function clock(left: i64): String {
+  const rest = left % 60;
+  return `${left / 60}:${rest < 10 ? "0" : ""}${rest}`;
+}

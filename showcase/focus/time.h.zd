@@ -1,0 +1,3 @@
+declare module "time.h" {
+  export function time(out timer: _): _;
+}
