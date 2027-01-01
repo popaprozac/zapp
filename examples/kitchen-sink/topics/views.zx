@@ -12,6 +12,8 @@ export function viewsTopic(): View {
   const cardPresses = signal(i32(0));
   const details = signal(false);
   const feel = signal(usize(0));
+  const strip = signal(false);
+  const faded = signal(false);
   return (
     <Topic title="Views">
       <Card title="Buttons" detail={`Four kinds and three sizes. Pressed ${pressed.get()} times.`}>
@@ -61,6 +63,21 @@ export function viewsTopic(): View {
           </Column>
         </Show>
         <PaintedCard title="A painted card" />
+      </Card>
+      <Card title="Layers" detail="The picture is given a height and keeps its shape. The strip comes in where it's written: over the picture, under the name.">
+        <Row gap={8} alignY={Align.center}>
+          <Button onPress={animate(() => strip.set(!strip.get()))}>{strip.get() ? "Hide Strip" : "Show Strip"}</Button>
+          <Button onPress={animate(() => faded.set(!faded.get()))}>{faded.get() ? "Show Picture" : "Fade Picture"}</Button>
+        </Row>
+        <Overlay alignY={Align.end}>
+          <Image source={ImageSource.file("images/dunes.png")} height={Length.fixed(120)} opacity={faded.get() ? 0.3 : 1} label="Dunes" />
+          <Show when={strip} enter={{ opacity: 0 }}>
+            <Row width={Length.grow(1)} height={Length.fixed(44)} box={{ background: Color.accent }} />
+          </Show>
+          <Row padding={Insets.axes(10, 6)} box={{ background: Color.surface, radius: 6 }}>
+            <Text>Dunes</Text>
+          </Row>
+        </Overlay>
       </Card>
       <Card title="Dragging" detail="Throw the card, and it leaves with the speed you gave it and springs home. Pull the panel down or click it: it won't go far up.">
         <Row gap={12} alignY={Align.center} width={Length.grow(1)}>
