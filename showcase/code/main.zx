@@ -15,8 +15,9 @@ import { delay } from "std/time";
 import { Editors, Kept, Tab } from "./editors.zs";
 import { endOf } from "./files.zs";
 import { FindBar } from "./findbar.zs";
+import { JumpCard } from "./jumpcard.zs";
 import { accent, frame, ink, line, paper, quiet, spring } from "./look.zs";
-import { menuBar } from "./menus.zs";
+import { commandsIn, menuBar } from "./menus.zs";
 import { EditorPage } from "./page.zs";
 import { Results, SearchField } from "./results.zs";
 import { IconButton, TabRow, UnsavedDot } from "./tabs.zs";
@@ -31,7 +32,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
         const name = editors.name();
         return name == "" ? "Code" : name;
       }}
-      width={1080} height={720} minWidth={560} minHeight={320}
+      size={editors.jump.size} minWidth={560} minHeight={320}
       ref={editors.window} focused={editors.front} fullscreen={fullscreen}
       titleBar={TitleBar.hidden}
       onCloseRequest={await editors.mayClose()}
@@ -63,6 +64,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
                 <FindBar editors={editors} />
                 {blank(editors)}
                 {cover(editors)}
+                <JumpCard editors={editors} />
                 {veil(editors)}
               </Overlay>
               {statusRow(editors)}
@@ -269,7 +271,9 @@ function run(): i32 {
   const asks = sheetsOn(window);
   const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path), setting("folder", ""), setting("openFolders", Array<String>()), setting("tabs", Kept()));
   const sidebar = setting("sidebar", true);
-  app.menu(menuBar(editors, sidebar));
+  const menu = menuBar(editors, sidebar);
+  editors.takeCommands(commandsIn(menu));
+  app.menu(menu);
   app.onOpenFile(move (path: String): void => editors.open(Array<String>(path)));
   app.windows(Array<NamedWindow>(
     NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(editors, sidebar), single: true, savePlacement: true })

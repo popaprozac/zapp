@@ -17,6 +17,9 @@ sidebar and the page all follow the same state.
 - **Search the folder** with the sidebar's second button. A click or Return on a
   line goes to it. Escape or the first button brings the tree back, and the search
   is still there the next time.
+- **Go to a file or run a command** with Command-P and a few letters. Before you
+  type it lists the files you last had open, so Command-P and Return go back to the
+  one before.
 - **Edit** with several cursors, fold what you don't need to see, and press Tab to
   take a suggestion. Suggestions are words from the file itself.
 - **Save** with Command-S. An orange dot marks a file that isn't saved, and undoing
@@ -32,6 +35,7 @@ have colors of their own, and about 140 other languages have CodeMirror's.
 |---|---|---|
 | Open… | Command-O | Ctrl+O |
 | Open Folder… | Shift-Command-O | Ctrl+Shift+O |
+| Go to File or Command… | Command-P | Ctrl+P |
 | Save | Command-S | Ctrl+S |
 | Close Tab, or the window when no file is open | Command-W | Ctrl+W |
 | Next Tab, Previous Tab | Shift-Command-], Shift-Command-[ | Ctrl+Shift+], Ctrl+Shift+[ |
@@ -114,6 +118,26 @@ On an M4 Pro, results in this repository's 700 files show 15 to 50 ms after a ke
 press. Looking through 5,000 files with 246 MB takes 130 ms, and about 300 ms the
 first time.
 
+## Going to a file or a command
+
+`jump.zs` has the list: the 10 best, or fewer in a low window. It doesn't scroll, as
+more letters narrow it. `filesIn` in `scan.zs` lists the folder's files on a thread
+each time the list opens, and the files from the time before are there until then.
+
+- `fit` in `fit.zs` says how well a name fits. Best is one that starts with what's
+  typed, then one with a word that does, one whose words start with its letters
+  (`edte` finds `editors.test.zs`), and one that has it anywhere. After those come
+  files whose path fits, as `code/main`.
+- Among files that fit as well, one you had open is first, then a shorter name.
+- Files of a repository in the folder, as Git's worktrees are, come after all
+  others, or each copy of the folder would crowd out the file itself.
+- The commands come from the menu bar: `commandsIn` in `menus.zs` reads them from
+  the same `Menu`. Those that can't run now aren't in the list, nor are the menus'
+  own, as Undo and Copy.
+
+On an M4 Pro, 6,000 files are listed in 35 ms, or 100 ms the first time, and each
+letter takes under 2 ms to match.
+
 ## What moves
 
 `animate` in `Editors.show` covers everything that follows the open file: the
@@ -144,6 +168,7 @@ the first screen, so it's ready when a file opens.
 | `tabs.zx` | The tabs. |
 | `findbar.zx` | The find bar. |
 | `tree.zx` | The folder's tree. |
+| `jumpcard.zx` | The list to go to a file or run a command. |
 | `results.zx` | The search in the folder: its field, and what it found. |
 | `welcome.zx` | The first screen. |
 | `page.zx` | The page, and the bridge: all the page can reach. |
@@ -152,7 +177,9 @@ the first screen, so it's ready when a file opens.
 | `folder.zs` | The open folder: what's in it, and which parts are open. |
 | `find.zs` | What the find bar looks for, and what the page found. |
 | `search.zs` | What the search in the folder looks for, and what it found. |
-| `scan.zs` | The looking, off the main thread. |
+| `jump.zs` | What fits in the list to go to a file or run a command. |
+| `fit.zs` | How well a name fits what's typed. |
+| `scan.zs` | The looking, and the folder's list of files, off the main thread. |
 | `ignore.zs` | What `.gitignore` leaves out. |
 | `document.zs` | A file's text, and the changes made to it. |
 | `files.zs` | Reading and saving a file, and reading a folder. |
@@ -177,8 +204,10 @@ z test tests/document.test.zs
 z test tests/files.test.zs
 z test tests/find.test.zs
 z test tests/scan.test.zs
+z test tests/fit.test.zs
 z test tests/folder.test.zs    # macOS only
 z test tests/search.test.zs    # macOS only
+z test tests/jump.test.zs      # macOS only
 z test tests/editors.test.zs   # macOS only
 bun run test                   # the colors of Z
 bun run check

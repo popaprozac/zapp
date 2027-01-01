@@ -5,7 +5,7 @@ import { target } from "std/target";
 import { delay } from "std/time";
 import { Signal } from "signals";
 import { animate, schedule } from "zapp";
-import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
+import { Key, Menu, MenuEntry, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Editors } from "./editors.zs";
 
 export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
@@ -25,6 +25,12 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
         onSelect: move () => editors.chooseFolder(),
       }),
       MenuItem.recentFiles,
+      MenuItem.item({
+        title: () => goTo,
+        enabled: move () => !editors.asking.get(),
+        shortcut: Shortcut({ key: Key.p }),
+        onSelect: move () => editors.startJump(),
+      }),
       MenuItem.separator,
       MenuItem.item({
         title: () => "Save",
@@ -130,6 +136,31 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
       MenuItem.role(MenuRole.bringAllToFront)
     )})
   )});
+}
+
+const goTo = "Go to File or Command…";
+
+// The menus' commands, for the list that `goTo` opens. The roles aren't in it:
+// only the system can run them.
+export function commandsIn(in menu: Menu): Array<MenuEntry> {
+  let all = Array<MenuEntry>();
+  for (const part of menu.items) {
+    match (part) {
+      submenu(submenu) => {
+        for (const item of submenu.items) {
+          match (item) {
+            item(entry) => {
+              const title = entry.title;
+              if (title() != goTo) all.push(copy entry);
+            }
+            _ => {}
+          }
+        }
+      }
+      _ => {}
+    }
+  }
+  return all;
 }
 
 // An item for a command the page has.

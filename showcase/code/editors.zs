@@ -4,18 +4,21 @@
 
 import { thread } from "std/thread";
 import { delay } from "std/time";
+import { Size } from "layout";
 import { Signal } from "signals";
 import { WebViewRef, animate, schedule, signal, watch } from "zapp";
 import { Channel } from "zapp/bridge";
 import { Toasts } from "zapp/components";
 import { MessageOptions, OpenDialogOptions } from "zapp/dialog";
-import { homeFolder } from "zapp/files";
+import { homeFolder, recentFiles } from "zapp/files";
+import { MenuEntry } from "zapp/menu";
 import { reveal } from "zapp/shell";
 import { WindowRef } from "zapp/window";
 import { Change, Document } from "./document.zs";
 import { Opened, Saved, folderOf, gone, nameOf, readFile, readPath, same, saveFile } from "./files.zs";
 import { Find } from "./find.zs";
 import { Folder } from "./folder.zs";
+import { Jump } from "./jump.zs";
 import { spring } from "./look.zs";
 import { Unsaved, Wanted } from "./scan.zs";
 import { Search } from "./search.zs";
@@ -124,6 +127,7 @@ export class Editors {
   folder: Folder;
   finder: Find;
   search: Search;
+  jump: Jump;
   spot: Signal<Spot>;
   orders: Channel<Order>;
   rewrites: Channel<Rewrite>;
@@ -153,17 +157,26 @@ export class Editors {
       place: signal(Place({ line: 1, column: 1 })), language: signal(""), scrolled: signal(false), dragging: signal(false),
       typing: signal(current != 0), front: signal(false), asking: signal(false),
       window: window, asks: asks, remember: remember, page: new WebViewRef(), toasts: toasts, folder: folder,
-      finder: Find.create(), search: Search.create(), spot: signal(Spot({ file: 0, line: 1, column: 0, length: 0, turn: 0 })),
+      finder: Find.create(), search: Search.create(), jump: Jump.create(Size({ width: 1080, height: 720 })), spot: signal(Spot({ file: 0, line: 1, column: 0, length: 0, turn: 0 })),
       orders: new Channel<Order>(), rewrites: new Channel<Rewrite>(), closed: new Channel<Closed>(),
       kept: kept, files: files, current: current, newest: count, busy: false,
     });
     if (count > 0) {
       editors.folder.picked.set(Option.some(copy last.shown));
+      for (const path of last.files) {
+        editors.jump.see(copy path);
+      }
+      editors.jump.see(copy last.shown);
       schedule(async move (): void => await editors.dropGone());
     }
     watch(move () => editors.picked.get(), move (before, now): void => editors.follow(copy now ?? ""));
     watch(move () => editors.search.wanted(), move (before, now): void => editors.look(now));
     watch(move () => editors.search.shown.get(), move (before, now): void => editors.lookAgain());
+    watch(move () => editors.jump.text.get(), move (before, now): void => editors.jump.look(now, false));
+    // It closes when something else gets the keyboard, as by a click on a tab.
+    watch(move () => editors.elsewhere(), move (before, now): void => {
+      if (now && !before) editors.jump.leave();
+    });
     watch(move () => editors.folder.root.get(), move (before, now): void => {
       editors.search.text.set("");
       editors.search.leave();
@@ -276,6 +289,55 @@ export class Editors {
   function showSearch(): void {
     this.folder.focused.set(false);
     this.search.start("");
+  }
+
+  // What the list can run.
+  function takeCommands(commands: Array<MenuEntry>): void {
+    let jump = this.jump;
+    jump.commands = commands;
+  }
+
+  // Opens the list to go to a file or run a command, or closes it.
+  function startJump(): void {
+    if (this.jump.open.get()) {
+      this.stopJump();
+      return;
+    }
+    const shown = match (this.find(this.current)) {
+      some(file) => copy file.path;
+      none => "";
+    };
+    this.jump.start(copy this.folder.at, shown, recentFiles());
+  }
+
+  function stopJump(): void {
+    this.jump.leave();
+    this.toText();
+  }
+
+  // Opens a row's file, or runs its command.
+  function takeJump(key: String): void {
+    match (this.jump.choice(key)) {
+      some(choice) => {
+        this.stopJump();
+        if (choice.path != "") {
+          this.open(Array<String>(copy choice.path));
+          return;
+        }
+        const run = this.jump.commands[choice.command].onSelect;
+        // Once the text has the keyboard, or it would take it from the find bar.
+        schedule(async move (): void => {
+          await delay(1);
+          run();
+        });
+      }
+      none => {}
+    }
+  }
+
+  // Whether the keyboard is in one of the window's other parts, or a sheet.
+  private function elsewhere(): boolean {
+    return this.asking.get() || this.typing.get() || this.finder.typing.get() || this.search.typing.get() || this.search.focused.get() || this.folder.focused.get();
   }
 
   // Looks in the folder's files, and in place of those that aren't saved in
@@ -426,6 +488,7 @@ export class Editors {
       if (tab.file == file) kept.shown = copy tab.path;
       kept.files.push(copy tab.path);
     }
+    if (file != 0) this.jump.see(copy kept.shown);
     editors.kept.set(kept);
     animate(() => {
       editors.tabs.set(copy tabs);

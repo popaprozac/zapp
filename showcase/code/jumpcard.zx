@@ -1,0 +1,143 @@
+@thread(main);
+
+// The card over the text to go to a file or run a command. jump.zs says what's
+// in it.
+import { Align, Insets, Length, Style } from "layout";
+import { Border, Box, Color, Column, Each, Enter, FieldState, Font, Icon, Image, ImageSource, KeyPress, Overlay, Pressable, PressState, Row, Shadow, Show, Spacer, SystemFont, Text, TextField, View, announce } from "zapp";
+import { Key } from "zapp/menu";
+import { Editors } from "./editors.zs";
+import { Choice, rowHeight } from "./jump.zs";
+import { accent, chosen, ink, line, paper, quiet } from "./look.zs";
+
+export struct JumpCardProps {
+  editors: Editors;
+}
+
+export function JumpCard(props: JumpCardProps): View {
+  const { editors } = move props;
+  const jump = editors.jump;
+  return (
+    <Show when={jump.open} enter={{ opacity: 0, y: -12 }}>
+      <Overlay width={Length.grow(1)} height={Length.grow(1)} alignX={Align.center} alignY={Align.start}>
+        {ground("Close the list", move () => editors.stopJump())}
+        <Row padding={Insets({ left: 16, right: 16, top: 12 })} style={{ width: Length.grow(1), maxWidth: 592 }}>
+          <Overlay
+            width={Length.grow(1)}
+            box={{ background: paper(), border: Border({ width: 1, color: line() }), radius: 14, shadow: Shadow.large }}
+            onKey={(in press: KeyPress): boolean => heard(editors, press)}
+          >
+            {ground("Type in the list", move () => jump.typing.set(true))}
+            <Column width={Length.grow(1)}>
+              {field(editors)}
+              <Show when={jump.rows.get().length > 0 || jump.nothing.get()} enter={{ opacity: 1 }}>{found(editors)}</Show>
+            </Column>
+          </Overlay>
+        </Row>
+      </Overlay>
+    </Show>
+  );
+}
+
+// Takes the clicks that nothing over it does. macOS would hand them on to the
+// page under it, but without the keyboard.
+function ground(label: String, press: @thread(main) () => void): View {
+  return (
+    <Pressable label={copy label} onPress={press()} width={Length.grow(1)} height={Length.grow(1)}>
+      {(state: PressState) => <Spacer />}
+    </Pressable>
+  );
+}
+
+function heard(editors: Editors, in press: KeyPress): boolean {
+  const jump = editors.jump;
+  if (press.key == Key.escape) editors.stopJump();
+  else if (press.key == Key.down) announce(jump.move(1));
+  else if (press.key == Key.up) announce(jump.move(-1));
+  else return press.key == Key.tab;   // the arrows go to the rows
+  return true;
+}
+
+function field(editors: Editors): View {
+  const jump = editors.jump;
+  return (
+    <Row width={Length.grow(1)} height={Length.fixed(44)} padding={Insets.axes(20, 0)} gap={12} alignY={Align.center}>
+      {icon(Icon.search, 15, () => quiet())}
+      <TextField
+        value={jump.text} label="Go to a file or a command" placeholder="Go to a file or a command" focused={jump.typing} color={ink()}
+        box={(state: FieldState) => Box({ background: Color.clear })}
+        width={Length.grow(1)}
+        onSubmit={editors.takeJump(jump.picked.get())}
+      />
+    </Row>
+  );
+}
+
+// The card comes in with its rows in place: with no `enter` they would grow in too.
+function found(editors: Editors): View {
+  const jump = editors.jump;
+  return (
+    <Column width={Length.grow(1)}>
+      <Row width={Length.grow(1)} height={Length.fixed(1)} box={{ background: line() }} />
+      <Column width={Length.grow(1)} padding={Insets({ left: 8, right: 8, top: 8, bottom: 8 })}>
+        <Show when={jump.nothing} enter={{ opacity: 1 }}>
+          <Row height={Length.fixed(rowHeight)} padding={Insets.axes(12, 0)} alignY={Align.center}>{small(() => "Nothing found")}</Row>
+        </Show>
+        <Each<Choice> items={jump.rows} key={(in choice: Choice) => copy choice.key} enter={{ opacity: 1 }}>
+          {(choice) => row(editors, choice)}
+        </Each>
+      </Column>
+    </Column>
+  );
+}
+
+// A row stays while its key does, and then only its heading changes, or a
+// command's name.
+function row(editors: Editors, choice: @thread(main) () => Choice): View {
+  const jump = editors.jump;
+  const { key, path, folder, keys } = choice();
+  const own = copy key;
+  const isPicked: @thread(main) () => boolean = move () => jump.picked.get() == own;
+  const name: @thread(main) () => String = move (): String => {
+    const { name } = choice();
+    return name;
+  };
+  const heading: @thread(main) () => String = move (): String => {
+    const { heading } = choice();
+    return heading;
+  };
+  const where: @thread(main) () => String = move () => copy folder;
+  const shortcut: @thread(main) () => String = move () => copy keys;
+  const file = path != "";
+  return (
+    <Column width={Length.grow(1)}>
+      <Show when={heading() != ""} enter={{ opacity: 1 }}>
+        <Row padding={Insets({ left: 12, top: 4, bottom: 4 })}>{small(heading)}</Row>
+      </Show>
+      <Pressable
+        label={name()}
+        onPress={editors.takeJump(copy key)}
+        width={Length.grow(1)} height={Length.fixed(rowHeight)} padding={Insets.axes(12, 0)} alignY={Align.center}
+        box={(state: PressState) => Box({ background: isPicked() ? chosen() : state.hovered() ? Color.fill : Color.clear, radius: 8 })}
+      >
+        {(state: PressState) => (
+          <Row width={Length.grow(1)} gap={10} alignY={Align.center}>
+            <Row width={Length.fixed(18)} alignX={Align.center}>
+              {icon(file ? Icon.document : Icon.forward, 13, move () => isPicked() ? accent() : quiet())}
+            </Row>
+            <Text lines={1} color={ink()} value={name()} />
+            <Row width={Length.grow(1)}>{small(where)}</Row>
+            {small(shortcut)}
+          </Row>
+        )}
+      </Pressable>
+    </Column>
+  );
+}
+
+function icon(icon: Icon, size: f32, color: @thread(main) () => Color): View {
+  return <Image source={ImageSource.icon(icon)} color={color()} font={Font.system(SystemFont({ size: size }))} />;
+}
+
+function small(value: @thread(main) () => String): View {
+  return <Text lines={1} font={Font.system(SystemFont({ size: 12 }))} color={quiet()} value={value()} />;
+}
