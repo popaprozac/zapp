@@ -2,7 +2,7 @@
   "app": {
     "id": "dev.zapp.showcase.code",
     "name": "Code",
-    "fileTypes": [{ "name": "Code", "extensions": ["zs", "zx", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json", "css", "html", "md", "txt"] }]
+    "fileTypes": [{ "name": "Code", "extensions": ["zs", "zx", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json", "css", "scss", "html", "xml", "svg", "md", "txt", "yaml", "yml", "toml", "sh", "py", "rb", "rs", "go", "c", "h", "cpp", "hpp", "m", "mm", "swift", "java", "kt", "cs", "php", "sql", "lua", "vue"] }]
   },
   "build": { "command": "bun run build", "embed": { "web": "web/dist" } },
   "dev": { "command": "bun run dev" }

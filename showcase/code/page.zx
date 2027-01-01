@@ -5,6 +5,7 @@ import { build } from "std/build";
 import { View, WebView, memo } from "zapp";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
 import { Edit, Editors, ShownFile, FileText } from "./editors.zs";
+import { Query } from "./find.zs";
 import { pageColors, paper } from "./look.zs";
 
 export struct EditorPageProps {
@@ -13,22 +14,32 @@ export struct EditorPageProps {
 
 export function EditorPage(props: EditorPageProps): View {
   const { editors } = move props;
-  // All the page can reach: the text of an open file, by its number. It never
-  // gets a path, or a way to open or save a file.
+  const find = editors.finder;
+  // All the page can reach: the text of an open file, by its number, and the
+  // file's name. It never gets a path, or a way to open or save a file.
   const bridge = Bridge({
     name: "editor",
     signals: Array<BridgeSignal>(
       BridgeSignal.memo("sheet", memo(move (): ShownFile => editors.sheet())),
       BridgeSignal.write("drawn", editors.drawn),
       BridgeSignal.write("place", editors.place),
+      BridgeSignal.write("language", editors.language),
       BridgeSignal.write("scrolled", editors.scrolled),
       BridgeSignal.write("dragging", editors.dragging),
+      BridgeSignal.memo("query", memo(move (): Query => find.query())),
+      BridgeSignal.read("finding", find.open),
+      BridgeSignal.write("found", find.found),
     ),
     commands: Array<BridgeCommand>(
       BridgeCommand.sync("text", move (in file: i32): FileText throws Nothing => editors.text(file)),
+      BridgeCommand.sync("stopFind", move (in none: Nothing): Nothing throws Nothing => {
+        editors.stopFind();
+        return Nothing();
+      }),
       BridgeCommand.sync("edit", move (in edit: Edit): boolean throws Nothing => editors.edit(edit)),
     ),
     channels: Array<BridgeChannel>(
+      BridgeChannel.listen("orders", editors.orders),
       BridgeChannel.listen("rewrites", editors.rewrites),
       BridgeChannel.listen("closed", editors.closed),
     ),

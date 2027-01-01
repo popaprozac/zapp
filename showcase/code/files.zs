@@ -76,20 +76,3 @@ function folderEnd(in path: String): usize {
     none => return 0;
   }
 }
-
-export struct Language {
-  label: String;     // in the status row
-  grammar: String;   // what the page colors it as, or "" for plain text
-}
-
-// By the end of its name. Z reads enough like TypeScript to be colored as it.
-export function languageOf(in name: String): Language {
-  const dot = name.lastByteIndexOf(".") ?? 0;
-  const ending = name.copyBytes(dot, name.byteLength);
-  if (ending == ".ts" || ending == ".mts" || ending == ".cts") return Language({ label: "TypeScript", grammar: "ts" });
-  if (ending == ".tsx") return Language({ label: "TypeScript JSX", grammar: "tsx" });
-  if (ending == ".js" || ending == ".mjs" || ending == ".cjs" || ending == ".jsx") return Language({ label: "JavaScript", grammar: "tsx" });
-  if (ending == ".zs") return Language({ label: "Z", grammar: "ts" });
-  if (ending == ".zx") return Language({ label: "Z markup", grammar: "tsx" });
-  return Language({ label: "Plain text", grammar: "" });
-}

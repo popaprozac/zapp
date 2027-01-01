@@ -1,0 +1,120 @@
+@thread(main);
+
+// The find bar, over the bottom of the page. The page keeps the matches it
+// goes to above it: see `covered` in web/find.ts.
+import { Signal } from "signals";
+import { Align, Insets, Length, Style } from "layout";
+import { Border, Box, Color, Column, Enter, FieldState, Font, Icon, KeyPress, Pressable, PressState, Row, Shadow, Show, SystemFont, Text, TextField, View, signal } from "zapp";
+import { Key } from "zapp/menu";
+import { Editors } from "./editors.zs";
+import { accent, chosen, frame, ink, lamp, line, paper, quiet } from "./look.zs";
+import { IconButton } from "./tabs.zs";
+
+export struct FindBarProps {
+  editors: Editors;
+}
+
+export function FindBar(props: FindBarProps): View {
+  const { editors } = move props;
+  const find = editors.finder;
+  const writing = signal(false);   // the second field has the keyboard
+  const toReplacement: @thread(main) () => boolean = move (): boolean => {
+    if (find.replacing.get()) writing.set(true);
+    return find.replacing.get();
+  };
+  return (
+    <Show when={find.open.get() && editors.shown.get() != 0} enter={{ opacity: 0, y: 24 }}>
+      <Row style={{ width: Length.grow(1), maxWidth: 640, padding: Insets({ left: 16, right: 16, bottom: 14 }) }}>
+        <Column
+          style={{ width: Length.grow(1), padding: Insets.all(7), gap: 6 }}
+          box={{ background: paper(), border: Border({ width: 1, color: line() }), radius: 12, shadow: Shadow.large }}
+          onKey={(in press: KeyPress): boolean => {
+            if (press.key != Key.escape) return false;
+            editors.stopFind();
+            return true;
+          }}
+        >
+          <Row style={{ width: Length.grow(1), gap: 2, alignY: Align.center }}>
+            {well(find.typing, Array<View>(
+              field(editors, find.text, find.typing, "Find", "findNext", toReplacement),
+              <Text lines={1} font={Font.system(SystemFont({ size: 11 }))} color={find.missed() ? lamp() : quiet()} value={find.outcome()} />,
+              choice("Aa", "Match case", find.matchCase),
+              choice("Word", "Whole words", find.wholeWord),
+              choice(".*", "Regular expression", find.pattern)
+            ))}
+            <Row style={{ width: Length.fixed(4) }} />
+            <IconButton icon={Icon.up} label="Previous match" onPress={editors.order("findPrevious")} />
+            <IconButton icon={Icon.down} label="Next match" onPress={editors.order("findNext")} />
+            {textButton("Replace", "Show or hide replacing", move () => find.replacing.get(), move () => find.toggleReplacing())}
+            <IconButton icon={Icon.close} label="Close" onPress={editors.stopFind()} />
+          </Row>
+          <Show when={find.replacing} enter={{ opacity: 0 }}>
+            <Row style={{ width: Length.grow(1), gap: 2, alignY: Align.center }}>
+              {well(writing, Array<View>(field(editors, find.replacement, writing, "Replace with", "replaceNext", () => false)))}
+              <Row style={{ width: Length.fixed(4) }} />
+              {textButton("Replace One", "Replace this match and go to the next", move () => false, move () => editors.order("replaceNext"))}
+              {textButton("All", "Replace every match", move () => false, move () => editors.order("replaceAll"))}
+            </Row>
+          </Show>
+        </Column>
+      </Row>
+    </Show>
+  );
+}
+
+// A field's ground, with what belongs to the field at its end.
+function well(typing: Signal<boolean>, children: Array<View>): View {
+  return (
+    <Row
+      style={{ width: Length.grow(1), height: Length.fixed(28), padding: Insets({ right: 3 }), gap: 2, alignY: Align.center }}
+      box={{ background: frame(), border: Border({ width: 1, color: typing.get() ? accent() : line() }), radius: 8 }}
+      children={children}
+    />
+  );
+}
+
+// Return does `order`, and with Shift goes to the match before. `onTab` is true
+// if it took the Tab key.
+function field(editors: Editors, value: Signal<String>, typing: Signal<boolean>, label: String, order: String, onTab: @thread(main) () => boolean): View {
+  const hint = copy label;
+  return (
+    <TextField
+      value={value} label={copy label} placeholder={copy hint} focused={typing} color={ink()}
+      box={(state: FieldState) => Box({ background: Color.clear })}
+      style={{ width: Length.grow(1) }}
+      onSubmit={editors.order(copy order)}
+      onKey={(in press: KeyPress): boolean => {
+        if (press.key == Key.tab && !press.shift) return onTab();
+        if (press.key == Key.enter && press.shift) {
+          editors.order("findPrevious");
+          return true;
+        }
+        return false;
+      }}
+    />
+  );
+}
+
+function choice(text: String, label: String, value: Signal<boolean>): View {
+  return textButton(text, label, move () => value.get(), move () => value.set(!value.get()));
+}
+
+// `on` is for one that stays down, and is said after its label.
+function textButton(text: String, label: String, on: @thread(main) () => boolean, onPress: @thread(main) () => void): View {
+  const hint = copy label;
+  return (
+    <Pressable
+      label={on() ? `${label}, on` : copy label}
+      tooltip={copy hint}
+      onPress={onPress()}
+      style={{ height: Length.fixed(22), padding: Insets.axes(7, 0), alignX: Align.center, alignY: Align.center }}
+      box={(state: PressState) => Box({
+        background: on() ? chosen() : state.hovered() ? Color.fill : Color.clear,
+        radius: 6,
+        opacity: state.pressed() ? 0.6 : 1,
+      })}
+    >
+      {(state: PressState) => <Text lines={1} font={Font.system(SystemFont({ size: 11 }))} color={on() ? accent() : quiet()}>{text}</Text>}
+    </Pressable>
+  );
+}

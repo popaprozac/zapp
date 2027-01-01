@@ -41,6 +41,8 @@ export function accent(): Color { return tone(accentShade); }
 @thread(main)
 export function lamp(): Color { return tone(lampShade); }
 @thread(main)
+export function chosen(): Color { return tone(selectionShade); }
+@thread(main)
 export function keyword(): Color { return tone(keywordShade); }
 @thread(main)
 export function string(): Color { return tone(stringShade); }
@@ -60,7 +62,7 @@ function tone(in shade: Shade): Color {
 export function pageColors(): String {
   let light = "";
   let dark = "";
-  for (const shade of [paperShade, lineShade, inkShade, quietShade, accentShade, selectionShade, keywordShade, stringShade, numberShade, typeShade, callShade, commentShade]) {
+  for (const shade of [paperShade, lineShade, inkShade, quietShade, accentShade, lampShade, selectionShade, keywordShade, stringShade, numberShade, typeShade, callShade, commentShade]) {
     light = `${light}--${shade.name}:${css(shade.light)};`;
     dark = `${dark}--${shade.name}:${css(shade.dark)};`;
   }

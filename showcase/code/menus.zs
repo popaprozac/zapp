@@ -32,13 +32,56 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
         onSelect: move () => editors.closeCurrent(),
       })
     )}),
-    MenuItem.edit,
+    // MenuItem.edit's items, and the ones for the text.
+    MenuItem.submenu({ title: "Edit", items: Array<MenuItem>(
+      MenuItem.role(MenuRole.undo),
+      MenuItem.role(MenuRole.redo),
+      MenuItem.separator,
+      MenuItem.role(MenuRole.cut),
+      MenuItem.role(MenuRole.copy),
+      MenuItem.role(MenuRole.paste),
+      MenuItem.role(MenuRole.selectAll),
+      MenuItem.separator,
+      MenuItem.item({
+        title: () => "Find…",
+        enabled: move () => editors.ready(),
+        shortcut: Shortcut({ key: Key.f }),
+        onSelect: move () => editors.startFind(false),
+      }),
+      MenuItem.item({
+        title: () => "Find and Replace…",
+        enabled: move () => editors.ready(),
+        shortcut: Shortcut({ key: target.macos ? Key.f : Key.h, option: target.macos }),
+        onSelect: move () => editors.startFind(true),
+      }),
+      MenuItem.item({
+        title: () => "Find Next",
+        enabled: move () => editors.canFind(),
+        shortcut: Shortcut({ key: Key.g }),
+        onSelect: move () => editors.order("findNext"),
+      }),
+      MenuItem.item({
+        title: () => "Find Previous",
+        enabled: move () => editors.canFind(),
+        shortcut: Shortcut({ key: Key.g, shift: true }),
+        onSelect: move () => editors.order("findPrevious"),
+      }),
+      MenuItem.separator,
+      onText(editors, "Select Next Match", "selectNext", Option.some(Shortcut({ key: Key.d }))),
+      onText(editors, "Add Cursor Above", "addCursorAbove", Option.some(Shortcut({ key: Key.up, option: true }))),
+      onText(editors, "Add Cursor Below", "addCursorBelow", Option.some(Shortcut({ key: Key.down, option: true })))
+    )}),
     MenuItem.submenu({ title: "View", items: Array<MenuItem>(
       MenuItem.item({
         title: move () => sidebar.get() ? "Hide Sidebar" : "Show Sidebar",
         shortcut: Shortcut({ key: Key.s, control: target.macos, option: !target.macos }),
         onSelect: move () => animate(() => sidebar.set(!sidebar.get())),
       }),
+      MenuItem.separator,
+      onText(editors, "Fold", "fold", Option.some(Shortcut({ key: Key.bracketLeft, option: true }))),
+      onText(editors, "Unfold", "unfold", Option.some(Shortcut({ key: Key.bracketRight, option: true }))),
+      onText(editors, "Fold All", "foldAll", Option.none),
+      onText(editors, "Unfold All", "unfoldAll", Option.none),
       MenuItem.separator,
       MenuItem.item({
         title: () => "Next Tab",
@@ -61,4 +104,14 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
       MenuItem.role(MenuRole.bringAllToFront)
     )})
   )});
+}
+
+// An item for a command the page has.
+function onText(editors: Editors, title: String, order: String, shortcut: Option<Shortcut>): MenuItem {
+  return MenuItem.item({
+    title: move () => copy title,
+    enabled: move () => editors.ready(),
+    shortcut: shortcut,
+    onSelect: move () => editors.order(copy order),
+  });
 }

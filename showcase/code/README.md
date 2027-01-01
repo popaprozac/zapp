@@ -8,14 +8,18 @@ sidebar and the page all follow the same state.
   window. The first screen has the files you opened last.
 - **Switch** with the tabs, the sidebar or the keys. Each file keeps its cursor,
   its place and what you can undo, until you close it.
+- **Find and replace** in a bar over the text, also with regular expressions. It
+  counts the matches and goes to the nearest one while you type.
+- **Edit** with several cursors, fold what you don't need to see, and press Tab to
+  take a suggestion. Suggestions are words from the file itself.
 - **Save** with Command-S. An orange dot marks a file that isn't saved, and undoing
   your changes takes it away.
 - **Closing asks first** when something isn't saved: a tab, the window or the app.
 - **Another program's change** loads when you come back to the window. If you have
   changes of your own, saving asks whose to keep.
 
-It opens UTF-8 text up to 5 MB, and keeps a file's Windows line ends. TypeScript
-and JavaScript have colors, and so do Z's files, with TypeScript's rules.
+It opens UTF-8 text up to 5 MB, and keeps a file's Windows line ends. Z and `.zx`
+have colors of their own, and about 140 other languages have CodeMirror's.
 
 | Command | Mac | Elsewhere |
 |---|---|---|
@@ -24,6 +28,11 @@ and JavaScript have colors, and so do Z's files, with TypeScript's rules.
 | Close Tab, or the window when no file is open | Command-W | Ctrl+W |
 | Next Tab, Previous Tab | Shift-Command-], Shift-Command-[ | Ctrl+Shift+], Ctrl+Shift+[ |
 | Show or Hide Sidebar | Control-Command-S | Ctrl+Alt+S |
+| Find…, Find and Replace… | Command-F, Option-Command-F | Ctrl+F, Ctrl+H |
+| Find Next, Find Previous | Command-G, Shift-Command-G | Ctrl+G, Ctrl+Shift+G |
+| Select Next Match | Command-D | Ctrl+D |
+| Add Cursor Above, Add Cursor Below | Option-Command-Up, Option-Command-Down | Ctrl+Alt+Up, Ctrl+Alt+Down |
+| Fold, Unfold | Option-Command-[, Option-Command-] | Ctrl+Alt+[, Ctrl+Alt+] |
 
 ## From a key press to the file
 
@@ -42,8 +51,18 @@ file's `turn` and posts the change to the page. An edit has the turn it was made
 in, so one that crossed with such a change is refused, and the page asks for the
 whole text again.
 
-The page knows a file by a number. It never gets a path, or a way to open or save
-a file.
+The page knows a file by a number, and gets its name to pick the language. It
+never gets a path, or a way to open or save a file.
+
+## Finding
+
+The bar is native, and its state is in `find.zs`. The page has the text and draws
+the matches, so it does the looking: it reads what to look for from the `query`
+signal, and writes how many there are to `found`. Next, Replace and the menus'
+other commands for the text go to the page on the `orders` channel.
+
+CodeMirror takes 20 times as long to look for plain text as for a regular
+expression in a big file, so the page makes one of everything.
 
 ## What moves
 
@@ -73,14 +92,16 @@ the first screen, so it's ready when a file opens.
 |---|---|
 | `main.zx` | The window: the sidebar, the status row, and what's over the page. |
 | `tabs.zx` | The tabs. |
+| `findbar.zx` | The find bar. |
 | `welcome.zx` | The first screen. |
 | `page.zx` | The page, and the bridge: all the page can reach. |
 | `menus.zs` | The menu bar. |
 | `editors.zs` | The state: the open files, the one that shows, and what isn't saved. |
+| `find.zs` | What the find bar looks for, and what the page found. |
 | `document.zs` | A file's text, and the changes made to it. |
 | `files.zs` | Reading and saving a file. |
 | `look.zs` | The colors and the motion. |
-| `web/` | The page: `app.ts` has CodeMirror and the bridge, `look.ts` its theme. |
+| `web/` | The page: `app.ts` has CodeMirror and the bridge, `find.ts` the looking, `languages.ts` picks a file's language, `z.ts` colors Z, and `look.ts` is the theme. |
 
 ## Run it
 
@@ -98,7 +119,9 @@ Run one of those first: they write `zapp.gen.d.ts`.
 ```sh
 z test tests/document.test.zs
 z test tests/files.test.zs
+z test tests/find.test.zs
 z test tests/editors.test.zs   # macOS only
+bun run test                   # the colors of Z
 bun run check
 ```
 
