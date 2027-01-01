@@ -477,7 +477,7 @@ class Compiler {
       if (/^[\w$]+$/.test(name) && this.outside.has(name)) return name;   // a function of the file's, or an import
       this.fail(at, `${field.name} takes (${field.params.join(", ")}); write it as a closure, like {(${names}) => ...}`);
     }
-    const body = field.kind === "closure" && !async && field.returns !== "void" ? this.read(v) : v;
+    const body = field.kind === "closure" && !async && field.returns !== "void" ? this.read(v, field.returns) : v;
     return this.closed(`${async ? "async " : ""}move (${names}) =>`, /^\s/.test(body) ? body : ` ${body}`);
   }
 
@@ -510,12 +510,14 @@ class Compiler {
   // Memo given as is, as in enabled={flag}, gives its value and the view
   // follows it, and any other value is itself. A stored one is copied: the
   // closure keeps its own, since it runs again (a copied Signal is the same one).
-  read(v: string): string {
+  // A number names its type, which wide.get() ? 8 : 4 takes: alone it is an i32.
+  read(v: string, type = ""): string {
     const lead = v.slice(0, v.length - v.trimStart().length);
     const value = v.slice(lead.length);
     if (literal.test(value.trim())) return v;
     this.reads = true;
-    return `${lead}zxRead(${stored.test(value.trim()) ? value.replace(/[\w$]+/, "copy \x02$&\x03") : value})`;
+    const number = /^([fiu]\d+|usize|isize)$/.test(type) ? `<${type}>` : "";
+    return `${lead}zxRead${number}(${stored.test(value.trim()) ? value.replace(/[\w$]+/, "copy \x02$&\x03") : value})`;
   }
 }
 

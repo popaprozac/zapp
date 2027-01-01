@@ -304,6 +304,8 @@ test("columns map through the text zx adds", () => {
   // The `copy` zx adds doesn't take the letters of a name like it.
   const read = "const a = Label({ text: move () => zxRead(copy count) });";
   expect(columnMaps(source, read).toSource[read.indexOf("count")]).toBe(source.indexOf("count"));
+  const sized = "const a = Label({ size: move () => zxRead<f32>(copy count) });";
+  expect(columnMaps("const a = <Label size={count} />;", sized).toSource[sized.indexOf("count")]).toBe("const a = <Label size={count} />;".indexOf("count"));
   const written = "const a = <Label>{copy count}</Label>;";
   expect(columnMaps(written, read).toSource[read.indexOf("copy")]).toBe(written.indexOf("copy"));
   // Nor do the copies a closure starts with.
