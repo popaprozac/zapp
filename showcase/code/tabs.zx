@@ -15,26 +15,31 @@ const tall: f32 = 26;
 
 export struct TabRowProps {
   editors: Editors;
-  startsAt: @thread(main) () => f32;   // past the window's buttons, when they are over it
+  buttons: @thread(main) () => f32;    // how far the window's buttons reach into it
   children: Array<View>;               // before the tabs
 }
 
 export function TabRow(props: TabRowProps): View {
-  const { editors, startsAt, children } = move props;
+  const { editors, buttons, children } = move props;
+  // The box moves what's in the row past the buttons, into the room on the
+  // right. Padding would put the tabs there at once: they get a new width at
+  // each step of the sidebar's slide, which ends a move of their own.
   return (
     <Row
-      style={{ width: Length.grow(1), height: Length.fixed(32), padding: Insets({ left: startsAt(), right: target.macos ? 10 : 190 }), gap: 4, alignY: Align.center }}
+      width={Length.grow(1)} height={Length.fixed(32)} padding={Insets({ left: 8, right: target.macos ? 80 : 190 })}
       box={{ background: frame() }}
     >
-      <Row children={children} />
-      <Overlay style={{ width: Length.grow(1), height: Length.fixed(tall) }}>
-        {highlight(editors)}
-        <Row style={{ width: Length.grow(1), height: Length.grow(1) }}>
-          <Each<Tab> items={editors.tabs} key={(in tab: Tab) => `${tab.file}`} enter={{ opacity: 0, x: -12 }}>
-            {(tab) => tabView(editors, tab)}
-          </Each>
-        </Row>
-      </Overlay>
+      <Row width={Length.grow(1)} height={Length.grow(1)} gap={4} alignY={Align.center} box={{ x: buttons() }}>
+        <Row children={children} />
+        <Overlay style={{ width: Length.grow(1), height: Length.fixed(tall) }}>
+          {highlight(editors)}
+          <Row style={{ width: Length.grow(1), height: Length.grow(1) }}>
+            <Each<Tab> items={editors.tabs} key={(in tab: Tab) => `${tab.file}`} enter={{ opacity: 0, x: -12 }}>
+              {(tab) => tabView(editors, tab)}
+            </Each>
+          </Row>
+        </Overlay>
+      </Row>
     </Row>
   );
 }
