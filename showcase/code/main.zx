@@ -54,7 +54,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
           });
           return (
             <ToastArea toasts={editors.toasts}>
-              <TabRow editors={editors} startsAt={target.macos && !sidebar.get() && !fullscreen.get() ? f32(78) : f32(8)}>
+              <TabRow editors={editors} buttons={target.macos && !sidebar.get() && !fullscreen.get() ? f32(70) : f32(0)}>
                 <IconButton icon={Icon.sidebar} label="Show or hide the sidebar" onPress={toggle(sidebar)} />
               </TabRow>
               <Row style={{ width: Length.grow(1), height: Length.fixed(1) }}
