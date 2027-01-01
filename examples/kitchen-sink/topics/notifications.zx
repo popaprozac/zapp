@@ -1,6 +1,5 @@
 @thread(main);
 
-import { Style } from "layout";
 import { Signal } from "signals";
 import { Button, Row, Text, View, schedule, signal } from "zapp";
 import { Notification, NotificationAction, notify, removeNotification } from "zapp/notification";
@@ -14,7 +13,7 @@ export function notificationsTopic(): View {
   return (
     <Topic title="Notifications">
       <Card title="From Z" detail={answered}>
-        <Row style={{ gap: 8 }}>
+        <Row gap={8}>
           <Button onPress={notifyFromNative(answered, posted)}>Notify</Button>
           <Button onPress={removeNotification(`native-${posted.get()}`)}>Remove Last</Button>
         </Row>

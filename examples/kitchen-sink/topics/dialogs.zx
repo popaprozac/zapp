@@ -1,7 +1,7 @@
 @thread(main);
 
 import fs from "std/fs";
-import { Length, Style } from "layout";
+import { Length } from "layout";
 import { Signal } from "signals";
 import { Button, Image, ImageSource, Row, Show, View, schedule, signal } from "zapp";
 import { readFiles, readImage, writeFiles, writeImage } from "zapp/clipboard";
@@ -23,7 +23,7 @@ export function dialogsTopic(): View {
   return (
     <Topic title="Dialogs and Files">
       <Card title="Sheets on this window" detail={answered}>
-        <Row style={{ gap: 8 }}>
+        <Row gap={8}>
           <Button onPress={openOnWindow(window, answered)}>Open File…</Button>
           <Button onPress={askOnWindow(window, answered)}>Ask…</Button>
         </Row>
@@ -39,14 +39,14 @@ export function dialogsTopic(): View {
         </Row>
       </Card>
       <Card title="The clipboard" detail={pasted}>
-        <Row style={{ gap: 8, wrap: true }}>
+        <Row gap={8} wrap>
           <Button onPress={pasteFiles(files, pasted)}>Paste Files</Button>
           <Button onPress={copyFiles(files, pasted)} enabled={files.get().length > 0}>Copy Them Back</Button>
           <Button onPress={pastePicture(picture, pasted)}>Paste Picture</Button>
           <Button onPress={copyPicture(picture, pasted)} enabled={picture.get() != ""}>Copy It Back</Button>
         </Row>
         <Show when={picture.get() != ""}>
-          <Image source={ImageSource.file(picture.get())} label="The pasted picture" style={{ width: Length.grow(1), height: Length.fixed(120) }} />
+          <Image source={ImageSource.file(picture.get())} label="The pasted picture" width={Length.grow(1)} height={Length.fixed(120)} />
         </Show>
       </Card>
       <Card title="Drop files" detail="A native view that takes files dragged from other apps and lights up while one is over it.">

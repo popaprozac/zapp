@@ -3,7 +3,7 @@
 // The menu bar and a context menu: commands with keys, a checkmark, an item
 // that's off until it can run, one that shows only sometimes, and the
 // standard App, Edit and Window menus.
-import { Insets, Length, Style } from "layout";
+import { Insets, Length } from "layout";
 import { App, Column, Text, TextField, View, signal } from "zapp";
 import { Window } from "zapp/window";
 import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
@@ -43,10 +43,10 @@ function run(): i32 {
   const text = signal("");
   app.open(
     <Window title="Menu" width={440} height={220}>
-      <Column style={{ padding: Insets.all(20), gap: 12 }} contextMenu={countMenu(count)}>
+      <Column padding={Insets.all(20)} gap={12} contextMenu={countMenu(count)}>
         <Text>{`Count: ${count.get()}${bold.get() ? " (bold is on)" : ""}`}</Text>
         <Text>{`Last: ${last.get()}`}</Text>
-        <TextField value={text} placeholder="Type, then try Edit › Select All" style={{ width: Length.grow(1) }} />
+        <TextField value={text} placeholder="Type, then try Edit › Select All" width={Length.grow(1)} />
         <Text>Right-click this window for its own menu.</Text>
       </Column>
     </Window>

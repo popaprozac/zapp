@@ -1,7 +1,7 @@
 // A hybrid app: native views and a web page in one window. The page is a
 // view like the ones beside it, and it shares the count with them through its
 // bridge, in page.zx. See README.md.
-import { Insets, Style } from "layout";
+import { Insets } from "layout";
 import { App, Button, Color, Font, Text, TextStyle, View, signal } from "zapp";
 import { Sidebar, Window } from "zapp/window";
 import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
@@ -28,7 +28,7 @@ function run(): i32 {
 
   app.open(
     <Window title="Hybrid" width={900} height={600} minWidth={640} minHeight={360}>
-      <Sidebar minWidth={200} maxWidth={320} style={{ padding: Insets.all(16), gap: 12 }}>
+      <Sidebar minWidth={200} maxWidth={320} padding={Insets.all(16)} gap={12}>
         <Text font={Font.text(TextStyle.headline)}>Native views</Text>
         <Text>{`Count: ${count.get()}`}</Text>
         <Button onPress={count.set(count.get() + 1)}>Add One</Button>

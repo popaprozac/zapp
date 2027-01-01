@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Insets, Length, Style } from "layout";
+import { Align, Insets, Length } from "layout";
 import { Button, Color, Column, Icon, Image, ImageSource, List, Row, Spacer, Text, View, signal } from "zapp";
 import { Window } from "zapp/window";
 
@@ -64,7 +64,7 @@ function folderFor(in all: Array<File>, in picked: Option<String>): String {
 
 function fileRow(file: @thread(main) () => File): View {
   return (
-    <Row style={{ gap: 6, padding: Insets.axes(0, 4), alignY: Align.center, width: Length.grow(1) }}>
+    <Row gap={6} padding={Insets.axes(0, 4)} alignY={Align.center} width={Length.grow(1)}>
       <Image
         source={() => {
           const now = file();
@@ -111,7 +111,7 @@ export function treeWindow(): Window {
         >
           {file => fileRow(file)}
         </List>
-        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
+        <Row width={Length.grow(1)} gap={8} padding={Insets.all(10)} alignY={Align.center}>
           <Text
             color={Color.secondaryLabel}
             value={(): String => {

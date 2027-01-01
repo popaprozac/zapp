@@ -1,6 +1,5 @@
 @thread(main);
 
-import { Style } from "layout";
 import { Button, ButtonKind, Progress, Row, Show, View, schedule } from "zapp";
 import { checkForUpdate, downloadUpdate, installUpdate, updateProgress, updateReady } from "zapp/updates";
 import { Card } from "zapp/components";
@@ -12,7 +11,7 @@ export function updatesTopic(): View {
   return (
     <Topic title="Updates">
       <Card title="Look for a newer version" detail={updates}>
-        <Row style={{ gap: 8 }}>
+        <Row gap={8}>
           <Button onPress={look()} enabled={!downloading()}>Check</Button>
           <Show when={newer.get() != "" && newer.get() != ready()}>
             <Button onPress={download()} enabled={!downloading()}>Download</Button>

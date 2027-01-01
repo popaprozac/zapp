@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Insets, Length, Style } from "layout";
+import { Align, Insets, Length } from "layout";
 import { Button, Color, Column, Font, Key, KeyPress, List, Pressable, Row, Show, Spacer, Text, TextStyle, View, signal } from "zapp";
 import { Window } from "zapp/window";
 import { Signal } from "signals";
@@ -118,8 +118,8 @@ function trackRow(track: @thread(main) () => Track, all: Signal<Array<Track>>): 
   const first = track();
   const id = first.id;   // the row's key, so it never changes
   return (
-    <Row style={{ padding: Insets.axes(12, 5), gap: 8, width: Length.grow(1) }}>
-      <Column style={{ gap: 2, width: Length.grow(1) }}>
+    <Row padding={Insets.axes(12, 5)} gap={8} width={Length.grow(1)}>
+      <Column gap={2} width={Length.grow(1)}>
         <Text
           value={(): String => {
             const current = track();
@@ -183,7 +183,7 @@ export function listWindow(): Window {
         >
           {track => trackRow(track, all)}
         </List>
-        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
+        <Row width={Length.grow(1)} gap={8} padding={Insets.all(10)} alignY={Align.center}>
           <Text
             color={Color.secondaryLabel}
             value={(): String => {

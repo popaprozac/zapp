@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Insets, Length, Style } from "layout";
+import { Align, Insets, Length } from "layout";
 import { Signal } from "signals";
 import { delay } from "std/time";
 import { Animation, Border, Box, Button, Color, Column, ControlSize, Curve, DragState, Each, Edge, Enter, Overlay, PressState, Pressable, Row, Shadow, Text, View, animate, announce, cornerRadius, schedule, signal } from "zapp";
@@ -73,9 +73,9 @@ export struct ToastAreaProps {
 export function ToastArea(props: ToastAreaProps): View {
   const { toasts, children } = move props;
   return (
-    Overlay({ style: move () => Style({ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.end }), box: move () => Box({ clip: true }), children: Array<View>(
-      Column({ style: move () => Style({ width: Length.grow(1), height: Length.grow(1) }), children: children }),
-      Column({ style: move () => Style({ alignX: Align.center }), children: Array<View>(
+    Overlay({ width: move () => zxRead(Length.grow(1)), height: move () => zxRead(Length.grow(1)), alignX: move () => zxRead(Align.center), alignY: move () => zxRead(Align.end), box: move () => Box({ clip: true }), children: Array<View>(
+      Column({ width: move () => zxRead(Length.grow(1)), height: move () => zxRead(Length.grow(1)), children: children }),
+      Column({ alignX: move () => zxRead(Align.center), children: Array<View>(
         Each<Shown>({ enter: Enter({ opacity: 0, edge: Edge.bottom }), items: move () => zxRead(copy toasts.shown), key: move (in one: Shown) => `${one.id}`, view: move (one) => toast(toasts, one()) }),
       ) }),
     ) })
@@ -99,14 +99,14 @@ function toast(toasts: Toasts, one: Shown): View {
         else if (drag.y > 20 || drag.speedY > 300) toasts.hide(id);
         else animate(() => y.set(0), Animation({ duration: 0.4, curve: Curve.spring(0.28) }));
       },
-      style: move () => Style({ padding: Insets.axes(14, 9) }),
+      padding: move () => zxRead(Insets.axes(14, 9)),
     content:
       move (state: PressState) => words(copy message),
     })
   );
   if (action != "") {
     parts.push(
-      Row({ style: move () => Style({ padding: Insets({ top: 0, right: 14, bottom: 0, left: 0 }) }), children: Array<View>(
+      Row({ padding: move () => zxRead(Insets({ top: 0, right: 14, bottom: 0, left: 0 })), children: Array<View>(
         Button({ size: move () => zxRead(ControlSize.small), onPress: move () => {
           onAction();
           toasts.hide(id);
@@ -117,10 +117,10 @@ function toast(toasts: Toasts, one: Shown): View {
   // A surface lets some of what's behind it through, so the window's own
   // background goes under it.
   return (
-    Row({ style: move () => Style({ padding: Insets({ top: 0, right: 16, bottom: 12, left: 16 }) }), children: Array<View>(
+    Row({ padding: move () => zxRead(Insets({ top: 0, right: 16, bottom: 12, left: 16 })), children: Array<View>(
       Row({ box: move () => zxRead(Box({ y: y.get(), background: Color.background, radius: cornerRadius(), shadow: Shadow.medium })), children: Array<View>(
         Row({
-          style: move () => Style({ alignY: Align.center }),
+          alignY: move () => zxRead(Align.center),
           box: move () => Box({ background: Color.surface, border: Border({ width: 1 }), radius: cornerRadius() }),
           children: parts,
         }),

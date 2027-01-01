@@ -13,14 +13,14 @@ function run(): i32 {
   const name = signal("");
   app.open(
     <Window title="Native" width={480} height={300} minWidth={360} minHeight={240}>
-      <Column style={{ padding: Insets.all(24), gap: 16, alignX: Align.center }}>
+      <Column padding={Insets.all(24)} gap={16} alignX={Align.center}>
         <Text font={Font.text(TextStyle.title)}>Welcome to Zapp</Text>
         <Text color={Color.secondaryLabel}>Edit app.zx and the app restarts.</Text>
-        <Row style={{ gap: 12, alignY: Align.center }}>
+        <Row gap={12} alignY={Align.center}>
           <Text>{`Pressed ${count.get()} times`}</Text>
           <Button kind={ButtonKind.primary} onPress={count.set(count.get() + 1)}>Add One</Button>
         </Row>
-        <TextField value={name} placeholder="Your name" style={{ width: Length.grow(1), maxWidth: 240 }} />
+        <TextField value={name} placeholder="Your name" width={Length.grow(1)} style={{ maxWidth: 240 }} />
         <Text>{name.get() == "" ? "Hello!" : `Hello, ${name.get()}!`}</Text>
       </Column>
     </Window>

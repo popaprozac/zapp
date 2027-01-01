@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Insets, Length, Style } from "layout";
+import { Align, Insets, Length } from "layout";
 import { Box, Button, Color, Column, Enter, Errored, Font, Icon, Image, ImageSource, List, Loading, Progress, ProgressKind, Row, Show, Split, Symbol, SystemFont, Text, TextStyle, View, WebView, animate, appVersion, signal } from "zapp";
 import { Bridge } from "zapp/bridge";
 import { MenuItem } from "zapp/menu";
@@ -56,7 +56,7 @@ export function mainWindow(bridge: Bridge, restart: @thread(main) () => void): W
         <List<TopicRow> items={topicRows()} key={(in row) => copy row.name} rowHeight={30} selection={picked}>
           {row => topicRow(row)}
         </List>
-        <Row style={{ padding: Insets.axes(20, 12) }}>
+        <Row padding={Insets.axes(20, 12)}>
           <Text font={Font.system(SystemFont({ size: 11 }))} color={Color.secondaryLabel}>{`Kitchen Sink ${appVersion()}`}</Text>
         </Row>
       </Sidebar>
@@ -77,7 +77,7 @@ export function mainWindow(bridge: Bridge, restart: @thread(main) () => void): W
           </Column>
           <Errored
             fallback={(reason, retry) => middle(
-              <Column style={{ gap: 10, alignX: Align.center }}>
+              <Column gap={10} alignX={Align.center}>
                 <Text>The page couldn't load: {reason}</Text>
                 <Button onPress={retry()}>Try Again</Button>
               </Column>
@@ -88,10 +88,10 @@ export function mainWindow(bridge: Bridge, restart: @thread(main) () => void): W
             </Loading>
           </Errored>
         </Split>
-        <Row style={{ width: Length.grow(1), height: Length.fixed(1) }} box={Box({ background: hairline() })} />
-        <Row style={{ width: Length.grow(1), height: Length.fixed(32), padding: Insets.axes(16, 0), gap: 8, alignY: Align.center }}>
+        <Row width={Length.grow(1)} height={Length.fixed(1)} box={Box({ background: hairline() })} />
+        <Row width={Length.grow(1)} height={Length.fixed(32)} padding={Insets.axes(16, 0)} gap={8} alignY={Align.center}>
           <Image source={ImageSource.symbol(Symbol({ apple: "waveform.path.ecg", windows: 0xE9D9, linux: "power-profile-performance-symbolic" }))} font={Font.system(SystemFont({ size: 12 }))} color={Color.secondaryLabel} label="Last from the page" />
-          <Text font={Font.text(TextStyle.callout)} color={Color.secondaryLabel} lines={1} style={{ width: Length.grow(1) }}>{last}</Text>
+          <Text font={Font.text(TextStyle.callout)} color={Color.secondaryLabel} lines={1} width={Length.grow(1)}>{last}</Text>
         </Row>
       </Column>
     </Window>
@@ -117,8 +117,8 @@ function topicRows(): Array<TopicRow> {
 function topicRow(row: @thread(main) () => TopicRow): View {
   const { name, icon } = row();   // the rows never change
   return (
-    <Row style={{ padding: Insets.axes(6, 0), gap: 8, alignY: Align.center }}>
-      <Row style={{ width: Length.fixed(20), alignX: Align.center }}>
+    <Row padding={Insets.axes(6, 0)} gap={8} alignY={Align.center}>
+      <Row width={Length.fixed(20)} alignX={Align.center}>
         <Image source={copy icon} font={Font.system(SystemFont({ size: 14 }))} color={Color.accent} />
       </Row>
       <Text>{name}</Text>
@@ -141,7 +141,7 @@ function sidebarItems(): Array<MenuItem> {
 
 function middle(content: View): View {
   return (
-    <Column style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.center }}>
+    <Column width={Length.grow(1)} height={Length.grow(1)} alignX={Align.center} alignY={Align.center}>
       {content}
     </Column>
   );

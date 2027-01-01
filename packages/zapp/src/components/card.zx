@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Insets, Length, Style } from "layout";
+import { Insets, Length } from "layout";
 import { Border, Box, Color, Column, Font, Text, TextStyle, View, cornerRadius } from "zapp";
 
 export struct CardProps {
@@ -21,10 +21,10 @@ export function Card(props: CardProps): View {
     some(text) => parts.push(<Text font={Font.text(TextStyle.callout)} color={Color.secondaryLabel}>{text()}</Text>);
     none => {}
   }
-  parts.push(<Column style={{ width: Length.grow(1), gap: 10 }} children={children} />);
+  parts.push(<Column width={Length.grow(1)} gap={10} children={children} />);
   return (
     <Column
-      style={{ width: Length.grow(1), padding: Insets.axes(16, 14), gap: 10 }}
+      width={Length.grow(1)} padding={Insets.axes(16, 14)} gap={10}
       box={{ background: Color.surface, border: Border({ width: 1 }), radius: cornerRadius() }}
       children={parts}
     />

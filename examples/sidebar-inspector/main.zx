@@ -34,27 +34,27 @@ function run(): i32 {
         inspector: Array<ToolbarItem>(ToolbarItem.toggleInspector),
       })}
     >
-      <Sidebar open={sidebarOpen} minWidth={160} maxWidth={300} style={{ padding: Insets.all(10), gap: 4 }}>
+      <Sidebar open={sidebarOpen} minWidth={160} maxWidth={300} padding={Insets.all(10)} gap={4}>
         <Text font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>Folders</Text>
         <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Inbox")}>Inbox</Button>
         <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Drafts")}>Drafts</Button>
         <Button kind={ButtonKind.plain} style={folderButton} onPress={folder.set("Archive")}>Archive</Button>
       </Sidebar>
-      <Column style={{ padding: Insets.all(16), gap: 10 }}>
+      <Column padding={Insets.all(16)} gap={10}>
         <Text font={Font.text(TextStyle.title)}>{folder}</Text>
         <Text>{`${notes.get()} notes. New Note in the toolbar adds one.`}</Text>
-        <Row style={{ gap: 16, wrap: true }}>
-          <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row gap={16} wrap>
+          <Row gap={8} alignY={Align.center}>
             <Text>Sidebar</Text>
             <Switch value={sidebarOpen} label="Sidebar" />
           </Row>
-          <Row style={{ gap: 8, alignY: Align.center }}>
+          <Row gap={8} alignY={Align.center}>
             <Text>Inspector</Text>
             <Switch value={inspectorOpen} label="Inspector" />
           </Row>
         </Row>
       </Column>
-      <Inspector open={inspectorOpen} minWidth={240} maxWidth={420} style={{ padding: Insets.all(12), gap: 6 }}>
+      <Inspector open={inspectorOpen} minWidth={240} maxWidth={420} padding={Insets.all(12)} gap={6}>
         <Text font={Font.text(TextStyle.headline)}>Inspector</Text>
         <Text color={Color.secondaryLabel}>{`${folder.get()}: ${notes.get()} notes`}</Text>
         <Text color={Color.secondaryLabel}>Drag its edge between 240 and 420 points.</Text>

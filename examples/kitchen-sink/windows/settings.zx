@@ -1,7 +1,7 @@
 @thread(main);
 
 import math from "std/math";
-import { Align, Insets, Length, Style } from "layout";
+import { Align, Insets, Length } from "layout";
 import { Button, Checkbox, Color, Column, FieldKind, Row, Slider, Switch, Tab, Tabs, Text, TextField, View, focusOn, setting, signal } from "zapp";
 import { Window } from "zapp/window";
 import { FormRow } from "zapp/components";
@@ -28,10 +28,10 @@ export function settingsWindow(): Window {
   const volume = setting("volume", f64(0.5));
   return (
     <Window title="Settings" width={460} height={390} minWidth={360} minHeight={330}>
-      <Column style={{ gap: 12, padding: Insets.all(16) }}>
+      <Column gap={12} padding={Insets.all(16)}>
         <Tabs selection={page}>
           <Tab label={sync.get() ? "General" : "General (sync off)"}>
-            <Column style={{ gap: 10, padding: Insets.all(12) }}>
+            <Column gap={10} padding={Insets.all(12)}>
               <FormRow label="Name">
                 <TextField value={name} focused={focusOn(editing, Field.name)} />
               </FormRow>
@@ -50,16 +50,16 @@ export function settingsWindow(): Window {
             </Column>
           </Tab>
           <Tab label="Advanced">
-            <Column style={{ gap: 10, padding: Insets.all(12) }}>
+            <Column gap={10} padding={Insets.all(12)}>
               <FormRow label="Volume">
                 <Slider value={volume} />
               </FormRow>
             </Column>
           </Tab>
         </Tabs>
-        <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
+        <Row width={Length.grow(1)} gap={10} alignY={Align.center}>
           <Column>
-            <Row style={{ gap: 10 }}>
+            <Row gap={10}>
               <Button onPress={page.set((page.get() + 1) % 2)}>Next tab</Button>
               <Button onPress={editing.set(Option.some(Field.email))}>Edit email</Button>
             </Row>

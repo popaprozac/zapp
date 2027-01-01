@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Length, Style } from "layout";
+import { Align, Length } from "layout";
 import { Bridge } from "zapp/bridge";
 import { Button, Column, Enter, Errored, Loading, Progress, ProgressKind, Text, View, WebStorage, WebView, animate, signal } from "zapp";
 import { Window } from "zapp/window";
@@ -13,7 +13,7 @@ export function pageWindow(title: String, storage: WebStorage, bridge: Bridge): 
     <Window title={copy title} width={760} height={560}>
       <Errored
         fallback={(reason, retry) => middle(
-          <Column style={{ gap: 10, alignX: Align.center }}>
+          <Column gap={10} alignX={Align.center}>
             <Text>The page couldn't load: {reason}</Text>
             <Button onPress={retry()}>Try Again</Button>
           </Column>
@@ -37,7 +37,7 @@ function loadedPage(storage: WebStorage, bridge: Bridge): View {
 
 function middle(content: View): View {
   return (
-    <Column style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.center }}>
+    <Column width={Length.grow(1)} height={Length.grow(1)} alignX={Align.center} alignY={Align.center}>
       {content}
     </Column>
   );

@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Insets, Length, Style } from "layout";
+import { Align, Insets, Length } from "layout";
 import { Signal } from "signals";
 import { Box, Color, Column, Image, ImageSource, PressState, Pressable, Row, Show, Symbol, Text, View, animate, cornerRadius, signal } from "zapp";
 
@@ -16,16 +16,16 @@ export function Disclosure(props: DisclosureProps): View {
   const isOpen = open ?? signal(false);
   const heading = title;
   return (
-    Column({ style: move () => Style({ width: Length.grow(1), gap: 8 }), children: Array<View>(
+    Column({ width: move () => zxRead(Length.grow(1)), gap: move () => 8, children: Array<View>(
       Pressable({
         onPress: move () => animate(() => isOpen.set(!isOpen.peek())),
         label: move () => zxRead(title()),
         expanded: move () => zxRead(copy isOpen),
-        style: move () => Style({ width: Length.grow(1), padding: Insets.axes(8, 6) }),
+        width: move () => zxRead(Length.grow(1)), padding: move () => zxRead(Insets.axes(8, 6)),
         box: move (state: PressState) => Box({ background: state.hovered() ? Color.fill : Color.clear, radius: cornerRadius() / 2 }),
       content:
         move (state: PressState) => (
-          Row({ style: move () => Style({ width: Length.grow(1), gap: 8, alignY: Align.center }), children: Array<View>(
+          Row({ width: move () => zxRead(Length.grow(1)), gap: move () => 8, alignY: move () => zxRead(Align.center), children: Array<View>(
             Row({ box: move () => Box({ rotate: isOpen.get() ? 90 : 0 }), children: Array<View>(Image({ source: move () => zxRead(chevron()) }),) }),
             Text({ value: move () => zxRead(heading()) }),
           ) })

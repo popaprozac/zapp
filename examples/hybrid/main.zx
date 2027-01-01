@@ -4,7 +4,7 @@
 // counts and the message box are native, and the messages are a page. All show
 // the state in chats.zs, so picking a friend changes the page, and an answer
 // changes the page or a count in the sidebar.
-import { Align, Insets, Style } from "layout";
+import { Align, Insets } from "layout";
 import { App, Color, List, Row, Spacer, Text, View } from "zapp";
 import { Sidebar, Toolbar, ToolbarItem, Window } from "zapp/window";
 import { Chats, Friend } from "./chats.zs";
@@ -12,7 +12,7 @@ import { ChatPage } from "./page.zs";
 
 function friendRow(friend: @thread(main) () => Friend): View {
   return (
-    <Row style={{ padding: Insets.axes(6, 0), gap: 8, alignY: Align.center }}>
+    <Row padding={Insets.axes(6, 0)} gap={8} alignY={Align.center}>
       <Text
         value={(): String => {
           const { name } = friend();

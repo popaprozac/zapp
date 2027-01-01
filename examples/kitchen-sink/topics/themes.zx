@@ -27,7 +27,7 @@ export function themesTopic(): View {
     <Topic title="Themes">
       <Card title="Theme" detail="App.theme's colors and corner, in every window, the tray's panel and, through the same signal, the page. With Controls.themed Zapp draws the controls too, nearly the same on each platform.">
         <Segmented selection={at} options={themeNames()} />
-        <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row gap={8} alignY={Align.center}>
           <Switch value={themed} label="Zapp draws the controls" />
           <Text>Zapp draws the controls</Text>
         </Row>
@@ -36,18 +36,18 @@ export function themesTopic(): View {
         title="Controls"
         detail={themed.get() ? "Drawn by Zapp in the theme's look. A field is still the platform's own, inside a box." : target.macos ? "The platform's own. Primary buttons, sliders and segmented controls take the theme's accent; the rest keep the one in System Settings." : "The platform's own. They take the theme's accent and keep their shape."}
       >
-        <Row style={{ width: Length.grow(1), gap: 14, alignY: Align.center }}>
+        <Row width={Length.grow(1)} gap={14} alignY={Align.center}>
           <Switch value={on} label="On" />
           <Checkbox value={on} title="On" />
-          <Progress value={level.get() / 100.0} style={{ width: Length.grow(1) }} />
+          <Progress value={level.get() / 100.0} width={Length.grow(1)} />
         </Row>
         <Slider value={level} max={100.0} />
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+        <Row width={Length.grow(1)} gap={8} alignY={Align.center}>
           <TextField value={name} label="Name" placeholder="Click here for the focus ring" />
           <Button kind={ButtonKind.primary} onPress={at.set((at.get() + 1) % themeNames().length)}>Next Theme</Button>
         </Row>
-        <TextArea value={notes} label="Notes" style={{ width: Length.grow(1), height: Length.fixed(64) }} />
-        <Row style={{ width: Length.grow(1), gap: 8, wrap: true, alignY: Align.center }}>
+        <TextArea value={notes} label="Notes" width={Length.grow(1)} height={Length.fixed(64)} />
+        <Row width={Length.grow(1)} gap={8} wrap alignY={Align.center}>
           <Button kind={ButtonKind.primary} onPress={published.set(published.get() + 1)}>Primary</Button>
           <Button onPress={published.set(published.get() + 1)}>Standard</Button>
           <Button kind={ButtonKind.destructive} onPress={published.set(published.get() + 1)}>Delete</Button>
@@ -56,7 +56,7 @@ export function themesTopic(): View {
         </Row>
       </Card>
       <Card title="Controls with a look of their own" detail={`Each looks as its box, color or tint says, whatever the theme. Buttons pressed ${published.get()} times.`}>
-        <Row style={{ width: Length.grow(1), gap: 8, wrap: true, alignY: Align.center }}>
+        <Row width={Length.grow(1)} gap={8} wrap alignY={Align.center}>
           <Button box={{ background: Color.success, radius: 99 }} color={Color.rgb(Rgb({ red: 1, green: 1, blue: 1 }))} onPress={published.set(published.get() + 1)}>Publish</Button>
           <Button
             box={(button: PressState) => Box({
@@ -79,11 +79,11 @@ export function themesTopic(): View {
             border: field.focused() ? Border({ width: 2, color: Color.success }) : Border({ width: 0 }),
             radius: 99,
           })}
-          style={{ width: Length.grow(1), padding: Insets.axes(16, 8) }}
+          width={Length.grow(1)} style={{ padding: Insets.axes(16, 8) }}
         />
       </Card>
       <Card title="Color names" detail="A theme gives these new values, so views that use them follow it unchanged.">
-        <Row style={{ width: Length.grow(1), gap: 10, wrap: true }}>
+        <Row width={Length.grow(1)} gap={10} wrap>
           {swatch("accent", Color.accent)}
           {swatch("background", Color.background)}
           {swatch("surface", Color.surface)}
@@ -100,8 +100,8 @@ export function themesTopic(): View {
 
 function swatch(name: String, color: Color): View {
   return (
-    <Column style={{ width: Length.fixed(84), gap: 4 }}>
-      <Row style={{ width: Length.grow(1), height: Length.fixed(30) }} box={Box({ background: copy color, border: outline(), radius: cornerRadius() / 2 })} />
+    <Column width={Length.fixed(84)} gap={4}>
+      <Row width={Length.grow(1)} height={Length.fixed(30)} box={Box({ background: copy color, border: outline(), radius: cornerRadius() / 2 })} />
       <Text font={Font.text(TextStyle.caption)} color={Color.secondaryLabel}>{name}</Text>
     </Column>
   );

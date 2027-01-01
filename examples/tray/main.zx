@@ -5,7 +5,7 @@
 // menu bar; Show in Dock brings the Dock icon, with the count as its badge.
 // Run it with zapp dev: macOS asks about notifications only for an app
 // running from its bundle.
-import { Insets, Style } from "layout";
+import { Insets } from "layout";
 import { App, AppOptions, Button, Column, ControlSize, Dock, Font, Icon, ImageSource, Row, Text, TextStyle, Tray, View, schedule, signal } from "zapp";
 import { requestPermission } from "zapp/notification";
 import { Menu, MenuItem, MenuRole } from "zapp/menu";
@@ -14,10 +14,10 @@ import { Signal } from "signals";
 // Built anew each time the panel opens; a click outside it or Esc closes it.
 function panel(count: Signal<i32>): View {
   return (
-    <Column style={{ padding: Insets.all(12), gap: 8 }}>
+    <Column padding={Insets.all(12)} gap={8}>
       <Text font={Font.text(TextStyle.headline)}>Tray</Text>
       <Text>{`Count: ${count.get()}`}</Text>
-      <Row style={{ gap: 6 }}>
+      <Row gap={6}>
         <Button size={ControlSize.small} onPress={count.set(count.get() + 1)}>Add One</Button>
         <Button size={ControlSize.small} onPress={count.set(0)}>Reset</Button>
       </Row>

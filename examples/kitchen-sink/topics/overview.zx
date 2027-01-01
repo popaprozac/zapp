@@ -1,7 +1,7 @@
 @thread(main);
 
 import { target } from "std/target";
-import { Align, Insets, Length, Style } from "layout";
+import { Align, Insets, Length } from "layout";
 import { Box, Button, ButtonKind, Font, FontWeight, Row, Spacer, SystemFont, Text, TextField, View } from "zapp";
 import { Card } from "zapp/components";
 import { hairline } from "../look.zs";
@@ -13,7 +13,7 @@ export function overviewTopic(): View {
   return (
     <Topic title="Overview">
       <Card title="Shared count" detail="One signal in Z. The page, the menus, the tray icon and Controls all follow it.">
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+        <Row width={Length.grow(1)} gap={8} alignY={Align.center}>
           <Text font={Font.system(SystemFont({ size: 40, weight: FontWeight.bold }))}>{`${count.get()}`}</Text>
           <Spacer />
           <Button onPress={count.set(0)}>Reset</Button>
@@ -21,14 +21,14 @@ export function overviewTopic(): View {
         </Row>
       </Card>
       <Card title="Note" detail={`The page reads it as you type. Return submits it: ${submits.get()} so far.`}>
-        <TextField value={note} label="Note" placeholder="Type something" onSubmit={submits.set(submits.get() + 1)} style={{ width: Length.grow(1) }} />
+        <TextField value={note} label="Note" placeholder="Type something" onSubmit={submits.set(submits.get() + 1)} width={Length.grow(1)} />
       </Card>
       <Card title="Shortcuts" detail="Right-click the sidebar for a menu, and click the tray icon for a panel.">
-        <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row gap={8} alignY={Align.center}>
           {keys("⌃⌥⌘K", "Ctrl+Alt+K")}
           <Text>Bring forward from any app</Text>
         </Row>
-        <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row gap={8} alignY={Align.center}>
           {keys("⌘N", "Ctrl+N")}
           <Text>Add one</Text>
           {keys("⌘R", "Ctrl+R")}
@@ -43,7 +43,7 @@ export function overviewTopic(): View {
 function keys(mac: String, other: String): View {
   const pressed = target.macos ? mac : other;
   return (
-    <Row style={{ padding: Insets.axes(8, 3) }} box={Box({ background: hairline(), radius: 6 })}>
+    <Row padding={Insets.axes(8, 3)} box={Box({ background: hairline(), radius: 6 })}>
       <Text font={Font.monospaced(SystemFont({ size: 11 }))}>{pressed}</Text>
     </Row>
   );

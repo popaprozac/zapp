@@ -5,7 +5,7 @@
 // shortcut on the same key wins over a window's.
 import console from "std/console";
 import { target } from "std/target";
-import { Insets, Style } from "layout";
+import { Insets } from "layout";
 import { App, Column, GlobalShortcut, Text, TextArea, View, signal } from "zapp";
 import { Window, WindowRef, WindowShortcut } from "zapp/window";
 import { Key, Shortcut } from "zapp/menu";
@@ -42,7 +42,7 @@ function run(): i32 {
         WindowShortcut({ shortcut: Shortcut({ key: Key.s }), enabled: move () => text.get() != saved.get(), onPress: move () => saved.set(text.get()) }),
         WindowShortcut({ shortcut: Shortcut({ key: Key.k, option: true }), onPress: move () => text.set("") })
       )}>
-      <Column style={{ padding: Insets.all(20), gap: 10 }}>
+      <Column padding={Insets.all(20)} gap={10}>
         <TextArea value={text} />
         <Text>{text.get() == saved.get() ? "Saved" : `Edited: ${keys("⌘S", "Ctrl+S")} saves`}</Text>
         <Text>{`${keys("⌥⌘K", "Ctrl+Alt+K")} clears the text.`}</Text>
