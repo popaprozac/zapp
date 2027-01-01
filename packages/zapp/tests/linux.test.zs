@@ -74,8 +74,8 @@ test "a theme's font is for text that names none, and its accent has a side for 
 
 test "a divider lights in an area's accent, or in an adaptive color's side" {
   const color = Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0, blue: 0 }), dark: Rgb({ red: 0, green: 0, blue: 1 }) }));
-  expect(dividerLook(Color.accent, false)).toEqual("zapp-lit|color: @accent_bg_color;");
-  expect(dividerLook(in color, true)).toEqual("zapp-lit|color: rgba(0,0,255,1);");
+  expect(dividerLook(Color.accent, false)).toEqual("zapp-lit|--zapp-light: @accent_bg_color;");
+  expect(dividerLook(in color, true)).toEqual("zapp-lit|--zapp-light: rgba(0,0,255,1);");
 }
 
 test "a dock's badge is a whole number" {

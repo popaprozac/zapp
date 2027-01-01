@@ -67,9 +67,10 @@ export function buttonTint(kind: ButtonKind, in color: Color, dark: boolean): St
 }
 
 // A divider's while the pointer is on it or the user drags it: desk.zs draws
-// its line in the text color then.
+// its line in this color then. Not the text color, which libadwaita makes the
+// line at rest from.
 export function dividerLook(in color: Color, dark: boolean): String {
-  return `zapp-lit|color: ${paint(in color, dark)};`;
+  return `zapp-lit|--zapp-light: ${paint(in color, dark)};`;
 }
 
 // App.theme's accent, for libadwaita's own controls: a rule by itself. The
