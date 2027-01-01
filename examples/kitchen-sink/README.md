@@ -132,6 +132,10 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 - **Table**: 1,000 songs in a `Table` with five columns. A click on a title
   sorts by it, and another turns the order around; the songs are sorted in
   the window's own `sorted`. One column's cells are hearts to press.
+- **Tree**: a project's files in a `List` that is a tree, in two sections.
+  The arrows, or Right and Left, open and close a folder, and what's in one
+  is asked for once it's open. New File adds one to the selected folder and
+  opens it, and Close All empties the signal that holds the open ones.
 - **Images**: a picture the app ships (`images/dunes.png`) scaled to fit,
   fill, and stretch a square, and system icons at a font's size and in a
   color. Star switches one icon for another.

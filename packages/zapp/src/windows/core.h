@@ -51,6 +51,7 @@ typedef struct {
   int32_t row_count, row_last, chosen;
   int32_t row;             // a list's row: which of the list's numbers it shows
   int32_t opens;           // the number of the item a double click is on, until it ends, or 0
+  int32_t goes;            // the number of the item the keyboard goes to, or 0
   bool several;            // a list's rows can be selected at once
   bool dragged;            // the user moved a row, which Z is told of
   void *host, *shade;      // a popover's flyout or a sheet's popup, and what a sheet covers the rest with
@@ -210,6 +211,7 @@ typedef struct win_fetch win_fetch;
 static void win_fetched(win_fetch *f);
 static void win_dialogs_close(HWND owner);
 static void win_row_clicked(win_window *w, int32_t view);
+static void win_row_reached(win_window *w, int32_t view);
 enum { WIN_TRAY_SAYS = WM_APP + 1, WIN_TRAY_SHUT = 500, WIN_TRAY_CLASSIC };   // Windows about the tray's icon, its menu closed, and a classic one opens
 static int32_t win_tray_host;   // the window the tray's menu is in, which nobody sees
 static bool win_tray_heard(UINT message, LPARAM what);
@@ -401,6 +403,10 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       }
       if (wide == 6) {
         win_row_clicked(w, (int32_t)long_);
+        return 0;
+      }
+      if (wide == 7) {
+        win_row_reached(w, (int32_t)long_);
         return 0;
       }
       if (wide == 0) win_had(w);
@@ -1083,6 +1089,10 @@ static inline int32_t zapp_focused(int32_t window, int32_t view) {
   for (int32_t i = 0; in < 0 && i < w->webs; i++) if (win_web_focused(&w->views[w->web_views[i]])) in = w->web_views[i];
   for (int32_t at = in; at >= 0; at = w->views[at].parent) if (at == view) return 1;
   return 0;
+}
+static inline int32_t zapp_keyboard(int32_t window) {
+  win_window *w = win_find(window);
+  return w ? win_island_focus(w) : -1;
 }
 // Without touching a field's selection, as focus goes back to where it was.
 static void win_focus_give(win_window *w, int32_t view) {

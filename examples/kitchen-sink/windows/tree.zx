@@ -1,0 +1,156 @@
+@thread(main);
+
+import { Align, Insets, Length, Style } from "layout";
+import { Button, Color, Column, Icon, Image, ImageSource, List, Row, Spacer, Text, View, signal } from "zapp";
+import { Window } from "zapp/window";
+
+// A file or a folder of the tree window's. Its key is its path, which says
+// what it's in.
+struct File {
+  path: String;
+  folder: boolean;
+}
+
+// The packages come first, as a section's items have to be together.
+function projectFiles(): Array<File> {
+  let all = Array<File>();
+  const folders = Array<String>("layout", "signals", "app", "app/topics", "app/web");
+  for (const path of folders) {
+    all.push(File({ path: copy path, folder: true }));
+  }
+  const files = Array<String>("app/main.zx", "app/state.zs", "app/topics/overview.zx", "app/topics/windows.zx", "app/web/index.html",
+    "app/web/style.css", "readme.md", "layout/layout.zs", "signals/signals.zs", "signals/memo.zs");
+  for (const path of files) {
+    all.push(File({ path: copy path, folder: false }));
+  }
+  return all;
+}
+
+// What a path is in, "" for one at the top.
+function folderOf(in path: String): String {
+  return match (path.lastByteIndexOf("/")) {
+    some(at) => path.copyBytes(0, at);
+    none => "";
+  };
+}
+
+function nameOf(in path: String): String {
+  return match (path.lastByteIndexOf("/")) {
+    some(at) => path.copyBytes(at + 1, path.byteLength);
+    none => copy path;
+  };
+}
+
+// The files right inside `folder`, "" for those at the top.
+function inside(in all: Array<File>, in folder: String): Array<File> {
+  let found = Array<File>();
+  for (const file of all) {
+    if (folderOf(in file.path) == folder) found.push(copy file);
+  }
+  return found;
+}
+
+// The folder a new file goes in: the picked one, or what the picked file is in.
+function folderFor(in all: Array<File>, in picked: Option<String>): String {
+  const path = match (picked) {
+    some(own) => copy own;
+    none => "app";
+  };
+  for (const file of all) {
+    if (file.path == path && file.folder) return path;
+  }
+  return folderOf(in path);
+}
+
+function fileRow(file: @thread(main) () => File): View {
+  return (
+    <Row style={{ gap: 6, padding: Insets.axes(0, 4), alignY: Align.center, width: Length.grow(1) }}>
+      <Image
+        source={() => {
+          const now = file();
+          return ImageSource.icon(now.folder ? Icon.folder : Icon.document);
+        }}
+        color={Color.secondaryLabel}
+      />
+      <Text
+        value={(): String => {
+          const now = file();
+          return nameOf(in now.path);
+        }}
+      />
+    </Row>
+  );
+}
+
+// A native list that is a tree, in two sections. A click on an arrow, or the
+// Right and Left keys, open and close a folder; `open` holds the paths of the
+// open ones, so the app can too. What's in a folder is only asked for once
+// it's open.
+export function treeWindow(): Window {
+  const files = signal(projectFiles());
+  const open = signal(Array<String>("app"));
+  const picked = signal(Option<String>.none);
+  const made = signal(0);
+  return (
+    <Window title="Tree" width={420} height={520} minWidth={360} minHeight={300}>
+      <Column>
+        <List<File>
+          items={() => {
+            const all = files.get();
+            return inside(in all, "");
+          }}
+          key={(in file) => copy file.path}
+          section={(in file) => file.path == "layout" || file.path == "signals" ? "Packages" : "Project"}
+          hasChildren={(in file) => file.folder}
+          childrenOf={(in file) => {
+            const all = files.get();
+            return inside(in all, in file.path);
+          }}
+          open={open}
+          selection={picked}
+        >
+          {file => fileRow(file)}
+        </List>
+        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
+          <Text
+            color={Color.secondaryLabel}
+            value={(): String => {
+              const count = open.get().length;
+              return `${count} open`;
+            }}
+          />
+          <Spacer />
+          <Button
+            onPress={() => {
+              const all = files.get();
+              const now = picked.get();
+              const folder = folderFor(in all, in now);
+              const count = made.get() + 1;
+              const path = folder == "" ? `new ${count}.zs` : `${folder}/new ${count}.zs`;
+              let more = copy all;
+              more.push(File({ path: copy path, folder: false }));
+              files.set(more);
+              made.set(count);
+              open.set(opening(open.get(), in folder));
+              picked.set(Option.some(path));
+            }}
+            tooltip="In the selected folder, which opens"
+          >
+            New File
+          </Button>
+          <Button onPress={open.set(Array<String>())}>Close All</Button>
+        </Row>
+      </Column>
+    </Window>
+  );
+}
+
+// `open` with `folder` in it.
+function opening(open: Array<String>, in folder: String): Array<String> {
+  let all = copy open;
+  for (const path of open) {
+    if (path == folder) return all;
+  }
+  if (folder != "") all.push(copy folder);
+  return all;
+}

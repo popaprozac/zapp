@@ -533,12 +533,21 @@ static void win_tip(win_view *v, const char *text) {
   win_release(tip);
   win_release(object);
 }
+static IAutomationPropertiesStatics *win_automation(void) {
+  static IAutomationPropertiesStatics *properties;
+  if (!properties) properties = win_factory(L"Microsoft.UI.Xaml.Automation.AutomationProperties", &ID_IAutomationPropertiesStatics);
+  return properties;
+}
+static void win_level(void *row, int32_t level) {
+  void *object = WIN_AS(IDependencyObject, row);
+  win_automation()->v->SetLevel(win_automation(), object, level);
+  win_release(object);
+}
 // What a screen reader calls the view.
 static inline void zapp_label(int32_t window, int32_t view, const char *text) {
-  static IAutomationPropertiesStatics *properties;
+  IAutomationPropertiesStatics *properties = win_automation();
   win_view *v = win_at(win_find(window), view);
   if (!v || !v->element) return;
-  if (!properties) properties = win_factory(L"Microsoft.UI.Xaml.Automation.AutomationProperties", &ID_IAutomationPropertiesStatics);
   if (v->kind == ZAPP_STEPPER) {
     win_name_stepper(properties, v, text);
     return;

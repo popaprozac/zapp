@@ -1823,6 +1823,49 @@ opens in the screen's top left corner.
   })
   ```
 
+  `section: (in item: T) => String` puts a title over an item and those after
+  it that say the same, `""` for none; the app keeps a section's items
+  together. A title is a row of its own that can't be selected: the arrow
+  keys, Page Up and Down, a Shift range and Select All pass over it.
+
+  `childrenOf: (in item: T) => Array<T>` makes the list a tree: a row whose
+  item has children gets an arrow, and its children are rows under it, set in
+  by 16 points a level, while it's open. A click on the arrow opens or closes
+  the row without selecting it. Right opens the selected row, then goes to its
+  first child; Left closes it, then goes to its parent. `onKey` hears both
+  keys first, and a text field in a row keeps them. `hasChildren: (in item: T)
+  => boolean` says which rows get an arrow, and then `childrenOf` runs for
+  open rows only, so a closed folder is never read; without it, `childrenOf`
+  runs for each of the list's rows, closed ones too. `open: Signal<Array<String>>`
+  holds the keys of the open rows, two-way; without it every row starts
+  closed. Keys are unique in the whole tree. A row in `open` whose item has
+  gone stays in the signal, so it's open again if the item comes back.
+  Children that are an async value still loading show none until it's in.
+  Closing a row leaves what's selected inside it selected. In a tree,
+  `section` is asked for top-level items only, and with either of them rows
+  don't drag.
+
+  ```tsx
+  <List<File>
+    items={project.files}
+    key={(in file) => copy file.path}
+    section={(in file) => file.shared ? "Shared" : "Project"}
+    hasChildren={(in file) => file.folder}
+    childrenOf={(in file) => project.inside(in file.path)}
+    open={open}   // Signal<Array<String>>
+    selection={picked}
+  >
+    {file => <FileRow file={file} />}
+  </List>
+  ```
+
+  The platforms' own trees aren't used: one flat list of rows works the same
+  on all three, and a row stays a row Zapp can measure and style. What they
+  tell a screen reader is set by hand: a row's level and whether it's open, by
+  `setRowPlace` and by the arrow's role. On Linux and Windows the keys do come
+  to a title, since GTK and WinUI would otherwise stop above one, and
+  `ListRows.picked` goes on to the next row the same way.
+
 - `Table` is a `List` with columns, under a header with their titles. Rows
   come and go, are selected, open, and hear keys as a `List`'s do; they don't
   drag, and all have one height, `rowHeight` or the platform's for a line of

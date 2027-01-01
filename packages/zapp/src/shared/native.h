@@ -93,6 +93,7 @@ void zapp_tip(int32_t window, int32_t view, const char *text);   // shows by the
 void zapp_rows_add(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_drop(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_move(int32_t window, int32_t view, int32_t row, int32_t to);
+void zapp_row_go(int32_t window, int32_t view, int32_t row, int32_t above);   // scrolls to both rows, and puts the list's keyboard on the first
 void zapp_rows_mark(int32_t window, int32_t view, int32_t at, int32_t count, int32_t on);   // selects rows, or stops, in a list that lets the user select any number
 // A ZAPP_TABLE's column, added the first time. A click on the title of one that
 // sorts is ZAPP_SORTED.
@@ -111,6 +112,7 @@ void zapp_frame(int32_t window, int32_t view, float x, float y, float width, flo
 void zapp_measure(int32_t window, int32_t view, float available, float *width, float *height);
 void zapp_focus(int32_t window, int32_t view, int32_t on);
 int32_t zapp_focused(int32_t window, int32_t view);
+int32_t zapp_keyboard(int32_t window);   // the view with the keyboard, the list for one of its rows; -1 for none
 
 const char *zapp_dev_url(void);
 const char *zapp_folder(void);

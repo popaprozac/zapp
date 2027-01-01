@@ -24,6 +24,7 @@ export function windowsTopic(): View {
           <Button onPress={openWindow("chat")}>Chat</Button>
           <Button onPress={openWindow("list")}>List</Button>
           <Button onPress={openWindow("table")}>Table</Button>
+          <Button onPress={openWindow("tree")}>Tree</Button>
           <Button onPress={openWindow("images")}>Images</Button>
           <Button onPress={openWindow("dates")}>Notes and Dates</Button>
           <Button onPress={openWindow("library")}>Library</Button>

@@ -8,7 +8,7 @@ import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, picked, presenterOf, t
 import gnome from "./gnome.h";
 import { askMenu, modifiersFrom } from "./menus.zs";
 import { dropPage, hideLayer } from "./pages.zs";
-import { changeRows, fillRow, isList, leaveRow, makeList, makeTable, modelOf, nameRow, selectRows, setTall } from "./rows.zs";
+import { changeRows, fillRow, isList, leaveRow, makeList, makeTable, modelOf, nameRow, selectRows, setLevel, setTall, setTitle } from "./rows.zs";
 import { pathOf } from "./system.zs";
 import { canvas, hearKeys, measure, whole } from "./windows.zs";
 
@@ -505,6 +505,11 @@ function control(window: i32, view: i32, kind: i32): gnome.GObject {
   if (kind == names.ZAPP_POPOVER) return popover(window, view);
   if (kind == names.ZAPP_SHEET) return sheet(window, view);
   if (kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_OPENS) return pressable(window, view, gnome.GTK_ACCESSIBLE_ROLE_BUTTON);
+  if (kind == names.ZAPP_PRESS_ARROW) {
+    const arrow = pressable(window, view, gnome.GTK_ACCESSIBLE_ROLE_BUTTON);
+    gnome.gtk_widget_set_focusable(arrow, 0);
+    return arrow;
+  }
   if (kind == names.ZAPP_PRESS_CHECK) return pressable(window, view, gnome.GTK_ACCESSIBLE_ROLE_CHECKBOX);
   if (kind == names.ZAPP_PRESS_SWITCH) return pressable(window, view, gnome.GTK_ACCESSIBLE_ROLE_SWITCH);
   if (kind == names.ZAPP_DROP) return drop(window, view);
@@ -811,7 +816,9 @@ function setPart(window: i32, number: i32, view: LinuxView, what: i32, value: i3
     if (own.kind == names.ZAPP_TEXT) gnome.gtk_label_set_selectable(outer, value);
     if (isList(own.kind) && value != 0) selectRows(window, number, own, value == 2);
   }
-  if (what == names.ZAPP_CHECKED) gnome.gtk_accessible_update_flag(outer, own.kind == names.ZAPP_PRESS_OPENS ? gnome.GTK_ACCESSIBLE_STATE_EXPANDED : gnome.GTK_ACCESSIBLE_STATE_CHECKED, value);
+  if (what == names.ZAPP_CHECKED) gnome.gtk_accessible_update_flag(outer, own.kind == names.ZAPP_PRESS_OPENS || own.kind == names.ZAPP_PRESS_ARROW ? gnome.GTK_ACCESSIBLE_STATE_EXPANDED : gnome.GTK_ACCESSIBLE_STATE_CHECKED, value);
+  if (what == names.ZAPP_TITLE) setTitle(own.row, value != 0);
+  if (what == names.ZAPP_LEVEL) setLevel(own.row, value);
   if (what == names.ZAPP_SUBMITS) own.submits = value != 0;
   if (what == names.ZAPP_DRAGS) own.drags = value != 0;
   if (what == names.ZAPP_CLIPPED) clip(in own, value);
@@ -1189,6 +1196,10 @@ export function zapp_focus(number: i32, view: i32, on: i32): void {
 
 export function zapp_focused(window: i32, view: i32): i32 {
   return viewOf(window) == view ? 1 : 0;
+}
+
+export function zapp_keyboard(window: i32): i32 {
+  return viewOf(window);
 }
 
 export function zapp_menu_of(window: i32, view: i32): void {

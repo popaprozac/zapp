@@ -9,7 +9,7 @@ import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { MenuItem, Shortcut, keyOf } from "../menu.zs";
 import { MoveTarget } from "../navigation.zs";
 import { columnWidths, dragColumn } from "../columns.zs";
@@ -28,7 +28,7 @@ import { SharedPage } from "./page.zs";
 import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, dividerLook, eventText, fieldLook, fontFamily, headerHeight, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, setBehind, setThrough, shadowRise, sidebarIcon, textLook, zoomPage } from "./system.zs";
 
 function isPressable(kind: i32): boolean {
-  return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH || kind == names.ZAPP_PRESS_OPENS;
+  return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH || kind == names.ZAPP_PRESS_OPENS || kind == names.ZAPP_PRESS_ARROW;
 }
 
 // One view, by its ViewId.
@@ -166,6 +166,7 @@ class ListRows {
   removed: @thread(main) (container: ViewId) => void;
   opened: Option<@thread(main) (index: usize) => void>;
   moved: Option<@thread(main) (index: usize, to: usize) => void>;
+  isTitle: Option<@thread(main) (index: usize) => boolean>;
   pressed: @thread(main) (column: usize) => void;
 }
 
@@ -210,14 +211,24 @@ function holdsRows(kind: i32): boolean {
   return kind == names.ZAPP_LIST || kind == names.ZAPP_TABLE;
 }
 
-function sameRows(in some: Array<RowSpan>, in others: Array<RowSpan>): boolean {
-  if (some.length != others.length) return false;
-  let index: usize = 0;
-  while (index < some.length) {
-    if (some[index].at != others[index].at || some[index].count != others[index].count) return false;
-    index = index + 1;
+// The rows that are in `all` and not in `others`, each from its first row to
+// its last.
+function without(in all: Array<RowSpan>, in others: Array<RowSpan>): Array<RowSpan> {
+  let left = Array<RowSpan>();
+  let next: usize = 0;
+  for (const span of all) {
+    let at = span.at;
+    const end = span.at + span.count;
+    while (at < end) {
+      while (next < others.length && others[next].at + others[next].count <= at) {
+        next = next + 1;
+      }
+      const until = next < others.length && others[next].at < end ? others[next].at : end;
+      if (until > at) left.push(RowSpan({ at: at, count: until - at }));
+      at = until < end ? others[next].at + others[next].count : end;
+    }
   }
-  return true;
+  return left;
 }
 
 // What a split leaves between two panes: a line, with room for the mouse. A
@@ -997,6 +1008,11 @@ export class SharedWindow implements NativeWindow {
         const row = rows.row;
         if (rows.header.length == 0) {
           this.placeRow(rows, shows, false);
+          const isTitle = rows.isTitle;
+          match (isTitle) {
+            some(asks) => this.set(container, names.ZAPP_TITLE, asks(index) ? 1 : 0);
+            none => {}
+          }
           row(index, column, container);
           return;
         }
@@ -1947,7 +1963,7 @@ export class SharedWindow implements NativeWindow {
     native.zapp_scroll_to(this.window, i32(scroll.index), y);
   }
 
-  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId {
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, isTitle: Option<@thread(main) (index: usize) => boolean>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId {
     const table = columns.length > 0;
     const around = table && headerHeight > 0 ? this.add(i32(parent.index), names.ZAPP_CONTAINER) : parent;
     const id = this.add(i32(around.index), table && headerHeight == 0 ? names.ZAPP_TABLE : names.ZAPP_LIST);
@@ -1962,7 +1978,7 @@ export class SharedWindow implements NativeWindow {
       selected(in rows);
     });
     const height = table && rowHeight <= 0 ? tableRowHeight : rowHeight;
-    const rows = new ListRows({ view: id.index, height: height, several: several, count: 0, shown: Array<ShownRow>(), columns: copy columns, widths: Array<f32>(), header: Array<HeaderTitle>(), sorted: Option.none, descending: false, row: row, resized: resized, removed: removed, opened: opened, moved: moved, pressed: pressed });
+    const rows = new ListRows({ view: id.index, height: height, several: several, count: 0, shown: Array<ShownRow>(), columns: copy columns, widths: Array<f32>(), header: Array<HeaderTitle>(), sorted: Option.none, descending: false, row: row, resized: resized, removed: removed, opened: opened, moved: moved, isTitle: isTitle, pressed: pressed });
     list.list = Option.some(rows);
     const look = rowLook(height);
     native.zapp_style(this.window, i32(id.index), look);
@@ -2047,6 +2063,26 @@ export class SharedWindow implements NativeWindow {
     }
   }
 
+  function goToRow(list: ViewId, index: usize, above: usize): void {
+    const found = this.views[list.index].list;
+    match (found) {
+      some(all) => native.zapp_row_go(this.window, i32(all.view), i32(index), i32(above));
+      none => {}
+    }
+  }
+
+  function isListFocused(list: ViewId): boolean {
+    const found = this.views[list.index].list;
+    match (found) {
+      some(all) => return native.zapp_keyboard(this.window) == i32(all.view);
+      none => return false;
+    }
+  }
+
+  function setRowPlace(container: ViewId, in place: TreePlace): void {
+    this.set(container, names.ZAPP_LEVEL, i32(place.level) + 1);
+  }
+
   function setRowHeight(container: ViewId, height: f32): void {
     if (this.views[container.index].frame.height == height) return;
     this.place(container.index, Frame({ x: 0, y: 0, width: this.views[container.index].frame.width, height: height }));
@@ -2065,10 +2101,14 @@ export class SharedWindow implements NativeWindow {
           native.zapp_number(this.window, view, names.ZAPP_VALUE, row);
           return;
         }
+        // Only those that change, or Shift would forget where it starts.
         const picked = pickedRows(this.window, view);
-        if (sameRows(in rows, in picked)) return;   // or Shift would forget where it starts
-        native.zapp_rows_mark(this.window, view, 0, i32(all.count), 0);
-        for (const span of rows) {
+        const gone = without(in picked, in rows);
+        const come = without(in rows, in picked);
+        for (const span of gone) {
+          native.zapp_rows_mark(this.window, view, i32(span.at), i32(span.count), 0);
+        }
+        for (const span of come) {
           native.zapp_rows_mark(this.window, view, i32(span.at), i32(span.count), 1);
         }
       }
@@ -2107,6 +2147,7 @@ export class SharedWindow implements NativeWindow {
       checkbox => names.ZAPP_PRESS_CHECK;
       toggle => names.ZAPP_PRESS_SWITCH;
       disclosure => names.ZAPP_PRESS_OPENS;
+      arrow => names.ZAPP_PRESS_ARROW;
     };
     const id = this.control(parent, kind, move (value: f64): void => {
       const bits = i32(value);
@@ -2119,6 +2160,7 @@ export class SharedWindow implements NativeWindow {
     let made = this.views[id.index];
     made.run = Option.some(pressed);
     made.value = 0;
+    if (role == PressableRole.arrow) this.nameRow(id.index);
     return id;
   }
 
@@ -2159,8 +2201,8 @@ export class SharedWindow implements NativeWindow {
     return true;
   }
 
-  // A list's row is called by its texts, and by its images' labels. Does
-  // nothing outside of one.
+  // A list's row is called by its texts, and by its images' labels; so is a
+  // tree's arrow in it. Does nothing outside of one.
   private function nameRow(changed: usize): void {
     let row = changed;
     while (!this.isRow(row)) {
@@ -2169,14 +2211,20 @@ export class SharedWindow implements NativeWindow {
       row = usize(around);
     }
     let name = "";
+    let arrow: Option<usize> = Option.none;
     let index = row + 1;   // what's in it was added after it
     while (index < this.views.length) {
       const view = this.views[index];
       const says = view.kind == names.ZAPP_TEXT ? copy view.text : this.isImage(index) ? copy view.label : "";
       if (says != "" && this.within(index, row)) name = name == "" ? says : `${name}, ${says}`;
+      if (view.kind == names.ZAPP_PRESS_ARROW && this.within(index, row)) arrow = Option.some(index);
       index = index + 1;
     }
     native.zapp_label(this.window, i32(row), name);
+    match (arrow) {
+      some(found) => native.zapp_label(this.window, i32(found), name);
+      none => {}
+    }
   }
 
   private function isRow(index: usize): boolean {

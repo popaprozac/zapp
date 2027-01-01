@@ -14,7 +14,7 @@ import math from "std/math";
 import { Swing, plain } from "./motion.zs";
 import { bridgeOrigin, originOf } from "./navigation.zs";
 import { Placement } from "./placement.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, KeyPress, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, KeyPress, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { ControlLook, Theming } from "./theme.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
@@ -2052,6 +2052,11 @@ export class WindowTree {
       }
       none => {}
     }
+  }
+
+  // Where a tree's row is, for a screen reader.
+  function bindRowPlace(inout this, container: ViewId, place: @thread(main) () => TreePlace throws NotReady): void {
+    this.bindProp(place, move (tree: WindowTree, now: TreePlace): void => tree.native.setRowPlace(container, in now));
   }
 
   function bindTooltip(inout this, view: ViewId, tooltip: Option<@thread(main) () => String throws NotReady>): void {

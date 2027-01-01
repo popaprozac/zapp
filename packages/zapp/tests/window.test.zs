@@ -1600,8 +1600,8 @@ test "a list's table takes its own row drags only when the list has moved" {
   const options = Window({ title: () => "", content: Spacer() });
   let window = new MacWindow(specOf(in options));
   const none = Array<RowColumn>();
-  const fixed = window.addList(window.content(), 24, RowSelection.none, (index: usize, column: usize, container: ViewId): void => {}, (container: ViewId): void => {}, (container: ViewId): void => {}, (in rows: Array<RowSpan>): void => {}, Option.none, Option.none, in none, (column: usize): void => {});
-  const sorted = window.addList(window.content(), 24, RowSelection.none, (index: usize, column: usize, container: ViewId): void => {}, (container: ViewId): void => {}, (container: ViewId): void => {}, (in rows: Array<RowSpan>): void => {}, Option.none, Option.some((index: usize, to: usize): void => {}), in none, (column: usize): void => {});
+  const fixed = window.addList(window.content(), 24, RowSelection.none, (index: usize, column: usize, container: ViewId): void => {}, (container: ViewId): void => {}, (container: ViewId): void => {}, (in rows: Array<RowSpan>): void => {}, Option.none, Option.none, Option.none, in none, (column: usize): void => {});
+  const sorted = window.addList(window.content(), 24, RowSelection.none, (index: usize, column: usize, container: ViewId): void => {}, (container: ViewId): void => {}, (container: ViewId): void => {}, (in rows: Array<RowSpan>): void => {}, Option.none, Option.some((index: usize, to: usize): void => {}), Option.none, in none, (column: usize): void => {});
   expect(draggedTypes(window, 0)).toEqual(0);
   expect(draggedTypes(window, 1)).toEqual(1);
 }

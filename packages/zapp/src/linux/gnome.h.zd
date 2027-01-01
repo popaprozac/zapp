@@ -256,6 +256,7 @@ declare module "gnome.h" {
   export function gtk_accessible_reset_property(in self: _, property: _): _;
   export function gtk_accessible_reset_relation(in self: _, relation: _): _;
   export function gtk_accessible_update_flag(in self: _, state: _, on: _): _;
+  export function gtk_accessible_update_number(in self: _, property: _, number: _): _;
   export function gtk_accessible_update_text(in self: _, property: _, in text: _): _;
   export function gtk_adjustment_get_upper(in adjustment: _): _;
   export function gtk_adjustment_get_value(in adjustment: _): _;

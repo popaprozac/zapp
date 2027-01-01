@@ -34,6 +34,7 @@ import { imagesWindow } from "./windows/images.zs";
 import { libraryWindow } from "./windows/library.zs";
 import { listWindow } from "./windows/list.zs";
 import { tableWindow } from "./windows/table.zs";
+import { treeWindow } from "./windows/tree.zs";
 import { mainWindow } from "./windows/main.zs";
 import { pageWindow } from "./windows/page.zs";
 import { settingsWindow } from "./windows/settings.zs";
@@ -250,6 +251,7 @@ function run(): i32 {
     NamedWindow({ name: "chat", window: (key: String): Window => chatWindow(key) }),   // the key is the chat's room
     NamedWindow({ name: "list", window: (key: String): Window => listWindow() }),
     NamedWindow({ name: "table", window: (key: String): Window => tableWindow() }),
+    NamedWindow({ name: "tree", window: (key: String): Window => treeWindow() }),
     NamedWindow({ name: "images", window: (key: String): Window => imagesWindow() }),
     NamedWindow({ name: "dates", window: (key: String): Window => datesWindow() }),
     NamedWindow({ name: "document", window: (key: String): Window => documentWindow(key), savePlacement: true }),   // the key is the file's path

@@ -562,8 +562,9 @@ export struct KeyPress {
 }
 
 // What a pressable is to a screen reader. A disclosure is a button that opens
-// and closes something.
-export enum PressableRole { button, checkbox, toggle, disclosure }
+// and closes something; so is an arrow, a tree's, which leaves the keyboard to
+// its list.
+export enum PressableRole { button, checkbox, toggle, disclosure, arrow }
 
 export struct WindowState {
   fullscreen: boolean;
@@ -572,6 +573,13 @@ export struct WindowState {
   focused: boolean;         // the key window
   sidebarShown: boolean = true;     // the sidebar pane, if there is one, isn't hidden
   inspectorShown: boolean = true;
+}
+
+// Where a tree's row is: under how many others, and whether it opens and is open.
+export struct TreePlace {
+  level: usize;
+  opens: boolean;
+  open: boolean;
 }
 
 // A change to a list's rows. Each one's indexes are the rows' after the
@@ -785,8 +793,9 @@ export trait NativeWindow {
   // when selectRows or updateRows does. `opened` with the row the user double-
   // clicks, or presses Return on. `moved` when the user drags a row to a new
   // place: its index, and the index it has once moved; with none, rows don't
-  // drag. It starts with no rows.
-  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId;
+  // drag. `isTitle` says which rows are titles, which the user can't select and
+  // the arrow keys pass over; with none, no row is. It starts with no rows.
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, isTitle: Option<@thread(main) (index: usize) => boolean>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId;
   function setColumnTitle(table: ViewId, column: usize, in title: String): void;
   // Marks the one column a table's rows are in the order of, or none.
   function setSorted(table: ViewId, column: Option<usize>, descending: boolean): void;
@@ -796,6 +805,13 @@ export trait NativeWindow {
   function updateRows(list: ViewId, in changes: Array<RowChange>): void;
   // Selects these rows of a list, from its first to its last, and no others.
   function selectRows(list: ViewId, in rows: Array<RowSpan>): void;
+  // Scrolls a list to its row `index`, and puts its keyboard there. `above` is
+  // the same row, or the one over it if that should show too.
+  function goToRow(list: ViewId, index: usize, above: usize): void;
+  // Whether the keyboard is on the list itself, not on something in a row.
+  function isListFocused(list: ViewId): boolean;
+  // Where the tree's row in `container` is, for a screen reader.
+  function setRowPlace(container: ViewId, in place: TreePlace): void;
   // A view that takes every click inside it and holds one container, which
   // fills it: `pressed` on a press (a click released inside it, Space while
   // it has keyboard focus, or a screen reader's), `changed` when what it

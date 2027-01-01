@@ -142,6 +142,41 @@ internal function nameRow(number: i32, in text: String): void {
   }
 }
 
+// A section's title, which the mouse passes through. The keys still select it,
+// as GTK would otherwise stop at it without a word; Z then goes on to the next
+// row.
+internal function setTitle(number: i32, title: boolean): void {
+  match (rowAt(number)) {
+    some(row) => {
+      const around = gnome.gtk_widget_get_parent(row.holder);
+      if (around != null) gnome.gtk_widget_set_can_target(around, title ? 0 : 1);
+    }
+    none => {}
+  }
+}
+
+internal function setLevel(number: i32, level: i32): void {
+  match (rowAt(number)) {
+    some(row) => {
+      const around = gnome.gtk_widget_get_parent(row.holder);
+      if (around != null) gnome.gtk_accessible_update_number(around, gnome.GTK_ACCESSIBLE_PROPERTY_LEVEL, level);
+    }
+    none => {}
+  }
+}
+
+export function zapp_row_go(window: i32, view: i32, row: i32, above: i32): void {
+  match (viewAt(window, view)) {
+    some(list) => {
+      gnome.gtk_list_view_scroll_to(list.inner, u32(row), gnome.GTK_LIST_SCROLL_FOCUS, null);
+      const took = gnome.gtk_widget_grab_focus(list.inner);
+      // GTK only keeps the last place it's told.
+      if (above != row) gnome.gtk_list_view_scroll_to(list.inner, u32(above), gnome.GTK_LIST_SCROLL_NONE, null);
+    }
+    none => {}
+  }
+}
+
 function setUp(window: i32, list: i32, column: i32, item: gnome.GObject): void {
   let all = desk();
   let number: usize = 0;
