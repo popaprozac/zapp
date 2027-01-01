@@ -742,7 +742,8 @@ opens in the screen's top left corner.
   corner, after a button for the menu bar's menus if the app has one (F10 or
   Alt opens them too on Windows). The strip they're in moves the window
   where the content is native, and a sidebar's or an inspector's content
-  starts below it. A toolbar puts the title bar back.
+  starts below it. Only a pane's `header` goes in it, on a Mac too. A toolbar
+  puts the title bar back.
   On Windows Zapp draws the buttons in a small window over the content,
   which answers Windows as its own would, so pointing at maximize offers the
   snap layouts. That takes the manifest `zapp build` gives an app: with
@@ -895,8 +896,8 @@ opens in the screen's top left corner.
   bar, drawn with AppKit's sidebar background. Each pane's view keeps its
   layout root within the area the title bar and toolbar leave clear (its
   safe area), but `TitleBar.hidden` runs the content pane to the window's
-  top edge, as it does in a window without panes. A pane that collapses
-  gives its room to the content.
+  top edge, as it does in a window without panes, and a pane with a `header`
+  too. A pane that collapses gives its room to the content.
   - `open` is two-way like `fullscreen`: the toolbar's toggles and the
     signal both show and hide the pane, and setting it animates the pane.
   - `width` is where the pane starts: 220 points for a sidebar, 270 for an
@@ -915,6 +916,17 @@ opens in the screen's top left corner.
     one the user can't drag never lights. On macOS AppKit goes on drawing and
     dragging the divider: the light is a view of Zapp's own, whose place below
     the panes leaves AppKit the clicks and whose layer shows above them.
+  - `header` is a view for the pane's top, in a row of its own that the
+    children start below. With `TitleBar.hidden` the row is in the strip the
+    window's buttons are in: as high as the strip, its view in the middle of
+    the height, and clear of the buttons, which are over a sidebar on a Mac
+    and over an inspector elsewhere. So the app leaves no room for them, only
+    the gap it wants. Where the row is empty it moves the window. In full screen
+    on a Mac and Windows, and with `TitleBar.none`, there are no buttons and the
+    view has the pane's whole width, in a row as high as before. With a title
+    bar or a toolbar the row is below it, 32 points high. A view higher than the
+    row makes it higher. The pane's `style`, `gap`, `padding`, `alignX`,
+    `alignY` and `contextMenu` are for its children, not for the header.
 
   ```zx
   <Window title="Notes" toolbar={toolbar}>
@@ -925,6 +937,15 @@ opens in the screen's top left corner.
     <Inspector open={inspectorOpen} collapsible={!editing.get()}>
       <NoteDetails />
     </Inspector>
+  </Window>
+  ```
+
+  ```zx
+  <Window title="Notes" titleBar={TitleBar.hidden}>
+    <Sidebar header={<Row padding={Insets.axes(8, 0)}><NewNoteButton /></Row>}>
+      <NoteFolders />
+    </Sidebar>
+    <NoteEditor />
   </Window>
   ```
 - `Toolbar({ sidebar, content, inspector })` holds `ToolbarItem`s in three

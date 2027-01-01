@@ -2025,7 +2025,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   let sidebarOpen = Option<Signal<boolean>>.none;
   match (in window.sidebar) {
     some(pane) => {
-      tree.mountWindowPane(WindowPane.sidebar, in pane.children, withAttributes(pane.style, Attributes({ gap: pane.gap, padding: pane.padding, alignX: pane.alignX, alignY: pane.alignY })), pane.contextMenu);
+      tree.mountWindowPane(WindowPane.sidebar, in pane.header, in pane.children, withAttributes(pane.style, Attributes({ gap: pane.gap, padding: pane.padding, alignX: pane.alignX, alignY: pane.alignY })), pane.contextMenu);
       tree.bindPaneLimits(WindowPane.sidebar, pane.minWidth, pane.maxWidth, pane.resizable, pane.collapsible);
       tree.bindPaneHighlight(WindowPane.sidebar, pane.dividerHighlight);
       sidebarOpen = pane.open;
@@ -2035,7 +2035,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   let inspectorOpen = Option<Signal<boolean>>.none;
   match (in window.inspector) {
     some(pane) => {
-      tree.mountWindowPane(WindowPane.inspector, in pane.children, withAttributes(pane.style, Attributes({ gap: pane.gap, padding: pane.padding, alignX: pane.alignX, alignY: pane.alignY })), pane.contextMenu);
+      tree.mountWindowPane(WindowPane.inspector, in pane.header, in pane.children, withAttributes(pane.style, Attributes({ gap: pane.gap, padding: pane.padding, alignX: pane.alignX, alignY: pane.alignY })), pane.contextMenu);
       tree.bindPaneLimits(WindowPane.inspector, pane.minWidth, pane.maxWidth, pane.resizable, pane.collapsible);
       tree.bindPaneHighlight(WindowPane.inspector, pane.dividerHighlight);
       inspectorOpen = pane.open;
@@ -2126,6 +2126,14 @@ function mountShortcuts(inout tree: WindowTree, in shortcuts: Array<WindowShortc
   });
 }
 
+@thread(main)
+function hasView(in view: Option<View>): boolean {
+  match (in view) {
+    some(given) => return true;
+    none => return false;
+  }
+}
+
 // What the platform makes `window`'s native window from.
 @thread(main)
 internal function specOf(in window: Window): WindowSpec {
@@ -2174,6 +2182,14 @@ internal function specOf(in window: Window): WindowSpec {
     inspectorWidth: match (in window.inspector) {
       some(pane) => pane.width;
       none => 270;
+    },
+    sidebarHeader: match (in window.sidebar) {
+      some(pane) => hasView(in pane.header);
+      none => false;
+    },
+    inspectorHeader: match (in window.inspector) {
+      some(pane) => hasView(in pane.header);
+      none => false;
     },
     position: match (in window.position) {
       some(signal) => Option.some(signal.peek());

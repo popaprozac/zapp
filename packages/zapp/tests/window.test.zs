@@ -2327,6 +2327,91 @@ test "beside a sidebar the content runs to the top under a hidden title bar, and
   expect(paneGap(in below, 1) > 0.0).toEqual(true);
 }
 
+// The view a click at this point of `view` goes to.
+@thread(main)
+function clicked(in view: WebKit.NSView, x: f64, y: f64): WebKit.NSView | null {
+  const window = view.window;
+  if (window == null) return null;
+  const content = window.contentView;
+  if (content == null) return null;
+  const frame = content.superview;
+  if (frame == null) return null;
+  return frame.hitTest(view.convertPoint(WebKit.NSMakePoint(x, y), toView: frame));
+}
+
+@thread(main)
+test "a sidebar with a header starts at the top, beside the traffic lights, and a press up there reaches its view" {
+  const header: View = Spacer();
+  const options = Window({ title: () => "", width: 900, height: 500, titleBar: TitleBar.hidden, sidebar: Sidebar({ header: header }), content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const pane = window.windowPane(WindowPane.sidebar, (): void => {});
+  expect(paneGap(in window, 0)).toEqual(0.0);
+  const covered = window.coveredPane(pane);
+  expect(covered.left > 50 && covered.left < 100).toEqual(true);
+  expect(covered.right).toEqual(0);
+  expect(covered.height > 20 && covered.height < 50).toEqual(true);
+  const tally = new Tally({ presses: 0, pressed: false });
+  const row = window.addContainer(pane);
+  window.setFrame(row, Frame({ x: 0, y: 0, width: 220, height: covered.height }));
+  const button = window.addPressable(row, PressableRole.button, move (): void => {
+    tally.presses = tally.presses + 1;
+  }, (state: Interaction): void => {});
+  window.setFrame(button, Frame({ x: covered.left, y: 3, width: 26, height: 26 }));
+  const item = paneItem(in window, 0);
+  expect(item != null).toEqual(true);
+  if (item == null) return;
+  const inner = item.viewController.view.subviews.objectAtIndex(0);
+  if (!(inner instanceof WebKit.NSView)) return;
+  const x = f64(covered.left) + 13;
+  const target = clicked(in inner, x, 16);
+  const down = mouse(WebKit.NSEventTypeLeftMouseDown, in inner, x, 16);
+  const up = mouse(WebKit.NSEventTypeLeftMouseUp, in inner, x, 16);
+  if (target != null && down != null && up != null) {
+    target.mouseDown(down);
+    target.mouseUp(up);
+  }
+  expect(tally.presses).toEqual(1);
+  // Like a button, it doesn't move the window. What's beside it does.
+  expect(target != null && !target.mouseDownCanMoveWindow).toEqual(true);
+  const beside = clicked(in inner, x + 60, 16);
+  expect(beside != null && beside.mouseDownCanMoveWindow).toEqual(true);
+  // AppKit slides the pane past the window's edge. Its header doesn't shift in it.
+  window.setPaneShown(WindowPane.sidebar, false);
+  let step = 0;
+  while (step < 8) {
+    expect(sameCovered(window.coveredPane(pane), covered)).toEqual(true);
+    WebKit.NSRunLoop.currentRunLoop.runUntilDate(WebKit.NSDate.dateWithTimeIntervalSinceNow(0.03));
+    step = step + 1;
+  }
+}
+
+@thread(main)
+test "a pane's header stays below a title bar, a toolbar, and has the whole width where the window has no buttons" {
+  const header: View = Spacer();
+  const standard = Window({ title: () => "", width: 900, height: 500, sidebar: Sidebar({ header: header }), content: Spacer() });
+  let titled = new MacWindow(specOf(in standard));
+  const below = titled.windowPane(WindowPane.sidebar, (): void => {});
+  expect(paneGap(in titled, 0) > 0.0).toEqual(true);
+  expect(sameCovered(titled.coveredPane(below), Covered())).toEqual(true);
+  const top: View = Spacer();
+  const hidden = Window({ title: () => "", width: 900, height: 500, titleBar: TitleBar.hidden, sidebar: Sidebar({ header: top }), content: Spacer() });
+  let tooled = new MacWindow(specOf(in hidden));
+  const under = tooled.windowPane(WindowPane.sidebar, (): void => {});
+  expect(paneGap(in tooled, 0)).toEqual(0.0);
+  const slots = Array<ToolbarSlot>(ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.button }));
+  tooled.setToolbar(in slots, (index: usize): void => {}, (index: usize, in text: String): void => {}, (index: usize): void => {});
+  expect(paneGap(in tooled, 0) > 40.0).toEqual(true);
+  expect(sameCovered(tooled.coveredPane(under), Covered())).toEqual(true);
+  const first: View = Spacer();
+  const last: View = Spacer();
+  const none = Window({ title: () => "", width: 900, height: 500, titleBar: TitleBar.none, sidebar: Sidebar({ header: first }), inspector: Inspector({ header: last }), content: Spacer() });
+  let bare = new MacWindow(specOf(in none));
+  const start = bare.windowPane(WindowPane.sidebar, (): void => {});
+  expect(paneGap(in bare, 0)).toEqual(0.0);
+  expect(paneGap(in bare, 2)).toEqual(0.0);
+  expect(sameCovered(bare.coveredPane(start), Covered())).toEqual(true);
+}
+
 // The window's split items, in order: sidebar, content, inspector.
 @thread(main)
 function paneItem(in window: MacWindow, index: usize): WebKit.NSSplitViewItem | null {

@@ -10,6 +10,7 @@ import { Key, Menu, MenuItem, Shortcut } from "./menu.zs";
 import { NavigationPolicy, NavigationRequest } from "./navigation.zs";
 import { NotificationClick } from "./platform.zs";
 import { PageRequest, PageResponse } from "./requests.zs";
+import { Covered } from "./titlebar.zs";
 
 @thread(main)
 export trait Host {
@@ -171,6 +172,8 @@ export struct WindowSpec {
   inspector: boolean = false;   // an inspector pane after the content
   sidebarWidth: f32 = 220;      // where each pane starts
   inspectorWidth: f32 = 270;
+  sidebarHeader: boolean = false;     // it has a header: with hiddenTitleBar the pane starts at the window's top edge
+  inspectorHeader: boolean = false;
   position: Option<Position> = Option.none;   // where its top-left corner opens; none: centered
 }
 
@@ -675,6 +678,9 @@ export trait NativeWindow {
   // `resized` after its size changes. The user can hide it; state() says
   // whether it shows.
   function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId;
+  // What the title bar and the window's buttons are over of a window pane's
+  // view: nothing below a title bar, or while the window shows no buttons.
+  function coveredPane(view: ViewId): Covered;
   function setPaneShown(pane: WindowPane, shown: boolean): void;
   function setPaneLimits(pane: WindowPane, limits: PaneLimits): void;
   // The pane's divider in this color while the user can drag it there: with

@@ -120,6 +120,7 @@ class Pane {
   most: f32;    // 0: no limit
   shown: boolean;
   hides: boolean;   // the user can hide it
+  headed: boolean;  // it has a header, which goes up beside the window's buttons
 }
 
 // A split's panes, and the dividers between them.
@@ -277,6 +278,8 @@ export class SharedWindow implements NativeWindow {
   private panes: Array<Pane>;
   private sidebarWidth: f32;
   private inspectorWidth: f32;
+  private sidebarHeader: boolean;
+  private inspectorHeader: boolean;
   private toolbar: Option<Toolbar>;
   private floats: boolean;         // it has no title bar: the content is up to its top edge
   private stacks: Array<usize>;    // the last added has the window's Back and titles
@@ -298,6 +301,8 @@ export class SharedWindow implements NativeWindow {
     this.panes = Array<Pane>();
     this.sidebarWidth = spec.sidebarWidth;
     this.inspectorWidth = spec.inspectorWidth;
+    this.sidebarHeader = spec.sidebarHeader;
+    this.inspectorHeader = spec.inspectorHeader;
     this.toolbar = Option.none;
     this.stacks = Array<usize>();
     this.family = "";
@@ -651,15 +656,17 @@ export class SharedWindow implements NativeWindow {
   }
 
   // The sidebar on the left, the inspector on the right, the content between.
-  // Only the content goes up beside the buttons of a window with no title bar.
+  // Only the content, and a pane with a header, go up beside the buttons of a
+  // window with no title bar.
   private function arrange(): void {
     const width = native.zapp_width(this.window);
     const height = native.zapp_height(this.window);
     let left: f32 = 0;
     let right: f32 = 0;
-    const top: f32 = this.floats ? native.zapp_buttons_height(this.window) : 0;
+    const strip: f32 = this.floats ? native.zapp_buttons_height(this.window) : 0;
     for (const pane of this.panes) {
       if (!pane.shown) continue;
+      const top: f32 = pane.headed ? f32(0) : strip;
       this.place(pane.view, Frame({ x: pane.sidebar ? 0 : width - pane.width, y: top, width: pane.width, height: height > top ? height - top : 0 }));
       this.place(pane.divider, Frame({ x: pane.sidebar ? pane.width - edgeWidth : width - pane.width, y: 0, width: edgeWidth, height: height }));
       if (pane.sidebar) left = pane.width;
@@ -1275,9 +1282,13 @@ export class SharedWindow implements NativeWindow {
     let kept = this.views[view.index];
     kept.run = Option.some(resized);
     const divider = this.add(i32(layer.index), names.ZAPP_DIVIDER);
-    this.panes.push(new Pane({ sidebar: sidebar, layer: layer.index, view: view.index, divider: divider.index, width: sidebar ? this.sidebarWidth : this.inspectorWidth, least: leastPane, most: 0, shown: true, hides: true }));
+    this.panes.push(new Pane({ sidebar: sidebar, layer: layer.index, view: view.index, divider: divider.index, headed: sidebar ? this.sidebarHeader : this.inspectorHeader, width: sidebar ? this.sidebarWidth : this.inspectorWidth, least: leastPane, most: 0, shown: true, hides: true }));
     this.arrange();
     return view;
+  }
+
+  function coveredPane(view: ViewId): Covered {
+    return this.floats ? this.coveredOf(view.index) : Covered();
   }
 
   function setPaneShown(pane: WindowPane, shown: boolean): void {
