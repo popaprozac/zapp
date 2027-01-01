@@ -1,7 +1,8 @@
 import fs from "std/fs";
+import { Mutex } from "std/sync";
 import { expect } from "std/test";
 import { Rule, addRules, isIgnored } from "../ignore.zs";
-import { Wanted, linesWith } from "../scan.zs";
+import { Newest, Wanted, filesIn, linesWith } from "../scan.zs";
 
 const root = "build/scan-test/harbor";
 
@@ -78,4 +79,27 @@ test "a line shows once, with its first match, in the page's places" {
   expect(lines("  harbor.berths.nearest.tide;", "tide", false, false)).toEqual("1:24+4 …ths.nearest.[tide];\n");
   expect(lines("", "tide", false, false)).toEqual("");
   expect(lines("tid", "tide", false, false)).toEqual("");
+}
+
+test "the files to go to leave out what .gitignore does, and a repository in the folder comes last" {
+  const pier = `${root}/pier`;
+  make(`${pier}/copy/src/.git`);
+  make(`${pier}/copy/.git`);
+  make(`${pier}/docks`);
+  make(`${pier}/out`);
+  put("pier/.gitignore", "out/");
+  for (const path of ["copy/src/tide.zs", "copy/a.zs", "docks/berth.zs", "out/made.zs", "tide.zs"]) {
+    put(`pier/${path}`, "");
+  }
+  const number: i32 = 1;
+  const listed = filesIn(pier, number, new Newest({ number: Mutex(number) }));
+  let seen = "";
+  let at: usize = 0;
+  while (at < listed.paths.length) {
+    if (at == listed.own) seen = `${seen}| `;
+    const path = copy listed.paths[at];
+    seen = `${seen}${path.copyBytes(pier.byteLength + 1, path.byteLength)}:${path.copyBytes(listed.names[at], path.byteLength)} `;
+    at = at + 1;
+  }
+  expect(seen).toEqual("docks/berth.zs:berth.zs .gitignore:.gitignore tide.zs:tide.zs | copy/src/tide.zs:tide.zs copy/a.zs:a.zs ");
 }

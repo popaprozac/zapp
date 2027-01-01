@@ -6,6 +6,7 @@ import { expect } from "std/test";
 import { Signal } from "signals";
 import { App, schedule, signal } from "zapp";
 import { MessageOptions } from "zapp/dialog";
+import { MenuEntry } from "zapp/menu";
 import { WindowRef } from "zapp/window";
 import { Change } from "../document.zs";
 import { Edit, Editors, Kept, Rewrite } from "../editors.zs";
@@ -240,6 +241,39 @@ test "files open, save, meet other programs' changes, and close" {
   editors.picked.set(Option.none);
   expect(becomes(app, editors, "one.ts two.ts [three.ts] | 3")).toEqual("one.ts two.ts [three.ts] | 3");
 
+  // The list to go to a file starts with the one from before, and runs commands
+  // too. It closes as the text gets the keyboard.
+  const ran = signal(0);
+  editors.takeCommands(Array<MenuEntry>(MenuEntry({ title: () => "Count", onSelect: move () => ran.set(ran.peek() + 1) })));
+  editors.startJump();
+  turn(app);
+  expect(editors.jump.open.peek()).toEqual(true);
+  expect(editors.jump.picked.peek()).toEqual(one);
+  editors.takeJump(copy one);
+  expect(becomes(app, editors, "[one.ts] two.ts three.ts | 1")).toEqual("[one.ts] two.ts three.ts | 1");
+  expect(editors.jump.open.peek()).toEqual(false);
+  expect(editors.typing.peek()).toEqual(true);
+  editors.startJump();
+  turn(app);
+  expect(editors.jump.picked.peek()).toEqual(three);
+  editors.jump.text.set("cou");
+  turn(app);
+  editors.takeJump(editors.jump.picked.peek());
+  turn(app);
+  turn(app);
+  expect(ran.peek()).toEqual(1);
+  editors.typing.set(false);   // as the field does when it gets the keyboard
+  editors.startJump();
+  turn(app);
+  editors.press(3);
+  expect(becomes(app, editors, "one.ts two.ts [three.ts] | 3")).toEqual("one.ts two.ts [three.ts] | 3");
+  expect(editors.jump.open.peek()).toEqual(false);
+  editors.startJump();
+  turn(app);
+  editors.startJump();
+  turn(app);
+  expect(editors.jump.open.peek()).toEqual(false);
+
   // Typing marks a file, and undoing it takes the mark away.
   expect(type(editors, 1, 3, 3, "!")).toEqual(true);
   expect(becomes(app, editors, "one.ts* two.ts [three.ts] | 3")).toEqual("one.ts* two.ts [three.ts] | 3");
@@ -340,6 +374,11 @@ test "files open, save, meet other programs' changes, and close" {
   const next = start(user, kept);
   expect(seen(next)).toEqual("one.ts [two.ts] three.ts | 2");
   expect(pageText(next, 2)).toEqual("");
+  next.startJump();   // the other tabs count as last open
+  turn(app);
+  expect(next.jump.picked.peek()).toEqual(three);
+  next.stopJump();
+  turn(app);
 
   // A save before it's read leaves the file as it is.
   next.save();

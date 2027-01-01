@@ -4,7 +4,7 @@ import fs from "std/fs";
 import { Mutex } from "std/sync";
 import { thread } from "std/thread";
 import { follows, unitsIn } from "./document.zs";
-import { checkText, endOf, most, parentOf, pathIn, readFolder, small } from "./files.zs";
+import { checkText, endOf, most, nameOf, parentOf, pathIn, readFolder, small } from "./files.zs";
 import { Rule, addRules, isIgnored, rulesAround } from "./ignore.zs";
 
 // The search bar looks for plain text, and A is a unless `matchCase` is on.
@@ -57,9 +57,10 @@ const rest: usize = 200;   // and after it
 // The files with the text, in the order of the folder's tree.
 export async function scan(root: String, wanted: Wanted, unsaved: Array<Unsaved>, number: i32, newest: Newest): Answer {
   let paths = Array<String>();
+  let apart = Array<String>();
   let rules = rulesAround(root);
   match (attempt fs.realPath(root)) {
-    success(real) => walk(root, real, number, newest, inout rules, inout paths);
+    success(real) => walk(root, real, number, newest, inout rules, inout paths, inout apart);
     failure(_) => {}   // it's gone, and the tree says so
   }
   const job = Job({ paths: paths, wanted: wanted, unsaved: unsaved, number: number });
@@ -74,6 +75,46 @@ export async function scan(root: String, wanted: Wanted, unsaved: Array<Unsaved>
   parts.push(await three);
   parts.push(await four);
   return joined(root, parts, job.paths.length);
+}
+
+// A folder's files, as the list to go to one has them.
+export struct Listed {
+  paths: Array<String> = Array<String>();
+  names: Array<usize> = Array<usize>();   // where the name starts in each
+  own: usize = 0;   // so many are the folder's own; the rest are in repositories of their own in it, as Git's worktrees are
+}
+
+export function filesIn(in root: String, number: i32, newest: Newest): Listed {
+  let paths = Array<String>();
+  let apart = Array<String>();
+  let rules = rulesAround(root);
+  match (attempt fs.realPath(root)) {
+    success(real) => walk(root, real, number, newest, inout rules, inout paths, inout apart);
+    failure(_) => {}   // it's gone, and the tree says so
+  }
+  let listed = Listed();
+  let last = Array<String>();
+  for (const path of paths) {
+    if (isIn(path, apart)) last.push(copy path);
+    else listed.paths.push(copy path);
+  }
+  listed.own = listed.paths.length;
+  for (const path of last) {
+    listed.paths.push(copy path);
+  }
+  let names = Array<usize>();
+  for (const path of listed.paths) {
+    names.push(path.byteLength - nameOf(path).byteLength);
+  }
+  listed.names = names;
+  return listed;
+}
+
+function isIn(in path: String, in folders: Array<String>): boolean {
+  for (const folder of folders) {
+    if (path.startsWith(folder)) return true;
+  }
+  return false;
 }
 
 struct Job {
@@ -95,8 +136,9 @@ function isOld(number: i32, newest: Newest): boolean {
 
 // Every file under a folder that no .gitignore leaves out. `real` is the
 // folder's path without links: one in it that has another is a link, which
-// could lead back here.
-function walk(in folder: String, in real: String, number: i32, newest: Newest, inout rules: Array<Rule>, inout paths: Array<String>): void {
+// could lead back here. `apart` gets the folders in it that are a repository
+// of their own, each with the slash after it.
+function walk(in folder: String, in real: String, number: i32, newest: Newest, inout rules: Array<Rule>, inout paths: Array<String>, inout apart: Array<String>): void {
   if (isOld(number, newest)) return;
   match (attempt readFolder(folder)) {
     success(entries) => {
@@ -111,7 +153,10 @@ function walk(in folder: String, in real: String, number: i32, newest: Newest, i
         const own = pathIn(real, entry.name);
         match (attempt fs.realPath(entry.path)) {
           success(now) => {
-            if (now == own) walk(entry.path, own, number, newest, inout rules, inout paths);
+            if (now != own) continue;
+            const git = pathIn(entry.path, ".git");
+            if (fs.exists(git)) apart.push(pathIn(entry.path, ""));
+            walk(entry.path, own, number, newest, inout rules, inout paths, inout apart);
           }
           failure(_) => {}
         }
