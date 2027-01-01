@@ -87,6 +87,8 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
         const item = WebKit.NSSearchToolbarItem.alloc().initWithItemIdentifier(identifier);
         let search = item.searchField;
         search.sendsWholeSearchString = true;   // the action comes on Return and on clearing
+        const cell = search.cell;
+        if (cell != null) cell.sendsActionOnEndEditing = false;   // and not as focus leaves the field
         // Each keystroke reports the text through the delegate. The action
         // submits on Return, and reports the empty text, without submitting,
         // on clearing, which isn't a keystroke.

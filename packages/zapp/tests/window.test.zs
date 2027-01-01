@@ -1966,6 +1966,13 @@ test "a toolbar's search field reports its text as the user types, and submits o
         expect(seen.text).toEqual("ab; ");
         field.performClick(null);
         expect(seen.text).toEqual("ab; ab; submit; ");
+        // The keyboard leaves the field: no Return.
+        if (editor != null) {
+          objc.pool((): void => {
+            field.textDidEndEditing(WebKit.NSNotification.notificationWithName(WebKit.NSTextDidEndEditingNotification, object: editor));
+          });
+        }
+        expect(seen.text).toEqual("ab; ab; submit; ");
       }
     }
   }
