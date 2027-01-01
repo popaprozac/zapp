@@ -923,6 +923,16 @@ static inline HRESULT win_app_file(const char *path, IStream **file) {
   free(place);
   return opened;
 }
+// Opens an image: one of the app's files, or any file by its full path. Pages
+// don't come here, so they only reach the app's own.
+static inline bool win_full_path(const char *path) { return path[0] && (path[1] == ':' || !strncmp(path, "\\\\", 2)); }
+static inline HRESULT win_image_file(const char *path, IStream **file) {
+  if (!win_full_path(path)) return win_app_file(path, file);
+  wchar_t *place = win_wide(path);
+  HRESULT opened = SHCreateStreamOnFileEx(place, STGM_READ | STGM_SHARE_DENY_NONE, 0, FALSE, NULL, file);
+  free(place);
+  return opened;
+}
 
 // An IStream reads into a bare pointer, which Z can't pass to a method.
 static inline int32_t win_page_read(IStream *from, uint8_t *room, uint32_t size) {

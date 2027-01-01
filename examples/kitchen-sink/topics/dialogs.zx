@@ -1,10 +1,12 @@
 @thread(main);
 
 import fs from "std/fs";
-import { Style } from "layout";
+import { Length, Style } from "layout";
 import { Signal } from "signals";
-import { Button, Row, View, schedule, signal } from "zapp";
+import { Button, Image, ImageSource, Row, Show, View, schedule, signal } from "zapp";
+import { readFiles, readImage, writeFiles, writeImage } from "zapp/clipboard";
 import { FileFilter, MessageOptions, OpenDialogOptions, SaveDialogOptions, openFile } from "zapp/dialog";
+import { cacheFolder } from "zapp/files";
 import { reveal } from "zapp/shell";
 import { WindowRef, openWindow } from "zapp/window";
 import { Card } from "zapp/components";
@@ -15,6 +17,9 @@ import { state } from "../state.zs";
 export function dialogsTopic(): View {
   const { window } = state.get();
   const answered = signal("Nothing asked yet");
+  const pasted = signal("Copy some files or a picture in another app, then paste them here.");
+  const files = signal(Array<String>());
+  const picture = signal("");   // where the last one is
   return (
     <Topic title="Dialogs and Files">
       <Card title="Sheets on this window" detail={answered}>
@@ -32,6 +37,17 @@ export function dialogsTopic(): View {
         <Row>
           <Button onPress={makeNote(window, answered)}>Make a Note…</Button>
         </Row>
+      </Card>
+      <Card title="The clipboard" detail={pasted}>
+        <Row style={{ gap: 8, wrap: true }}>
+          <Button onPress={pasteFiles(files, pasted)}>Paste Files</Button>
+          <Button onPress={copyFiles(files, pasted)} enabled={files.get().length > 0}>Copy Them Back</Button>
+          <Button onPress={pastePicture(picture, pasted)}>Paste Picture</Button>
+          <Button onPress={copyPicture(picture, pasted)} enabled={picture.get() != ""}>Copy It Back</Button>
+        </Row>
+        <Show when={picture.get() != ""}>
+          <Image source={ImageSource.file(picture.get())} label="The pasted picture" style={{ width: Length.grow(1), height: Length.fixed(120) }} />
+        </Show>
       </Card>
       <Card title="Drop files" detail="A native view that takes files dragged from other apps and lights up while one is over it.">
         {dropZone()}
@@ -94,4 +110,55 @@ function makeNote(window: WindowRef, answer: Signal<String>): void {
       failure(error) => answer.set(copy error.message);
     }
   });
+}
+
+function pasteFiles(files: Signal<Array<String>>, said: Signal<String>): void {
+  const paths = readFiles();
+  let line = paths.length == 0 ? "No files on the clipboard" : "";
+  for (const path of paths) {
+    line = line == "" ? copy path : `${line}\n${path}`;
+  }
+  said.set(line);
+  files.set(paths);
+}
+
+function copyFiles(files: Signal<Array<String>>, said: Signal<String>): void {
+  const paths = files.get();
+  match (attempt writeFiles(in paths)) {
+    success => said.set("Paste them in a folder");
+    failure(error) => said.set(copy error.message);
+  }
+}
+
+// An Image shows a file, so the picture goes into one: a new name each time, as
+// the Image keeps what it read.
+function pastePicture(picture: Signal<String>, said: Signal<String>): void {
+  schedule(async move (): void => {
+    const image = await readImage();
+    match (in image) {
+      some(png) => {
+        const before = picture.get();
+        const path = `${cacheFolder()}/pasted-${before.endsWith("-1.png") ? 2 : 1}.png`;
+        match (attempt fs.writeBytes(path, png)) {
+          success => {
+            said.set(`A PNG of ${png.length} bytes`);
+            picture.set(path);
+          }
+          failure(error) => said.set(error);
+        }
+      }
+      none => said.set("No picture on the clipboard");
+    }
+  });
+}
+
+function copyPicture(picture: Signal<String>, said: Signal<String>): void {
+  const path = picture.get();
+  match (attempt fs.readBytes(path)) {
+    success(png) => match (attempt writeImage(in png)) {
+      success => said.set("Paste it in another app");
+      failure(error) => said.set(copy error.message);
+    }
+    failure(error) => said.set(error);
+  }
 }

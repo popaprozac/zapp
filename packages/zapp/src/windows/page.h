@@ -26,6 +26,15 @@ static inline void win_page_listen(win_page_listener listener, void *context, vo
   win_pages = listener;
   win_pages_context = context;
 }
+static void win_reads(const wchar_t *text);
+static wchar_t *win_path(const char *path);
+static inline const char *zapp_got(void);
+static inline const char *win_page_file(const char *path) {
+  wchar_t *full = win_path(path);
+  win_reads(full);
+  free(full);
+  return zapp_got();
+}
 // Tells Z about a page, or with none about all of them.
 static double win_page_tell(win_web *p, int32_t what, int32_t first, int32_t second) {
   return win_pages ? win_pages(win_pages_context, what, p ? p->window : 0, p ? p->view : 0, first, second) : 0;

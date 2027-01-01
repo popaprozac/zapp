@@ -15,7 +15,7 @@ import WebKit from "WebKit/WebKit.h";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { leastColumn } from "../columns.zs";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -27,7 +27,8 @@ import { paneFloor, paneWidths } from "../split.zs";
 import { Covered, coveredPart } from "../titlebar.zs";
 import { KeyHandler, KeyHandlers } from "./keys.zs";
 import { ShortcutMenu, attachContextMenu, shortcutMenu, shortcutRan } from "./menu.zs";
-import { Page, PageWebView, holdPage, openPage, putOff } from "./page.zs";
+import { Page, PageWebView, holdPage, mutePage, openPage, putOff } from "./page.zs";
+import { printPage, savePage as writePage } from "./printing.zs";
 import { NativePopover, makePopover } from "./popover.zs";
 import { NativeSheet, makeSheet } from "./sheet.zs";
 import { BackControls, NativeStack, makeBackControls } from "./stack.zs";
@@ -1450,6 +1451,10 @@ export class MacWindow implements NativeWindow {
         reload => native.reload();
         back => native.goBack();
         forward => native.goForward();
+        print => {
+          printPage(native);
+          return;
+        }
       }
     }
   }
@@ -1499,6 +1504,26 @@ export class MacWindow implements NativeWindow {
       return;
     }
     done(ScriptAnswer.failed("No page is showing."));
+  }
+
+  function findInPage(view: ViewId, in text: String, step: PageFind, done: @thread(main) (found: PageMatches) => void): void {
+    for (const kept of this.pages) {
+      if (kept.view == view.index) kept.item.find(in text, step, done);
+    }
+  }
+
+  function savePage(view: ViewId, in path: String, done: @thread(main) (in trouble: String) => void): void {
+    for (const kept of this.pages) {
+      if (kept.view != view.index) continue;
+      let page = kept.item;
+      const saving = page.saves(done);
+      writePage(page.view, in path, saving);
+    }
+  }
+
+  function setPageMuted(view: ViewId, muted: boolean): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.WKWebView) mutePage(native, muted);
   }
 
   function setValue(view: ViewId, value: f64): void {

@@ -8,7 +8,7 @@ import { thread } from "std/thread";
 import { ClipboardError, Folder, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
 import { message, open, save } from "./dialog.zs";
 import { schemeOf } from "../navigation.zs";
-import { firstOf } from "./files.zs";
+import { firstOf, linesOf } from "./files.zs";
 import { popUpPageMenu } from "./menu.zs";
 import { missing } from "./missing.zs";
 import names from "./names.h";
@@ -16,7 +16,7 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { answerText, appVersion as ownVersion, deleteUpdateFolder as deleteFolder, download as downloadFile, dropSecret, folderAt, keepSecret, keptSecret, noticeOf, prepareUpdate as prepare, readListing as listingIn, replaceApp as replace, showNotice, trashName, updateFolder as workFolder, updateSource as updatesFrom } from "./system.zs";
+import { answerText, appVersion as ownVersion, deleteUpdateFolder as deleteFolder, download as downloadFile, dropSecret, folderAt, keepSecret, keptSecret, noticeOf, prepareUpdate as prepare, readListing as listingIn, readPicture, replaceApp as replace, showNotice, trashName, updateFolder as workFolder, updateSource as updatesFrom, writePicture } from "./system.zs";
 
 @thread(main)
 export struct SharedPlatform implements Platform {
@@ -27,6 +27,28 @@ export struct SharedPlatform implements Platform {
 
   function writeClipboardText(in text: String): void throws ClipboardError {
     if (native.zapp_clipboard_write(text) == 0) throw ClipboardError({ message: "the clipboard refused the text" });
+  }
+
+  function readClipboardFiles(): Array<String> {
+    if (native.zapp_clipboard_files() == 0) return Array<String>();
+    const lines = answerText();
+    return linesOf(in lines) ?? Array<String>();
+  }
+
+  function writeClipboardFiles(in paths: Array<String>): void throws ClipboardError {
+    let lines = "";
+    for (const path of paths) {
+      lines = lines == "" ? copy path : `${lines}\n${path}`;
+    }
+    if (native.zapp_clipboard_put(lines) == 0) throw ClipboardError({ message: "the clipboard refused the files" });
+  }
+
+  function readClipboardImage(done: @thread(main) (png: Option<Array<u8>>) => void): void {
+    readPicture(done);
+  }
+
+  function writeClipboardImage(in png: Array<u8>): void throws ClipboardError {
+    if (!writePicture(in png)) throw ClipboardError({ message: "the clipboard refused the image" });
   }
 
   function clearClipboard(): void {

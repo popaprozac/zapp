@@ -5,6 +5,6 @@ declare module "webview2.h" {
   // Of a request without a body.
   export function ICoreWebView2WebResourceRequest.get_Content(): _ | null;
   export function ICoreWebView2HttpHeadersCollectionIterator.GetCurrentHeader(out name: _, out value: _): _;
-  // Nobody waits for what the script gives; zapp_page_ask does.
-  export function ICoreWebView2.ExecuteScript(javaScript: _, handler: null): _;
+  // With the settings it has by itself.
+  export function ICoreWebView2_16.PrintToPdf(ResultFilePath: _, printSettings: null, move handler: _): _;
 }

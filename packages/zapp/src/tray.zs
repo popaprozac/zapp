@@ -46,6 +46,9 @@ export struct Dock {
   // full, Windows 11 shows a dot of its own in place of any badge. Linux shows
   // only whole numbers.
   badge?: @thread(main) () => String throws NotReady;
+  // A bar on the icon: how much of something is done, from 0 to 1, or none for
+  // no bar. Linux shows it where it shows a badge.
+  progress?: @thread(main) () => Option<f64> throws NotReady;
   // Items above the system's own on a right-click on the icon. On Windows and
   // Linux their titles and states follow only signals, not plain fields.
   // Windows keeps the items when the app ends: one then starts the app, which

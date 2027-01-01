@@ -32,6 +32,7 @@ export class AppState {
   zoomed: Signal<boolean>;
   focused: Signal<boolean>;
   pageZoom: Signal<f64>;
+  muted: Signal<boolean>;       // whether the page makes no sound
   stickyAt: Signal<Position>;   // the sticky note's top-left corner, kept while it's closed
   glass: Signal<usize>;         // what's behind the glass window, by glassNames()
   passes: Signal<boolean>;      // whether the mouse goes through it
@@ -39,6 +40,8 @@ export class AppState {
   clicked: Signal<String>;      // the last notification clicked, with its button and text
   wakes: Signal<i32>;           // how many times the computer woke since launch
   posted: Signal<i32>;          // how many notifications Z has posted
+  working: Signal<boolean>;     // whether the app's icon has a bar, and how full it is
+  done: Signal<f64>;
   updates: Signal<String>;      // how the last look for an update went
   newer: Signal<String>;        // the version it found, "" for none
   last: Signal<String>;         // the page's last line, sent over a channel
@@ -67,6 +70,7 @@ export class AppState {
       zoomed: signal(false),
       focused: signal(false),
       pageZoom: signal(f64(1)),
+      muted: signal(false),
       stickyAt: signal(stickyCorner(false)),
       glass: signal(usize(1)),
       passes: signal(false),
@@ -74,6 +78,8 @@ export class AppState {
       clicked: signal(""),
       wakes: signal(i32(0)),
       posted: signal(i32(0)),
+      working: signal(false),
+      done: signal(f64(40)),
       updates: signal("Not checked yet"),
       newer: signal(""),
       last: signal("What the page does shows here"),

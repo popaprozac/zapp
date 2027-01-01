@@ -1,10 +1,10 @@
 @thread(main);
 
-import { Length, Style } from "layout";
+import { Align, Length, Style } from "layout";
 import console from "std/console";
 import math from "std/math";
 import { Signal } from "signals";
-import { Appearance, Button, Color, ControlSize, FieldKind, Row, Text, TextField, View, appActive, appearance, languages, region, schedule, signal } from "zapp";
+import { Appearance, Button, Color, ControlSize, FieldKind, Row, Slider, Switch, Text, TextField, View, appActive, appearance, languages, region, schedule, signal } from "zapp";
 import { cacheFolder, dataFolder, downloadsFolder, logFolder, resourceFolder } from "zapp/files";
 import { allScreens } from "zapp/screen";
 import { deleteSecret, readSecret, saveSecret } from "zapp/secrets";
@@ -15,7 +15,7 @@ import { state } from "../state.zs";
 
 // `restart` is App's, which main.zx has.
 export function systemTopic(restart: @thread(main) () => void): View {
-  const { wakes, link } = state.get();
+  const { wakes, link, working, done } = state.get();
   const typed = signal("");
   const kept = signal("Save something, quit, and read it back.");
   return (
@@ -37,6 +37,13 @@ export function systemTopic(restart: @thread(main) () => void): View {
           <Button onPress={forget(kept)}>Delete</Button>
         </Row>
         <Text color={Color.secondaryLabel}>{kept.get()}</Text>
+      </Card>
+      <Card title="The app's icon" detail="A bar over it in the Dock or the taskbar, as while a file downloads.">
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Switch value={working} label="Show a bar" />
+          <Slider value={done} max={100.0} label="How full it is" style={{ width: Length.grow(1) }} />
+          <Text>{`${i32(math.floor(done.get()))}%`}</Text>
+        </Row>
       </Card>
       <Card title="Folders" detail="Press one to open it: the app's own, the files it ships with, and your downloads.">
         {folder("Data", dataFolder())}

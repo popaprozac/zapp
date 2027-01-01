@@ -179,6 +179,8 @@ enum {
   PANGO_WRAP_WORD_CHAR = 2,
   SECRET_SEARCH_NONE = 0,
   SOUP_MESSAGE_HEADERS_RESPONSE = 1,
+  WEBKIT_FIND_OPTIONS_CASE_INSENSITIVE = 1,
+  WEBKIT_FIND_OPTIONS_WRAP_AROUND = 16,
   WEBKIT_LOAD_FINISHED = 3,
   WEBKIT_LOAD_STARTED = 0,
   WEBKIT_NETWORK_ERROR_CANCELLED = 302,
@@ -544,6 +546,7 @@ static inline uint32_t g_dbus_connection_signal_subscribe_or_null(GObject *conne
 }
 char *g_dbus_error_get_remote_error(const GError *error);
 void g_dbus_method_invocation_return_value(GObject *invocation, GVariant *parameters);
+const char *g_dgettext(const char *domain, const char *msgid);
 int32_t g_file_delete(GObject *file, GObject *cancellable, void **error);
 char *g_file_get_path(GObject *file);
 GObject *g_file_icon_new(GObject *file);
@@ -632,8 +635,20 @@ static inline void gdk_clipboard_read_text_async_then(GObject *clipboard, GObjec
   gdk_clipboard_read_text_async(clipboard, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
 }
 char *gdk_clipboard_read_text_finish(GObject *clipboard, GObject *result, void **error);
+void gdk_clipboard_read_texture_async(GObject *clipboard, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
+static inline void gdk_clipboard_read_texture_async_then(GObject *clipboard, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
+  gdk_clipboard_read_texture_async(clipboard, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
+}
+GObject *gdk_clipboard_read_texture_finish(GObject *clipboard, GObject *result, void **error);
+void gdk_clipboard_read_value_async(GObject *clipboard, size_t type, int32_t io_priority, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
+static inline void gdk_clipboard_read_value_async_then(GObject *clipboard, size_t type, int32_t io_priority, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
+  gdk_clipboard_read_value_async(clipboard, type, io_priority, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
+}
+GValue *gdk_clipboard_read_value_finish(GObject *clipboard, GObject *result, void **error);
 int32_t gdk_clipboard_set_content(GObject *clipboard, GObject *provider);
 void gdk_clipboard_set_text(GObject *clipboard, const char *text);
+void gdk_clipboard_set_texture(GObject *clipboard, GObject *texture);
+GObject *gdk_content_provider_new_for_bytes(const char *mime_type, GBytes *bytes);
 GObject *gdk_display_get_app_launch_context(GObject *display);
 GObject *gdk_display_get_clipboard(GObject *display);
 GObject *gdk_display_get_default(void);
@@ -662,6 +677,7 @@ static inline void gdk_surface_on_layout(GObject *self, void (*handler)(GObject 
 GObject *gdk_texture_new_from_bytes(GBytes *bytes, void **error);
 GObject *gdk_texture_new_from_filename(const char *path, void **error);
 int32_t gdk_texture_save_to_png(GObject *texture, const char *filename);
+GBytes *gdk_texture_save_to_png_bytes(GObject *texture);
 void gdk_toplevel_begin_move(GObject *toplevel, GObject *device, int32_t button, double x, double y, uint32_t timestamp);
 GObject *gsk_cairo_renderer_new(void);
 int32_t gsk_renderer_realize(GObject *renderer, GObject *surface, void **error);
@@ -934,6 +950,8 @@ void gtk_popover_set_child(GObject *popover, GObject *child);
 void gtk_popover_set_has_arrow(GObject *popover, int32_t has_arrow);
 void gtk_popover_set_pointing_to(GObject *popover, const GdkRectangle *rect);
 void gtk_popover_set_position(GObject *popover, GtkPositionType position);
+GObject *gtk_print_settings_new(void);
+void gtk_print_settings_set(GObject *settings, const char *key, const char *value);
 GObject *gtk_progress_bar_new(void);
 void gtk_progress_bar_pulse(GObject *pbar);
 void gtk_progress_bar_set_fraction(GObject *pbar, double fraction);
@@ -1144,6 +1162,16 @@ static inline void webkit_download_on_decide_destination(GObject *self, int32_t 
   g_signal_connect_data(self, "decide-destination", (void (*)(void))handler, data, release, 0);
 }
 void webkit_download_set_destination(GObject *download, const char *destination);
+static inline void webkit_find_controller_on_failed_to_find_text(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "failed-to-find-text", (void (*)(void))handler, data, release, 0);
+}
+static inline void webkit_find_controller_on_found_text(GObject *self, void (*handler)(GObject *self, uint32_t match_count, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "found-text", (void (*)(void))handler, data, release, 0);
+}
+void webkit_find_controller_search(GObject *find_controller, const char *search_text, uint32_t find_options, uint32_t max_match_count);
+void webkit_find_controller_search_finish(GObject *find_controller);
+void webkit_find_controller_search_next(GObject *find_controller);
+void webkit_find_controller_search_previous(GObject *find_controller);
 GObject *webkit_navigation_action_get_request(const WebKitNavigationAction *navigation);
 WebKitNavigationAction *webkit_navigation_policy_decision_get_navigation_action(GObject *decision);
 GObject *webkit_network_session_get_default(void);
@@ -1158,6 +1186,15 @@ static inline void webkit_network_session_on_download_started(GObject *self, voi
 void webkit_policy_decision_download(GObject *decision);
 void webkit_policy_decision_ignore(GObject *decision);
 void webkit_policy_decision_use(GObject *decision);
+GObject *webkit_print_operation_new(GObject *web_view);
+static inline void webkit_print_operation_on_failed(GObject *self, void (*handler)(GObject *self, const GError *error, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "failed", (void (*)(void))handler, data, release, 0);
+}
+static inline void webkit_print_operation_on_finished(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "finished", (void (*)(void))handler, data, release, 0);
+}
+void webkit_print_operation_print(GObject *print_operation);
+void webkit_print_operation_set_print_settings(GObject *print_operation, GObject *print_settings);
 GObject *webkit_response_policy_decision_get_request(GObject *decision);
 GObject *webkit_response_policy_decision_get_response(GObject *decision);
 int32_t webkit_response_policy_decision_is_main_frame_main_resource(GObject *decision);
@@ -1172,6 +1209,7 @@ void webkit_security_manager_register_uri_scheme_as_cors_enabled(GObject *securi
 void webkit_security_manager_register_uri_scheme_as_secure(GObject *security_manager, const char *scheme);
 const char *webkit_settings_get_user_agent(GObject *settings);
 void webkit_settings_set_enable_developer_extras(GObject *settings, int32_t enabled);
+void webkit_settings_set_print_backgrounds(GObject *settings, int32_t print_backgrounds);
 void webkit_settings_set_user_agent(GObject *settings, const char *user_agent);
 static inline void webkit_settings_set_user_agent_or_null(GObject *settings, const char *user_agent) {
   webkit_settings_set_user_agent(settings, *user_agent ? user_agent : 0);
@@ -1218,6 +1256,7 @@ static inline void webkit_web_view_evaluate_javascript_or_null(GObject *web_view
   webkit_web_view_evaluate_javascript(web_view, script, length, *world_name ? world_name : 0, *source_uri ? source_uri : 0, cancellable, callback, user_data);
 }
 void webkit_web_view_execute_editing_command(GObject *web_view, const char *command);
+GObject *webkit_web_view_get_find_controller(GObject *web_view);
 GObject *webkit_web_view_get_settings(GObject *web_view);
 const char *webkit_web_view_get_uri(GObject *web_view);
 double webkit_web_view_get_zoom_level(GObject *web_view);
@@ -1241,5 +1280,6 @@ static inline void webkit_web_view_on_web_process_terminated(GObject *self, void
 }
 void webkit_web_view_reload(GObject *web_view);
 void webkit_web_view_set_background_color(GObject *web_view, const GdkRGBA *rgba);
+void webkit_web_view_set_is_muted(GObject *web_view, int32_t muted);
 void webkit_web_view_set_zoom_level(GObject *web_view, double zoom_level);
 void webkit_web_view_try_close(GObject *web_view);

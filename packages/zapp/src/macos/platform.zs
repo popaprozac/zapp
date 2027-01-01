@@ -7,7 +7,7 @@ import { thread } from "std/thread";
 import { ClipboardError, Folder, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
 import { popUpPageMenu } from "./menu.zs";
 import { permission as notificationsAllowed, post as postToCenter, remove as removeFromCenter, requestPermission as askToNotify } from "./notification.zs";
-import { clear as clearText, readText, writeText } from "./clipboard.zs";
+import { clear as clearText, readFiles, readImage, readText, writeFiles, writeImage, writeText } from "./clipboard.zs";
 import { message as alert, openDirectory as pickDirectory, openFile as pickFile, openFiles as pickFiles, saveFile as pickSave } from "./dialog.zs";
 import { folderAt } from "./host.zs";
 import { dropSecret, keepSecret, keptSecret } from "./secrets.zs";
@@ -23,6 +23,22 @@ export struct MacPlatform implements Platform {
 
   function writeClipboardText(in text: String): void throws ClipboardError {
     try writeText(in text);
+  }
+
+  function readClipboardFiles(): Array<String> {
+    return readFiles();
+  }
+
+  function writeClipboardFiles(in paths: Array<String>): void throws ClipboardError {
+    try writeFiles(in paths);
+  }
+
+  function readClipboardImage(done: @thread(main) (png: Option<Array<u8>>) => void): void {
+    done(readImage());
+  }
+
+  function writeClipboardImage(in png: Array<u8>): void throws ClipboardError {
+    try writeImage(in png);
   }
 
   function clearClipboard(): void {

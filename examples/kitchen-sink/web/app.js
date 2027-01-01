@@ -133,6 +133,18 @@ $("own").onclick = () => {
   save("index.html", "index.html");
   log("download of zapp://app/index.html → cancelled; nothing saved");
 };
+$("tone").onclick = () => {
+  const audio = new AudioContext();
+  const tone = audio.createOscillator();
+  const volume = audio.createGain();
+  volume.gain.value = 0.1;
+  tone.connect(volume).connect(audio.destination);
+  tone.onended = () => audio.close();
+  tone.start();
+  tone.stop(audio.currentTime + 2);
+};
+$("print").onclick = () => print();
+
 $("popup").onclick = () => {
   const opened = window.open("https://example.com");
   log(`window.open → ${opened === null ? "null in the page; sent to your browser" : "a window"}`);

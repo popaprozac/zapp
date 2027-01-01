@@ -141,9 +141,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Table`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars | |
-| `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, zoom, scripts, reload, `onLoad`, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
-| The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's taskbar button (`app.dock`) | |
-| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
+| `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, zoom, scripts, find, print, PDF, muting, reload, `onLoad`, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
+| The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge, a progress bar and items in the menu on the app's taskbar button (`app.dock`) | |
+| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, text, files and images on the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), opening at log-in (`zapp/login`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
 
 - `core.h` defines the functions `src/shared/native.h` declares, `island.h`
@@ -307,9 +307,9 @@ opens in the screen's top left corner.
 | Windows: size and smallest size, title, state, full screen, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | Placing or centering a window, and a largest size: Wayland and GTK have neither |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Table`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars, in the title bar | |
-| `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, zoom, scripts, reload, `onLoad`, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
-| The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | The badge and those items in GNOME's own dash, which has neither |
-| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, the clipboard, `zapp/shell`, light and dark mode | |
+| `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, zoom, scripts, find, print, PDF, muting, reload, `onLoad`, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
+| The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge, a progress bar and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | Those three in GNOME's own dash, which has none |
+| File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, text, files and images on the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), opening at log-in (`zapp/login`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
 | `zapp dev`, `zapp build`, `zapp package` | Updates |
 
@@ -472,9 +472,10 @@ opens in the screen's top left corner.
   that color, and on KDE an icon its theme lacks. Ubuntu shows no
   tooltip. The panel is a small window the desktop places, since Wayland lets no
   app put one by its icon; Esc or a click elsewhere closes it.
-- `app.dock(Dock({ shown, badge, menu }))` sets the Dock icon, and the last
-  call wins: `shown` shows or hides it (and with it the app's menu bar),
-  `badge` is the label on it (`""` for none), and `menu` adds items above
+- `app.dock(Dock({ shown, badge, progress, menu }))` sets the Dock icon, and the
+  last call wins: `shown` shows or hides it (and with it the app's menu bar),
+  `badge` is the label on it (`""` for none), `progress` is how full a bar on it
+  is, from 0 to 1 (`Option.none` for no bar), and `menu` adds items above
   the Dock menu's own. `zapp.json`'s `app.dock: false` sets the start: the
   bundle says `LSUIElement`, so the app launches with no Dock icon, as a
   menu bar app does, until `shown` says otherwise. The macOS backend sets
@@ -483,7 +484,9 @@ opens in the screen's top left corner.
   comes back, a moment after the policy changes, so the app sets the badge
   after each show and the backend sets it again on the next turn. The Dock
   draws a badge only for an app the user lets show notifications with
-  badges: `requestPermission` from `zapp/notification` asks. Windows bring the app forward when they
+  badges: `requestPermission` from `zapp/notification` asks. It has no bar of
+  its own, so `dockbar.zs` draws one over the app's icon, with the user's accent
+  color. Windows bring the app forward when they
   show, since macOS doesn't for an app with no Dock icon; `run()` doesn't,
   so an app that starts with only a tray stays behind the app in front.
   `shown` is macOS's alone: a taskbar and GNOME's docks have a button for an app
@@ -505,8 +508,9 @@ opens in the screen's top left corner.
     nothing. A list has no submenus, off items or checkmarks of its own: a
     submenu's items stand between two lines, an off one is left out, and a
     checked one's title starts with ✓. Uninstalling leaves the list to Windows.
-  - On Linux Ubuntu's dock takes both over D-Bus, as Unity's launcher did, for
-    an app with a `.desktop` file: `zapp dev` and an installed `.deb` have one.
+    The bar is Windows' own, along the button's lower edge.
+  - On Linux Ubuntu's dock takes all three over D-Bus, as Unity's launcher did,
+    for an app with a `.desktop` file: `zapp dev` and an installed `.deb` have one.
     The badge is a whole number; another text shows none and is logged.
 - `app.globalShortcuts(Array<GlobalShortcut>(GlobalShortcut({ shortcut,
   title, onPress })))` registers keys that run `onPress` whichever app is in
@@ -1382,7 +1386,8 @@ opens in the screen's top left corner.
 
 - `Image` shows `source: () => ImageSource`: a file the app ships
   (`ImageSource.file("images/cover.jpg")`), found like a WebView's entry, so
-  ship its folder with `build.embed`, or as files with `build.resources`; an
+  ship its folder with `build.embed`, or as files with `build.resources`, or any
+  file, by its full path, such as a picture the user picked; an
   icon (`ImageSource.icon(Icon.starFill)`) from
   Zapp's list of everyday ones, which each platform draws as its own; or a
   `Symbol`, for anything outside that list, with each platform's own name for
@@ -2151,6 +2156,52 @@ opens in the screen's top left corner.
     });
   });
   ```
+- `ref.find(text)`, `findNext()` and `findPrevious()` find text in the page,
+  whatever its case, and answer with `PageMatches { at, count }`: 3 and 121 for
+  the third of 121, 0 and 0 for none. A longer text stays at the match it's at
+  while that still fits, as the user types it. After the last match comes the
+  first. `stopFinding()`, or `find("")`, ends it. Zapp adds no field and no key
+  for it:
+
+  ```z
+  const page = new WebViewRef();
+  const query = signal("");
+  const found = signal(PageMatches());
+  watch(move () => query.get(), move (_, text) => schedule(async move (): void => {
+    found.set(await page.find(copy text));
+  }));
+
+  <Column>
+    <TextField value={query} placeholder="Find" onSubmit={() => schedule(async move (): void => {
+      found.set(await page.findNext());
+    })} />
+    <Text>{`${found.get().at} of ${found.get().count}`}</Text>
+    <WebView entry="web/index.html" ref={page} />
+  </Column>
+  ```
+
+  Windows and Linux mark every match, a Mac the one it's at. macOS and WebKitGTK
+  don't say which match that is, so a script of Zapp's counts them (`find.zs`);
+  it sees no text in the page's iframes, and none that runs from one block into
+  the next. On Windows a page that has the keyboard opens Edge's own find bar
+  with Ctrl+F, unless the app has a shortcut for that key. A WebView2 Runtime
+  from before its find API answers 0 and 0.
+- `ref.print()` shows the system's print dialog, as does the page's own
+  `window.print()`. WebKit does nothing for that one in an app, so on a Mac Zapp
+  puts its own in place, for pages on the WebView's own origin, as for `alert()`
+  below. `await ref.savePDF(path)` writes the page to a file with no dialog, over
+  what's there, and throws `PrintError`. Both print the page as a browser would:
+  without backgrounds, and, of an element that scrolls, only the part that shows,
+  so a page that scrolls inside one needs an `@media print` style. A PDF's paper
+  is the system's usual one, and always US Letter on Windows. The first print on a Mac
+  can make macOS ask whether the app may find devices on the local network: that's
+  its look for printers.
+- WebKit prints on a thread of its own on a Mac, and asks the views around the
+  page there. An app's views answer only on the main thread, so `printing.zs`
+  has the page skip that draw, and passes the job's end to the main thread.
+- `muted: () => boolean` silences a page, which goes on playing. On a Mac only a
+  private API does that: it's heard until the app calls `allowPageMuting()` from
+  `zapp/private`.
 - Dev mode is any build without `--release`, `z test` included. Every
   WebView is inspectable, its page menu keeps Reload, and it adds WebKit's
   Inspect Element (the private `developerExtrasEnabled` preference). A
@@ -2834,7 +2885,15 @@ only through grants (below).
 
 - `zapp/clipboard`: `readText()` returns `Option<String>`, `writeText(text)`
   replaces the clipboard's contents and throws `ClipboardError`, `clear()`.
-  Text only.
+  `readFiles()` returns the full paths of the files and folders the user copied,
+  as in Finder, and none for anything else; `writeFiles(paths)` puts files there,
+  which the app that pastes copies from where they are. `await readImage()` is
+  the image there as the bytes of a PNG, whatever kind the other app put there,
+  or `Option.none`; `writeImage(png)` takes a PNG, and throws for anything else.
+  Each write replaces all that was there. On Windows an image also goes there as
+  a bitmap for apps that take no PNG, with white where it's see-through. Wayland
+  lets an app set the clipboard only after the user has clicked or typed in it.
+  Pages reach the text only.
 - `zapp/shell`: `openURL(address)` opens it in the default app for its scheme
   and refuses text without one; `openPath(path)`, `reveal(path)` (Finder), and
   `trash(path)` refuse a missing file. Each throws `ShellError { message }`.
@@ -3131,7 +3190,7 @@ only through grants (below).
   returns a promise; dialogs resolve to `null` when the user cancels. A call
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
-- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,window,menu}.test.zs`
+- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,printing,find,window,menu}.test.zs`
   use `@thread(main)` tests, and `navigation.test.zs` tests the policy
   without WebKit. None touch the user's clipboard, open an app, show a panel, or
   show a window, and menus are built without being installed; downloads
@@ -3164,9 +3223,10 @@ These are off until the app turns them on:
 | API | Platform | What for | How it's on | If it goes |
 |---|---|---|---|---|
 | `drawsBackground`, a key of `WKWebView` | macOS | A page's `background`: WebKit paints white where a page paints nothing, and has no public way not to | `allowSeeThroughPages()`, before the first window | Such a page is white again |
+| `pageMuted`, a key of `WKWebView` | macOS | A page's `muted`: in public WebKit can only pause what a page plays | `allowPageMuting()`, before the first window | The page is heard |
 
-A development build prints a line when a page has a `background` and the app
-hasn't called the function.
+A development build prints a line when a page has a `background`, or is `muted`,
+and the app hasn't called the function.
 
 These are on:
 

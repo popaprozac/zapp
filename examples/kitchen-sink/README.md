@@ -83,7 +83,8 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   commands for the window it is in, and its state as two-way signals.
 - **Dialogs and Files**: from Z, two sheets on the window through its
   `WindowRef`, the app's own panel through `zapp/dialog`, a note to make and
-  open from its folder, and a `DropTarget` that takes files from Finder. From
+  open from its folder, a `DropTarget` that takes files from Finder, and files
+  and pictures pasted from other apps and copied back. From
   the page, the same dialogs as sheets, the browser's own, and downloads. A
   `.sink` note picked in one of Z's opens in its window. The page only gets the
   path: a page that may open that window could show any file in it.
@@ -97,18 +98,19 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 - **System**: `appActive()`, `appearance()`, `allScreens()`, `languages()`,
   `region()` and a count of `app.onWake`, which update as you switch apps,
   change the appearance, plug in a display, change your languages, or sleep the
-  Mac, the app's folders, a button that restarts the app, a made-up password to
-  save, read back after quitting, and delete, and the last `kitchensink://`
-  link opened. The page copies to and pastes from the Mac's clipboard, and has
-  links that open in the browser.
-- **Web View**: Reload, Back, Forward, and Read, which runs a script in the
-  page and shows the JSON it returns, all through a `WebViewRef`; the page's
-  zoom; and the page in windows with stores of their own. The page counts its
-  visits, and its history link makes an entry to go back from. Open Web Site
-  shows GitHub in a window, with a picker for where links to other sites go,
-  which `onNavigate` in `windows/site.zx` answers. The page's picture of the count
-  and the size of a file it sends come from `answers.zs`, its `onRequest`, and the
-  time under them from its `startScript`.
+  Mac, a bar on the app's icon, the app's folders, a button that restarts the
+  app, a made-up password to save, read back after quitting, and delete, and the
+  last `kitchensink://` link opened. The page copies to and pastes from the
+  Mac's clipboard, and has links that open in the browser.
+- **Web View**: Reload, Back, Forward, and Read, which runs a script in the page
+  and shows the JSON it returns, a field that finds text in the page, Print, and
+  Save as PDF, all through a `WebViewRef`; a switch that mutes the page, which
+  plays a tone; the page's zoom; and the page in windows with stores of their
+  own. The page counts its visits, and its history link makes an entry to go
+  back from. Open Web Site shows GitHub in a window, with a picker for where
+  links to other sites go, which `onNavigate` in `windows/site.zx` answers. The
+  page's picture of the count and the size of a file it sends come from
+  `answers.zs`, its `onRequest`, and the time under them from its `startScript`.
 - **Updates**: Check looks for a newer version, and Install and Restart shows
   once one is ready. A copy that `zapp package` signed on a Mac, or that its
   setup installed on Windows, looks at `app.updates` in `zapp.json`, this

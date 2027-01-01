@@ -30,6 +30,18 @@ export { actOnPage, answerPage, askedBody, askedRequest, askPage, forwardPage, h
 @if(target.linux)
 export { zapp_page_act as actOnPage, zapp_answer as answerPage, zapp_page_ask as askPage, zapp_forward as forwardPage, zapp_page as openPage, zapp_page_script as runInPage, zapp_page_show as showInPage, zapp_page_start as setPageStart, zapp_page_zoom as zoomPage } from "../linux/native.zs";
 
+@if(target.windows)
+export { findInPage as lookInPage, mutePage, savePage as writePage } from "../windows/pagetools.zs";
+
+@if(target.linux)
+export { findInPage as lookInPage, mutePage, savePage as writePage } from "../linux/pagetools.zs";
+
+@if(target.windows)
+export { readPicture, writePicture } from "../windows/pictures.zs";
+
+@if(target.linux)
+export { readPicture, writePicture } from "../linux/pictures.zs";
+
 @if(target.linux)
 export { askedBody, askedRequest, holdRequest, respondPage, takeRequest } from "../linux/answers.zs";
 

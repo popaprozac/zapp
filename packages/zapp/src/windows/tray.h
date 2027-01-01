@@ -85,7 +85,7 @@ static HICON win_tray_read(const wchar_t *shown, UINT size) {
   UINT width = 0, height = 0;
   HICON made = NULL;
   CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)&images);
-  if (images && SUCCEEDED(win_app_file(path, &bytes))) images->lpVtbl->CreateDecoderFromStream(images, bytes, NULL, WICDecodeMetadataCacheOnDemand, &file);
+  if (images && SUCCEEDED(win_image_file(path, &bytes))) images->lpVtbl->CreateDecoderFromStream(images, bytes, NULL, WICDecodeMetadataCacheOnDemand, &file);
   if (file) file->lpVtbl->GetFrame(file, 0, &frame);
   if (frame) frame->lpVtbl->GetSize(frame, &width, &height);
   if (width && height) {

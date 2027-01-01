@@ -1,17 +1,22 @@
 @thread(main);
 
 import math from "std/math";
-import { Align, Style } from "layout";
+import { Align, Length, Style } from "layout";
 import { Signal } from "signals";
-import { Button, Row, Text, View, WebViewRef, schedule, signal } from "zapp";
-import { openWindow } from "zapp/window";
+import { Button, PageMatches, Row, Switch, Text, TextField, View, WebViewRef, schedule, signal, watch } from "zapp";
+import { SaveDialogOptions } from "zapp/dialog";
+import { WindowRef, openWindow } from "zapp/window";
 import { Card } from "zapp/components";
 import { Topic } from "../components/topic.zs";
 import { state } from "../state.zs";
 
 export function webViewTopic(): View {
-  const { count, page, pageZoom } = state.get();
+  const { count, window, page, pageZoom, muted } = state.get();
   const answered = signal("Read runs a script in the page and shows what it returns.");
+  const query = signal("");
+  const found = signal(PageMatches());
+  const saved = signal("The system's print dialog, or a PDF with no dialog but where to save it.");
+  watch(move () => query.get(), move (_, text) => find(page, copy text, found));
   return (
     <Topic title="Web View">
       <Card title="The page, from Z" detail={answered}>
@@ -20,6 +25,26 @@ export function webViewTopic(): View {
           <Button onPress={page.goBack()}>Back</Button>
           <Button onPress={page.goForward()}>Forward</Button>
           <Button onPress={readPage(page, answered)}>Read</Button>
+        </Row>
+      </Card>
+      <Card title="Find in the page" detail="Return goes to the next one. The keyboard stays in the field.">
+        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <TextField value={query} label="Find in the page" placeholder="Find" onSubmit={step(page, true, found)} style={{ width: Length.grow(1) }} />
+          <Text>{`${found.get().at} of ${found.get().count}`}</Text>
+          <Button onPress={step(page, false, found)} enabled={found.get().count > 1}>Previous</Button>
+          <Button onPress={step(page, true, found)} enabled={found.get().count > 1}>Next</Button>
+        </Row>
+      </Card>
+      <Card title="Print and save" detail={saved}>
+        <Row style={{ gap: 8 }}>
+          <Button onPress={page.print()}>Print…</Button>
+          <Button onPress={savePDF(page, window, saved)}>Save as PDF…</Button>
+        </Row>
+      </Card>
+      <Card title="Sound" detail="Play a tone in the page, then mute it from here.">
+        <Row style={{ gap: 8, alignY: Align.center }}>
+          <Switch value={muted} label="Muted" />
+          <Text>Muted</Text>
         </Row>
       </Card>
       <Card title="Zoom" detail="The page's own size follows a signal. A trackpad pinch works too.">
@@ -56,5 +81,31 @@ function readPage(page: WebViewRef, answer: Signal<String>): void {
       success(json) => json;
       failure(error) => `threw ${error.message}`;
     });
+  });
+}
+
+// The page goes to the match it's at, or the next one, and marks it.
+function find(page: WebViewRef, text: String, found: Signal<PageMatches>): void {
+  schedule(async move (): void => {
+    found.set(await page.find(copy text));
+  });
+}
+
+function step(page: WebViewRef, forward: boolean, found: Signal<PageMatches>): void {
+  schedule(async move (): void => {
+    if (forward) found.set(await page.findNext());
+    else found.set(await page.findPrevious());
+  });
+}
+
+function savePDF(page: WebViewRef, window: WindowRef, saved: Signal<String>): void {
+  schedule(async move (): void => {
+    const options = SaveDialogOptions({ title: "Save as PDF", defaultName: "Kitchen Sink.pdf" });
+    const path = await window.saveFile(in options) ?? "";
+    if (path == "") return;
+    match (attempt await page.savePDF(copy path)) {
+      success => saved.set(path);
+      failure(error) => saved.set(`Not saved: ${error.message}`);
+    }
   });
 }

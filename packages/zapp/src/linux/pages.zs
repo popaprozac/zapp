@@ -9,6 +9,7 @@
 @thread(main);
 
 import { unseen } from "../host.zs";
+import { PageMatches } from "../host.zs";
 import names from "../shared/names.h";
 import { appOrigin, maySave, originOf, schemeOf } from "../navigation.zs";
 import { refusal } from "../shared/files.zs";
@@ -17,21 +18,21 @@ import { VIEW, LinuxPage, LinuxView, LinuxWindow, Store, desk, tell, tellNumber,
 import gnome from "./gnome.h";
 
 const WINDOW: String = "zapp-window";   // on a web view, which has VIEW too
-const WORLD: String = "zapp";
+internal const WORLD: String = "zapp";
 
 // Runs in Zapp's world, before the page's own scripts. page.zs's postScript is
 // what it hears. It says which origin posted: WebKit may already name the next
 // page's address.
 const LISTENS: String = "{const post=(name,text)=>webkit.messageHandlers[name].postMessage(text);addEventListener('zapp-post',(e)=>post('zapp',location.origin+'\\n'+String(e.detail)),true);addEventListener('click',(e)=>{const link=e.composedPath().find((n)=>n.localName==='a'&&n.href);if(link)post('link',(link.hasAttribute('download')?'1':'0')+link.href);},true);}";
 
-function pageAt(window: i32, view: i32): Option<LinuxPage> {
+internal function pageAt(window: i32, view: i32): Option<LinuxPage> {
   match (viewAt(window, view)) {
     some(own) => return own.web;
     none => return Option.none;
   }
 }
 
-function webAt(window: i32, view: i32): gnome.GObject | null {
+internal function webAt(window: i32, view: i32): gnome.GObject | null {
   match (pageAt(window, view)) {
     some(page) => {
       match (viewAt(window, view)) {
@@ -131,10 +132,26 @@ function loads(window: i32, view: i32, state: i32): void {
       if (state == gnome.WEBKIT_LOAD_STARTED) {
         page.trouble = "";
         page.stopped = false;
+        page.sought = "";
+        answerFind(page, PageMatches());   // WebKit forgets it
       }
       if (state != gnome.WEBKIT_LOAD_FINISHED || page.stopped) return;
       if (page.trouble == "") tell(names.ZAPP_LOADED, window, view, "");
       else tell(names.ZAPP_UNLOADED, window, view, copy page.trouble);
+    }
+    none => {}
+  }
+}
+
+// Tells who waits for a find, if anyone.
+internal function answerFind(page: LinuxPage, found: PageMatches): void {
+  let own = page;
+  const finding = copy page.finding;
+  own.finding = Option.none;
+  match (finding) {
+    some(one) => {
+      const done = one.done;
+      done(found);
     }
     none => {}
   }
@@ -444,7 +461,7 @@ export function zapp_page(window: i32, view: i32, in address: String, in start: 
       const context = browser();
       const web = gnome.webkit_web_view_new_with(context, storeOf(in store, alone != 0), content);
       own.inner = web;
-      own.web = Option.some(new LinuxPage({ content: content, own: copy script, home: copy appOrigin, clicked: "", agreed: "", saves: false, trouble: "", stopped: false, wants: false }));
+      own.web = Option.some(new LinuxPage({ content: content, own: copy script, home: copy appOrigin, clicked: "", agreed: "", saves: false, trouble: "", stopped: false, wants: false, finds: false, sought: "", finding: Option.none }));
       gnome.g_object_set_data(web, WINDOW, isize(window));
       gnome.g_object_set_data(web, VIEW, isize(view) + 1);
       gnome.webkit_web_view_on_decide_policy(web, move (self, decision, kind) => {
@@ -467,6 +484,7 @@ export function zapp_page(window: i32, view: i32, in address: String, in start: 
       });
       const settings = gnome.webkit_web_view_get_settings(web);
       gnome.webkit_settings_set_enable_developer_extras(settings, tools);
+      gnome.webkit_settings_set_print_backgrounds(settings, 0);   // as a browser, and the other systems
       if (agent != "") {
         gnome.webkit_settings_set_user_agent_or_null(settings, agent);
       } else if (suffix != "") {
@@ -519,6 +537,7 @@ export function zapp_page_act(window: i32, view: i32, action: i32): void {
   if (action == names.ZAPP_RELOADS) gnome.webkit_web_view_reload(web);
   if (action == names.ZAPP_GOES_BACK) gnome.webkit_web_view_go_back(web);
   if (action == names.ZAPP_GOES_ON) gnome.webkit_web_view_go_forward(web);
+  if (action == names.ZAPP_PRINTS) gnome.webkit_web_view_evaluate_javascript_or_null(web, "window.print()", -1, WORLD, "", null, null, null);
 }
 
 export function zapp_page_ask(window: i32, view: i32, number: i32, in what: String): i32 {
@@ -536,7 +555,7 @@ export function zapp_page_ask(window: i32, view: i32, number: i32, in what: Stri
 }
 
 // What a script gave; "" for nothing.
-function answerIn(in value: gnome.GObject): String {
+internal function answerIn(in value: gnome.GObject): String {
   if (gnome.jsc_value_is_undefined(value) != 0 || gnome.jsc_value_is_null(value) != 0) return "";
   const text = gnome.jsc_value_to_string(value);
   return String.from(text);

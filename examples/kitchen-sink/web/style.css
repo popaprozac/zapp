@@ -197,6 +197,22 @@ button[aria-pressed="true"] {
   background: var(--fill);
 }
 
+/* On paper there's nothing to scroll: all of it, not the part that shows. */
+@media print {
+  body {
+    display: block;
+    height: auto;
+  }
+
+  main {
+    overflow: visible;
+  }
+
+  section {
+    break-inside: avoid;
+  }
+}
+
 /* A contrast theme replaces the fill that shows which one is picked. */
 @media (forced-colors: active) {
   button[aria-pressed="true"] {

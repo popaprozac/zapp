@@ -78,7 +78,7 @@ internal async function messageOn(in options: MessageOptions, window: isize): Op
 
 // The `done` a platform calls: hands its answer to the call waiting for it.
 @thread(main)
-function answer<T>(sender: OneshotSender<Option<T>>): @thread(main) (answer: Option<T>) => void {
+internal function answer<T>(sender: OneshotSender<Option<T>>): @thread(main) (answer: Option<T>) => void {
   return move (answer: Option<T>): void => {
     const sent = attempt sender.send(copy answer);
     match (sent) {
@@ -90,7 +90,7 @@ function answer<T>(sender: OneshotSender<Option<T>>): @thread(main) (answer: Opt
 
 // The answer, or none when the platform dropped `done` without calling it.
 @thread(main)
-async function answered<T>(receiver: Receiver<Option<T>>): Option<T> {
+internal async function answered<T>(receiver: Receiver<Option<T>>): Option<T> {
   const got = await receiver.receive();
   return move got ?? Option<T>.none;
 }

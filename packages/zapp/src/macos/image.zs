@@ -75,7 +75,7 @@ export function imageView(scaling: ImageScaling): WebKit.NSImageView {
 export function nsImage(in source: ImageSource): WebKit.NSImage | null {
   match (in source) {
     file(path) => {
-      const file = appFile(in path, bundleResources());
+      const file = path.startsWith("/") ? copy path : appFile(in path, bundleResources());
       const inside = embeddedFile(copy path);
       const image = inside != null ? WebKit.NSImage.alloc().initWithData(inside) : WebKit.NSImage.alloc().initWithContentsOfFile(copy file);
       if (image == null) console.log(`No image Zapp can read at ${file}, so it shows nothing`);

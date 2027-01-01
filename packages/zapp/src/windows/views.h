@@ -352,7 +352,7 @@ static inline int32_t zapp_image(int32_t window, int32_t view, const char *path)
   IWICImagingFactory *images = NULL;
   IWICBitmapDecoder *file = NULL;
   IWICBitmapFrameDecode *frame = NULL;
-  if (*path && SUCCEEDED(win_app_file(path, &bytes))) CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)&images);
+  if (*path && SUCCEEDED(win_image_file(path, &bytes))) CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)&images);
   if (images) images->lpVtbl->CreateDecoderFromStream(images, bytes, NULL, WICDecodeMetadataCacheOnDemand, &file);
   if (file) file->lpVtbl->GetFrame(file, 0, &frame);
   if (frame) {
@@ -375,7 +375,7 @@ static inline int32_t zapp_image(int32_t window, int32_t view, const char *path)
       bitmap->v->put_DecodePixelType(bitmap, 1 /* Logical */);
       bitmap->v->put_DecodePixelWidth(bitmap, (int32_t)ceilf(v->own_width));
     }
-    if (zapp_embedded(path, &length)) win_image_read(made, bytes);
+    if (zapp_embedded(path, &length) || win_full_path(path)) win_image_read(made, bytes);
     else win_image_open(bitmap, path);
     source = win_as(made, &ID_IImageSource);
     win_release(bitmap);

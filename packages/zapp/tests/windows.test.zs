@@ -8,7 +8,7 @@ import { Icon, Symbol } from "../src/icon.zs";
 import { Key, Shortcut, keyOf } from "../src/menu.zs";
 import { hostOf, schemeOf } from "../src/navigation.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
-import { contentType, firstOf, linesOf, pageFile, patternOf, placeOf } from "../src/shared/files.zs";
+import { contentType, firstOf, imagePlace, linesOf, pageFile, patternOf, placeOf } from "../src/shared/files.zs";
 import { keysText, modifiersOf } from "../src/shared/keys.zs";
 import { ListedItem, isLineOf, listOf } from "../src/shared/listed.zs";
 import names from "../src/shared/names.h";
@@ -327,4 +327,12 @@ test "a key pressed has the name its Windows number has" {
   expect(keyOf(0x2E, keyCode) == Key.forwardDelete).toEqual(true);
   expect(keyOf(0x6D, keyCode) == Key.other).toEqual(true);   // the keypad's minus
   expect(keyOf(0, keyCode) == Key.other).toEqual(true);
+}
+
+test "an image is one of the app's files, or any by its full path" {
+  expect(imagePlace("images/a.png", "/app")).toEqual("/app/images/a.png");
+  expect(imagePlace("/tmp/a.png", "/app")).toEqual("/tmp/a.png");
+  expect(imagePlace("C:\\b.png", "C:/app")).toEqual("C:\\b.png");
+  expect(imagePlace("\\\\pc\\b.png", "C:/app")).toEqual("\\\\pc\\b.png");
+  expect(imagePlace("", "/app")).toEqual("/app/");
 }

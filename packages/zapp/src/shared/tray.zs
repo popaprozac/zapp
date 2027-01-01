@@ -10,6 +10,7 @@ import { SharedMenu } from "./menu.zs";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
+import { imagePlace } from "./files.zs";
 import { iconText, resourceFolder } from "./system.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -63,7 +64,10 @@ export class SharedTray implements NativeTray {
   function setIcon(in icon: ImageSource): void {
     match (in icon) {
       file(path) => {
-        if (native.zapp_tray_icon(path, 0) == 0) console.log(`No image Zapp can read at ${resourceFolder()}/${path}, so the tray shows the app's icon`);
+        if (native.zapp_tray_icon(path, 0) == 0) {
+          const folder = resourceFolder();
+          console.log(`No image Zapp can read at ${imagePlace(in path, in folder)}, so the tray shows the app's icon`);
+        }
       }
       _ => {
         const shown = iconText(in icon);

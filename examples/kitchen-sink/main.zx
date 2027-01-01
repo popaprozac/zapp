@@ -19,7 +19,7 @@ import { NamedWindow, Window, openWindow } from "zapp/window";
 import { NotificationClick } from "zapp/notification";
 import { Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
-import { allowSeeThroughPages } from "zapp/private";
+import { allowPageMuting, allowSeeThroughPages } from "zapp/private";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Channel, Nothing } from "zapp/bridge";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationNotify, notificationRemove, shellOpenURL, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
 import { AppState, state } from "./state.zs";
@@ -101,7 +101,7 @@ function run(): i32 {
   let app = App.create(AppOptions({ quitsWithLastWindow: !target.macos }));
   app.fonts(Array<String>("fonts/SpaceGrotesk-Bold.ttf"));
   const keep = state.initialize(AppState.create());   // as long as the App
-  const { count, note, topic, person, fullName, window, fullscreen, minimized, zoomed, focused, link, clicked, wakes, updates, last, theme, accent } = state.get();
+  const { count, note, topic, person, fullName, window, fullscreen, minimized, zoomed, focused, link, clicked, wakes, working, done, updates, last, theme, accent } = state.get();
   app.theme(() => pickedTheme());   // before the windows and the tray, which take it
   const pinned = signal(false);
   let events = new Channel<Event>();
@@ -168,6 +168,7 @@ function run(): i32 {
   app.dock(Dock({
     shown: move () => inDock.get(),
     badge: move () => count.get() > 0 ? `${count.get()}` : "",
+    progress: move () => working.get() ? Option<f64>.some(done.get() / 100) : Option<f64>.none,
     menu: Menu({ items: Array<MenuItem>(
       MenuItem.item({ title: () => "Add One", onSelect: move () => count.set(count.get() + 1) })
     )}),
@@ -244,7 +245,9 @@ function run(): i32 {
       failure(error) => {}
     }
   };
-  allowSeeThroughPages();   // for the glass window's page: a private API on a Mac, so off unless the app asks
+  // Both are private APIs on a Mac, so off unless the app asks.
+  allowSeeThroughPages();   // for the glass window's page
+  allowPageMuting();        // for the Web View topic's switch
   app.windows(Array<NamedWindow>(
     NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(copy bridge, restart), single: true, savePlacement: true }),
     NamedWindow({ name: "controls", window: (key: String): Window => controlsWindow(), single: true }),

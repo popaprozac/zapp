@@ -1,5 +1,5 @@
-// native.h's part for the app's icon in the taskbar: a badge over it, and
-// items in its menu. This is C and not Z because Z can't call what makes the
+// native.h's part for the app's icon in the taskbar: a badge and a bar over it,
+// and items in its menu. This is C and not Z because Z can't call what makes the
 // menu: Windows gives those objects as pointers with no type, by an id.
 //
 // Windows' own badges are only for apps installed as its packages, so this one
@@ -9,6 +9,7 @@
 static ITaskbarList3 *win_taskbar;
 static UINT win_button_made;           // a window's button is there, or there again
 static wchar_t *win_badge, *win_badge_says;   // NULL for none
+static int32_t win_percent = -1;       // the bar, or -1 for none
 static wchar_t *win_icon_list;         // the menu Windows has
 
 static const GUID win_id_taskbar = { 0x56fdf344, 0xfd6d, 0x11d0, { 0x95, 0x8a, 0x00, 0x60, 0x97, 0xc9, 0xa0, 0x90 } };
@@ -59,12 +60,16 @@ static HICON win_badge_draw(UINT size) {
   free(pixels);
   return made;
 }
-static void win_badge_put(win_window *w) {
-  if (w->tray) return;   // it has no button
+static bool win_button_has(win_window *w) {
+  if (w->tray) return false;   // it has no button
   if (!win_taskbar) {
-    if (FAILED(CoCreateInstance(&win_id_taskbar, NULL, CLSCTX_INPROC_SERVER, &win_id_taskbar_3, (void **)&win_taskbar))) return;
+    if (FAILED(CoCreateInstance(&win_id_taskbar, NULL, CLSCTX_INPROC_SERVER, &win_id_taskbar_3, (void **)&win_taskbar))) return false;
     win_taskbar->lpVtbl->HrInit(win_taskbar);
   }
+  return true;
+}
+static void win_badge_put(win_window *w) {
+  if (!win_button_has(w)) return;
   HICON icon = win_badge ? win_badge_draw((UINT)GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(w->handle))) : NULL;
   win_taskbar->lpVtbl->SetOverlayIcon(win_taskbar, w->handle, icon, win_badge_says);   // fails until it has its button: win_button_made comes then
   if (icon) DestroyIcon(icon);
@@ -73,8 +78,20 @@ static void win_badge_all(void) {
   for (int32_t i = 1; i < win_count; i++) if (win_all[i]) win_badge_put(win_all[i]);
 }
 static void win_badge_again(void) { if (win_badge) win_badge_all(); }   // Windows' colors changed
+static void win_progress_put(win_window *w) {
+  if (!win_button_has(w)) return;
+  win_taskbar->lpVtbl->SetProgressState(win_taskbar, w->handle, win_percent < 0 ? TBPF_NOPROGRESS : TBPF_NORMAL);
+  if (win_percent >= 0) win_taskbar->lpVtbl->SetProgressValue(win_taskbar, w->handle, (ULONGLONG)win_percent, 100);
+}
 static void win_badge_heard(win_window *w, UINT message) {
-  if (win_button_made && message == win_button_made && win_badge) win_badge_put(w);
+  if (!win_button_made || message != win_button_made) return;
+  if (win_badge) win_badge_put(w);
+  if (win_percent >= 0) win_progress_put(w);
+}
+static inline void zapp_progress(int32_t percent) {
+  if (!win_button_made) win_button_made = RegisterWindowMessageW(L"TaskbarButtonCreated");
+  win_percent = percent;
+  for (int32_t i = 1; i < win_count; i++) if (win_all[i]) win_progress_put(win_all[i]);
 }
 static inline void zapp_badge(const char *shown, const char *label) {
   bool had = win_badge != NULL;

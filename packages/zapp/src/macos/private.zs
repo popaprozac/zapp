@@ -3,7 +3,7 @@
 // an app that doesn't import it doesn't have the name in it.
 
 import WebKit from "WebKit/WebKit.h";
-import { allowClearing } from "./page.zs";
+import { allowClearing, allowMuting } from "./page.zs";
 
 // Lets a WebView's `background` show on a Mac: a color there, or what's behind
 // the page. Call it once, before the first window. WebKit's `drawsBackground`
@@ -11,14 +11,24 @@ import { allowClearing } from "./page.zs";
 @thread(main)
 export function allowSeeThroughPages(): void {
   allowClearing((page: WebKit.WKWebView): void => {
-    if (hasKey(page)) page.setValue(WebKit.NSNumber.numberWithBool(false), forKey: "drawsBackground");
+    if (has(page, "_setDrawsBackground:")) page.setValue(WebKit.NSNumber.numberWithBool(false), forKey: "drawsBackground");
   });
 }
 
-// Setting a key that's gone would stop the app; without it the page is white. Z
-// has no selector by name.
+// Lets a WebView's `muted` silence its page on a Mac. Call it once, before the
+// first window. WebKit's `pageMuted` key; in public it can only pause a page's
+// sound and video.
+@thread(main)
+export function allowPageMuting(): void {
+  allowMuting((page: WebKit.WKWebView, muted: boolean): void => {
+    if (has(page, "_setPageMuted:")) page.setValue(WebKit.NSNumber.numberWithInt(muted ? 1 : 0), forKey: "pageMuted");   // 1 is its sound, and not its microphone
+  });
+}
+
+// Setting a key that's gone would stop the app; without them the page is white,
+// or heard. Z has no selector by name.
 @raw(objc)
 @thread(main)
-function hasKey(page: WebKit.WKWebView): boolean {
-  return [page respondsToSelector:NSSelectorFromString(@"_setDrawsBackground:")];
+function has(page: WebKit.WKWebView, in name: WebKit.NSString): boolean {
+  return [page respondsToSelector:NSSelectorFromString(name)];
 }

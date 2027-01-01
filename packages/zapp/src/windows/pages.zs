@@ -2,9 +2,11 @@
 // what a page asks for, and page.h has the windows they are in.
 @thread(main);
 
+import { TaskScope } from "std/async";
 import math from "std/math";
 import { Once, OnceLifetime, OnceState } from "std/sync";
-import { Animation, Curve } from "../host.zs";
+import { thread } from "std/thread";
+import { Animation, Curve, PageMatches } from "../host.zs";
 import { Swing } from "../motion.zs";
 import { appOrigin, originOf } from "../navigation.zs";
 import { PageHeader, PageRequest, PageResponse, answerHeaders, requestFor } from "../requests.zs";
@@ -21,6 +23,7 @@ const KEY_DOWN_WITH_ALT: i32 = 2;
 const FOCUS_FROM_APP: i32 = 0;       // reasons to move the focus
 const FOCUS_BACK: i32 = 2;
 const PROMPT: i32 = 2;               // script dialogs
+const SYSTEM_DIALOG: i32 = 1;        // for printing
 const BEFORE_UNLOAD: i32 = 3;
 const BROWSER_ENDED: i32 = 0;        // which of its processes ended
 const PAGE_ENDED: i32 = 1;
@@ -30,7 +33,7 @@ const NOT_FOUND: i32 = -2147024894;   // what win_browser_start gives with no We
 const NO_LOADER: i32 = -2147024770;   // and with no WebView2Loader.dll beside the app
 const STOPPED: i32 = 14;   // COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
 
-class WindowsPage {
+internal class WindowsPage {
   readonly window: i32;
   readonly view: i32;
   readonly agent: String;
@@ -57,6 +60,12 @@ class WindowsPage {
   browser: i32;              // which WebView2 it opened in, by Browsers.count
   controller: WebView2.ICoreWebView2Controller | null;
   core: WebView2.ICoreWebView2 | null;
+  muted: boolean;
+  finder: WebView2.ICoreWebView2Find | null;   // once a text was looked for
+  sought: String;            // what it's looking for
+  looks: i32;                // how many texts it has looked for
+  turning: boolean;          // it goes to another match
+  finding: Option<@thread(main) (found: PageMatches) => void>;   // who waits for that
 }
 
 // How a page's window goes from showing `first` of itself to `last`.
@@ -92,6 +101,7 @@ class Browsers {
   waits: i32;                // closed ones whose profile isn't deleted yet
   asked: Option<HeldRequest>;   // the request to answer now
   questions: Array<Question>;
+  after: TaskScope;          // what waits for WebView2 to be done with a call
   life: Option<OnceLifetime<Browsers>>;   // its own: it stays for as long as the app runs
 }
 
@@ -102,13 +112,13 @@ function browsers(): Browsers {
 }
 
 function openBrowsers(): void {
-  const made = new Browsers({ pages: Array<WindowsPage>(), environment: null, started: false, count: 0, alone: 0, waits: 0, asked: Option.none, questions: Array<Question>(), life: Option.none });
+  const made = new Browsers({ pages: Array<WindowsPage>(), environment: null, started: false, count: 0, alone: 0, waits: 0, asked: Option.none, questions: Array<Question>(), after: new TaskScope(), life: Option.none });
   let kept = made;
   kept.life = Option.some(root.initialize(move made));
   host.win_page_listen((what, window, view, first, second) => heard(what, window, view, first, second));
 }
 
-function pageAt(window: i32, view: i32): Option<WindowsPage> {
+internal function pageAt(window: i32, view: i32): Option<WindowsPage> {
   if (root.state() != OnceState.initialized) return Option.none;
   const all = browsers();
   for (const page of all.pages) {
@@ -117,15 +127,24 @@ function pageAt(window: i32, view: i32): Option<WindowsPage> {
   return Option.none;
 }
 
-function coreAt(window: i32, view: i32): WebView2.ICoreWebView2 | null {
+internal function coreAt(window: i32, view: i32): WebView2.ICoreWebView2 | null {
   match (pageAt(window, view)) {
     some(page) => return page.core;
     none => return null;
   }
 }
 
+// Runs `run` once the call that's under way, as one from WebView2, is over.
+internal function afterwards(run: @thread(main) () => void): void {
+  browsers().after.schedule(thread.main, async move (): void => run());
+}
+
+internal function environmentNow(): WebView2.ICoreWebView2Environment | null {
+  return browsers().environment;
+}
+
 // Says what WebView2 couldn't do. The app goes on without it.
-function report(what: String, result: Result<void, WebView2.HRESULT>): void {
+internal function report(what: String, result: Result<void, WebView2.HRESULT>): void {
   match (result) {
     success => {}
     failure(status) => host.win_page_failed(what, status);
@@ -230,6 +249,7 @@ function show(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller
 
 function settle(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller, in core: WebView2.ICoreWebView2): void throws WebView2.HRESULT {
   if (page.zoom != 1) try controller.put_ZoomFactor(page.zoom);
+  if (page.muted && core instanceof WebView2.ICoreWebView2_13) try core.put_IsMuted(true);
   if (controller instanceof WebView2.ICoreWebView2Controller2) try controller.put_DefaultBackgroundColor(page.clear ? WebView2.COREWEBVIEW2_COLOR({ A: 0, R: 0, G: 0, B: 0 }) : colorOf(page.background));
   const settings = try core.get_Settings();
   try settings.put_AreDevToolsEnabled(page.tools);
@@ -286,6 +306,7 @@ function listen(page: WindowsPage, in controller: WebView2.ICoreWebView2Controll
     own.going = copy address;
     own.missing = false;
     if (host.win_page_told(names.ZAPP_NAVIGATE, page.window, page.view, 0, address) != 0) try args.put_Cancel(true);
+    else forgetFind(page);
   });
   if (core instanceof WebView2.ICoreWebView2_13) try core.add_DOMContentLoaded(move (sender, args) => host.win_page_loaded(page.window, page.view));
   try core.add_NavigationCompleted(move (sender, args): void throws WebView2.HRESULT => { try navigated(page, args); });
@@ -545,6 +566,8 @@ function reply(in question: Question, agreed: boolean): void throws WebView2.HRE
 function ended(page: WindowsPage, which: i32): void {
   let own = page;
   if (page.closed || (which != BROWSER_ENDED && which != PAGE_ENDED)) return;
+  own.sought = "";
+  answerFind(page, PageMatches());
   if (which == BROWSER_ENDED) {   // every page's
     own.over = true;
     const core = page.core;
@@ -559,6 +582,28 @@ function ended(page: WindowsPage, which: i32): void {
   host.win_page_ended(page.window, page.view);
 }
 
+// Tells who waits for a find, if anyone.
+internal function answerFind(page: WindowsPage, now: PageMatches): void {
+  let own = page;
+  const finding = copy page.finding;
+  own.finding = Option.none;
+  own.turning = false;
+  match (finding) {
+    some(done) => done(now);
+    none => {}
+  }
+}
+
+// Another page comes: what it was looking for goes with the last one, as on the
+// other systems. WebView2 would look on by itself.
+function forgetFind(page: WindowsPage): void {
+  let own = page;
+  const finder = page.finder;
+  if (finder != null && page.sought != "") report("stop looking for a text", attempt finder.Stop());
+  own.sought = "";
+  answerFind(page, PageMatches());
+}
+
 // What the app does with a page
 
 export function openPage(window: i32, view: i32, in address: String, in start: String, in own: String, in agent: String, in suffix: String, in store: String, alone: i32, background: u32, clear: i32, tools: i32, pinch: i32): void {
@@ -569,7 +614,7 @@ export function openPage(window: i32, view: i32, in address: String, in start: S
     all.alone = all.alone + 1;
     kept = `alone-${host.win_page_process()}-${all.alone}`;
   }
-  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, clear: clear != 0, tools: tools != 0, pinch: pinch != 0, own: copy own, home: copy appOrigin, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, shown: 1, fade: Option.none, opening: false, closed: false, over: false, browser: 0, controller: null, core: null });
+  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, clear: clear != 0, tools: tools != 0, pinch: pinch != 0, own: copy own, home: copy appOrigin, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, shown: 1, fade: Option.none, opening: false, closed: false, over: false, browser: 0, controller: null, core: null, muted: false, finder: null, sought: "", looks: 0, turning: false, finding: Option.none });
   all.pages.push(page);
   fade(page, 0, names.ZAPP_LINEAR);   // what it's in may be faint
   startBrowser();
@@ -606,7 +651,7 @@ export function setPageStart(window: i32, view: i32, in start: String): void {
 
 export function runInPage(window: i32, view: i32, in script: String): void {
   const core = coreAt(window, view);
-  if (core != null) report("run a page's script", attempt core.ExecuteScript(script, null));
+  if (core != null) report("run a page's script", attempt core.ExecuteScript(script, move (status, said) => {}));
 }
 
 export function zoomPage(window: i32, view: i32, zoom: f64): void {
@@ -630,6 +675,7 @@ export function actOnPage(window: i32, view: i32, action: i32): void {
       if (action == names.ZAPP_RELOADS) report("reload a page", attempt core.Reload());
       if (action == names.ZAPP_GOES_BACK) report("go back", attempt core.GoBack());
       if (action == names.ZAPP_GOES_ON) report("go forward", attempt core.GoForward());
+      if (action == names.ZAPP_PRINTS && core instanceof WebView2.ICoreWebView2_16) report("print a page", attempt core.ShowPrintUI(SYSTEM_DIALOG));
     }
     none => {}
   }
@@ -642,6 +688,7 @@ function again(page: WindowsPage): void {
   let all = browsers();
   own.core = null;
   own.controller = null;
+  own.finder = null;
   own.startId = "";
   own.over = false;
   own.opening = false;
