@@ -6,6 +6,9 @@ sidebar and the page all follow the same state.
 
 - **Open files** from the File menu, from the desktop, or by dropping them on the
   window. The first screen has the files you opened last.
+- **Open a folder** the same ways, and its tree takes the sidebar. A click opens a
+  file or a folder; the arrow keys only select, and Return opens. The next start
+  has the same folder, with the same parts of it open.
 - **Switch** with the tabs, the sidebar or the keys. Each file keeps its cursor,
   its place and what you can undo, until you close it.
 - **Find and replace** in a bar over the text, also with regular expressions. It
@@ -24,6 +27,7 @@ have colors of their own, and about 140 other languages have CodeMirror's.
 | Command | Mac | Elsewhere |
 |---|---|---|
 | Open… | Command-O | Ctrl+O |
+| Open Folder… | Shift-Command-O | Ctrl+Shift+O |
 | Save | Command-S | Ctrl+S |
 | Close Tab, or the window when no file is open | Command-W | Ctrl+W |
 | Next Tab, Previous Tab | Shift-Command-], Shift-Command-[ | Ctrl+Shift+], Ctrl+Shift+[ |
@@ -53,6 +57,20 @@ whole text again.
 
 The page knows a file by a number, and gets its name to pick the language. It
 never gets a path, or a way to open or save a file.
+
+## The folder's tree
+
+`folder.zs` has what's in each folder that shows. One is read on a thread of its
+own when it's opened, never before, so a big project opens as fast as a small one.
+Those that show are read again when the window comes to the front. `.git` and
+`.DS_Store` are left out.
+
+A row's content is a `Pressable`, so a click is the app's and the arrow keys are
+the list's. The file that shows is selected, and the folders around it open.
+
+On an M4 Pro, a folder with 10,000 files and folders in it is read and
+sorted in 17 ms, off the main thread, and its rows are up 29 ms later. Opening or
+closing a folder among them takes 5 ms.
 
 ## Finding
 
@@ -93,13 +111,15 @@ the first screen, so it's ready when a file opens.
 | `main.zx` | The window: the sidebar, the status row, and what's over the page. |
 | `tabs.zx` | The tabs. |
 | `findbar.zx` | The find bar. |
+| `tree.zx` | The folder's tree. |
 | `welcome.zx` | The first screen. |
 | `page.zx` | The page, and the bridge: all the page can reach. |
 | `menus.zs` | The menu bar. |
 | `editors.zs` | The state: the open files, the one that shows, and what isn't saved. |
+| `folder.zs` | The open folder: what's in it, and which parts are open. |
 | `find.zs` | What the find bar looks for, and what the page found. |
 | `document.zs` | A file's text, and the changes made to it. |
-| `files.zs` | Reading and saving a file. |
+| `files.zs` | Reading and saving a file, and reading a folder. |
 | `look.zs` | The colors and the motion. |
 | `web/` | The page: `app.ts` has CodeMirror and the bridge, `find.ts` the looking, `languages.ts` picks a file's language, `z.ts` colors Z, and `look.ts` is the theme. |
 
@@ -120,6 +140,7 @@ Run one of those first: they write `zapp.gen.d.ts`.
 z test tests/document.test.zs
 z test tests/files.test.zs
 z test tests/find.test.zs
+z test tests/folder.test.zs    # macOS only
 z test tests/editors.test.zs   # macOS only
 bun run test                   # the colors of Z
 bun run check
