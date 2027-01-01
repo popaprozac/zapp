@@ -5,28 +5,35 @@
 // so its middle is the middle of the window's buttons.
 import { target } from "std/target";
 import { Align, Insets, Length, Style } from "layout";
-import { Border, Box, Color, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, SystemFont, Text, View, effect, signal } from "zapp";
+import { Border, Box, Color, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, Show, SystemFont, Text, View, effect, memo, signal } from "zapp";
 import { MenuItem } from "zapp/menu";
+import { Memo } from "signals";
 import { Editors, Tab } from "./editors.zs";
 import { accent, frame, ink, lamp, line, paper, quiet, spring } from "./look.zs";
 
-const widest: f32 = 200;   // a tab, which gives way when there are many
+const widest: f32 = 200;     // a tab, which gives way when there are many
+const closing: f32 = 56;     // the narrowest tab with a Close button
 const tall: f32 = 26;
+const before: f32 = 42;      // the row's edge, the button for the sidebar and a gap
 
 export struct TabRowProps {
   editors: Editors;
+  width: @thread(main) () => f32;      // the least the row can have
   buttons: @thread(main) () => f32;    // how far the window's buttons reach into it
   children: Array<View>;               // before the tabs
 }
 
 export function TabRow(props: TabRowProps): View {
-  const { editors, buttons, children } = move props;
+  const { editors, width, buttons, children } = move props;
+  const beyond: f32 = target.macos ? 80 : 190;
+  // In a narrow tab, Close would be where a click is meant to show the file.
+  const closable = memo(move () => width() - before - beyond >= closing * f32(editors.tabs.get().length));
   // The box moves what's in the row past the buttons, into the room on the
   // right. Padding would put the tabs there at once: they get a new width at
   // each step of the sidebar's slide, which ends a move of their own.
   return (
     <Row
-      width={Length.grow(1)} height={Length.fixed(32)} padding={Insets({ left: 8, right: target.macos ? 80 : 190 })}
+      width={Length.grow(1)} height={Length.fixed(32)} padding={Insets({ left: 8, right: beyond })}
       box={{ background: frame() }}
     >
       <Row width={Length.grow(1)} height={Length.grow(1)} gap={4} alignY={Align.center} box={{ x: buttons() }}>
@@ -35,7 +42,7 @@ export function TabRow(props: TabRowProps): View {
           {highlight(editors)}
           <Row style={{ width: Length.grow(1), height: Length.grow(1) }}>
             <Each<Tab> items={editors.tabs} key={(in tab: Tab) => `${tab.file}`} enter={{ opacity: 0, x: -12 }}>
-              {(tab) => tabView(editors, tab)}
+              {(tab) => tabView(editors, tab, closable)}
             </Each>
           </Row>
         </Overlay>
@@ -63,24 +70,28 @@ function space(tabs: @thread(main) () => usize): View {
   return <Row style={{ width: Length.grow(f32(tabs())), maxWidth: widest * f32(tabs()) }} />;
 }
 
-function tabView(editors: Editors, tab: @thread(main) () => Tab): View {
+function tabView(editors: Editors, tab: @thread(main) () => Tab, closable: Memo<boolean>): View {
   const { file, name, folder } = tab();
   const label = copy name;
   const over = signal(false);
   return (
     <Overlay style={{ width: Length.grow(1), maxWidth: widest, height: Length.grow(1), alignX: Align.end, alignY: Align.center }}>
+      <Row
+        width={Length.grow(1)} height={Length.grow(1)} padding={Insets({ left: closable.get() ? 0 : 4 })}
+        alignX={closable.get() ? Align.end : Align.start} alignY={Align.center}
+      >
+        <UnsavedDot unsaved={isUnsaved(tab) && !(over.get() && closable.get())} />
+      </Row>
       <Pressable
-        label={(): String => {
-          const { unsaved } = tab();
-          return unsaved ? `${label}, not saved` : copy label;
-        }}
+        label={isUnsaved(tab) ? `${label}, not saved` : copy label}
         tooltip={`${folder}`}
         onPress={editors.press(file)}
         contextMenu={(): Array<MenuItem> => tabMenu(editors, file)}
-        style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets({ left: 12, right: 28 }), alignY: Align.center }}
+        style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets({ left: 12, right: closable.get() ? 28 : 4 }), alignY: Align.center }}
         box={(state: PressState) => Box({
           background: state.hovered() && editors.shown.get() != file ? Color.fill : Color.clear,
           radius: 8,
+          clip: true,
         })}
       >
         {(state: PressState) => {
@@ -88,26 +99,29 @@ function tabView(editors: Editors, tab: @thread(main) () => Tab): View {
           return <Text lines={1} font={Font.system(SystemFont({ size: 12 }))} color={editors.shown.get() == file ? ink() : quiet()}>{name}</Text>;
         }}
       </Pressable>
-      <UnsavedDot unsaved={(): boolean => {
-        const { unsaved } = tab();
-        return unsaved && !over.get();
-      }} />
-      <Pressable
-        label="Close"
-        tooltip="Close"
-        onPress={editors.close(file)}
-        style={{ width: Length.fixed(18), height: Length.fixed(18), alignX: Align.center, alignY: Align.center }}
-        box={(state: PressState) => Box({
-          x: -6,
-          background: state.hovered() ? Color.fill : Color.clear,
-          radius: 5,
-          opacity: over.get() || state.hovered() || state.focused() ? 1 : 0,
-        })}
-      >
-        {(state: PressState) => <Image source={ImageSource.icon(Icon.close)} color={quiet()} font={Font.system(SystemFont({ size: 9 }))} />}
-      </Pressable>
+      <Show when={closable.get()}>
+        <Pressable
+          label="Close"
+          tooltip="Close"
+          onPress={editors.close(file)}
+          style={{ width: Length.fixed(18), height: Length.fixed(18), alignX: Align.center, alignY: Align.center }}
+          box={(state: PressState) => Box({
+            x: -6,
+            background: state.hovered() ? Color.fill : Color.clear,
+            radius: 5,
+            opacity: over.get() || state.hovered() || state.focused() ? 1 : 0,
+          })}
+        >
+          {(state: PressState) => <Image source={ImageSource.icon(Icon.close)} color={quiet()} font={Font.system(SystemFont({ size: 9 }))} />}
+        </Pressable>
+      </Show>
     </Overlay>
   );
+}
+
+function isUnsaved(tab: @thread(main) () => Tab): boolean {
+  const { unsaved } = tab();
+  return unsaved;
 }
 
 function tabMenu(editors: Editors, file: i32): Array<MenuItem> {
