@@ -31,7 +31,10 @@ export function EditorPage(props: EditorPageProps): View {
       BridgeSignal.write("found", find.found),
     ),
     commands: Array<BridgeCommand>(
-      BridgeCommand.sync("text", move (in file: i32): FileText throws Nothing => editors.text(file)),
+      BridgeCommand.task("text", async move (in file: i32): FileText throws Nothing => {
+        await editors.load(file);
+        return editors.text(file);
+      }),
       BridgeCommand.sync("stopFind", move (in none: Nothing): Nothing throws Nothing => {
         editors.stopFind();
         return Nothing();

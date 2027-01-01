@@ -3,11 +3,13 @@
 import AppKit from "AppKit/AppKit.h";
 import fs from "std/fs";
 import { expect } from "std/test";
-import { App, signal } from "zapp";
+import { Signal } from "signals";
+import { App, schedule, signal } from "zapp";
 import { MessageOptions } from "zapp/dialog";
 import { WindowRef } from "zapp/window";
 import { Change } from "../document.zs";
-import { Edit, Editors, Rewrite } from "../editors.zs";
+import { Edit, Editors, Kept, Rewrite } from "../editors.zs";
+import { nameOf } from "../files.zs";
 
 // Stands in for the user, who presses `press` in each sheet.
 class User {
@@ -18,7 +20,7 @@ class User {
 }
 
 @thread(main)
-function start(user: User): Editors {
+function start(user: User, kept: Signal<Kept>): Editors {
   return Editors.create(
     new WindowRef(),
     async move (options: MessageOptions): Option<usize> => {
@@ -31,7 +33,8 @@ function start(user: User): Editors {
       to.remembered = to.remembered + 1;
     },
     signal(""),
-    signal(Array<String>())
+    signal(Array<String>()),
+    kept
   );
 }
 
@@ -114,12 +117,41 @@ function pageText(editors: Editors, file: i32): String {
   return text;
 }
 
+// What the next start would have.
+@thread(main)
+function keptNames(kept: Signal<Kept>): String {
+  const { files, shown } = kept.peek();
+  let all = "";
+  for (const path of files) {
+    all = `${all}${nameOf(path)} `;
+  }
+  return `${all}| ${nameOf(shown)}`;
+}
+
+// The page gets a file's text.
+@thread(main)
+function load(editors: Editors, file: i32): void {
+  schedule(async move (): void => await editors.load(file));
+}
+
+// Waits for a file's text, and gives what there is if it takes too long.
+@thread(main)
+function textBecomes(in app: App, editors: Editors, file: i32, in expected: String): String {
+  let turns = 0;
+  while (pageText(editors, file) != expected && turns < 200) {
+    turn(app);
+    turns = turns + 1;
+  }
+  return pageText(editors, file);
+}
+
 // One app for the whole file: a process makes one.
 @thread(main)
 test "files open, save, meet other programs' changes, and close" {
   let app = App.create();
   let user = new User({ press: 2, asked: "", remembered: 0, rewritten: "" });
-  const editors = start(user);
+  const kept = signal(Kept());
+  const editors = start(user, kept);
   const hears = user;
   const subscription = editors.rewrites.listen(move (in rewrite: Rewrite): void => {
     let to = hears;
@@ -235,10 +267,7 @@ test "files open, save, meet other programs' changes, and close" {
   expect(textOf(two)).toEqual("2\r\nmore\r\n");
 
   // A file that's gone keeps its text here, and saving makes it again.
-  match (attempt fs.delete(three)) {
-    success(_) => {}
-    failure(_) => {}   // the checks after it see that
-  }
+  remove(three);
   leaveAndReturn(app, editors);
   expect(type(editors, 3, 0, 0, "x")).toEqual(true);
   expect(becomes(app, editors, "[three.ts*] | 3")).toEqual("[three.ts*] | 3");
@@ -250,4 +279,64 @@ test "files open, save, meet other programs' changes, and close" {
   expect(becomes(app, editors, "| none")).toEqual("| none");
   editors.step(1);
   expect(becomes(app, editors, "| none")).toEqual("| none");
+  expect(keptNames(kept)).toEqual("| ");
+
+  // The next start has the same files, in the same order, before any is read.
+  put(one, "one\n");
+  put(two, "two\n");
+  put(three, "three\n");
+  editors.open(Array<String>(copy one, copy two, copy three));
+  expect(becomes(app, editors, "one.ts two.ts [three.ts] | 6")).toEqual("one.ts two.ts [three.ts] | 6");
+  editors.press(5);
+  expect(becomes(app, editors, "one.ts [two.ts] three.ts | 5")).toEqual("one.ts [two.ts] three.ts | 5");
+  expect(keptNames(kept)).toEqual("one.ts two.ts three.ts | two.ts");
+  user.remembered = 0;
+  user.asked = "";
+  const next = start(user, kept);
+  expect(seen(next)).toEqual("one.ts [two.ts] three.ts | 2");
+  expect(pageText(next, 2)).toEqual("");
+
+  // A save before it's read leaves the file as it is.
+  next.save();
+  leaveAndReturn(app, next);
+  expect(becomes(app, next, "one.ts [two.ts] three.ts | 2")).toEqual("one.ts [two.ts] three.ts | 2");
+  expect(textOf(two)).toEqual("two\n");
+  expect(user.asked).toEqual("");
+
+  // It's read when the page wants it, and the others aren't.
+  load(next, 2);
+  expect(textBecomes(app, next, 2, "two\n")).toEqual("two\n");
+  expect(pageText(next, 1)).toEqual("");
+  expect(type(next, 2, 0, 0, "x")).toEqual(true);
+  load(next, 2);   // as after a page that went away: what was typed stays
+  expect(becomes(app, next, "one.ts [two.ts*] three.ts | 2")).toEqual("one.ts [two.ts*] three.ts | 2");
+  expect(textBecomes(app, next, 2, "xtwo\n")).toEqual("xtwo\n");
+  next.save();
+  expect(becomes(app, next, "one.ts [two.ts] three.ts | 2")).toEqual("one.ts [two.ts] three.ts | 2");
+  expect(textOf(two)).toEqual("xtwo\n");
+  expect(user.remembered).toEqual(1);   // by the save
+
+  // One that can't be read any more closes when it shows.
+  put(three, "");
+  match (attempt fs.saveBytes(three, Array<u8>(0))) {
+    success => {}
+    failure(_) => {}   // the checks after it see that
+  }
+  next.press(3);
+  load(next, 3);
+  expect(becomes(app, next, "one.ts [two.ts] | 2")).toEqual("one.ts [two.ts] | 2");
+  expect(textOf(three).byteLength).toEqual(1);
+
+  // Those gone by the next start aren't there, and the one beside shows.
+  remove(two);
+  const last = start(user, kept);
+  expect(becomes(app, last, "[one.ts] | 1")).toEqual("[one.ts] | 1");
+  expect(keptNames(kept)).toEqual("one.ts | one.ts");
+}
+
+function remove(in path: String): void {
+  match (attempt fs.delete(path)) {
+    success(_) => {}
+    failure(_) => {}   // the checks after it see that
+  }
 }
