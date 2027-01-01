@@ -2,8 +2,9 @@
 
 // The menu bar. Every command is a function of Editors, as the buttons' are.
 import { target } from "std/target";
+import { delay } from "std/time";
 import { Signal } from "signals";
-import { animate } from "zapp";
+import { animate, schedule } from "zapp";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Editors } from "./editors.zs";
 
@@ -76,6 +77,20 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
         enabled: move () => editors.canFind(),
         shortcut: Shortcut({ key: Key.g, shift: true }),
         onSelect: move () => editors.order("findPrevious"),
+      }),
+      MenuItem.item({
+        title: () => "Find in Folder…",
+        enabled: move () => editors.folder.root.get() != "" && !editors.asking.get(),
+        shortcut: Shortcut({ key: Key.f, shift: true }),
+        onSelect: move () => {
+          animate(() => sidebar.set(true));
+          // In a later turn, or the slide's animation takes the tree along. A
+          // delay of 0 doesn't wait for one.
+          schedule(async move (): void => {
+            await delay(1);
+            editors.startSearch();
+          });
+        },
       }),
       MenuItem.separator,
       onText(editors, "Select Next Match", "selectNext", Option.some(Shortcut({ key: Key.d }))),

@@ -18,6 +18,7 @@ import { FindBar } from "./findbar.zs";
 import { accent, frame, ink, line, paper, quiet } from "./look.zs";
 import { menuBar } from "./menus.zs";
 import { EditorPage } from "./page.zs";
+import { Results, SearchField } from "./results.zs";
 import { IconButton, TabRow, UnsavedDot } from "./tabs.zs";
 import { FolderTree, sidebarTitle } from "./tree.zs";
 import { Welcome } from "./welcome.zs";
@@ -39,7 +40,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
         <DropTarget onDrop={(paths: Array<String>) => editors.open(paths)} style={{ width: Length.grow(1), height: Length.grow(1) }}>
           {(state: DropState) => (
             <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
-              <Show when={editors.folder.root.get() != ""}><FolderTree editors={editors} /></Show>
+              <Show when={editors.folder.root.get() != ""}>{openFolder(editors)}</Show>
               <Show when={editors.folder.root.get() == ""}>{openFiles(editors)}</Show>
             </Column>
           )}
@@ -70,6 +71,30 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
         }}
       </DropTarget>
     </Window>
+  );
+}
+
+// The results are in the tree's place. It has no height then, but it's still
+// there, so it comes back scrolled to where it was.
+function openFolder(editors: Editors): View {
+  const folder = editors.folder;
+  const search = editors.search;
+  // Tab would stop at the tree that doesn't show: it goes on to the results, or
+  // with Shift from them back to the field.
+  watch(move (): i32 => folder.focused.get() && search.text.get() != "" ? 2 : search.focused.get() ? 1 : 0, move (before, now): void => {
+    if (now != 2) return;
+    if (before == 1) search.typing.set(true);
+    else search.focused.set(true);
+  });
+  return (
+    <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
+      <SearchField editors={editors} />
+      {sidebarTitle(move () => search.text.get() == "" ? folder.name() : search.outcome())}
+      <Column style={{ width: Length.grow(1), height: search.text.get() == "" ? Length.grow(1) : Length.fixed(0) }}>
+        <FolderTree editors={editors} />
+      </Column>
+      <Show when={search.text.get() != ""}><Results editors={editors} /></Show>
+    </Column>
   );
 }
 

@@ -63,7 +63,7 @@ export function FindBar(props: FindBarProps): View {
 }
 
 // A field's ground, with what belongs to the field at its end.
-function well(typing: Signal<boolean>, children: Array<View>): View {
+export function well(typing: Signal<boolean>, children: Array<View>): View {
   return (
     <Row
       style={{ width: Length.grow(1), height: Length.fixed(28), padding: Insets({ right: 3 }), gap: 2, alignY: Align.center }}
@@ -95,7 +95,7 @@ function field(editors: Editors, value: Signal<String>, typing: Signal<boolean>,
   );
 }
 
-function choice(text: String, label: String, value: Signal<boolean>): View {
+export function choice(text: String, label: String, value: Signal<boolean>): View {
   return textButton(text, label, move () => value.get(), move () => value.set(!value.get()));
 }
 

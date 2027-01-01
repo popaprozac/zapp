@@ -62,14 +62,7 @@ export class Folder {
   // A click on a folder in the tree, or Return.
   function toggle(path: String): void {
     const own = copy path;
-    this.open.update(move (in before: Array<String>): Array<String> => {
-      let now = Array<String>();
-      for (const each of before) {
-        if (each != own) now.push(copy each);
-      }
-      if (now.length == before.length) now.push(copy own);
-      return now;
-    });
+    this.open.update(move (in before: Array<String>): Array<String> => toggled(before, own));
     this.picked.set(Option.some(path));
     this.focused.set(true);
   }
@@ -214,7 +207,17 @@ export class Folder {
   }
 }
 
-function contains(in all: Array<String>, in path: String): boolean {
+// The same paths without this one, or with it when it wasn't there.
+export function toggled(in before: Array<String>, in path: String): Array<String> {
+  let now = Array<String>();
+  for (const each of before) {
+    if (each != path) now.push(copy each);
+  }
+  if (now.length == before.length) now.push(copy path);
+  return now;
+}
+
+export function contains(in all: Array<String>, in path: String): boolean {
   for (const each of all) {
     if (each == path) return true;
   }

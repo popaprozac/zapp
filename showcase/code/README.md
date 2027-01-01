@@ -14,6 +14,9 @@ sidebar and the page all follow the same state.
   tabs, without those whose file is gone.
 - **Find and replace** in a bar over the text, also with regular expressions. It
   counts the matches and goes to the nearest one while you type.
+- **Search the folder** in the field over its tree. The lines found take the tree's
+  place while you type, and a click or Return goes to one. Escape brings the tree
+  back.
 - **Edit** with several cursors, fold what you don't need to see, and press Tab to
   take a suggestion. Suggestions are words from the file itself.
 - **Save** with Command-S. An orange dot marks a file that isn't saved, and undoing
@@ -35,6 +38,7 @@ have colors of their own, and about 140 other languages have CodeMirror's.
 | Show or Hide Sidebar | Control-Command-S | Ctrl+Alt+S |
 | Find…, Find and Replace… | Command-F, Option-Command-F | Ctrl+F, Ctrl+H |
 | Find Next, Find Previous | Command-G, Shift-Command-G | Ctrl+G, Ctrl+Shift+G |
+| Find in Folder… | Shift-Command-F | Ctrl+Shift+F |
 | Select Next Match | Command-D | Ctrl+D |
 | Add Cursor Above, Add Cursor Below | Option-Command-Up, Option-Command-Down | Ctrl+Alt+Up, Ctrl+Alt+Down |
 | Fold, Unfold | Option-Command-[, Option-Command-] | Ctrl+Alt+[, Ctrl+Alt+] |
@@ -87,6 +91,28 @@ other commands for the text go to the page on the `orders` channel.
 CodeMirror takes 20 times as long to look for plain text as for a regular
 expression in a big file, so the page makes one of everything.
 
+## Searching the folder
+
+`scan` in `scan.zs` looks for plain text in every file, on four threads, and
+`search.zs` has what it's asked and what it found. Each key press starts a new
+search, and the one before it stops early. It runs again after a save, and when
+the window comes to the front.
+
+- A file that isn't saved is searched in the text it has here.
+- What `.gitignore` lists is left out, as are `.git`, links to folders, files that
+  aren't UTF-8 text, and those over 5 MB. `ignore.zs` reads the rules, also those
+  of the folders around this one, up to the repository's top.
+- A line shows once, with its first match, and a search stops at 10,000 lines.
+- A line that's clicked goes to the page on the `spot` signal: the file, the line,
+  and what to select. The page goes there once it shows that file.
+
+While the results show, the tree has no height but is still there, so it comes
+back scrolled to where it was.
+
+On an M4 Pro, results in this repository's 700 files show 15 to 50 ms after a key
+press. Looking through 5,000 files with 246 MB takes 130 ms, and about 300 ms the
+first time.
+
 ## What moves
 
 `animate` in `Editors.show` covers everything that follows the open file: the
@@ -117,12 +143,16 @@ the first screen, so it's ready when a file opens.
 | `tabs.zx` | The tabs. |
 | `findbar.zx` | The find bar. |
 | `tree.zx` | The folder's tree. |
+| `results.zx` | The search in the folder: its field, and what it found. |
 | `welcome.zx` | The first screen. |
 | `page.zx` | The page, and the bridge: all the page can reach. |
 | `menus.zs` | The menu bar. |
 | `editors.zs` | The state: the open files, the one that shows, and what isn't saved. |
 | `folder.zs` | The open folder: what's in it, and which parts are open. |
 | `find.zs` | What the find bar looks for, and what the page found. |
+| `search.zs` | What the search in the folder looks for, and what it found. |
+| `scan.zs` | The looking, off the main thread. |
+| `ignore.zs` | What `.gitignore` leaves out. |
 | `document.zs` | A file's text, and the changes made to it. |
 | `files.zs` | Reading and saving a file, and reading a folder. |
 | `look.zs` | The colors and the motion. |
@@ -145,7 +175,9 @@ Run one of those first: they write `zapp.gen.d.ts`.
 z test tests/document.test.zs
 z test tests/files.test.zs
 z test tests/find.test.zs
+z test tests/scan.test.zs
 z test tests/folder.test.zs    # macOS only
+z test tests/search.test.zs    # macOS only
 z test tests/editors.test.zs   # macOS only
 bun run test                   # the colors of Z
 bun run check

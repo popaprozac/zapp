@@ -1,0 +1,81 @@
+import fs from "std/fs";
+import { expect } from "std/test";
+import { Rule, addRules, isIgnored } from "../ignore.zs";
+import { Wanted, linesWith } from "../scan.zs";
+
+const root = "build/scan-test/harbor";
+
+function put(in path: String, in text: String): void {
+  const at = `${root}/${path}`;
+  match (attempt fs.writeText(at, text)) {
+    success => {}
+    failure(_) => {}   // the checks after it see that
+  }
+}
+
+function make(in path: String): void {
+  match (attempt fs.createDirectories(path)) {
+    success => {}
+    failure(_) => {}   // the checks after it see that
+  }
+}
+
+function bytesOf(in text: String): Array<u8> {
+  let all = Array<u8>();
+  let at: usize = 0;
+  while (at < text.byteLength) {
+    all.push(text.byteAt(at));
+    at = at + 1;
+  }
+  return all;
+}
+
+// The paths that the rules in a .gitignore leave out. One with a slash at its
+// end is a folder.
+function ignored(in rules: String, in paths: Array<String>): String {
+  make(root);
+  put(".gitignore", rules);
+  let all = Array<Rule>();
+  addRules(root, inout all);
+  let seen = "";
+  for (const path of paths) {
+    const folder = path.endsWith("/");
+    const full = `${root}/${folder ? path.copyBytes(0, path.byteLength - 1) : copy path}`;
+    if (isIgnored(all, full, folder)) seen = seen == "" ? copy path : `${seen} ${path}`;
+  }
+  return seen;
+}
+
+// What a search shows of each line: its number, column and length, and its text
+// with the match in brackets.
+function lines(in text: String, word: String, matchCase: boolean, wholeWord: boolean): String {
+  const wanted = Wanted({ text: copy word, matchCase: matchCase, wholeWord: wholeWord });
+  const bytes = bytesOf(text);
+  const looked = bytesOf(word);
+  const all = linesWith("a.ts", bytes, looked, wanted);
+  let seen = "";
+  for (const each of all) {
+    seen = `${seen}${each.line}:${each.column}+${each.length} ${each.before}[${each.found}]${each.after}\n`;
+  }
+  return seen;
+}
+
+test "a .gitignore leaves out what Git would" {
+  expect(ignored("# note\n\nbuild/\n*.log\n", Array<String>("build/", "build", "web/build/", "a.log", "web/b.log", "log"))).toEqual("build/ web/build/ a.log web/b.log");
+  expect(ignored("/dist\nweb/*.js\n", Array<String>("dist", "web/dist", "web/a.js", "web/lib/a.js"))).toEqual("dist web/a.js");
+  expect(ignored("*.ts\n!keep.ts\n", Array<String>("a.ts", "keep.ts", "web/keep.ts"))).toEqual("a.ts");
+  expect(ignored("**/gen/*.c\ndocs/**\na/**/z\n", Array<String>("gen/a.c", "x/y/gen/a.c", "docs/", "docs/a/b", "a/z", "a/b/c/z", "b/z"))).toEqual("gen/a.c x/y/gen/a.c docs/a/b a/z a/b/c/z");
+  expect(ignored("*.py[co]\n[!a-c]x\n\\#b\nq?.md \r\n", Array<String>("a.pyc", "a.py", "ax", "dx", "#b", "qa.md", "q.md"))).toEqual("a.pyc dx #b qa.md");
+  expect(ignored("*a*a*a*a*a*a*a*a*b\n", Array<String>("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))).toEqual("");   // and doesn't take forever
+}
+
+test "a line shows once, with its first match, in the page's places" {
+  expect(lines("tide\n\tThe Tide, the tide\r\nebb\n", "tide", false, false)).toEqual("1:0+4 [tide]\n2:5+4 The [Tide], the tide\n");
+  expect(lines("Tide tide\n", "tide", true, false)).toEqual("1:5+4 Tide [tide]\n");
+  expect(lines("tides _tide tide2\nhigh-tide\n", "tide", false, true)).toEqual("2:5+4 high-[tide]\n");
+  expect(lines("é🌊 tide", "tide", false, false)).toEqual("1:4+4 é🌊 [tide]\n");   // the wave is two for CodeMirror
+  expect(lines("  const level = harbor.tide;", "tide", false, false)).toEqual("1:23+4 …= harbor.[tide];\n");   // cut at a word
+  expect(lines("  harbor.berths.nearest.tide;", "tide", false, false)).toEqual("1:24+4 …ths.nearest.[tide];\n");
+  expect(lines("", "tide", false, false)).toEqual("");
+  expect(lines("tid", "tide", false, false)).toEqual("");
+}
