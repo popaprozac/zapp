@@ -75,6 +75,7 @@ typedef struct {
   int32_t panel;           // what it's open for, or -1
   float top, tools;        // the height of what's above the content, and the toolbar's part of it
   int32_t title;           // ZAPP_TITLED, ZAPP_FLOATING or ZAPP_BARE
+  int32_t menu;            // its own menu bar's, -1 for no bar, or 0 for the app's
   HWND caption;            // without a title bar, what's in place of it (caption.h)
   int over, held;          // the button of that the mouse is over, and the one it holds
   POINT pulled;            // where the mouse began to move it
@@ -170,7 +171,8 @@ static bool win_early_passes(void);
 static void win_webs_place(win_window *w, bool moved);
 static void win_web_close(win_view *v);
 static void win_web_finish(void);
-static int32_t win_bar;   // the menu bar's menu, or 0
+static int32_t win_bar;   // the app's menu bar's menu, or 0
+static int32_t win_bar_of(win_window *w) { return w->menu ? max(w->menu, 0) : win_bar; }
 static int win_bar_height(void) { return win_plain() ? 0 : 40; }   // WinUI's; a classic one is in the window's frame
 static bool win_alt;      // Alt went down, and no other key since
 static void win_bar_open(win_window *w);
@@ -212,7 +214,7 @@ static void win_fetched(win_fetch *f);
 static void win_dialogs_close(HWND owner);
 static void win_row_clicked(win_window *w, int32_t view);
 static void win_row_reached(win_window *w, int32_t view);
-enum { WIN_TRAY_SAYS = WM_APP + 1, WIN_TRAY_SHUT = 500, WIN_TRAY_CLASSIC };   // Windows about the tray's icon, its menu closed, and a classic one opens
+enum { WIN_TRAY_SAYS = WM_APP + 1, WIN_TRAY_SHUT = 500, WIN_TRAY_CLASSIC, WIN_MENU_ASKED };   // Windows about the tray's icon, its menu closed, a classic one opens, and zapp_menu_open's does
 static int32_t win_tray_host;   // the window the tray's menu is in, which nobody sees
 static bool win_tray_heard(UINT message, LPARAM what);
 static void win_badge_heard(win_window *w, UINT message);
@@ -220,6 +222,7 @@ static void win_badge_again(void);
 static inline void zapp_tray_show(int32_t on);
 static void win_tray_shut(void);
 static void win_tray_classic(int32_t menu);
+static void win_menu_asked(void);
 static void win_panel_place(win_window *w);
 static void win_panel_leave(win_window *w, bool clicked);
 static bool win_presents(int32_t kind);
@@ -486,6 +489,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       } else if (wide == ZAPP_MENU) SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_ARROW));
       else if (wide == WIN_TRAY_SHUT) win_tray_shut();
       else if (wide == WIN_TRAY_CLASSIC) win_tray_classic((int32_t)long_);
+      else if (wide == WIN_MENU_ASKED) win_menu_asked();
       else if (wide == ZAPP_ANSWERED) win_dialog_answered((win_dialog *)long_);
       else if (wide == ZAPP_FILES) win_dropped((win_drop_note *)long_);
       else if (wide == WIN_FETCHED) win_fetched((win_fetch *)long_);
@@ -763,7 +767,7 @@ static inline void zapp_front(int32_t window) {
 static inline void zapp_show(int32_t window) {
   win_window *w = win_find(window);
   if (!w) return;
-  if (win_bar && !w->bar && !w->title && !GetMenu(w->handle)) win_bar_open(w);   // not before: until now it may lose its title bar, and the bar with it
+  if (win_bar_of(w) && !w->bar && !w->title && !GetMenu(w->handle)) win_bar_open(w);   // not before: until now it may lose its title bar, and the bar with it
   if (!w->placed && !IsWindowVisible(w->handle)) zapp_center(window);
   ShowWindow(w->handle, IsIconic(w->handle) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(w->handle);

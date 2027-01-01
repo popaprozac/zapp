@@ -758,6 +758,15 @@ typedef struct IFlyoutTable {
 } IFlyoutTable;
 typedef struct IFlyout { const IFlyoutTable *v; } IFlyout;
 
+static const GUID ID_IIconElement = {0x18f69350, 0x279e, 0x50ea, {0x8d, 0x23, 0x13, 0x8e, 0x71, 0x7e, 0xd9, 0x39}};
+typedef struct IIconElementTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Foreground)(void *, void * *);
+  HRESULT (*put_Foreground)(void *, void *);
+} IIconElementTable;
+typedef struct IIconElement { const IIconElementTable *v; } IIconElement;
+
 static const GUID ID_IImage = {0x220d3d8d, 0x66de, 0x53a1, {0xa2, 0x15, 0xba, 0x9c, 0x16, 0x55, 0x65, 0xab}};
 typedef struct IImageTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -776,6 +785,15 @@ typedef struct IImageTable {
   HRESULT (*GetAlphaMask)(void *, void * *);
 } IImageTable;
 typedef struct IImage { const IImageTable *v; } IImage;
+
+static const GUID ID_IImageIcon = {0x78a7b526, 0xe635, 0x59c6, {0x93, 0xa1, 0xd7, 0xe3, 0xc2, 0xfa, 0xc6, 0xd5}};
+typedef struct IImageIconTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Source)(void *, void * *);
+  HRESULT (*put_Source)(void *, void *);
+} IImageIconTable;
+typedef struct IImageIcon { const IImageIconTable *v; } IImageIcon;
 
 static const GUID ID_IItemsControl = {0xbf1ccb54, 0x83e2, 0x5b98, {0xac, 0xbc, 0x73, 0x6f, 0x87, 0x6c, 0x3d, 0x35}};
 typedef struct IItemsControlTable {
@@ -1061,6 +1079,17 @@ typedef struct IProgressRingTable {
   HRESULT (*put_Maximum)(void *, double);
 } IProgressRingTable;
 typedef struct IProgressRing { const IProgressRingTable *v; } IProgressRing;
+
+static const GUID ID_IRadioMenuFlyoutItem = {0x9d6f45f5, 0x5532, 0x5669, {0x8f, 0x2, 0x5, 0x73, 0x59, 0x53, 0x2, 0x6a}};
+typedef struct IRadioMenuFlyoutItemTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_IsChecked)(void *, uint8_t *);
+  HRESULT (*put_IsChecked)(void *, uint8_t);
+  HRESULT (*get_GroupName)(void *, HSTRING *);
+  HRESULT (*put_GroupName)(void *, HSTRING);
+} IRadioMenuFlyoutItemTable;
+typedef struct IRadioMenuFlyoutItem { const IRadioMenuFlyoutItemTable *v; } IRadioMenuFlyoutItem;
 
 static const GUID ID_IScrollViewer = {0x1dc28c2e, 0x996c, 0x5394, {0x89, 0xc3, 0x4d, 0xc6, 0x56, 0xb4, 0xad, 0x46}};
 typedef struct IScrollViewerTable {

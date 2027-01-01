@@ -2,6 +2,8 @@
 // inline like views; shortcuts are typed. See docs/architecture.md.
 
 import { thread } from "std/thread";
+import { Signal } from "signals";
+import { ImageSource } from "./icon.zs";
 
 export struct Menu {
   // Submenus; on macOS the first is the app menu. On Windows each window has
@@ -13,6 +15,7 @@ export struct Menu {
 export enum MenuItem {
   item MenuEntry,
   submenu Submenu,
+  picker MenuPicker,
   separator,
   role MenuRole,
   app,      // the app menu: About, Services, Hide, Hide Others, Show All, Quit
@@ -22,20 +25,33 @@ export enum MenuItem {
 }
 
 export struct MenuEntry {
-  // title, enabled, checked, and visible are read each time the menu opens
-  // and before the shortcut runs, so they follow any state: a signal or a
-  // plain field. The shortcut is set once, when the menu is built.
+  // All but the shortcut are read each time the menu opens, and title, enabled,
+  // checked and visible before the shortcut runs, so they follow any state: a
+  // signal or a plain field. The shortcut is set once, when the menu is built.
   title: @thread(main) () => String;
+  icon?: @thread(main) () => ImageSource;  // before the title
   enabled?: @thread(main) () => boolean;   // default true
   checked?: @thread(main) () => boolean;   // a checkmark; default false
   visible?: @thread(main) () => boolean;   // default true; a hidden item's shortcut does nothing
+  tooltip?: @thread(main) () => String;    // shows while the pointer rests on it, where the system's menus have them
   shortcut?: Shortcut;
   onSelect: @thread(main) () => void;   // then Zapp settles, like Button.onPress
 }
 
 export struct Submenu {
   title: String;
+  icon?: @thread(main) () => ImageSource;   // read once, as the menu is built
   items: Array<MenuItem> = Array<MenuItem>();
+}
+
+// One of several, as a Picker has them: an item for each option, with a mark at
+// the chosen one. The mark is the platform's: a checkmark on macOS, a dot on
+// Windows, a radio button on Linux.
+export struct MenuPicker {
+  selection: Signal<usize>;   // the chosen option's index, two-way; past the options, none has the mark
+  // Read each time the menu opens, as titles are. The menu bar, a tray's menu
+  // and the dock's have room for as many as there were when the menu was set.
+  options: @thread(main) () => Array<String>;
 }
 
 // Standard items. Each but quit sends AppKit's action down the responder
@@ -108,6 +124,31 @@ export function keyOf(code: i32, in codeOf: (key: Key) => i32): Key {
 // order, then its key, as in "⌃⌥⌘ Key.j".
 internal function shortcutText(in shortcut: Shortcut): String {
   return `${shortcut.control ? "⌃" : ""}${shortcut.option ? "⌥" : ""}${shortcut.shift ? "⇧" : ""}${shortcut.command ? "⌘" : ""} ${shortcut.key}`;
+}
+
+// A picker's options as items.
+@thread(main)
+internal function optionsOf(in picker: MenuPicker): Array<MenuEntry> {
+  const options = picker.options;
+  const count = options().length;
+  let entries = Array<MenuEntry>();
+  let index: usize = 0;
+  while (index < count) {
+    const at = index;
+    const shown = picker.selection;
+    const chosen = picker.selection;
+    entries.push(MenuEntry({
+      title: move (): String => {
+        const all = options();
+        return at < all.length ? copy all[at] : "";
+      },
+      checked: move () => shown.get() == at,
+      visible: move () => at < options().length,
+      onSelect: move () => chosen.set(at),
+    }));
+    index = index + 1;
+  }
+  return entries;
 }
 
 // What an app gets when it sets no menu.

@@ -146,6 +146,36 @@ test("a context menu sends its items with ids and runs the chosen one's onSelect
   expect(ran).toEqual(["name"]);
 });
 
+test("a menu's icons and hints go along, and a choice is an item for each option", async () => {
+  const sent = page(["zapp.menu.popup"]);
+  let size = 1;
+  const shown = showContextMenu([
+    { title: "Delete", icon: "trash", tooltip: "Moves it to the trash" },
+    { options: ["Small", "Large"], selection: size, onSelect: (index) => (size = index) },
+  ]);
+  await Promise.resolve();   // later messages go at the microtask
+  expect(sent.slice(1)).toEqual([
+    `{"kind":"call","name":"zapp.menu.popup","id":1}\n{"value":{"items":[` +
+      `{"title":"Delete","icon":"trash","tooltip":"Moves it to the trash"},` +
+      `{"id":1,"title":"Small","radio":true,"checked":false},{"id":2,"title":"Large","radio":true,"checked":true}]}}`,
+  ]);
+  deliver(1, { ok: { value: 1 } });
+  await shown;
+  expect(size).toBe(0);
+});
+
+test("a page can name each of Zapp's icons", async () => {
+  const names = (text: string, start: string, end: string, name: RegExp) => {
+    const from = text.indexOf(start) + start.length;
+    return [...text.slice(from, text.indexOf(end, from)).matchAll(name)].map((found) => found[1]);
+  };
+  const src = `${import.meta.dir}/../../..`;
+  const own = names(await Bun.file(`${src}/zapp/src/icon.zs`).text(), "enum Icon {", "}", /(\w+),/g);
+  const pages = names(await Bun.file(`${src}/js/client/src/menu.ts`).text(), "type IconName =", ";", /"(\w+)"/g);
+  expect(own.length).toBeGreaterThan(0);
+  expect(pages).toEqual(own);
+});
+
 test("a context menu at a point sends it; closing with no choice runs nothing", async () => {
   const sent = page(["zapp.menu.popup"]);
   let ran = false;

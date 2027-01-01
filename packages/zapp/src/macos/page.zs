@@ -19,7 +19,6 @@ import { Covered, coveredScript, sameCovered } from "../titlebar.zs";
 import { Downloads, downloadsFolder } from "./downloads.zs";
 import { PageUI, frameOrigin, openOutside } from "./pageui.zs";
 import { nsColor } from "./color.zs";
-import { dropPageNavigation } from "./menu.zs";
 import { Prints, Saving, printScript } from "./printing.zs";
 import { bytesOf } from "./bytes.zs";
 
@@ -1064,4 +1063,51 @@ function mimeType(in path: WebKit.NSString): WebKit.NSString {
 @thread(main)
 function refuse(in task: WebKit.WKURLSchemeTask, status: isize): void {
   task.didFailWithError(WebKit.NSError.errorWithDomain("zapp", code: status, userInfo: null));
+}
+
+// WebKit's own page menu keeps copy, paste, spelling, and link items; Reload
+// and Back/Forward would reload or navigate the app's page away, so only dev
+// mode keeps Reload. Matched by WebKit's item identifiers, never by
+// translated titles.
+@thread(main)
+internal function dropPageNavigation(in menu: WebKit.NSMenu, keepReload: boolean): void {
+  let index = menu.numberOfItems;
+  while (index > 0) {
+    index = index - 1;
+    const item = menu.itemAtIndex(index);
+    if (item != null) {
+      const identifier = item.identifier;
+      if (identifier != null) {
+        const name: String = identifier;
+        const reload = name == "WKMenuItemIdentifierReload" && !keepReload;
+        if (reload || name == "WKMenuItemIdentifierGoBack" || name == "WKMenuItemIdentifierGoForward") {
+          menu.removeItemAtIndex(index);
+        }
+      }
+    }
+  }
+  tidySeparators(in menu);
+}
+
+// No separator first, last, or next to another.
+@thread(main)
+function tidySeparators(in menu: WebKit.NSMenu): void {
+  let index = menu.numberOfItems;
+  let afterSeparator = true;   // walking back from the end
+  while (index > 0) {
+    index = index - 1;
+    const item = menu.itemAtIndex(index);
+    if (item != null) {
+      if (item.separatorItem) {
+        if (afterSeparator) menu.removeItemAtIndex(index);
+        afterSeparator = true;
+      } else {
+        afterSeparator = false;
+      }
+    }
+  }
+  if (menu.numberOfItems > 0) {
+    const first = menu.itemAtIndex(0);
+    if (first != null && first.separatorItem) menu.removeItemAtIndex(0);
+  }
 }

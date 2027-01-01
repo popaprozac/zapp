@@ -178,14 +178,18 @@ $("sig-full").onclick = () => fullscreen.set(!fullscreen.get());
 $("sig-zoom").onclick = () => zoomed.set(!zoomed.get());
 $("sig-min").onclick = () => minimized.set(true);
 let pinned = false;
+const sizes = ["Small", "Medium", "Large"];
+let size = 1;
 const pageMenu = () => [
-  { title: "Add One", onSelect: () => { count.set(count.get() + 1); log("menu → Add One"); } },
+  { title: "Add One", icon: "add", tooltip: "Adds one to the shared count", onSelect: () => { count.set(count.get() + 1); log("menu → Add One"); } },
   { title: "Pinned", checked: pinned, onSelect: () => { pinned = !pinned; log(`menu → pinned=${pinned}`); } },
   { separator: true },
   { title: "More", items: [
     { title: "Copy the Note", onSelect: () => writeText(note.get() || "(empty)").then(() => log("menu → copied the note")) },
     { title: "Say Hi", onSelect: () => log("menu → hi from a submenu") },
   ] },
+  { options: sizes, selection: size, onSelect: (index) => { size = index; log(`menu → ${sizes[index]}`); } },
+  { separator: true },
   { title: "Can't Pick Me", enabled: false, onSelect: () => log("menu → ran a disabled item (bug)") },
 ];
 $("ctx-box").addEventListener("contextmenu", async (event) => {

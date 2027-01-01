@@ -94,6 +94,23 @@ function symbolImage(name: String): WebKit.NSImage | null {
   return image;
 }
 
+// The image a menu shows before an item's title: a file's is as tall as one of
+// the system's icons there, or as wide if it's wider than it's tall.
+@thread(main)
+export function menuImage(in source: ImageSource): WebKit.NSImage | null {
+  const image = nsImage(in source);
+  match (in source) {
+    file(path) => {
+      if (image == null) return null;
+      const size = image.size;
+      const longest = size.width > size.height ? size.width : size.height;
+      if (longest > 0) image.size = WebKit.NSMakeSize(size.width * 16 / longest, size.height * 16 / longest);
+      return image;
+    }
+    _ => return image;
+  }
+}
+
 // An image's own size in points: its file's, or its symbol's at its font.
 // Empty, none. The fitting size, as a symbol's intrinsic size is only its
 // alignment rect: a frame that short shrinks it.

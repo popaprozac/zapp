@@ -123,6 +123,7 @@ declare module "gnome.h" {
   export function g_exec(in path: _): _;
   export function g_file_delete(in file: _, cancellable: null, error: null): _;
   export function g_file_get_path(in file: _): _ | null { deinit g_free; }
+  export function g_file_icon_get_file(in icon: _): _ { borrowed; }
   export function g_file_icon_new(in file: _): _ { owned; }
   export function g_file_info_get_size(in info: _): _;
   export function g_file_input_stream_query_info(in stream: _, in attributes: _, cancellable: null, error: null): _ | null { owned; }
@@ -162,9 +163,11 @@ declare module "gnome.h" {
   export function g_memory_input_stream_new_from_bytes(in bytes: _): _ { owned; }
   export function g_menu_append_item(in menu: _, in item: _): _;
   export function g_menu_append_section_or_null(in menu: _, in label: _, in section: _): _;
-  export function g_menu_append_submenu_or_null(in menu: _, in label: _, in submenu: _): _;
   export function g_menu_item_new(in label: _, in detailed_action: _): _ { owned; }
+  export function g_menu_item_new_submenu(in label: _, in submenu: _): _ { owned; }
+  export function g_menu_item_set_action_and_target_value(in menu_item: _, in action: _, in target_value: _ | null): _;
   export function g_menu_item_set_attribute_value(in menu_item: _, in attribute: _, in value: _ | null): _;
+  export function g_menu_item_set_icon(in menu_item: _, in icon: _): _;
   export function g_menu_model_get_n_items(in model: _): _;
   export function g_menu_new(): _ { owned; }
   export function g_mkdir_with_parents(in pathname: _, mode: _): _;
@@ -196,6 +199,7 @@ declare module "gnome.h" {
   export function g_variant_get_child_value(in value: _, index_: _): _ { owned; }
   export function g_variant_get_int32(in value: _): _;
   export function g_variant_get_string(in value: _, out length: _): _ { borrowed; }
+  export function g_variant_get_type(in value: _): _ { borrowed; }
   export function g_variant_get_type_string(in value: _): _ { borrowed; }
   export function g_variant_get_uint32(in value: _): _;
   export function g_variant_get_variant(in value: _): _ { owned; }
@@ -454,10 +458,12 @@ declare module "gnome.h" {
   export function gtk_icon_theme_lookup_icon(in self: _, in icon_name: _, fallbacks: null, size: _, scale: _, direction: _, flags: _): _ { owned; }
   export function gtk_icon_theme_new(): _ { owned; }
   export function gtk_icon_theme_set_theme_name(in self: _, in theme_name: _): _;
+  export function gtk_image_get_gicon(in image: _): _ | null { borrowed; }
   export function gtk_image_new(): _ { unclaimed; }
   export function gtk_image_new_from_paintable(in paintable: _ | null): _ { unclaimed; }
   export function gtk_image_set_from_gicon(in image: _, in icon: _): _;
   export function gtk_image_set_from_icon_name_or_null(in image: _, in icon_name: _): _;
+  export function gtk_image_set_from_paintable(in image: _, in paintable: _ | null): _;
   export function gtk_label_new(in str: _): _ { unclaimed; }
   export function gtk_label_set_attributes(in self: _, in attrs: _ | null): _;
   export function gtk_label_set_ellipsize(in self: _, mode: _): _;
@@ -608,6 +614,7 @@ declare module "gnome.h" {
   export function gtk_widget_contains(in widget: _, x: _, y: _): _;
   export function gtk_widget_create_pango_context(in widget: _): _ { owned; }
   export function gtk_widget_get_color(in widget: _, out color: _): _;
+  export function gtk_widget_get_css_name(in self: _): _ { borrowed; }
   export function gtk_widget_get_default_direction(): _;
   export function gtk_widget_get_first_child(in widget: _): _ | null { borrowed; }
   export function gtk_widget_get_mapped(in widget: _): _;
@@ -621,6 +628,9 @@ declare module "gnome.h" {
   export function gtk_widget_insert_after(in widget: _, in parent: _, in previous_sibling: _ | null): _;
   export function gtk_widget_insert_before(in widget: _, in parent: _, in next_sibling: _ | null): _;
   export function gtk_widget_measure(in widget: _, orientation: _, for_size: _, out minimum: _, out natural: _, out minimum_baseline: _, out natural_baseline: _): _;
+  export function gtk_widget_on_map(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
+  }
   export function gtk_widget_paintable_new(in widget: _ | null): _ { owned; }
   export function gtk_widget_queue_allocate(in widget: _): _;
   export function gtk_widget_queue_draw(in widget: _): _;

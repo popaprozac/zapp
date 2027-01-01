@@ -3,7 +3,9 @@
 // list Z describes; each place that shows it makes controls of its own.
 typedef struct {
   int32_t kind, parent, flags, key, modifiers;   // parent -1: the menu itself
-  char *title, *keys;
+  char *title, *keys, *icon, *tip;
+  int32_t glyph;       // the icon is a character of Windows' icon font, not a file
+  HBITMAP picture;     // the icon as a classic menu last drew it
 } win_item;
 typedef struct { int32_t count; win_item *items; } win_menu;
 static win_menu **win_menus;   // by number, NULL once dropped
@@ -35,20 +37,28 @@ static inline int32_t zapp_menu_add(int32_t menu, int32_t parent, int32_t kind, 
   m->items[m->count] = (win_item){ .kind = kind, .parent = parent, .flags = flags, .title = _strdup(title) };
   return m->count++;
 }
-static inline void zapp_menu_keys(int32_t menu, int32_t item, const char *shown, int32_t key, int32_t modifiers) {
+static win_item *win_item_at(int32_t menu, int32_t item) {
   win_menu *m = win_menu_at(menu);
-  if (!m || item < 0 || item >= m->count) return;
-  free(m->items[item].keys);
-  m->items[item].keys = _strdup(shown);
-  m->items[item].key = key;
-  m->items[item].modifiers = modifiers;
+  return m && item >= 0 && item < m->count ? &m->items[item] : NULL;
+}
+static inline void zapp_menu_keys(int32_t menu, int32_t item, const char *shown, int32_t key, int32_t modifiers) {
+  win_item *own = win_item_at(menu, item);
+  if (!own) return;
+  free(own->keys);
+  own->keys = _strdup(shown);
+  own->key = key;
+  own->modifiers = modifiers;
 }
 static inline void zapp_menu_drop(int32_t menu) {
   win_menu *m = win_menu_at(menu);
   if (!m) return;
   for (int32_t i = 0; i < m->count; i++) {
-    free(m->items[i].title);
-    free(m->items[i].keys);
+    win_item *item = &m->items[i];
+    free(item->title);
+    free(item->keys);
+    free(item->icon);
+    free(item->tip);
+    if (item->picture) DeleteObject(item->picture);
   }
   free(m->items);
   free(m);
@@ -106,13 +116,80 @@ static void win_item_put(void *element, const char *title, int32_t flags) {
   IUIElement *shown = WIN_AS(IUIElement, element);
   shown->v->put_Visibility(shown, (flags & ZAPP_ITEM_HIDDEN) != 0);
   win_release(shown);
-  IToggleMenuFlyoutItem *toggle = WIN_AS(IToggleMenuFlyoutItem, element);
+  IRadioMenuFlyoutItem *radio = WIN_AS(IRadioMenuFlyoutItem, element);
+  if (radio) radio->v->put_IsChecked(radio, (flags & ZAPP_ITEM_CHECKED) != 0);
+  IToggleMenuFlyoutItem *toggle = radio ? NULL : WIN_AS(IToggleMenuFlyoutItem, element);   // it is one too, which refuses to lose its mark
+  win_release(radio);
   if (toggle) toggle->v->put_IsChecked(toggle, (flags & ZAPP_ITEM_CHECKED) != 0);
   win_release(toggle);
+}
+// Shows the item's icon in its control.
+static void win_item_icon(void *element, const win_item *item) {
+  void *made = NULL;
+  if (*item->icon && item->glyph) {
+    wchar_t *letter = win_wide(item->icon), markup[48];
+    swprintf(markup, 48, L"<FontIcon Glyph=\"&#x%X;\"/>", letter[0]);
+    made = win_load(markup);
+    free(letter);
+  } else if (*item->icon) {
+    IStream *bytes = NULL;
+    made = win_load(L"<ImageIcon/>");
+    if (SUCCEEDED(win_image_file(item->icon, &bytes))) {
+      void *loads = win_new(L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage"), *source = win_as(loads, &ID_IImageSource);
+      IBitmapImage *bitmap = WIN_AS(IBitmapImage, loads);
+      IImageIcon *icon = WIN_AS(IImageIcon, made);
+      bitmap->v->put_DecodePixelType(bitmap, 1 /* Logical */);
+      bitmap->v->put_DecodePixelHeight(bitmap, 16);
+      win_image_read(loads, bytes);
+      icon->v->put_Source(icon, source);
+      win_release(icon);
+      win_release(bitmap);
+      win_release(source);
+      win_release(loads);
+    }
+    win_release(bytes);
+  }
+  void *icon = made ? win_as(made, &ID_IIconElement) : NULL;
+  IMenuFlyoutItem *row = WIN_AS(IMenuFlyoutItem, element);
+  IMenuFlyoutSubItem *sub = WIN_AS(IMenuFlyoutSubItem, element);
+  if (row) row->v->put_Icon(row, icon);
+  if (sub) sub->v->put_Icon(sub, icon);
+  win_release(sub);
+  win_release(row);
+  win_release(icon);
+  win_release(made);
+}
+static inline int32_t zapp_menu_icon(int32_t menu, int32_t item, int32_t glyph, const char *icon) {
+  win_item *own = win_item_at(menu, item);
+  if (!own) return 1;
+  free(own->icon);
+  own->icon = _strdup(icon);
+  own->glyph = glyph;
+  if (win_showing) win_item_icon(win_showing, own);
+  IStream *bytes = NULL;
+  bool reads = glyph || SUCCEEDED(win_image_file(icon, &bytes));
+  win_release(bytes);
+  return reads;
+}
+static inline void zapp_menu_tip(int32_t menu, int32_t item, const char *tip) {
+  win_item *own = win_item_at(menu, item);
+  if (!own) return;
+  free(own->tip);
+  own->tip = _strdup(tip);
+  if (win_showing) win_tip(win_showing, tip);
 }
 static inline void zapp_menu_item(const char *title, int32_t flags) {
   if (win_plain()) win_classic_put(title, flags);
   else if (win_showing) win_item_put(win_showing, title, flags);
+}
+
+// An item with a dot. WinUI lets one in each group have it; here each is alone
+// in its group, and Z says which has it.
+static void *win_radio_new(void) {
+  static int32_t groups;
+  wchar_t markup[64];
+  swprintf(markup, 64, L"<RadioMenuFlyoutItem GroupName=\"%d\"/>", ++groups);
+  return win_load(markup);
 }
 
 // Puts controls for the items in `parent` into a WinUI list. A line shows
@@ -143,7 +220,7 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
         win_release(inner);
         win_release(sub);
       } else {
-        element = item->flags & ZAPP_ITEM_CHECKS ? win_new_open(L"Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem", &ID_IToggleMenuFlyoutItemFactory) : win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyoutItem", &ID_IMenuFlyoutItemFactory);
+        element = item->flags & ZAPP_ITEM_RADIO ? win_radio_new() : item->flags & ZAPP_ITEM_CHECKS ? win_new_open(L"Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem", &ID_IToggleMenuFlyoutItemFactory) : win_new_open(L"Microsoft.UI.Xaml.Controls.MenuFlyoutItem", &ID_IMenuFlyoutItemFactory);
         win_item_put(element, item->title, item->flags);
         IMenuFlyoutItem *made = WIN_AS(IMenuFlyoutItem, element);
         Windows_Foundation_EventRegistrationToken token;
@@ -162,6 +239,8 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
         win_handler_drop(shows);
         win_release(placed);
       }
+      if (pass && item->icon) win_item_icon(element, item);
+      if (pass && item->tip) win_tip(element, item->tip);
       void *entry = win_as(element, &ID_IMenuFlyoutItemBase);
       win_failed("add a menu item", win_list(list)->append(list, entry));
       win_release(entry);
@@ -172,11 +251,12 @@ static void win_menu_fill(int32_t menu, int32_t parent, void *list) {
   }
 }
 
-// Gives the window the app's menu bar, in place of any it has. Its content
+// Gives the window its menu bar, in place of any it shows. Its content
 // keeps its size: the window grows or shrinks by the bar.
 static void win_bar_open(win_window *w) {
   if (w->tray) return;
-  bool shows = win_bar && !w->title;   // else its button has it (caption.h)
+  int32_t menu = win_bar_of(w);
+  bool shows = menu && !w->title;   // else its button has it (caption.h)
   float width = zapp_width(w->number), height = zapp_height(w->number), top = (shows ? win_bar_height() : 0) + w->tools;
   if (win_plain()) {
     win_classic_bar(w, shows && !w->behind);   // a window without a picture shows no bar in it
@@ -184,7 +264,13 @@ static void win_bar_open(win_window *w) {
     return;
   }
   if (shows) win_island_open(w);
-  if (!w->island) return;
+  if (!w->island) {   // nothing is in the window yet
+    if (top != w->top) {
+      w->top = top;
+      zapp_resize(w->number, width, height);
+    }
+    return;
+  }
   IPanel *whole = WIN_AS(IPanel, w->whole);
   void *children = NULL;
   whole->v->get_Children(whole, &children);
@@ -197,7 +283,7 @@ static void win_bar_open(win_window *w) {
     IMenuBar *bar = WIN_AS(IMenuBar, w->bar);
     void *titles = NULL, *element = WIN_AS(IUIElement, w->bar);
     bar->v->get_Items(bar, &titles);
-    win_menu *m = win_menu_at(win_bar);
+    win_menu *m = win_menu_at(menu);
     for (int32_t i = 0; m && i < m->count; i++) {
       if (m->items[i].parent != -1 || m->items[i].kind != ZAPP_SUBMENU) continue;
       void *made = win_new_open(L"Microsoft.UI.Xaml.Controls.MenuBarItem", &ID_IMenuBarItemFactory), *list = NULL;
@@ -205,7 +291,7 @@ static void win_bar_open(win_window *w) {
       HSTRING text = win_string_utf8(m->items[i].title);
       title->v->put_Title(title, text);
       title->v->get_Items(title, &list);
-      win_menu_fill(win_bar, i, list);
+      win_menu_fill(menu, i, list);
       win_failed("add a menu", win_list(titles)->append(titles, title));
       win_ro.drop(text);
       win_release(list);
@@ -261,9 +347,11 @@ static inline void zapp_tools(int32_t window, float height) {
   w->tools = height;
   win_bar_open(w);
 }
-static inline void zapp_menu_bar(int32_t menu) {
-  win_bar = menu;
-  for (int32_t i = 1; i < win_count; i++) if (win_all[i]) {
+static inline void zapp_menu_bar(int32_t window, int32_t menu) {
+  win_window *own = win_find(window);
+  if (own) own->menu = menu ? menu : -1;
+  else win_bar = menu;
+  for (int32_t i = 1; i < win_count; i++) if (win_all[i] && (own ? win_all[i] == own : !win_all[i]->menu)) {
     win_bar_open(win_all[i]);
     win_caption_draw(win_all[i]);
     zapp_again(i);
@@ -296,7 +384,8 @@ static bool win_key_heard(win_window *w, int32_t key, int32_t held, const MSG *m
 // menu's keys do; a sheet keeps its keys. `message` is NULL for a page's, which
 // no handler hears.
 static bool win_menu_ran(win_window *w, int32_t key, const MSG *message) {
-  win_menu *m = win_menu_at(win_bar);
+  int32_t bar = win_bar_of(w);
+  win_menu *m = win_menu_at(bar);
   if (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0) return false;
   int32_t number = w->number, held = (GetKeyState(VK_CONTROL) < 0 ? ZAPP_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? ZAPP_SHIFT : 0) | (GetKeyState(VK_MENU) < 0 ? ZAPP_ALT : 0);
   if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9 && !(held & ZAPP_ALT)) key += '0' - VK_NUMPAD0;   // with Alt they type a character by its number
@@ -308,7 +397,7 @@ static bool win_menu_ran(win_window *w, int32_t key, const MSG *message) {
   if (sheet || !win_find(number)) return false;   // or a handler closed it
   if (key == VK_LEFT && held == ZAPP_ALT && win_tell(ZAPP_SCREEN_BACK, w->number, 0, NULL)) return true;
   for (int32_t i = 0; m && i < m->count; i++) {
-    if (m->items[i].key == key && m->items[i].modifiers == held) return win_tell(ZAPP_KEY, win_bar, i, NULL) != 0;
+    if (m->items[i].key == key && m->items[i].modifiers == held) return win_tell(ZAPP_KEY, bar, i, NULL) != 0;
   }
   return false;
 }
@@ -316,7 +405,7 @@ static bool win_menu_ran(win_window *w, int32_t key, const MSG *message) {
 static bool win_bar_key(win_window *w, int32_t key, bool down) {
   bool go = down ? key == VK_F10 && GetKeyState(VK_SHIFT) >= 0 : key == VK_MENU && win_alt;
   win_alt = down && key == VK_MENU && GetKeyState(VK_CONTROL) >= 0;   // with Ctrl it's AltGr
-  if (go && w->title == ZAPP_FLOATING && win_bar) return PostMessageW(w->caption, WM_APP, 0, 0);
+  if (go && w->title == ZAPP_FLOATING && win_bar_of(w)) return PostMessageW(w->caption, WM_APP, 0, 0);
   if (go && GetMenu(w->handle)) return PostMessageW(w->handle, WM_SYSCOMMAND, SC_KEYMENU, 0);
   if (!go || !w->bar) return false;
   if (!win_bar_leave(w)) win_island_enter(w, false);
@@ -371,9 +460,9 @@ static bool win_loaded(win_window *w) {
   win_release(root);
   return win_find(window) && loaded;
 }
-// Shows `menu` at a point of the window's views until it closes: the chosen
-// item, or -1.
-static int32_t win_menu_show(win_window *w, int32_t menu, Windows_Foundation_Point at) {
+// Shows `menu` at a point of the window's views, or under the view `under`,
+// until it closes: the chosen item, or -1.
+static int32_t win_menu_show(win_window *w, int32_t menu, Windows_Foundation_Point at, int32_t under) {
   int32_t depth = win_pop_count, window = w->number;
   if (!win_menu_at(menu) || depth == 8) return -1;
   if (win_plain()) {
@@ -401,7 +490,11 @@ static int32_t win_menu_show(win_window *w, int32_t menu, Windows_Foundation_Poi
   win_pops[depth].picked = -1;
   win_pops[depth].base = base;
   win_pop_count++;
-  if (win_failed("show a menu", flyout->v->ShowAt(flyout, over, at))) win_pops[depth].menu = 0;
+  win_view *v = win_at(w, under);
+  void *anchor = v && v->element ? WIN_AS(IFrameworkElement, v->element) : NULL;
+  if (anchor) base->v->put_Placement(base, 7 /* BottomEdgeAlignedLeft */);
+  if (win_failed("show a menu", anchor ? base->v->ShowAt(base, anchor) : flyout->v->ShowAt(flyout, over, at))) win_pops[depth].menu = 0;
+  win_release(anchor);
   while (win_pops[depth].menu && win_find(window) && win_step()) {}
   win_pop_count--;
   win_release(over);
@@ -427,7 +520,35 @@ static inline int32_t zapp_menu_pop(int32_t menu, int32_t window, int32_t placed
     double zoom = win_page_tell(p, WIN_PAGE_ZOOM, 0, 0);
     at = (Windows_Foundation_Point){ p->place.left / w->scale + x * (float)zoom, p->place.top / w->scale - w->top + y * (float)zoom };
   }
-  return win_menu_show(w, menu, at);
+  return win_menu_show(w, menu, at, -1);
+}
+// What zapp_menu_open last asked for.
+static struct { int32_t menu, window, view, placed; Windows_Foundation_Point at; } win_asked;
+static inline void zapp_menu_open(int32_t menu, int32_t window, int32_t view, int32_t placed, float x, float y) {
+  win_asked.menu = menu;
+  win_asked.window = window;
+  win_asked.view = view;
+  win_asked.placed = placed;
+  win_asked.at = (Windows_Foundation_Point){ x, y };
+  PostMessageW(win_app, WM_APP, WIN_MENU_ASKED, 0);
+}
+static void win_menu_asked(void) {
+  int32_t menu = win_asked.menu, under = win_asked.placed ? -1 : win_asked.view;
+  win_window *w = win_find(win_asked.window);
+  win_view *v = win_at(w, win_asked.view);
+  if (!w || !win_menu_at(menu) || !IsWindowVisible(w->handle) || (under >= 0 && (!v || !v->element))) return;
+  Windows_Foundation_Point at = win_asked.at;
+  if (v) {
+    at.X += v->x;
+    at.Y += v->y;
+  } else {
+    POINT mouse;
+    GetCursorPos(&mouse);
+    ScreenToClient(w->handle, &mouse);
+    at = (Windows_Foundation_Point){ mouse.x / w->scale, mouse.y / w->scale - w->top };
+  }
+  int32_t picked = win_menu_show(w, menu, at, under);
+  if (picked >= 0) PostMessageW(win_app, WM_APP, ZAPP_CHOSEN, MAKELPARAM(menu, picked));
 }
 
 // Undo to Select all, for the field or the page the user was last in: the

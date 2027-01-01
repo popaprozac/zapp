@@ -198,9 +198,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   in `classic.h`, filled each time one opens. The bar is part of the window's
   frame. Zapp draws the bar's titles, since Windows draws them light in dark
   mode; what drops down follows dark mode through a function of `uxtheme.dll`
-  that Microsoft doesn't document, and stays light on a Windows without it. A
-  page is in another process, so the window takes the keyboard while a menu is
-  open, then gives it back.
+  that Microsoft doesn't document, and stays light on a Windows without it.
+  These menus have no tooltips. A page is in another process, so the window
+  takes the keyboard while a menu is open, then gives it back.
 - Layout stays Zapp's: every control sits in a `Canvas` at the frame the tree
   gives it. A control has its whole style from the moment it's made, since
   WinUI measures one without a style as empty until its window shows.
@@ -243,12 +243,13 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   `supportedOS`.
 - Files dropped from Explorer, and rows dragged in a `List`, need the app to
   run as a normal user: Windows refuses both to one run as administrator.
-- Every window shows the app's menu bar, above its content: the window is that
-  much taller, so the content keeps the size the app asked for. A menu with
-  only the standard `app`, `edit` and `window` entries shows no bar, since the
-  title bar and the fields' own menus have those. Standard items only macOS has
-  are left out. A shortcut's `command` is Ctrl, and runs before the focused
-  field or page gets the key. Alt or F10 goes to the bar and back.
+- Every window shows a menu bar above its content, its own `menu` or the app's:
+  the window is that much taller, so the content keeps the size the app asked
+  for. A menu with no items, or only the standard `app`, `edit` and `window`
+  entries, shows no bar: the title bar and the fields' own menus have those.
+  Standard items only macOS has are left out. A shortcut's `command` is Ctrl,
+  and runs before the focused field or page gets the key. Alt or F10 goes to the
+  bar and back.
 - Dialogs are Windows' own. Each runs on a thread of its own, because Windows
   returns from one only once it closes; its answer comes back as an event. A
   message needs version 6 of the common controls, which the .exe's manifest
@@ -505,9 +506,10 @@ opens in the screen's top left corner.
     them, for a pinned app that isn't running too, and one starts the app's .exe
     with `--item`, the item's place and its title; that copy hands them to the
     one that runs, or becomes it. An item whose title changed since does
-    nothing. A list has no submenus, off items or checkmarks of its own: a
-    submenu's items stand between two lines, an off one is left out, and a
-    checked one's title starts with ✓. Uninstalling leaves the list to Windows.
+    nothing. A list has no submenus, off items, checkmarks, icons or tooltips of
+    its own: a submenu's items stand between two lines, an off one is left out,
+    a checked one's title starts with ✓, and the other two don't show.
+    Uninstalling leaves the list to Windows.
     The bar is Windows' own, along the button's lower edge.
   - On Linux Ubuntu's dock takes all three over D-Bus, as Unity's launcher did,
     for an app with a `.desktop` file: `zapp dev` and an installed `.deb` have one.
@@ -953,7 +955,7 @@ opens in the screen's top left corner.
   keep a group with its pane's edge, and a window without that pane puts the
   group at the toolbar's start or end. An item is a `button`
   (`ToolbarButton`: a `label`, which every platform shows or reads out, an
-  optional `icon`, `enabled`, `onPress`), a `search` field
+  optional `icon`, `enabled`, `onPress` and `menu`), a `search` field
   (`ToolbarSearch`: a two-way `value` and `focused`, a `placeholder`,
   `onSubmit` on Return), a `space`, a `flexibleSpace`, or `toggleSidebar` and
   `toggleInspector`, which AppKit runs. The search field's text reaches
@@ -1054,9 +1056,13 @@ opens in the screen's top left corner.
   call wins. An app that sets none gets the default when it runs:
   `MenuItem.app`, `MenuItem.edit`, `MenuItem.window`. The top-level items are
   submenus; on macOS the first is the app menu and shows the app's name
-  whatever its title. `MenuItem` is one enum:
+  whatever its title. A `Window`'s own `menu` stands in for it: in that window
+  on Windows and Linux, and on macOS in the one bar while the window is in
+  front. Without items it takes the bar out of the window, and on macOS leaves
+  the app's. `MenuItem` is one enum:
   `item({ title, shortcut, onSelect })`, `submenu({ title, items })`,
-  `separator`, `role(MenuRole.x)`, and the standard sections `app` (About,
+  `picker({ selection, options })`, `separator`, `role(MenuRole.x)`, and the
+  standard sections `app` (About,
   Services, Hide, Hide Others, Show All, Quit), `edit` (Undo, Redo, Cut,
   Copy, Paste, Select All), and `window` (Close, Minimize, Zoom, Bring All to
   Front, and AppKit's window list). `onSelect` runs on the main thread,
@@ -1065,13 +1071,24 @@ opens in the screen's top left corner.
   time the menu opens and before its shortcut runs, so they follow any
   state, a signal or a plain field; a disabled or hidden item's shortcut
   does nothing. The shortcut is set once, when the menu is built.
-  It runs before a native field gets the key, even one the field has a use for,
-  as Ctrl+Shift+Backspace is in a text on Linux. On Windows and Linux it runs
-  before a page gets the key too, and the page doesn't hear it. On macOS WebKit
-  gives a page the key first, and the item runs only if the page had no use for
-  it; a window's own shortcut (`Window.shortcuts`) runs before a page on all
-  three. On Linux a key without Ctrl or Alt that isn't a function key goes to
-  what has the keyboard first, as it may be typed there. On Windows and Linux
+  An item's `icon`, an `ImageSource` before its title, and its `tooltip`, which
+  shows while the mouse rests on it, are closures read each time the menu opens;
+  a submenu's `icon` is read once, as it's built. macOS 27 leaves icons out of
+  menus unless an item asks for its own, so Zapp's ask. On Linux the desktop
+  draws the tray's menu and the dock's: with icons by name, not from files, and
+  no tooltips.
+  A `picker` is one of several, with a `Picker`'s fields: an item for each of
+  `options`, marked at `selection`, with a checkmark on macOS, a dot on Windows
+  and a radio button on Linux. Choosing one sets the signal. The menu bar, the
+  tray's menu and the dock's have room for as many options as there were when
+  the menu was set.
+  A shortcut runs before a native field gets the key, even one the field has a
+  use for, as Ctrl+Shift+Backspace is in a text on Linux. On Windows and Linux
+  it runs before a page gets the key too, and the page doesn't hear it. On macOS
+  WebKit gives a page the key first, and the item runs only if the page had no
+  use for it; a window's own shortcut (`Window.shortcuts`) runs before a page on
+  all three. On Linux a key without Ctrl or Alt that isn't a function key goes
+  to what has the keyboard first, as it may be typed there. On Windows and Linux
   the standard `edit` items leave their keys to the field or the page.
   Shortcuts are typed: `Shortcut({ key: Key.d, shift: true })`, where
   `command` defaults to true and `Key` names letters, `digit0`–`digit9`,
@@ -1115,6 +1132,14 @@ opens in the screen's top left corner.
   the files the app gave `addRecentFile` (`zapp/files`, below) and Clear Menu; a
   pick goes to `app.onOpenFile`. Menus use `objc.action`, and `objc.connect`'s
   `validate:` for item state.
+- `Button`, `Pressable` and `ToolbarButton` take `menu: () => Array<MenuItem>`,
+  which opens under them at a press, built each time. `onPress` runs first, and
+  may be left out. `WindowRef.showContextMenu(items)` opens a menu from code at
+  the mouse, and `showContextMenu(items, Position({ x, y }))` with its corner at
+  a point of the window's content. Both wait for the current event to end, and
+  do nothing without an open window. Such a menu only shows its items' shortcuts,
+  which on macOS also work while it's open: a key that should always work belongs
+  in the menu bar or in `Window.shortcuts`.
 - `Row`, `Column`, `Overlay`, `Text`, and `Button`, and a window's
   `Sidebar` and `Inspector`, take `contextMenu: () => Array<MenuItem>`. Zapp calls it each time the menu
   opens (right-click or Control-click), so the items follow whatever state
@@ -3219,10 +3244,10 @@ only through grants (below).
   keeps the mouse from the page after that, and a double click would be lost.
   A call whose window is gone does nothing.
 - `menuPopup()` shows a native menu the page describes in the calling page's
-  window: titles, separators, submenus, checkmarks, and disabled items. It
-  opens at the mouse, or at a point in the page under the mouse, and answers
-  with the chosen item's id until the menu closes. The page runs that item's
-  callback.
+  window: titles, separators, submenus, checkmarks, one choice out of several,
+  Zapp's icons, tooltips, and disabled items. It opens at the mouse, or at a
+  point in the page under the mouse, and answers with the chosen item's id until
+  the menu closes. The page runs that item's callback.
 - The page calls them through `@zapp/client/clipboard` (`readText`,
   `writeText`), `@zapp/client/shell` (`openURL`), `@zapp/client/dialog`
   (`openFile`, `openFiles`, `openDirectory`, `saveFile`, `message`),
@@ -3233,9 +3258,11 @@ only through grants (below).
   `zoom`, `close`, `startDragging`, and `doubleClickTitleBar`; its calls
   carry no window id), and
   `@zapp/client/menu` (`showContextMenu(items, at?)`: items are `{ title,
-  onSelect?, enabled?, checked?, items? }` or `{ separator: true }`; `at` is
-  `{ x, y }` in viewport CSS pixels, else the mouse; it resolves once the
-  menu closes, after running the chosen `onSelect`).
+  onSelect?, enabled?, checked?, icon?, tooltip?, items? }`, with an `Icon`'s
+  name as the `icon`, such as `"trash"`; `{ options, selection, onSelect? }` for
+  one choice out of several, whose `onSelect` gets the index; or
+  `{ separator: true }`; `at` is `{ x, y }` in viewport CSS pixels, else the
+  mouse; it resolves once the menu closes, after running the chosen `onSelect`).
   Importing `@zapp/client/window` also makes an element marked
   `data-zapp-drag` act like a title bar for primary-button presses that
   aren't on a control (`button`, `input`, `select`, `textarea`, `a`,

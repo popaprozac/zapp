@@ -6,7 +6,9 @@ import objc from "std/objc";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { ImageSource, ToolbarGroup, ToolbarKind, ToolbarSlot } from "../host.zs";
+import { MenuItem } from "../menu.zs";
 import { nsImage } from "./image.zs";
+import { MenuHooks, NativeMenu, emptyMenu } from "./menu.zs";
 
 // What a window keeps of its toolbar. AppKit holds the delegate and the
 // items' targets weakly.
@@ -21,6 +23,8 @@ export class NativeToolbar {
   shown: boolean;         // with its window; until then no field is in one
   first: Option<usize>;   // the search that takes focus then
   searches: Array<objc.Adapter<WebKit.NSSearchFieldDelegate>>;   // the fields hold them weakly
+  menus: Array<Option<ToolMenu>>;   // by slot: a button's
+  opens: Array<objc.Adapter<WebKit.NSMenuDelegate>>;   // the menus hold them weakly
   connections: Array<objc.Connection>;
 
   // Puts the Back button of a stack added later first over the content.
@@ -90,6 +94,14 @@ export class NativeToolbar {
     }
   }
 
+  // Fills the menu AppKit is opening under a button.
+  function fillMenu(index: usize, in items: Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    match (this.menus[index]) {
+      some(menu) => menu.fill(in items, settle, quit);
+      none => {}
+    }
+  }
+
   function setIcon(index: usize, in icon: ImageSource): void {
     const item = this.buttons[index];
     if (item != null) item.image = nsImage(in icon);
@@ -104,6 +116,8 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
   let fields = Array<WebKit.NSSearchField | null>();
   let finds = Array<WebKit.NSSearchToolbarItem | null>();
   let searches = Array<objc.Adapter<WebKit.NSSearchFieldDelegate>>();
+  let menus = Array<Option<ToolMenu>>();
+  let opens = Array<objc.Adapter<WebKit.NSMenuDelegate>>();
   let connections = Array<objc.Connection>();
   let built = Array<WebKit.NSToolbarItem>();
   let index: usize = 0;
@@ -113,12 +127,26 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
     let button: WebKit.NSToolbarItem | null = null;
     let field: WebKit.NSSearchField | null = null;
     let find: WebKit.NSSearchToolbarItem | null = null;
+    let menu: Option<ToolMenu> = Option.none;
     match (slots[at].kind) {
       button => {
-        const item = WebKit.NSToolbarItem.alloc().initWithItemIdentifier(identifier);
+        let item = WebKit.NSToolbarItem.alloc().initWithItemIdentifier(identifier);
+        if (slots[at].menu) {
+          const holder = WebKit.NSMenuToolbarItem.alloc().initWithItemIdentifier(identifier);
+          holder.showsIndicator = false;
+          const source = new ToolMenu({ built: emptyMenu((): void => {}, (): void => {}), press: move (): void => pressed(at) });
+          const delegate = objc.adapt<WebKit.NSMenuDelegate>(source);
+          const native = source.built.native;
+          native.delegate = delegate;
+          holder.menu = native;
+          opens.push(delegate);
+          menu = Option.some(source);
+          item = holder;
+        } else {
+          connections.push(objc.connect(item, move (): void => pressed(at)));
+        }
         item.bordered = true;
         item.autovalidates = false;   // enabled follows core code's effect
-        connections.push(objc.connect(item, move (): void => pressed(at)));
         built.push(item);
         button = item;
       }
@@ -153,6 +181,7 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
     buttons.push(button);
     fields.push(field);
     finds.push(find);
+    menus.push(menu);
     index = index + 1;
   }
   let identifiers = WebKit.NSMutableArray.array();
@@ -171,7 +200,7 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
   const toolbar = WebKit.NSToolbar.alloc().initWithIdentifier(copy name);
   toolbar.displayMode = WebKit.NSToolbarDisplayModeIconOnly;
   toolbar.delegate = delegate;
-  return new NativeToolbar({ toolbar: toolbar, source: source, delegate: delegate, buttons: buttons, fields: fields, finds: finds, shown: false, first: Option.none, searches: searches, connections: connections });
+  return new NativeToolbar({ toolbar: toolbar, source: source, delegate: delegate, buttons: buttons, fields: fields, finds: finds, shown: false, first: Option.none, searches: searches, menus: menus, opens: opens, connections: connections });
 }
 
 // Each slot in `group`, in order, by its identifier: a built item's, or one
@@ -235,6 +264,29 @@ class ToolbarSource implements WebKit.NSToolbarDelegate {
       if (item.itemIdentifier.isEqualToString(identifier)) return item;
     }
     return null;
+  }
+}
+
+// The menu under a button. AppKit asks for its items each time it opens: that's
+// the button's press, which answers with fillMenu. It asks for each ⌘-key too,
+// without pictures then: the menu's keys work only while it's open.
+@thread(main)
+class ToolMenu implements WebKit.NSMenuDelegate {
+  built: NativeMenu;
+  press: @thread(main) () => void;
+
+  function needsUpdate(in menu: WebKit.NSMenu): void as "menuNeedsUpdate:" {
+    menu.removeAllItems();
+    let built = this.built;
+    built.connections = Array<objc.Connection>();
+    if ((menu.propertiesToUpdate & WebKit.NSMenuPropertyItemImage) == WebKit.NSMenuPropertyItemImage) this.press();
+  }
+
+  function fill(in items: Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    let built = this.built;
+    built.hooks = new MenuHooks({ settle: settle, quit: quit });
+    const menu = built.native;
+    built.add(in items, menu);
   }
 }
 

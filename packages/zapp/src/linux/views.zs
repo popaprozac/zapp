@@ -6,6 +6,7 @@ import names from "../shared/names.h";
 import { appImage } from "./app.zs";
 import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, picked, presenterOf, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
+import { setIcon } from "./icons.zs";
 import { askMenu, modifiersFrom } from "./menus.zs";
 import { dropPage, hideLayer } from "./pages.zs";
 import { changeRows, fillRow, isList, leaveRow, makeList, makeTable, modelOf, nameRow, selectRows, setLevel, setTall, setTitle } from "./rows.zs";
@@ -645,17 +646,6 @@ function setText(in view: LinuxView, in text: String): void {
     const buffer = gnome.gtk_text_view_get_buffer(view.inner);
     gnome.gtk_text_buffer_set_text(buffer, text, -1);
   }
-}
-
-// `text` is icons.zs's: a name in the desktop's theme, or a file's path.
-function setIcon(image: gnome.GObject, in text: String): void {
-  if (!text.startsWith("/")) {
-    gnome.gtk_image_set_from_icon_name_or_null(image, text);
-    return;
-  }
-  const file = gnome.g_file_new_for_path(text);
-  const icon = gnome.g_file_icon_new(file);
-  gnome.gtk_image_set_from_gicon(image, icon);
 }
 
 function isIcon(in view: LinuxView): boolean {

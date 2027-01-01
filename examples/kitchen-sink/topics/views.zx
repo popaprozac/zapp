@@ -4,8 +4,10 @@ import { Align, Insets, Length, Position } from "layout";
 import { Signal } from "signals";
 import { Adaptive, Animation, Border, Box, Button, ButtonKind, Color, Column, ControlSize, Curve, CustomFont, DragState, Enter, Font, Icon, Image, ImageSource, Overlay, PressState, Pressable, Rgb, Row, Segmented, Shadow, Show, Text, View, animate, signal } from "zapp";
 import { Card } from "zapp/components";
+import { Key, MenuItem, Shortcut } from "zapp/menu";
 import { PaintedCard } from "../components/painted-card.zs";
 import { Topic } from "../components/topic.zs";
+import { state } from "../state.zs";
 
 export function viewsTopic(): View {
   const pressed = signal(i32(0));
@@ -14,6 +16,9 @@ export function viewsTopic(): View {
   const feel = signal(usize(0));
   const strip = signal(false);
   const faded = signal(false);
+  const sort = signal(usize(0));
+  const chosen = signal("nothing yet");
+  const window = state.get().window;
   return (
     <Topic title="Views">
       <Card title="Buttons" detail={`Four kinds and three sizes. Pressed ${pressed.get()} times.`}>
@@ -44,6 +49,12 @@ export function viewsTopic(): View {
             <Text color={state.pressed() ? Color.onAccent : Color.label}>Pressed {cardPresses} times</Text>
           )}
         </Pressable>
+      </Card>
+      <Card title="Menus" detail={`One under a button, and the same one at the pointer, with icons, a hint on Delete and one choice out of three. Last chosen: ${chosen.get()}.`}>
+        <Row gap={8} wrap alignY={Align.center}>
+          <Button menu={filesMenu(sort, chosen)}>{`By ${sorts()[sort.get()]}`}</Button>
+          <Button onPress={window.showContextMenu(filesMenu(sort, chosen))}>At the Pointer</Button>
+        </Row>
       </Card>
       <Card title="Motion" detail="The arrow turns, a note slides in, and the details grow open. The views below them slide. On a spring, a click mid-way turns them back at the speed they have.">
         <Segmented selection={feel} options={Array<String>("Smooth", "Spring", "Bouncy")} />
@@ -100,6 +111,23 @@ export function viewsTopic(): View {
         </Row>
       </Card>
     </Topic>
+  );
+}
+
+function sorts(): Array<String> {
+  return Array<String>("Name", "Date Modified", "Size");
+}
+
+function filesMenu(sort: Signal<usize>, chosen: Signal<String>): Array<MenuItem> {
+  return Array<MenuItem>(
+    MenuItem.picker({ selection: sort, options: () => sorts() }),
+    MenuItem.separator,
+    MenuItem.item({ title: () => "Duplicate", icon: () => ImageSource.icon(Icon.copy), shortcut: Shortcut({ key: Key.d }), onSelect: move () => chosen.set("Duplicate") }),
+    MenuItem.submenu({ title: "Share", icon: () => ImageSource.icon(Icon.share), items: Array<MenuItem>(
+      MenuItem.item({ title: () => "Mail", icon: () => ImageSource.icon(Icon.mail), onSelect: move () => chosen.set("Mail") }),
+      MenuItem.item({ title: () => "With a Picture", icon: () => ImageSource.file("images/dunes.png"), onSelect: move () => chosen.set("With a Picture") })
+    )}),
+    MenuItem.item({ title: () => "Delete", icon: () => ImageSource.icon(Icon.trash), tooltip: () => "Moves the files to the trash", onSelect: move () => chosen.set("Delete") })
   );
 }
 

@@ -53,10 +53,11 @@ const winrtTypes: Record<string, string> = {
   "Microsoft.UI.Xaml.Controls": `
     DragItemsStartingEventHandler IBorder IButtonFactory ICalendarDatePicker ICalendarView ICanvasFactory
     ICanvasStatics IContainerContentChangingEventArgs IContentControl IControl IDragItemsStartingEventArgs
-    IFlyout IImage IItemsControl IListViewBase IMenuBar IMenuBarFactory IMenuBarItem IMenuBarItemFactory
+    IFlyout IIconElement IImage IImageIcon IItemsControl IListViewBase IMenuBar IMenuBarFactory IMenuBarItem
+    IMenuBarItemFactory
     IMenuFlyout IMenuFlyoutFactory IMenuFlyoutItem IMenuFlyoutItemBase IMenuFlyoutItemFactory
-    IMenuFlyoutSeparatorFactory IMenuFlyoutSubItem IPanel IPasswordBox IProgressRing IScrollViewer ISelectorBar
-    ISelectorBarItem ISlider ISliderFactory ITextBlock ITextBox ITextBoxFactory IToggleMenuFlyoutItem
+    IMenuFlyoutSeparatorFactory IMenuFlyoutSubItem IPanel IPasswordBox IProgressRing IRadioMenuFlyoutItem
+    IScrollViewer ISelectorBar ISelectorBarItem ISlider ISliderFactory ITextBlock ITextBox ITextBoxFactory IToggleMenuFlyoutItem
     IToggleMenuFlyoutItemFactory IToggleSwitch IToolTipServiceStatics IUIElementCollection IXamlControlsResources
     SelectionChangedEventHandler TextChangedEventHandler`,
   "Microsoft.UI.Xaml.Controls.Primitives": `

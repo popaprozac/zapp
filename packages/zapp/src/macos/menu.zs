@@ -2,12 +2,15 @@
 // menus, built from zapp/menu's values with AppKit.
 
 import objc from "std/objc";
+import { Once, OnceLifetime, OnceState } from "std/sync";
 import { TextBuffer } from "std/text";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
-import { Key, Menu, MenuItem, MenuRole, Shortcut, Submenu } from "../menu.zs";
+import { ImageSource, iconNamed } from "../icon.zs";
+import { Key, Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Submenu, optionsOf } from "../menu.zs";
 import { recentMenu } from "../recent.zs";
 import { PageMenuItem, PagePopup } from "../platform.zs";
+import { menuImage } from "./image.zs";
 
 // What the bar's items call back into, shared by every item's closure.
 @thread(main)
@@ -32,9 +35,26 @@ internal class ItemState {
   enabled: Option<@thread(main) () => boolean>;
   checked: Option<@thread(main) () => boolean>;
   visible: Option<@thread(main) () => boolean>;
+  icon: Option<@thread(main) () => ImageSource>;
+  tooltip: Option<@thread(main) () => String>;
+  file: String;   // the image file the icon shows, so one isn't read again for each key
 
   function apply(in item: WebKit.NSMenuItem): boolean {
     item.title = this.title();
+    match (this.icon) {
+      some(read) => {
+        const source = read();
+        const file = fileOf(in source);
+        if (file == "" || file != this.file) showIcon(item, in source);
+        let state = this;
+        state.file = file;
+      }
+      none => {}
+    }
+    match (this.tooltip) {
+      some(read) => item.toolTip = read();
+      none => {}
+    }
     let shown = true;
     match (this.visible) {
       some(read) => shown = read();
@@ -76,22 +96,13 @@ internal class NativeMenu {
   function addItem(inout this, in item: MenuItem, menu: WebKit.NSMenu): void {
     match (in item) {
       item(entry) => {
-        const native = WebKit.NSMenuItem.alloc().init();
-        match (in entry.shortcut) {
-          some(shortcut) => {
-            applyShortcut(in shortcut, native);
-          }
-          none => {}
+        this.addEntry(in entry, menu);
+      }
+      picker(picker) => {
+        const entries = optionsOf(in picker);
+        for (const entry of entries) {
+          this.addEntry(in entry, menu);
         }
-        const run = entry.onSelect;
-        const hooks = this.hooks;
-        const state = new ItemState({ title: entry.title, enabled: entry.enabled, checked: entry.checked, visible: entry.visible });
-        const ready = state.apply(in native);   // title and state before the first validation
-        this.connections.push(objc.connect(native, move (): void => {
-          run();
-          hooks.selected();
-        }, validate: move (in asked) => state.apply(in asked)));
-        menu.addItem(native);
       }
       submenu(submenu) => {
         const added = this.addSubmenu(in submenu, menu);
@@ -145,6 +156,25 @@ internal class NativeMenu {
     }
   }
 
+  function addEntry(inout this, in entry: MenuEntry, menu: WebKit.NSMenu): void {
+    const native = WebKit.NSMenuItem.alloc().init();
+    match (in entry.shortcut) {
+      some(shortcut) => {
+        applyShortcut(in shortcut, native);
+      }
+      none => {}
+    }
+    const run = entry.onSelect;
+    const hooks = this.hooks;
+    const state = new ItemState({ title: entry.title, enabled: entry.enabled, checked: entry.checked, visible: entry.visible, icon: entry.icon, tooltip: entry.tooltip, file: "" });
+    const ready = state.apply(in native);   // title and state before the first validation
+    this.connections.push(objc.connect(native, move (): void => {
+      run();
+      hooks.selected();
+    }, validate: move (in asked) => state.apply(in asked)));
+    menu.addItem(native);
+  }
+
   function addSubmenu(inout this, in submenu: Submenu, menu: WebKit.NSMenu): WebKit.NSMenu {
     const name: WebKit.NSString = copy submenu.title;
     const child = WebKit.NSMenu.alloc().initWithTitle(name);
@@ -152,6 +182,13 @@ internal class NativeMenu {
     const holder = WebKit.NSMenuItem.alloc().init();
     holder.title = name;
     holder.submenu = child;
+    match (submenu.icon) {
+      some(read) => {
+        const source = read();
+        showIcon(holder, in source);
+      }
+      none => {}
+    }
     menu.addItem(holder);
     return child;
   }
@@ -229,6 +266,21 @@ internal class NativeMenu {
   }
 }
 
+// An image file's path, or "" for one of the system's icons.
+function fileOf(in source: ImageSource): String {
+  match (in source) {
+    file(path) => return copy path;
+    _ => return "";
+  }
+}
+
+@thread(main)
+function showIcon(item: WebKit.NSMenuItem, in source: ImageSource): void {
+  item.image = menuImage(in source);
+  // macOS 27 hides menus' icons unless they ask not to be.
+  if available (WebKit.NSMenuItem.preferredImageVisibility) item.preferredImageVisibility = WebKit.NSMenuItemImageVisibilityVisible;
+}
+
 // An item with no target: AppKit sends its action to whatever responds.
 @thread(main)
 function addTitled(menu: WebKit.NSMenu, title: String): WebKit.NSMenuItem {
@@ -252,32 +304,99 @@ internal function buildMenu(
   settle: @thread(main) () => void,
   quit: @thread(main) () => void
 ): NativeMenu {
-  let bar = new NativeMenu({
+  let bar = emptyMenu(settle, quit);
+  const native = bar.native;
+  bar.add(in menu.items, native);
+  return bar;
+}
+
+@thread(main)
+internal function emptyMenu(settle: @thread(main) () => void, quit: @thread(main) () => void): NativeMenu {
+  return new NativeMenu({
     native: WebKit.NSMenu.alloc().initWithTitle(""),
     connections: Array<objc.Connection>(),
     hooks: new MenuHooks({ settle: settle, quit: quit }),
     services: null,
     windows: null,
   });
-  const native = bar.native;
-  bar.add(in menu.items, native);
-  return bar;
 }
 
-// Builds `menu` and makes it the menu bar. Keep the result: its connections
-// run the items.
+// Opens `menu` with its corner at `point` of `view`, once the current event is
+// over. It runs the main thread's events until it closes: in a run loop's
+// block, not one of the main queue's, which would hold up the rest of them.
 @thread(main)
-internal function installMenuBar(
-  in menu: Menu,
-  settle: @thread(main) () => void,
-  quit: @thread(main) () => void
-): NativeMenu {
-  const bar = buildMenu(in menu, settle, quit);
+internal function popUp(menu: NativeMenu, view: WebKit.NSView, point: WebKit.NSPoint): void {
+  WebKit.NSRunLoop.mainRunLoop.performBlock(move (): void => {
+    if (view.window == null) return;
+    if (view instanceof WebKit.NSButton) view.highlight(true);
+    const native = menu.native;
+    const chosen = native.popUpMenuPositioningItem(null, atLocation: point, inView: view);
+    if (view instanceof WebKit.NSButton) view.highlight(false);
+  });
+}
+
+// The bar at the top of the screen: the app's, or the front window's own.
+@thread(main)
+internal class MenuBar {
+  life: Option<OnceLifetime<MenuBar>>;   // its own: it stays for as long as the app runs
+  private app: Option<NativeMenu>;
+  private front: Option<NativeMenu>;
+
+  constructor() {
+    this.life = Option.none;
+    this.app = Option.none;
+    this.front = Option.none;
+  }
+
+  function setApp(inout this, menu: NativeMenu): void {
+    this.app = Option.some(menu);
+    this.show();
+  }
+
+  // Another window is in front, with a bar of its own or none.
+  function setFront(inout this, menu: Option<NativeMenu>): void {
+    const before = copy this.front;
+    if (!holds(in menu) && !holds(in before)) return;
+    this.front = menu;
+    this.show();
+  }
+
+  private function show(): void {
+    match (this.front) {
+      some(own) => install(own);
+      none => match (this.app) {
+        some(shared) => install(shared);
+        none => {}
+      }
+    }
+  }
+}
+
+function holds(in menu: Option<NativeMenu>): boolean {
+  return match (in menu) {
+    some(own) => true;
+    none => false;
+  };
+}
+
+const bars = Once<MenuBar>();
+
+@thread(main)
+internal function menuBar(): MenuBar {
+  if (bars.state() != OnceState.initialized) {
+    const made = new MenuBar();
+    let kept = made;
+    kept.life = Option.some(bars.initialize(move made));
+  }
+  return bars.get();
+}
+
+@thread(main)
+function install(bar: NativeMenu): void {
   const application = WebKit.NSApplication.sharedApplication;
   application.mainMenu = bar.native;
   application.servicesMenu = bar.services;   // AppKit fills these in
   application.windowsMenu = bar.windows;
-  return bar;
 }
 
 // A view's context menu. AppKit asks for its items each time it opens, so
@@ -305,14 +424,8 @@ internal function attachContextMenu(
   settle: @thread(main) () => void,
   quit: @thread(main) () => void
 ): objc.Adapter<WebKit.NSMenuDelegate> {
-  const menu = WebKit.NSMenu.alloc().initWithTitle("");
-  const built = new NativeMenu({
-    native: menu,
-    connections: Array<objc.Connection>(),
-    hooks: new MenuHooks({ settle: settle, quit: quit }),
-    services: null,
-    windows: null,
-  });
+  const built = emptyMenu(settle, quit);
+  const menu = built.native;
   const source = new ContextMenu({ items: items, built: built });
   const delegate = objc.adapt<WebKit.NSMenuDelegate>(source);
   menu.delegate = delegate;
@@ -466,6 +579,14 @@ internal class PageMenu {
     }
     const native = addTitled(menu, copy item.title);
     native.enabled = item.enabled;
+    if (item.tooltip != "") native.toolTip = copy item.tooltip;
+    match (iconNamed(in item.icon)) {
+      some(icon) => {
+        const source = ImageSource.icon(icon);
+        showIcon(native, in source);
+      }
+      none => {}
+    }
     if (item.checked) native.state = WebKit.NSControlStateValueOn;
     if (item.items.length > 0) {
       const title: WebKit.NSString = copy item.title;
@@ -533,52 +654,5 @@ function pageAt(content: WebKit.NSView, location: WebKit.NSPoint): WebKit.WKWebV
     if (current == null) return null;
     if (current instanceof WebKit.WKWebView) return current;
     view = current.superview;
-  }
-}
-
-// WebKit's own page menu keeps copy, paste, spelling, and link items; Reload
-// and Back/Forward would reload or navigate the app's page away, so only dev
-// mode keeps Reload. Matched by WebKit's item identifiers, never by
-// translated titles.
-@thread(main)
-internal function dropPageNavigation(in menu: WebKit.NSMenu, keepReload: boolean): void {
-  let index = menu.numberOfItems;
-  while (index > 0) {
-    index = index - 1;
-    const item = menu.itemAtIndex(index);
-    if (item != null) {
-      const identifier = item.identifier;
-      if (identifier != null) {
-        const name: String = identifier;
-        const reload = name == "WKMenuItemIdentifierReload" && !keepReload;
-        if (reload || name == "WKMenuItemIdentifierGoBack" || name == "WKMenuItemIdentifierGoForward") {
-          menu.removeItemAtIndex(index);
-        }
-      }
-    }
-  }
-  tidySeparators(in menu);
-}
-
-// No separator first, last, or next to another.
-@thread(main)
-function tidySeparators(in menu: WebKit.NSMenu): void {
-  let index = menu.numberOfItems;
-  let afterSeparator = true;   // walking back from the end
-  while (index > 0) {
-    index = index - 1;
-    const item = menu.itemAtIndex(index);
-    if (item != null) {
-      if (item.separatorItem) {
-        if (afterSeparator) menu.removeItemAtIndex(index);
-        afterSeparator = true;
-      } else {
-        afterSeparator = false;
-      }
-    }
-  }
-  if (menu.numberOfItems > 0) {
-    const first = menu.itemAtIndex(0);
-    if (first != null && first.separatorItem) menu.removeItemAtIndex(0);
   }
 }

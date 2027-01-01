@@ -19,7 +19,7 @@ static int win_caption_parts(win_window *w, int parts[4]) {
   parts[count++] = HTCLOSE;
   if (style & WS_MAXIMIZEBOX) parts[count++] = HTMAXBUTTON;
   if (style & WS_MINIMIZEBOX) parts[count++] = HTMINBUTTON;
-  if (win_bar) parts[count++] = HTMENU;
+  if (win_bar_of(w)) parts[count++] = HTMENU;
   return count;
 }
 static bool win_caption_resizes(win_window *w) { return GetWindowLongW(w->handle, GWL_STYLE) & WS_THICKFRAME && !IsZoomed(w->handle) && !w->full; }
@@ -144,11 +144,11 @@ static LRESULT CALLBACK win_caption_handle(HWND handle, UINT message, WPARAM wid
       w->held = 0;
       win_caption_draw(w);
       return 0;
-    case WM_APP: {   // the app's menu, under its button
-      int parts[4], count = win_caption_parts(w, parts), menu = win_bar;
+    case WM_APP: {   // the menu bar's menu, under its button
+      int parts[4], count = win_caption_parts(w, parts), menu = win_bar_of(w);
       if (!count || parts[count - 1] != HTMENU) return 0;
       Windows_Foundation_Point at = { zapp_width(w->number) - count * WIN_BUTTON_WIDTH, WIN_BUTTON_HEIGHT };
-      int32_t picked = win_menu_show(w, menu, at);
+      int32_t picked = win_menu_show(w, menu, at, -1);
       if (picked >= 0) PostMessageW(win_app, WM_APP, ZAPP_CHOSEN, MAKELPARAM(menu, picked));
       return 0;
     }
@@ -172,7 +172,7 @@ static inline void zapp_title_bar(int32_t window, int32_t kind) {
   }
   float width = zapp_width(window), height = zapp_height(window);
   w->title = kind;
-  w->top = (win_bar && !kind ? win_bar_height() : 0) + w->tools;
+  w->top = (win_bar_of(w) && !kind ? win_bar_height() : 0) + w->tools;
   RECT outer = win_outer(w, width, height);
   SetWindowPos(w->handle, NULL, 0, 0, outer.right - outer.left, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
   if (w->island || win_plain()) win_bar_open(w);

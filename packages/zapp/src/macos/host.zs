@@ -15,7 +15,7 @@ import { showProgress } from "./dockbar.zs";
 import { addFontFile } from "./font.zs";
 import { HotKeys } from "./hotkey.zs";
 import { launchedAtLogin, opensAtLogin, setOpensAtLogin } from "./login.zs";
-import { NativeMenu, buildMenu, installMenuBar } from "./menu.zs";
+import { NativeMenu, buildMenu, menuBar } from "./menu.zs";
 import { NotificationEvents, listen as listenToNotifications } from "./notification.zs";
 import { bundleResources } from "./page.zs";
 import { AppearanceWatch, appearance as currentAppearance, screens as allScreens, watchAppearance } from "./screen.zs";
@@ -25,7 +25,6 @@ import { MacWindow } from "./views.zs";
 
 @thread(main)
 export class MacHost implements Host {
-  private bar: Option<NativeMenu>;
   private events: Option<AppEvents>;
   private delegate: Option<objc.Adapter<WebKit.NSApplicationDelegate>>;   // NSApplication holds it weakly
   private notificationEvents: Option<NotificationEvents>;
@@ -44,7 +43,6 @@ export class MacHost implements Host {
   private restarts: boolean;     // it has begun
 
   constructor() {
-    this.bar = Option.none;
     this.events = Option.none;
     this.delegate = Option.none;
     this.notificationEvents = Option.none;
@@ -64,7 +62,8 @@ export class MacHost implements Host {
   }
 
   function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
-    this.bar = Option.some(installMenuBar(in menu, settle, quit));
+    let bar = menuBar();
+    bar.setApp(buildMenu(in menu, settle, quit));
   }
 
   function openWindow(inout this, in spec: WindowSpec): NativeWindow {

@@ -36,6 +36,18 @@ export function iconText(in source: ImageSource): String {
   return "";
 }
 
+// Shows what `iconText` gave in an image.
+@thread(main)
+internal function setIcon(image: gnome.GObject, in text: String): void {
+  if (!text.startsWith("/")) {
+    gnome.gtk_image_set_from_icon_name_or_null(image, text);
+    return;
+  }
+  const file = gnome.g_file_new_for_path(text);
+  const icon = gnome.g_file_icon_new(file);
+  gnome.gtk_image_set_from_gicon(image, icon);
+}
+
 function iconName(icon: Icon): String {
   return match (icon) {
     add => "list-add";
