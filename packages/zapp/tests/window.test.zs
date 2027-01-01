@@ -13,6 +13,7 @@ import { makeWebView, pageFolder } from "../src/macos/page.zs";
 import { storeId } from "../src/storage.zs";
 import { pageSpecOf } from "../src/view.zs";
 import { nsColor } from "../src/macos/color.zs";
+import { DividerLight } from "../src/macos/divider.zs";
 import { imageView, measureImage, nsImage } from "../src/macos/image.zs";
 import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
 import { watchAppearance } from "../src/macos/screen.zs";
@@ -2232,6 +2233,115 @@ test "a pane's limits set how far AppKit lets the user drag it and whether they 
   small.setPaneLimits(WindowPane.sidebar, PaneLimits({ minWidth: 0, maxWidth: 0, resizable: true, collapsible: true }));
   const item = paneItem(in small, 0);
   if (item != null) expect(item.minimumThickness).toEqual(120.0);
+}
+
+// The lights in `around`, from left to right.
+@thread(main)
+function lightsIn(around: WebKit.NSView): Array<DividerLight> {
+  let lights = Array<DividerLight>();
+  let index: usize = 0;
+  while (index < around.subviews.count) {
+    const view = around.subviews.objectAtIndex(index);
+    if (view instanceof DividerLight) lights.push(view);
+    index = index + 1;
+  }
+  return lights;
+}
+
+// Where a light's middle is.
+@thread(main)
+function middle(light: DividerLight): f64 {
+  return light.frame.origin.x + light.frame.size.width / 2;
+}
+
+// AppKit puts a view on whole pixels.
+@thread(main)
+function isAt(light: DividerLight, x: f64): boolean {
+  return middle(light) > x - 1 && middle(light) < x + 1;
+}
+
+@thread(main)
+test "a sidebar's divider lights over AppKit's own, which keeps the clicks, until the drag ends" {
+  const options = Window({ title: () => "", width: 900, height: 500, sidebar: Sidebar({ width: 200 }), inspector: Inspector(), content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  const controller = native.contentViewController;
+  expect(controller instanceof WebKit.NSSplitViewController).toEqual(true);
+  if (!(controller instanceof WebKit.NSSplitViewController)) return;
+  const around = controller.view;
+  expect(lightsIn(around).length).toEqual(usize(0));   // no color, no light
+  window.setPaneHighlight(WindowPane.sidebar, Color.accent);
+  window.setPaneHighlight(WindowPane.sidebar, Color.danger);
+  around.layoutSubtreeIfNeeded();
+  const lights = lightsIn(around);
+  expect(lights.length).toEqual(usize(1));
+  let light = lights[0];
+  expect(isAt(light, 200)).toEqual(true);
+  expect(light.frame.size.height).toEqual(around.bounds.size.height);
+  const under = around.hitTest(WebKit.NSMakePoint(200, 100));
+  expect(under == controller.splitView).toEqual(true);
+  const layer = light.layer;
+  if (layer != null) expect(layer.zPosition).toEqual(1.0);
+  expect(light.lit()).toEqual(false);
+  light.follow(true, false);
+  expect(light.lit()).toEqual(true);
+  light.follow(false, true);   // the pointer ran ahead of the drag
+  expect(light.lit()).toEqual(true);
+  light.follow(false, false);
+  expect(light.lit()).toEqual(false);
+  // It goes with the pane, and comes back unlit.
+  light.follow(true, false);
+  const sidebar = paneItem(in window, 0);
+  if (sidebar != null) sidebar.collapsed = true;
+  expect(light.hidden).toEqual(true);
+  if (sidebar != null) sidebar.collapsed = false;
+  expect(light.hidden).toEqual(false);
+  expect(light.lit()).toEqual(false);
+  // A pane that stops being resizable puts it out.
+  light.follow(true, false);
+  window.setPaneLimits(WindowPane.sidebar, PaneLimits({ minWidth: 0, maxWidth: 0, resizable: false, collapsible: true }));
+  expect(light.lit()).toEqual(false);
+  window.setPaneLimits(WindowPane.sidebar, PaneLimits({ minWidth: 0, maxWidth: 0, resizable: true, collapsible: true }));
+  expect(light.lit()).toEqual(true);
+  window.setPaneHighlight(WindowPane.inspector, Color.accent);
+  around.layoutSubtreeIfNeeded();
+  const both = lightsIn(around);
+  expect(both.length).toEqual(usize(2));
+  const inspector = paneItem(in window, 2);
+  if (inspector != null) {
+    const pane = inspector.viewController.view;
+    const edge = around.convertRect(pane.bounds, fromView: pane).origin.x;
+    expect(isAt(both[0], edge) || isAt(both[1], edge)).toEqual(true);
+  }
+}
+
+@thread(main)
+test "each of a split's dividers has a light, which follows a drag and a resize and isn't a pane" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const three = window.addSplit(window.content(), true, 100);
+  window.addPane(three, 200, move (): void => {});
+  window.addPane(three, 0, move (): void => {});
+  window.addPane(three, 0, move (): void => {});
+  window.setFrame(three, Frame({ x: 0, y: 0, width: 802, height: 200 }));
+  window.setDividerHighlight(three, Color.accent);
+  window.setDividerHighlight(three, Color.danger);
+  const split = viewAt(window, Array<usize>(0));
+  expect(split instanceof WebKit.NSSplitView).toEqual(true);
+  if (!(split instanceof WebKit.NSSplitView)) return;
+  expect(split.arrangedSubviews.count).toEqual(usize(3));
+  const lights = lightsIn(split);
+  expect(lights.length).toEqual(usize(2));
+  expect(`${middle(lights[0])} ${middle(lights[1])}`).toEqual("200.5 501.5");
+  split.setPosition(300, ofDividerAtIndex: 0);
+  expect(`${middle(lights[0])} ${middle(lights[1])}`).toEqual("300.5 501.5");
+  window.setFrame(three, Frame({ x: 0, y: 0, width: 1002, height: 300 }));
+  expect(middle(lights[0])).toEqual(300.5);
+  expect(middle(lights[1]) > 501.5).toEqual(true);
+  expect(lights[1].frame.size.height).toEqual(300.0);
+  expect(split.hitTest(WebKit.NSMakePoint(split.frame.origin.x + 300.5, split.frame.origin.y + 100)) == split).toEqual(true);
 }
 
 // An App over a RecordingHost, here for AppKit's run loop, where an ask

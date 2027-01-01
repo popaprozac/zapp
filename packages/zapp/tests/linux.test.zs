@@ -4,7 +4,7 @@
 import { expect } from "std/test";
 import { Accent, Adaptive, Color, Font, Rgb, SystemFont, TextStyle } from "../src/host.zs";
 import { Notification, NotificationAction } from "../src/platform.zs";
-import { accentLook, iconLook, textLook } from "../src/linux/look.zs";
+import { accentLook, dividerLook, iconLook, textLook } from "../src/linux/look.zs";
 import { languagesIn, regionIn } from "../src/linux/languages.zs";
 import { actionIn, busName, noticeOf, objectPath, plain, portalNotice, quoted, quotedList } from "../src/linux/notice.zs";
 import { badgeText, isCommand, keyCode, keyNamed } from "../src/linux/words.zs";
@@ -70,6 +70,12 @@ test "a theme's font is for text that names none, and its accent has a side for 
   const accent = Accent({ color: Adaptive({ light: black, dark: white }), on: Adaptive({ light: white, dark: black }) });
   expect(accentLook(in accent, false)).toEqual(":root{--accent-bg-color:rgba(0,0,0,1);--accent-fg-color:rgba(255,255,255,1);--accent-color:oklab(from rgba(0,0,0,1) var(--standalone-color-oklab));}");
   expect(accentLook(in accent, true)).toEqual(":root{--accent-bg-color:rgba(255,255,255,1);--accent-fg-color:rgba(0,0,0,1);--accent-color:oklab(from rgba(255,255,255,1) var(--standalone-color-oklab));}");
+}
+
+test "a divider lights in an area's accent, or in an adaptive color's side" {
+  const color = Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0, blue: 0 }), dark: Rgb({ red: 0, green: 0, blue: 1 }) }));
+  expect(dividerLook(Color.accent, false)).toEqual("zapp-lit|color: @accent_bg_color;");
+  expect(dividerLook(in color, true)).toEqual("zapp-lit|color: rgba(0,0,255,1);");
 }
 
 test "a dock's badge is a whole number" {

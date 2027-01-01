@@ -380,6 +380,8 @@ internal function loadRules(): void {
   let sheet = TextBuffer();
   sheet.append(all.accent);
   sheet.append(".zapp-line{background-image:linear-gradient(@borders,@borders);background-size:1px 100%;background-position:center;background-repeat:no-repeat;}");
+  // GTK keeps what was pressed active until the button comes up, wherever the pointer is.
+  sheet.append(".zapp-lit:hover:not(:disabled),.zapp-lit:active{background-image:linear-gradient(currentColor,currentColor);background-size:3px 100%;}");
   sheet.append(".zapp-list{background:transparent;}.zapp-list>row{padding:0 14px;min-height:0;border-radius:6px;}.zapp-table{background:transparent;}.zapp-table>listview>row>cell{padding:0 6px;min-height:0;}");
   sheet.append(".zapp-press:focus-visible>*{outline:2px solid alpha(var(--accent-color),0.6);outline-offset:1px;}");   // its box, which has the corners
   sheet.append(".zapp-area{padding:8px 0 0 8px;}.zapp-bare,.zapp-bare>text{min-height:0;padding:0;background:none;border:none;box-shadow:none;outline:none;}.zapp-bare:disabled{filter:none;}");

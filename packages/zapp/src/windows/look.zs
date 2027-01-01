@@ -85,6 +85,12 @@ export function buttonTint(kind: ButtonKind, in color: Color, dark: boolean): St
   }
 }
 
+// A divider's line while the pointer is on it or the user drags it: its
+// template in views.h shows it.
+export function dividerLook(in color: Color, dark: boolean): String {
+  return `<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Thumb">${setter("Background", paint(in color, dark))}</Style>`;
+}
+
 // App.theme's accent, in place of the user's, for the WinUI controls Zapp shows.
 // Each control has names of its own for it, and for what's on it: the brushes
 // they share keep the color they were first shown with. SystemAccentColor is

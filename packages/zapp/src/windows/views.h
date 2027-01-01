@@ -594,8 +594,13 @@ static const wchar_t *win_view_xaml(int32_t kind) {
     case ZAPP_GLYPH: return L"<TextBlock AutomationProperties.AccessibilityView=\"Raw\"/>";
     case ZAPP_SCROLL: return L"<ScrollViewer HorizontalScrollMode=\"Disabled\" HorizontalScrollBarVisibility=\"Disabled\" VerticalScrollBarVisibility=\"Auto\" VerticalContentAlignment=\"Top\"/>";
     case ZAPP_LIST: return L"<ListView SelectionMode=\"None\"><ListView.ItemTemplate><DataTemplate><Canvas/></DataTemplate></ListView.ItemTemplate></ListView>";
-    // A line in the middle of what can be dragged.
-    case ZAPP_DIVIDER: return L"<Thumb><Thumb.Template><ControlTemplate TargetType=\"Thumb\"><Grid Background=\"Transparent\"><Border Width=\"1\" HorizontalAlignment=\"Center\" Background=\"{ThemeResource DividerStrokeColorDefaultBrush}\"/></Grid></ControlTemplate></Thumb.Template></Thumb>";
+    // A line in the middle of what can be dragged, and over it a wider one in
+    // dividerLook's color, or none, under the pointer and through a drag.
+    case ZAPP_DIVIDER: return L"<Thumb><Thumb.Style><Style TargetType=\"Thumb\"><Setter Property=\"Background\" Value=\"Transparent\"/></Style></Thumb.Style><Thumb.Template><ControlTemplate TargetType=\"Thumb\"><Grid Background=\"Transparent\">"
+      L"<VisualStateManager.VisualStateGroups><VisualStateGroup x:Name=\"CommonStates\"><VisualState x:Name=\"Normal\"/>"
+      L"<VisualState x:Name=\"PointerOver\"><VisualState.Setters><Setter Target=\"Light.Opacity\" Value=\"1\"/></VisualState.Setters></VisualState>"
+      L"<VisualState x:Name=\"Pressed\"><VisualState.Setters><Setter Target=\"Light.Opacity\" Value=\"1\"/></VisualState.Setters></VisualState></VisualStateGroup></VisualStateManager.VisualStateGroups>"
+      L"<Border Width=\"1\" HorizontalAlignment=\"Center\" Background=\"{ThemeResource DividerStrokeColorDefaultBrush}\"/><Border x:Name=\"Light\" Width=\"3\" HorizontalAlignment=\"Center\" Opacity=\"0\" Background=\"{TemplateBinding Background}\"/></Grid></ControlTemplate></Thumb.Template></Thumb>";
     case ZAPP_DROP: return L"<Canvas AllowDrop=\"True\" Background=\"Transparent\"/>";
     // A button that draws nothing of its own but the ring around it when the
     // keyboard is on it.

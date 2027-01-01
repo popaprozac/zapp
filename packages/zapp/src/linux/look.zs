@@ -66,6 +66,12 @@ export function buttonTint(kind: ButtonKind, in color: Color, dark: boolean): St
   }
 }
 
+// A divider's while the pointer is on it or the user drags it: desk.zs draws
+// its line in the text color then.
+export function dividerLook(in color: Color, dark: boolean): String {
+  return `zapp-lit|color: ${paint(in color, dark)};`;
+}
+
 // App.theme's accent, for libadwaita's own controls: a rule by itself. The
 // shade for text and focus rings is worked out as libadwaita does its own.
 export function accentLook(in accent: Accent, dark: boolean): String {
