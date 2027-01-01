@@ -16,7 +16,7 @@ import { byteOf } from "../src/shared/color.zs";
 import { clickOn, partName } from "../src/shared/notice.zs";
 import { Edges, Inner, innerAt, isBehind, isNearRefresh, stillGoes } from "../src/windows/edges.zs";
 import { iconText } from "../src/windows/icons.zs";
-import { accentLook, boxLook, buttonLook, iconLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
+import { accentLook, boxLook, buttonLook, dividerLook, iconLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
 import { noticeOf } from "../src/windows/toast.zs";
 import { badgeText, keyCode } from "../src/windows/words.zs";
 
@@ -90,6 +90,12 @@ test "a text's style names Windows' own font and color" {
   const font = Font.text(TextStyle.headline);
   const color = Color.secondaryLabel;
   expect(textLook(in font, in color, false, "")).toEqual(`${opening}"TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>`);
+}
+
+test "a divider lights in an area's accent, or in an adaptive color's side" {
+  const color = Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0, blue: 0 }), dark: Rgb({ red: 0, green: 0, blue: 1 }) }));
+  expect(dividerLook(Color.accent, false)).toEqual(`${opening}"Thumb"><Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/></Style>`);
+  expect(dividerLook(in color, true)).toEqual(`${opening}"Thumb"><Setter Property="Background" Value="#FF0000FF"/></Style>`);
 }
 
 test "an exact color is written out, and an app's font name can't break the style" {

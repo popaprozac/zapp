@@ -25,7 +25,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { SharedPage } from "./page.zs";
-import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, eventText, fieldLook, fontFamily, headerHeight, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, setBehind, setThrough, shadowRise, sidebarIcon, textLook, zoomPage } from "./system.zs";
+import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, dividerLook, eventText, fieldLook, fontFamily, headerHeight, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, setBehind, setThrough, shadowRise, sidebarIcon, textLook, zoomPage } from "./system.zs";
 
 function isPressable(kind: i32): boolean {
   return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH || kind == names.ZAPP_PRESS_OPENS;
@@ -41,7 +41,7 @@ class View {
   font: Font;
   color: Color;
   button: ButtonKind;
-  tint: Option<Color>;  // a button's
+  tint: Option<Color>;  // a button's, or a divider's while it's lit
   icon: boolean;        // a button shows an icon or an image, not a title
   label: String;        // a toolbar button's or an image's, which a screen reader says
   scaling: Option<ImageScaling>;   // an image's
@@ -1122,8 +1122,11 @@ export class SharedWindow implements NativeWindow {
     const tint = copy view.tint;
     match (tint) {
       some(shade) => {
-        const colors = buttonTint(view.button, in shade, native.zapp_dark() != 0);
-        native.zapp_tint(this.window, i32(index), colors);
+        if (view.kind == names.ZAPP_DIVIDER) look = dividerLook(in shade, native.zapp_dark() != 0);
+        else {
+          const colors = buttonTint(view.button, in shade, native.zapp_dark() != 0);
+          native.zapp_tint(this.window, i32(index), colors);
+        }
       }
       none => {
         if (view.kind == names.ZAPP_BUTTON && isPlain(view.button)) {
@@ -1281,6 +1284,30 @@ export class SharedWindow implements NativeWindow {
       this.enableToggles();
       native.zapp_again(this.window);
     }
+  }
+
+  function setPaneHighlight(pane: WindowPane, in color: Color): void {
+    for (const kept of this.panes) {
+      if (kept.sidebar == isSidebar(pane)) this.lightDivider(kept.divider, in color);
+    }
+  }
+
+  function setDividerHighlight(split: ViewId, in color: Color): void {
+    const around = this.views[split.index].split;
+    match (around) {
+      some(panes) => {
+        for (const divider of panes.dividers) {
+          this.lightDivider(divider, in color);
+        }
+      }
+      none => {}
+    }
+  }
+
+  private function lightDivider(index: usize, in color: Color): void {
+    let divider = this.views[index];
+    divider.tint = Option.some(copy color);
+    this.style(index);
   }
 
   function setButtonEnabled(button: WindowButton, enabled: boolean): void {

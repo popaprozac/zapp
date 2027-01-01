@@ -1967,6 +1967,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     some(pane) => {
       tree.mountWindowPane(WindowPane.sidebar, in pane.children, pane.style, pane.contextMenu);
       tree.bindPaneLimits(WindowPane.sidebar, pane.minWidth, pane.maxWidth, pane.resizable, pane.collapsible);
+      tree.bindPaneHighlight(WindowPane.sidebar, pane.dividerHighlight);
       sidebarOpen = pane.open;
     }
     none => {}
@@ -1976,6 +1977,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     some(pane) => {
       tree.mountWindowPane(WindowPane.inspector, in pane.children, pane.style, pane.contextMenu);
       tree.bindPaneLimits(WindowPane.inspector, pane.minWidth, pane.maxWidth, pane.resizable, pane.collapsible);
+      tree.bindPaneHighlight(WindowPane.inspector, pane.dividerHighlight);
       inspectorOpen = pane.open;
     }
     none => {}

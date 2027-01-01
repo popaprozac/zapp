@@ -459,6 +459,18 @@ export class WindowTree {
     }), move (tree: WindowTree, limits: PaneLimits): void => tree.native.setPaneLimits(pane, limits));
   }
 
+  function bindPaneHighlight(inout this, pane: WindowPane, highlight: Option<@thread(main) () => Color throws NotReady>): void {
+    match (highlight) {
+      some(color) => this.bindProp(this.themed(color, false), move (tree: WindowTree, value: Color): void => tree.native.setPaneHighlight(pane, in value));
+      none => {}
+    }
+  }
+
+  // Once the split has its panes.
+  function bindDividerHighlight(inout this, split: ViewId, color: @thread(main) () => Color throws NotReady): void {
+    this.bindProp(this.themed(color, false), move (tree: WindowTree, value: Color): void => tree.native.setDividerHighlight(split, in value));
+  }
+
   // Gives the window its toolbar. A button presses and settles; a search
   // field's value is two-way, like a text field's.
   function mountToolbar(inout this, in toolbar: Toolbar): void {

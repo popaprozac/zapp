@@ -654,6 +654,9 @@ export trait NativeWindow {
   function windowPane(inout this, pane: WindowPane, resized: @thread(main) () => void): ViewId;
   function setPaneShown(pane: WindowPane, shown: boolean): void;
   function setPaneLimits(pane: WindowPane, limits: PaneLimits): void;
+  // The pane's divider in this color while the user can drag it there: with
+  // the pointer on it, and until they let go of it.
+  function setPaneHighlight(pane: WindowPane, in color: Color): void;
   // Whether the user can close, minimize or zoom the window: the button, its
   // menu command and key. The app's own calls still can, except that a window
   // the user can't zoom doesn't go full screen.
@@ -735,6 +738,8 @@ export trait NativeWindow {
   // A pane `width` wide in `split`, laid out on its own: `resized` after its
   // size changes.
   function addPane(inout this, split: ViewId, width: f32, resized: @thread(main) () => void): ViewId;
+  // As setPaneHighlight, for each divider of a split that has its panes.
+  function setDividerHighlight(split: ViewId, in color: Color): void;
   // A tab view: `selected` with the index of each tab the user selects, not
   // the ones setSelection selects.
   function addTabs(inout this, parent: ViewId, selected: @thread(main) (index: usize) => void): ViewId;

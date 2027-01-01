@@ -9,7 +9,7 @@ import { NotReady, Signal } from "signals";
 import { View } from "../src/mount.zs";
 import { Button, Column, Each, Loading, Overlay, Popover, Row, Show, Spacer, Text, WebView } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
-import { Animation, Appearance, Box, Curve, Edge, Enter, ImageSource, Locale, Screen, WindowBackground, WindowState } from "../src/host.zs";
+import { Animation, Appearance, Box, Color, Curve, Edge, Enter, ImageSource, Locale, Screen, WindowBackground, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, languages, memo, region, schedule, setting, signal, watch } from "../src/zapp.zs";
@@ -833,6 +833,24 @@ function startRefresh(status: Signal<String>): void {
     await delay(10);
     status.set("loaded");
   });
+}
+
+@thread(main)
+test "a pane's divider highlight follows its signal, and a pane without one asks for none" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const warns = rt.signal(false);
+  const sidebar = Sidebar({ dividerHighlight: move () => warns.get() ? Color.danger : Color.accent });
+  const content: View = Text({ value: () => "Main" });
+  app.open(Window({ title: () => "Main", sidebar: sidebar, inspector: Inspector(), content: content }));
+  const opened = log.take();
+  expect(opened.contains("sidebar highlight accent")).toEqual(true);
+  expect(opened.contains("inspector highlight")).toEqual(false);
+  warns.set(true);
+  rt.flush();
+  expect(log.take()).toEqual("sidebar highlight danger");
 }
 
 @thread(main)

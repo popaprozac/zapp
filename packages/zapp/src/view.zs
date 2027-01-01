@@ -3189,6 +3189,9 @@ export struct Split implements View {
   // No pane gets narrower than this, by a drag or as the split resizes. A
   // split too narrow for that gives its panes equal widths.
   minPaneWidth: f32 = 0;
+  // A divider in this color while the pointer is on it or the user drags it.
+  // Unset, it looks the same as ever.
+  dividerHighlight?: @thread(main) () => Color throws NotReady;
 
   // Panes without a width start at 0 and share what's left.
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -3210,6 +3213,10 @@ export struct Split implements View {
       }
       tree.mountPane(in this.panes[index], splitView, width);
       index = index + 1;
+    }
+    match (this.dividerHighlight) {
+      some(color) => tree.bindDividerHighlight(splitView, color);
+      none => {}
     }
     return node;
   }

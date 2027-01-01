@@ -19,6 +19,7 @@ import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Fo
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
+import { DividerLight, lightDividers, lightPane, placeLights } from "./divider.zs";
 import { inFamily, nsFont, symbolConfiguration } from "./font.zs";
 import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
 import { MenuItem, Shortcut } from "../menu.zs";
@@ -84,6 +85,9 @@ export class MacWindow implements NativeWindow {
   private sidebarFloor: f64;
   private inspectorStart: f64;
   private inspectorFloor: f64;
+  // Each pane's divider's, once it has a color.
+  private sidebarLight: DividerLight | null;
+  private inspectorLight: DividerLight | null;
   private toolbar: Option<NativeToolbar>;
   private shortcuts: Option<ShortcutMenu>;   // the window's shortcuts, which it holds weakly
   private keys: KeyHandlers;
@@ -106,6 +110,8 @@ export class MacWindow implements NativeWindow {
     this.sidebarFloor = -1;
     this.inspectorStart = f64(spec.inspectorWidth);
     this.inspectorFloor = -1;
+    this.sidebarLight = null;
+    this.inspectorLight = null;
     this.toolbar = Option.none;
     this.shortcuts = Option.none;
     this.keys = new KeyHandlers({ window: this.window, shortcuts: Option.none, handlers: Array<KeyHandler>(), monitor: null });
@@ -317,11 +323,55 @@ export class MacWindow implements NativeWindow {
       const width = item.collapsed || shown <= 0 ? start : shown;
       item.minimumThickness = width;
       item.maximumThickness = width;
+      this.showLight(pane);
       return;
     }
     // AppKit's minimum, unless the pane starts narrower.
     item.minimumThickness = limits.minWidth > 0 ? f64(limits.minWidth) : (floor > start ? start : floor);
     item.maximumThickness = limits.maxWidth > 0 ? f64(limits.maxWidth) : -1;
+    this.showLight(pane);
+  }
+
+  private function lightOf(pane: WindowPane): DividerLight | null {
+    match (pane) {
+      sidebar => return this.sidebarLight;
+      inspector => return this.inspectorLight;
+    }
+  }
+
+  // Lit or not, by what the pane's limits are now.
+  private function showLight(pane: WindowPane): void {
+    let light = this.lightOf(pane);
+    if (light != null) light.refresh();
+  }
+
+  function setPaneHighlight(pane: WindowPane, in color: Color): void {
+    let light = this.lightOf(pane);
+    if (light == null) {
+      const controller = this.window.contentViewController;
+      if (!(controller instanceof WebKit.NSSplitViewController)) return;
+      let native = this;
+      match (pane) {
+        sidebar => {
+          const item = this.sidebarItem;
+          if (item == null) return;
+          light = lightPane(controller, item, item.viewController.view.trailingAnchor);
+          native.sidebarLight = light;
+        }
+        inspector => {
+          const item = this.inspectorItem;
+          if (item == null) return;
+          light = lightPane(controller, item, item.viewController.view.leadingAnchor);
+          native.inspectorLight = light;
+        }
+      }
+    }
+    if (light != null) light.setColor(nsColor(in color));
+  }
+
+  function setDividerHighlight(split: ViewId, in color: Color): void {
+    const native = this.views[split.index];
+    if (native instanceof WebKit.NSSplitView) lightDividers(native, nsColor(in color));
   }
 
   // Close and minimize are style mask bits, which AppKit's buttons, menu
@@ -838,12 +888,10 @@ export class MacWindow implements NativeWindow {
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean, minPaneWidth: f32): ViewId {
     const split = new SplitView(holdsFirst, f64(minPaneWidth));
     const id = this.add(parent, split, false);
-    if (minPaneWidth > 0) {
-      const limits = new SplitLimits({ minPaneWidth: f64(minPaneWidth) });
-      const delegate = objc.adapt<WebKit.NSSplitViewDelegate>(limits);
-      split.delegate = delegate;
-      this.splits.push(new Kept<SplitLimitsParts>({ view: id.index, item: new SplitLimitsParts({ limits: limits, delegate: delegate }) }));
-    }
+    const limits = new SplitLimits({ minPaneWidth: f64(minPaneWidth) });
+    const delegate = objc.adapt<WebKit.NSSplitViewDelegate>(limits);
+    split.delegate = delegate;
+    this.splits.push(new Kept<SplitLimitsParts>({ view: id.index, item: new SplitLimitsParts({ limits: limits, delegate: delegate }) }));
     return id;
   }
 
@@ -1092,7 +1140,8 @@ export class MacWindow implements NativeWindow {
   function addPane(inout this, split: ViewId, width: f32, resized: @thread(main) () => void): ViewId {
     let pane = new HostView(WebKit.NSMakeRect(0, 0, f64(width), 0));
     // Not add(): the split takes the pane's first width from the frame it starts at.
-    this.views[split.index].addSubview(pane);
+    const around = this.views[split.index];
+    if (around instanceof WebKit.NSSplitView) around.addArrangedSubview(pane);
     const id = this.register(split, pane, false);
     pane.listen(this.keep(id.index, resized));
     return id;
@@ -2999,21 +3048,26 @@ internal function materialOf(in background: WindowBackground): Option<WebKit.NSV
 // What a split has for its panes, without its dividers.
 @thread(main)
 function paneRoom(split: WebKit.NSSplitView): f64 {
-  return split.bounds.size.width - split.dividerThickness * (f64(split.subviews.count) - 1);
+  return split.bounds.size.width - split.dividerThickness * (f64(split.arrangedSubviews.count) - 1);
 }
 
 // How far AppKit lets the user drag each divider: up to the least width of the
-// pane on either side.
+// pane on either side. Each divider's light follows it.
 @thread(main)
 class SplitLimits implements WebKit.NSSplitViewDelegate {
   minPaneWidth: f64;
 
   function leftmost(in split: WebKit.NSSplitView, proposed: f64, divider: isize): f64 as "splitView:constrainMinCoordinate:ofSubviewAt:" {
-    return proposed + paneFloor(this.minPaneWidth, paneRoom(split), split.subviews.count);
+    return proposed + paneFloor(this.minPaneWidth, paneRoom(split), split.arrangedSubviews.count);
   }
 
   function rightmost(in split: WebKit.NSSplitView, proposed: f64, divider: isize): f64 as "splitView:constrainMaxCoordinate:ofSubviewAt:" {
-    return proposed - paneFloor(this.minPaneWidth, paneRoom(split), split.subviews.count);
+    return proposed - paneFloor(this.minPaneWidth, paneRoom(split), split.arrangedSubviews.count);
+  }
+
+  function moved(in told: WebKit.NSNotification): void as "splitViewDidResizeSubviews:" {
+    const split = told.object;
+    if (split instanceof WebKit.NSSplitView) placeLights(split);
   }
 }
 
@@ -3037,10 +3091,11 @@ class SplitView extends WebKit.NSSplitView {
     this.minPaneWidth = minPaneWidth;
     this.vertical = true;
     this.dividerStyle = WebKit.NSSplitViewDividerStyleThin;
+    this.arrangesAllSubviews = false;   // a divider's light isn't a pane
   }
 
   override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {
-    const panes = this.subviews;
+    const panes = this.arrangedSubviews;
     let before = Array<f64>();
     let index: usize = 0;
     while (index < panes.count) {
@@ -3058,6 +3113,7 @@ class SplitView extends WebKit.NSSplitView {
       x = x + widths[index] + this.dividerThickness;
       index = index + 1;
     }
+    placeLights(this);
   }
 }
 

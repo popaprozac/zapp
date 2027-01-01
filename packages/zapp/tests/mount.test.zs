@@ -509,6 +509,15 @@ test "a split's first pane holds firstWidth; other panes start at 0" {
 }
 
 @thread(main)
+test "a split's dividers get their highlight once the split has its panes" {
+  const lit: View = Split({ dividerHighlight: () => Color.accent, panes: Array<View>(Column(), Column()) });
+  let log = new Log({ lines: Array<String>() });
+  const rt = new Runtime(RuntimeOptions());
+  const tree = mount(new RecordingWindow(log, 400, 300), rt, in lit, (): void => {});
+  expect(log.take().contains("container 5 in 4\ndivider highlight 1 = accent")).toEqual(true);
+}
+
+@thread(main)
 test "a shown child mounts in its parent's stack; hidden, its views go and its effects stop" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);

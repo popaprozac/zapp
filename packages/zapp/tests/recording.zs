@@ -1247,6 +1247,14 @@ export class RecordingWindow implements NativeWindow {
     this.record(`${paneName(pane)} limits ${resizes}${hides}`);
   }
 
+  function setPaneHighlight(pane: WindowPane, in color: Color): void {
+    this.record(`${paneName(pane)} highlight ${colorName(in color)}`);
+  }
+
+  function setDividerHighlight(split: ViewId, in color: Color): void {
+    this.record(`divider highlight ${split.index} = ${colorName(in color)}`);
+  }
+
   function openPopover(inout this, anchor: ViewId, edge: PopoverEdge, closed: @thread(main) () => void): ViewId {
     const content = this.add(anchor);
     this.hooks.push(Hook({ event: "dismiss", view: content.index, run: closed }));

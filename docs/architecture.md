@@ -896,10 +896,17 @@ opens in the screen's top left corner.
   - `collapsible: false` stops the user hiding it, by its toggle or by
     dragging; `open` still can.
   - The limits are closures, so they follow the signals they read.
+  - `dividerHighlight` is the color the pane's divider lights in, 3 points
+    wide, while the pointer is on it and until the user lets go of it, also
+    when the pointer runs ahead of a pane at its limit. Unset, the divider
+    looks the same as ever, and one the user can't drag never lights. On macOS
+    AppKit goes on drawing and dragging the divider: the light is a view of
+    Zapp's own, whose place below the panes leaves AppKit the clicks and whose
+    layer shows above them.
 
   ```zx
   <Window title="Notes" toolbar={toolbar}>
-    <Sidebar open={sidebarOpen} minWidth={180} maxWidth={320}>
+    <Sidebar open={sidebarOpen} minWidth={180} maxWidth={320} dividerHighlight={Color.accent}>
       <NoteFolders />
     </Sidebar>
     <NoteEditor />
@@ -1918,6 +1925,7 @@ opens in the screen's top left corner.
   the least width of every pane, for a drag and for a resize, where a pane at
   it stays while the others give way. A split too narrow for that gives its
   panes equal widths. Unset, a divider can drag a pane out of sight.
+  `dividerHighlight` lights a split's dividers as it does a sidebar's.
 - After each callback Zapp dispatches (a button action, a text edit, Return
   in a field, `open`, `run`), it runs `rt.flush()` and lays out every window.
   A resize lays out synchronously. On Windows, where WinUI draws a frame after
