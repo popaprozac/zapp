@@ -169,7 +169,7 @@ static bool win_classic_heard(win_window *w, UINT message, WPARAM wide, LPARAM l
     }
     // A page is in another process, and would get the menu's keys.
     case WM_ENTERMENULOOP: if (GetFocus() != w->handle) SetFocus(w->handle); return false;
-    case WM_EXITMENULOOP: if (w->acting >= 0 && GetForegroundWindow() == w->handle) zapp_focus(w->number, w->acting, 1); return false;
+    case WM_EXITMENULOOP: if (w->acting >= 0 && GetForegroundWindow() == w->handle) win_focus_give(w, w->acting); return false;
     // As the mouse goes from the bar into a page, Windows has the title it was
     // on drawn with nowhere to draw, so the title would stay lit.
     case WM_NCMOUSELEAVE: if (GetMenu(w->handle)) DrawMenuBar(w->handle); return false;

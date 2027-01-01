@@ -776,6 +776,15 @@ static bool win_element_focus(win_view *v) {
   return took;
 }
 
+static void win_select_all(win_view *v) {
+  ITextBox *field = WIN_AS(ITextBox, v->element);
+  IPasswordBox *hidden = WIN_AS(IPasswordBox, v->element);
+  if (field) field->v->SelectAll(field);
+  if (hidden) hidden->v->SelectAll(hidden);
+  win_release(hidden);
+  win_release(field);
+}
+
 // A text's or a field's text, a button's title, or an icon.
 static inline void zapp_text(int32_t window, int32_t view, const char *text) {
   win_view *v = win_at(win_find(window), view);

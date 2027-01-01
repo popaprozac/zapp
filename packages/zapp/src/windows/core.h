@@ -186,6 +186,7 @@ static bool win_web_focused(win_view *v);
 static bool win_web_ready(win_view *v);
 static void win_web_focus(win_view *v);
 static void win_hear_loaded(win_window *w, int32_t view);
+static void win_focus_give(win_window *w, int32_t view);
 static inline void zapp_focus(int32_t window, int32_t view, int32_t on);
 typedef struct win_dialog win_dialog;
 typedef struct win_drop_note win_drop_note;
@@ -1083,16 +1084,10 @@ static inline int32_t zapp_focused(int32_t window, int32_t view) {
   for (int32_t at = in; at >= 0; at = w->views[at].parent) if (at == view) return 1;
   return 0;
 }
-static inline void zapp_focus(int32_t window, int32_t view, int32_t on) {
-  win_window *w = win_find(window);
+// Without touching a field's selection, as focus goes back to where it was.
+static void win_focus_give(win_window *w, int32_t view) {
   win_view *v = win_at(w, view);
   if (!v) return;
-  if (!on) {
-    w->wants = -1;
-    w->had = w->handle;
-    SetFocus(w->handle);
-    return;
-  }
   int32_t in = win_island_focus(w);
   if (in >= 0) w->acting = in;   // from which the user may yet move on
   // A page takes it later, a control only once it's on screen, and the call
@@ -1103,4 +1098,17 @@ static inline void zapp_focus(int32_t window, int32_t view, int32_t on) {
     if (win_web_ready(v)) win_web_focus(v);
   } else if (win_waits(v)) win_hear_loaded(w, view);
   else if (!win_element_focus(v) || win_island_focus(w) >= 0) w->wants = -1;
+}
+static inline void zapp_focus(int32_t window, int32_t view, int32_t on) {
+  win_window *w = win_find(window);
+  win_view *v = win_at(w, view);
+  if (!v) return;
+  if (!on) {
+    w->wants = -1;
+    w->had = w->handle;
+    SetFocus(w->handle);
+    return;
+  }
+  win_focus_give(w, view);
+  if (v->kind == ZAPP_FIELD || v->kind == ZAPP_PASSWORD) win_select_all(v);   // as AppKit and GTK do
 }
