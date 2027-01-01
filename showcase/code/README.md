@@ -14,9 +14,9 @@ sidebar and the page all follow the same state.
   tabs, without those whose file is gone.
 - **Find and replace** in a bar over the text, also with regular expressions. It
   counts the matches and goes to the nearest one while you type.
-- **Search the folder** in the field over its tree. The lines found take the tree's
-  place while you type, and a click or Return goes to one. Escape brings the tree
-  back.
+- **Search the folder** with the sidebar's second button. A click or Return on a
+  line goes to it. Escape or the first button brings the tree back, and the search
+  is still there the next time.
 - **Edit** with several cursors, fold what you don't need to see, and press Tab to
   take a suggestion. Suggestions are words from the file itself.
 - **Save** with Command-S. An orange dot marks a file that isn't saved, and undoing
@@ -106,8 +106,9 @@ the window comes to the front.
 - A line that's clicked goes to the page on the `spot` signal: the file, the line,
   and what to select. The page goes there once it shows that file.
 
-While the results show, the tree has no height but is still there, so it comes
-back scrolled to where it was.
+The tree and the search take turns in the sidebar. The one that doesn't show has
+no height but is still there, so it comes back scrolled to where it was. While the
+search doesn't show, nothing runs it again until it does.
 
 On an M4 Pro, results in this repository's 700 files show 15 to 50 ms after a key
 press. Looking through 5,000 files with 246 MB takes 130 ms, and about 300 ms the
