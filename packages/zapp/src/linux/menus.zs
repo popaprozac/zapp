@@ -5,8 +5,10 @@
 
 import math from "std/math";
 import names from "../shared/names.h";
+import { appImage } from "./app.zs";
 import { LinuxItem, LinuxMenu, LinuxWindow, desk, later, tell, viewAt, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
+import { setIcon } from "./icons.zs";
 
 internal function menuAt(number: i32): Option<LinuxMenu> {
   const all = desk();
@@ -37,18 +39,56 @@ export function zapp_menu_add(number: i32, parent: i32, kind: i32, in title: Str
   match (menuAt(number)) {
     some(found) => {
       let menu = found;
-      menu.items.push(new LinuxItem({ kind: kind, parent: parent, title: copy title, flags: flags, key: 0, modifiers: 0, standard: false }));
+      menu.items.push(new LinuxItem({ kind: kind, parent: parent, title: copy title, flags: flags, key: 0, modifiers: 0, standard: false, icon: "", picture: null, tip: "" }));
       return i32(menu.items.length) - 1;
     }
     none => return -1;
   }
 }
 
-export function zapp_menu_keys(number: i32, item: i32, in shown: String, key: i32, modifiers: i32): void {
+function itemAt(number: i32, item: i32): Option<LinuxItem> {
   match (menuAt(number)) {
     some(menu) => {
-      if (item < 0 || usize(item) >= menu.items.length) return;
-      let own = menu.items[usize(item)];
+      if (item < 0 || usize(item) >= menu.items.length) return Option.none;
+      const own = menu.items[usize(item)];
+      return Option.some(own);
+    }
+    none => return Option.none;
+  }
+}
+
+export function zapp_menu_icon(number: i32, item: i32, glyph: i32, in icon: String): i32 {
+  match (itemAt(number, item)) {
+    some(found) => {
+      let own = found;
+      own.icon = "";
+      own.picture = null;
+      if (glyph != 0) {
+        own.icon = copy icon;
+        return 1;
+      }
+      const picture = appImage(icon);
+      own.picture = picture;
+      return picture != null ? 1 : 0;
+    }
+    none => return 1;
+  }
+}
+
+export function zapp_menu_tip(number: i32, item: i32, in tip: String): void {
+  match (itemAt(number, item)) {
+    some(found) => {
+      let own = found;
+      own.tip = copy tip;
+    }
+    none => {}
+  }
+}
+
+export function zapp_menu_keys(number: i32, item: i32, in shown: String, key: i32, modifiers: i32): void {
+  match (itemAt(number, item)) {
+    some(found) => {
+      let own = found;
       own.key = key;
       own.modifiers = modifiers;
       if (key != 0) return;
@@ -127,7 +167,9 @@ function fill(number: i32, in menu: LinuxMenu, parent: i32, in actions: gnome.GO
         part = gnome.g_menu_new();
       } else if (item.kind == names.ZAPP_SUBMENU) {
         const under = fill(number, in menu, place, in actions, ask);
-        gnome.g_menu_append_submenu_or_null(part, item.title, under);
+        const made = gnome.g_menu_item_new_submenu(item.title, under);
+        mark(in made, place);
+        gnome.g_menu_append_item(part, made);
       } else {
         addItem(number, place, item, in part, in actions, ask);
       }
@@ -153,7 +195,12 @@ function addItem(menu: i32, place: i32, item: LinuxItem, in part: gnome.GObject,
   if (ask) asked(menu, place, item);
   if ((item.flags & names.ZAPP_ITEM_HIDDEN) != 0) return;
   const name = `i${place}`;
-  const action = if ((item.flags & names.ZAPP_ITEM_CHECKS) != 0) {
+  const radio = (item.flags & names.ZAPP_ITEM_RADIO) != 0;
+  const action = if (radio) {   // GTK draws one for an action with a text, chosen while that is the item's
+    const now = gnome.g_variant_new_string((item.flags & names.ZAPP_ITEM_CHECKED) != 0 ? "on" : "off");
+    const text = gnome.g_variant_get_type(now);
+    select gnome.g_simple_action_new_stateful(name, text, now);
+  } else if ((item.flags & names.ZAPP_ITEM_CHECKS) != 0) {
     const checked = gnome.g_variant_new_boolean((item.flags & names.ZAPP_ITEM_CHECKED) != 0 ? 1 : 0);
     select gnome.g_simple_action_new_stateful(name, null, checked);
   } else {
@@ -163,6 +210,11 @@ function addItem(menu: i32, place: i32, item: LinuxItem, in part: gnome.GObject,
   gnome.g_simple_action_on_activate(action, move (self, value) => chosen(menu, place));
   gnome.g_action_map_add_action(actions, action);
   const made = gnome.g_menu_item_new(item.title, `m.${name}`);
+  mark(in made, place);
+  if (radio) {
+    const wanted = gnome.g_variant_new_string("on");
+    gnome.g_menu_item_set_action_and_target_value(made, `m.${name}`, wanted);
+  }
   if (item.key != 0) {
     const keys = gnome.gtk_accelerator_name(u32(item.key), stateOf(item.modifiers));
     const text = String.from(keys);
@@ -170,6 +222,59 @@ function addItem(menu: i32, place: i32, item: LinuxItem, in part: gnome.GObject,
     gnome.g_menu_item_set_attribute_value(made, "accel", shown);
   }
   gnome.g_menu_append_item(part, made);
+}
+
+// GTK hides the icon of an item that has a title, and has no hints. So the
+// icon it gets only says which item it is, for `dressItems`: a file's, named
+// by the item's place.
+function mark(in made: gnome.GObject, place: i32): void {
+  const file = gnome.g_file_new_for_path(`/${place}`);
+  const icon = gnome.g_file_icon_new(file);
+  gnome.g_menu_item_set_icon(made, icon);
+}
+
+// Gives the items GTK made under `under` their icons and hints.
+function dressItems(menu: LinuxMenu, in under: gnome.GObject): void {
+  let child = gnome.gtk_widget_get_first_child(under);
+  while (true) {
+    const own = child;
+    if (own == null) return;
+    if (String.from(gnome.gtk_widget_get_css_name(own)) == "image") {
+      const icon = gnome.gtk_image_get_gicon(own);
+      if (icon != null) {
+        const path = gnome.g_file_peek_path(gnome.g_file_icon_get_file(icon));
+        if (path != null) dressItem(menu, String.from(path), copy own, in under);
+      }
+    } else {
+      dressItems(menu, in own);
+    }
+    child = gnome.gtk_widget_get_next_sibling(own);
+  }
+}
+
+function dressItem(menu: LinuxMenu, mark: String, image: gnome.GObject, in row: gnome.GObject): void {
+  let index: usize = 0;
+  while (index < menu.items.length && mark != `/${index}`) {
+    index = index + 1;
+  }
+  if (index == menu.items.length) return;
+  const item = menu.items[index];
+  if (item.tip != "") gnome.gtk_widget_set_tooltip_text_or_null(row, item.tip);
+  const picture = item.picture;
+  const icon = copy item.icon;
+  if (picture != null) gnome.gtk_image_set_from_paintable(image, picture);
+  else setIcon(image, in icon);
+  // Without an icon of its own, it still has room for one beside those that do.
+  if (!hasIcons(menu, item.parent)) return;
+  gnome.gtk_widget_set_margin_end(image, 6);
+  gnome.gtk_widget_set_visible(image, 1);
+}
+
+function hasIcons(menu: LinuxMenu, parent: i32): boolean {
+  for (const item of menu.items) {
+    if (item.parent == parent && (item.flags & names.ZAPP_ITEM_HIDDEN) == 0 && (item.icon != "" || item.picture != null)) return true;
+  }
+  return false;
 }
 
 function popoverOf(number: i32, ask: boolean): gnome.GObject {
@@ -180,15 +285,27 @@ function popoverOf(number: i32, ask: boolean): gnome.GObject {
   };
   const popover = gnome.gtk_popover_menu_new_from_model(model);
   gnome.gtk_widget_insert_action_group(popover, "m", actions);
+  match (menuAt(number)) {
+    some(menu) => gnome.gtk_widget_on_map(popover, move (self) => dressItems(menu, in self));   // GTK hides them again up to then
+    none => {}
+  }
   return popover;
 }
 
-// The title bar's button, which every window has while there is a menu bar.
+// The menu of the window's title bar, or 0.
+function barOf(number: i32): i32 {
+  match (windowAt(number)) {
+    some(window) => return window.menu == 0 ? desk().bar : window.menu < 0 ? 0 : window.menu;
+    none => return 0;
+  }
+}
+
+// The title bar's button, which a window has while it has a menu bar.
 internal function showBar(number: i32): void {
   match (windowAt(number)) {
     some(found) => {
       let window = found;
-      const wanted = desk().bar != 0;
+      const wanted = barOf(number) != 0;
       const bar = copy window.bar;
       match (bar) {
         some(button) => {
@@ -204,7 +321,7 @@ internal function showBar(number: i32): void {
           gnome.gtk_menu_button_set_primary(button, 1);   // F10 opens it
           gnome.gtk_widget_set_tooltip_text_or_null(button, "Main Menu");
           gnome.gtk_menu_button_set_create_popup_func(button, move (self) => {
-            const popover = popoverOf(desk().bar, true);
+            const popover = popoverOf(barOf(number), true);
             gnome.gtk_menu_button_set_popover(self, popover);
           });
           if (window.top == names.ZAPP_TITLED) gnome.adw_header_bar_pack_end(window.header, button);
@@ -218,7 +335,16 @@ internal function showBar(number: i32): void {
   }
 }
 
-export function zapp_menu_bar(menu: i32): void {
+export function zapp_menu_bar(window: i32, menu: i32): void {
+  match (windowAt(window)) {
+    some(found) => {
+      let own = found;
+      own.menu = menu == 0 ? -1 : menu;
+      showBar(window);
+      return;
+    }
+    none => {}
+  }
   let all = desk();
   all.bar = menu;
   let number: i32 = 1;
@@ -228,10 +354,10 @@ export function zapp_menu_bar(menu: i32): void {
   }
 }
 
-// Whether the key ran an item of the menu bar. Before what has the keyboard gets
+// Whether the key ran an item of the window's menu bar. Before what has the keyboard gets
 // it, only the app's own: Copy there and in the field would copy twice.
-internal function menuKey(key: i32, modifiers: i32, before: boolean): boolean {
-  const bar = desk().bar;
+internal function menuKey(window: i32, key: i32, modifiers: i32, before: boolean): boolean {
+  const bar = barOf(window);
   match (menuAt(bar)) {
     some(menu) => {
       let index: usize = 0;
@@ -246,10 +372,10 @@ internal function menuKey(key: i32, modifiers: i32, before: boolean): boolean {
   }
 }
 
-// Opens a menu at a point of `under`.
-function popUp(popover: gnome.GObject, in under: gnome.GObject, x: f64, y: f64): void {
+// Opens a menu at a point of `under`, or below this much of it from there.
+function popUp(popover: gnome.GObject, in under: gnome.GObject, x: f64, y: f64, width: i32 = 1, height: i32 = 1): void {
   gnome.gtk_widget_set_parent(popover, under);
-  gnome.gtk_popover_set_pointing_to(popover, gnome.GdkRectangle({ x: i32(math.floor(x)), y: i32(math.floor(y)), width: 1, height: 1 }));
+  gnome.gtk_popover_set_pointing_to(popover, gnome.GdkRectangle({ x: i32(math.floor(x)), y: i32(math.floor(y)), width: width, height: height }));
   gnome.gtk_popover_set_has_arrow(popover, 0);
   gnome.gtk_widget_set_halign(popover, gnome.GTK_ALIGN_START);
   gnome.gtk_popover_on_closed(popover, move (self) => {
@@ -273,6 +399,33 @@ internal function askMenu(window: i32, view: i32, x: f64, y: f64): boolean {
     none => {}
   }
   return true;
+}
+
+export function zapp_menu_open(menu: i32, number: i32, view: i32, placed: i32, x: f32, y: f32): void {
+  later(move () => openNow(menu, number, view, placed != 0, f64(x), f64(y)));
+}
+
+function openNow(menu: i32, number: i32, view: i32, placed: boolean, x: f64, y: f64): void {
+  if (isFree(menu)) return;
+  match (windowAt(number)) {
+    some(window) => {
+      if (!window.shown) return;
+      if (view < 0) {
+        const at = underPointer(in window);
+        popUp(popoverOf(menu, true), in window.root, at.x, at.y);
+        return;
+      }
+    }
+    none => return;
+  }
+  match (viewAt(number, view)) {
+    some(own) => {
+      let about;
+      if (placed) popUp(popoverOf(menu, true), in own.outer, x, y);
+      else if (gnome.gtk_widget_compute_bounds(own.outer, own.outer, out about) != 0) popUp(popoverOf(menu, true), in own.outer, f64(about.origin.x), f64(about.origin.y), i32(math.floor(about.size.width)), i32(math.floor(about.size.height)));   // (0, 0) is inside its padding
+    }
+    none => {}
+  }
 }
 
 struct Spot {

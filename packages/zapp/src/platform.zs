@@ -128,6 +128,9 @@ internal struct PageMenuItem {
   separator: boolean = false;
   enabled: boolean = true;
   checked: boolean = false;
+  radio: boolean = false;   // one of several: its mark says which is chosen
+  icon: String = "";        // an Icon's name; "" for none
+  tooltip: String = "";
   items: Array<PageMenuItem> = Array<PageMenuItem>();
 }
 

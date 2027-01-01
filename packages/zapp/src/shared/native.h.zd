@@ -50,6 +50,8 @@ declare module "native.h" {
   export function zapp_recent_forget(in path: _): _;
   export function zapp_menu_add(menu: _, parent: _, kind: _, in title: _, flags: _): _;
   export function zapp_menu_keys(menu: _, item: _, in shown: _, key: _, modifiers: _): _;
+  export function zapp_menu_icon(menu: _, item: _, glyph: _, in icon: _): _;
+  export function zapp_menu_tip(menu: _, item: _, in tip: _): _;
   export function zapp_menu_item(in title: _, flags: _): _;
   export function zapp_got(): _ {
     borrowed;

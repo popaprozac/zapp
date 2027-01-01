@@ -44,8 +44,8 @@ export class SharedHost implements Host {
     events.bar = isStandard(in menu) ? Option<SharedMenu>.none : Option.some(new SharedMenu(in menu.items, settle, quit));
     const bar = events.bar;
     match (bar) {
-      some(shown) => native.zapp_menu_bar(shown.number);
-      none => native.zapp_menu_bar(0);
+      some(shown) => native.zapp_menu_bar(0, shown.number);
+      none => native.zapp_menu_bar(0, 0);
     }
     match (before) {
       some(old) => old.dispose();

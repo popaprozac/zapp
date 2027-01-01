@@ -49,8 +49,9 @@ static HICON win_tray_make(DWORD *pixels, UINT size) {
   return win_icon_of(pixels, size);
 }
 // The character of Windows' icon font, Windows 10's where there's no Windows
-// 11's, as an icon this big. GDI draws it, so an app without WinUI has it too.
-static HICON win_tray_write(const wchar_t *letter, UINT size) {
+// 11's, this big: how much of each pixel it covers, as its alpha. GDI draws
+// it, so an app without WinUI has it too.
+static DWORD *win_letter(const wchar_t *letter, UINT size) {
   HDC screen = GetDC(NULL);
   HGDIOBJ plain = GetCurrentObject(screen, OBJ_FONT);
   HFONT font = NULL;
@@ -67,14 +68,11 @@ static HICON win_tray_write(const wchar_t *letter, UINT size) {
   ReleaseDC(NULL, screen);
   DWORD *pixels = win_ink(font, letter, size);
   for (size_t i = 0; i < (size_t)size * size; i++) pixels[i] <<= 24;   // as bright as it covers
-  HICON made = win_tray_make(pixels, size);
-  free(pixels);
   DeleteObject(font);
-  return made;
+  return pixels;
 }
-// The image, as an icon this big.
-static HICON win_tray_read(const wchar_t *shown, UINT size) {
-  char *path = win_narrow(shown);
+// The image in a square this big, or NULL: it can't be read.
+static DWORD *win_pixels(const char *path, UINT size) {
   IStream *bytes = NULL;
   IWICImagingFactory *images = NULL;
   IWICBitmapDecoder *file = NULL;
@@ -83,22 +81,24 @@ static HICON win_tray_read(const wchar_t *shown, UINT size) {
   IWICFormatConverter *colors = NULL;
   static const GUID bgra = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0f } };
   UINT width = 0, height = 0;
-  HICON made = NULL;
+  DWORD *pixels = NULL;
   CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)&images);
   if (images && SUCCEEDED(win_image_file(path, &bytes))) images->lpVtbl->CreateDecoderFromStream(images, bytes, NULL, WICDecodeMetadataCacheOnDemand, &file);
   if (file) file->lpVtbl->GetFrame(file, 0, &frame);
   if (frame) frame->lpVtbl->GetSize(frame, &width, &height);
   if (width && height) {
     UINT most = max(width, height), across = max(1, width * size / most), down = max(1, height * size / most);
-    DWORD *pixels = calloc((size_t)size * size, sizeof *pixels);
+    pixels = calloc((size_t)size * size, sizeof *pixels);
     images->lpVtbl->CreateBitmapScaler(images, &scaled);
     images->lpVtbl->CreateFormatConverter(images, &colors);
     HRESULT read = scaled->lpVtbl->Initialize(scaled, (IWICBitmapSource *)frame, across, down, WICBitmapInterpolationModeFant);
     if (SUCCEEDED(read)) read = colors->lpVtbl->Initialize(colors, (IWICBitmapSource *)scaled, &bgra, WICBitmapDitherTypeNone, NULL, 0, WICBitmapPaletteTypeCustom);
     DWORD *first = pixels + (size - down) / 2 * size + (size - across) / 2;
     if (SUCCEEDED(read)) read = colors->lpVtbl->CopyPixels(colors, NULL, size * 4, (UINT)((BYTE *)(pixels + (size_t)size * size) - (BYTE *)first), (BYTE *)first);
-    if (SUCCEEDED(read)) made = win_tray_make(pixels, size);
-    free(pixels);
+    if (FAILED(read)) {
+      free(pixels);
+      pixels = NULL;
+    }
   }
   win_release(colors);
   win_release(scaled);
@@ -106,6 +106,14 @@ static HICON win_tray_read(const wchar_t *shown, UINT size) {
   win_release(file);
   win_release(images);
   win_release(bytes);
+  return pixels;
+}
+// Either as an icon.
+static HICON win_tray_icon(const wchar_t *shown, UINT size) {
+  char *path = win_narrow(shown);
+  DWORD *pixels = win_tray_letter ? win_letter(shown, size) : win_pixels(path, size);
+  HICON made = pixels ? win_tray_make(pixels, size) : NULL;
+  free(pixels);
   free(path);
   return made;
 }
@@ -125,7 +133,7 @@ static void win_tray_put(void) {
 // Draws it for the taskbar's scale and color. False: its image can't be read.
 static bool win_tray_draw(void) {
   UINT size = (UINT)GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(FindWindowW(L"Shell_TrayWnd", NULL)));
-  HICON before = win_tray.hIcon, made = !win_tray_shown ? NULL : win_tray_letter ? win_tray_write(win_tray_shown, size) : win_tray_read(win_tray_shown, size);
+  HICON before = win_tray.hIcon, made = win_tray_shown ? win_tray_icon(win_tray_shown, size) : NULL;
   bool read = made || !win_tray_shown;
   if (!made) made = LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON, (int)size, (int)size, 0);
   if (!made) made = CopyIcon(LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION));

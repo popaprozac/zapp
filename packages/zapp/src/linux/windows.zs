@@ -302,7 +302,7 @@ function keyTyped(number: i32, presenter: i32, value: u32, code: u32, state: i32
         }
         none => if (command && shortcutRan(in found, named, modifiers)) return 1;   // a toolbar's search has the keyboard, or nothing
       }
-      return presenter < 0 && command && isOpen(number) && menuKey(named, modifiers, true) ? 1 : 0;
+      return presenter < 0 && command && isOpen(number) && menuKey(number, named, modifiers, true) ? 1 : 0;
     }
     none => return 0;
   }
@@ -337,7 +337,7 @@ function keyPressed(number: i32, value: u32, code: u32, state: i32): i32 {
   match (windowAt(number)) {
     some(window) => {
       if (viewOf(number) < 0 && shortcutRan(in window, key, modifiers)) return 1;   // else keyTyped asked
-      if (menuKey(key, modifiers, false)) return 1;
+      if (menuKey(number, key, modifiers, false)) return 1;
       if (key == gnome.GDK_KEY_Return && modifiers == 0) {
         tell(names.ZAPP_DEFAULT, number, presenterOf(in window, viewOf(number)), "");
         return 1;
@@ -375,7 +375,7 @@ export function zapp_open(width: f32, height: f32, resizable: i32, tray: i32, be
   const controls = gnome.gtk_window_controls_new(gnome.GTK_PACK_END);
   const floats = gnome.gtk_box_new(gnome.GTK_ORIENTATION_HORIZONTAL, FLOATS);
   gnome.gtk_box_append(floats, controls);
-  const window = new LinuxWindow({ number: number, handle: handle, frame: box, header: header, floats: floats, controls: controls, top: names.ZAPP_TITLED, pulled: false, pulledX: 0, pulledY: 0, root: canvas(number, -1, gnome.GTK_ACCESSIBLE_ROLE_GENERIC), starts: starts, ends: ends, bar: Option.none, views: Array<Option<LinuxView>>(), keys: Array<Key>(), down: 0, width: width, height: height, placed: false, shown: false, ticking: 0, closes: true, minimizes: true, zooms: true, panel: -1, looked: false, through: false, passes: false });
+  const window = new LinuxWindow({ number: number, handle: handle, frame: box, header: header, floats: floats, controls: controls, top: names.ZAPP_TITLED, pulled: false, pulledX: 0, pulledY: 0, root: canvas(number, -1, gnome.GTK_ACCESSIBLE_ROLE_GENERIC), starts: starts, ends: ends, bar: Option.none, menu: 0, views: Array<Option<LinuxView>>(), keys: Array<Key>(), down: 0, width: width, height: height, placed: false, shown: false, ticking: 0, closes: true, minimizes: true, zooms: true, panel: -1, looked: false, through: false, passes: false });
   all.windows.push(Option.some(window));
   gnome.adw_header_bar_pack_start(header, starts);
   showBar(number);

@@ -31,6 +31,8 @@ const written: Record<string, [c: string, z: string]> = {
   g_object_get_data: ["intptr_t g_object_get_data(GObject *object, const char *key);", "(in object: _, in key: _): _;"],
   g_object_set_data: ["void g_object_set_data(GObject *object, const char *key, intptr_t data);", "(in object: _, in key: _, data: _): _;"],
   g_value_get_boxed: ["GdkFileList *g_value_get_boxed(const GValue *value);", "(in value: _): _ | null { borrowed; }"],
+  // Not a GObject type's number, as the other names that end so are.
+  g_variant_get_type: ["const GVariantType *g_variant_get_type(GVariant *value);", "(in value: _): _ { borrowed; }"],
   // One of the files zapp build put inside the program, or NULL.
   g_bytes_new_embedded: [
     `#include "../shared/embedded.h"

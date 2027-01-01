@@ -9,8 +9,8 @@ import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
-import { MenuItem, Shortcut, keyOf } from "../menu.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, MenuPlace, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Menu, MenuItem, Shortcut, keyOf } from "../menu.zs";
 import { MoveTarget } from "../navigation.zs";
 import { columnWidths, dragColumn } from "../columns.zs";
 import { dragPane, paneWidths } from "../split.zs";
@@ -18,7 +18,7 @@ import { Covered, coveredPart } from "../titlebar.zs";
 import { isAdaptive } from "./color.zs";
 import { imagePlace, linesOf } from "./files.zs";
 import { modifiersOf } from "./keys.zs";
-import { ContextMenu, SharedMenu } from "./menu.zs";
+import { ContextMenu, SharedMenu, isStandard } from "./menu.zs";
 import names from "./names.h";
 @if(!target.linux)
 import native from "./native.h";
@@ -270,6 +270,14 @@ function behindOf(in background: WindowBackground): i32 {
 }
 
 @thread(main)
+function dispose(menu: Option<SharedMenu>): void {
+  match (menu) {
+    some(old) => old.dispose();
+    none => {}
+  }
+}
+
+@thread(main)
 export class SharedWindow implements NativeWindow {
   window: i32;
   private tray: boolean;    // it's the tray panel's: what opens at its content is the panel, and fills it
@@ -288,6 +296,8 @@ export class SharedWindow implements NativeWindow {
   private ticks: Ticks;
   private shortcuts: Array<Shortcut>;
   private shortcut: Option<@thread(main) (index: usize) => boolean>;   // runs one, by its place there
+  private bar: Option<SharedMenu>;      // its own, when it has one
+  private opened: Option<SharedMenu>;   // the last that openMenu opened
   private resized: Option<@thread(main) () => void>;     // listen's
   private closed: Option<@thread(main) () => void>;
   private changed: Option<@thread(main) () => void>;
@@ -310,6 +320,8 @@ export class SharedWindow implements NativeWindow {
     this.ticks = new Ticks({ run: Option.none });
     this.shortcuts = Array<Shortcut>();
     this.shortcut = Option.none;
+    this.bar = Option.none;
+    this.opened = Option.none;
     this.resized = Option.none;
     this.closed = Option.none;
     this.changed = Option.none;
@@ -507,8 +519,17 @@ export class SharedWindow implements NativeWindow {
     return false;
   }
 
-  // The context menu native.h knows by `number`, if one of these views has it.
+  // The menu native.h knows by `number`, if it's the window's or one of these
+  // views has it.
   internal function menuAt(number: i32): Option<SharedMenu> {
+    for (const own of [copy this.bar, copy this.opened]) {
+      match (own) {
+        some(menu) => {
+          if (menu.number == number) return Option.some(menu);
+        }
+        none => {}
+      }
+    }
     const views = copy this.views;
     for (const view of views) {
       const context = view.menu;
@@ -1629,6 +1650,10 @@ export class SharedWindow implements NativeWindow {
     this.pages = Array<SharedPage>();
     this.ticks.run = Option.none;
     this.shortcut = Option.none;
+    dispose(this.bar);
+    dispose(this.opened);
+    this.bar = Option.none;
+    this.opened = Option.none;
     this.resized = Option.none;
     this.closed = Option.none;
     this.changed = Option.none;
@@ -2195,6 +2220,44 @@ export class SharedWindow implements NativeWindow {
     let shown = this.views[view.index];
     shown.menu = Option.some(new ContextMenu({ items: items, settle: settle, quit: quit, shown: Option.none }));
     native.zapp_menu_of(this.window, i32(view.index));
+  }
+
+  function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    if (isStandard(in menu)) {
+      native.zapp_menu_bar(this.window, 0);
+      return;
+    }
+    const bar = new SharedMenu(in menu.items, settle, quit);
+    this.bar = Option.some(bar);
+    native.zapp_menu_bar(this.window, bar.number);
+  }
+
+  function openMenu(inout this, place: MenuPlace, items: Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    dispose(this.opened);
+    this.opened = Option.none;
+    if (items.length == 0) return;
+    let view: i32 = -1;
+    let corner: Option<Position> = Option.none;
+    match (place) {
+      view(id) => view = i32(id.index);
+      tool(index) => {
+        match (in this.toolbar) {
+          some(toolbar) => view = toolbar.views[index];
+          none => return;
+        }
+      }
+      pointer => {}
+      point(at) => {
+        view = 0;
+        corner = Option.some(at);
+      }
+    }
+    const menu = new SharedMenu(in items, settle, quit);
+    this.opened = Option.some(menu);
+    match (corner) {
+      some(at) => native.zapp_menu_open(menu.number, this.window, view, 1, at.x, at.y);
+      none => native.zapp_menu_open(menu.number, this.window, view, 0, 0, 0);
+    }
   }
 
   function setKeyHandler(inout this, view: ViewId, pressed: @thread(main) (in press: KeyPress) => boolean): void {

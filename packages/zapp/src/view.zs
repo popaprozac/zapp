@@ -18,7 +18,7 @@ import { Drag } from "./drag.zs";
 import { mostSpeed } from "./motion.zs";
 import { NavigationPolicy, NavigationRequest } from "./navigation.zs";
 import { PageRequest, PageResponse } from "./requests.zs";
-import { Mounted, Presentation, Slide, View, WindowTree } from "./mount.zs";
+import { Mounted, Presentation, PressMenu, Slide, View, WindowTree } from "./mount.zs";
 import { inkOn } from "./theme.zs";
 import { Icon, Symbol } from "./icon.zs";
 
@@ -2232,7 +2232,8 @@ function mountControl(inout tree: WindowTree, parent: ViewId, own: boolean, buil
 @thread(main)
 export struct Button implements View {
   title: @thread(main) () => String throws NotReady;
-  onPress: @thread(main) () => void;   // AppKit calls handlers on main
+  onPress: @thread(main) () => void = () => {};   // AppKit calls handlers on main
+  menu?: @thread(main) () => Array<MenuItem>;   // opens under it on a press, after onPress
   enabled: @thread(main) () => boolean throws NotReady = () => true;
   kind?: @thread(main) () => ButtonKind throws NotReady;      // standard when unset
   size?: @thread(main) () => ControlSize throws NotReady;     // regular when unset
@@ -2277,10 +2278,14 @@ struct ButtonLook implements View {
 function platformButton(inout tree: WindowTree, parent: ViewId, in button: Button): Node {
   const press = button.onPress;
   const settle = tree.settle;
+  const menu = new PressMenu(weak tree, button.menu);
+  const opens = menu;
   const control = tree.native.addButton(parent, move (): void => {
     press();
     settle();
+    opens.open();
   });
+  menu.under(control);
   tree.attachMenu(control, button.contextMenu);
   tree.bindKeys(control, button.onKey);
   tree.bindTooltip(control, button.tooltip);
@@ -2337,6 +2342,7 @@ function drawnButton(inout tree: WindowTree, parent: ViewId, in button: Button):
   const given = withAttributes(button.style, Attributes({ width: button.width, height: button.height }));
   const pressable = Pressable({
     onPress: button.onPress,
+    menu: button.menu,
     content: move (state: PressState): View => Text({
       value: title,
       font: move (): Font => {
@@ -2456,7 +2462,8 @@ function boxOf(kind: ButtonKind, in tint: Option<Color>, corner: f32, state: Pre
 // isn't interactive, like a button's title.
 @thread(main)
 export struct Pressable implements View {
-  onPress: @thread(main) () => void;
+  onPress: @thread(main) () => void = () => {};
+  menu?: @thread(main) () => Array<MenuItem>;   // as a Button's
   content: @thread(main) (state: PressState) => View;   // one view, inside the padding
   onDrag?: @thread(main) (drag: DragState) => void;     // while the pointer holds it, from 4 points on: letting go then isn't a press
   box?: @thread(main) (state: PressState) => Box throws NotReady;   // its x and y move the whole pressable
@@ -2491,13 +2498,17 @@ export struct Pressable implements View {
     const settles = tree.settle;
     const drag = new Drag();
     const pressing = drag;
+    const menu = new PressMenu(weak tree, this.menu);
+    const opens = menu;
     const pressable = tree.native.addPressable(parent, role, move (): void => {
       if (pressing.dragging()) return;
       press();
       settle();
+      opens.open();
     }, move (interaction: Interaction): void => {
       if (reported.apply(interaction)) settles();
     });
+    menu.under(pressable);
     tree.attachMenu(pressable, this.contextMenu);
     tree.bindKeys(pressable, this.onKey);
     tree.bindTooltip(pressable, this.tooltip);

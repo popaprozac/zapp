@@ -4,7 +4,12 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import objc from "std/objc";
-import { ContextMenu, MenuHooks, NativeMenu, attachContextMenu, buildMenu, buildPageMenu, dropPageNavigation } from "../src/macos/menu.zs";
+import { ContextMenu, MenuBar, MenuHooks, NativeMenu, attachContextMenu, buildMenu, buildPageMenu } from "../src/macos/menu.zs";
+import { dropPageNavigation } from "../src/macos/page.zs";
+import { makeToolbar } from "../src/macos/toolbar.zs";
+import { Runtime, RuntimeOptions } from "signals";
+import { ToolbarGroup, ToolbarKind, ToolbarSlot } from "../src/host.zs";
+import { Icon, ImageSource } from "../src/icon.zs";
 import { Key, Menu, MenuItem, MenuRole, Shortcut, defaultMenu } from "../src/menu.zs";
 import { PageMenuItem } from "../src/platform.zs";
 
@@ -54,14 +59,19 @@ function command(): WebKit.NSEventModifierFlags {
 }
 
 @thread(main)
-function pressKey(in menu: WebKit.NSMenu, characters: String, flags: WebKit.NSEventModifierFlags): boolean {
-  const event = WebKit.NSEvent.keyEventWithType(
+function keyEvent(characters: String, flags: WebKit.NSEventModifierFlags): WebKit.NSEvent | null {
+  return WebKit.NSEvent.keyEventWithType(
     WebKit.NSEventTypeKeyDown,
     location: WebKit.NSMakePoint(0, 0), modifierFlags: flags,
     timestamp: 0, windowNumber: 0, context: null,
     characters: characters, charactersIgnoringModifiers: characters,
     isARepeat: false, keyCode: 0
   );
+}
+
+@thread(main)
+function pressKey(in menu: WebKit.NSMenu, characters: String, flags: WebKit.NSEventModifierFlags): boolean {
+  const event = keyEvent(characters, flags);
   if (event == null) return false;
   return menu.performKeyEquivalent(event);
 }
@@ -432,6 +442,133 @@ test "an item's title, checkmark, and enabled state follow its closures each tim
 }
 
 @thread(main)
+function checked(item: WebKit.NSMenuItem): boolean {
+  return item.state == WebKit.NSControlStateValueOn;
+}
+
+@thread(main)
+test "a picker shows its options with a checkmark at the chosen one, and choosing another sets the signal" {
+  const application = WebKit.NSApplication.sharedApplication;
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const rt = new Runtime(RuntimeOptions());
+  const sort = rt.signal(usize(1));
+  const names = rt.signal(usize(3));
+  const menu = Menu({ items: Array<MenuItem>(
+    MenuItem.item({ title: () => "New", onSelect: () => {} }),
+    MenuItem.picker({ selection: sort, options: move () => names.get() == 3 ? Array<String>("Name", "Date", "Size") : Array<String>("Title") })
+  )});
+  const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
+  const native = bar.native;
+  native.update();
+  expect(native.numberOfItems).toEqual(4);
+  expect(titleOf(item(in native, 2))).toEqual("Date");
+  expect(checked(item(in native, 1))).toEqual(false);
+  expect(checked(item(in native, 2))).toEqual(true);
+  native.performActionForItemAtIndex(3);
+  rt.flush();
+  expect(sort.get()).toEqual(2);
+  expect(calls.settled).toEqual(1);
+  native.update();
+  expect(checked(item(in native, 2))).toEqual(false);
+  expect(checked(item(in native, 3))).toEqual(true);
+  names.set(1);
+  rt.flush();
+  native.update();
+  expect(titleOf(item(in native, 1))).toEqual("Title");
+  expect(item(in native, 1).hidden).toEqual(false);
+  expect(item(in native, 3).hidden).toEqual(true);
+}
+
+@thread(main)
+test "an item shows its icon and its tooltip, which follow their closures, and a submenu shows its icon" {
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const session = new Session({ signedIn: false });
+  const menu = Menu({ items: Array<MenuItem>(
+    MenuItem.item({
+      title: () => "Door",
+      icon: move () => ImageSource.icon(session.signedIn ? Icon.unlock : Icon.lock),
+      tooltip: move () => session.signedIn ? "Open" : "Shut",
+      onSelect: () => {},
+    }),
+    MenuItem.submenu({ title: "More", icon: () => ImageSource.icon(Icon.more), items: Array<MenuItem>(MenuItem.separator) }),
+    MenuItem.item({ title: () => "Plain", onSelect: () => {} })
+  )});
+  const bar = buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
+  const native = bar.native;
+  const door = item(in native, 0);
+  const shut: String = door.toolTip ?? "none";
+  expect(shut).toEqual("Shut");
+  const before = door.image;
+  expect(before != null).toEqual(true);
+  session.signIn();
+  native.update();
+  const open: String = door.toolTip ?? "none";
+  expect(open).toEqual("Open");
+  const after = door.image;
+  if (before != null && after != null) expect(before.isEqual(after)).toEqual(false);
+  expect(item(in native, 1).image != null).toEqual(true);
+  expect(item(in native, 2).image == null).toEqual(true);
+  expect(item(in native, 2).toolTip == null).toEqual(true);
+}
+
+@thread(main)
+function front(): String {
+  const bar = WebKit.NSApplication.sharedApplication.mainMenu;
+  if (bar == null) return "none";
+  return titleOf(item(in bar, 0));
+}
+
+@thread(main)
+function named(title: String, calls: Calls): NativeMenu {
+  const menu = Menu({ items: Array<MenuItem>(MenuItem.submenu({ title: copy title, items: Array<MenuItem>() })) });
+  return buildMenu(in menu, move () => calls.settle(), move () => calls.quit());
+}
+
+@thread(main)
+test "the bar is the front window's own, or the app's" {
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  let bar = new MenuBar();
+  bar.setApp(named("App", calls));
+  expect(front()).toEqual("App");
+  bar.setFront(Option.some(named("Editor", calls)));
+  expect(front()).toEqual("Editor");
+  bar.setApp(named("New", calls));   // app.menu() while that window is in front
+  expect(front()).toEqual("Editor");
+  bar.setFront(Option.none);
+  expect(front()).toEqual("New");
+}
+
+@thread(main)
+test "a key pressed after a toolbar button's menu closed neither presses the button nor chooses an item" {
+  const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
+  const slots = Array<ToolbarSlot>(ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.button, menu: true }));
+  let toolbar = makeToolbar(in slots, "menus", false, false, null, move (_): void => calls.chose(), (_, in _text) => {}, (_) => {});
+  let window = WebKit.NSWindow.alloc().initWithContentRect(WebKit.NSMakeRect(0, 0, 300, 200), styleMask: WebKit.NSWindowStyleMaskTitled, backing: WebKit.NSBackingStoreBuffered, defer: true);
+  window.releasedWhenClosed = false;
+  window.toolbar = toolbar.toolbar;
+  window.layoutIfNeeded();
+  const button = toolbar.buttons[0];
+  expect(button instanceof WebKit.NSMenuToolbarItem).toEqual(true);
+  if (button instanceof WebKit.NSMenuToolbarItem) {
+    const menu = button.menu;
+    const items = Array<MenuItem>(MenuItem.item({ title: () => "Jump", shortcut: Shortcut({ key: Key.j }), onSelect: move () => calls.quit() }));
+    toolbar.fillMenu(0, in items, (): void => {}, (): void => {});
+    expect(menu.numberOfItems).toEqual(1);
+    const event = keyEvent("j", command());
+    if (event != null) {
+      // AppKit asks a menu for its items again once for each event the app takes.
+      const application = WebKit.NSApplication.sharedApplication;
+      application.postEvent(event, atStart: true);
+      const taken = application.nextEventMatchingMask(WebKit.NSEventMaskAny, untilDate: WebKit.NSDate.dateWithTimeIntervalSinceNow(1), inMode: WebKit.NSDefaultRunLoopMode, dequeue: true);
+      expect(taken != null).toEqual(true);
+      expect(window.performKeyEquivalent(event)).toEqual(false);
+    }
+    expect(calls.selected).toEqual(0);
+    expect(calls.quits).toEqual(0);
+  }
+}
+
+@thread(main)
 test "a hidden item comes back when its visible closure turns true" {
   const application = WebKit.NSApplication.sharedApplication;
   const calls = new Calls({ selected: 0, settled: 0, quits: 0 });
@@ -501,6 +638,20 @@ function identified(in menu: WebKit.NSMenu, title: String, identifier: String): 
   added.title = title;
   added.identifier = identifier;
   menu.addItem(added);
+}
+
+@thread(main)
+test "a page's menu shows the icons and tooltips it names, and no icon for a name Zapp doesn't have" {
+  const items = Array<PageMenuItem>(
+    PageMenuItem({ id: 1, title: "Delete", icon: "trash", tooltip: "For good" }),
+    PageMenuItem({ id: 2, title: "Other", icon: "nothing" })
+  );
+  const menu = buildPageMenu(in items);
+  const native = menu.native;
+  expect(item(in native, 0).image != null).toEqual(true);
+  const tip: String = item(in native, 0).toolTip ?? "none";
+  expect(tip).toEqual("For good");
+  expect(item(in native, 1).image == null).toEqual(true);
 }
 
 @thread(main)

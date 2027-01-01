@@ -521,11 +521,11 @@ static void win_name_stepper(IAutomationPropertiesStatics *properties, win_view 
   win_release(buttons);
 }
 
-// What shows while the pointer rests on the view; nothing for "".
-static void win_tip(win_view *v, const char *text) {
+// What shows while the pointer rests on a control; nothing for "".
+static void win_tip(void *element, const char *text) {
   static IToolTipServiceStatics *tips;
   if (!tips) tips = win_factory(L"Microsoft.UI.Xaml.Controls.ToolTipService", &ID_IToolTipServiceStatics);
-  void *object = WIN_AS(IDependencyObject, v->element), *tip = NULL;
+  void *object = WIN_AS(IDependencyObject, element), *tip = NULL;
   HSTRING value = win_string_utf8(text);
   if (*text) win_values()->v->CreateString(win_values(), value, &tip);
   tips->v->SetToolTip(tips, object, tip);
@@ -558,7 +558,7 @@ static inline void zapp_label(int32_t window, int32_t view, const char *text) {
   properties->v->SetAccessibilityView(properties, object, 2 /* Content */);   // an image without one is skipped
   win_ro.drop(value);
   win_release(object);
-  if (v->kind == ZAPP_BUTTON) win_tip(v, text);   // one with an icon shows it nowhere else
+  if (v->kind == ZAPP_BUTTON) win_tip(v->element, text);   // one with an icon shows it nowhere else
 }
 static inline void zapp_tip(int32_t window, int32_t view, const char *text) {
   win_window *w = win_find(window);
@@ -569,5 +569,5 @@ static inline void zapp_tip(int32_t window, int32_t view, const char *text) {
     win_island_open(w);
   }
   win_catch(w, view);
-  win_tip(v, text);
+  win_tip(v->element, text);
 }

@@ -15,18 +15,18 @@ import WebKit from "WebKit/WebKit.h";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { leastColumn } from "../columns.zs";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, MenuPlace, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
 import { DividerLight, lightDividers, lightPane, placeLights } from "./divider.zs";
 import { inFamily, nsFont, symbolConfiguration } from "./font.zs";
 import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
-import { MenuItem, Shortcut } from "../menu.zs";
+import { Menu, MenuItem, Shortcut } from "../menu.zs";
 import { paneFloor, paneWidths } from "../split.zs";
 import { Covered, coveredPart } from "../titlebar.zs";
 import { KeyHandler, KeyHandlers } from "./keys.zs";
-import { ShortcutMenu, attachContextMenu, shortcutMenu, shortcutRan } from "./menu.zs";
+import { NativeMenu, ShortcutMenu, attachContextMenu, buildMenu, menuBar, popUp, shortcutMenu, shortcutRan } from "./menu.zs";
 import { Page, PageWebView, holdPage, mutePage, openPage, putOff } from "./page.zs";
 import { printPage, savePage as writePage } from "./printing.zs";
 import { NativePopover, makePopover } from "./popover.zs";
@@ -91,6 +91,8 @@ export class MacWindow implements NativeWindow {
   private inspectorLight: DividerLight | null;
   private toolbar: Option<NativeToolbar>;
   private shortcuts: Option<ShortcutMenu>;   // the window's shortcuts, which it holds weakly
+  private bar: Option<NativeMenu>;       // the window's own, or none
+  private opened: Option<NativeMenu>;    // the last menu openMenu opened; its connections run the items
   private keys: KeyHandlers;
   private placed: boolean;   // the spec gave a position, so show() doesn't center it
   private behind: PaneView | null;         // what the content is in, for a spec with hasBackground
@@ -115,6 +117,8 @@ export class MacWindow implements NativeWindow {
     this.inspectorLight = null;
     this.toolbar = Option.none;
     this.shortcuts = Option.none;
+    this.bar = Option.none;
+    this.opened = Option.none;
     this.keys = new KeyHandlers({ window: this.window, shortcuts: Option.none, handlers: Array<KeyHandler>(), monitor: null });
     this.placed = false;
     this.behind = null;
@@ -215,7 +219,7 @@ export class MacWindow implements NativeWindow {
     let window = this.window;
     let focus = this.focus;
     focus.run = changed;
-    const events = new WindowEvents({ window: this.window, changed: changed, closed: closed, closing: closing });
+    const events = new WindowEvents({ window: this.window, changed: changed, closed: closed, closing: closing, bar: this.bar });
     const delegate = objc.adapt<WebKit.NSWindowDelegate>(events);
     window.delegate = delegate;
     this.events = Option.some(delegate);
@@ -1318,6 +1322,36 @@ export class MacWindow implements NativeWindow {
     return id;
   }
 
+  // Called before listen, whose delegate shows it while the window is in front.
+  function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    if (menu.items.length > 0) this.bar = Option.some(buildMenu(in menu, settle, quit));
+  }
+
+  function openMenu(inout this, place: MenuPlace, items: Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    if (items.length == 0) return;
+    const content = this.views[0];
+    let view = content;
+    let point = WebKit.NSMakePoint(0, 0);
+    match (place) {
+      tool(index) => {
+        match (this.toolbar) {
+          some(toolbar) => toolbar.fillMenu(index, in items, settle, quit);
+          none => {}
+        }
+        return;
+      }
+      view(id) => {
+        view = this.views[id.index];
+        point.y = view.flipped ? view.bounds.size.height + 4 : f64(-4);
+      }
+      pointer => point = content.convertPoint(this.window.mouseLocationOutsideOfEventStream, fromView: null);
+      point(at) => point = WebKit.NSMakePoint(f64(at.x), f64(at.y));
+    }
+    const built = buildMenu(Menu({ items: items }), settle, quit);
+    this.opened = Option.some(built);
+    popUp(built, view, point);
+  }
+
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     this.menus.push(new Kept<objc.Adapter<WebKit.NSMenuDelegate>>({ view: view.index, item: attachContextMenu(this.views[view.index], items, settle, quit) }));
   }
@@ -2222,6 +2256,7 @@ class WindowEvents implements WebKit.NSWindowDelegate {
   changed: @thread(main) () => void;
   closed: @thread(main) () => void;
   closing: @thread(main) () => boolean;
+  bar: Option<NativeMenu>;   // the window's own
 
   // performClose asks: the close button, Close in the menu, closeWindow.
   // close() itself doesn't, so destroy() skips it.
@@ -2284,6 +2319,16 @@ class WindowEvents implements WebKit.NSWindowDelegate {
 
   function didChangeScreen(in notification: WebKit.NSNotification): void as "windowDidChangeScreen:" {
     this.report();
+  }
+
+  function didBecomeMain(in notification: WebKit.NSNotification): void as "windowDidBecomeMain:" {
+    let bar = menuBar();
+    bar.setFront(this.bar);
+  }
+
+  function didResignMain(in notification: WebKit.NSNotification): void as "windowDidResignMain:" {
+    let bar = menuBar();
+    bar.setFront(Option.none);
   }
 
   function didBecomeKey(in notification: WebKit.NSNotification): void as "windowDidBecomeKey:" {

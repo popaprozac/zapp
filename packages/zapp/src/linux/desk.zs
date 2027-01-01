@@ -93,6 +93,9 @@ internal class LinuxItem {
   key: i32;
   modifiers: i32;
   standard: boolean;   // its key is what the field, the page or the window has for it
+  icon: String;        // in the icon theme, or its path; "" for none
+  picture: gnome.GObject | null;   // or its image
+  tip: String;
 }
 
 // The dialog Z is describing.
@@ -162,6 +165,7 @@ internal class LinuxWindow {
   readonly starts: gnome.GObject;  // the toolbar's items, on each side of the title
   readonly ends: gnome.GObject;
   bar: Option<gnome.GObject>;      // the title bar's menu button
+  menu: i32;                       // what that opens, -1 for no button, or 0 for the app's menu
   views: Array<Option<LinuxView>>;
   keys: Array<Key>;
   down: u32;                       // the key held down, or 0

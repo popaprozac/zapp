@@ -2046,6 +2046,10 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
     some(toolbar) => tree.mountToolbar(in toolbar);
     none => {}
   }
+  match (in window.menu) {
+    some(menu) => tree.native.setMenuBar(in menu, tree.settle, tree.quit);
+    none => {}
+  }
   mountShortcuts(inout tree, in window.shortcuts);
   match (in window.closable) {
     some(enabled) => tree.bindButton(WindowButton.close, enabled);

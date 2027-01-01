@@ -5,12 +5,14 @@
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
-import { Icon, Symbol } from "./icon.zs";
+import { ImageSource } from "./icon.zs";
 import { Key, Menu, MenuItem, Shortcut } from "./menu.zs";
 import { NavigationPolicy, NavigationRequest } from "./navigation.zs";
 import { NotificationClick } from "./platform.zs";
 import { PageRequest, PageResponse } from "./requests.zs";
 import { Covered } from "./titlebar.zs";
+
+export { ImageSource } from "./icon.zs";
 
 @thread(main)
 export trait Host {
@@ -250,6 +252,15 @@ export enum PopoverEdge {
 export struct ToolbarSlot {
   group: ToolbarGroup;            // the pane it sits over
   kind: ToolbarKind;
+  menu: boolean = false;          // a button that answers `pressed` with openMenu, under it
+}
+
+// Where openMenu opens a menu.
+export enum MenuPlace {
+  view ViewId,      // under it
+  tool usize,       // under the toolbar's button at this index
+  pointer,
+  point Position,   // of the window's content
 }
 
 export enum ToolbarGroup {
@@ -509,17 +520,6 @@ export enum TextAlign {
   trailing,
 }
 
-// Where an image comes from.
-export enum ImageSource {
-  // A file the app ships, found like a font file: from the working folder, or
-  // the app's Resources once bundled. Or any file, by its full path.
-  file String,
-  // One of the system's everyday icons, as Icon.trash.
-  icon Icon,
-  // Any other icon of the system's, by each platform's own name for it.
-  symbol Symbol,
-}
-
 // How an image fills its frame.
 export enum ImageScaling {
   fit,       // all of it, its shape kept, as large as the frame allows
@@ -712,6 +712,12 @@ export trait NativeWindow {
   // isFocused and setFocus, for a search field.
   function isToolbarFocused(index: usize): boolean;
   function setToolbarFocus(index: usize, focused: boolean): void;
+  // The window's own menu bar, in place of Host.setMenuBar's; without items it
+  // has none, or on a Mac the app's. Called once, before show().
+  function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
+  // Opens a menu once the current event is over, in place of the last one
+  // opened so. Without items, or a view that's gone, none opens.
+  function openMenu(inout this, place: MenuPlace, items: Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
   // A popover against `anchor`'s bounds, on `edge`, open once the window
   // shows. Returns its content: a view laid out on its own, the size
   // setPresentedSize gives it. `closed` runs after the user closes it (a

@@ -130,9 +130,12 @@ function looks(served: LinuxServed, item: i32): String {
       if (item < 0 || usize(item) > menu.items.length) return "@a{sv} {}";
       const own = menu.items[usize(item - 1)];
       if (own.kind == names.ZAPP_SEPARATOR) return "{'type': <'separator'>}";
-      if (own.kind == names.ZAPP_SUBMENU) return `{'label': <${label(served, copy own.title)}>, 'children-display': <'submenu'>}`;
-      const checks = (own.flags & names.ZAPP_ITEM_CHECKS) != 0;
-      return `{'label': <${label(served, copy own.title)}>, 'enabled': <${(own.flags & names.ZAPP_ITEM_ON) != 0}>, 'visible': <${(own.flags & names.ZAPP_ITEM_HIDDEN) == 0}>, 'toggle-type': <'${checks ? "checkmark" : ""}'>, 'toggle-state': <${(own.flags & names.ZAPP_ITEM_CHECKED) != 0 ? 1 : 0}>}`;
+      // The desktop draws it, so only an icon its theme has.
+      const named = copy own.icon;
+      const icon = named == "" || named.startsWith("/") ? "" : `, 'icon-name': <${quoted(in named)}>`;
+      if (own.kind == names.ZAPP_SUBMENU) return `{'label': <${label(served, copy own.title)}>, 'children-display': <'submenu'>${icon}}`;
+      const mark = (own.flags & names.ZAPP_ITEM_RADIO) != 0 ? "radio" : (own.flags & names.ZAPP_ITEM_CHECKS) != 0 ? "checkmark" : "";
+      return `{'label': <${label(served, copy own.title)}>, 'enabled': <${(own.flags & names.ZAPP_ITEM_ON) != 0}>, 'visible': <${(own.flags & names.ZAPP_ITEM_HIDDEN) == 0}>, 'toggle-type': <'${mark}'>, 'toggle-state': <${(own.flags & names.ZAPP_ITEM_CHECKED) != 0 ? 1 : 0}>${icon}}`;
     }
     none => return "@a{sv} {}";
   }

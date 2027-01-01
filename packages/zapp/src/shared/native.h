@@ -145,11 +145,23 @@ void zapp_panel_close(int32_t window);
 int32_t zapp_menu_new(void);
 int32_t zapp_menu_add(int32_t menu, int32_t parent, int32_t kind, const char *title, int32_t flags);
 void zapp_menu_keys(int32_t menu, int32_t item, const char *shown, int32_t key, int32_t modifiers);
+// What an item shows before its title, and while the mouse rests on it; "" for
+// nothing. `glyph`: one of the system's icons, as a ZAPP_GLYPH's text, or else
+// one of the app's files. Also while it answers ZAPP_SHOWS, before zapp_menu_item.
+// 0: that file can't be read.
+int32_t zapp_menu_icon(int32_t menu, int32_t item, int32_t glyph, const char *icon);
+void zapp_menu_tip(int32_t menu, int32_t item, const char *tip);
 void zapp_menu_item(const char *title, int32_t flags);
 void zapp_menu_drop(int32_t menu);
-void zapp_menu_bar(int32_t menu);
+// The bar of a window, or for window 0 that of each window without its own; menu
+// 0 is no bar.
+void zapp_menu_bar(int32_t window, int32_t menu);
 void zapp_menu_of(int32_t window, int32_t view);
 int32_t zapp_menu_pop(int32_t menu, int32_t window, int32_t placed, float x, float y);
+// Opens a menu once the current event is over, and returns at once: under
+// `view`, with its corner at a point of it, or at the mouse for view -1. What's
+// chosen there comes as ZAPP_CHOSEN.
+void zapp_menu_open(int32_t menu, int32_t window, int32_t view, int32_t placed, float x, float y);
 int32_t zapp_edits(int32_t window);
 void zapp_edit(int32_t window, int32_t what);
 

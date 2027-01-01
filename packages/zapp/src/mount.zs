@@ -14,7 +14,7 @@ import math from "std/math";
 import { Swing, plain } from "./motion.zs";
 import { bridgeOrigin, originOf } from "./navigation.zs";
 import { Placement } from "./placement.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageScaling, ImageSource, KeyPress, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageScaling, ImageSource, KeyPress, MenuPlace, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { ControlLook, Theming } from "./theme.zs";
 import { Covered, sameCovered } from "./titlebar.zs";
@@ -330,6 +330,52 @@ class ToolbarActions {
   presses: Array<Option<@thread(main) () => void>>;
   values: Array<Option<Signal<String>>>;
   submits: Array<Option<@thread(main) () => void>>;
+  menus: Array<Option<@thread(main) () => Array<MenuItem>>>;
+}
+
+// The menu a press opens under its view, if it has one. The press's closure
+// holds it, and is made before the view is.
+@thread(main)
+export class PressMenu {
+  private window: Weak<WindowTree>;
+  private items: Option<@thread(main) () => Array<MenuItem>>;
+  private view: Option<ViewId>;
+
+  constructor(window: Weak<WindowTree>, items: Option<@thread(main) () => Array<MenuItem>>) {
+    this.window = window;
+    this.items = items;
+    this.view = Option.none;
+  }
+
+  function under(view: ViewId): void {
+    let menu = this;
+    menu.view = Option.some(view);
+  }
+
+  function open(): void {
+    match (this.items) {
+      some(build) => match (this.view) {
+        some(view) => {
+          const window = this.window;
+          openMenuIn(in window, MenuPlace.view(view), build());
+        }
+        none => {}
+      }
+      none => {}
+    }
+  }
+}
+
+@thread(main)
+internal function openMenuIn(in window: Weak<WindowTree>, place: MenuPlace, items: Array<MenuItem>): void {
+  const upgraded = attempt window.upgrade();
+  match (upgraded) {
+    success(tree) => {
+      let own = tree;
+      own.native.openMenu(place, items, tree.settle, tree.quit);
+    }
+    failure(error) => {}
+  }
 }
 
 // Everything Z owns for one window. Native views reach it only through
@@ -549,6 +595,7 @@ export class WindowTree {
       presses: Array<Option<@thread(main) () => void>>(),
       values: Array<Option<Signal<String>>>(),
       submits: Array<Option<@thread(main) () => void>>(),
+      menus: Array<Option<@thread(main) () => Array<MenuItem>>>(),
     });
     this.addToolbarItems(in toolbar.sidebar, ToolbarGroup.sidebar, inout slots, actions);
     this.addToolbarItems(in toolbar.content, ToolbarGroup.content, inout slots, actions);
@@ -559,12 +606,17 @@ export class WindowTree {
     const settlesPress = this.settle;
     const settlesEdit = this.settle;
     const settlesSubmit = this.settle;
+    const opens = weak this;
     this.native.setToolbar(in slots, move (index: usize): void => {
       match (presses.presses[index]) {
         some(run) => {
           run();
           settlesPress();
         }
+        none => {}
+      }
+      match (presses.menus[index]) {
+        some(build) => openMenuIn(in opens, MenuPlace.tool(index), build());
         none => {}
       }
     }, move (index: usize, in text: String): void => {
@@ -592,10 +644,15 @@ export class WindowTree {
       const index = slots.length;
       match (in item) {
         button(button) => {
-          slots.push(ToolbarSlot({ group: group, kind: ToolbarKind.button }));
+          const opens = match (in button.menu) {
+            some(build) => true;
+            none => false;
+          };
+          slots.push(ToolbarSlot({ group: group, kind: ToolbarKind.button, menu: opens }));
           acts.presses.push(Option.some(button.onPress));
           acts.values.push(Option.none);
           acts.submits.push(Option.none);
+          acts.menus.push(button.menu);
           this.bindProp(button.label, move (tree: WindowTree, label: String): void => tree.native.setToolbarLabel(index, in label));
           match (button.icon) {
             some(icon) => this.bindProp(icon, move (tree: WindowTree, shown: ImageSource): void => tree.native.setToolbarIcon(index, in shown));
@@ -608,6 +665,7 @@ export class WindowTree {
           acts.presses.push(Option.none);
           acts.values.push(Option.some(search.value));
           acts.submits.push(search.onSubmit);
+          acts.menus.push(Option.none);
           this.bindProp(search.placeholder, move (tree: WindowTree, label: String): void => tree.native.setToolbarLabel(index, in label));
           const value = search.value;
           this.bindProp(move () => value.get(), move (tree: WindowTree, text: String): void => tree.native.setToolbarText(index, in text));
@@ -637,6 +695,7 @@ export class WindowTree {
     acts.presses.push(Option.none);
     acts.values.push(Option.none);
     acts.submits.push(Option.none);
+    acts.menus.push(Option.none);
   }
 
   // Two-way, like bindState: the user hiding or showing a pane sets its

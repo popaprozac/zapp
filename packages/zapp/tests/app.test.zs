@@ -7,14 +7,14 @@ import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { NotReady, Signal } from "signals";
 import { View } from "../src/mount.zs";
-import { Button, Column, Each, Loading, Overlay, Popover, Row, Show, Spacer, Text, TextField, WebView } from "../src/view.zs";
+import { Button, Column, Each, Loading, Overlay, Popover, PressState, Pressable, Row, Show, Spacer, Text, TextField, WebView } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Appearance, Box, Color, Curve, Edge, Enter, ImageSource, Locale, Screen, WindowBackground, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch } from "../src/toolbar.zs";
 import { App, AppOptions, Position, Size, animate, appActive, appearance, effect, languages, memo, region, schedule, setting, signal, watch } from "../src/zapp.zs";
 import { NamedWindow, OpenWindow, TitleBar, Window, WindowRef, WindowShortcut, allWindows, focusedWindow, openWindow } from "../src/window.zs";
-import { Key, Shortcut } from "../src/menu.zs";
+import { Key, Menu, MenuItem, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
 import { NotificationClick } from "../src/notification.zs";
 import { Covered } from "../src/titlebar.zs";
@@ -1331,6 +1331,51 @@ test "a toolbar's buttons press and settle, follow their label, icon and enabled
   query.set("dog");
   host.runLater();
   expect(log.takeStarting(Array<String>("toolbar"))).toEqual("toolbar text 3 = dog");
+}
+
+@thread(main)
+test "a press opens the button's menu after onPress, and what's chosen there settles" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const count = rt.signal(i32(0));
+  const items: @thread(main) () => Array<MenuItem> = move (): Array<MenuItem> => count.get() > 5
+    ? Array<MenuItem>()
+    : Array<MenuItem>(
+      MenuItem.item({ title: () => "Add two", onSelect: move () => count.set(count.get() + 2) }),
+      MenuItem.separator
+    );
+  const bar = items;
+  const main = new WindowRef();
+  main.showContextMenu(items());   // before it opens: nothing
+  app.open(Window({
+    title: () => "Main",
+    ref: main,
+    menu: Menu({ items: Array<MenuItem>(MenuItem.edit) }),
+    toolbar: Toolbar({ content: Array<ToolbarItem>(
+      ToolbarItem.flexibleSpace,
+      ToolbarItem.button(ToolbarButton({ label: () => "More", menu: bar }))
+    ) }),
+    content: Column({ children: Array<View>(
+      Text({ value: move () => `${count.get()}` }),
+      Button({ title: () => "Sort", menu: items, onPress: move () => count.set(count.get() + 1) }),
+      Pressable({ menu: items, content: (state: PressState): View => Text({ value: () => "Row" }) }),
+      Button({ title: () => "Plain", onPress: () => {} })
+    ) }),
+  }));
+  expect(log.takeStarting(Array<String>("menu", "button", "pressable"))).toEqual("button 3 in 1\npressable 4 in 1\nbutton 7 in 1\nmenu bar, 1 menus");
+  let window = host.windows[0];
+  window.press(3);
+  expect(log.takeStarting(Array<String>("menu", "text"))).toEqual("text 2 = 1\nmenu under 3, 2 items");
+  window.chooseItem(0);
+  expect(log.takeStarting(Array<String>("menu", "text"))).toEqual("text 2 = 3");
+  window.press(4);
+  window.press(7);
+  window.pressToolbar(1);
+  main.showContextMenu(items());
+  main.showContextMenu(items(), Position({ x: 40, y: 60 }));
+  expect(log.takeStarting(Array<String>("menu"))).toEqual("menu under 4, 2 items\nmenu under tool 1, 2 items\nmenu at the pointer, 2 items\nmenu at 40,60, 2 items");
 }
 
 @thread(main)

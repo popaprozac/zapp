@@ -3,7 +3,8 @@
 
 import { thread } from "std/thread";
 import { NotReady, Signal } from "signals";
-import { ImageSource } from "./host.zs";
+import { ImageSource } from "./icon.zs";
+import { MenuItem } from "./menu.zs";
 
 // Each group sits over its pane; on macOS the groups follow the panes' edges.
 // A window without a sidebar or an inspector puts that group at its start or
@@ -29,7 +30,8 @@ export struct ToolbarButton {
   label: @thread(main) () => String throws NotReady;   // shown or read out on every platform
   icon?: @thread(main) () => ImageSource throws NotReady;
   enabled: @thread(main) () => boolean throws NotReady = () => true;
-  onPress: @thread(main) () => void;
+  onPress: @thread(main) () => void = () => {};
+  menu?: @thread(main) () => Array<MenuItem>;   // opens under it on a press, after onPress
 }
 
 // A search field. Its signals are two-way, as a text field's are: typing sets

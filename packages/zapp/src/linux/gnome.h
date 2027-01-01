@@ -549,6 +549,7 @@ void g_dbus_method_invocation_return_value(GObject *invocation, GVariant *parame
 const char *g_dgettext(const char *domain, const char *msgid);
 int32_t g_file_delete(GObject *file, GObject *cancellable, void **error);
 char *g_file_get_path(GObject *file);
+GObject *g_file_icon_get_file(GObject *icon);
 GObject *g_file_icon_new(GObject *file);
 int64_t g_file_info_get_size(GObject *info);
 GObject *g_file_input_stream_query_info(GObject *stream, const char *attributes, GObject *cancellable, void **error);
@@ -591,12 +592,11 @@ void g_menu_append_section(GObject *menu, const char *label, GObject *section);
 static inline void g_menu_append_section_or_null(GObject *menu, const char *label, GObject *section) {
   g_menu_append_section(menu, *label ? label : 0, section);
 }
-void g_menu_append_submenu(GObject *menu, const char *label, GObject *submenu);
-static inline void g_menu_append_submenu_or_null(GObject *menu, const char *label, GObject *submenu) {
-  g_menu_append_submenu(menu, *label ? label : 0, submenu);
-}
 GObject *g_menu_item_new(const char *label, const char *detailed_action);
+GObject *g_menu_item_new_submenu(const char *label, GObject *submenu);
+void g_menu_item_set_action_and_target_value(GObject *menu_item, const char *action, GVariant *target_value);
 void g_menu_item_set_attribute_value(GObject *menu_item, const char *attribute, GVariant *value);
+void g_menu_item_set_icon(GObject *menu_item, GObject *icon);
 int32_t g_menu_model_get_n_items(GObject *model);
 GObject *g_menu_new(void);
 int32_t g_mkdir_with_parents(const char *pathname, int32_t mode);
@@ -617,6 +617,7 @@ int32_t g_variant_get_boolean(GVariant *value);
 GVariant *g_variant_get_child_value(GVariant *value, size_t index_);
 int32_t g_variant_get_int32(GVariant *value);
 const char *g_variant_get_string(GVariant *value, size_t *length);
+const GVariantType *g_variant_get_type(GVariant *value);
 const char *g_variant_get_type_string(GVariant *value);
 uint32_t g_variant_get_uint32(GVariant *value);
 GVariant *g_variant_get_variant(GVariant *value);
@@ -888,6 +889,7 @@ int32_t gtk_icon_theme_has_icon(GObject *self, const char *icon_name);
 GObject *gtk_icon_theme_lookup_icon(GObject *self, const char *icon_name, const void *fallbacks, int32_t size, int32_t scale, GtkTextDirection direction, GtkIconLookupFlags flags);
 GObject *gtk_icon_theme_new(void);
 void gtk_icon_theme_set_theme_name(GObject *self, const char *theme_name);
+GObject *gtk_image_get_gicon(GObject *image);
 GObject *gtk_image_new(void);
 GObject *gtk_image_new_from_paintable(GObject *paintable);
 void gtk_image_set_from_gicon(GObject *image, GObject *icon);
@@ -895,6 +897,7 @@ void gtk_image_set_from_icon_name(GObject *image, const char *icon_name);
 static inline void gtk_image_set_from_icon_name_or_null(GObject *image, const char *icon_name) {
   gtk_image_set_from_icon_name(image, *icon_name ? icon_name : 0);
 }
+void gtk_image_set_from_paintable(GObject *image, GObject *paintable);
 GObject *gtk_label_new(const char *str);
 void gtk_label_set_attributes(GObject *self, PangoAttrList *attrs);
 void gtk_label_set_ellipsize(GObject *self, PangoEllipsizeMode mode);
@@ -1039,6 +1042,7 @@ int32_t gtk_widget_compute_bounds(GObject *widget, GObject *target, graphene_rec
 int32_t gtk_widget_contains(GObject *widget, double x, double y);
 GObject *gtk_widget_create_pango_context(GObject *widget);
 void gtk_widget_get_color(GObject *widget, GdkRGBA *color);
+const char *gtk_widget_get_css_name(GObject *self);
 GtkTextDirection gtk_widget_get_default_direction(void);
 GObject *gtk_widget_get_first_child(GObject *widget);
 int32_t gtk_widget_get_mapped(GObject *widget);
@@ -1052,6 +1056,9 @@ void gtk_widget_insert_action_group(GObject *widget, const char *name, GObject *
 void gtk_widget_insert_after(GObject *widget, GObject *parent, GObject *previous_sibling);
 void gtk_widget_insert_before(GObject *widget, GObject *parent, GObject *next_sibling);
 void gtk_widget_measure(GObject *widget, GtkOrientation orientation, int32_t for_size, int32_t *minimum, int32_t *natural, int32_t *minimum_baseline, int32_t *natural_baseline);
+static inline void gtk_widget_on_map(GObject *self, void (*handler)(GObject *self, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "map", (void (*)(void))handler, data, release, 0);
+}
 GObject *gtk_widget_paintable_new(GObject *widget);
 void gtk_widget_queue_allocate(GObject *widget);
 void gtk_widget_queue_draw(GObject *widget);

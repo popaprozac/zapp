@@ -105,9 +105,10 @@ enum { ZAPP_VALUE = 1, ZAPP_LEAST, ZAPP_MOST };
 // What a pressable is told by: the mouse over it, pressed, with the focus.
 enum { ZAPP_OVER = 1, ZAPP_DOWN = 2, ZAPP_FOCUS = 4 };
 
-// What zapp_menu_add adds, what an item is like, and a key's modifiers.
+// What zapp_menu_add adds, what an item is like, and a key's modifiers. A
+// radio item, one of several, has ZAPP_ITEM_CHECKS too.
 enum { ZAPP_ITEM = 1, ZAPP_SUBMENU, ZAPP_SEPARATOR };
-enum { ZAPP_ITEM_ON = 1, ZAPP_ITEM_CHECKS = 2, ZAPP_ITEM_CHECKED = 4, ZAPP_ITEM_HIDDEN = 8 };
+enum { ZAPP_ITEM_ON = 1, ZAPP_ITEM_CHECKS = 2, ZAPP_ITEM_CHECKED = 4, ZAPP_ITEM_HIDDEN = 8, ZAPP_ITEM_RADIO = 16 };
 enum { ZAPP_CONTROL = 1, ZAPP_SHIFT = 2, ZAPP_ALT = 4, ZAPP_HELD = 8 };   // held: the key is being held down
 
 // What zapp_edit does, and the dialogs zapp_ask opens.

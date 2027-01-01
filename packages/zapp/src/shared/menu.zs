@@ -1,13 +1,16 @@
 // The menus: the bar at the top of each window, views' context menus
 // and pages' menus, from zapp/menu's values. The platform shows them.
 
+import console from "std/console";
 import math from "std/math";
 import { target } from "std/target";
 import { thread } from "std/thread";
 import { recentMenu } from "../recent.zs";
-import { Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Key, Submenu } from "../menu.zs";
+import { ImageSource, iconNamed } from "../icon.zs";
+import { Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Key, Submenu, optionsOf } from "../menu.zs";
 import { MessageOptions, PageMenuItem, PagePopup } from "../platform.zs";
 import { message } from "./dialog.zs";
+import { imagePlace } from "./files.zs";
 import { keysText, modifiersOf } from "./keys.zs";
 import { ListedItem, isLineOf, listOf } from "./listed.zs";
 import names from "./names.h";
@@ -15,7 +18,7 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { appName, keyCode, quitTitle, roleKeys } from "./system.zs";
+import { appName, iconText, keyCode, quitTitle, resourceFolder, roleKeys } from "./system.zs";
 
 // What an item native.h numbered does; neither for a submenu or a line.
 @thread(main)
@@ -23,6 +26,7 @@ class Item {
   entry: Option<MenuEntry>;
   role: Option<MenuRole>;
   parent: i32;
+  radio: boolean;   // one of a picker's
 }
 
 @thread(main)
@@ -49,9 +53,10 @@ internal class SharedMenu {
     const item = this.items[usize(index)];
     match (in item.entry) {
       some(own) => {
-        const flags = flagsOf(in own);
+        const flags = flagsOf(in own) | (item.radio ? names.ZAPP_ITEM_RADIO : 0);
         if (kind == names.ZAPP_SHOWS) {
           const title = own.title();
+          this.dress(index, in own);
           native.zapp_menu_item(title, flags);
           return 0;
         }
@@ -148,8 +153,7 @@ internal class SharedMenu {
   private function addItem(inout this, in item: MenuItem, parent: i32): void {
     match (in item) {
       item(entry) => {
-        const title = entry.title();
-        const at = this.put(parent, names.ZAPP_ITEM, in title, flagsOf(in entry), new Item({ entry: Option.some(copy entry), role: Option.none, parent: parent }));
+        const at = this.addEntry(in entry, parent, false);
         match (in entry.shortcut) {
           some(shortcut) => {
             const shown = keysText(in shortcut);
@@ -158,19 +162,34 @@ internal class SharedMenu {
           none => {}
         }
       }
-      submenu(submenu) => this.addSubmenu(in submenu.title, in submenu.items, parent);
+      picker(picker) => {
+        const entries = optionsOf(in picker);
+        for (const entry of entries) {
+          const at = this.addEntry(in entry, parent, true);
+        }
+      }
+      submenu(submenu) => {
+        const at = this.addSubmenu(in submenu.title, in submenu.items, parent);
+        match (submenu.icon) {
+          some(read) => {
+            const source = read();
+            setIcon(this.number, at, in source);
+          }
+          none => {}
+        }
+      }
       recentFiles => {
         const recent = recentMenu();
-        this.addSubmenu(in recent.title, in recent.items, parent);
+        const at = this.addSubmenu(in recent.title, in recent.items, parent);
       }
       separator => {
-        const at = this.put(parent, names.ZAPP_SEPARATOR, "", 0, new Item({ entry: Option.none, role: Option.none, parent: parent }));
+        const at = this.put(parent, names.ZAPP_SEPARATOR, "", 0, new Item({ entry: Option.none, role: Option.none, parent: parent, radio: false }));
       }
       role(role) => this.addRole(role, parent);
       app => {
         const name = appName();
         const items = Array<MenuItem>(MenuItem.role(MenuRole.about), MenuItem.separator, MenuItem.role(MenuRole.quit));
-        this.addSubmenu(in name, in items, parent);
+        const at = this.addSubmenu(in name, in items, parent);
       }
       edit => {
         const items = Array<MenuItem>(
@@ -182,25 +201,52 @@ internal class SharedMenu {
           MenuItem.role(MenuRole.paste),
           MenuItem.role(MenuRole.selectAll)
         );
-        this.addSubmenu("Edit", in items, parent);
+        const at = this.addSubmenu("Edit", in items, parent);
       }
       window => {
         const items = Array<MenuItem>(MenuItem.role(MenuRole.minimize), MenuItem.role(MenuRole.zoom), MenuItem.separator, MenuItem.role(MenuRole.close));
-        this.addSubmenu("Window", in items, parent);
+        const at = this.addSubmenu("Window", in items, parent);
       }
     }
   }
 
-  private function addSubmenu(inout this, in title: String, in items: Array<MenuItem>, parent: i32): void {
-    const at = this.put(parent, names.ZAPP_SUBMENU, in title, 0, new Item({ entry: Option.none, role: Option.none, parent: parent }));
+  private function addEntry(inout this, in entry: MenuEntry, parent: i32, radio: boolean): i32 {
+    const title = entry.title();
+    const flags = flagsOf(in entry) | (radio ? names.ZAPP_ITEM_RADIO : 0);
+    const at = this.put(parent, names.ZAPP_ITEM, in title, flags, new Item({ entry: Option.some(copy entry), role: Option.none, parent: parent, radio: radio }));
+    this.dress(at, in entry);
+    return at;
+  }
+
+  // Shows the entry's icon and tooltip, as they are now.
+  private function dress(at: i32, in entry: MenuEntry): void {
+    match (entry.icon) {
+      some(read) => {
+        const source = read();
+        setIcon(this.number, at, in source);
+      }
+      none => {}
+    }
+    match (entry.tooltip) {
+      some(read) => {
+        const tip = read();
+        native.zapp_menu_tip(this.number, at, tip);
+      }
+      none => {}
+    }
+  }
+
+  private function addSubmenu(inout this, in title: String, in items: Array<MenuItem>, parent: i32): i32 {
+    const at = this.put(parent, names.ZAPP_SUBMENU, in title, 0, new Item({ entry: Option.none, role: Option.none, parent: parent, radio: false }));
     this.add(in items, at);
+    return at;
   }
 
   // The keys are only shown: the field, the page or the window has them.
   private function addRole(inout this, role: MenuRole, parent: i32): void {
     const title = roleTitle(role);
     if (title == "") return;
-    const at = this.put(parent, names.ZAPP_ITEM, in title, names.ZAPP_ITEM_ON, new Item({ entry: Option.none, role: Option.some(role), parent: parent }));
+    const at = this.put(parent, names.ZAPP_ITEM, in title, names.ZAPP_ITEM_ON, new Item({ entry: Option.none, role: Option.some(role), parent: parent, radio: false }));
     const keys = roleKeys(role);
     if (keys != "") native.zapp_menu_keys(this.number, at, keys, 0, 0);
   }
@@ -225,6 +271,21 @@ internal function isStandard(in menu: Menu): boolean {
     index = index + 1;
   }
   return true;
+}
+
+@thread(main)
+function setIcon(menu: i32, at: i32, in source: ImageSource): void {
+  match (in source) {
+    file(path) => {
+      if (native.zapp_menu_icon(menu, at, 0, path) != 0) return;
+      const folder = resourceFolder();
+      console.log(`No image Zapp can read at ${imagePlace(in path, in folder)}, so it shows nothing`);
+    }
+    _ => {
+      const shown = iconText(in source);
+      const found = native.zapp_menu_icon(menu, at, 1, shown);
+    }
+  }
 }
 
 @thread(main)
@@ -338,8 +399,17 @@ function addPageItems(menu: i32, parent: i32, in items: Array<PageMenuItem>, ino
 @thread(main)
 function addPageItem(menu: i32, parent: i32, in item: PageMenuItem, inout ids: Array<i32>): void {
   const kind = item.separator ? names.ZAPP_SEPARATOR : item.items.length > 0 ? names.ZAPP_SUBMENU : names.ZAPP_ITEM;
-  const flags = (item.enabled ? names.ZAPP_ITEM_ON : 0) | (item.checked ? names.ZAPP_ITEM_CHECKS | names.ZAPP_ITEM_CHECKED : 0);
+  const marks = item.radio ? names.ZAPP_ITEM_CHECKS | names.ZAPP_ITEM_RADIO : 0;
+  const flags = (item.enabled ? names.ZAPP_ITEM_ON : 0) | (item.checked ? names.ZAPP_ITEM_CHECKS | names.ZAPP_ITEM_CHECKED : 0) | marks;
   const at = native.zapp_menu_add(menu, parent, kind, item.title, flags);
+  match (iconNamed(in item.icon)) {
+    some(icon) => {
+      const source = ImageSource.icon(icon);
+      setIcon(menu, at, in source);
+    }
+    none => {}
+  }
+  if (item.tooltip != "") native.zapp_menu_tip(menu, at, item.tooltip);
   ids.push(item.id);
   addPageItems(menu, at, in item.items, inout ids);
 }

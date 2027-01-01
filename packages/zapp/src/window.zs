@@ -6,12 +6,12 @@ import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { Signal } from "signals";
 import { Position, Size } from "layout";
-import { View, WindowTree } from "./mount.zs";
+import { View, WindowTree, openMenuIn } from "./mount.zs";
 import { Inspector, Sidebar } from "./panes.zs";
 import { Toolbar } from "./toolbar.zs";
-import { Shortcut } from "./menu.zs";
+import { Menu, MenuItem, Shortcut } from "./menu.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
-import { WindowBackground } from "./host.zs";
+import { MenuPlace, WindowBackground } from "./host.zs";
 import { platform } from "./target.zs";
 
 export { Inspector, Sidebar } from "./panes.zs";
@@ -85,6 +85,9 @@ export struct Window {
   onCloseRequest?: @thread(main) async () => boolean;
   onClosed?: @thread(main) () => void;   // once it has closed, however it closed; not at quit
   toolbar?: Toolbar;
+  // The menu bar while this window is in front, in place of app.menu()'s. On
+  // macOS its first menu is the app menu, as in app.menu()'s.
+  menu?: Menu;
   // Keys for this window alone, set when it opens. They run while it's the
   // key window, ahead of the focused view, a page in it and the menu bar.
   shortcuts: Array<WindowShortcut> = Array<WindowShortcut>();
@@ -205,6 +208,24 @@ export class WindowRef {
     const window = this.number();
     if (window == 0) return Option.none;
     return await messageOn(in options, window);
+  }
+
+  // Opens a menu at the pointer, or with its corner at a point of the window's
+  // content, once the current event is over. It returns at once: what the user
+  // chooses runs later.
+  overload function showContextMenu(items: Array<MenuItem>): void {
+    this.openMenu(MenuPlace.pointer, items);
+  }
+
+  overload function showContextMenu(items: Array<MenuItem>, at: Position): void {
+    this.openMenu(MenuPlace.point(at), items);
+  }
+
+  private function openMenu(place: MenuPlace, items: Array<MenuItem>): void {
+    match (in this.tree) {
+      some(link) => openMenuIn(in link, place, items);
+      none => {}
+    }
   }
 
   internal function slideTo(position: Position): void {

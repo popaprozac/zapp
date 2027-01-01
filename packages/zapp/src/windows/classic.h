@@ -47,6 +47,29 @@ static bool win_classic_of(HMENU level, int32_t *menu, int32_t *parent) {
   *parent = LOWORD(about.dwMenuData) - 1;
   return true;
 }
+static DWORD *win_letter(const wchar_t *letter, UINT size);
+static DWORD *win_pixels(const char *path, UINT size);
+// The item's icon as a menu draws it, which the item keeps: a character in the
+// color of its title. NULL: it has none.
+static HBITMAP win_classic_picture(win_item *item, UINT size) {
+  if (item->picture) DeleteObject(item->picture);
+  item->picture = NULL;
+  if (!item->icon || !*item->icon) return NULL;
+  wchar_t *letter = win_wide(item->icon);
+  DWORD *pixels = item->glyph ? win_letter(letter, size) : win_pixels(item->icon, size), *room = NULL;
+  free(letter);
+  if (!pixels) return NULL;
+  COLORREF title = win_contrast() ? GetSysColor(COLOR_MENUTEXT) : zapp_dark() ? RGB(255, 255, 255) : RGB(0, 0, 0);
+  DWORD ink = (DWORD)RGB(GetBValue(title), GetGValue(title), GetRValue(title));
+  BITMAPINFO about = { .bmiHeader = { .biSize = sizeof about.bmiHeader, .biWidth = (LONG)size, .biHeight = -(LONG)size, .biPlanes = 1, .biBitCount = 32 } };
+  item->picture = CreateDIBSection(NULL, &about, DIB_RGB_COLORS, (void **)&room, NULL, 0);
+  for (size_t i = 0; item->picture && i < (size_t)size * size; i++) {   // each color times how much of it covers, as Windows blends it
+    DWORD covers = pixels[i] >> 24, from = item->glyph ? ink : pixels[i];
+    room[i] = covers << 24 | (from >> 16 & 255) * covers / 255 << 16 | (from >> 8 & 255) * covers / 255 << 8 | (from & 255) * covers / 255;
+  }
+  free(pixels);
+  return item->picture;
+}
 static void win_classic_fill(HMENU level) {
   int32_t menu, parent;
   if (!win_classic_of(level, &menu, &parent)) return;
@@ -74,6 +97,9 @@ static void win_classic_fill(HMENU level) {
     if (line) AppendMenuW(level, MF_SEPARATOR, 0, NULL);
     if (item->kind == ZAPP_SUBMENU) AppendMenuW(level, MF_POPUP, (UINT_PTR)win_classic_new(menu, i, false), text);
     else AppendMenuW(level, (win_classic_now.flags & ZAPP_ITEM_ON ? 0 : MF_GRAYED) | (win_classic_now.flags & ZAPP_ITEM_CHECKED ? MF_CHECKED : 0), (UINT_PTR)i + 1, text);
+    MENUITEMINFOW looks = { .cbSize = sizeof looks, .fMask = MIIM_BITMAP | MIIM_FTYPE, .fType = item->flags & ZAPP_ITEM_RADIO ? MFT_RADIOCHECK : MFT_STRING };
+    looks.hbmpItem = win_classic_picture(item, (UINT)GetSystemMetrics(SM_CXSMICON));
+    SetMenuItemInfoW(level, (UINT)GetMenuItemCount(level) - 1, TRUE, &looks);
     free(text);
     free(keys);
     any = true;
@@ -92,18 +118,18 @@ static int32_t win_classic_show(win_window *w, int32_t menu, POINT at, UINT how,
   return picked;
 }
 
-// Gives the window the app's menu bar, in place of any it has. Its titles are
+// Gives the window its menu bar, in place of any it shows. Its titles are
 // drawn here, in the window's color: Windows has no dark bar. What a screen
 // reader reads comes with each.
 static void win_classic_bar(win_window *w, bool shows) {
-  HMENU before = GetMenu(w->handle), bar = shows ? win_classic_new(win_bar, -1, true) : NULL;
-  win_menu *m = win_menu_at(win_bar);
+  HMENU before = GetMenu(w->handle), bar = shows ? win_classic_new(win_bar_of(w), -1, true) : NULL;
+  win_menu *m = win_menu_at(win_bar_of(w));
   for (int32_t i = 0; bar && m && i < m->count; i++) {
     if (m->items[i].parent != -1 || m->items[i].kind != ZAPP_SUBMENU) continue;
     MSAAMENUINFO *title = malloc(sizeof *title);
     wchar_t *text = win_wide(m->items[i].title);
     *title = (MSAAMENUINFO){ .dwMSAASignature = MSAA_MENU_SIG, .cchWText = (DWORD)wcslen(text), .pszWText = text };
-    MENUITEMINFOW item = { .cbSize = sizeof item, .fMask = MIIM_FTYPE | MIIM_SUBMENU | MIIM_DATA, .fType = MFT_OWNERDRAW, .hSubMenu = win_classic_new(win_bar, i, false), .dwItemData = (ULONG_PTR)title };
+    MENUITEMINFOW item = { .cbSize = sizeof item, .fMask = MIIM_FTYPE | MIIM_SUBMENU | MIIM_DATA, .fType = MFT_OWNERDRAW, .hSubMenu = win_classic_new(win_bar_of(w), i, false), .dwItemData = (ULONG_PTR)title };
     InsertMenuItemW(bar, (UINT)GetMenuItemCount(bar), TRUE, &item);
   }
   SetMenu(w->handle, bar);

@@ -6,7 +6,7 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, NativeTray, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, MenuPlace, NativeTray, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -715,6 +715,8 @@ export class RecordingWindow implements NativeWindow {
   private shortcutPressed: Option<@thread(main) (index: usize) => boolean>;
   private ticker: Ticker;
   private closing: Option<@thread(main) () => boolean>;   // listen's
+  private opened: Array<MenuItem>;   // openMenu's
+  private settles: Option<@thread(main) () => void>;
 
   constructor(log: Log, width: f32, height: f32) {
     this.log = log;
@@ -755,6 +757,8 @@ export class RecordingWindow implements NativeWindow {
     this.shortcutPressed = Option.none;
     this.ticker = new Ticker({ run: Option.none, covered: false });
     this.closing = Option.none;
+    this.opened = Array<MenuItem>();
+    this.settles = Option.none;
   }
 
   // The user clicking toolbar item `index`, typing `text` in it, or pressing
@@ -1643,6 +1647,37 @@ export class RecordingWindow implements NativeWindow {
 
   function setContextMenu(inout this, view: ViewId, items: @thread(main) () => Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     this.record(`context menu on ${view.index}`);
+  }
+
+  function setMenuBar(inout this, in menu: Menu, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    this.record(`menu bar, ${menu.items.length} menus`);
+  }
+
+  function openMenu(inout this, place: MenuPlace, items: Array<MenuItem>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
+    const where = match (place) {
+      view(view) => `under ${view.index}`;
+      tool(index) => `under tool ${index}`;
+      pointer => "at the pointer";
+      point(at) => `at ${f64(at.x)},${f64(at.y)}`;
+    };
+    this.record(`menu ${where}, ${items.length} items`);
+    this.opened = items;
+    this.settles = Option.some(settle);
+  }
+
+  // The user chooses the open menu's item at `index`.
+  function chooseItem(inout this, index: usize): void {
+    match (in this.opened[index]) {
+      item(entry) => {
+        const run = entry.onSelect;
+        run();
+      }
+      _ => {}
+    }
+    match (this.settles) {
+      some(settle) => settle();
+      none => {}
+    }
   }
 
   function setKeyHandler(inout this, view: ViewId, pressed: @thread(main) (in press: KeyPress) => boolean): void {
