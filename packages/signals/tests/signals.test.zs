@@ -543,6 +543,43 @@ test "a write from an effect is applied in the same flush" {
 }
 
 @thread(main)
+test "what an effect writes between holdWrites and releaseWrites waits for the next flush, in order" {
+  const requests = Log.create();
+  const seen = Log.create();
+  const rt = new Runtime(RuntimeOptions({
+    scheduler: new CountingScheduler({ log: requests }),
+  }));
+  const asked = rt.signal(0);
+  const held = rt.signal(0);
+  const plain = rt.signal(0);
+  const view = rt.root(move (): void => {
+    rt.effect(move (): void => seen.add(held.get() * 10 + plain.get()));
+    rt.watch<i32>(move () => asked.get(), move (before: i32, now: i32): void => {
+      held.set(7);
+      rt.holdWrites();
+      held.set(now);
+      held.update((in current: i32): i32 => current + 1);
+      rt.releaseWrites();
+      plain.set(now);
+    });
+  });
+  rt.flush();
+  // Outside a flush they change nothing.
+  rt.holdWrites();
+  asked.set(1);
+  rt.releaseWrites();
+  expect(requests.count()).toEqual(2);
+  rt.flush();
+  expect(seen.last()).toEqual(71);
+  expect(requests.count()).toEqual(3);   // the held writes ask once
+  rt.flush();
+  expect(seen.last()).toEqual(21);
+  expect(seen.count()).toEqual(3);
+  expect(requests.count()).toEqual(3);
+  view.dispose();
+}
+
+@thread(main)
 test "the scheduler is asked once per batch of writes" {
   const log = Log.create();
   const rt = new Runtime(RuntimeOptions({
