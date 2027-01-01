@@ -6,7 +6,6 @@
 // the light is a view of its own, below the panes, where it takes no click, and
 // its layer is above theirs, where it shows. (Z can't yet override hitTest:.)
 
-import objc from "std/objc";
 import { thread } from "std/thread";
 import QuartzCore from "QuartzCore/CALayer.h";
 import WebKit from "WebKit/WebKit.h";
@@ -14,24 +13,12 @@ import WebKit from "WebKit/WebKit.h";
 const reach: f64 = 5;       // how wide AppKit lets the user grab a thin divider
 const lineWidth: f64 = 3;
 
-// AppKit's monitor for the end of a drag, until then.
-@thread(main)
-class Release {
-  monitor: objc.Object | null;
-
-  function stop(inout this): void {
-    const monitor = this.monitor;
-    if (monitor != null) WebKit.NSEvent.removeMonitor(monitor);
-    this.monitor = null;
-  }
-}
-
 @thread(main)
 internal class DividerLight extends WebKit.NSView {
   private line: WebKit.NSBox;
   private item: WebKit.NSSplitViewItem | null;   // the window pane it resizes; null in a Split
   private over: boolean;
-  private held: boolean;   // the pointer ran ahead of a drag
+  private held: boolean;   // the user drags it, and the pointer may be elsewhere
 
   constructor(line: WebKit.NSBox, item: WebKit.NSSplitViewItem | null) {
     super.initWithFrame(WebKit.NSMakeRect(0, 0, reach, 0));
@@ -59,8 +46,9 @@ internal class DividerLight extends WebKit.NSView {
     line.hidden = !(drags && (this.over || this.held));
   }
 
-  // `held`: the pointer has left, but the user still drags the divider, which
-  // stops at a pane's limits.
+  // `held`: the user still drags the divider, though the pointer has left it, as
+  // the divider stops at a pane's limits, or the drag has closed the pane, which
+  // it may open again.
   function follow(inout this, over: boolean, held: boolean): void {
     this.over = over;
     this.held = held;
@@ -73,29 +61,44 @@ internal class DividerLight extends WebKit.NSView {
   }
 
   override function mouseExited(inout this, in event: WebKit.NSEvent): void as "mouseExited:" {
-    const drags = (WebKit.NSEvent.pressedMouseButtons & 1) != 0;
-    if (drags) unlightAfterDrag(this);
-    this.follow(false, drags);
+    this.leave();
   }
 
   // The pointer isn't on what's hidden, and AppKit doesn't say it left.
   override function viewDidHide(inout this): void as "viewDidHide" {
     super.viewDidHide();
-    this.follow(false, this.held);
+    this.leave();
+  }
+
+  private function leave(inout this): void {
+    const held = this.lit() && dragging();
+    if (held && !this.held) unlightAfterDrag(this);
+    this.follow(false, held);
+  }
+
+  // The pointer may be on the divider as the button comes up.
+  function letGo(inout this): void {
+    this.follow(this.over, false);
   }
 }
 
-// Once the button comes up.
+// The button is down, or is up again while AppKit still handles the drag.
+@thread(main)
+function dragging(): boolean {
+  if ((WebKit.NSEvent.pressedMouseButtons & 1) != 0) return true;
+  const event = WebKit.NSApplication.sharedApplication.currentEvent;
+  return event != null && event.type == WebKit.NSEventTypeLeftMouseDragged;
+}
+
+// Once the button is up. AppKit may drag in a loop of its own, which keeps the
+// button's event from a monitor; the timer waits until that loop is over.
 @thread(main)
 function unlightAfterDrag(light: DividerLight): void {
-  let release = new Release({ monitor: null });
-  const ends = release;
-  release.monitor = WebKit.NSEvent.addLocalMonitorForEventsMatchingMask(WebKit.NSEventMaskLeftMouseUp, move (up: WebKit.NSEvent): WebKit.NSEvent | null => {
-    let release = ends;
-    release.stop();
+  WebKit.NSTimer.scheduledTimerWithTimeInterval(0.03, repeats: true, block: move (timer: WebKit.NSTimer): void => {
+    if ((WebKit.NSEvent.pressedMouseButtons & 1) != 0) return;
+    timer.invalidate();
     let own = light;
-    own.follow(false, false);
-    return up;
+    own.letGo();
   });
 }
 

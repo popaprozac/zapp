@@ -898,11 +898,11 @@ opens in the screen's top left corner.
   - The limits are closures, so they follow the signals they read.
   - `dividerHighlight` is the color the pane's divider lights in, 3 points
     wide, while the pointer is on it and until the user lets go of it, also
-    when the pointer runs ahead of a pane at its limit. Unset, the divider
-    looks the same as ever, and one the user can't drag never lights. On macOS
-    AppKit goes on drawing and dragging the divider: the light is a view of
-    Zapp's own, whose place below the panes leaves AppKit the clicks and whose
-    layer shows above them.
+    when the pointer runs ahead of a pane at its limit, or the drag closes the
+    pane and opens it again. Unset, the divider looks the same as ever, and
+    one the user can't drag never lights. On macOS AppKit goes on drawing and
+    dragging the divider: the light is a view of Zapp's own, whose place below
+    the panes leaves AppKit the clicks and whose layer shows above them.
 
   ```zx
   <Window title="Notes" toolbar={toolbar}>

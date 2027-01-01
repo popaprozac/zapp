@@ -2341,6 +2341,76 @@ test "a sidebar's divider lights over AppKit's own, which keeps the clicks, unti
   }
 }
 
+// The user's drag of a window's divider at `start`, through AppKit's own
+// tracking of the mouse, and the button coming up at the last of `through`.
+@thread(main)
+function dragPaneEdge(controller: WebKit.NSSplitViewController, start: f64, through: Array<f64>): void {
+  const around = controller.view;
+  const application = WebKit.NSApplication.sharedApplication;
+  let last = start;
+  for (const x of through) {
+    const moved = mouse(WebKit.NSEventTypeLeftMouseDragged, in around, x, 100);
+    if (moved != null) application.postEvent(moved, atStart: false);
+    last = x;
+  }
+  const up = mouse(WebKit.NSEventTypeLeftMouseUp, in around, last, 100);
+  if (up != null) application.postEvent(up, atStart: false);
+  const down = mouse(WebKit.NSEventTypeLeftMouseDown, in around, start, 100);
+  if (down != null) controller.splitView.mouseDown(down);
+}
+
+@thread(main)
+test "a divider's light lasts through a drag that closes its pane and opens it again" {
+  const options = Window({ title: () => "", width: 900, height: 500, sidebar: Sidebar({ width: 200 }), inspector: Inspector({ width: 200 }), content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  if (native == null) return;
+  const controller = native.contentViewController;
+  expect(controller instanceof WebKit.NSSplitViewController).toEqual(true);
+  if (!(controller instanceof WebKit.NSSplitViewController)) return;
+  const around = controller.view;
+  const limits = PaneLimits({ minWidth: 160, maxWidth: 320, resizable: true, collapsible: true });
+  window.setPaneLimits(WindowPane.sidebar, copy limits);
+  window.setPaneHighlight(WindowPane.sidebar, Color.accent);
+  around.layoutSubtreeIfNeeded();
+  let light = lightsIn(around)[0];
+  const sidebar = paneItem(in window, 0);
+  if (sidebar == null) return;
+  light.follow(true, false);
+  dragPaneEdge(controller, 200, Array<f64>(120, 20, 180));
+  expect(sidebar.collapsed).toEqual(false);
+  expect(light.hidden).toEqual(false);
+  expect(light.lit()).toEqual(true);
+  WebKit.NSRunLoop.currentRunLoop.runUntilDate(WebKit.NSDate.dateWithTimeIntervalSinceNow(0.2));
+  expect(light.lit()).toEqual(false);   // the button is up
+  // Let go while it's closed, it isn't lit when the app shows the pane.
+  light.follow(true, false);
+  dragPaneEdge(controller, 180, Array<f64>(120, 20));
+  expect(sidebar.collapsed).toEqual(true);
+  WebKit.NSRunLoop.currentRunLoop.runUntilDate(WebKit.NSDate.dateWithTimeIntervalSinceNow(0.2));
+  sidebar.collapsed = false;
+  expect(light.hidden).toEqual(false);
+  expect(light.lit()).toEqual(false);
+  light.follow(true, false);
+  expect(light.lit()).toEqual(true);
+  // The inspector's, from the other side.
+  window.setPaneLimits(WindowPane.inspector, copy limits);
+  window.setPaneHighlight(WindowPane.inspector, Color.accent);
+  around.layoutSubtreeIfNeeded();
+  const inspector = paneItem(in window, 2);
+  if (inspector == null) return;
+  light.follow(false, false);
+  let other = lightsIn(around)[0];
+  if (middle(other) < 450) other = lightsIn(around)[1];
+  other.follow(true, false);
+  dragPaneEdge(controller, middle(other), Array<f64>(780, 880, 720));
+  expect(inspector.collapsed).toEqual(false);
+  expect(other.lit()).toEqual(true);
+  expect(light.lit()).toEqual(false);
+  WebKit.NSRunLoop.currentRunLoop.runUntilDate(WebKit.NSDate.dateWithTimeIntervalSinceNow(0.2));
+  expect(other.lit()).toEqual(false);
+}
+
 @thread(main)
 test "each of a split's dividers has a light, which follows a drag and a resize and isn't a pane" {
   const options = Window({ title: () => "", content: Spacer() });
