@@ -859,12 +859,12 @@ test "a window's sidebar and inspector are panes of their own, each laid out at 
   const host = new RecordingHost(log);
   let app = App.withHost(host);
   const sidebar = Sidebar({ children: Array<View>(Text({ value: () => "Side" })) });
-  const inspector = Inspector({ width: 300, children: Array<View>(Text({ value: () => "Info" })) });
+  const inspector = Inspector({ width: 300, padding: () => Insets.all(16), children: Array<View>(Text({ value: () => "Info" })) });
   const content: View = Text({ value: () => "Main" });
   app.open(Window({ title: () => "Main", width: 600, height: 400, sidebar: sidebar, inspector: inspector, content: content }));
   // Each root is laid out in turn; a pane's views wait for their own root.
   // Each pane's children stack in a column that fills it.
-  expect(log.take()).toEqual("open 600x400, sidebar 220, inspector 300\ntext 1 in 0\nsidebar pane 2\ncontainer 3 in 2\ntext 4 in 3\ninspector pane 5\ncontainer 6 in 5\ntext 7 in 6\ntext 1 = Main\ntext 4 = Side\nsidebar limits 0 to 0\ntext 7 = Info\ninspector limits 0 to 0\ntitle Main\nframe 1 = 0,0 600x400\nframe 3 = 0,0 200x400\nframe 4 = 0,0 100x20\nframe 6 = 0,0 200x400\nframe 7 = 0,0 100x20\nshow");
+  expect(log.take()).toEqual("open 600x400, sidebar 220, inspector 300\ntext 1 in 0\nsidebar pane 2\ncontainer 3 in 2\ntext 4 in 3\ninspector pane 5\ncontainer 6 in 5\ntext 7 in 6\ntext 1 = Main\ntext 4 = Side\nsidebar limits 0 to 0\ntext 7 = Info\ninspector limits 0 to 0\ntitle Main\nframe 1 = 0,0 600x400\nframe 3 = 0,0 200x400\nframe 4 = 0,0 100x20\nframe 6 = 0,0 200x400\nframe 7 = 16,16 100x20\nshow");
 }
 
 @thread(main)

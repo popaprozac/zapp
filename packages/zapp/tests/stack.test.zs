@@ -4,7 +4,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { Runtime, RuntimeOptions } from "signals";
-import { Frame } from "layout";
+import { Frame, Insets } from "layout";
 import { ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId } from "../src/host.zs";
 import { MacWindow } from "../src/macos/views.zs";
 import { View, WindowTree } from "../src/mount.zs";
@@ -25,7 +25,7 @@ function screenFor(in place: Place): NavigationScreen {
   match (in place) {
     folder(name) => {
       const title = copy name;
-      return NavigationScreen({ title: move () => copy title, children: Array<View>(Text({ value: () => "notes" })) });
+      return NavigationScreen({ title: move () => copy title, padding: () => Insets.all(12), children: Array<View>(Text({ value: () => "notes" })) });
     }
     note(id) => return NavigationScreen({ title: move () => `Note ${id}` });
   }
@@ -63,10 +63,10 @@ test "a push opens a screen over the last, going back closes it, and the ones be
   path.push(Place.folder("Inbox"));
   rt.flush();
   expect(log.take()).toEqual("screen 5 in 1\ncontainer 6 in 5\ntext 7 in 6\nscreens of 1 = 2 5\nscreen title 5 = Inbox\ntext 7 = notes");
-  // The screen fills the stack.
+  // The screen fills the stack, its padding around what it holds.
   tree.arrange();
-  const watched = Array<String>("frame 6 ");
-  expect(log.takeStarting(in watched)).toEqual("frame 6 = 0,0 400x300");
+  const watched = Array<String>("frame 6 ", "frame 7 ");
+  expect(log.takeStarting(in watched)).toEqual("frame 6 = 0,0 400x300\nframe 7 = 12,12 100x20");
   path.push(Place.note(1));
   rt.flush();
   expect(log.take()).toEqual("screen 8 in 1\ncontainer 9 in 8\nscreens of 1 = 2 5 8\nscreen title 8 = Note 1");

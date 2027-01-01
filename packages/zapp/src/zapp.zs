@@ -16,6 +16,7 @@ import { thread } from "std/thread";
 import { delay } from "std/time";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import { Position, Size } from "layout";
+import { Attributes, withAttributes } from "./attributes.zs";
 import { Animation, Appearance, Host, Locale, NativeWindow, Screen, WindowButton, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, Shortcut, defaultMenu, shortcutText } from "./menu.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
@@ -2024,7 +2025,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   let sidebarOpen = Option<Signal<boolean>>.none;
   match (in window.sidebar) {
     some(pane) => {
-      tree.mountWindowPane(WindowPane.sidebar, in pane.children, pane.style, pane.contextMenu);
+      tree.mountWindowPane(WindowPane.sidebar, in pane.children, withAttributes(pane.style, Attributes({ gap: pane.gap, padding: pane.padding, alignX: pane.alignX, alignY: pane.alignY })), pane.contextMenu);
       tree.bindPaneLimits(WindowPane.sidebar, pane.minWidth, pane.maxWidth, pane.resizable, pane.collapsible);
       tree.bindPaneHighlight(WindowPane.sidebar, pane.dividerHighlight);
       sidebarOpen = pane.open;
@@ -2034,7 +2035,7 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   let inspectorOpen = Option<Signal<boolean>>.none;
   match (in window.inspector) {
     some(pane) => {
-      tree.mountWindowPane(WindowPane.inspector, in pane.children, pane.style, pane.contextMenu);
+      tree.mountWindowPane(WindowPane.inspector, in pane.children, withAttributes(pane.style, Attributes({ gap: pane.gap, padding: pane.padding, alignX: pane.alignX, alignY: pane.alignY })), pane.contextMenu);
       tree.bindPaneLimits(WindowPane.inspector, pane.minWidth, pane.maxWidth, pane.resizable, pane.collapsible);
       tree.bindPaneHighlight(WindowPane.inspector, pane.dividerHighlight);
       inspectorOpen = pane.open;

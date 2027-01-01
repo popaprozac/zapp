@@ -5,7 +5,7 @@ beside it:
 
 ```z
 return (
-  <Column style={{ gap: 8 }}>
+  <Column gap={8} style={{ maxWidth: 400 }}>
     <Text color={Color.secondaryLabel}>Pressed {count} times</Text>
     <Button title="Add one" onPress={count.set(count.get() + 1)} />
   </Column>
@@ -14,7 +14,7 @@ return (
 
 ```z
 return (
-  Column({ style: move () => Style({ gap: 8 }), children: Array<View>(
+  Column({ gap: move () => 8, style: move () => Style({ maxWidth: 400 }), children: Array<View>(
     Text({ color: move () => zxRead(Color.secondaryLabel), value: move () => `Pressed ${zxRead(copy count)} times` }),
     Button({ title: move () => "Add one", onPress: move () => count.set(count.get() + 1) }),
   ) })

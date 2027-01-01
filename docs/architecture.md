@@ -886,7 +886,9 @@ opens in the screen's top left corner.
   last children; in Z, `Window({ sidebar: Sidebar({ ... }), inspector:
   Inspector({ ... }), content: ... })`. Neither is a `View`, so no other view
   can hold one. A pane's `children` stack in a column that fills it, with
-  its `style`, reactive as a view's is, and `contextMenu`. On macOS such a
+  its `style`, reactive as a view's is, and `contextMenu`. `gap`, `padding`,
+  `alignX` and `alignY` are attributes too, as a `Column`'s are; `width` is
+  the pane's own. On macOS such a
   window is AppKit's split window, as in Mail or Xcode: an
   NSSplitViewController's sidebar, content and inspector items, the sidebar
   the window's full height under the title
@@ -1179,6 +1181,23 @@ opens in the screen's top left corner.
   window its content, `Node.fill` in `layout` keeps that across style
   changes. A style read from an async value waits as other props do: until
   it's ready, the view has its default.
+- The common parts of a style are attributes of the view too, each with the
+  name and the type it has in `Style`, and reactive by itself:
+
+  ```zx
+  <Row width={Length.grow(1)} gap={10} alignY={Align.center}>
+  <TextArea value={notes} height={Length.fixed(64)} />
+  <Column padding={Insets.all(16)} style={{ maxWidth: 640 }}>
+  ```
+
+  Every view with a `style` has `width` and `height`. `Row` and `Column` have
+  `gap`, `padding`, `alignX` and `alignY`, and `Row` has `wrap`; `Overlay`,
+  `Pressable` and `DropTarget` have `padding`, `alignX` and `alignY`. What a
+  view has no attribute for, such as `maxWidth`, stays in its `style`. An
+  attribute goes over the same thing in `style`, or over the view's default
+  when it has no `style`, and the rest stays: the `TextArea` above still grows
+  in width. `withAttributes` in `src/attributes.zs` puts the two together, and
+  gives the `style` back as it is when a view has no attribute.
 - Keyboard focus is two-way too. `TextField`, `TextArea`, `WebView`,
   `Pressable`, `Button`, `List`, `Table`, the form controls, and a toolbar's
   `ToolbarSearch` take an optional `focused: Signal<boolean>`. Setting it
@@ -1664,7 +1683,8 @@ opens in the screen's top left corner.
   | `depth()` | how many places are open; what reads it follows it |
 
   Calls in one handler add up. Going back by the platform's Back changes the
-  path too. A `NavigationScreen` has a `title`, a `style`, and `children` in a
+  path too. A `NavigationScreen` has a `title`, a `style` with `gap`,
+  `padding`, `alignX` and `alignY` as attributes, and `children` in a
   column that fills the screen. Each push builds its own screen, so one place
   can be open twice. A covered screen stays mounted and keeps its state; one
   that closes loses its views, and its effects stop.
@@ -2329,8 +2349,10 @@ const toasts = new Toasts();
     `<Text>{count} items</Text>`. A literal (`200`, `"Save"`, `true`,
     `Option.none`, `{ ... }`, `[ ... ]`) stays as written: none is a signal,
     and `200` through `read`'s generic would be an `i32`, not the prop's
-    `f64`. An `AsyncValue` or `AsyncMemo` is read as `{try plan.get()}`,
-    since Z wants `try` exactly where a call can throw. In a generic
+    `f64`. Anything else for a number names the prop's type,
+    `zxRead<f32>(wide.get() ? 18 : 6)`, for the same reason. An
+    `AsyncValue` or `AsyncMemo` is read as `{try plan.get()}`, since Z
+    wants `try` exactly where a call can throw. In a generic
     function, z picks `read`'s member when it checks the function, so a
     value whose type is a bare type parameter `T` comes back as is, even
     when it's a Signal.
