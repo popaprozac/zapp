@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Length, Style } from "layout";
+import { Align, Length } from "layout";
 import { Row, Text, View } from "zapp";
 
 export struct FormRowProps {
@@ -14,9 +14,9 @@ export struct FormRowProps {
 export function FormRow(props: FormRowProps): View {
   const { label, labelWidth, children } = move props;
   return (
-    <Row label={label()} style={{ width: Length.grow(1), gap: 10, alignY: Align.center }}>
-      <Text style={{ width: Length.fixed(labelWidth) }}>{label()}</Text>
-      <Row style={{ width: Length.grow(1), gap: 10, wrap: true, alignY: Align.center }} children={children} />
+    <Row label={label()} width={Length.grow(1)} gap={10} alignY={Align.center}>
+      <Text width={Length.fixed(labelWidth)}>{label()}</Text>
+      <Row width={Length.grow(1)} gap={10} wrap alignY={Align.center} children={children} />
     </Row>
   );
 }

@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Insets, Style } from "layout";
+import { Insets } from "layout";
 import { Box, Color, Font, Row, Text, TextStyle, View } from "zapp";
 
 export struct BadgeProps {
@@ -13,12 +13,12 @@ export function Badge(props: BadgeProps): View {
   const { text, tint } = move props;
   match (tint) {
     some(color) => return (
-      Row({ style: move () => Style({ padding: Insets.axes(8, 2) }), box: move () => Box({ background: color(), radius: 99 }), children: Array<View>(
+      Row({ padding: move () => zxRead(Insets.axes(8, 2)), box: move () => Box({ background: color(), radius: 99 }), children: Array<View>(
         Text({ font: move () => zxRead(Font.text(TextStyle.caption)), color: move () => zxRead(Color.onAccent), value: move () => zxRead(text()) }),
       ) })
     );
     none => return (
-      Row({ style: move () => Style({ padding: Insets.axes(8, 2) }), box: move () => Box({ background: Color.fill, radius: 99 }), children: Array<View>(
+      Row({ padding: move () => zxRead(Insets.axes(8, 2)), box: move () => Box({ background: Color.fill, radius: 99 }), children: Array<View>(
         Text({ font: move () => zxRead(Font.text(TextStyle.caption)), value: move () => zxRead(text()) }),
       ) })
     );

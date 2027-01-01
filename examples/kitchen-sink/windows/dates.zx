@@ -32,7 +32,7 @@ export function datesWindow(): Window {
         onPress: move () => saved.set(notes.get()),
       }))}>
       <Scroll>
-        <Column style={{ width: Length.grow(1), height: Length.grow(1), gap: 12, padding: Insets.all(16) }}>
+        <Column width={Length.grow(1)} height={Length.grow(1)} gap={12} padding={Insets.all(16)}>
           <FormRow label="Copies">
             <Stepper value={copies} min={1.0} max={10.0} />
             <Text>{`${i32(copies.get())}`}</Text>
@@ -44,7 +44,7 @@ export function datesWindow(): Window {
           <FormRow label="">
             <DatePicker value={due} kind={DatePickerKind.calendar} />
           </FormRow>
-          <Row style={{ width: Length.grow(1), gap: 10, alignY: Align.center, wrap: true }}>
+          <Row width={Length.grow(1)} gap={10} alignY={Align.center} wrap>
             <Checkbox value={editable} title="Notes editable" />
             <Spacer />
             <Text color={Color.secondaryLabel}>{`${bytesOf(notes.get())}${notesFocused.get() ? ", focused" : ""}${notes.get() == saved.get() ? "" : ", unsaved"}`}</Text>
@@ -52,7 +52,7 @@ export function datesWindow(): Window {
             <Button onPress={notes.set("")}>Clear</Button>
             <Button onPress={saved.set(notes.get())}>Save</Button>
           </Row>
-          <TextArea value={notes} label="Notes" enabled={editable} focused={notesFocused} style={{ width: Length.grow(1), height: Length.grow(1), minHeight: 120 }} />
+          <TextArea value={notes} label="Notes" enabled={editable} focused={notesFocused} width={Length.grow(1)} height={Length.grow(1)} style={{ minHeight: 120 }} />
         </Column>
       </Scroll>
     </Window>

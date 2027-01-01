@@ -124,6 +124,8 @@ test("a value prop reads a Signal or Memo given as is, through an import after t
   );
   // A literal is never a signal, and 2 through read's generic would be an i32.
   expect(zx("<Slider min={0} max={-1.5e3} value={v} />")).toBe("Slider({ min: move () => 0, max: move () => -1.5e3, value: v })");
+  // Nor are the two numbers of a condition: read is told which type they are.
+  expect(zx("<Slider max={wide.get() ? 8 : 4} value={v} />")).toBe("Slider({ max: move () => zxRead<f64>(wide.get() ? 8 : 4), value: v })");
   expect(zx('<Text value={"a"} color={Option.none} />')).toBe('Text({ value: move () => "a", color: move () => Option.none })');
   expect(compile('const a = <Button title="Save" onPress={save()} />;', "app.zx", rules)).toBe(
     'const a = Button({ title: move () => "Save", onPress: move () => save() });',

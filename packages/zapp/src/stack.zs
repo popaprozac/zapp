@@ -2,8 +2,9 @@
 // them.
 
 import { thread } from "std/thread";
-import { Length, Measure, Node, Proposal, Size, Style } from "layout";
+import { Align, Insets, Length, Measure, Node, Proposal, Size, Style } from "layout";
 import { NotReady, Signal } from "signals";
+import { Attributes, withAttributes } from "./attributes.zs";
 import { ViewId } from "./host.zs";
 import { Mounted, View, WindowTree } from "./mount.zs";
 import { Column } from "./view.zs";
@@ -85,6 +86,10 @@ function first<T>(in open: Array<OpenPlace<T>>, count: usize): Array<OpenPlace<T
 export struct NavigationScreen {
   title: @thread(main) () => String throws NotReady;   // the window's while the screen shows
   style?: @thread(main) () => Style throws NotReady;
+  gap?: @thread(main) () => f32 throws NotReady;   // over the one in style
+  padding?: @thread(main) () => Insets throws NotReady;   // over the one in style
+  alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
+  alignY?: @thread(main) () => Align throws NotReady;   // over the one in style
   children: Array<View> = Array<View>();
 }
 
@@ -110,7 +115,7 @@ export struct NavigationStack<T> implements View {
     tree.place(node, stack);
     const root = tree.addStackScreen(stack);
     tree.bindStackTitle(root, this.root.title);
-    tree.mountColumn(in this.root.children, this.root.style, Option.none, root);
+    tree.mountColumn(in this.root.children, withAttributes(this.root.style, Attributes({ gap: this.root.gap, padding: this.root.padding, alignX: this.root.alignX, alignY: this.root.alignY })), Option.none, root);
     const opened = new OpenScreens({ ids: Array<u64>(), views: Array<ViewId>(), mounted: Array<Mounted>() });
     const link = weak tree;
     const build = this.screen;
@@ -185,7 +190,7 @@ class OpenScreens {
     this.ids.push(id);
     this.views.push(view);
     this.mounted.push(tree.mountRow(move (): View => {
-      const { title, style, children } = build();
+      const { title, style, gap, padding, alignX, alignY, children } = build();
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(live) => {
@@ -194,7 +199,7 @@ class OpenScreens {
         }
         failure(error) => {}
       }
-      return Column({ style: style, children: move children });
+      return Column({ style: style, gap: gap, padding: padding, alignX: alignX, alignY: alignY, children: move children });
     }, view));
   }
 

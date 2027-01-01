@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Length, Style } from "layout";
+import { Align, Length } from "layout";
 import { Button, ButtonKind, Color, Row, Spacer, Switch, Text, TextField, View, signal } from "zapp";
 import { Badge, Card, Disclosure, FormRow, ToastArea, Toasts } from "zapp/components";
 import { Topic } from "../components/topic.zs";
@@ -17,23 +17,23 @@ export function componentsTopic(): View {
     <ToastArea toasts={toasts}>
       <Topic title="Components">
         <Card title="Profile" detail="What other people see.">
-          <FormRow label="Name"><TextField value={name} style={{ width: Length.grow(1) }} /></FormRow>
-          <FormRow label="Email"><TextField value={email} style={{ width: Length.grow(1) }} /></FormRow>
+          <FormRow label="Name"><TextField value={name} width={Length.grow(1)} /></FormRow>
+          <FormRow label="Email"><TextField value={email} width={Length.grow(1)} /></FormRow>
           <FormRow label="Updates">
             <Switch value={beta} label="Beta updates" />
             <Text>Beta updates</Text>
           </FormRow>
           <Disclosure title="Advanced" open={advanced}>
-            <FormRow label="Handle"><TextField value={handle} style={{ width: Length.grow(1) }} /></FormRow>
+            <FormRow label="Handle"><TextField value={handle} width={Length.grow(1)} /></FormRow>
           </Disclosure>
-          <Row style={{ width: Length.grow(1), gap: 8 }}>
+          <Row width={Length.grow(1)} gap={8}>
             <Spacer />
             <Button onPress={toasts.show("Deleted 3 files", "Undo", move () => toasts.show("Restored"))}>Delete</Button>
             <Button kind={ButtonKind.primary} onPress={toasts.show("Saved")}>Save</Button>
           </Row>
         </Card>
         <Card title="Plan">
-          <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+          <Row width={Length.grow(1)} gap={8} alignY={Align.center}>
             <Badge>Pro</Badge>
             <Badge tint={Color.accent}>New</Badge>
             <Badge tint={Color.success}>Live</Badge>

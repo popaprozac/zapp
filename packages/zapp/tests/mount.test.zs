@@ -4,7 +4,7 @@ import Foundation from "Foundation/Foundation.h";
 import { TaskScope } from "std/async";
 import { expect } from "std/test";
 import { thread } from "std/thread";
-import { Length, Style } from "layout";
+import { Align, Insets, Length, Style } from "layout";
 import { Runtime, RuntimeOptions, Signal, Status } from "signals";
 import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, KeyPress, PopoverEdge, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, scriptAnswer } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
@@ -51,6 +51,46 @@ test "views are made in order, each in its parent; a spacer makes none" {
   });
   const made = adds(in content);
   expect(made).toEqual("container 1 in 0\ntext 2 in 1\ncontainer 3 in 1\ncontext menu on 3\nbutton 4 in 3\nfield 5 in 1");
+}
+
+@thread(main)
+test "a layout attribute goes over the same thing in the style, and the rest stays as it was" {
+  let log = new Log({ lines: Array<String>() });
+  const rt = new Runtime(RuntimeOptions());
+  const frames = "frame 1 = 0,0 400x400\nframe 2 = 0,0 400x40\nframe 3 = 0,45 400x60\nframe 4 = 150,110 250x30\nframe 5 = 8,10 100x20\nframe 6 = 118,10 100x20\nframe 7 = 250,145 150x40\nframe 8 = 0,0 100x20\nframe 9 = 0,20 100x20\nframe 10 = 280,190 120x40\nframe 11 = 10,20 100x20";
+  const name = rt.signal("");
+  const notes = rt.signal("");
+  const narrow = rt.signal(false);
+  const content: View = Column({
+    width: () => Length.grow(1),
+    alignX: () => Align.end,
+    gap: () => 5,
+    children: Array<View>(
+      // No style: a field's width stays its own, and so does a text area's.
+      TextField({ value: name, height: () => Length.fixed(40) }),
+      TextArea({ value: notes, height: () => Length.fixed(60) }),
+      Row({
+        style: () => Style({ width: Length.grow(1), height: Length.fixed(30), gap: 10, padding: Insets.all(4) }),
+        width: move () => narrow.get() ? Length.fixed(120) : Length.fixed(250),
+        padding: () => Insets({ left: 8 }),
+        alignY: () => Align.end,
+        children: Array<View>(Text({ value: () => "one" }), Text({ value: () => "two" })),
+      }),
+      Row({ width: () => Length.fixed(150), wrap: () => true, children: Array<View>(Text({ value: () => "one" }), Text({ value: () => "two" })) }),
+      Overlay({ width: () => Length.fixed(120), height: () => Length.fixed(40), alignX: () => Align.center, alignY: () => Align.end, children: Array<View>(Text({ value: () => "one" })) })
+    ),
+  });
+  let tree = WindowTree.create(new RecordingWindow(log, 400, 400), rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  tree.start();
+  rt.flush();
+  log.clear();
+  tree.arrange();
+  expect(log.take()).toEqual(frames);
+  narrow.set(true);
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("frame 4 = 280,110 120x30");
 }
 
 @thread(main)

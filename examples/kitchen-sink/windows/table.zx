@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Insets, Length, Style } from "layout";
+import { Align, Insets, Length } from "layout";
 import { Color, Column, Pressable, Row, Spacer, Table, TableColumn, TableSort, Text, View, signal } from "zapp";
 import { Window } from "zapp/window";
 import { Signal } from "signals";
@@ -139,7 +139,7 @@ export function tableWindow(): Window {
           <TableColumn name="plays" title="Plays" text={(in song) => `${song.plays}`} width={90} sortable />
           <TableColumn name="id" title="Number" text={(in song) => `#${song.id}`} width={80} />
         </Table>
-        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
+        <Row width={Length.grow(1)} gap={8} padding={Insets.all(10)} alignY={Align.center}>
           <Text
             color={Color.secondaryLabel}
             value={(): String => {

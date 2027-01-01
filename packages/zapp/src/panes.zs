@@ -3,7 +3,7 @@
 // are the window's children. They aren't Views, so nothing else can hold one.
 
 import { thread } from "std/thread";
-import { Style } from "layout";
+import { Align, Insets, Style } from "layout";
 import { NotReady, Signal } from "signals";
 import { Color } from "./host.zs";
 import { MenuItem } from "./menu.zs";
@@ -28,6 +28,10 @@ export struct Sidebar {
   // it. Unset, it looks the same as ever; one that isn't resizable never lights.
   dividerHighlight?: @thread(main) () => Color throws NotReady;
   style?: @thread(main) () => Style throws NotReady;
+  gap?: @thread(main) () => f32 throws NotReady;   // over the one in style
+  padding?: @thread(main) () => Insets throws NotReady;   // over the one in style
+  alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
+  alignY?: @thread(main) () => Align throws NotReady;   // over the one in style
   children: Array<View> = Array<View>();
   contextMenu?: @thread(main) () => Array<MenuItem>;
 }
@@ -44,6 +48,10 @@ export struct Inspector {
   collapsible: @thread(main) () => boolean throws NotReady = () => true;
   dividerHighlight?: @thread(main) () => Color throws NotReady;
   style?: @thread(main) () => Style throws NotReady;
+  gap?: @thread(main) () => f32 throws NotReady;   // over the one in style
+  padding?: @thread(main) () => Insets throws NotReady;   // over the one in style
+  alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
+  alignY?: @thread(main) () => Align throws NotReady;   // over the one in style
   children: Array<View> = Array<View>();
   contextMenu?: @thread(main) () => Array<MenuItem>;
 }

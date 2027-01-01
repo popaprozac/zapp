@@ -3,7 +3,7 @@
 // Notifications: one with buttons and a reply field, what the user did with
 // it, and taking the last one back. macOS shows them only for an app running
 // from its bundle, so run this with zapp dev, not z run.
-import { Insets, Style } from "layout";
+import { Insets } from "layout";
 import { App, Button, Column, Row, Text, View, schedule, signal } from "zapp";
 import { Window } from "zapp/window";
 import { Notification, NotificationAction, NotificationClick, notify, removeNotification } from "zapp/notification";
@@ -51,8 +51,8 @@ function run(): i32 {
   app.onNotificationClick(move (click: NotificationClick): void => clicked.set(clickLine(in click)));
   app.open(
     <Window title="Notification" width={460} height={170}>
-      <Column style={{ padding: Insets.all(20), gap: 12 }}>
-        <Row style={{ gap: 8 }}>
+      <Column padding={Insets.all(20)} gap={12}>
+        <Row gap={8}>
           <Button onPress={post(sent, status)}>Notify</Button>
           <Button onPress={removeLast(sent, status)}>Remove Last</Button>
         </Row>

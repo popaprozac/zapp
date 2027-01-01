@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Insets, Length, Style } from "layout";
+import { Insets, Length } from "layout";
 import { Color, Column, Font, MacMaterial, Materials, Text, TextStyle, View, WebView, WindowBackground, WindowsMaterial } from "zapp";
 import { Bridge } from "zapp/bridge";
 import { TitleBar, Window } from "zapp/window";
@@ -14,8 +14,8 @@ export function glassWindow(bridge: Bridge): Window {
   const { glass, passes } = state.get();
   return (
     <Window title="Glass" width={440} height={300} titleBar={TitleBar.hidden} alwaysOnTop background={backgroundOf(glass.get())} clickThrough={passes}>
-      <Column style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets({ top: 40 }), gap: 8 }}>
-        <Column style={{ padding: Insets.axes(20, 0), gap: 4 }}>
+      <Column width={Length.grow(1)} height={Length.grow(1)} padding={Insets({ top: 40 })} gap={8}>
+        <Column padding={Insets.axes(20, 0)} gap={4}>
           <Text font={Font.text(TextStyle.title)}>{nameOf(glass.get())}</Text>
           <Text>{passes.get() ? "The mouse goes through to what's behind." : "Native text. Move the window over something."}</Text>
         </Column>

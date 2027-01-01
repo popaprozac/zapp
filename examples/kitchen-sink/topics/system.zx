@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Length, Style } from "layout";
+import { Align, Length } from "layout";
 import console from "std/console";
 import math from "std/math";
 import { Signal } from "signals";
@@ -30,8 +30,8 @@ export function systemTopic(restart: @thread(main) () => void): View {
         {fact("Woke", move () => `${wakes.get()} times since launch`)}
       </Card>
       <Card title="Safe storage" detail="For a password or a sign-in token. It goes in the Mac's keychain, a file Windows encrypts for you, or the desktop's keyring.">
-        <TextField value={typed} kind={FieldKind.password} label="Secret" placeholder="A made-up password" style={{ width: Length.grow(1) }} />
-        <Row style={{ gap: 8 }}>
+        <TextField value={typed} kind={FieldKind.password} label="Secret" placeholder="A made-up password" width={Length.grow(1)} />
+        <Row gap={8}>
           <Button onPress={save(typed.get(), kept)} enabled={typed.get() != ""}>Save</Button>
           <Button onPress={read(kept)}>Read</Button>
           <Button onPress={forget(kept)}>Delete</Button>
@@ -39,9 +39,9 @@ export function systemTopic(restart: @thread(main) () => void): View {
         <Text color={Color.secondaryLabel}>{kept.get()}</Text>
       </Card>
       <Card title="The app's icon" detail="A bar over it in the Dock or the taskbar, as while a file downloads.">
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
+        <Row width={Length.grow(1)} gap={8} alignY={Align.center}>
           <Switch value={working} label="Show a bar" />
-          <Slider value={done} max={100.0} label="How full it is" style={{ width: Length.grow(1) }} />
+          <Slider value={done} max={100.0} label="How full it is" width={Length.grow(1)} />
           <Text>{`${i32(math.floor(done.get()))}%`}</Text>
         </Row>
       </Card>
@@ -64,9 +64,9 @@ export function systemTopic(restart: @thread(main) () => void): View {
 
 function fact(name: String, value: @thread(main) () => String): View {
   return (
-    <Row style={{ width: Length.grow(1), gap: 8 }}>
-      <Text color={Color.secondaryLabel} style={{ width: Length.fixed(92) }}>{name}</Text>
-      <Text selectable style={{ width: Length.grow(1) }}>{value()}</Text>
+    <Row width={Length.grow(1)} gap={8}>
+      <Text color={Color.secondaryLabel} width={Length.fixed(92)}>{name}</Text>
+      <Text selectable width={Length.grow(1)}>{value()}</Text>
     </Row>
   );
 }
@@ -74,9 +74,9 @@ function fact(name: String, value: @thread(main) () => String): View {
 function folder(name: String, path: String): View {
   const target = copy path;
   return (
-    <Row style={{ width: Length.grow(1), gap: 8 }}>
-      <Button size={ControlSize.small} onPress={open(copy target)} style={{ width: Length.fixed(92) }}>{name}</Button>
-      <Text selectable style={{ width: Length.grow(1) }}>{path}</Text>
+    <Row width={Length.grow(1)} gap={8}>
+      <Button size={ControlSize.small} onPress={open(copy target)} width={Length.fixed(92)}>{name}</Button>
+      <Text selectable width={Length.grow(1)}>{path}</Text>
     </Row>
   );
 }

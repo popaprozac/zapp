@@ -17,7 +17,7 @@ function run(): i32 {
   app.open(
     <Window title="Split" width={860} height={480} minWidth={560} minHeight={300}>
       <Column>
-        <Row style={{ width: Length.grow(1), padding: Insets.all(10), gap: 8, alignY: Align.center }}>
+        <Row width={Length.grow(1)} padding={Insets.all(10)} gap={8} alignY={Align.center}>
           <Text color={Color.secondaryLabel}>Three panes in one Split. Drag a divider; the first pane keeps its width as the window resizes.</Text>
           <Spacer />
           <Button onPress={draft.set(copy start)}>Reset Text</Button>
@@ -28,11 +28,11 @@ function run(): i32 {
           <List<String> items={sections} key={(in name) => copy name} selection={selection}>
             {name => <Text style={{ padding: Insets.axes(10, 4) }}>{name()}</Text>}
           </List>
-          <Column style={{ padding: Insets.all(12), gap: 8 }}>
+          <Column padding={Insets.all(12)} gap={8}>
             <Text font={Font.text(TextStyle.headline)}>{selection.get() ?? "Nothing selected"}</Text>
             <TextArea value={draft} />
           </Column>
-          <Column style={{ padding: Insets.all(12), gap: 8 }}>
+          <Column padding={Insets.all(12)} gap={8}>
             <Text font={Font.text(TextStyle.headline)}>Preview</Text>
             <Text font={Font.text(TextStyle.title)}>{draft}</Text>
           </Column>

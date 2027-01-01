@@ -11,7 +11,7 @@
 import console from "std/console";
 import { target } from "std/target";
 import { delay } from "std/time";
-import { Insets, Style } from "layout";
+import { Insets } from "layout";
 import { App, AppOptions, Button, Column, ControlSize, Dock, Font, GlobalShortcut, ImageSource, Row, Symbol, Text, TextStyle, Tray, View, WebStorage, memo, schedule, signal } from "zapp";
 import { FileFilter, OpenDialogOptions, openFile } from "zapp/dialog";
 import { startedAtLogin } from "zapp/login";
@@ -82,10 +82,10 @@ function openNote(): void {
 function trayPanel(open: Signal<boolean>): View {
   const count = state.get().count;
   return (
-    <Column style={{ padding: Insets.all(12), gap: 8 }}>
+    <Column padding={Insets.all(12)} gap={8}>
       <Text font={Font.text(TextStyle.headline)}>Kitchen Sink</Text>
       <Text>count = {count}</Text>
-      <Row style={{ gap: 6 }}>
+      <Row gap={6}>
         <Button size={ControlSize.small} onPress={count.set(count.get() + 1)}>Add One</Button>
         <Button size={ControlSize.small} onPress={count.set(0)}>Reset</Button>
       </Row>

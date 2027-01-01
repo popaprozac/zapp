@@ -2,7 +2,7 @@
 // then says how many came and the first one's path.
 @thread(main);
 
-import { Insets, Length, Style } from "layout";
+import { Insets, Length } from "layout";
 import { Border, Box, Color, DropState, DropTarget, Text, View, signal } from "zapp";
 
 export function dropZone(): View {
@@ -10,7 +10,7 @@ export function dropZone(): View {
   return (
     <DropTarget
       onDrop={(paths) => dropped.set(`${paths.length} dropped: ${paths[0]}`)}
-      style={{ width: Length.grow(1), padding: Insets.all(10) }}
+      width={Length.grow(1)} padding={Insets.all(10)}
       box={(state: DropState) => Box({
         background: state.over() ? Color.selection : Color.surface,
         border: Border({ width: 1, color: state.over() ? Color.accent : Color.separator }),

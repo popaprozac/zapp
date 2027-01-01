@@ -4,7 +4,7 @@
 // native, so it stays on the window's bottom edge while the window resizes. A
 // page redraws a moment after the window does, and would trail behind it.
 import { build } from "std/build";
-import { Align, Insets, Length, Style } from "layout";
+import { Align, Insets, Length } from "layout";
 import { Signal } from "signals";
 import { Button, Column, Row, Show, TextField, View, WebView, signal } from "zapp";
 import { Bridge, BridgeSignal } from "zapp/bridge";
@@ -37,7 +37,7 @@ export function ChatPage(props: ChatPageProps): View {
         return name != "";   // no box when no chat is open
       }}>
         {() =>
-          <Row style={{ width: Length.grow(1), padding: Insets.axes(16, 12), gap: 8, alignY: Align.center }}>
+          <Row width={Length.grow(1)} padding={Insets.axes(16, 12)} gap={8} alignY={Align.center}>
             <TextField value={message} placeholder="Message" onSubmit={submit(chats, message)} />
             <Button onPress={submit(chats, message)}>Send</Button>
           </Row>

@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Style } from "layout";
+import { Align } from "layout";
 import { Async, Button, Color, Progress, ProgressKind, Row, Text, View } from "zapp";
 import { openWindow } from "zapp/window";
 import { Card } from "zapp/components";
@@ -15,7 +15,7 @@ export function commandsTopic(): View {
         <Async
           status={fullName.state()}
           loading={
-            <Row style={{ gap: 8, alignY: Align.center }}>
+            <Row gap={8} alignY={Align.center}>
               <Progress kind={ProgressKind.spinner} />
               <Text color={Color.secondaryLabel}>Loading…</Text>
             </Row>

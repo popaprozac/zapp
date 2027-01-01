@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Insets, Length, Position, Style } from "layout";
+import { Align, Insets, Length, Position } from "layout";
 import { Signal } from "signals";
 import { Adaptive, Animation, Border, Box, Button, ButtonKind, Color, Column, ControlSize, Curve, CustomFont, DragState, Enter, Font, Icon, Image, ImageSource, Overlay, PressState, Pressable, Rgb, Row, Segmented, Shadow, Show, Text, View, animate, signal } from "zapp";
 import { Card } from "zapp/components";
@@ -15,13 +15,13 @@ export function viewsTopic(): View {
   return (
     <Topic title="Views">
       <Card title="Buttons" detail={`Four kinds and three sizes. Pressed ${pressed.get()} times.`}>
-        <Row style={{ gap: 8, wrap: true, alignY: Align.center }}>
+        <Row gap={8} wrap alignY={Align.center}>
           <Button kind={ButtonKind.primary} onPress={pressed.set(pressed.get() + 1)}>Primary</Button>
           <Button onPress={pressed.set(pressed.get() + 1)}>Standard</Button>
           <Button kind={ButtonKind.destructive} onPress={pressed.set(pressed.get() + 1)}>Delete</Button>
           <Button kind={ButtonKind.plain} onPress={pressed.set(pressed.get() + 1)}>Plain</Button>
         </Row>
-        <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row gap={8} alignY={Align.center}>
           <Button size={ControlSize.small} onPress={pressed.set(pressed.get() + 1)}>Small</Button>
           <Button onPress={pressed.set(pressed.get() + 1)}>Regular</Button>
           <Button size={ControlSize.large} onPress={pressed.set(pressed.get() + 1)}>Large</Button>
@@ -31,7 +31,7 @@ export function viewsTopic(): View {
         <Pressable
           onPress={cardPresses.set(cardPresses.get() + 1)}
           label="Pressable card"
-          style={{ width: Length.grow(1), padding: Insets.all(10) }}
+          width={Length.grow(1)} padding={Insets.all(10)}
           box={(state: PressState) => Box({
             background: state.pressed() ? Color.accent : state.hovered() ? Color.selection : Color.background,
             border: Border({ width: 1, color: state.focused() ? Color.accent : Color.separator }),
@@ -45,7 +45,7 @@ export function viewsTopic(): View {
       </Card>
       <Card title="Motion" detail="The arrow turns, a note slides in, and the details grow open. The views below them slide. On a spring, a click mid-way turns them back at the speed they have.">
         <Segmented selection={feel} options={Array<String>("Smooth", "Spring", "Bouncy")} />
-        <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row gap={8} alignY={Align.center}>
           <Row box={{ rotate: details.get() ? 90 : 0 }}><Image source={ImageSource.icon(Icon.forward)} /></Row>
           <Button onPress={animate(() => details.set(!details.get()), motionOf(feel.get()))}>{details.get() ? "Hide Details" : "Show Details"}</Button>
           <Show when={details} enter={{ opacity: 0, x: -12 }}>
@@ -54,7 +54,7 @@ export function viewsTopic(): View {
         </Row>
         <Show when={details}>
           <Column
-            style={{ width: Length.grow(1), padding: Insets.all(10) }}
+            width={Length.grow(1)} padding={Insets.all(10)}
             box={Box({ background: Color.background, border: Border({ width: 1 }), radius: 8 })}
           >
             <Text>Made when it's shown, gone when it's hidden.</Text>
@@ -63,7 +63,7 @@ export function viewsTopic(): View {
         <PaintedCard title="A painted card" />
       </Card>
       <Card title="Dragging" detail="Throw the card, and it leaves with the speed you gave it and springs home. Pull the panel down or click it: it won't go far up.">
-        <Row style={{ gap: 12, alignY: Align.center, width: Length.grow(1) }}>
+        <Row gap={12} alignY={Align.center} width={Length.grow(1)}>
           {thrownCard()}
           {pulledPanel()}
         </Row>
@@ -73,7 +73,7 @@ export function viewsTopic(): View {
           Space Grotesk comes with the app. It wraps to two lines, then cuts itself short with an ellipsis, however much more there is to read.
         </Text>
         <Row
-          style={{ width: Length.grow(1), padding: Insets.axes(10, 6) }}
+          width={Length.grow(1)} padding={Insets.axes(10, 6)}
           box={Box({
             background: Color.adaptive(Adaptive({ light: Rgb({ red: 1, green: 0.85, blue: 0.6 }), dark: Rgb({ red: 0.15, green: 0.25, blue: 0.55 }) })),
             radius: 6,
@@ -96,7 +96,7 @@ function thrownCard(): View {
         if (!drag.ended) at.set(Position({ x: drag.x, y: drag.y }));
         else animate(() => at.set(Position({ x: 0, y: 0 })), Animation({ duration: 0.5, curve: Curve.spring(0.4) }));
       }}
-      style={{ padding: Insets.all(16) }}
+      padding={Insets.all(16)}
       box={(state: PressState) => Box({
         x: at.get().x,
         y: at.get().y,
@@ -117,7 +117,7 @@ function pulledPanel(): View {
   const y = signal(f32(0));
   const low = signal(false);
   return (
-    <Overlay style={{ width: Length.grow(1), height: Length.fixed(110), alignY: Align.end }} box={{ background: Color.background, radius: 8, clip: true }}>
+    <Overlay width={Length.grow(1)} height={Length.fixed(110)} alignY={Align.end} box={{ background: Color.background, radius: 8, clip: true }}>
       <Pressable
         label="Panel to pull down"
         onPress={() => rest(y, low, !low.peek())}
@@ -126,7 +126,7 @@ function pulledPanel(): View {
           if (!drag.ended) y.set(at > 0 ? at : at * 0.2);
           else rest(y, low, drag.speedY > 500 || (drag.speedY > -500 && at > 30));
         }}
-        style={{ width: Length.grow(1), height: Length.fixed(84), padding: Insets.all(12) }}
+        width={Length.grow(1)} height={Length.fixed(84)} padding={Insets.all(12)}
         box={(state: PressState) => Box({ y: y.get(), background: Color.surface, border: Border({ width: 1 }), radius: 12 })}
       >
         {(state: PressState) => <Text>Pull me down, or click</Text>}

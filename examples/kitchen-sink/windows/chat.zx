@@ -12,7 +12,7 @@ function bubble(at: i32): View {
   const text = at % 4 == 0 ? `${label}: a longer one that wraps across the bubble, to show text measured inside a scroll` : label;
   return (
     <Row
-      style={{ padding: Insets.axes(10, 6), maxWidth: 300 }}
+      padding={Insets.axes(10, 6)} style={{ maxWidth: 300 }}
       box={(): Box => {
         if (mine) return Box({ background: Color.accent, radius: 10 });
         return Box({ background: Color.surface, radius: 10 });
@@ -38,9 +38,9 @@ export function chatWindow(room: String): Window {
   const older = signal(false);
   return (
     <Window title={room == "" ? "Chat" : `Chat: ${room}`} width={420} height={520} minWidth={320} minHeight={300}>
-      <Column style={{ gap: 8 }}>
+      <Column gap={8}>
         <Scroll anchor={ScrollAnchor.bottom}>
-          <Column style={{ padding: Insets.all(10), gap: 6 }}>
+          <Column padding={Insets.all(10)} gap={6}>
             <Each<i32>
               items={(): Array<i32> => {
                 let all = Array<i32>();
@@ -62,7 +62,7 @@ export function chatWindow(room: String): Window {
             </Each>
           </Column>
         </Scroll>
-        <Row style={{ width: Length.grow(1), gap: 8, padding: Insets.all(10), alignY: Align.center }}>
+        <Row width={Length.grow(1)} gap={8} padding={Insets.all(10)} alignY={Align.center}>
           <Button onPress={older.set(true)}>Load older</Button>
           <Spacer />
           <Text color={Color.secondaryLabel}>{sent} sent</Text>

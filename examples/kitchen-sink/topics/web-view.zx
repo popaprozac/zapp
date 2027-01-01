@@ -1,7 +1,7 @@
 @thread(main);
 
 import math from "std/math";
-import { Align, Length, Style } from "layout";
+import { Align, Length } from "layout";
 import { Signal } from "signals";
 import { Button, PageMatches, Row, Switch, Text, TextField, View, WebViewRef, schedule, signal, watch } from "zapp";
 import { SaveDialogOptions } from "zapp/dialog";
@@ -20,7 +20,7 @@ export function webViewTopic(): View {
   return (
     <Topic title="Web View">
       <Card title="The page, from Z" detail={answered}>
-        <Row style={{ gap: 8, wrap: true }}>
+        <Row gap={8} wrap>
           <Button onPress={page.reload()}>Reload</Button>
           <Button onPress={page.goBack()}>Back</Button>
           <Button onPress={page.goForward()}>Forward</Button>
@@ -28,34 +28,34 @@ export function webViewTopic(): View {
         </Row>
       </Card>
       <Card title="Find in the page" detail="Return goes to the next one. The keyboard stays in the field.">
-        <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-          <TextField value={query} label="Find in the page" placeholder="Find" onSubmit={step(page, true, found)} style={{ width: Length.grow(1) }} />
+        <Row width={Length.grow(1)} gap={8} alignY={Align.center}>
+          <TextField value={query} label="Find in the page" placeholder="Find" onSubmit={step(page, true, found)} width={Length.grow(1)} />
           <Text>{`${found.get().at} of ${found.get().count}`}</Text>
           <Button onPress={step(page, false, found)} enabled={found.get().count > 1}>Previous</Button>
           <Button onPress={step(page, true, found)} enabled={found.get().count > 1}>Next</Button>
         </Row>
       </Card>
       <Card title="Print and save" detail={saved}>
-        <Row style={{ gap: 8 }}>
+        <Row gap={8}>
           <Button onPress={page.print()}>Print…</Button>
           <Button onPress={savePDF(page, window, saved)}>Save as PDF…</Button>
         </Row>
       </Card>
       <Card title="Sound" detail="Play a tone in the page, then mute it from here.">
-        <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row gap={8} alignY={Align.center}>
           <Switch value={muted} label="Muted" />
           <Text>Muted</Text>
         </Row>
       </Card>
       <Card title="Zoom" detail="The page's own size follows a signal. A trackpad pinch works too.">
-        <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row gap={8} alignY={Align.center}>
           <Button onPress={pageZoom.set(pageZoom.get() - 0.1)}>Smaller</Button>
           <Button onPress={pageZoom.set(pageZoom.get() + 0.1)}>Larger</Button>
           <Text>{`${i32(math.trunc(pageZoom.get() * 100 + 0.5))}%`}</Text>
         </Row>
       </Card>
       <Card title="This page in another store" detail="Private forgets its visits when it closes. Work keeps its own, apart from this window's.">
-        <Row style={{ gap: 8 }}>
+        <Row gap={8}>
           <Button onPress={openWindow("private-page")}>Private Page</Button>
           <Button onPress={openWindow("work-page")}>Work Page</Button>
         </Row>
@@ -64,7 +64,7 @@ export function webViewTopic(): View {
         <Button onPress={openWindow("site")}>Open Web Site</Button>
       </Card>
       <Card title="What the page asks for" detail="Z answers before the app's files do. The page's picture is drawn from this count, with no file behind it.">
-        <Row style={{ gap: 8, alignY: Align.center }}>
+        <Row gap={8} alignY={Align.center}>
           <Button onPress={count.set(count.get() + 1)}>Add One</Button>
           <Text>{`count = ${count.get()}`}</Text>
         </Row>

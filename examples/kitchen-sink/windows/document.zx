@@ -26,10 +26,10 @@ function editor(path: String): View {
       const text = signal(read);
       const said = signal(copy path);
       return (
-        <Column style={{ gap: 8, padding: Insets.all(12) }}>
+        <Column gap={8} padding={Insets.all(12)}>
           <TextArea value={text} label="Text" />
-          <Row style={{ width: Length.grow(1), gap: 8, alignY: Align.center }}>
-            <Text color={Color.secondaryLabel} lines={1} style={{ width: Length.grow(1) }}>{said}</Text>
+          <Row width={Length.grow(1)} gap={8} alignY={Align.center}>
+            <Text color={Color.secondaryLabel} lines={1} width={Length.grow(1)}>{said}</Text>
             <Button enabled={text.get() != saved.get()} onPress={save(in path, text, saved, said)}>Save</Button>
           </Row>
         </Column>

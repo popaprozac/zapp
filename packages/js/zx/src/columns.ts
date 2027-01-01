@@ -11,7 +11,7 @@
 export function columnMaps(source: string, generated: string): { toSource: number[] } {
   const added = (text: string) => "\0".repeat(text.length);
   generated = generated.replace(/\{(?: const zx\d+_\w+ = copy \w+;)+ return |(?: const zx\d+_\w+ = copy \w+;)+/g, added);
-  generated = generated.replace(/zxRead\((?:copy (?=(?:zx\d+_)?([\w$.]+)\)))?/g, (text, name) => (source.includes(`copy ${name}`) ? text : added(text)));
+  generated = generated.replace(/zxRead(?:<\w+>)?\((?:copy (?=(?:zx\d+_)?([\w$.]+)\)))?/g, (text, name) => (source.includes(`copy ${name}`) ? text : added(text)));
   generated = generated.replace(/\bzx\d+_/g, added);
   const n = source.length;
   const m = generated.length;

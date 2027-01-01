@@ -1,6 +1,6 @@
 @thread(main);
 
-import { Align, Length, Style } from "layout";
+import { Align, Length } from "layout";
 import { Row, Text, View } from "zapp";
 
 export struct FormRowProps {
@@ -14,9 +14,9 @@ export struct FormRowProps {
 export function FormRow(props: FormRowProps): View {
   const { label, labelWidth, children } = move props;
   return (
-    Row({ label: move () => zxRead(label()), style: move () => Style({ width: Length.grow(1), gap: 10, alignY: Align.center }), children: Array<View>(
-      Text({ style: move () => Style({ width: Length.fixed(labelWidth) }), value: move () => zxRead(label()) }),
-      Row({ style: move () => Style({ width: Length.grow(1), gap: 10, wrap: true, alignY: Align.center }), children: children }),
+    Row({ label: move () => zxRead(label()), width: move () => zxRead(Length.grow(1)), gap: move () => 10, alignY: move () => zxRead(Align.center), children: Array<View>(
+      Text({ width: move () => zxRead(Length.fixed(labelWidth)), value: move () => zxRead(label()) }),
+      Row({ width: move () => zxRead(Length.grow(1)), gap: move () => 10, wrap: move () => true, alignY: move () => zxRead(Align.center), children: children }),
     ) })
   );
 }
