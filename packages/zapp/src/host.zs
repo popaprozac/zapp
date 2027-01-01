@@ -932,12 +932,16 @@ export trait NativeWindow {
   function startTicks(tick: @thread(main) (time: f64) => boolean): boolean;
   // Cuts `view`'s children to its bounds, while it grows in or shrinks out.
   function setClipped(view: ViewId, clipped: boolean): void;
-  // Has `view` draw and take clicks over the views beside it, or in the order
-  // they were added again.
-  function setAbove(inout this, view: ViewId, above: boolean): void;
-  // How much of `view` shows, of what its own box lets show, as it comes in
-  // or goes. Under an animation it fades there.
-  function setOpacity(view: ViewId, opacity: f32, animation: Option<Animation>): void;
+  // Has `view` draw and take clicks over the views beside it: all of them, as a
+  // new one does, or with `under`, one of them, just over that one. The
+  // keyboard and a screen reader go through them in that order too, where the
+  // platform doesn't go by where they are.
+  function setOver(view: ViewId, under: Option<ViewId>): void;
+  // The same, just under `over`.
+  function setUnder(view: ViewId, over: ViewId): void;
+  // How much of `view` shows, of what its own box lets show, until the next
+  // call: a new box keeps it. Under an animation it fades there.
+  function setOpacity(inout this, view: ViewId, opacity: f32, animation: Option<Animation>): void;
   // How layout sizes the view: a text wraps to the proposed width (none: one
   // line); any other view takes its fitting size.
   function measure(view: ViewId): Measure;

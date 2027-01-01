@@ -1453,6 +1453,14 @@ typedef struct IToolTipServiceStaticsTable {
 } IToolTipServiceStaticsTable;
 typedef struct IToolTipServiceStatics { const IToolTipServiceStaticsTable *v; } IToolTipServiceStatics;
 
+static const GUID ID_IUIElementCollection = {0x23050cb1, 0xdb88, 0x54ed, {0x90, 0x83, 0x5e, 0xcf, 0xb1, 0x25, 0x12, 0xfd}};
+typedef struct IUIElementCollectionTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*Move)(void *, uint32_t, uint32_t);
+} IUIElementCollectionTable;
+typedef struct IUIElementCollection { const IUIElementCollectionTable *v; } IUIElementCollection;
+
 static const GUID ID_IXamlControlsResources = {0x918ca043, 0xf42c, 0x5805, {0x86, 0x1b, 0x62, 0xd6, 0xd1, 0xd0, 0xc1, 0x62}};
 typedef struct IXamlControlsResourcesTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);

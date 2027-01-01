@@ -561,6 +561,41 @@ test "a view that comes in shows even when it's moved at once before it began" {
   expect(log.takeStarting(Array<String>("frame", "opacity"))).toEqual("opacity 2 = 100%\nframe 2 = 10,10 100x20");
 }
 
+@thread(main)
+test "a view's opacity is there at first, fades under animate, and is what a view that comes and goes fades to" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const faint = rt.signal(f32(0.5));
+  const open = rt.signal(false);
+  const content: View = Column({
+    children: Array<View>(
+      Text({ value: () => "Draft", opacity: move () => faint.get() }),
+      Show({ when: move () => open.get(), enter: Enter({ opacity: 0 }), child: (): View => Text({ value: () => "Details", opacity: () => 0.5 }) })
+    ),
+  });
+  const looks = Array<String>("opacity");
+  app.open(Window({ title: () => "Main", width: 300, height: 200, content: content }));
+  host.runLater();
+  expect(log.takeStarting(in looks)).toEqual("opacity 2 = 50%");
+  const how = Animation({ duration: 0.4, curve: Curve.linear });
+  app.animate((): void => {
+    faint.set(1);
+    open.set(true);
+  }, how);
+  host.runLater();
+  let window = host.windows[0];
+  window.tick(10);
+  window.tick(10.4);
+  expect(log.takeStarting(in looks)).toEqual("opacity 2 = 100%, animated 400ms linear\nopacity 3 = 50%\nopacity 3 = 0%\nopacity 3 = 50%, animated 400ms linear");
+  app.animate((): void => open.set(false), how);
+  host.runLater();
+  window.tick(11);
+  window.tick(11.4);
+  expect(log.takeStarting(in looks)).toEqual("opacity 3 = 0%, animated 400ms linear");
+}
+
 // A page that shows once `drawn`, over a fallback of its size.
 @thread(main)
 function waiting(drawn: Signal<boolean>): View {

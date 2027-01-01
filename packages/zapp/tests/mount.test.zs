@@ -577,7 +577,7 @@ test "a shown child mounts in its parent's stack; hidden, its views go and its e
   open.set(true);
   rt.flush();
   tree.arrange();
-  expect(log.take()).toEqual("text 4 in 1\ntext 4 = B\nframe 3 = 0,40 100x20\nframe 4 = 0,20 100x20");
+  expect(log.take()).toEqual("text 4 in 1\nstack 4 over 2\ntext 4 = B\nframe 3 = 0,40 100x20\nframe 4 = 0,20 100x20");
   label.set("B2");
   rt.flush();
   expect(log.take()).toEqual("text 4 = B2");
@@ -591,7 +591,7 @@ test "a shown child mounts in its parent's stack; hidden, its views go and its e
   open.set(true);
   rt.flush();
   tree.arrange();
-  expect(log.take()).toEqual("text 5 in 1\ntext 5 = B3\nframe 3 = 0,40 100x20\nframe 5 = 0,20 100x20");
+  expect(log.take()).toEqual("text 5 in 1\nstack 5 over 2\ntext 5 = B3\nframe 3 = 0,40 100x20\nframe 5 = 0,20 100x20");
 }
 
 @thread(main)
@@ -1694,6 +1694,28 @@ test "an image shows its source and fills its frame by its scaling; an icon take
   expect(log.take()).toEqual("tint 3 = accent");
 }
 
+@thread(main)
+test "an image given one side keeps its shape, and one too wide shrinks; an icon and one at its own size don't" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 60, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const shown = rt.signal(ImageSource.file("images/a.png"));
+  const content: View = Column({
+    children: Array<View>(
+      Image({ source: () => ImageSource.file("images/a.png"), height: () => Length.fixed(10) }),
+      Image({ source: () => ImageSource.file("images/a.png"), scaling: ImageScaling.none, height: () => Length.fixed(10) }),
+      Image({ source: move () => shown.get() }),
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const frames = Array<String>("frame 2 ", "frame 3 ", "frame 4 ");
+  expect(log.takeStarting(in frames)).toEqual("frame 2 = 0,0 50x10\nframe 3 = 0,10 100x10\nframe 4 = 0,20 60x12");
+  shown.set(ImageSource.icon(Icon.star));
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in frames)).toEqual("frame 4 = 0,20 100x20");
+}
+
 struct Todo {
   id: String;
   title: String;
@@ -1720,11 +1742,11 @@ test "each item gets a child in order; a kept key keeps its views and takes the 
     ),
   });
   let tree = mount(window, rt, in content, (): void => {});
-  expect(log.take()).toEqual("container 1 in 0\ntext 2 in 1\ntext 3 in 1\ntext 2 = head\ntext 4 in 1\ntext 5 in 1\ntext 3 = foot\ntext 4 = A\ntext 5 = B\nframe 1 = 0,0 400x300\nframe 2 = 0,0 100x20\nframe 3 = 0,60 100x20\nframe 4 = 0,20 100x20\nframe 5 = 0,40 100x20");
+  expect(log.take()).toEqual("container 1 in 0\ntext 2 in 1\ntext 3 in 1\ntext 2 = head\ntext 4 in 1\nstack 4 over 2\ntext 5 in 1\nstack 5 over 4\ntext 3 = foot\ntext 4 = A\ntext 5 = B\nframe 1 = 0,0 400x300\nframe 2 = 0,0 100x20\nframe 3 = 0,60 100x20\nframe 4 = 0,20 100x20\nframe 5 = 0,40 100x20");
   todos.set(Array<Todo>(Todo({ id: "b", title: "B2" }), Todo({ id: "c", title: "C" }), Todo({ id: "a", title: "A" })));
   rt.flush();
   tree.arrange();
-  expect(log.take()).toEqual("text 6 in 1\ntext 6 = C\ntext 5 = B2\ntext 4 = A\nframe 3 = 0,80 100x20\nframe 4 = 0,60 100x20\nframe 5 = 0,20 100x20\nframe 6 = 0,40 100x20");
+  expect(log.take()).toEqual("text 6 in 1\nstack 6 over 5\nstack 4 over 6\ntext 6 = C\ntext 5 = B2\ntext 4 = A\nframe 3 = 0,80 100x20\nframe 4 = 0,60 100x20\nframe 5 = 0,20 100x20\nframe 6 = 0,40 100x20");
   todos.set(Array<Todo>(Todo({ id: "c", title: "C" })));
   rt.flush();
   tree.arrange();

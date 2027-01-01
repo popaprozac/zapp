@@ -357,6 +357,45 @@ test "a container that keeps its size doesn't give way, also in a fit row; its m
   expect(framed(button)).toEqual("0,0,35,20");
 }
 
+test "a leaf that keeps its shape is scaled by the side it's given, gives way on both, and fits in two" {
+  const column = Node.container(Style({ stack: Stack.column, width: Length.fixed(100), height: Length.fixed(200) }));
+  let picture = Node.leaf(Style(), Measure.create((proposal: Proposal): Size => Size({ width: 200, height: 50 })));
+  column.append(picture);
+  layout(column, Proposal(), 1);
+  const cut = framed(picture);
+  expect(cut).toEqual("0,0,200,50");
+  picture.keepShape(true);
+  layout(column, Proposal(), 1);
+  const wide = framed(picture);
+  expect(wide).toEqual("0,0,100,25");
+  picture.setStyle(Style({ width: Length.fixed(40) }));
+  layout(column, Proposal(), 1);
+  const byWidth = framed(picture);
+  expect(byWidth).toEqual("0,0,40,10");
+  picture.setStyle(Style({ height: Length.fixed(20) }));
+  layout(column, Proposal(), 1);
+  const byHeight = framed(picture);
+  expect(byHeight).toEqual("0,0,80,20");
+  picture.setStyle(Style({ maxWidth: 60 }));
+  layout(column, Proposal(), 1);
+  const most = framed(picture);
+  expect(most).toEqual("0,0,60,15");
+  picture.setStyle(Style({ width: Length.grow(1), height: Length.fixed(20) }));
+  layout(column, Proposal(), 1);
+  const both = framed(picture);
+  expect(both).toEqual("0,0,100,20");
+  // In a row too short for it, it gives up its share.
+  const row = Node.container(Style({ stack: Stack.row, width: Length.fixed(150) }));
+  const text = Node.leaf(Style(), Measure.create((proposal: Proposal): Size => Size({ width: 50, height: 10 })));
+  let beside = Node.leaf(Style(), Measure.create((proposal: Proposal): Size => Size({ width: 200, height: 50 })));
+  beside.keepShape(true);
+  row.append(text);
+  row.append(beside);
+  layout(row, Proposal(), 1);
+  const shared = `${framed(text)} ${framed(beside)}`;
+  expect(shared).toEqual("0,0,50,10 50,0,100,25");
+}
+
 test "a fit child wider than its column wraps to the column's width" {
   const column = Node.container(Style({ stack: Stack.column, width: Length.fixed(100) }));
   const long = wrapping(250, 10);

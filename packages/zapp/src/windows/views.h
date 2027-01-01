@@ -50,6 +50,34 @@ static void win_put_in(win_window *w, int32_t view, bool in) {
   }
 }
 
+// WinUI draws a panel's children in order, and Tab goes through them so. Over
+// them all is by a z-index, which leaves both the order and the pointer a
+// view holds alone.
+// shortcut: beside a page, which has no element, a view stays where it is; give pages one when that shows.
+static void win_stack(win_window *w, int32_t view, int32_t beside, bool over) {
+  win_view *v = &w->views[view];
+  IUIElement *e = WIN_AS(IUIElement, v->element);
+  void *next = beside < 0 ? NULL : win_as(w->views[beside].element, &ID_IUIElement);
+  if (e) win_canvas->v->SetZIndex(win_canvas, e, beside < 0 ? 1 : 0);
+  if (e && next) {
+    int32_t at = win_around(w, view);
+    void *children = win_children(at < 0 ? w->root : win_inside(&w->views[at]));
+    IUIElementCollection *order = WIN_AS(IUIElementCollection, children);
+    uint32_t from = 0, to = 0;
+    uint8_t has = 0, found = 0;
+    if (order) win_list(children)->index_of(children, e, &from, &has);
+    if (order) win_list(children)->index_of(children, next, &to, &found);
+    if (has && found) {
+      if (from < to) to--;   // where that one is once this one is out
+      win_failed("move a view", order->v->Move(order, from, over ? to + 1 : to));
+    }
+    win_release(order);
+    win_release(children);
+  }
+  win_release(next);
+  win_release(e);
+}
+
 // Cuts what `element` draws to a part of it, or stops.
 static void win_cut(void *element, bool on, float left, float top, float width, float height) {
   void *made = on ? win_new(L"Microsoft.UI.Xaml.Media.RectangleGeometry") : NULL;

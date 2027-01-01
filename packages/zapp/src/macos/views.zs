@@ -55,7 +55,7 @@ export class MacWindow implements NativeWindow {
   private children: Array<Array<usize>>;      // by ViewId: the views added to it, still there
   private layers: Array<Option<boolean>>;     // by ViewId: a layer, and whether it's hidden
   private vacant: WebKit.NSView;              // in a removed view's place
-  private raised: Set<usize>;                 // by ViewId: what setAbove has over the views beside it
+  private parts: Array<f64>;                  // by ViewId: setOpacity's
   // What each view keeps alive, by its ViewId, so removing it drops them.
   private connections: Array<Kept<objc.Connection>>;
   private menus: Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>;   // context menus hold theirs weakly
@@ -169,7 +169,7 @@ export class MacWindow implements NativeWindow {
     this.children = Array<Array<usize>>(Array<usize>());
     this.layers = Array<Option<boolean>>(Option.none);
     this.vacant = WebKit.NSView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
-    this.raised = Set<usize>();
+    this.parts = Array<f64>(1);
     this.connections = Array<Kept<objc.Connection>>();
     this.menus = Array<Kept<objc.Adapter<WebKit.NSMenuDelegate>>>();
     this.listeners = Array<Kept<Listener>>();
@@ -698,7 +698,6 @@ export class MacWindow implements NativeWindow {
         removed.push(ViewId({ index: child }));
       }
       gone.add(id);
-      this.raised.delete(id);
       this.views[id] = this.vacant;
       this.containers[id] = Option.none;
       this.images[id] = Option.none;
@@ -1606,12 +1605,13 @@ export class MacWindow implements NativeWindow {
         some(how) => {
           const paint = copy box;
           const fade = how;
+          const part = this.parts[view.index];
           animated(how, move (): void => {
             if (looksNew(container, in paint)) fadeBackdrop(container, fade);
-            paintContainer(container, in paint);
+            paintContainer(container, in paint, part);
           });
         }
-        none => paintContainer(container, in box);
+        none => paintContainer(container, in box, this.parts[view.index]);
       }
       none => {}
     }
@@ -1730,27 +1730,23 @@ export class MacWindow implements NativeWindow {
     return window.startViewTicks(ticks);
   }
 
-  function setAbove(inout this, view: ViewId, above: boolean): void {
+  // Its place among AppKit's own subviews decides its clicks too, which a
+  // layer's zPosition doesn't. What holds the keyboard keeps it.
+  function setOver(view: ViewId, under: Option<ViewId>): void {
+    match (under) {
+      some(beside) => this.stack(view, this.views[beside.index], WebKit.NSWindowAbove);
+      none => this.stack(view, null, WebKit.NSWindowAbove);
+    }
+  }
+
+  function setUnder(view: ViewId, over: ViewId): void {
+    this.stack(view, this.views[over.index], WebKit.NSWindowBelow);
+  }
+
+  private function stack(view: ViewId, beside: WebKit.NSView | null, place: WebKit.NSWindowOrderingMode): void {
     const native = this.views[view.index];
     const around = native.superview;
-    if (around == null) return;
-    // Its place among AppKit's own subviews decides its clicks too, which a
-    // layer's zPosition doesn't.
-    if (above) {
-      this.raised.add(view.index);
-      around.addSubview(native, positioned: WebKit.NSWindowAbove, relativeTo: null);
-      return;
-    }
-    this.raised.delete(view.index);
-    let under: WebKit.NSView | null = null;   // the one added before it, or what the box draws
-    if (around instanceof FlippedView) under = around.backdropView();
-    for (const child of this.children[this.parents[view.index]]) {
-      if (child == view.index) break;
-      const sibling = this.views[child];
-      if (sibling.superview == around && !this.raised.has(child)) under = sibling;
-    }
-    if (under == null) around.addSubview(native, positioned: WebKit.NSWindowBelow, relativeTo: null);
-    else around.addSubview(native, positioned: WebKit.NSWindowAbove, relativeTo: under);
+    if (around != null) around.addSubview(native, positioned: place, relativeTo: beside);
   }
 
   function setClipped(view: ViewId, clipped: boolean): void {
@@ -1758,10 +1754,14 @@ export class MacWindow implements NativeWindow {
     native.clipsToBounds = clipped;
   }
 
-  function setOpacity(view: ViewId, opacity: f32, animation: Option<Animation>): void {
+  function setOpacity(inout this, view: ViewId, opacity: f32, animation: Option<Animation>): void {
     const native = this.views[view.index];
-    const own = native instanceof FlippedView ? native.boxOpacity() : native instanceof PageWebView ? native.shows() : 1.0;
-    const shows = f64(opacity) * own;
+    this.parts[view.index] = f64(opacity);
+    if (native instanceof PageWebView) {
+      let page = native;
+      page.fade(f64(opacity));
+    }
+    const shows = native instanceof PageWebView ? native.shows() : f64(opacity) * (native instanceof FlippedView ? native.boxOpacity() : 1.0);
     native.wantsLayer = true;   // a new view gets its layer only as it's first drawn, too late to fade
     match (animation) {
       some(how) => animated(how, move (): void => {
@@ -1910,8 +1910,8 @@ export class MacWindow implements NativeWindow {
     if (native instanceof FlippedView) {
       let box = native;
       box.wait(hidden);
-      native.alphaValue = native.boxOpacity();
-    } else native.alphaValue = hidden ? unseen : 1.0;
+      native.alphaValue = native.boxOpacity() * this.parts[id];
+    } else native.alphaValue = hidden ? unseen : this.parts[id];
     this.showIn(id, hidden);
   }
 
@@ -1963,6 +1963,7 @@ export class MacWindow implements NativeWindow {
     this.parents.push(parent.index);
     this.children.push(Array<usize>());
     this.children[parent.index].push(id);
+    this.parts.push(1);
     return ViewId({ index: id });
   }
 }
@@ -2875,9 +2876,10 @@ internal class FlippedView extends WebKit.NSView {
   }
 }
 
-// Paints `view` with `box`, adding its backdrop the first time.
+// Paints `view` with `box`, and `part` of its opacity, adding its backdrop the
+// first time.
 @thread(main)
-internal function paintContainer(view: FlippedView, in box: Box): void {
+internal function paintContainer(view: FlippedView, in box: Box, part: f64 = 1): void {
   let backdrop = view.backdropView();
   if (backdrop == null) {
     const made = makeBackdrop(view.bounds);
@@ -2895,7 +2897,7 @@ internal function paintContainer(view: FlippedView, in box: Box): void {
   if (box.clip) clipChildren(view);
   let shaped = view;
   shaped.setBox(in box);
-  view.alphaValue = view.boxOpacity();   // a layer-backed view fades its children as one group
+  view.alphaValue = view.boxOpacity() * part;   // a layer-backed view fades its children as one group
   view.fit();
 }
 

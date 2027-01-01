@@ -229,6 +229,7 @@ internal function mutePage(page: WebKit.WKWebView, muted: boolean): void {
 internal class PageWebView extends WebKit.WKWebView {
   private dev: boolean;
   private drawn: boolean;   // its first page has: until then it's WebKit's white, or dark gray, over the window's color
+  private part: f64;        // how much of it is to show then
   private waits: boolean;   // in a hidden layer
   private asked: boolean;   // for the keyboard meanwhile
   private shield: WebKit.NSView | null;
@@ -238,6 +239,7 @@ internal class PageWebView extends WebKit.WKWebView {
     super.initWithFrame(frame, configuration: configuration);
     this.dev = dev;
     this.drawn = false;
+    this.part = 1;
     this.waits = false;
     this.asked = false;
     this.shield = null;
@@ -258,7 +260,7 @@ internal class PageWebView extends WebKit.WKWebView {
 
   // How much of it shows.
   function shows(): f64 {
-    return this.drawn && !this.waits ? 1.0 : unseen;
+    return this.drawn && !this.waits ? this.part : unseen;
   }
 
   function hasDrawn(): boolean {
@@ -272,6 +274,10 @@ internal class PageWebView extends WebKit.WKWebView {
   // These only keep what they're given, as FlippedView's do.
   function draw(inout this): void {
     this.drawn = true;
+  }
+
+  function fade(inout this, part: f64): void {
+    this.part = part;
   }
 
   function wait(inout this, waits: boolean, shield: WebKit.NSView | null): void {

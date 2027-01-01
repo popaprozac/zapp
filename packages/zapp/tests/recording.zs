@@ -1943,16 +1943,22 @@ export class RecordingWindow implements NativeWindow {
     return true;
   }
 
-  function setAbove(inout this, view: ViewId, above: boolean): void {
-    const log = this.log;
-    log.add(`above ${view.index} = ${above}`);
+  function setOver(view: ViewId, under: Option<ViewId>): void {
+    this.record(`stack ${view.index} over ${match (under) {
+      some(beside) => `${beside.index}`;
+      none => "all";
+    }}`);
+  }
+
+  function setUnder(view: ViewId, over: ViewId): void {
+    this.record(`stack ${view.index} under ${over.index}`);
   }
 
   function setClipped(view: ViewId, clipped: boolean): void {
     this.record(`clip ${view.index} ${clipped ? "on" : "off"}`);
   }
 
-  function setOpacity(view: ViewId, opacity: f32, animation: Option<Animation>): void {
+  function setOpacity(inout this, view: ViewId, opacity: f32, animation: Option<Animation>): void {
     this.record(`opacity ${view.index} = ${i32(opacity * 100)}%${animated(in animation)}`);
   }
 

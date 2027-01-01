@@ -125,6 +125,7 @@ export class Node {
   internal fillHeight: Length;
   internal wholeWidth: boolean;
   internal keeps: boolean;      // keepSize's
+  internal shaped: boolean;     // keepShape's
   internal measure: Option<Measure>;
   internal children: Array<Node>;
   // What layout places: the children, with each fragment's children in its
@@ -155,6 +156,7 @@ export class Node {
     this.fillHeight = Length.fit;
     this.wholeWidth = false;
     this.keeps = false;
+    this.shaped = false;
     this.measure = measure;
     this.children = Array<Node>();
     this.laid = Array<Node>();
@@ -214,6 +216,13 @@ export class Node {
   // as a leaf does whose content can't shrink, such as a platform's button.
   function keepSize(inout this): void {
     this.keeps = true;
+    this.markDirty();
+  }
+
+  // Keeps a leaf's own shape, as a picture's: a side it's given sets the other,
+  // and one too large for its parent gives way on both.
+  function keepShape(inout this, keeps: boolean): void {
+    this.shaped = keeps;
     this.markDirty();
   }
 
@@ -300,6 +309,41 @@ export class Node {
       index = index + 1;
     }
     return all;
+  }
+
+  // What layout places for this node: the node, or for a fragment what's in it.
+  function laidNodes(): Array<Node> {
+    if (!this.isFragment) return Array<Node>(this);
+    let all = Array<Node>();
+    collectLaid(this, inout all);
+    return all;
+  }
+
+  // The node laid out right before this one in the same container, or right
+  // after it; none for the first or the last. This one is no fragment.
+  function laidBeside(after: boolean): Option<Node> {
+    let around = this.owner();
+    while (true) {
+      match (around) {
+        some(parent) => {
+          if (!parent.isFragment) return parent.nextTo(this, after);
+          around = parent.owner();
+        }
+        none => return Option.none;
+      }
+    }
+  }
+
+  // From the last: a new node is most often there.
+  internal function nextTo(child: Node, after: boolean): Option<Node> {
+    let index = this.laid.length;
+    while (index > 0) {
+      index = index - 1;
+      if (this.laid[index] != child) continue;
+      if (after) return index + 1 < this.laid.length ? Option.some(this.laid[index + 1]) : Option.none;
+      return index > 0 ? Option.some(this.laid[index - 1]) : Option.none;
+    }
+    return Option.none;
   }
 
   internal function markDirty(inout this): void {
@@ -472,7 +516,7 @@ function contentOf(node: Node, size: Proposal): Size {
   let measured: Option<Size> = Option.none;
   match (in node.measure) {
     some(measure) => {
-      measured = Option.some(measure.run(size));
+      measured = Option.some(node.shaped ? scaledTo(measure.run(Proposal()), size) : measure.run(size));
     }
     none => {}
   }
@@ -503,6 +547,22 @@ function contentOf(node: Node, size: Proposal): Size {
   const across = largest(heights);
   if (row) return Size({ width: along + horizontal, height: across + vertical });
   return Size({ width: across + horizontal, height: along + vertical });
+}
+
+// `own` at the side that's proposed, in its shape; the largest in both of two.
+function scaledTo(own: Size, within: Proposal): Size {
+  if (own.width <= 0 || own.height <= 0) return own;
+  match (within.height) {
+    some(height) => {
+      const width = height * own.width / own.height;
+      if (width <= (within.width ?? width)) return Size({ width: width, height: height });
+    }
+    none => {}
+  }
+  return match (within.width) {
+    some(width) => Size({ width: width, height: width * own.height / own.width });
+    none => own;
+  };
 }
 
 // One line of a row that wrapped, each child sized for its place in it.

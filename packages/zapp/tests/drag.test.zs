@@ -133,7 +133,7 @@ test "off its place, a view goes over those beside it, and what it's in too, but
   window.dragPress(4, 40, 1.5, true);
   window.tick(2);
   window.tick(2.4);
-  expect(made.log.takeStarting(Array<String>("above"))).toEqual("above 4 = true\nabove 3 = true\nabove 4 = false\nabove 3 = false");
+  expect(made.log.takeStarting(Array<String>("stack"))).toEqual("stack 4 over all\nstack 3 over all\nstack 4 over 10\nstack 3 under 8");
 }
 
 @thread(main)
