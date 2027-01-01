@@ -52,8 +52,10 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   under Commands. Right-click the sidebar for a menu.
 - **Views**: button kinds and sizes, a `Pressable`, `Show` and a painted card
   whose Fade and Spread use `animate`, text in the bundled Space Grotesk font, and
-  a color for each appearance. The page has its own native context menus, and
-  a drag region that moves the window.
+  a color for each appearance. By Name opens a menu under the button, with
+  icons, a hint and one choice out of three, and At the Pointer opens the same
+  one from code. The page has its own native context menus, and a drag region
+  that moves the window.
 - **Themes**: the app as the platform looks, or in a theme of its own, given to
   `app.theme`. The picker and the page's buttons share a signal, so every open
   window and the page change together. Custom makes a whole theme from one color,
@@ -163,7 +165,9 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 - **Library**: a window in AppKit's shape, with a sidebar the window's full
   height, the content, an inspector, and a toolbar over all three: a toggle for
   each pane, New Note and Delete (off at none), and a search field, which ⌘F
-  goes to through its `focused` signal. The switches in the content and the
+  goes to through its `focused` signal. It has a menu bar of its own, where ⌘N
+  adds a note, and the toolbar's list button opens a menu with the sort order.
+  The switches in the content and the
   toolbar's toggles show and hide the same panes. Sort… opens a popover with
   the sort order; Done, a click outside it, or Esc closes it. Rename… opens a
   sheet that renames the folder; Rename or Return applies it, and Cancel or Esc

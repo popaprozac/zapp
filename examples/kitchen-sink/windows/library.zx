@@ -1,14 +1,17 @@
 @thread(main);
 
 import { Align, Insets, Length, Style } from "layout";
+import { Signal } from "signals";
 import { Button, ButtonKind, Color, Column, Font, Icon, ImageSource, Popover, Row, Segmented, Sheet, Spacer, Switch, Symbol, Text, TextField, TextStyle, View, signal } from "zapp";
-import { Key, Shortcut } from "zapp/menu";
+import { Key, Menu, MenuItem, Shortcut } from "zapp/menu";
 import { Inspector, Sidebar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, Window, WindowShortcut } from "zapp/window";
 
 // A window in AppKit's shape: a sidebar the window's full height, the
 // content, an inspector, and a toolbar over all three. The switches and the
 // toolbar's toggles show and hide the same panes; Lock keeps the inspector
-// at its width and turns off its toggle; the switch still hides it.
+// at its width and turns off its toggle; the switch still hides it. It has a
+// menu bar of its own, and Sort in the toolbar opens a menu: both pick the
+// same order as the popover.
 export function libraryWindow(): Window {
   const folder = signal("Inbox");
   const notes = signal(i32(3));
@@ -23,7 +26,6 @@ export function libraryWindow(): Window {
   const renaming = signal(false);
   const draft = signal("");
   const order = signal(usize(0));
-  const orders = Array<String>("Newest", "Oldest", "Title");
   const folderButton = Style({ width: Length.grow(1) });
   return (
     <Window
@@ -32,6 +34,7 @@ export function libraryWindow(): Window {
       height={520}
       minWidth={640}
       minHeight={360}
+      menu={libraryMenu(notes, order)}
       shortcuts={Array<WindowShortcut>(WindowShortcut({ shortcut: Shortcut({ key: Key.f }), onPress: move () => searching.set(true) }))}
       toolbar={Toolbar({
         sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
@@ -44,6 +47,7 @@ export function libraryWindow(): Window {
             icon: move () => pinned.get() ? ImageSource.symbol(Symbol({ apple: "pin.slash", windows: 0xE77A })) : ImageSource.icon(Icon.pin),
             onPress: move (): void => pinned.set(!pinned.get()),
           })),
+          ToolbarItem.button(ToolbarButton({ label: () => "Sort", icon: () => ImageSource.icon(Icon.list), menu: move () => Array<MenuItem>(orderPicker(order)) })),
           ToolbarItem.flexibleSpace,
           ToolbarItem.search(ToolbarSearch({ value: query, focused: searching, placeholder: move () => `Search ${notes.get()} notes`, onSubmit: move (): void => searches.set(searches.get() + 1) }))
         ),
@@ -77,14 +81,14 @@ export function libraryWindow(): Window {
           <Popover open={sorting} anchor={<Button onPress={sorting.set(true)}>Sort…</Button>}>
             <Column padding={Insets.all(14)} gap={10}>
               <Text font={Font.text(TextStyle.headline)}>Sort notes</Text>
-              <Segmented selection={order} options={Array<String>("Newest", "Oldest", "Title")} />
+              <Segmented selection={order} options={orders()} />
               <Row>
                 <Spacer />
                 <Button kind={ButtonKind.primary} onPress={sorting.set(false)}>Done</Button>
               </Row>
             </Column>
           </Popover>
-          <Text color={Color.secondaryLabel}>{`By ${orders[order.get()]}; the popover is ${sorting.get() ? "open" : "closed"}`}</Text>
+          <Text color={Color.secondaryLabel}>{`By ${orders()[order.get()]}; the popover is ${sorting.get() ? "open" : "closed"}`}</Text>
         </Row>
         <Row gap={8} alignY={Align.center}>
           <Button onPress={(): void => {
@@ -122,4 +126,26 @@ export function libraryWindow(): Window {
       </Inspector>
     </Window>
   );
+}
+
+function orders(): Array<String> {
+  return Array<String>("Newest", "Oldest", "Title");
+}
+
+function orderPicker(order: Signal<usize>): MenuItem {
+  return MenuItem.picker({ selection: order, options: () => orders() });
+}
+
+// In place of the app's menu bar while this window is in front.
+function libraryMenu(notes: Signal<i32>, order: Signal<usize>): Menu {
+  return Menu({ items: Array<MenuItem>(
+    MenuItem.app,
+    MenuItem.edit,
+    MenuItem.submenu({ title: "Library", items: Array<MenuItem>(
+      MenuItem.item({ title: () => "New Note", icon: () => ImageSource.icon(Icon.edit), shortcut: Shortcut({ key: Key.n }), onSelect: move () => notes.set(notes.get() + 1) }),
+      MenuItem.separator,
+      orderPicker(order)
+    )}),
+    MenuItem.window
+  )});
 }
