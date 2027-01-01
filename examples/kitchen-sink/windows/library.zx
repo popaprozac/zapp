@@ -2,7 +2,8 @@
 
 import { Align, Insets, Length, Style } from "layout";
 import { Button, ButtonKind, Color, Column, Font, Icon, ImageSource, Popover, Row, Segmented, Sheet, Spacer, Switch, Symbol, Text, TextField, TextStyle, View, signal } from "zapp";
-import { Inspector, Sidebar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, Window } from "zapp/window";
+import { Key, Shortcut } from "zapp/menu";
+import { Inspector, Sidebar, Toolbar, ToolbarButton, ToolbarItem, ToolbarSearch, Window, WindowShortcut } from "zapp/window";
 
 // A window in AppKit's shape: a sidebar the window's full height, the
 // content, an inspector, and a toolbar over all three. The switches and the
@@ -12,6 +13,7 @@ export function libraryWindow(): Window {
   const folder = signal("Inbox");
   const notes = signal(i32(3));
   const query = signal("");
+  const searching = signal(false);
   const searches = signal(i32(0));
   const pinned = signal(false);
   const sidebarOpen = signal(true);
@@ -30,6 +32,7 @@ export function libraryWindow(): Window {
       height={520}
       minWidth={640}
       minHeight={360}
+      shortcuts={Array<WindowShortcut>(WindowShortcut({ shortcut: Shortcut({ key: Key.f }), onPress: move () => searching.set(true) }))}
       toolbar={Toolbar({
         sidebar: Array<ToolbarItem>(ToolbarItem.toggleSidebar),
         content: Array<ToolbarItem>(
@@ -42,7 +45,7 @@ export function libraryWindow(): Window {
             onPress: move (): void => pinned.set(!pinned.get()),
           })),
           ToolbarItem.flexibleSpace,
-          ToolbarItem.search(ToolbarSearch({ value: query, placeholder: move () => `Search ${notes.get()} notes`, onSubmit: move (): void => searches.set(searches.get() + 1) }))
+          ToolbarItem.search(ToolbarSearch({ value: query, focused: searching, placeholder: move () => `Search ${notes.get()} notes`, onSubmit: move (): void => searches.set(searches.get() + 1) }))
         ),
         inspector: Array<ToolbarItem>(ToolbarItem.toggleInspector),
       })}
@@ -57,6 +60,7 @@ export function libraryWindow(): Window {
         <Text font={Font.text(TextStyle.title)}>{folder}</Text>
         <Text>{`${notes.get()} notes${pinned.get() ? ", pinned" : ""}. New Note adds one; Delete is off at none; the search field counts them.`}</Text>
         <Text color={Color.secondaryLabel}>{`Search "${query.get()}", submitted ${searches.get()} times`}</Text>
+        <Text color={Color.secondaryLabel}>{searching.get() ? "The keyboard is in the search field" : "⌘F, or Ctrl+F, goes to the search field"}</Text>
         <Row style={{ gap: 8, alignY: Align.center }}>
           <Switch value={sidebarOpen} label="Sidebar" />
           <Text>Sidebar</Text>

@@ -1979,6 +1979,23 @@ test "a toolbar's search field reports its text as the user types, and submits o
 }
 
 @thread(main)
+test "a toolbar's search field given the keyboard before its window shows has it from then, unless it's given back" {
+  const options = Window({ title: () => "", width: 600, height: 400, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const slots = Array<ToolbarSlot>(
+    ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.search }),
+    ToolbarSlot({ group: ToolbarGroup.content, kind: ToolbarKind.search })
+  );
+  window.setToolbar(in slots, (index: usize): void => {}, (index: usize, in text: String): void => {}, (index: usize): void => {});
+  expect(window.isToolbarFocused(1)).toEqual(false);
+  window.setToolbarFocus(1, true);
+  expect(window.isToolbarFocused(1)).toEqual(true);
+  expect(window.isToolbarFocused(0)).toEqual(false);
+  window.setToolbarFocus(1, false);
+  expect(window.isToolbarFocused(1)).toEqual(false);
+}
+
+@thread(main)
 test "a toolbar button's label and icon, and a search field's placeholder, change after the toolbar is set" {
   const options = Window({ title: () => "", width: 600, height: 400, content: Spacer() });
   let window = new MacWindow(specOf(in options));

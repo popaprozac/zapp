@@ -879,6 +879,7 @@ export struct List<T> implements View {
   selections?: Signal<Array<String>>;           // in place of `selection`, for any number of rows: their keys, from the first row to the last
   onOpen?: @thread(main) (in key: String) => void;   // the user double-clicked a row, or pressed Return on it
   onKey?: @thread(main) (in press: KeyPress) => boolean;   // a key pressed while the keyboard is in the list, before it uses the key: Delete for the selected rows; true: it goes no further
+  focused?: Signal<boolean>;   // two-way, as a TextField's
   // The user dragged the row at `index` to a new place: set items so that
   // item is at `to`. Unset, rows don't drag.
   // shortcut: rows drag one at a time, not while several are selected; give it all their indexes once an app moves several.
@@ -898,6 +899,7 @@ export struct List<T> implements View {
       selections: this.selections,
       onOpen: this.onOpen,
       onKey: this.onKey,
+      focused: this.focused,
       onMove: this.onMove,
       style: this.style,
     });
@@ -934,10 +936,11 @@ export struct Table<T> implements View {
   columns: Array<TableColumn<T>>;
   sort?: Signal<Option<TableSort>>;             // a click on a sortable column's title sets it, or turns it around
   rowHeight?: f32;                              // every row's; unset: the platform's, for a line of text
-  selection?: Signal<Option<String>>;           // these four as a List's
+  selection?: Signal<Option<String>>;           // these five as a List's
   selections?: Signal<Array<String>>;
   onOpen?: @thread(main) (in key: String) => void;
   onKey?: @thread(main) (in press: KeyPress) => boolean;
+  focused?: Signal<boolean>;
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -974,6 +977,7 @@ export struct Table<T> implements View {
       selections: this.selections,
       onOpen: this.onOpen,
       onKey: this.onKey,
+      focused: this.focused,
       onMove: Option.none,
       style: this.style,
     });
@@ -1067,6 +1071,7 @@ struct Rows<T> {
   selections: Option<Signal<Array<String>>>;
   onOpen: Option<@thread(main) (in key: String) => void>;
   onKey: Option<@thread(main) (in press: KeyPress) => boolean>;
+  focused: Option<Signal<boolean>>;
   onMove: Option<@thread(main) (index: usize, to: usize) => void>;
   style: Option<@thread(main) () => Style throws NotReady>;
 
@@ -1148,6 +1153,7 @@ struct Rows<T> {
       settle();
     }, opened, moved, in this.columns, this.pressed);
     tree.bindKeys(list, this.onKey);
+    tree.bindFocus(list, this.focused);
     const node = tree.leaf(list, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     const items = this.items;
     const keys = this.key;

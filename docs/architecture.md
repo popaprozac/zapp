@@ -921,10 +921,13 @@ opens in the screen's top left corner.
   group at the toolbar's start or end. An item is a `button`
   (`ToolbarButton`: a `label`, which every platform shows or reads out, an
   optional `icon`, `enabled`, `onPress`), a `search` field
-  (`ToolbarSearch`: a two-way `value`, a `placeholder`, `onSubmit` on
-  Return), a `space`, a `flexibleSpace`, or `toggleSidebar` and
+  (`ToolbarSearch`: a two-way `value` and `focused`, a `placeholder`,
+  `onSubmit` on Return), a `space`, a `flexibleSpace`, or `toggleSidebar` and
   `toggleInspector`, which AppKit runs. The search field's text reaches
-  `value` as the user types and on clearing. The items are
+  `value` as the user types and on clearing. No field gets ⌘F by itself:
+  a menu item or a `WindowShortcut` that sets `focused` true does that. On
+  macOS it also opens a search that AppKit shrank to its icon for want of
+  room. The items are
   set once, when the window opens; a button's `label`, `icon` and
   `enabled`, and a search's `value` and `placeholder`, follow their
   signals. An `icon` is any `ImageSource`. On Windows and Linux a button with
@@ -1167,28 +1170,41 @@ opens in the screen's top left corner.
   changes. A style read from an async value waits as other props do: until
   it's ready, the view has its default.
 - Keyboard focus is two-way too. `TextField`, `TextArea`, `WebView`,
-  `Pressable`, `Button`, and the form controls take an optional `focused:
-  Signal<boolean>`. Setting it true gives the view focus; setting it false
-  gives focus back to the window. The window sets the signals after each
-  event that moved focus (Tab, a click, a page taking it), so the view with
-  focus is the one whose signal holds true, and a signal true when its view
-  can't take focus turns false (a button takes it only with Keyboard
-  navigation on). Several set true in one update: the one set last takes
-  focus. A signal true when its view mounts, a window opening or a `Show`
-  turning true, takes focus then, so `signal(true)` is a window's initial
-  focus. A view that goes leaves its signal as it was. A WebView's is true
-  while its page has focus; which element has it is the page's. A view
+  `Pressable`, `Button`, `List`, `Table`, the form controls, and a toolbar's
+  `ToolbarSearch` take an optional `focused: Signal<boolean>`. Setting it
+  true gives the view focus, and selects the text in a `TextField` or a
+  search; setting it false gives focus back to the window. The window sets
+  the signals after each event that moved focus (Tab, a click, a page taking
+  it), so the view with focus is the one whose signal holds true, and a
+  signal true when its view can't take focus turns false (a button takes it
+  only with Keyboard navigation on). Several set true in one update: the one
+  set last takes focus. A signal true when its view mounts, a window opening
+  or a `Show` turning true, takes focus then, so `signal(true)` is a window's
+  initial focus. A view that goes leaves its signal as it was. A WebView's is
+  true while its page has focus; which element has it is the page's. A view
   inside a sheet works as in the window. A view inside a popover takes focus
   only while the popover is open, and moves inside it set the signals only
   when the window's key state changes. Tab follows where the views sit, top
-  to bottom and leading to trailing, including views added later. For a
-  form, `focusOn(editing, Field.email)` from `zapp` makes the `focused`
-  signal for one view out of a `Signal<Option<T>>` that names the view with
-  focus, as SwiftUI's `@FocusState` does with an enum: setting `editing` to
+  to bottom and leading to trailing, including views added later. For a form,
+  `focusOn(editing, Field.email)` from `zapp` makes the `focused` signal for
+  one view out of a `Signal<Option<T>>` that names the view with focus, as
+  SwiftUI's `@FocusState` does with an enum: setting `editing` to
   `some(Field.email)` focuses that view, `none` gives focus back to the
   window, and the user's moves set it. Values compare with `==` (an enum
-  without payloads, a `String`, a number). Its effect belongs to the
-  current owner, as `effect`'s do.
+  without payloads, a `String`, a number). Its effect belongs to the current
+  owner, as `effect`'s do. A search that ⌘F finds, and whose Return goes on
+  to the notes it found:
+
+  ```zx
+  // In the menu
+  MenuItem.item({ title: () => "Find…", shortcut: Shortcut({ key: Key.f }), onSelect: move () => searching.set(true) })
+  // In the toolbar
+  ToolbarItem.search(ToolbarSearch({ value: query, focused: searching, onSubmit: move () => inList.set(true) }))
+  // In the sidebar
+  <List<Note> items={found()} key={(in note) => copy note.id} selection={picked} focused={inList}>
+    {note => <NoteRow note={note} />}
+  </List>
+  ```
 - `onKey: (in press: KeyPress) => boolean` hears a key before the control with
   the keyboard uses it, on every view that takes focus but `WebView`, and on
   `Row`, `Column`, and `Overlay` for whatever is inside them. The innermost

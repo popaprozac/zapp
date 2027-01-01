@@ -155,12 +155,13 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   or taken full screen. It opens in the top-right corner of the primary
   display, and after that where it was last, also when the app runs again.
 - **Library**: a window in AppKit's shape, with a sidebar the window's full
-  height, the content, an inspector, and a toolbar over all three: a toggle
-  for each pane, New Note and Delete (off at none), and a search field. The
-  switches in the content and the toolbar's toggles show and hide the same
-  panes. Sort… opens a popover with the sort order; Done, a click outside
-  it, or Esc closes it. Rename… opens a sheet that renames the folder;
-  Rename or Return applies it, and Cancel or Esc closes it.
+  height, the content, an inspector, and a toolbar over all three: a toggle for
+  each pane, New Note and Delete (off at none), and a search field, which ⌘F
+  goes to through its `focused` signal. The switches in the content and the
+  toolbar's toggles show and hide the same panes. Sort… opens a popover with
+  the sort order; Done, a click outside it, or Esc closes it. Rename… opens a
+  sheet that renames the folder; Rename or Return applies it, and Cancel or Esc
+  closes it.
 - **Settings**: native tabs, General and Advanced, each built the first
   time it's selected and kept after. Next tab selects from code, and the
   text under the tabs reads what both set. One `focusOn` signal names the

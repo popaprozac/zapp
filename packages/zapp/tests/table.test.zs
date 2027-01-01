@@ -6,7 +6,7 @@ import WebKit from "WebKit/WebKit.h";
 import { Runtime, RuntimeOptions, Signal } from "signals";
 import { MacWindow } from "../src/macos/views.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Spacer, Table, TableColumn, TableSort, Text } from "../src/view.zs";
+import { Column, List, Spacer, Table, TableColumn, TableSort, Text } from "../src/view.zs";
 import { Window } from "../src/window.zs";
 import { specOf } from "../src/zapp.zs";
 import { Log, RecordingWindow } from "./recording.zs";
@@ -97,6 +97,34 @@ function numbered(first: i32, count: i32, down: boolean): Array<Track> {
     at = at + 1;
   }
   return all;
+}
+
+@thread(main)
+test "a list and a table take the keyboard while their focused signal is true, and the user's moves set it" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const inList = rt.signal(false);
+  const inTable = rt.signal(true);
+  const content: View = Column({
+    children: Array<View>(
+      List<String>({ items: () => Array<String>("a"), key: (in name: String): String => copy name, row: (name: @thread(main) () => String): View => Text({ value: move (): String => name() }), focused: inList }),
+      Table<String>({ items: () => Array<String>("a"), key: (in name: String): String => copy name, columns: Array<TableColumn<String>>(TableColumn<String>({ name: "name", title: () => "Name", text: (in name: String): String => copy name })), focused: inTable }),
+    ),
+  });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  tree.listen((closing: WindowTree): void => {}, Option.none, Option.none);
+  tree.start();
+  rt.flush();
+  expect(log.takeStarting(Array<String>("focus"))).toEqual("focus 3 true");
+  inList.set(true);
+  rt.flush();
+  expect(log.takeStarting(Array<String>("focus"))).toEqual("focus 2 true");
+  window.moveFocus(Option.some(2));
+  rt.flush();
+  expect(inList.get()).toEqual(true);
+  expect(inTable.get()).toEqual(false);
 }
 
 @thread(main)

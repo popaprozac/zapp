@@ -680,6 +680,9 @@ export trait NativeWindow {
   function setToolbarText(index: usize, in text: String): void;       // a search field's, when it differs
   function setToolbarLabel(index: usize, in label: String): void;     // a button's label, a search field's placeholder
   function setToolbarIcon(index: usize, in icon: ImageSource): void;  // a button's
+  // isFocused and setFocus, for a search field.
+  function isToolbarFocused(index: usize): boolean;
+  function setToolbarFocus(index: usize, focused: boolean): void;
   // A popover against `anchor`'s bounds, on `edge`, open once the window
   // shows. Returns its content: a view laid out on its own, the size
   // setPresentedSize gives it. `closed` runs after the user closes it (a

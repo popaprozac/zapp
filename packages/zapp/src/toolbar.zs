@@ -32,11 +32,14 @@ export struct ToolbarButton {
   onPress: @thread(main) () => void;
 }
 
-// A search field. Two-way, as a text field's value is: typing sets `value`,
-// and setting it shows in the field.
+// A search field. Its signals are two-way, as a text field's are: typing sets
+// `value`, and setting it shows in the field; `focused` is true while it has
+// keyboard focus, and setting it true takes focus. It gets no ⌘F by itself:
+// write a menu item or a WindowShortcut that sets `focused`.
 @thread(main)
 export struct ToolbarSearch {
   value: Signal<String>;
   placeholder: @thread(main) () => String throws NotReady = () => "Search";
+  focused?: Signal<boolean>;
   onSubmit?: @thread(main) () => void;   // Return in the field
 }
