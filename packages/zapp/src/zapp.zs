@@ -776,6 +776,8 @@ export class App {
   // in and what they take away shrinks out, and a box's opacity fades.
   // Everything else shows at once, as do all changes with Reduce Motion on
   // or in a hidden window. Writes that change nothing animate nothing later.
+  // In a watch or an effect, `run`'s writes wait for the next settle, which
+  // animates them; the one going on keeps its own animation.
   function animate(in run: @thread(main) () => void, animation: Animation): void {
     this.animateNext(animation);
     run();
@@ -786,10 +788,12 @@ export class App {
   internal function animateNext(animation: Animation): void {
     let later = this.later;
     later.animation = Option.some(animation);
+    this.rt.holdWrites();
   }
 
   // ...if writes since are waiting for it.
   internal function animatedNext(): void {
+    this.rt.releaseWrites();
     let later = this.later;
     if (!later.owed) later.animation = Option.none;
   }

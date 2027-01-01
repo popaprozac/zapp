@@ -282,9 +282,19 @@ class RuntimeState {
   owner: Node;
   flushRequested: boolean;
   flushing: boolean;
+  holding: i32;   // holdWrites calls in this flush that releaseWrites hasn't ended
+  held: Array<@thread(main) () => void>;   // the writes made meanwhile, for the next flush
 
   function pushWrite(inout this, write: PendingWrite): void {
     this.writes.push(move write);
+  }
+
+  function pushHeld(inout this, write: @thread(main) () => void): void {
+    this.held.push(write);
+  }
+
+  function clearHeld(inout this): void {
+    this.held.clear();
   }
 
   function pushEffect(inout this, effect: Node): void {
@@ -331,6 +341,8 @@ export class Runtime {
       owner: top,
       flushRequested: false,
       flushing: false,
+      holding: 0,
+      held: Array<@thread(main) () => void>(),
     });
   }
 
@@ -552,7 +564,35 @@ export class Runtime {
       this.runEffects();
     }
     state.flushing = false;
+    for (const write of state.held) {
+      write();
+    }
+    state.clearHeld();
     if (state.hasWork()) this.requestFlush();
+  }
+
+  // From here to releaseWrites, what a watch or an effect writes waits for the
+  // next flush, which the first write asks for. Outside a flush both do nothing.
+  function holdWrites(): void {
+    const state = this.state;
+    if (state.flushing) state.holding = state.holding + 1;
+  }
+
+  function releaseWrites(): void {
+    const state = this.state;
+    if (state.flushing) state.holding = state.holding - 1;
+  }
+
+  internal function holds(): boolean {
+    return this.state.holding > 0;
+  }
+
+  internal function hold(write: @thread(main) () => void): void {
+    const state = this.state;
+    state.pushHeld(write);
+    if (state.flushRequested) return;
+    state.flushRequested = true;
+    state.scheduler.requestFlush();
   }
 
   internal function track(source: Node): void {
@@ -763,6 +803,11 @@ export class Signal<T> {
   function set(value: T): void {
     const cell = this.cell;
     const runtime = this.runtime;
+    if (runtime.holds()) {
+      const signal = this;
+      runtime.hold(move (): void => signal.set(copy value));
+      return;
+    }
     // A signal's own recompute nothing has read yet comes before this write.
     runtime.refresh(this.node);
     if (cell.stage(value)) {
@@ -773,6 +818,11 @@ export class Signal<T> {
   // Queued like set. Updates apply in order, each to the previous one's result.
   function update(change: @thread(main) (in current: T) => T): void {
     const runtime = this.runtime;
+    if (runtime.holds()) {
+      const signal = this;
+      runtime.hold(move (): void => signal.update(change));
+      return;
+    }
     runtime.refresh(this.node);
     const next = this.cell.latest(change);
     this.set(next);

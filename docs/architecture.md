@@ -656,6 +656,12 @@ opens in the screen's top left corner.
   needs no `move`. Writes that change nothing animate nothing later. With
   Reduce Motion on, or in a hidden window, changes show at once.
 
+  In a `watch` or an `effect`, which run during a settle, what `run` writes
+  waits for the next settle, after the current event, and animates there. What
+  else the `watch` writes shows in the settle going on, as it would without
+  the `animate`, and that settle keeps its own animation if it has one. Until
+  the next settle, anything that reads what `run` wrote gets the old value.
+
   Frames step on the main thread: the host calls back at each refresh
   (`startTicks`; on macOS a `CADisplayLink` on the window's screen, on Windows
   WinUI's own frames, or the screen's in a window with only pages) and
@@ -2434,6 +2440,9 @@ view.dispose();  // disposes the effect and runs its cleanups
   anywhere else (see Application model). `rt.requestFlush()` asks the
   scheduler the same way, for a host whose own queued work goes out with the
   next flush, as the bridge's channel posts do.
+- Between `rt.holdWrites()` and `rt.releaseWrites()`, what an effect or a
+  `watch` writes waits for the next flush, in order, and the scheduler is asked
+  for that one. Outside a flush they do nothing. `animate` uses them.
 - Every type in the package is bound to the main thread (`@thread(main)`),
   and so is every closure it takes, so effects may set views and other
   main-only state. Work may run on another thread, with `thread.spawn` or
