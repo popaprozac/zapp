@@ -17,6 +17,8 @@ import { Opened, Saved, folderOf, gone, nameOf, readFile, readPath, same, saveFi
 import { Find } from "./find.zs";
 import { Folder } from "./folder.zs";
 import { spring } from "./look.zs";
+import { Unsaved, Wanted } from "./scan.zs";
+import { Search } from "./search.zs";
 
 // An open file, as the tabs and the sidebar show it.
 export struct Tab {
@@ -42,6 +44,16 @@ export struct ShownFile {
 // A command for the page, which has the text: see `orders` in web/app.ts.
 export struct Order {
   name: String;
+}
+
+// Where the page goes in a file, once it shows that one: to a result of the
+// search. `turn` tells two goes to the same place apart.
+export struct Spot {
+  file: i32;
+  line: i32;        // from 1
+  column: i32;      // from 0
+  length: i32;      // of what to select there
+  turn: i32;
 }
 
 // A file's text for the page, and how often Z has changed it by itself.
@@ -111,6 +123,8 @@ export class Editors {
   toasts: Toasts;
   folder: Folder;
   finder: Find;
+  search: Search;
+  spot: Signal<Spot>;
   orders: Channel<Order>;
   rewrites: Channel<Rewrite>;
   closed: Channel<Closed>;
@@ -139,7 +153,8 @@ export class Editors {
       place: signal(Place({ line: 1, column: 1 })), language: signal(""), scrolled: signal(false), dragging: signal(false),
       typing: signal(current != 0), front: signal(false), asking: signal(false),
       window: window, asks: asks, remember: remember, page: new WebViewRef(), toasts: toasts, folder: folder,
-      finder: Find.create(), orders: new Channel<Order>(), rewrites: new Channel<Rewrite>(), closed: new Channel<Closed>(),
+      finder: Find.create(), search: Search.create(), spot: signal(Spot({ file: 0, line: 1, column: 0, length: 0, turn: 0 })),
+      orders: new Channel<Order>(), rewrites: new Channel<Rewrite>(), closed: new Channel<Closed>(),
       kept: kept, files: files, current: current, newest: count, busy: false,
     });
     if (count > 0) {
@@ -147,10 +162,13 @@ export class Editors {
       schedule(async move (): void => await editors.dropGone());
     }
     watch(move () => editors.picked.get(), move (before, now): void => editors.follow(copy now ?? ""));
+    watch(move () => editors.search.wanted(), move (before, now): void => editors.look(now));
+    watch(move () => editors.folder.root.get(), move (before, now): void => editors.search.text.set(""));
     // Another program may have written a file while its window was in front.
     watch(move () => editors.front.get(), move (before, now): void => {
       if (!now || before) return;
       editors.folder.reread();
+      editors.lookAgain();
       schedule(async move (): void => await editors.reread());
     });
     return editors;
@@ -225,6 +243,60 @@ export class Editors {
   function stopFind(): void {
     this.finder.close();
     this.typing.set(true);
+  }
+
+  // Puts the keyboard in the sidebar's search, with what's selected to look for.
+  function startSearch(): void {
+    const { selected } = this.place.get();
+    this.search.start(selected);
+  }
+
+  // The tree comes back, and the text has the keyboard.
+  function stopSearch(): void {
+    this.search.text.set("");
+    this.typing.set(this.current != 0);
+  }
+
+  // Looks in the folder's files, and in place of those that aren't saved in
+  // the text they have here.
+  private function look(wanted: Wanted): void {
+    let unsaved = Array<Unsaved>();
+    for (const file of this.files) {
+      if (file.unsaved) unsaved.push(Unsaved({ path: copy file.path, bytes: file.document.contents() }));
+    }
+    this.search.run(copy this.folder.at, wanted, unsaved);
+  }
+
+  private function lookAgain(): void {
+    const wanted = this.search.wanted();
+    if (wanted.text != "") this.look(wanted);
+  }
+
+  // A click on a row of the results, or Return: a file opens or closes there,
+  // and a line shows in its file.
+  function openResult(key: String): void {
+    match (this.search.result(key)) {
+      some(result) => {
+        if (result.count > 0) {
+          this.search.toggle(key);
+          return;
+        }
+        this.search.picked.set(Option.some(key));
+        const editors = this;
+        const { path, line, column, length } = move result;
+        schedule(async move (): void => {
+          await editors.openOne(copy path);
+          editors.goTo(copy path, line, column, length);
+        });
+      }
+      none => {}
+    }
+  }
+
+  private function goTo(path: String, line: i32, column: i32, length: i32): void {
+    const file = this.numberAt(path);
+    if (file == 0) return;   // it couldn't be opened
+    this.spot.update(move (in before: Spot): Spot => Spot({ file: file, line: line, column: column, length: length, turn: before.turn + 1 }));
   }
 
   function choose(): void {
@@ -524,6 +596,7 @@ export class Editors {
     if (!done) return await this.settleWith(file, now);
     file.saved = written;
     this.mark(file);
+    this.lookAgain();
     this.remember(copy file.path);
     return Step.saved;
   }

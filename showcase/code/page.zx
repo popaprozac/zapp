@@ -21,6 +21,7 @@ export function EditorPage(props: EditorPageProps): View {
     name: "editor",
     signals: Array<BridgeSignal>(
       BridgeSignal.memo("sheet", memo(move (): ShownFile => editors.sheet())),
+      BridgeSignal.read("spot", editors.spot),
       BridgeSignal.write("drawn", editors.drawn),
       BridgeSignal.write("place", editors.place),
       BridgeSignal.write("language", editors.language),

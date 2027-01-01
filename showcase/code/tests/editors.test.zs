@@ -96,6 +96,18 @@ function becomes(in app: App, editors: Editors, in expected: String): String {
   return seen(editors);
 }
 
+// Waits for the search in the folder, and gives what it says if that takes too long.
+@thread(main)
+function finds(in app: App, editors: Editors, in expected: String): String {
+  let turns = 0;
+  turn(app);
+  while (editors.search.outcome() != expected && turns < 200) {
+    turn(app);
+    turns = turns + 1;
+  }
+  return editors.search.outcome();
+}
+
 // The user goes to another app and comes back.
 @thread(main)
 function leaveAndReturn(in app: App, editors: Editors): void {
@@ -181,7 +193,24 @@ test "files open, save, meet other programs' changes, and close" {
   expect(editors.folder.picked.peek() ?? "none").toEqual(two);
   editors.openRow(copy one);
   expect(becomes(app, editors, "[one.ts] two.ts three.ts | 1")).toEqual("[one.ts] two.ts three.ts | 1");
+
+  // A search looks in the folder's files, and in the text here for one that
+  // isn't saved. A line of its results shows in its file.
+  expect(type(editors, 1, 0, 0, "a three, ")).toEqual(true);
+  editors.search.text.set("Three");
+  expect(finds(app, editors, "2 lines in 2 files")).toEqual("2 lines in 2 files");
+  editors.openResult(`${one}:1`);
+  editors.openResult(`${three}:1`);
+  expect(becomes(app, editors, "one.ts* two.ts [three.ts] | 3")).toEqual("one.ts* two.ts [three.ts] | 3");
+  const spot = editors.spot.peek();
+  expect(`${spot.file}: ${spot.line}:${spot.column}+${spot.length}, ${spot.turn}`).toEqual("3: 1:0+5, 2");
+  expect(type(editors, 1, 0, 9, "")).toEqual(true);
+  expect(becomes(app, editors, "one.ts two.ts [three.ts] | 3")).toEqual("one.ts two.ts [three.ts] | 3");
+  leaveAndReturn(app, editors);
+  expect(finds(app, editors, "1 line in 1 file")).toEqual("1 line in 1 file");
   editors.folder.close();
+  expect(finds(app, editors, "")).toEqual("");
+  expect(editors.search.text.peek()).toEqual("");
 
   // The sidebar and the keys pick files too, and a click beside the rows doesn't.
   editors.picked.set(Option.some("2"));

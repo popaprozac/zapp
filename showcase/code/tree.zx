@@ -16,25 +16,22 @@ export function FolderTree(props: FolderTreeProps): View {
   const { editors } = move props;
   const folder = editors.folder;
   return (
-    <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
-      {sidebarTitle(move () => folder.name())}
-      <List<Entry>
-        items={(): Array<Entry> => {
-          const root = folder.root.get();
-          return folder.entries(root);
-        }}
-        key={(in entry: Entry) => copy entry.path}
-        hasChildren={(in entry: Entry) => entry.folder}
-        childrenOf={(in entry: Entry) => folder.entries(entry.path)}
-        open={folder.open}
-        rowHeight={26}
-        selection={folder.picked}
-        focused={folder.focused}
-        onOpen={(in path: String) => editors.openRow(copy path)}
-      >
-        {entry => row(editors, entry())}
-      </List>
-    </Column>
+    <List<Entry>
+      items={(): Array<Entry> => {
+        const root = folder.root.get();
+        return folder.entries(root);
+      }}
+      key={(in entry: Entry) => copy entry.path}
+      hasChildren={(in entry: Entry) => entry.folder}
+      childrenOf={(in entry: Entry) => folder.entries(entry.path)}
+      open={folder.open}
+      rowHeight={26}
+      selection={folder.picked}
+      focused={folder.focused}
+      onOpen={(in path: String) => editors.openRow(copy path)}
+    >
+      {entry => row(editors, entry())}
+    </List>
   );
 }
 

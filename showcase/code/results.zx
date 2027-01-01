@@ -1,0 +1,135 @@
+@thread(main);
+
+// The search in the folder's files, in the sidebar: its field, over the tree,
+// and the results in the tree's place. They're a tree too, of files and their
+// lines, where the same keys and clicks do the same.
+import { Align, Insets, Length, Style } from "layout";
+import { Box, Color, Each, FieldState, Font, FontWeight, KeyPress, List, Pressable, PressState, Row, SystemFont, Text, TextField, View } from "zapp";
+import { Key } from "zapp/menu";
+import { Editors } from "./editors.zs";
+import { nameOf } from "./files.zs";
+import { choice, well } from "./findbar.zs";
+import { chosen, ink } from "./look.zs";
+import { Result } from "./scan.zs";
+
+export struct SearchFieldProps {
+  editors: Editors;
+}
+
+export function SearchField(props: SearchFieldProps): View {
+  const { editors } = move props;
+  const search = editors.search;
+  return (
+    <Row
+      style={{ width: Length.grow(1), padding: Insets({ left: 10, right: 10, top: 10 }) }}
+      onKey={(in press: KeyPress): boolean => {
+        if (press.key == Key.down) search.enter();
+        else if (press.key == Key.escape) editors.stopSearch();
+        else return false;
+        return true;
+      }}
+    >
+      {well(search.typing, Array<View>(
+        <TextField
+          value={search.text} label="Find in the folder" placeholder="Find in folder" focused={search.typing} color={ink()}
+          box={(state: FieldState) => Box({ background: Color.clear })}
+          style={{ width: Length.grow(1) }}
+          onSubmit={search.enter()}
+        />,
+        choice("Aa", "Match case", search.matchCase),
+        choice("Word", "Whole words", search.wholeWord)
+      ))}
+    </Row>
+  );
+}
+
+export struct ResultsProps {
+  editors: Editors;
+}
+
+// Another search has a list of its own, which starts at its top.
+export function Results(props: ResultsProps): View {
+  const { editors } = move props;
+  const search = editors.search;
+  return (
+    <Each<i32> items={Array<i32>(search.round.get())} key={(in round: i32) => `${round}`}>
+      {round => results(editors)}
+    </Each>
+  );
+}
+
+function results(editors: Editors): View {
+  const search = editors.search;
+  return (
+    <List<Result>
+      items={search.files()}
+      key={(in result: Result) => copy result.key}
+      hasChildren={(in result: Result) => result.count > 0}
+      childrenOf={(in result: Result) => search.lines(result)}
+      open={search.open}
+      rowHeight={24}
+      selection={search.picked}
+      focused={search.focused}
+      onOpen={(in key: String) => editors.openResult(copy key)}
+      onKey={(in press: KeyPress): boolean => {
+        if (press.key != Key.escape) return false;
+        editors.stopSearch();
+        return true;
+      }}
+    >
+      {result => row(editors, result)}
+    </List>
+  );
+}
+
+// A row's result changes as the user types: it's the same line, with another match.
+function row(editors: Editors, result: @thread(main) () => Result): View {
+  const { key, path, count } = result();
+  const own = copy path;
+  const name = nameOf(path);
+  const look = Style({ width: Length.grow(1), height: Length.grow(1), alignY: Align.center });
+  if (count > 0) {
+    return (
+      <Pressable onPress={editors.openResult(copy key)} expanded={(): boolean => editors.search.isOpen(own)} style={look}>
+        {(state: PressState) => (
+          <Row style={{ width: Length.grow(1), gap: 6, padding: Insets({ right: 8 }), alignY: Align.center }}>
+            <Row style={{ width: Length.grow(1), gap: 6, alignY: Align.center }}>
+              <Text lines={1} font={Font.system(SystemFont({ size: 12, weight: FontWeight.medium }))} value={copy name} />
+              {part(move () => { const { folder } = result(); return folder; }, true)}
+            </Row>
+            {part(move () => { const { count } = result(); return `${count}`; }, false)}
+          </Row>
+        )}
+      </Pressable>
+    );
+  }
+  return (
+    <Pressable
+      label={(): String => {
+        const { line, before, found, after } = result();
+        return `Line ${line}: ${before}${found}${after}`;
+      }}
+      onPress={editors.openResult(copy key)}
+      style={look}
+    >
+      {(state: PressState) => (
+        <Row style={{ width: Length.grow(1), alignY: Align.center }}>
+          {part(move () => { const { before } = result(); return before; }, false)}
+          <Row box={{ background: chosen(), radius: 3 }}>
+            <Text lines={1} font={Font.system(SystemFont({ size: 12 }))} color={ink()} value={(): String => { const { found } = result(); return found; }} />
+          </Row>
+          {part(move () => { const { after } = result(); return after; }, true)}
+        </Row>
+      )}
+    </Pressable>
+  );
+}
+
+function part(value: @thread(main) () => String, grows: boolean): View {
+  return (
+    <Text
+      lines={1} font={Font.system(SystemFont({ size: 12 }))} color={Color.secondaryLabel} value={value()}
+      style={grows ? Style({ width: Length.grow(1) }) : Style()}
+    />
+  );
+}

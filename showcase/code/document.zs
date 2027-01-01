@@ -20,7 +20,7 @@ export struct Document {
 
   static function open(in file: Array<u8>): Document {
     const returns = endsWithReturns(file);
-    return Document({ bytes: copy file, gapStart: 0, gapEnd: 0, place: 0, length: count(file, returns), returns: returns });
+    return Document({ bytes: copy file, gapStart: 0, gapEnd: 0, place: 0, length: unitsIn(file, returns), returns: returns });
   }
 
   // Makes all the changes, or none and says false when one's place isn't in
@@ -220,7 +220,7 @@ function splits(in text: String, at: usize): boolean {
 }
 
 // A byte inside a character, after its first.
-function follows(byte: u8): boolean {
+export function follows(byte: u8): boolean {
   return byte >= 128 && byte < 192;
 }
 
@@ -233,7 +233,7 @@ function starts(byte: u8, before: u8, returns: boolean): boolean {
   return !follows(byte) && !(returns && byte == newline && before == carriage);
 }
 
-function count(text: Slice<u8>, returns: boolean): usize {
+export function unitsIn(text: Slice<u8>, returns: boolean): usize {
   let units: usize = 0;
   let before: u8 = 0;
   for (const byte of text) {

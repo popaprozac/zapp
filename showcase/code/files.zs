@@ -2,18 +2,23 @@
 // editors.zs and folder.zs call them on a thread of their own.
 import fs from "std/fs";
 
-const most: usize = 5000000;
+export const most: usize = 5000000;
 
 // Its bytes, once it's known to be text the editor can show.
 export function readFile(in path: String): Array<u8> throws String {
   if (fs.isDirectory(path)) throw "it's a folder";
   const bytes = try fs.readBytes(path);
+  try checkText(bytes);
+  return bytes;
+}
+
+export function checkText(in bytes: Array<u8>): void throws String {
   if (bytes.length > most) throw "it's over 5 MB";
   for (const byte of bytes) {
     if (byte == 0) throw "it isn't text";
   }
   match (attempt String.fromBytes(bytes)) {
-    success(_) => return bytes;
+    success(_) => {}
     failure(_) => throw "it isn't UTF-8 text";
   }
 }
@@ -105,7 +110,7 @@ function isBefore(in one: String, in other: String): boolean {
   return one.byteLength < other.byteLength;
 }
 
-function small(byte: u8): u8 {
+export function small(byte: u8): u8 {
   return byte >= 65 && byte <= 90 ? byte + 32 : byte;
 }
 

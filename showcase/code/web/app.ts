@@ -6,7 +6,7 @@ import { Annotation, type ChangeSpec, EditorState, type StateEffect, Transaction
 import { type Command, EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, rectangularSelection, scrollPastEnd } from "@codemirror/view";
 import { connect } from "@zapp/client";
 import type { Change } from "../zapp.gen.d.ts";
-import { find, finding } from "./find.ts";
+import { find, finding, scrollTo } from "./find.ts";
 import { type Grammar, grammarFor, indentOf } from "./languages.ts";
 import { look } from "./look.ts";
 
@@ -24,6 +24,7 @@ interface Known {
 const files = new Map<number, Known>();
 let shown = 0;
 let wanted = 0;
+let gone = 0;   // the turn of the last spot the page went to
 
 const fromApp = Annotation.define<true>();
 
@@ -107,6 +108,7 @@ zapp.signals.sheet.subscribe(async ({ file, name }) => {
   if (next?.scroll) view.dispatch({ effects: next.scroll });
   else view.scrollDOM.scrollTop = 0;
   if (next) find(view, false);
+  goToSpot();
   tellPlace(view.state);
   tellScrolled();
   zapp.signals.language.set(next?.language ?? "");
@@ -114,6 +116,20 @@ zapp.signals.sheet.subscribe(async ({ file, name }) => {
   requestAnimationFrame(() => requestAnimationFrame(() => zapp.signals.drawn.set(shown)));
   if (document.hasFocus()) view.focus();
 });
+
+// Goes to what the search in the folder found, once its file shows. The text may
+// have changed since, so the place may be past its end.
+function goToSpot(): void {
+  const { file, line, column, length, turn } = zapp.signals.spot.get();
+  if (!shown || file !== shown || turn === gone) return;
+  gone = turn;
+  const { doc } = view.state;
+  const { from, to } = doc.line(Math.min(line, doc.lines));
+  const anchor = Math.min(from + column, to);
+  view.dispatch({ selection: { anchor, head: Math.min(anchor + length, to) }, userEvent: "select.search" });
+  view.dispatch({ effects: scrollTo(view.state.selection.main, view) });
+}
+zapp.signals.spot.subscribe(goToSpot);
 
 zapp.signals.finding.subscribe(() => {
   if (shown) find(view, false);

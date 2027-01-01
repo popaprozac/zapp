@@ -30,7 +30,7 @@ export function searchFor({ text, replacement, matchCase, wholeWord, pattern }: 
 
 // A match that shows already leaves the text still. Others come to the middle,
 // and sideways no further than they have to.
-function scrollTo(range: SelectionRange, view: EditorView): ReturnType<typeof EditorView.scrollIntoView> {
+export function scrollTo(range: SelectionRange, view: EditorView): ReturnType<typeof EditorView.scrollIntoView> {
   const at = view.coordsAtPos(range.from);
   const seen = at && at.top > 0 && at.bottom < innerHeight - covered;
   view.scrollDOM.scrollLeft = 0;
