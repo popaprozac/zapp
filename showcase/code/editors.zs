@@ -163,7 +163,11 @@ export class Editors {
     }
     watch(move () => editors.picked.get(), move (before, now): void => editors.follow(copy now ?? ""));
     watch(move () => editors.search.wanted(), move (before, now): void => editors.look(now));
-    watch(move () => editors.folder.root.get(), move (before, now): void => editors.search.text.set(""));
+    watch(move () => editors.search.shown.get(), move (before, now): void => editors.lookAgain());
+    watch(move () => editors.folder.root.get(), move (before, now): void => {
+      editors.search.text.set("");
+      editors.search.leave();
+    });
     // Another program may have written a file while its window was in front.
     watch(move () => editors.front.get(), move (before, now): void => {
       if (!now || before) return;
@@ -245,16 +249,33 @@ export class Editors {
     this.typing.set(true);
   }
 
-  // Puts the keyboard in the sidebar's search, with what's selected to look for.
+  // Shows the sidebar's search, with what's selected to look for.
   function startSearch(): void {
     const { selected } = this.place.get();
+    this.folder.focused.set(false);
     this.search.start(selected);
   }
 
   // The tree comes back, and the text has the keyboard.
   function stopSearch(): void {
-    this.search.text.set("");
+    this.search.leave();
+    this.toText();
+  }
+
+  // Puts the keyboard in the text.
+  function toText(): void {
     this.typing.set(this.current != 0);
+  }
+
+  // The sidebar's buttons. The tree gets the keyboard if the search had it.
+  function showFiles(): void {
+    if (this.search.typing.get() || this.search.focused.get()) this.folder.focused.set(true);
+    this.search.leave();
+  }
+
+  function showSearch(): void {
+    this.folder.focused.set(false);
+    this.search.start("");
   }
 
   // Looks in the folder's files, and in place of those that aren't saved in
@@ -267,9 +288,10 @@ export class Editors {
     this.search.run(copy this.folder.at, wanted, unsaved);
   }
 
+  // While the search doesn't show, it waits until it does.
   private function lookAgain(): void {
     const wanted = this.search.wanted();
-    if (wanted.text != "") this.look(wanted);
+    if (this.search.shown.get() && wanted.text != "") this.look(wanted);
   }
 
   // A click on a row of the results, or Return: a file opens or closes there,

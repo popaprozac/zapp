@@ -197,8 +197,10 @@ test "files open, save, meet other programs' changes, and close" {
   // A search looks in the folder's files, and in the text here for one that
   // isn't saved. A line of its results shows in its file.
   expect(type(editors, 1, 0, 0, "a three, ")).toEqual(true);
+  editors.showSearch();
   editors.search.text.set("Three");
   expect(finds(app, editors, "2 lines in 2 files")).toEqual("2 lines in 2 files");
+  expect(editors.search.typing.peek()).toEqual(true);
   editors.openResult(`${one}:1`);
   editors.openResult(`${three}:1`);
   expect(becomes(app, editors, "one.ts* two.ts [three.ts] | 3")).toEqual("one.ts* two.ts [three.ts] | 3");
@@ -208,9 +210,23 @@ test "files open, save, meet other programs' changes, and close" {
   expect(becomes(app, editors, "one.ts two.ts [three.ts] | 3")).toEqual("one.ts two.ts [three.ts] | 3");
   leaveAndReturn(app, editors);
   expect(finds(app, editors, "1 line in 1 file")).toEqual("1 line in 1 file");
+
+  // The tree has its turn, and the search is as it was, but for what changed.
+  editors.showFiles();
+  put(two, "two\r\nthree\r\n");
+  leaveAndReturn(app, editors);
+  expect(editors.search.shown.peek()).toEqual(false);
+  expect(editors.search.outcome()).toEqual("1 line in 1 file");
+  editors.showSearch();
+  expect(editors.search.text.peek()).toEqual("Three");
+  expect(finds(app, editors, "2 lines in 2 files")).toEqual("2 lines in 2 files");
+  put(two, "two\r\n");
+  leaveAndReturn(app, editors);
+  expect(finds(app, editors, "1 line in 1 file")).toEqual("1 line in 1 file");
   editors.folder.close();
   expect(finds(app, editors, "")).toEqual("");
   expect(editors.search.text.peek()).toEqual("");
+  expect(editors.search.shown.peek()).toEqual(false);
 
   // The sidebar and the keys pick files too, and a click beside the rows doesn't.
   editors.picked.set(Option.some("2"));

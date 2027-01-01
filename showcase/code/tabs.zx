@@ -8,7 +8,7 @@ import { Align, Insets, Length, Style } from "layout";
 import { Border, Box, Color, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, SystemFont, Text, View, effect, signal } from "zapp";
 import { MenuItem } from "zapp/menu";
 import { Editors, Tab } from "./editors.zs";
-import { frame, ink, lamp, line, paper, quiet, spring } from "./look.zs";
+import { accent, frame, ink, lamp, line, paper, quiet, spring } from "./look.zs";
 
 const widest: f32 = 200;   // a tab, which gives way when there are many
 const tall: f32 = 26;
@@ -132,25 +132,26 @@ export function UnsavedDot(props: UnsavedDotProps): View {
 export struct IconButtonProps {
   icon: Icon;
   label: String;
+  on: @thread(main) () => boolean = () => false;   // what it shows is showing
   onPress: @thread(main) () => void;
 }
 
 export function IconButton(props: IconButtonProps): View {
-  const { icon, label, onPress } = move props;
+  const { icon, label, on, onPress } = move props;
   const hint = copy label;
   return (
     <Pressable
-      label={label}
+      label={on() ? `${label}, on` : copy label}
       tooltip={hint}
       onPress={onPress()}
       style={{ width: Length.fixed(30), height: Length.fixed(tall), alignX: Align.center, alignY: Align.center }}
       box={(state: PressState) => Box({
-        background: state.hovered() ? Color.fill : Color.clear,
+        background: state.hovered() && !on() ? Color.fill : Color.clear,
         radius: 8,
         opacity: state.pressed() ? 0.6 : 1,
       })}
     >
-      {(state: PressState) => <Image source={ImageSource.icon(icon)} color={quiet()} font={Font.system(SystemFont({ size: 14 }))} />}
+      {(state: PressState) => <Image source={ImageSource.icon(icon)} color={on() ? accent() : quiet()} font={Font.system(SystemFont({ size: 14 }))} />}
     </Pressable>
   );
 }

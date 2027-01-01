@@ -11,6 +11,7 @@ import { contains, toggled } from "./folder.zs";
 import { Answer, Newest, Result, Unsaved, Wanted, limit, scan } from "./scan.zs";
 
 export class Search {
+  shown: Signal<boolean>;            // the sidebar has it in the tree's place
   text: Signal<String>;
   matchCase: Signal<boolean>;
   wholeWord: Signal<boolean>;
@@ -31,7 +32,7 @@ export class Search {
     const first: i32 = 0;
     const nothing = Wanted({ text: "", matchCase: false, wholeWord: false });
     return new Search({
-      text: signal(""), matchCase: signal(false), wholeWord: signal(false), typing: signal(false),
+      shown: signal(false), text: signal(""), matchCase: signal(false), wholeWord: signal(false), typing: signal(false),
       picked: signal(Option<String>.none), focused: signal(false), open: signal(Array<String>()),
       changed: signal(0), round: signal(0), slow: signal(false), answer: Answer(), answered: nothing,
       number: first, done: first, newest: new Newest({ number: Mutex(first) }),
@@ -155,9 +156,17 @@ export class Search {
     this.focused.set(true);
   }
 
-  // Puts the keyboard in the field, with what's selected to look for.
+  // Shows, with the keyboard in the field and what's selected to look for.
   function start(selected: String): void {
     if (selected != "" && !this.typing.get()) this.text.set(selected);
+    this.shown.set(true);
     this.typing.set(true);
+  }
+
+  // The tree shows again. What it looks for stays, for the next time.
+  function leave(): void {
+    this.shown.set(false);
+    this.typing.set(false);
+    this.focused.set(false);
   }
 }

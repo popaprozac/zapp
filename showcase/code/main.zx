@@ -15,7 +15,7 @@ import { delay } from "std/time";
 import { Editors, Kept, Tab } from "./editors.zs";
 import { endOf } from "./files.zs";
 import { FindBar } from "./findbar.zs";
-import { accent, frame, ink, line, paper, quiet } from "./look.zs";
+import { accent, frame, ink, line, paper, quiet, spring } from "./look.zs";
 import { menuBar } from "./menus.zs";
 import { EditorPage } from "./page.zs";
 import { Results, SearchField } from "./results.zs";
@@ -74,28 +74,62 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
   );
 }
 
-// The results are in the tree's place. It has no height then, but it's still
-// there, so it comes back scrolled to where it was.
+// The tree and the search take turns. The list that doesn't show has no height,
+// but it's still there, so it comes back scrolled to where it was.
 function openFolder(editors: Editors): View {
   const folder = editors.folder;
   const search = editors.search;
-  // Tab would stop at the tree that doesn't show: it goes on to the results, or
-  // with Shift from them back to the field.
-  watch(move (): i32 => folder.focused.get() && search.text.get() != "" ? 2 : search.focused.get() ? 1 : 0, move (before, now): void => {
-    if (now != 2) return;
-    if (before == 1) search.typing.set(true);
-    else search.focused.set(true);
-  });
+  tabPastHidden(editors);
   return (
     <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
-      <SearchField editors={editors} />
-      {sidebarTitle(move () => search.text.get() == "" ? folder.name() : search.outcome())}
-      <Column style={{ width: Length.grow(1), height: search.text.get() == "" ? Length.grow(1) : Length.fixed(0) }}>
+      {sideButtons(editors)}
+      <Show when={search.shown.get()}><SearchField editors={editors} /></Show>
+      {sidebarTitle(move () => search.shown.get() && search.text.get() != "" ? search.outcome() : folder.name())}
+      <Column style={{ width: Length.grow(1), height: search.shown.get() ? Length.fixed(0) : Length.grow(1) }}>
         <FolderTree editors={editors} />
       </Column>
-      <Show when={search.text.get() != ""}><Results editors={editors} /></Show>
+      <Column style={{ width: Length.grow(1), height: search.shown.get() ? Length.grow(1) : Length.fixed(0) }}>
+        <Show when={search.text.get() != ""}><Results editors={editors} /></Show>
+      </Column>
     </Column>
   );
+}
+
+// What the sidebar shows. The light under them slides to the one that's on.
+function sideButtons(editors: Editors): View {
+  const search = editors.search;
+  return (
+    <Overlay style={{ padding: Insets({ left: 10, top: 2 }) }}>
+      <Row
+        style={{ width: Length.fixed(30), height: Length.fixed(26) }}
+        box={{ x: search.shown.get() ? 32 : 0, background: Color.fill, radius: 8, transition: spring() }}
+      />
+      <Row style={{ gap: 2 }}>
+        <IconButton icon={Icon.folder} label="Files" on={!search.shown.get()} onPress={editors.showFiles()} />
+        <IconButton icon={Icon.search} label="Search" on={search.shown.get()} onPress={editors.showSearch()} />
+      </Row>
+    </Overlay>
+  );
+}
+
+// Tab would stop at the list that doesn't show. It goes on to what's after it,
+// or with Shift back to what's before.
+function tabPastHidden(editors: Editors): void {
+  const folder = editors.folder;
+  const search = editors.search;
+  const inTree: i32 = 1;
+  const inResults: i32 = 2;
+  watch(move (): i32 => folder.focused.get() ? inTree : search.focused.get() ? inResults : 0, move (before, now): void => {
+    if (now == inTree && search.shown.peek()) {
+      if (before != inResults && search.text.peek() != "") search.focused.set(true);
+      else if (before != inResults && editors.shown.peek() != 0) editors.toText();
+      else search.typing.set(true);
+    }
+    if (now == inResults && !search.shown.peek()) {
+      if (before == inTree && editors.shown.peek() != 0) editors.toText();
+      else folder.focused.set(true);
+    }
+  });
 }
 
 function openFiles(editors: Editors): View {
