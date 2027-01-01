@@ -1,10 +1,11 @@
 @thread(main);
 
-// The open file's text: the page in web/. The rest of the window is native.
+// The open files' text: the page in web/, which has an editor for each side. The
+// rest of the window is native.
 import { build } from "std/build";
 import { View, WebView, memo } from "zapp";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
-import { Edit, Editors, ShownFile, FileText } from "./editors.zs";
+import { Edit, Editors, FileText, PageSides } from "./editors.zs";
 import { Query } from "./find.zs";
 import { pageColors, paper } from "./look.zs";
 
@@ -20,12 +21,12 @@ export function EditorPage(props: EditorPageProps): View {
   const bridge = Bridge({
     name: "editor",
     signals: Array<BridgeSignal>(
-      BridgeSignal.memo("sheet", memo(move (): ShownFile => editors.sheet())),
+      BridgeSignal.memo("sides", memo(move (): PageSides => editors.pageSides())),
       BridgeSignal.read("spot", editors.spot),
       BridgeSignal.write("drawn", editors.drawn),
       BridgeSignal.write("place", editors.place),
       BridgeSignal.write("language", editors.language),
-      BridgeSignal.write("scrolled", editors.scrolled),
+      BridgeSignal.write("divider", editors.divider),
       BridgeSignal.write("dragging", editors.dragging),
       BridgeSignal.memo("query", memo(move (): Query => find.query())),
       BridgeSignal.read("finding", find.open),
@@ -40,12 +41,15 @@ export function EditorPage(props: EditorPageProps): View {
         editors.stopFind();
         return Nothing();
       }),
+      BridgeCommand.sync("goToSide", move (in side: i32): Nothing throws Nothing => {
+        editors.goToSide(side);
+        return Nothing();
+      }),
       BridgeCommand.sync("edit", move (in edit: Edit): boolean throws Nothing => editors.edit(edit)),
     ),
     channels: Array<BridgeChannel>(
       BridgeChannel.listen("orders", editors.orders),
       BridgeChannel.listen("rewrites", editors.rewrites),
-      BridgeChannel.listen("closed", editors.closed),
     ),
   });
   return (

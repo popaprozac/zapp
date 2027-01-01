@@ -3,18 +3,20 @@
 // The open files along the window's top edge, where its title would be. The
 // part with no tabs moves the window. It's as tall as macOS makes a title bar,
 // so its middle is the middle of the window's buttons.
+import math from "std/math";
 import { target } from "std/target";
 import { Align, Insets, Length, Style } from "layout";
-import { Border, Box, Color, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, Show, SystemFont, Text, View, effect, memo, signal } from "zapp";
+import { Border, Box, Color, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, Show, Symbol, SystemFont, Text, View, effect, memo, signal } from "zapp";
 import { MenuItem } from "zapp/menu";
 import { Memo } from "signals";
-import { Editors, Tab } from "./editors.zs";
+import { Editors, Side, Tab } from "./editors.zs";
 import { accent, frame, ink, lamp, line, paper, quiet, spring } from "./look.zs";
 
 const widest: f32 = 200;     // a tab, which gives way when there are many
 const closing: f32 = 56;     // the narrowest tab with a Close button
 const tall: f32 = 26;
 const before: f32 = 42;      // the row's edge, the button for the sidebar and a gap
+const button: f32 = 30;
 
 export struct TabRowProps {
   editors: Editors;
@@ -23,26 +25,66 @@ export struct TabRowProps {
   children: Array<View>;               // before the tabs
 }
 
+// Each side's tabs are over its text, so they end where the divider is.
 export function TabRow(props: TabRowProps): View {
   const { editors, width, buttons, children } = move props;
-  const beyond: f32 = target.macos ? 80 : 190;
-  // In a narrow tab, Close would be where a click is meant to show the file.
-  const closable = memo(move () => width() - before - beyond >= closing * f32(editors.tabs.get().length));
-  // The box moves what's in the row past the buttons, into the room on the
-  // right. Padding would put the tabs there at once: they get a new width at
-  // each step of the sidebar's slide, which ends a move of their own.
+  const end: f32 = target.macos ? 8 : 190;   // Windows and Linux have the window's buttons there
+  const inset = memo(buttons);
+  const least = memo(width);
   return (
-    <Row
-      width={Length.grow(1)} height={Length.fixed(32)} padding={Insets({ left: 8, right: beyond })}
-      box={{ background: frame() }}
-    >
-      <Row width={Length.grow(1)} height={Length.grow(1)} gap={4} alignY={Align.center} box={{ x: buttons() }}>
-        <Row children={children} />
-        <Overlay style={{ width: Length.grow(1), height: Length.fixed(tall) }}>
-          {highlight(editors)}
-          <Row style={{ width: Length.grow(1), height: Length.grow(1) }}>
-            <Each<Tab> items={editors.tabs} key={(in tab: Tab) => `${tab.file}`} enter={{ opacity: 0, x: -12 }}>
-              {(tab) => tabView(editors, tab, closable)}
+    <Overlay width={Length.grow(1)} height={Length.fixed(32)} alignX={Align.end} alignY={Align.center} box={{ background: frame() }}>
+      <Overlay width={Length.grow(1)} height={Length.grow(1)} alignX={Align.start} alignY={Align.center}>
+        <Row width={Length.grow(1)} height={Length.grow(1)}>
+          <Each<Side> items={editors.sides} key={(in side: Side) => `${side.number}`} enter={{ opacity: 0, x: 24 }}>
+            {(side) => sideTabs(editors, side(), least, inset, end + button)}
+          </Each>
+        </Row>
+        <Row box={{ x: 8 + inset.get() }} children={children} />
+      </Overlay>
+      <Row box={{ x: -end }}>
+        <IconButton
+          icon={ImageSource.symbol(Symbol({ apple: "rectangle.split.2x1", windows: 0xE89A, linux: "view-dual-symbolic" }))} label="Side by side" on={editors.sides.get().length > 1}
+          enabled={editors.shown.get() != 0} onPress={editors.toggleSides()}
+        />
+      </Row>
+    </Overlay>
+  );
+}
+
+// The box moves the left side's tabs past the window's buttons, into room on
+// their right. Padding would put them there at once: they get a new width at
+// each step of the sidebar's slide, which ends a move of their own.
+function sideTabs(editors: Editors, side: Side, width: Memo<f32>, buttons: Memo<f32>, end: f32): View {
+  const { number } = side;
+  const first = memo(move (): boolean => {
+    const sides = editors.sides.get();
+    return sides[0].number == number;
+  });
+  const share = memo(move (): f32 => {
+    if (editors.sides.get().length == 1) return 1;
+    const at = editors.divider.get();
+    const left = at > 0 && at < 1 ? math.toF32(at) : f32(0.5);   // the setting may have been edited
+    return first.get() ? left : 1 - left;
+  });
+  const left = memo(move (): f32 => first.get() ? before : f32(8));
+  const right = memo(move (): f32 => {
+    const room: f32 = target.macos && first.get() ? 78 : 8;
+    return first.get() && editors.sides.get().length > 1 ? room : room + end;
+  });
+  // In a narrow tab, Close would be where a click is meant to show the file.
+  const closable = memo(move () => width.get() * share.get() - left.get() - right.get() >= closing * f32(side.tabs.get().length));
+  return (
+    <Row width={Length.grow(share.get())} height={Length.grow(1)}>
+      <Row width={Length.fixed(first.get() ? f32(0) : f32(1))} height={Length.grow(1)} box={{ background: line() }} />
+      <Row
+        width={Length.grow(1)} height={Length.grow(1)} padding={Insets({ left: left.get(), right: right.get() })} alignY={Align.center}
+        box={{ x: first.get() ? buttons.get() : 0 }}
+      >
+        <Overlay width={Length.grow(1)} height={Length.fixed(tall)}>
+          {highlight(editors, side)}
+          <Row width={Length.grow(1)} height={Length.grow(1)}>
+            <Each<Tab> items={side.tabs} key={(in tab: Tab) => `${tab.file}`} enter={{ opacity: 0, x: -12 }}>
+              {(tab) => tabView(editors, side, tab, closable)}
             </Each>
           </Row>
         </Overlay>
@@ -52,16 +94,23 @@ export function TabRow(props: TabRowProps): View {
 }
 
 // Under the tab that shows. It's laid out like the tabs, with as much space
-// before it as they take, so it slides along when another one shows.
-function highlight(editors: Editors): View {
+// before it as they take, so it slides along when another one shows. It's
+// filled on the side that has the keyboard.
+function highlight(editors: Editors, side: Side): View {
+  const { number } = side;
   return (
-    <Row style={{ width: Length.grow(1), height: Length.grow(1) }}>
-      {space(move () => editors.before())}
+    <Row width={Length.grow(1)} height={Length.grow(1)}>
+      {space(move () => side.before())}
       <Row
         style={{ width: Length.grow(1), maxWidth: widest, height: Length.grow(1) }}
-        box={{ background: paper(), border: Border({ width: 1, color: line() }), radius: 8, opacity: editors.shown.get() == 0 ? 0 : 1 }}
+        box={{
+          background: editors.active.get() == number ? paper() : frame(),
+          border: Border({ width: 1, color: line() }),
+          radius: 8,
+          opacity: side.shown.get() == 0 ? 0 : 1,
+        }}
       />
-      {space(move () => editors.after())}
+      {space(move () => side.after())}
     </Row>
   );
 }
@@ -70,9 +119,10 @@ function space(tabs: @thread(main) () => usize): View {
   return <Row style={{ width: Length.grow(f32(tabs())), maxWidth: widest * f32(tabs()) }} />;
 }
 
-function tabView(editors: Editors, tab: @thread(main) () => Tab, closable: Memo<boolean>): View {
+function tabView(editors: Editors, side: Side, tab: @thread(main) () => Tab, closable: Memo<boolean>): View {
   const { file, name, folder } = tab();
   const label = copy name;
+  const { number } = side;
   const over = signal(false);
   return (
     <Overlay style={{ width: Length.grow(1), maxWidth: widest, height: Length.grow(1), alignX: Align.end, alignY: Align.center }}>
@@ -85,25 +135,25 @@ function tabView(editors: Editors, tab: @thread(main) () => Tab, closable: Memo<
       <Pressable
         label={isUnsaved(tab) ? `${label}, not saved` : copy label}
         tooltip={`${folder}`}
-        onPress={editors.press(file)}
-        contextMenu={(): Array<MenuItem> => tabMenu(editors, file)}
+        onPress={editors.pressOn(side, file)}
+        contextMenu={(): Array<MenuItem> => tabMenu(editors, side, file)}
         style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets({ left: 12, right: closable.get() ? 28 : 4 }), alignY: Align.center }}
         box={(state: PressState) => Box({
-          background: state.hovered() && editors.shown.get() != file ? Color.fill : Color.clear,
+          background: state.hovered() && side.shown.get() != file ? Color.fill : Color.clear,
           radius: 8,
           clip: true,
         })}
       >
         {(state: PressState) => {
           effect(move (): void => over.set(state.hovered()));
-          return <Text lines={1} font={Font.system(SystemFont({ size: 12 }))} color={editors.shown.get() == file ? ink() : quiet()}>{name}</Text>;
+          return <Text lines={1} font={Font.system(SystemFont({ size: 12 }))} color={side.shown.get() == file && editors.active.get() == number ? ink() : quiet()}>{name}</Text>;
         }}
       </Pressable>
       <Show when={closable.get()}>
         <Pressable
           label="Close"
           tooltip="Close"
-          onPress={editors.close(file)}
+          onPress={editors.closeTab(side, file)}
           style={{ width: Length.fixed(18), height: Length.fixed(18), alignX: Align.center, alignY: Align.center }}
           box={(state: PressState) => Box({
             x: -6,
@@ -124,9 +174,10 @@ function isUnsaved(tab: @thread(main) () => Tab): boolean {
   return unsaved;
 }
 
-function tabMenu(editors: Editors, file: i32): Array<MenuItem> {
+function tabMenu(editors: Editors, side: Side, file: i32): Array<MenuItem> {
   return Array<MenuItem>(
-    MenuItem.item({ title: () => "Close", onSelect: move () => editors.close(file) }),
+    MenuItem.item({ title: () => "Close", onSelect: move () => editors.closeTab(side, file) }),
+    MenuItem.item({ title: () => "Move to the Other Side", enabled: move () => editors.canMove(side), onSelect: move () => editors.move(side, file) }),
     MenuItem.item({ title: () => target.macos ? "Show in Finder" : "Show in Folder", onSelect: move () => editors.reveal(file) })
   );
 }
@@ -149,28 +200,30 @@ export function UnsavedDot(props: UnsavedDotProps): View {
 }
 
 export struct IconButtonProps {
-  icon: Icon;
+  icon: ImageSource;
   label: String;
   on: @thread(main) () => boolean = () => false;   // what it shows is showing
+  enabled: @thread(main) () => boolean = () => true;
   onPress: @thread(main) () => void;
 }
 
 export function IconButton(props: IconButtonProps): View {
-  const { icon, label, on, onPress } = move props;
+  const { icon, label, on, enabled, onPress } = move props;
   const hint = copy label;
   return (
     <Pressable
       label={on() ? `${label}, on` : copy label}
       tooltip={hint}
+      enabled={enabled()}
       onPress={onPress()}
-      style={{ width: Length.fixed(30), height: Length.fixed(tall), alignX: Align.center, alignY: Align.center }}
+      style={{ width: Length.fixed(button), height: Length.fixed(tall), alignX: Align.center, alignY: Align.center }}
       box={(state: PressState) => Box({
         background: state.hovered() && !on() ? Color.fill : Color.clear,
         radius: 8,
-        opacity: state.pressed() ? 0.6 : 1,
+        opacity: !enabled() ? 0.4 : state.pressed() ? 0.6 : 1,
       })}
     >
-      {(state: PressState) => <Image source={ImageSource.icon(icon)} color={on() ? accent() : quiet()} font={Font.system(SystemFont({ size: 14 }))} />}
+      {(state: PressState) => <Image source={copy icon} color={on() ? accent() : quiet()} font={Font.system(SystemFont({ size: 14 }))} />}
     </Pressable>
   );
 }
