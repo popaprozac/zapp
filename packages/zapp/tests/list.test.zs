@@ -240,3 +240,77 @@ test "a fast scroll upward through rows of different heights moves them by what 
   }
   expect(jumps).toEqual(0);
 }
+
+// What a window does once the user has done something: the signals settle.
+@thread(main)
+function flushing(rt: Runtime): @thread(main) () => void {
+  return move (): void => rt.flush();
+}
+
+// The right arrow key, as the app gets it: a view's onKey hears it first.
+@thread(main)
+function pressRight(native: WebKit.NSWindow): void {
+  const event = WebKit.NSEvent.keyEventWithType(WebKit.NSEventTypeKeyDown, location: WebKit.NSMakePoint(0, 0),
+    modifierFlags: 0, timestamp: 0, windowNumber: native.windowNumber, context: null,
+    characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 124);
+  if (event != null) WebKit.NSApplication.sharedApplication.sendEvent(event);
+}
+
+@thread(main)
+test "a macOS tree opens and closes with its arrow keys, selects no titles, and tells each row's level" {
+  const options = Window({ title: () => "", width: 300, height: 400, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const rt = new Runtime(RuntimeOptions());
+  const picked = rt.signal(Array<String>("src"));
+  const open = rt.signal(Array<String>());
+  const content: View = List<String>({
+    items: () => Array<String>("src", "notes"),
+    key: (in item: String): String => copy item,
+    section: (in item: String): String => item == "src" ? "Project" : "Recent",
+    hasChildren: (in item: String): boolean => item == "src",
+    childrenOf: (in item: String): Array<String> => Array<String>("src/a", "src/b"),
+    open: open,
+    row: (item: @thread(main) () => String): View => Text({ value: move (): String => item() }),
+    selections: picked,
+  });
+  let tree = WindowTree.create(window, rt, flushing(rt), (): void => {});
+  tree.mountContent(in content);
+  tree.start();
+  rt.flush();
+  tree.arrange();
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  const root = native.contentView;
+  if (root == null) return;
+  const table = tableIn(root);
+  expect(table != null).toEqual(true);
+  if (table == null) return;
+  native.makeFirstResponder(table);
+  // Project, src, Recent, notes.
+  expect(table.numberOfRows).toEqual(4);
+
+  pressRight(native);
+  rt.flush();
+  tree.arrange();
+  let keys = open.peek();
+  expect(joined(in keys)).toEqual("src");
+  expect(table.numberOfRows).toEqual(6);
+  const folder = table.rowViewAtRow(1, makeIfNecessary: true);
+  const file = table.rowViewAtRow(2, makeIfNecessary: true);
+  expect(folder != null && file != null).toEqual(true);
+  if (folder == null || file == null) return;
+  expect(folder.accessibilityDisclosureLevel()).toEqual(0);
+  expect(folder.isAccessibilityDisclosed()).toEqual(true);
+  expect(file.accessibilityDisclosureLevel()).toEqual(1);
+
+  pressRight(native);
+  rt.flush();
+  keys = picked.peek();
+  expect(joined(in keys)).toEqual("src/a");
+  expect(table.selectedRow).toEqual(2);
+  table.selectAll(null);
+  rt.flush();
+  keys = picked.peek();
+  expect(joined(in keys)).toEqual("src src/a src/b notes");
+}

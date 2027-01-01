@@ -15,7 +15,7 @@ import WebKit from "WebKit/WebKit.h";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { leastColumn } from "../columns.zs";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
@@ -886,7 +886,7 @@ export class MacWindow implements NativeWindow {
   }
 
   function addPressable(inout this, parent: ViewId, role: PressableRole, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): ViewId {
-    const listener = PressListener.create(this.views.length, pressed, changed);
+    const listener = PressListener.create(this.views.length, role != PressableRole.arrow, pressed, changed);
     this.presses.push(listener);
     return this.add(parent, makePressable(listener, role), false);
   }
@@ -934,7 +934,7 @@ export class MacWindow implements NativeWindow {
   // container, or each cell's, is a view of the list's; the table holds it in a
   // row view.
   // With `moved`, a row drags within its table only.
-  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId {
+  function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, isTitle: Option<@thread(main) (index: usize) => boolean>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId {
     const scroll = WebKit.NSScrollView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
     scroll.hasVerticalScroller = true;
     scroll.automaticallyAdjustsContentInsets = false;
@@ -998,6 +998,7 @@ export class MacWindow implements NativeWindow {
       selected: selected,
       opened: opened,
       moved: moved,
+      isTitle: isTitle,
       pressed: pressed,
       drag: new RowDrag({ row: Option.none }),
       place: new ListPlace({ top: 0 }),
@@ -1044,6 +1045,27 @@ export class MacWindow implements NativeWindow {
     }
     table.endUpdates();
     counts.quiet = false;
+  }
+
+  function goToRow(list: ViewId, index: usize, above: usize): void {
+    const table = this.tableOf(list);
+    if (table == null) return;
+    table.scrollRowToVisible(isize(above));
+    table.scrollRowToVisible(isize(index));
+    const window = table.window;
+    if (window != null) window.makeFirstResponder(table);
+  }
+
+  function isListFocused(list: ViewId): boolean {
+    const table = this.tableOf(list);
+    if (table == null) return false;
+    const window = table.window;
+    return window != null && window.firstResponder == table;
+  }
+
+  function setRowPlace(container: ViewId, in place: TreePlace): void {
+    const native = this.views[container.index];
+    if (native instanceof HostView) native.setPlace(isize(place.level), place.open);
   }
 
   function setRowHeight(container: ViewId, height: f32): void {
@@ -2267,6 +2289,7 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
   selected: @thread(main) (in rows: Array<RowSpan>) => void;
   opened: Option<@thread(main) (index: usize) => void>;
   moved: Option<@thread(main) (index: usize, to: usize) => void>;
+  isTitle: Option<@thread(main) (index: usize) => boolean>;
   pressed: @thread(main) (column: usize) => void;
   drag: RowDrag;
   place: ListPlace;
@@ -2298,7 +2321,11 @@ class TableRows implements WebKit.NSTableViewDataSource, WebKit.NSTableViewDeleg
   }
 
   function shouldSelect(in table: WebKit.NSTableView, row: isize): boolean as "tableView:shouldSelectRow:" {
-    return this.selectable;
+    if (!this.selectable) return false;
+    match (in this.isTitle) {
+      some(asks) => return !asks(usize(row));
+      none => return true;
+    }
   }
 
   function selectionDidChange(in notification: WebKit.NSNotification): void as "tableViewSelectionDidChange:" {
@@ -2626,11 +2653,15 @@ class ListParts {
 class HostView extends WebKit.NSView {
   private resized: Option<Weak<Listener>>;
   private tall: WebKit.NSLayoutConstraint | null;   // a row's that says how tall it is
+  private level: isize;   // in a tree, how many rows it's under; -1: in none
+  private open: boolean;
 
   constructor(frame: WebKit.NSRect) {
     super.initWithFrame(frame);
     this.resized = Option.none;
     this.tall = null;
+    this.level = -1;
+    this.open = false;
   }
 
   // As it's made: a row can be told its height while it reports its size.
@@ -2651,6 +2682,28 @@ class HostView extends WebKit.NSView {
 
   override function isFlipped(): boolean as "isFlipped" {
     return true;
+  }
+
+  function setPlace(inout this, level: isize, open: boolean): void {
+    this.level = level;
+    this.open = open;
+    this.tellPlace();
+  }
+
+  override function viewDidMoveToWindow(): void as "viewDidMoveToWindow" {
+    super.viewDidMoveToWindow();
+    this.tellPlace();
+  }
+
+  // Once the table has it, its row view says where it is in the tree.
+  private function tellPlace(): void {
+    const row = this.superview;
+    if (this.level < 0 || !(row instanceof WebKit.NSTableRowView)) return;
+    row.accessibilitySubrole = WebKit.NSAccessibilityOutlineRowSubrole;
+    row.accessibilityDisclosureLevel = this.level;
+    row.accessibilityDisclosed = this.open;
+    const table = row.superview;
+    if (table != null) table.accessibilityRole = WebKit.NSAccessibilityOutlineRole;
   }
 
   override function resizeSubviews(oldSize: WebKit.NSSize): void as "resizeSubviewsWithOldSize:" {

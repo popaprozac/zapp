@@ -125,6 +125,7 @@ static void win_cut(void *element, bool on, float left, float top, float width, 
 static void win_image_size(win_view *v);
 static void win_size(void *element, float left, float top, float width, float height);
 static void win_use_style(void *element, const char *xaml);
+static void win_level(void *row, int32_t level);
 static void win_rows_hear(win_window *w, int32_t view, void *element);
 static void win_items_style(void *element, const char *xaml);
 static void *win_present_make(win_window *w, int32_t view, int32_t kind);
@@ -642,6 +643,16 @@ static void win_element_set(win_view *v, int32_t what, int32_t value) {
     }
     win_release(e);
     win_release(list);
+    return;
+  }
+  if (what == ZAPP_TITLE) {
+    IUIElement *row = WIN_AS(IUIElement, v->item);
+    if (row) row->v->put_IsHitTestVisible(row, !value);   // the keys come to it, and Z goes on to the next row
+    win_release(row);
+    return;
+  }
+  if (what == ZAPP_LEVEL) {
+    if (v->item) win_level(v->item, value);
     return;
   }
   if (what == ZAPP_ENABLED) {

@@ -26,13 +26,15 @@ class Pressing {
 @thread(main)
 internal class PressListener {
   view: usize;            // its ViewId's index
+  focuses: boolean;   // Tab stops at it, with Keyboard navigation on
   pressed: @thread(main) () => void;
   changed: @thread(main) (state: Interaction) => void;
   now: Pressing;
 
-  static function create(view: usize, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): PressListener {
+  static function create(view: usize, focuses: boolean, pressed: @thread(main) () => void, changed: @thread(main) (state: Interaction) => void): PressListener {
     return new PressListener({
       view: view,
+      focuses: focuses,
       pressed: pressed,
       changed: changed,
       now: new Pressing({ state: Interaction({ hovered: false, pressed: false, focused: false }), tracking: false, enabled: true, primary: false, moved: Option.none, began: WebKit.NSMakePoint(0, 0), last: PointerStep({ x: 0, y: 0, time: 0, ended: true }) }),
@@ -302,7 +304,7 @@ internal class PressableView extends WebKit.NSView {
 
   private function focusable(): boolean {
     match (this.listener()) {
-      some(listener) => return listener.enabled() && WebKit.NSApplication.sharedApplication.fullKeyboardAccessEnabled;
+      some(listener) => return listener.focuses && listener.enabled() && WebKit.NSApplication.sharedApplication.fullKeyboardAccessEnabled;
       none => return false;
     }
   }
@@ -350,7 +352,7 @@ internal function makePressable(listener: PressListener, role: PressableRole): P
     view.accessibilityRole = WebKit.NSAccessibilityButtonRole;
     return view;
   }
-  view.accessibilityRole = role == PressableRole.disclosure ? WebKit.NSAccessibilityDisclosureTriangleRole : WebKit.NSAccessibilityCheckBoxRole;
+  view.accessibilityRole = role == PressableRole.disclosure || role == PressableRole.arrow ? WebKit.NSAccessibilityDisclosureTriangleRole : WebKit.NSAccessibilityCheckBoxRole;
   if (role == PressableRole.toggle) view.accessibilitySubrole = WebKit.NSAccessibilitySwitchSubrole;
   view.accessibilityValue = WebKit.NSNumber.numberWithBool(false);
   return view;

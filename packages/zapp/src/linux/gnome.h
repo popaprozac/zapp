@@ -118,6 +118,7 @@ enum {
   GSK_MASK_MODE_ALPHA = 0,
   GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM = 1,
   GTK_ACCESSIBLE_PROPERTY_LABEL = 4,
+  GTK_ACCESSIBLE_PROPERTY_LEVEL = 5,
   GTK_ACCESSIBLE_RELATION_LABELLED_BY = 10,
   GTK_ACCESSIBLE_ROLE_BUTTON = 3,
   GTK_ACCESSIBLE_ROLE_CHECKBOX = 6,
@@ -138,6 +139,7 @@ enum {
   GTK_JUSTIFY_CENTER = 2,
   GTK_JUSTIFY_LEFT = 0,
   GTK_JUSTIFY_RIGHT = 1,
+  GTK_LIST_SCROLL_FOCUS = 1,
   GTK_LIST_SCROLL_NONE = 0,
   GTK_ORIENTATION_HORIZONTAL = 0,
   GTK_ORIENTATION_VERTICAL = 1,
@@ -349,6 +351,10 @@ static inline void gdk_surface_take_no_input(GObject *surface) {
 void gtk_accessible_update_state(GObject *self, int32_t state, ...);
 static inline void gtk_accessible_update_flag(GObject *self, int32_t state, int32_t on) {
   gtk_accessible_update_state(self, state, on, -1);
+}
+void gtk_accessible_update_property(GObject *self, int32_t property, ...);
+static inline void gtk_accessible_update_number(GObject *self, int32_t property, int32_t number) {
+  gtk_accessible_update_property(self, property, number, -1);
 }
 void gtk_accessible_update_property(GObject *self, int32_t property, ...);
 static inline void gtk_accessible_update_text(GObject *self, int32_t property, const char *text) {

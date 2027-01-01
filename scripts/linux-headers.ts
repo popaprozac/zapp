@@ -104,6 +104,13 @@ static inline void gtk_accessible_update_text(GObject *self, int32_t property, c
 }`,
     "(in self: _, property: _, in text: _): _;",
   ],
+  gtk_accessible_update_number: [
+    `void gtk_accessible_update_property(GObject *self, int32_t property, ...);
+static inline void gtk_accessible_update_number(GObject *self, int32_t property, int32_t number) {
+  gtk_accessible_update_property(self, property, number, -1);
+}`,
+    "(in self: _, property: _, number: _): _;",
+  ],
   gtk_accessible_update_flag: [
     `void gtk_accessible_update_state(GObject *self, int32_t state, ...);
 static inline void gtk_accessible_update_flag(GObject *self, int32_t state, int32_t on) {

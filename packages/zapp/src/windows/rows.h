@@ -214,6 +214,40 @@ static HRESULT win_row_changes(void *self, void *sender, void *details) {
   return S_OK;
 }
 
+static inline void zapp_row_go(int32_t window, int32_t view, int32_t row, int32_t above) {
+  win_window *w = win_find(window);
+  win_view *v = win_at(w, view);
+  if (!v || !v->element || row < 0 || row >= v->row_count) return;
+  void *items = win_items(v), *item = win_nth(items, (uint32_t)row), *over = win_nth(items, (uint32_t)above);
+  IListViewBase *list = WIN_AS(IListViewBase, v->element);
+  list->v->ScrollIntoView(list, over);
+  list->v->ScrollIntoView(list, item);
+  win_release(list);
+  win_release(over);
+  win_release(item);
+  win_release(items);
+  v->goes = v->rows[row];
+  PostMessageW(w->handle, WM_APP, 7, view);   // WinUI tells of a selection first, and then puts the keyboard on it
+}
+static void win_row_reached(win_window *w, int32_t view) {
+  win_view *v = win_at(w, view);
+  if (!v || !v->element || !v->goes) return;
+  IUIElement *e = WIN_AS(IUIElement, v->element);
+  e->v->UpdateLayout(e);   // makes the row's item, if it was off screen
+  win_release(e);
+  v = win_at(w, view);   // as Z's views for it can have moved them all
+  for (int32_t i = 0; i < w->count; i++) {
+    if (!w->views[i].item || w->views[i].parent != view || w->views[i].row != v->goes) continue;
+    uint8_t took = 0;
+    IUIElement *item = WIN_AS(IUIElement, w->views[i].item);
+    v->goes = 0;
+    item->v->Focus(item, 2 /* Keyboard */, &took);
+    win_release(item);
+    return;
+  }
+  v->goes = 0;
+}
+
 // Z's row of the list that `at`, an element, is in. -1 for one in a control in
 // a row, which has its own use for a click or a key.
 static int32_t win_row_around(win_window *w, int32_t view, void *at) {
