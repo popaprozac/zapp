@@ -13,7 +13,8 @@ export const look = [
     ".cm-content": { padding: "10px 0" },
     ".cm-line": { padding: "0 16px 0 10px" },
     ".cm-gutters": { backgroundColor: "var(--paper)", color: "color-mix(in srgb, var(--quiet) 65%, var(--paper))", border: "none" },
-    ".cm-lineNumbers .cm-gutterElement": { padding: "0 6px 0 18px", minWidth: "26px" },
+    // Room for four digits, so the text stays where it is when a new line is the 10th or the 100th.
+    ".cm-lineNumbers .cm-gutterElement": { padding: "0 6px 0 10px", minWidth: "calc(4ch + 16px)" },
     ".cm-activeLine": { backgroundColor: "transparent" },
     "&.cm-focused .cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--ink) 4%, transparent)" },
     ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--quiet)" },
