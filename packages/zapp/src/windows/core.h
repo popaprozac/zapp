@@ -1066,6 +1066,7 @@ static inline void zapp_set(int32_t window, int32_t view, int32_t what, int32_t 
   if (!v) return;
   if (what == ZAPP_SUBMITS) v->submits = value;
   else if (what == ZAPP_EDGE) v->edge_side = value;
+  else if (what == ZAPP_JUST_OVER || what == ZAPP_JUST_UNDER) win_stack(w, view, value, what == ZAPP_JUST_OVER);
   else if (what == ZAPP_HIDDEN && win_presents(v->kind)) win_present_close(w, view);   // for good
   else if (what == ZAPP_HIDDEN) {
     v->hidden = value;

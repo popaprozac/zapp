@@ -1049,6 +1049,7 @@ int32_t gtk_widget_get_scale_factor(GObject *widget);
 int32_t gtk_widget_grab_focus(GObject *widget);
 int32_t gtk_widget_has_css_class(GObject *widget, const char *css_class);
 void gtk_widget_insert_action_group(GObject *widget, const char *name, GObject *group);
+void gtk_widget_insert_after(GObject *widget, GObject *parent, GObject *previous_sibling);
 void gtk_widget_insert_before(GObject *widget, GObject *parent, GObject *next_sibling);
 void gtk_widget_measure(GObject *widget, GtkOrientation orientation, int32_t for_size, int32_t *minimum, int32_t *natural, int32_t *minimum_baseline, int32_t *natural_baseline);
 GObject *gtk_widget_paintable_new(GObject *widget);

@@ -618,6 +618,7 @@ declare module "gnome.h" {
   export function gtk_widget_grab_focus(in widget: _): _;
   export function gtk_widget_has_css_class(in widget: _, in css_class: _): _;
   export function gtk_widget_insert_action_group(in widget: _, in name: _, in group: _ | null): _;
+  export function gtk_widget_insert_after(in widget: _, in parent: _, in previous_sibling: _ | null): _;
   export function gtk_widget_insert_before(in widget: _, in parent: _, in next_sibling: _ | null): _;
   export function gtk_widget_measure(in widget: _, orientation: _, for_size: _, out minimum: _, out natural: _, out minimum_baseline: _, out natural_baseline: _): _;
   export function gtk_widget_paintable_new(in widget: _ | null): _ { owned; }

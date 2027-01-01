@@ -55,6 +55,7 @@ class View {
   step: f64;
   options: Array<String>;   // a choice's, or a Tabs' labels
   box: Box;             // a container's paint
+  part: f32;            // setOpacity's: how much of that shows
   filled: i32;          // the view that fills a pressable, a drop target or an image; -1: none yet
   enabled: boolean;
   hidden: boolean;      // a layer's
@@ -1103,6 +1104,7 @@ export class SharedWindow implements NativeWindow {
       step: 1,
       options: Array<String>(),
       box: Box(),
+      part: 1,
       filled: -1,
       enabled: true,
       hidden: false,
@@ -2310,21 +2312,23 @@ export class SharedWindow implements NativeWindow {
     const dark = native.zapp_dark() != 0;
     const same = last.radius == box.radius && last.clip == box.clip && last.border.width == box.border.width && shadowRise(last.shadow) == shadowRise(box.shadow);
     if (!same || boxLook(in last, dark) != boxLook(in box, dark)) this.paint(view.index, how.duration);
-    this.fade(view, 1, how);
+    this.fade(view, how);
   }
 
-  function setOpacity(view: ViewId, opacity: f32, animation: Option<Animation>): void {
-    this.fade(view, opacity, animation ?? Animation({ duration: 0 }));
+  function setOpacity(inout this, view: ViewId, opacity: f32, animation: Option<Animation>): void {
+    let faded = this.views[view.index];
+    faded.part = opacity;
+    this.fade(view, animation ?? Animation({ duration: 0 }));
   }
 
   function setTurn(view: ViewId, scale: f32, degrees: f32): void {
     native.zapp_turn(this.window, i32(view.index), f64(scale), f64(degrees));
   }
 
-  // Draws a view as its box says, but `shows` of its opacity.
-  private function fade(view: ViewId, shows: f32, how: Animation): void {
-    const box = copy this.views[view.index].box;
-    native.zapp_fade(this.window, i32(view.index), f64(box.opacity * shows), how.duration, match (how.curve) {
+  // Shows as much of a view as its box and setOpacity say.
+  private function fade(view: ViewId, how: Animation): void {
+    const own = this.views[view.index];
+    native.zapp_fade(this.window, i32(view.index), f64(own.box.opacity * own.part), how.duration, match (how.curve) {
       linear => names.ZAPP_LINEAR;
       easeIn => names.ZAPP_EASE_IN;
       easeOut => names.ZAPP_EASE_OUT;
@@ -2597,8 +2601,15 @@ export class SharedWindow implements NativeWindow {
     native.zapp_tick(this.window, 0);
   }
 
-  function setAbove(inout this, view: ViewId, above: boolean): void {
-    this.set(view, names.ZAPP_ABOVE, above ? 1 : 0);
+  function setOver(view: ViewId, under: Option<ViewId>): void {
+    this.set(view, names.ZAPP_JUST_OVER, match (under) {
+      some(beside) => i32(beside.index);
+      none => -1;
+    });
+  }
+
+  function setUnder(view: ViewId, over: ViewId): void {
+    this.set(view, names.ZAPP_JUST_UNDER, i32(over.index));
   }
 
   function setClipped(view: ViewId, clipped: boolean): void {

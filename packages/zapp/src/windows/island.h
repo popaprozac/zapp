@@ -682,12 +682,6 @@ static void win_element_set(win_view *v, int32_t what, int32_t value) {
     win_release(image);
     return;
   }
-  if (what == ZAPP_ABOVE) {
-    IUIElement *e = WIN_AS(IUIElement, v->element);
-    win_canvas->v->SetZIndex(win_canvas, e, value);
-    win_release(e);
-    return;
-  }
   if (what == ZAPP_CHECKED) {
     win_check(v->element, value != 0);
     return;

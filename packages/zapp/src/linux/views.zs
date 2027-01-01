@@ -400,7 +400,7 @@ function scroller(inner: gnome.GObject): gnome.GObject {
 }
 
 function newView(kind: i32, parent: i32, outer: gnome.GObject, inner: gnome.GObject): LinuxView {
-  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, columns: Array<gnome.GObject>(), web: Option.none, row: -1, label: "", submits: false, menu: false, composes: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, above: false, unseen: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
+  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, columns: Array<gnome.GObject>(), web: Option.none, row: -1, label: "", submits: false, menu: false, composes: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, unseen: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
 }
 
 function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
@@ -811,33 +811,47 @@ function setPart(window: i32, number: i32, view: LinuxView, what: i32, value: i3
   if (what == names.ZAPP_SUBMITS) own.submits = value != 0;
   if (what == names.ZAPP_DRAGS) own.drags = value != 0;
   if (what == names.ZAPP_CLIPPED) clip(in own, value);
-  if (what == names.ZAPP_ABOVE) stack(window, number, own, value != 0);
+  if (what == names.ZAPP_JUST_OVER) stack(window, own, value, true);
+  if (what == names.ZAPP_JUST_UNDER) stack(window, own, value, false);
   if (what == names.ZAPP_EDGE) own.side = value;
   if (what == names.ZAPP_FILLS) gnome.gtk_picture_set_content_fit(outer, value == 1 ? gnome.GTK_CONTENT_FIT_FILL : value == 2 ? gnome.GTK_CONTENT_FIT_CONTAIN : value == 3 ? gnome.GTK_CONTENT_FIT_COVER : gnome.GTK_CONTENT_FIT_SCALE_DOWN);
 }
 
 // GTK draws a widget's children in order, and asks the last one first where a
-// click goes.
-function stack(window: i32, number: i32, view: LinuxView, above: boolean): void {
-  let own = view;
-  own.above = above;
-  const around = gnome.gtk_widget_get_parent(own.outer);
+// click goes. A Loading's layer is a widget too, so a view in one and the one
+// beside it may be in two: then the layer moves.
+function stack(window: i32, view: LinuxView, beside: i32, over: boolean): void {
+  let own = view.outer;
+  const around = gnome.gtk_widget_get_parent(own);
   if (around == null) return;
-  let next = gnome.gtk_widget_get_first_child(around);
-  if (above) next = null;   // after the last
-  while (true) {
-    const child = next;
-    if (child == null) break;
-    const beside = i32(gnome.g_object_get_data(child, VIEW)) - 1;
-    let after = beside > number;
-    match (viewAt(window, beside)) {
-      some(sibling) => after = beside != number && (after || sibling.above);
-      none => {}
-    }
-    if (after) break;
-    next = gnome.gtk_widget_get_next_sibling(child);
+  if (beside < 0) {
+    gnome.gtk_widget_insert_before(own, around, null);
+    return;
   }
-  gnome.gtk_widget_insert_before(own.outer, around, next);
+  match (viewAt(window, beside)) {
+    some(other) => {
+      while (true) {
+        const holder = gnome.gtk_widget_get_parent(own);
+        if (holder == null) return;
+        let next = other.outer;
+        while (true) {
+          const within = gnome.gtk_widget_get_parent(next);
+          if (within == null) break;
+          if (within == holder) {
+            if (over) gnome.gtk_widget_insert_after(own, holder, next);
+            else gnome.gtk_widget_insert_before(own, holder, next);
+            return;
+          }
+          next = within;
+        }
+        // That one is outside this layer, so it's the layer's first, or last.
+        if (over) gnome.gtk_widget_insert_after(own, holder, null);
+        else gnome.gtk_widget_insert_before(own, holder, null);
+        own = holder;
+      }
+    }
+    none => {}
+  }
 }
 
 export function zapp_number(window: i32, view: i32, what: i32, value: f64): void {

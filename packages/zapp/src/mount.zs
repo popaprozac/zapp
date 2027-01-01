@@ -14,7 +14,7 @@ import math from "std/math";
 import { Swing, plain } from "./motion.zs";
 import { bridgeOrigin, originOf } from "./navigation.zs";
 import { Placement } from "./placement.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, KeyPress, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageScaling, ImageSource, KeyPress, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { ControlLook, Theming } from "./theme.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
@@ -43,6 +43,7 @@ struct Placed {
   target: Frame;    // the frame layout last gave it; -1s before its first
   applied: Frame;   // the frame it shows now: short of target while it moves
   slide: Option<Slide>;   // how it moves in a settle with no animation of its own
+  opacity: f32;     // its own, which a fade in or out is a part of; -1 before its first
 }
 
 // How a view moves by itself, and while the user has hold of it.
@@ -148,6 +149,13 @@ internal class Motions {
   function pointed(time: f64): void {
     let own = this;
     own.pointer = time;
+  }
+
+  function isRaised(view: ViewId): boolean {
+    for (const raised of this.above) {
+      if (raised.index == view.index) return true;
+    }
+    return false;
   }
 
   // How far a view on its way is from where its box has it.
@@ -1304,7 +1312,7 @@ export class WindowTree {
       let motion = copy motions.items[index];
       if (motion.start < 0) motion.start = since;
       match (motion.fade) {
-        some(opacity) => this.native.setOpacity(motion.view, opacity, Option.some(plain(motion.animation)));
+        some(opacity) => this.fade(motion.view, opacity, Option.some(plain(motion.animation)));
         none => {}
       }
       motion.fade = Option.none;
@@ -1439,13 +1447,74 @@ export class WindowTree {
       }
     }
     const before = copy motions.above;
+    motions.above = copy above;
     for (const view of before) {
-      if (!holds(in above, view)) this.native.setAbove(view, false);
+      if (holds(in above, view)) continue;
+      let back: Option<Node> = Option.none;
+      for (const placed of this.placed) {
+        if (placed.view.index == view.index) back = Option.some(placed.node);
+      }
+      match (back) {
+        some(node) => this.order(node);
+        none => {}
+      }
     }
     for (const view of above) {
-      if (!holds(in before, view)) this.native.setAbove(view, true);
+      if (!holds(in before, view)) this.native.setOver(view, Option.none);
     }
-    motions.above = move above;
+  }
+
+  // Puts the view of `node`, or those of what a fragment holds, where it's
+  // written among the views beside it, which are in order: the platform draws
+  // them as they were added. What's raised stays over them all.
+  function order(node: Node): void {
+    const motions = this.motions;
+    const nodes = node.laidNodes();
+    for (const laid of nodes) {
+      match (this.viewOf(laid)) {
+        some(view) => {
+          if (motions.isRaised(view)) continue;
+          match (this.viewBeside(laid, false)) {
+            some(under) => this.native.setOver(view, Option.some(under));
+            none => match (this.viewBeside(laid, true)) {
+              some(over) => this.native.setUnder(view, over);
+              none => {}
+            }
+          }
+        }
+        none => {}
+      }
+    }
+  }
+
+  // The nearest view written before `node`, or after it, that isn't raised.
+  private function viewBeside(node: Node, after: boolean): Option<ViewId> {
+    const motions = this.motions;
+    let at = node.laidBeside(after);
+    while (true) {
+      match (at) {
+        some(beside) => {
+          match (this.viewOf(beside)) {
+            some(view) => if (!motions.isRaised(view)) return Option.some(view);
+            none => {}
+          }
+          at = beside.laidBeside(after);
+        }
+        none => return Option.none;
+      }
+    }
+  }
+
+  // Whether what was just added is over views it's written under, or over one
+  // that's raised.
+  private function isEarly(node: Node): boolean {
+    const laid = node.laidNodes();
+    if (laid.length == 0) return false;
+    if (this.motions.above.length > 0) return true;
+    return match (laid[laid.length - 1].laidBeside(true)) {
+      some(next) => true;
+      none => false;
+    };
   }
 
   private function rise(node: Node, within: Option<Node>, inout above: Array<ViewId>): void {
@@ -1510,11 +1579,20 @@ export class WindowTree {
   }
 
   // Ends a fade that hasn't begun.
-  function fadeNow(in motion: Motion): void {
+  function fadeNow(inout this, in motion: Motion): void {
     match (motion.fade) {
-      some(opacity) => this.native.setOpacity(motion.view, opacity, Option.none);
+      some(opacity) => this.fade(motion.view, opacity, Option.none);
       none => {}
     }
+  }
+
+  // Shows `part` of the view's own opacity.
+  private function fade(inout this, view: ViewId, part: f32, animation: Option<Animation>): void {
+    let shows = part;
+    for (const placed of this.placed) {
+      if (placed.view.index == view.index && placed.opacity >= 0) shows = part * placed.opacity;
+    }
+    this.native.setOpacity(view, shows, animation);
   }
 
   function showing(inout this, view: ViewId, frame: Frame): void {
@@ -1572,7 +1650,7 @@ export class WindowTree {
     }
     match (mounted.view) {
       some(view) => {
-        this.native.setOpacity(view, look.opacity, Option.none);
+        this.fade(view, look.opacity, Option.none);
         let index: usize = 0;
         while (index < this.placed.length) {
           if (this.placed[index].view.index == view.index) this.placed[index].target = Frame({ x: -1, y: -1, width: -1, height: -1 });
@@ -1604,7 +1682,7 @@ export class WindowTree {
     }
     match (look) {
       some(start) => {
-        this.native.setOpacity(view, start.opacity, Option.none);
+        this.fade(view, start.opacity, Option.none);
         this.move(view, awayFrom(frame, in start), frame, how, false, false);
         this.carry(1, parent);
         return true;
@@ -1734,11 +1812,12 @@ export class WindowTree {
     this.native.sendPages();
   }
 
-  function mountStack(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId, label: Option<@thread(main) () => String throws NotReady> = Option.none, onKey: Option<@thread(main) (in press: KeyPress) => boolean> = Option.none, tooltip: Option<@thread(main) () => String throws NotReady> = Option.none): Node {
+  function mountStack(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId, label: Option<@thread(main) () => String throws NotReady> = Option.none, onKey: Option<@thread(main) (in press: KeyPress) => boolean> = Option.none, tooltip: Option<@thread(main) () => String throws NotReady> = Option.none, opacity: Option<@thread(main) () => f32 throws NotReady> = Option.none): Node {
     const container = this.native.addContainer(parent);
     this.attachMenu(container, contextMenu);
     this.bindKeys(container, onKey);
     this.bindTooltip(container, tooltip);
+    this.bindOpacity(container, opacity);
     match (box) {
       some(paint) => this.bindBox(container, paint);
       none => {}
@@ -1962,10 +2041,15 @@ export class WindowTree {
   }
 
   // Shows each source in an image; the node is remeasured.
-  function bindImage(inout this, view: ViewId, node: Node, source: @thread(main) () => ImageSource throws NotReady): void {
+  function bindImage(inout this, view: ViewId, node: Node, scaling: ImageScaling, source: @thread(main) () => ImageSource throws NotReady): void {
     this.bindProp(source, move (tree: WindowTree, value: ImageSource): void => {
       tree.native.setImage(view, in value);
+      const isFile = match (in value) {
+        file(path) => true;
+        _ => false;
+      };
       let changed = node;
+      changed.keepShape(isFile && scaling != ImageScaling.none);   // an icon is as large as its font
       changed.invalidate();
     });
   }
@@ -2066,6 +2150,31 @@ export class WindowTree {
   function bindTooltip(inout this, view: ViewId, tooltip: Option<@thread(main) () => String throws NotReady>): void {
     match (tooltip) {
       some(read) => this.bindProp(read, move (tree: WindowTree, value: String): void => tree.native.setTooltip(view, in value));
+      none => {}
+    }
+  }
+
+  // How much of the view shows. The first is there at once; animate() fades in
+  // those after it.
+  function bindOpacity(inout this, view: ViewId, opacity: Option<@thread(main) () => f32 throws NotReady>): void {
+    match (opacity) {
+      some(read) => this.bindProp(read, move (tree: WindowTree, value: f32): void => {
+        let fading = tree;
+        let index: usize = 0;
+        while (index < fading.placed.length) {
+          if (fading.placed[index].view.index == view.index) {
+            let how: Option<Animation> = Option.none;
+            const running = copy fading.animation;
+            match (running) {
+              some(animation) => if (fading.placed[index].opacity >= 0) how = Option.some(plain(animation));
+              none => {}
+            }
+            fading.placed[index].opacity = value;
+            fading.native.setOpacity(view, value, how);
+          }
+          index = index + 1;
+        }
+      });
       none => {}
     }
   }
@@ -2208,6 +2317,7 @@ export class WindowTree {
     filled.fill(passed.width, passed.height);
     let holder = fragment;
     holder.insert(node, index);
+    if (this.isEarly(node)) this.order(node);
     return new Mounted({ node: node, fragment: fragment, view: this.viewOf(node), owner: owner });
   }
 
@@ -2307,7 +2417,7 @@ export class WindowTree {
     let placed = Array<Placed>();
     let index: usize = 0;
     while (index < this.placed.length) {
-      if (!removed.has(this.placed[index].view.index)) placed.push(Placed({ node: this.placed[index].node, view: this.placed[index].view, target: this.placed[index].target, applied: this.placed[index].applied, slide: copy this.placed[index].slide }));
+      if (!removed.has(this.placed[index].view.index)) placed.push(Placed({ node: this.placed[index].node, view: this.placed[index].view, target: this.placed[index].target, applied: this.placed[index].applied, slide: copy this.placed[index].slide, opacity: this.placed[index].opacity }));
       index = index + 1;
     }
     this.placed = move placed;
@@ -2406,8 +2516,9 @@ export class WindowTree {
   // A scroll in `parent`, sized by `style`, and `content` in it. The content
   // is its own layout root, as wide as the scroll's visible area; a fit width
   // fills it.
-  function mountScroll(inout this, in content: View, bottom: boolean, style: Option<@thread(main) () => Style throws NotReady>, parent: ViewId): Node {
+  function mountScroll(inout this, in content: View, bottom: boolean, style: Option<@thread(main) () => Style throws NotReady>, parent: ViewId, opacity: Option<@thread(main) () => f32 throws NotReady>): Node {
     const scroll = this.native.addScroll(parent);
+    this.bindOpacity(scroll, opacity);
     const node = this.leaf(scroll, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })), style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     const document = this.native.addScrollContent(scroll);
     let root = Node.container(Style({ stack: Direction.column, width: Length.grow(1) }));
@@ -2432,7 +2543,7 @@ export class WindowTree {
 
   function place(inout this, node: Node, view: ViewId): void {
     const none = Frame({ x: -1, y: -1, width: -1, height: -1 });
-    this.placed.push(Placed({ node: node, view: view, target: none, applied: none, slide: Option.none }));
+    this.placed.push(Placed({ node: node, view: view, target: none, applied: none, slide: Option.none, opacity: -1 }));
   }
 
   // Has the view just placed go to each new frame as `how` says.

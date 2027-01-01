@@ -28,6 +28,7 @@ export struct Row implements View {
   style?: @thread(main) () => Style throws NotReady;   // Zapp sets style.stack
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows, times its box's
   gap?: @thread(main) () => f32 throws NotReady;   // over the one in style
   padding?: @thread(main) () => Insets throws NotReady;   // over the one in style
   alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
@@ -42,7 +43,7 @@ export struct Row implements View {
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const style = withAttributes(this.style, Attributes({ width: this.width, height: this.height, gap: this.gap, padding: this.padding, alignX: this.alignX, alignY: this.alignY, wrap: this.wrap }));
-    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.row, parent, this.label, this.onKey, this.tooltip);
+    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.row, parent, this.label, this.onKey, this.tooltip, this.opacity);
   }
 }
 
@@ -52,6 +53,7 @@ export struct Column implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows, times its box's
   gap?: @thread(main) () => f32 throws NotReady;   // over the one in style
   padding?: @thread(main) () => Insets throws NotReady;   // over the one in style
   alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
@@ -65,7 +67,7 @@ export struct Column implements View {
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const style = withAttributes(this.style, Attributes({ width: this.width, height: this.height, gap: this.gap, padding: this.padding, alignX: this.alignX, alignY: this.alignY }));
-    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.column, parent, this.label, this.onKey, this.tooltip);
+    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.column, parent, this.label, this.onKey, this.tooltip, this.opacity);
   }
 }
 
@@ -75,6 +77,7 @@ export struct Overlay implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows, times its box's
   padding?: @thread(main) () => Insets throws NotReady;   // over the one in style
   alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
   alignY?: @thread(main) () => Align throws NotReady;   // over the one in style
@@ -86,7 +89,7 @@ export struct Overlay implements View {
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const style = withAttributes(this.style, Attributes({ width: this.width, height: this.height, padding: this.padding, alignX: this.alignX, alignY: this.alignY }));
-    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.overlay, parent, Option.none, this.onKey, this.tooltip);
+    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.overlay, parent, Option.none, this.onKey, this.tooltip, this.opacity);
   }
 }
 
@@ -112,13 +115,14 @@ export struct Scroll implements View {
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const bottom = match (this.anchor) {
       top => false;
       bottom => true;
     };
-    return tree.mountScroll(in this.content, bottom, withAttributes(this.style, Attributes({ width: this.width, height: this.height }), fills()), parent);
+    return tree.mountScroll(in this.content, bottom, withAttributes(this.style, Attributes({ width: this.width, height: this.height }), fills()), parent, this.opacity);
   }
 }
 
@@ -564,6 +568,7 @@ export struct Loading implements View {
           }
           let into = holder;
           into.append(inner);
+          window.order(inner);   // others may have come beside it since
           match (in look) {
             some(comes) => if (waited) window.entersLate(in child, copy comes);
             none => {}
@@ -829,6 +834,7 @@ class Listing<T> {
       index = index + 1;
     }
     let next = Array<Entry<T>>();
+    let reached: usize = 0;   // past the last of the old entries that stayed in order
     index = 0;
     while (index < all.length) {
       if (matches[index] == old) {
@@ -855,6 +861,9 @@ class Listing<T> {
         entry.item.set(copy all[index]);
         let holder = fragment;
         holder.insert(entry.mounted.node, index);
+        // shortcut: one that moves to the front has the platform reorder all it passes; move the fewest once long lists do that.
+        if (matches[index] < reached) tree.order(entry.mounted.node);
+        else reached = matches[index] + 1;
         next.push(entry);
       }
       index = index + 1;
@@ -923,6 +932,7 @@ export struct List<T> implements View {
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const row = this.row;
@@ -944,6 +954,7 @@ export struct List<T> implements View {
       focused: this.focused,
       onMove: this.onMove,
       style: withAttributes(this.style, Attributes({ width: this.width, height: this.height }), fills()),
+      opacity: this.opacity,
     });
     const { node } = rows.mount(inout tree, parent);
     return node;
@@ -986,6 +997,7 @@ export struct Table<T> implements View {
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     let specs = Array<RowColumn>();
@@ -1028,6 +1040,7 @@ export struct Table<T> implements View {
       focused: this.focused,
       onMove: Option.none,
       style: withAttributes(this.style, Attributes({ width: this.width, height: this.height }), fills()),
+      opacity: this.opacity,
     });
     const { node, list } = rows.mount(inout tree, parent);
     let index: usize = 0;
@@ -1126,6 +1139,7 @@ struct Rows<T> {
   focused: Option<Signal<boolean>>;
   onMove: Option<@thread(main) (index: usize, to: usize) => void>;
   style: Option<@thread(main) () => Style throws NotReady>;
+  opacity: Option<@thread(main) () => f32 throws NotReady>;
 
   function mount(inout tree: WindowTree, parent: ViewId): MountedRows {
     const settle = tree.settle;
@@ -1254,6 +1268,7 @@ struct Rows<T> {
     let known = rows;
     known.list = list;
     tree.bindKeys(list, nested && selectable ? Option.some(turnsWith<T>(tree, rows, selected, this.onKey)) : this.onKey);
+    tree.bindOpacity(list, this.opacity);
     tree.bindFocus(list, this.focused);
     const node = tree.leaf(list, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })), this.style, fills());
     const items = this.items;
@@ -2120,12 +2135,14 @@ export struct Text implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const label = tree.native.addText(parent);
     tree.attachMenu(label, this.contextMenu);
     tree.bindTooltip(label, this.tooltip);
+    tree.bindOpacity(label, this.opacity);
     const node = tree.leaf(label, tree.native.measure(label), withAttributes(this.style, Attributes({ width: this.width, height: this.height })));
     tree.bindText(label, node, this.value);
     match (this.font) {
@@ -2166,14 +2183,16 @@ export struct Image implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const image = tree.native.addImage(parent, this.scaling);
     tree.attachMenu(image, this.contextMenu);
     tree.bindTooltip(image, this.tooltip);
+    tree.bindOpacity(image, this.opacity);
     const node = tree.leaf(image, tree.native.measure(image), withAttributes(this.style, Attributes({ width: this.width, height: this.height })));
-    tree.bindImage(image, node, this.source);
+    tree.bindImage(image, node, this.scaling, this.source);
     match (this.font) {
       some(font) => tree.bindFont(image, node, font);
       none => {}
@@ -2226,6 +2245,7 @@ export struct Button implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows, times its box's
   contextMenu?: @thread(main) () => Array<MenuItem>;
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
@@ -2264,6 +2284,7 @@ function platformButton(inout tree: WindowTree, parent: ViewId, in button: Butto
   tree.attachMenu(control, button.contextMenu);
   tree.bindKeys(control, button.onKey);
   tree.bindTooltip(control, button.tooltip);
+  tree.bindOpacity(control, button.opacity);
   const node = tree.leaf(control, tree.native.measure(control), withAttributes(button.style, Attributes({ width: button.width, height: button.height })));
   tree.bindText(control, node, button.title);
   tree.bindEnabled(control, button.enabled);
@@ -2360,6 +2381,7 @@ function drawnButton(inout tree: WindowTree, parent: ViewId, in button: Button):
     contextMenu: button.contextMenu,
     onKey: button.onKey,
     tooltip: button.tooltip,
+    opacity: button.opacity,
   });
   let node = pressable.mount(inout tree, parent);
   node.keepSize();   // so its title isn't cut in a narrow row, as the platform's isn't
@@ -2447,6 +2469,7 @@ export struct Pressable implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows, times its box's
   padding?: @thread(main) () => Insets throws NotReady;   // over the one in style
   alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
   alignY?: @thread(main) () => Align throws NotReady;   // over the one in style
@@ -2478,6 +2501,7 @@ export struct Pressable implements View {
     tree.attachMenu(pressable, this.contextMenu);
     tree.bindKeys(pressable, this.onKey);
     tree.bindTooltip(pressable, this.tooltip);
+    tree.bindOpacity(pressable, this.opacity);
     const surface = tree.native.addContainer(pressable);
     match (this.box) {
       some(paint) => {
@@ -2602,6 +2626,7 @@ export struct DropTarget implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows, times its box's
   padding?: @thread(main) () => Insets throws NotReady;   // over the one in style
   alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
   alignY?: @thread(main) () => Align throws NotReady;   // over the one in style
@@ -2619,6 +2644,7 @@ export struct DropTarget implements View {
       settle();
     });
     tree.bindTooltip(target, this.tooltip);
+    tree.bindOpacity(target, this.opacity);
     const surface = tree.native.addContainer(target);
     match (this.box) {
       some(paint) => {
@@ -2680,6 +2706,7 @@ export struct TextField implements View {
   style?: @thread(main) () => Style throws NotReady;   // unset: as wide as it can be
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows, times its box's
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const field = copy this;
@@ -2735,6 +2762,7 @@ struct FieldLook implements View {
       const surface = tree.native.addContainer(parent);
       const control = this.field.add(inout tree, surface);
       const framed = frameField(inout tree, surface, control, this.field.box, this.field.color, withAttributes(this.field.style, Attributes({ width: this.field.width, height: this.field.height }), unset), unset, Insets.axes(10, 6), this.field.enabled, this.field.focused);
+      tree.bindOpacity(surface, this.field.opacity);
       this.field.fill(inout tree, control, framed.text);
       return framed.node;
     }
@@ -2742,6 +2770,7 @@ struct FieldLook implements View {
     const node = tree.leaf(control, tree.native.measure(control), withAttributes(this.field.style, Attributes({ width: this.field.width, height: this.field.height }), unset), unset);
     this.field.fill(inout tree, control, node);
     tree.bindFocus(control, this.field.focused);
+    tree.bindOpacity(control, this.field.opacity);
     return node;
   }
 }
@@ -2852,6 +2881,7 @@ export struct Checkbox implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const checkbox = copy this;
@@ -2879,6 +2909,7 @@ struct CheckboxLook implements View {
     tree.bindFocus(control, this.checkbox.focused);
     tree.bindKeys(control, this.checkbox.onKey);
     tree.bindTooltip(control, this.checkbox.tooltip);
+    tree.bindOpacity(control, this.checkbox.opacity);
     return node;
   }
 }
@@ -2956,6 +2987,7 @@ function drawnCheckbox(inout tree: WindowTree, parent: ViewId, in checkbox: Chec
     focused: checkbox.focused,
     onKey: checkbox.onKey,
     tooltip: checkbox.tooltip,
+    opacity: checkbox.opacity,
     style: given,
   });
   const node = pressable.mountAs(inout tree, parent, PressableRole.checkbox);
@@ -2989,6 +3021,7 @@ export struct Switch implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const toggle = copy this;
@@ -3016,6 +3049,7 @@ struct SwitchLook implements View {
     tree.bindFocus(control, this.toggle.focused);
     tree.bindKeys(control, this.toggle.onKey);
     tree.bindTooltip(control, this.toggle.tooltip);
+    tree.bindOpacity(control, this.toggle.opacity);
     return node;
   }
 }
@@ -3091,6 +3125,7 @@ function drawnSwitch(inout tree: WindowTree, parent: ViewId, in toggle: Switch):
     focused: toggle.focused,
     onKey: toggle.onKey,
     tooltip: toggle.tooltip,
+    opacity: toggle.opacity,
     style: move (): Style => {
       let own = Style();
       match (in given) {
@@ -3153,6 +3188,7 @@ export struct Slider implements View {
   style?: @thread(main) () => Style throws NotReady;   // unset: as wide as it can be
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const value = this.value;
@@ -3172,6 +3208,7 @@ export struct Slider implements View {
     tree.bindFocus(control, this.focused);
     tree.bindKeys(control, this.onKey);
     tree.bindTooltip(control, this.tooltip);
+    tree.bindOpacity(control, this.opacity);
     return node;
   }
 }
@@ -3192,6 +3229,7 @@ export struct TextArea implements View {
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows, times its box's
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const area = copy this;
@@ -3223,6 +3261,7 @@ struct AreaLook implements View {
       const surface = tree.native.addContainer(parent);
       const control = this.area.add(inout tree, surface);
       const framed = frameField(inout tree, surface, control, this.area.box, this.area.color, withAttributes(this.area.style, Attributes({ width: this.area.width, height: this.area.height }), unset), unset, Insets.axes(10, 8), this.area.enabled, this.area.focused);
+      tree.bindOpacity(surface, this.area.opacity);
       tree.bindField(control, this.area.value);
       tree.bindEnabled(control, this.area.enabled);
       return framed.node;
@@ -3232,6 +3271,7 @@ struct AreaLook implements View {
     tree.bindField(control, this.area.value);
     tree.bindEnabled(control, this.area.enabled);
     tree.bindFocus(control, this.area.focused);
+    tree.bindOpacity(control, this.area.opacity);
     return node;
   }
 }
@@ -3254,6 +3294,7 @@ export struct Stepper implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const value = this.value;
@@ -3272,6 +3313,7 @@ export struct Stepper implements View {
     tree.bindFocus(control, this.focused);
     tree.bindKeys(control, this.onKey);
     tree.bindTooltip(control, this.tooltip);
+    tree.bindOpacity(control, this.opacity);
     return node;
   }
 }
@@ -3290,6 +3332,7 @@ export struct DatePicker implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const value = this.value;
@@ -3309,6 +3352,7 @@ export struct DatePicker implements View {
     tree.bindFocus(control, this.focused);
     tree.bindKeys(control, this.onKey);
     tree.bindTooltip(control, this.tooltip);
+    tree.bindOpacity(control, this.opacity);
     return node;
   }
 }
@@ -3333,9 +3377,10 @@ export struct Picker implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return mountChoice(inout tree, parent, false, this.selection, this.options, this.enabled, this.size, this.focused, withAttributes(this.style, Attributes({ width: this.width, height: this.height })), this.label, this.onKey, this.tooltip);
+    return mountChoice(inout tree, parent, false, this.selection, this.options, this.enabled, this.size, this.focused, withAttributes(this.style, Attributes({ width: this.width, height: this.height })), this.label, this.onKey, this.tooltip, this.opacity);
   }
 }
 
@@ -3353,14 +3398,15 @@ export struct Segmented implements View {
   style?: @thread(main) () => Style throws NotReady;
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
-    return mountChoice(inout tree, parent, true, this.selection, this.options, this.enabled, this.size, this.focused, withAttributes(this.style, Attributes({ width: this.width, height: this.height })), this.label, this.onKey, this.tooltip);
+    return mountChoice(inout tree, parent, true, this.selection, this.options, this.enabled, this.size, this.focused, withAttributes(this.style, Attributes({ width: this.width, height: this.height })), this.label, this.onKey, this.tooltip, this.opacity);
   }
 }
 
 @thread(main)
-function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: @thread(main) () => Array<String> throws NotReady, enabled: @thread(main) () => boolean throws NotReady, size: Option<@thread(main) () => ControlSize throws NotReady>, focused: Option<Signal<boolean>>, style: Option<@thread(main) () => Style throws NotReady>, label: Option<@thread(main) () => String throws NotReady>, onKey: Option<@thread(main) (in press: KeyPress) => boolean>, tooltip: Option<@thread(main) () => String throws NotReady>): Node {
+function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean, selection: Signal<usize>, options: @thread(main) () => Array<String> throws NotReady, enabled: @thread(main) () => boolean throws NotReady, size: Option<@thread(main) () => ControlSize throws NotReady>, focused: Option<Signal<boolean>>, style: Option<@thread(main) () => Style throws NotReady>, label: Option<@thread(main) () => String throws NotReady>, onKey: Option<@thread(main) (in press: KeyPress) => boolean>, tooltip: Option<@thread(main) () => String throws NotReady>, opacity: Option<@thread(main) () => f32 throws NotReady>): Node {
   const chosen = selection;
   const settle = tree.settle;
   const control = tree.native.addChoice(parent, segmented, move (index: usize): void => {
@@ -3375,6 +3421,7 @@ function mountChoice(inout tree: WindowTree, parent: ViewId, segmented: boolean,
   tree.bindFocus(control, focused);
   tree.bindKeys(control, onKey);
   tree.bindTooltip(control, tooltip);
+  tree.bindOpacity(control, opacity);
   return node;
 }
 
@@ -3389,6 +3436,7 @@ export struct Progress implements View {
   style?: @thread(main) () => Style throws NotReady;   // unset: a bar grows across, a spinner takes its own size
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const spinner = match (this.kind) {
@@ -3406,6 +3454,7 @@ export struct Progress implements View {
     const node = tree.leaf(control, tree.native.measure(control), withAttributes(this.style, Attributes({ width: this.width, height: this.height }), unset), unset);
     tree.bindName(control, this.label);
     tree.bindTooltip(control, this.tooltip);
+    tree.bindOpacity(control, this.opacity);
     match (value) {
       some(read) => tree.bindValue(control, read);
       none => {}
@@ -3444,6 +3493,7 @@ export struct WebView implements View {
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
+  opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
   inspectable: boolean = false;    // Safari's Web Inspector may attach (Develop menu); macOS 13.3+
   zoom: @thread(main) () => f64 throws NotReady = () => 1;   // page zoom, like View > Zoom In in Safari
   pinchToZoom: boolean = false;    // a trackpad pinch magnifies the page
@@ -3491,6 +3541,7 @@ export struct WebView implements View {
     const page = tree.native.addWebView(parent, in spec, session, settle);
     const node = tree.leaf(page, measureNothing(), withAttributes(this.style, Attributes({ width: this.width, height: this.height }), fills()), fills());
     tree.bindPageZoom(page, this.zoom);
+    tree.bindOpacity(page, this.opacity);
     match (this.muted) {
       some(read) => tree.bindPageMuted(page, read);
       none => {}

@@ -1198,6 +1198,12 @@ opens in the screen's top left corner.
   when it has no `style`, and the rest stays: the `TextArea` above still grows
   in width. `withAttributes` in `src/attributes.zs` puts the two together, and
   gives the `style` back as it is when a view has no attribute.
+
+  Each of those views has an `opacity` too, which no `Style` has: how much of
+  it shows, from 0 to 1, as in `<Text opacity={0.5}>Draft</Text>`. It fades
+  the view and all in it as one, times its box's `opacity`, and times what an
+  `enter` has it come in from. A change under `animate` fades; any other
+  shows at once.
 - Keyboard focus is two-way too. `TextField`, `TextArea`, `WebView`,
   `Pressable`, `Button`, `List`, `Table`, the form controls, and a toolbar's
   `ToolbarSearch` take an optional `focused: Signal<boolean>`. Setting it
@@ -1413,7 +1419,10 @@ opens in the screen's top left corner.
   it (`ImageSource.symbol(Symbol({ apple: "waveform", windows: 0xE9D9, linux:
   "audio-x-generic-symbolic" }))`). A file shows at its own size in
   points, an icon at its `font`'s size (body text when unset) in its
-  `color` (`Color.label` when unset), unless `style` sizes it. `scaling`
+  `color` (`Color.label` when unset), unless `width`, `height` or `style`
+  sizes it. A file given only one side takes the other from its shape, and one
+  too large for what it's in shrinks to it in its shape (but with
+  `ImageScaling.none`). `scaling`
   says how the image fills its frame: `fit` (the default: all of it, its
   shape kept), `fill` (covers the frame, its shape kept, and what overflows
   is cut), `stretch` (its shape changed), or `none` (its own size, centered,
@@ -1575,7 +1584,7 @@ opens in the screen's top left corner.
   ```
 
   A backend tells where the pointer is, in the window, while it holds a
-  pressable (`trackPointer`), and puts a view over the others (`setAbove`).
+  pressable (`trackPointer`), and puts a view over the others (`setOver`).
 
 - `DropTarget` is a container that takes files dragged onto it from Finder
   or another app. Its `DropState` has `over` (a drag carrying files is over
@@ -1605,7 +1614,11 @@ opens in the screen's top left corner.
   true, `child` builds it anew, so state its views made starts over. When
   `when` turns false, or the views around the `Show` go, the child's native
   views are removed and their effects stop. A removed WebView's page closes.
-  A child mounted later is drawn above its siblings in an `Overlay`.
+  The child is drawn where it's written too, over the views before it and
+  under those after it, which shows in an `Overlay`, and Tab reaches it there.
+  So is what an `Each` adds or moves, and what a `Loading` shows once it's
+  ready; a view that moves keeps the keyboard. On Windows a child written
+  right after a `WebView`, which isn't one of WinUI's views, is last instead.
 
   ```z
   Show({
@@ -2707,6 +2720,8 @@ const placed = search.frame();
   doesn't fit overflows at the end, and the host clips.
 - A `fit` child larger than the space across its row or column, or in an
   overlay, is offered that space the same way.
+- A leaf after `keepShape(true)`, as a picture is, keeps its own shape: the
+  side it's given or offered sets the other.
 - Edges snap to 1/scale points, and frames come from snapped edges, so
   siblings never gap or overlap. A child measured in whole pixels keeps them
   wherever it lands.

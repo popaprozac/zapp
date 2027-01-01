@@ -8,6 +8,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
 import WebKit from "WebKit/WebKit.h";
+import { Runtime, RuntimeOptions } from "signals";
 import { Frame, Insets, Length, Node, Position, Proposal, Size, Stack, Style, layout } from "layout";
 import { makeWebView, pageFolder } from "../src/macos/page.zs";
 import { storeId } from "../src/storage.zs";
@@ -19,6 +20,7 @@ import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
 import { watchAppearance } from "../src/macos/screen.zs";
 import { addFontFile, appFile, nsFont, symbolConfiguration } from "../src/macos/font.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
+import { PageWebView } from "../src/macos/page.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer, underButtons } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
 import { Animation, CalendarDate, Curve, ImageSource, Interaction, KeyPress, PaneLimits, PressableRole, RowColumn, RowSelection, RowSpan, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
@@ -32,6 +34,8 @@ import { Covered, sameCovered } from "../src/titlebar.zs";
 import { allowSeeThroughPages } from "../src/private.zs";
 import { TitleBar, Window, WindowRef } from "../src/window.zs";
 import { Key, Shortcut } from "../src/menu.zs";
+import { WindowTree } from "../src/mount.zs";
+import { Each, Overlay, Show, TextField } from "../src/view.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
@@ -696,6 +700,114 @@ test "a box's opacity fades the container with its children" {
   const solid = Box({ background: Color.surface });
   paintContainer(view, in solid);
   expect(view.alphaValue).toEqual(1.0);
+}
+
+@thread(main)
+test "a view keeps its opacity as its box changes and its layer hides, and a page's waits for its first frame" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  const content = native.contentView;
+  expect(content != null).toEqual(true);
+  if (content == null) return;
+  const layer = window.addLayer(window.content());
+  const box = window.addContainer(layer);
+  const page = pageSpecOf(WebView({ entry: "web/missing.html" }));
+  const view = window.addWebView(box, in page, Option.none, (): void => {});
+  window.setOpacity(box, 0.5, Option.none);
+  window.setBox(box, Box({ opacity: 0.5 }), Option.none);
+  const shown = content.subviews.objectAtIndex(0);
+  expect(shown instanceof FlippedView).toEqual(true);
+  if (!(shown instanceof FlippedView)) return;
+  expect(shown.alphaValue).toEqual(0.25);
+  window.setLayerHidden(layer, true);
+  window.setLayerHidden(layer, false);
+  expect(shown.alphaValue).toEqual(0.25);
+  const inner = shown.subviews.lastObject;
+  expect(inner instanceof PageWebView).toEqual(true);
+  if (!(inner instanceof PageWebView)) return;
+  let web = inner;
+  window.setOpacity(view, 0.5, Option.none);
+  expect(web.alphaValue < 0.1).toEqual(true);
+  web.draw();
+  expect(web.shows()).toEqual(0.5);
+}
+
+// The texts `holder` draws, the lowest first.
+@thread(main)
+function drawnIn(in holder: WebKit.NSView): String {
+  const views = holder.subviews;
+  let all = "";
+  let index: usize = 0;
+  while (index < views.count) {
+    const view = views.objectAtIndex(index);
+    if (view instanceof WebKit.NSTextField) all = `${all}${view.stringValue}`;
+    index = index + 1;
+  }
+  return all;
+}
+
+@thread(main)
+test "what Show and Each add or move later is drawn where it's written, and keeps the keyboard" {
+  const options = Window({ title: () => "", content: Spacer() });
+  const window = new MacWindow(specOf(in options));
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  expect(native != null).toEqual(true);
+  if (native == null) return;
+  const rt = new Runtime(RuntimeOptions());
+  const first = rt.signal(false);
+  const inner = rt.signal(false);
+  const last = rt.signal(false);
+  const items = rt.signal(Array<String>("1", "2", "3"));
+  const said = rt.signal("3");
+  const content: View = Overlay({ children: Array<View>(
+    Show({ when: move () => first.get(), child: (): View => Text({ value: () => "a" }) }),
+    Text({ value: () => "b" }),
+    Each<String>({
+      items: move () => items.get(),
+      key: (in item) => copy item,
+      view: move (item) => {
+        if (item() == "3") return TextField({ value: said });
+        return Text({ value: move () => item() });
+      },
+    }),
+    Show({ when: move () => last.get(), child: move (): View => Show({ when: move () => inner.get(), child: (): View => Text({ value: () => "d" }) }) }),
+    Text({ value: () => "e" })
+  ) });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  tree.start();
+  rt.flush();
+  tree.arrange();
+  const root = native.contentView;
+  expect(root != null).toEqual(true);
+  if (root == null) return;
+  const overlay = root.subviews.objectAtIndex(0);
+  expect(overlay instanceof WebKit.NSView).toEqual(true);
+  if (!(overlay instanceof WebKit.NSView)) return;
+  expect(drawnIn(in overlay)).toEqual("b123e");
+  last.set(true);
+  rt.flush();
+  inner.set(true);
+  rt.flush();
+  first.set(true);
+  rt.flush();
+  expect(drawnIn(in overlay)).toEqual("ab123de");
+  const field = overlay.subviews.objectAtIndex(4);
+  expect(field instanceof WebKit.NSTextField).toEqual(true);
+  if (!(field instanceof WebKit.NSTextField)) return;
+  native.makeFirstResponder(field);
+  expect(field.currentEditor() != null).toEqual(true);
+  items.set(Array<String>("3", "4", "1", "2"));
+  rt.flush();
+  expect(drawnIn(in overlay)).toEqual("ab3412de");
+  items.set(Array<String>("4", "1", "3"));
+  rt.flush();
+  expect(drawnIn(in overlay)).toEqual("ab413de");
+  expect(field.currentEditor() != null).toEqual(true);
+  tree.dispose();
 }
 
 @thread(main)
