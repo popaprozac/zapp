@@ -3,7 +3,7 @@
 import AppKit from "AppKit/AppKit.h";
 import fs from "std/fs";
 import { expect } from "std/test";
-import { App } from "zapp";
+import { App, signal } from "zapp";
 import { MessageOptions } from "zapp/dialog";
 import { WindowRef } from "zapp/window";
 import { Change } from "../document.zs";
@@ -29,7 +29,9 @@ function start(user: User): Editors {
     move (path: String): void => {
       let to = user;
       to.remembered = to.remembered + 1;
-    }
+    },
+    signal(""),
+    signal(Array<String>())
   );
 }
 
@@ -137,8 +139,17 @@ test "files open, save, meet other programs' changes, and close" {
   editors.open(Array<String>(copy one));
   expect(becomes(app, editors, "[one.ts] two.ts three.ts | 1")).toEqual("[one.ts] two.ts three.ts | 1");
   expect(user.remembered).toEqual(3);
-  editors.open(Array<String>("build"));
+
+  // A folder goes to the sidebar, where the file that shows is selected.
+  editors.open(Array<String>("build/editors-test"));
   expect(becomes(app, editors, "[one.ts] two.ts three.ts | 1")).toEqual("[one.ts] two.ts three.ts | 1");
+  expect(editors.folder.root.peek()).toEqual("build/editors-test");
+  editors.press(2);
+  expect(becomes(app, editors, "one.ts [two.ts] three.ts | 2")).toEqual("one.ts [two.ts] three.ts | 2");
+  expect(editors.folder.picked.peek() ?? "none").toEqual(two);
+  editors.openRow(copy one);
+  expect(becomes(app, editors, "[one.ts] two.ts three.ts | 1")).toEqual("[one.ts] two.ts three.ts | 1");
+  editors.folder.close();
 
   // The sidebar and the keys pick files too, and a click beside the rows doesn't.
   editors.picked.set(Option.some("2"));

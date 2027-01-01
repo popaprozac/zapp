@@ -19,6 +19,7 @@ import { accent, frame, ink, line, paper, quiet } from "./look.zs";
 import { menuBar } from "./menus.zs";
 import { EditorPage } from "./page.zs";
 import { IconButton, TabRow, UnsavedDot } from "./tabs.zs";
+import { FolderTree, sidebarTitle } from "./tree.zs";
 import { Welcome } from "./welcome.zs";
 
 function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
@@ -36,7 +37,12 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
     >
       <Sidebar open={sidebar} minWidth={170} maxWidth={360} dividerHighlight={quiet()}>
         <DropTarget onDrop={(paths: Array<String>) => editors.open(paths)} style={{ width: Length.grow(1), height: Length.grow(1) }}>
-          {(state: DropState) => openFiles(editors)}
+          {(state: DropState) => (
+            <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
+              <Show when={editors.folder.root.get() != ""}><FolderTree editors={editors} /></Show>
+              <Show when={editors.folder.root.get() == ""}>{openFiles(editors)}</Show>
+            </Column>
+          )}
         </DropTarget>
       </Sidebar>
       <DropTarget onDrop={(paths: Array<String>) => editors.open(paths)} style={{ width: Length.grow(1), height: Length.grow(1) }}>
@@ -69,9 +75,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
 function openFiles(editors: Editors): View {
   return (
     <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
-      <Row style={{ padding: Insets({ left: 18, top: 10, bottom: 4 }) }}>
-        <Text font={Font.system(SystemFont({ size: 11 }))} color={Color.secondaryLabel}>Open files</Text>
-      </Row>
+      {sidebarTitle(() => "Open files")}
       <List<Tab> items={editors.tabs.get()} key={(in tab: Tab) => `${tab.file}`} rowHeight={42} selection={editors.picked}>
         {tab => fileRow(tab)}
       </List>
@@ -115,43 +119,44 @@ function cover(editors: Editors): View {
 }
 
 // Over the page while files are held over the window: a page isn't told where
-// a dropped file is, and this is.
+// a dropped file is, and this is. What takes the files is over the picture, as
+// an Image on macOS would take those dropped on it for itself.
 function veil(editors: Editors): View {
   const shown = signal(false);
   watch(move () => editors.dragging.get(), move (before, now): void => {
-    // What a watch itself changes isn't animated.
-    schedule(async move (): void => {
-      animate(() => shown.set(now), Animation({ duration: 0.15 }));
-    });
+    animate(() => shown.set(now), Animation({ duration: 0.15 }));
   });
   return (
     <Show when={shown} enter={{ opacity: 0 }}>
-      <DropTarget
-        onDrop={(paths: Array<String>) => {
-          editors.dragging.set(false);
-          editors.open(paths);
-        }}
-        style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets.all(10) }}
-      >
-        {(state: DropState) => {
-          watch(move () => state.over(), move (before, now): void => {
-            if (!now) editors.dragging.set(false);
-          });
-          schedule(async move (): void => {
-            await delay(1000);
-            if (!state.over()) editors.dragging.set(false);   // they left before it was there
-          });
-          return (
-            <Column
-              style={{ width: Length.grow(1), height: Length.grow(1), gap: 8, alignX: Align.center, alignY: Align.center }}
-              box={{ background: paper(), border: Border({ width: 2, color: accent() }), radius: 12, opacity: 0.94 }}
-            >
-              <Image source={ImageSource.icon(Icon.openFolder)} color={accent()} font={Font.system(SystemFont({ size: 34 }))} />
-              <Text font={Font.text(TextStyle.headline)} color={ink()}>Drop to open</Text>
-            </Column>
-          );
-        }}
-      </DropTarget>
+      <Overlay style={{ width: Length.grow(1), height: Length.grow(1) }}>
+        <Column style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets.all(10) }}>
+          <Column
+            style={{ width: Length.grow(1), height: Length.grow(1), gap: 8, alignX: Align.center, alignY: Align.center }}
+            box={{ background: paper(), border: Border({ width: 2, color: accent() }), radius: 12, opacity: 0.94 }}
+          >
+            <Image source={ImageSource.icon(Icon.openFolder)} color={accent()} font={Font.system(SystemFont({ size: 34 }))} />
+            <Text font={Font.text(TextStyle.headline)} color={ink()}>Drop to open</Text>
+          </Column>
+        </Column>
+        <DropTarget
+          onDrop={(paths: Array<String>) => {
+            editors.dragging.set(false);
+            editors.open(paths);
+          }}
+          style={{ width: Length.grow(1), height: Length.grow(1) }}
+        >
+          {(state: DropState) => {
+            watch(move () => state.over(), move (before, now): void => {
+              if (!now) editors.dragging.set(false);
+            });
+            schedule(async move (): void => {
+              await delay(1000);
+              if (!state.over()) editors.dragging.set(false);   // they left before it was there
+            });
+            return <Spacer />;
+          }}
+        </DropTarget>
+      </Overlay>
     </Show>
   );
 }
@@ -192,7 +197,7 @@ function run(): i32 {
   let app = App.create();
   const window = new WindowRef();
   const asks = sheetsOn(window);
-  const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path));
+  const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path), setting("folder", ""), setting("openFolders", Array<String>()));
   const sidebar = setting("sidebar", true);
   app.menu(menuBar(editors, sidebar));
   app.onOpenFile(move (path: String): void => editors.open(Array<String>(path)));

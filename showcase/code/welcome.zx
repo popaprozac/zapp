@@ -22,9 +22,10 @@ export function Welcome(props: WelcomeProps): View {
       box={{ background: paper() }}
     >
       {drawing()}
-      <Text font={Font.text(TextStyle.title)} color={ink()}>Open a file to start</Text>
-      <Text color={quiet()}>Or drop some here</Text>
-      <Row style={{ padding: Insets.axes(0, 8) }}>
+      <Text font={Font.text(TextStyle.title)} color={ink()}>Open a file or a folder</Text>
+      <Text color={quiet()}>Or drop it here</Text>
+      <Row style={{ padding: Insets.axes(0, 8), gap: 8 }}>
+        <Button onPress={editors.chooseFolder()}>Open Folder…</Button>
         <Button kind={ButtonKind.primary} onPress={editors.choose()}>Open Files…</Button>
       </Row>
       <Column style={{ width: Length.fixed(320) }}>

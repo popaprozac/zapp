@@ -2,6 +2,7 @@ findbar.zs
 main.zs
 page.zs
 tabs.zs
+tree.zs
 welcome.zs
 node_modules/
 build/

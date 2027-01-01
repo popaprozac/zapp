@@ -13,13 +13,15 @@ import { homeFolder } from "zapp/files";
 import { reveal } from "zapp/shell";
 import { WindowRef } from "zapp/window";
 import { Change, Document } from "./document.zs";
-import { Saved, folderOf, nameOf, readFile, same, saveFile } from "./files.zs";
+import { Opened, Saved, folderOf, nameOf, readFile, readPath, same, saveFile } from "./files.zs";
 import { Find } from "./find.zs";
+import { Folder } from "./folder.zs";
 import { spring } from "./look.zs";
 
 // An open file, as the tabs and the sidebar show it.
 export struct Tab {
   file: i32;         // its number, which is all the page knows it by
+  path: String;
   name: String;
   folder: String;
   unsaved: boolean;
@@ -100,6 +102,7 @@ export class Editors {
   remember: @thread(main) (path: String) => void;   // a file that was opened or saved
   page: WebViewRef;
   toasts: Toasts;
+  folder: Folder;
   finder: Find;
   orders: Channel<Order>;
   rewrites: Channel<Rewrite>;
@@ -109,19 +112,24 @@ export class Editors {
   newest: i32;
   busy: boolean;        // see take()
 
-  static function create(window: WindowRef, asks: @thread(main) async (options: MessageOptions) => Option<usize>, remember: @thread(main) (path: String) => void): Editors {
+  // `root` and `opened` are the folder's, as Folder.create has them.
+  static function create(window: WindowRef, asks: @thread(main) async (options: MessageOptions) => Option<usize>, remember: @thread(main) (path: String) => void, root: Signal<String>, opened: Signal<Array<String>>): Editors {
+    const toasts = new Toasts();
+    const folder = Folder.create(root, opened, move (problem: String): void => toasts.show(problem));
     const editors = new Editors({
       tabs: signal(Array<Tab>()), shown: signal(0), picked: signal(Option<String>.none), drawn: signal(0),
       place: signal(Place({ line: 1, column: 1 })), language: signal(""), scrolled: signal(false), dragging: signal(false),
       typing: signal(false), front: signal(false), asking: signal(false),
-      window: window, asks: asks, remember: remember, page: new WebViewRef(), toasts: new Toasts(),
+      window: window, asks: asks, remember: remember, page: new WebViewRef(), toasts: toasts, folder: folder,
       finder: Find.create(), orders: new Channel<Order>(), rewrites: new Channel<Rewrite>(), closed: new Channel<Closed>(),
       files: Array<File>(), current: 0, newest: 0, busy: false,
     });
     watch(move () => editors.picked.get(), move (before, now): void => editors.follow(copy now ?? ""));
     // Another program may have written a file while its window was in front.
     watch(move () => editors.front.get(), move (before, now): void => {
-      if (now && !before) schedule(async move (): void => await editors.reread());
+      if (!now || before) return;
+      editors.folder.reread();
+      schedule(async move (): void => await editors.reread());
     });
     return editors;
   }
@@ -134,6 +142,14 @@ export class Editors {
       if (tab.file == shown) return Option.some(copy tab);
     }
     return Option<Tab>.none;
+  }
+
+  function isUnsaved(in path: String): boolean {
+    const tabs = this.tabs.get();
+    for (const tab of tabs) {
+      if (tab.path == path) return tab.unsaved;
+    }
+    return false;
   }
 
   // How many tabs are before the one that shows, and after it.
@@ -203,6 +219,27 @@ export class Editors {
     });
   }
 
+  function chooseFolder(): void {
+    const editors = this;
+    schedule(async move (): void => {
+      editors.asking.set(true);
+      const options = OpenDialogOptions({ title: "Open a folder" });
+      const answer = await editors.window.openDirectory(in options);
+      editors.asking.set(false);
+      match (answer) {
+        some(path) => editors.folder.start(path);
+        none => {}
+      }
+    });
+  }
+
+  // A click on a row of the folder's tree, or Return.
+  function openRow(path: String): void {
+    if (this.folder.has(path)) this.folder.toggle(path);
+    else this.open(Array<String>(path));
+  }
+
+  // Files, or a folder for the sidebar.
   function open(paths: Array<String>): void {
     const editors = this;
     schedule(async move (): void => await editors.openAll(copy paths));
@@ -225,9 +262,13 @@ export class Editors {
       return;
     }
     const wanted = copy path;
-    const worker = thread.spawn(move (): Array<u8> throws String => { return try readFile(wanted); });
+    const worker = thread.spawn(move (): Opened throws String => { return try readPath(wanted); });
     match (attempt await worker) {
-      success(bytes) => this.add(path, bytes);
+      success(found) => {
+        const { folder, bytes } = move found;
+        if (folder) this.folder.start(path);
+        else this.add(path, bytes);
+      }
       failure(problem) => this.toasts.show(`${nameOf(path)} can't be opened: ${problem}`);
     }
     editors.busy = false;
@@ -245,6 +286,10 @@ export class Editors {
   // Shows an open file, and gives its text the keyboard.
   function press(file: i32): void {
     this.show(file);
+    this.folder.show(match (this.find(file)) {
+      some(found) => copy found.path;
+      none => "";
+    });
     this.typing.set(file != 0);
   }
 
@@ -262,7 +307,7 @@ export class Editors {
     const home = homeFolder();
     let tabs = Array<Tab>();
     for (const each of this.files) {
-      tabs.push(Tab({ file: each.number, name: nameOf(each.path), folder: folderOf(each.path, home), unsaved: each.unsaved }));
+      tabs.push(Tab({ file: each.number, path: copy each.path, name: nameOf(each.path), folder: folderOf(each.path, home), unsaved: each.unsaved }));
     }
     animate(() => {
       editors.tabs.set(copy tabs);
@@ -278,8 +323,7 @@ export class Editors {
     const editors = this;
     for (const file of this.files) {
       if (`${file.number}` == row) {
-        const picked = file.number;
-        schedule(async move (): void => editors.press(picked));   // what a watch itself changes isn't animated
+        editors.press(file.number);
         return;
       }
     }

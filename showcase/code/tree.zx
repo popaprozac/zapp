@@ -1,0 +1,76 @@
+@thread(main);
+
+// The open folder's tree, in the sidebar. A click on a folder opens or closes
+// it, and on a file opens it in a tab; the arrow keys only select.
+import { Align, Insets, Length, Style } from "layout";
+import { Box, Color, Column, Font, List, Pressable, PressState, Row, SystemFont, Text, View } from "zapp";
+import { Editors } from "./editors.zs";
+import { Entry } from "./files.zs";
+import { UnsavedDot } from "./tabs.zs";
+
+export struct FolderTreeProps {
+  editors: Editors;
+}
+
+export function FolderTree(props: FolderTreeProps): View {
+  const { editors } = move props;
+  const folder = editors.folder;
+  return (
+    <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
+      {sidebarTitle(move () => folder.name())}
+      <List<Entry>
+        items={(): Array<Entry> => {
+          const root = folder.root.get();
+          return folder.entries(root);
+        }}
+        key={(in entry: Entry) => copy entry.path}
+        hasChildren={(in entry: Entry) => entry.folder}
+        childrenOf={(in entry: Entry) => folder.entries(entry.path)}
+        open={folder.open}
+        rowHeight={26}
+        selection={folder.picked}
+        focused={folder.focused}
+        onOpen={(in path: String) => editors.openRow(copy path)}
+      >
+        {entry => row(editors, entry())}
+      </List>
+    </Column>
+  );
+}
+
+// A row stays while its path does, so its entry never changes.
+function row(editors: Editors, entry: Entry): View {
+  const { path, name, folder } = move entry;
+  const look = Style({ width: Length.grow(1), height: Length.grow(1), alignY: Align.center });
+  if (folder) {
+    const own = copy path;
+    return (
+      <Pressable onPress={editors.openRow(copy path)} expanded={(): boolean => editors.folder.isOpen(own)} style={look}>
+        {(state: PressState) => <Text lines={1} style={{ width: Length.grow(1) }}>{name}</Text>}
+      </Pressable>
+    );
+  }
+  const own = copy path;
+  return (
+    <Pressable onPress={editors.openRow(copy path)} style={look}>
+      {(state: PressState) => {
+        const at = copy own;
+        return (
+          <Row style={{ width: Length.grow(1), alignY: Align.center }}>
+            <Text lines={1} style={{ width: Length.grow(1) }}>{name}</Text>
+            <UnsavedDot unsaved={editors.isUnsaved(at)} />
+          </Row>
+        );
+      }}
+    </Pressable>
+  );
+}
+
+// What the sidebar shows: small, over its list.
+export function sidebarTitle(title: @thread(main) () => String): View {
+  return (
+    <Row style={{ padding: Insets({ left: 18, top: 10, bottom: 4, right: 10 }) }}>
+      <Text lines={1} font={Font.system(SystemFont({ size: 11 }))} color={Color.secondaryLabel} value={title()} />
+    </Row>
+  );
+}

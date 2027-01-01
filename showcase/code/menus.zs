@@ -17,6 +17,12 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
         shortcut: Shortcut({ key: Key.o }),
         onSelect: move () => editors.choose(),
       }),
+      MenuItem.item({
+        title: () => "Open Folder…",
+        enabled: move () => !editors.asking.get(),
+        shortcut: Shortcut({ key: Key.o, shift: true }),
+        onSelect: move () => editors.chooseFolder(),
+      }),
       MenuItem.recentFiles,
       MenuItem.separator,
       MenuItem.item({
@@ -30,6 +36,11 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
         enabled: move () => !editors.asking.get(),
         shortcut: Shortcut({ key: Key.w }),
         onSelect: move () => editors.closeCurrent(),
+      }),
+      MenuItem.item({
+        title: () => "Close Folder",
+        enabled: move () => editors.folder.root.get() != "",
+        onSelect: move () => editors.folder.close(),
       })
     )}),
     // MenuItem.edit's items, and the ones for the text.
