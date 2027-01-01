@@ -13,7 +13,7 @@ import { homeFolder } from "zapp/files";
 import { reveal } from "zapp/shell";
 import { WindowRef } from "zapp/window";
 import { Change, Document } from "./document.zs";
-import { Opened, Saved, folderOf, nameOf, readFile, readPath, same, saveFile } from "./files.zs";
+import { Opened, Saved, folderOf, gone, nameOf, readFile, readPath, same, saveFile } from "./files.zs";
 import { Find } from "./find.zs";
 import { Folder } from "./folder.zs";
 import { spring } from "./look.zs";
@@ -69,9 +69,16 @@ export struct Closed {
   file: i32;
 }
 
+// The open files, for the next start.
+export struct Kept {
+  files: Array<String> = Array<String>();
+  shown: String = "";
+}
+
 class File {
   number: i32;
   path: String;
+  read: boolean;      // one from last time is read once it shows; until then the next two are empty
   document: Document;
   saved: Array<u8>;   // what the file had when it was last read or saved
   unsaved: boolean;   // the document has something else
@@ -89,7 +96,7 @@ export class Editors {
   tabs: Signal<Array<Tab>>;
   shown: Signal<i32>;                // 0 when nothing is open
   picked: Signal<Option<String>>;    // the sidebar's row
-  drawn: Signal<i32>;                // the file the page shows by now
+  drawn: Signal<i32>;                // the file the page shows by now; -1 until it has one from last time
   place: Signal<Place>;
   language: Signal<String>;          // the shown file's, as the page knows it
   scrolled: Signal<boolean>;         // there is text above what the page shows
@@ -107,23 +114,38 @@ export class Editors {
   orders: Channel<Order>;
   rewrites: Channel<Rewrite>;
   closed: Channel<Closed>;
+  kept: Signal<Kept>;
   files: Array<File>;   // what the signals show, in the order of the tabs
   current: i32;
   newest: i32;
   busy: boolean;        // see take()
 
-  // `root` and `opened` are the folder's, as Folder.create has them.
-  static function create(window: WindowRef, asks: @thread(main) async (options: MessageOptions) => Option<usize>, remember: @thread(main) (path: String) => void, root: Signal<String>, opened: Signal<Array<String>>): Editors {
+  // `root` and `opened` are the folder's, as Folder.create has them, and
+  // `kept` may have files from last time.
+  static function create(window: WindowRef, asks: @thread(main) async (options: MessageOptions) => Option<usize>, remember: @thread(main) (path: String) => void, root: Signal<String>, opened: Signal<Array<String>>, kept: Signal<Kept>): Editors {
     const toasts = new Toasts();
     const folder = Folder.create(root, opened, move (problem: String): void => toasts.show(problem));
+    const last = kept.peek();
+    let files = Array<File>();
+    const count = i32(last.files.length);
+    let current = count;
+    for (const path of last.files) {
+      const number = i32(files.length) + 1;
+      if (path == last.shown) current = number;
+      files.push(new File({ number: number, path: copy path, read: false, document: Document.open(Array<u8>()), saved: Array<u8>(), unsaved: false, turn: 0 }));
+    }
     const editors = new Editors({
-      tabs: signal(Array<Tab>()), shown: signal(0), picked: signal(Option<String>.none), drawn: signal(0),
+      tabs: signal(tabsOf(files)), shown: signal(current), picked: signal(rowOf(current)), drawn: signal(current == 0 ? 0 : -1),
       place: signal(Place({ line: 1, column: 1 })), language: signal(""), scrolled: signal(false), dragging: signal(false),
-      typing: signal(false), front: signal(false), asking: signal(false),
+      typing: signal(current != 0), front: signal(false), asking: signal(false),
       window: window, asks: asks, remember: remember, page: new WebViewRef(), toasts: toasts, folder: folder,
       finder: Find.create(), orders: new Channel<Order>(), rewrites: new Channel<Rewrite>(), closed: new Channel<Closed>(),
-      files: Array<File>(), current: 0, newest: 0, busy: false,
+      kept: kept, files: files, current: current, newest: count, busy: false,
     });
+    if (count > 0) {
+      editors.folder.picked.set(Option.some(copy last.shown));
+      schedule(async move (): void => await editors.dropGone());
+    }
     watch(move () => editors.picked.get(), move (before, now): void => editors.follow(copy now ?? ""));
     // Another program may have written a file while its window was in front.
     watch(move () => editors.front.get(), move (before, now): void => {
@@ -278,7 +300,7 @@ export class Editors {
     let editors = this;
     editors.newest = editors.newest + 1;
     const document = Document.open(bytes);
-    editors.files.push(new File({ number: editors.newest, path: copy path, document: document, saved: bytes, unsaved: false, turn: 0 }));
+    editors.files.push(new File({ number: editors.newest, path: copy path, read: true, document: document, saved: bytes, unsaved: false, turn: 0 }));
     this.press(editors.newest);
     this.remember(path);
   }
@@ -304,15 +326,17 @@ export class Editors {
   private function show(file: i32): void {
     const editors = this;
     editors.current = file;
-    const home = homeFolder();
-    let tabs = Array<Tab>();
-    for (const each of this.files) {
-      tabs.push(Tab({ file: each.number, path: copy each.path, name: nameOf(each.path), folder: folderOf(each.path, home), unsaved: each.unsaved }));
+    const tabs = tabsOf(this.files);
+    let kept = Kept();
+    for (const tab of tabs) {
+      if (tab.file == file) kept.shown = copy tab.path;
+      kept.files.push(copy tab.path);
     }
+    editors.kept.set(kept);
     animate(() => {
       editors.tabs.set(copy tabs);
       editors.shown.set(file);
-      editors.picked.set(file == 0 ? Option<String>.none : Option.some(`${file}`));
+      editors.picked.set(rowOf(file));
     }, spring());
   }
 
@@ -351,6 +375,54 @@ export class Editors {
       index = index + 1;
     }
     return 0;
+  }
+
+  // Closes the files from last time that are gone.
+  private async function dropGone(): void {
+    let paths = Array<String>();
+    for (const file of this.files) {
+      paths.push(copy file.path);
+    }
+    const worker = thread.spawn(move (): Array<String> => gone(paths));
+    const all = await worker;
+    for (const path of all) {
+      match (this.find(this.numberAt(path))) {
+        some(file) => {
+          if (!file.read) this.remove(file.number);
+        }
+        none => {}
+      }
+    }
+  }
+
+  // Reads a file from last time, before the page gets its text. It doesn't
+  // take(), as a page that goes away would stop it and never give up its turn.
+  async function load(number: i32): void {
+    match (this.find(number)) {
+      some(file) => {
+        if (!file.read) await this.loadFile(file);
+      }
+      none => {}
+    }
+  }
+
+  private async function loadFile(file: File): void {
+    let late = file;
+    const path = copy file.path;
+    const worker = thread.spawn(move (): Array<u8> throws String => { return try readFile(path); });
+    const answer = attempt await worker;
+    if (late.read || this.numberAt(late.path) != late.number) return;   // read or closed since
+    match (answer) {
+      success(bytes) => {
+        late.document = Document.open(bytes);
+        late.saved = bytes;
+        late.read = true;
+      }
+      failure(problem) => {
+        this.toasts.show(`${nameOf(late.path)} can't be opened: ${problem}`);
+        this.remove(late.number);
+      }
+    }
   }
 
   // For the page.
@@ -417,7 +489,7 @@ export class Editors {
     const editors = this;
     let saved = false;
     match (this.find(number)) {
-      some(file) => saved = await this.write(file);
+      some(file) => saved = !file.read || await this.write(file);   // one that isn't read has nothing to save
       none => {}
     }
     editors.busy = false;
@@ -498,7 +570,7 @@ export class Editors {
     const editors = this;
     const files = copy this.files;
     for (const file of files) {
-      await this.rereadFile(file);
+      if (file.read) await this.rereadFile(file);
     }
     editors.busy = false;
   }
@@ -600,4 +672,19 @@ export class Editors {
     }
     return all;
   }
+}
+
+@thread(main)
+function tabsOf(in files: Array<File>): Array<Tab> {
+  const home = homeFolder();
+  let tabs = Array<Tab>();
+  for (const file of files) {
+    tabs.push(Tab({ file: file.number, path: copy file.path, name: nameOf(file.path), folder: folderOf(file.path, home), unsaved: file.unsaved }));
+  }
+  return tabs;
+}
+
+// The sidebar's row of a file.
+function rowOf(file: i32): Option<String> {
+  return file == 0 ? Option<String>.none : Option.some(`${file}`);
 }

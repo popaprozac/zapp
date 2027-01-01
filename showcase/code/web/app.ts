@@ -110,7 +110,8 @@ zapp.signals.sheet.subscribe(async ({ file, name }) => {
   tellPlace(view.state);
   tellScrolled();
   zapp.signals.language.set(next?.language ?? "");
-  zapp.signals.drawn.set(shown);
+  // In two frames the text is on the screen, and what covers the page can go.
+  requestAnimationFrame(() => requestAnimationFrame(() => zapp.signals.drawn.set(shown)));
   if (document.hasFocus()) view.focus();
 });
 

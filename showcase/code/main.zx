@@ -12,7 +12,7 @@ import { addRecentFile } from "zapp/files";
 import { MenuItem } from "zapp/menu";
 import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, openWindow } from "zapp/window";
 import { delay } from "std/time";
-import { Editors, Tab } from "./editors.zs";
+import { Editors, Kept, Tab } from "./editors.zs";
 import { endOf } from "./files.zs";
 import { FindBar } from "./findbar.zs";
 import { accent, frame, ink, line, paper, quiet } from "./look.zs";
@@ -60,6 +60,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
               <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.end }} box={{ background: paper() }}>
                 <EditorPage editors={editors} />
                 <FindBar editors={editors} />
+                {blank(editors)}
                 {cover(editors)}
                 {veil(editors)}
               </Overlay>
@@ -116,6 +117,16 @@ function fileRow(tab: @thread(main) () => Tab): View {
 // once. It fades in as the last file closes.
 function cover(editors: Editors): View {
   return <Show when={editors.shown.get() == 0 || editors.drawn.get() == 0} enter={{ opacity: 0 }}><Welcome editors={editors} /></Show>;
+}
+
+// The same with files from last time, but only paper: a page is white until it
+// has drawn.
+function blank(editors: Editors): View {
+  return (
+    <Show when={editors.drawn.get() < 0}>
+      <Row style={{ width: Length.grow(1), height: Length.grow(1) }} box={{ background: paper() }} />
+    </Show>
+  );
 }
 
 // Over the page while files are held over the window: a page isn't told where
@@ -197,7 +208,7 @@ function run(): i32 {
   let app = App.create();
   const window = new WindowRef();
   const asks = sheetsOn(window);
-  const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path), setting("folder", ""), setting("openFolders", Array<String>()));
+  const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path), setting("folder", ""), setting("openFolders", Array<String>()), setting("tabs", Kept()));
   const sidebar = setting("sidebar", true);
   app.menu(menuBar(editors, sidebar));
   app.onOpenFile(move (path: String): void => editors.open(Array<String>(path)));

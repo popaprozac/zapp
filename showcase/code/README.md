@@ -10,7 +10,8 @@ sidebar and the page all follow the same state.
   file or a folder; the arrow keys only select, and Return opens. The next start
   has the same folder, with the same parts of it open.
 - **Switch** with the tabs, the sidebar or the keys. Each file keeps its cursor,
-  its place and what you can undo, until you close it.
+  its place and what you can undo, until you close it. The next start has the same
+  tabs, without those whose file is gone.
 - **Find and replace** in a bar over the text, also with regular expressions. It
   counts the matches and goes to the nearest one while you type.
 - **Edit** with several cursors, fold what you don't need to see, and press Tab to
@@ -57,6 +58,10 @@ whole text again.
 
 The page knows a file by a number, and gets its name to pick the language. It
 never gets a path, or a way to open or save a file.
+
+The tabs from last time are there as the window opens, but their files aren't read
+yet. One is read when it first shows, as the page's `text` command waits for that,
+so a start reads one file however many tabs there are.
 
 ## The folder's tree
 

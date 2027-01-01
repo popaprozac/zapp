@@ -18,6 +18,15 @@ export function readFile(in path: String): Array<u8> throws String {
   }
 }
 
+// Those with nothing there any more.
+export function gone(in paths: Array<String>): Array<String> {
+  let all = Array<String>();
+  for (const path of paths) {
+    if (!fs.exists(path)) all.push(copy path);
+  }
+  return all;
+}
+
 // What a path that's opened has: a folder, or a file's bytes.
 export struct Opened {
   folder: boolean;
