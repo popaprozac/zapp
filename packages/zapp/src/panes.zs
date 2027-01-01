@@ -32,6 +32,10 @@ export struct Sidebar {
   padding?: @thread(main) () => Insets throws NotReady;   // over the one in style
   alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
   alignY?: @thread(main) () => Align throws NotReady;   // over the one in style
+  // Views at the pane's top, in a row its children start below. With
+  // TitleBar.hidden that's the strip the window's buttons are in: the row is
+  // as high as it, keeps clear of them, and moves the window where it's empty.
+  header?: View;
   children: Array<View> = Array<View>();
   contextMenu?: @thread(main) () => Array<MenuItem>;
 }
@@ -52,6 +56,7 @@ export struct Inspector {
   padding?: @thread(main) () => Insets throws NotReady;   // over the one in style
   alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
   alignY?: @thread(main) () => Align throws NotReady;   // over the one in style
+  header?: View;
   children: Array<View> = Array<View>();
   contextMenu?: @thread(main) () => Array<MenuItem>;
 }

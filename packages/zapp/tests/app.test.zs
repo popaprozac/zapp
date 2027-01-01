@@ -17,6 +17,7 @@ import { NamedWindow, OpenWindow, TitleBar, Window, WindowRef, WindowShortcut, a
 import { Key, Shortcut } from "../src/menu.zs";
 import { allScreens, primaryScreen } from "../src/screen.zs";
 import { NotificationClick } from "../src/notification.zs";
+import { Covered } from "../src/titlebar.zs";
 import { checkForUpdate, downloadUpdate, installUpdate, updateProgress, updateReady } from "../src/updates.zs";
 import { Log, RecordingHost, testScreen } from "./recording.zs";
 
@@ -865,6 +866,28 @@ test "a window's sidebar and inspector are panes of their own, each laid out at 
   // Each root is laid out in turn; a pane's views wait for their own root.
   // Each pane's children stack in a column that fills it.
   expect(log.take()).toEqual("open 600x400, sidebar 220, inspector 300\ntext 1 in 0\nsidebar pane 2\ncontainer 3 in 2\ntext 4 in 3\ninspector pane 5\ncontainer 6 in 5\ntext 7 in 6\ntext 1 = Main\ntext 4 = Side\nsidebar limits 0 to 0\ntext 7 = Info\ninspector limits 0 to 0\ntitle Main\nframe 1 = 0,0 600x400\nframe 3 = 0,0 200x400\nframe 4 = 0,0 100x20\nframe 6 = 0,0 200x400\nframe 7 = 16,16 100x20\nshow");
+}
+
+@thread(main)
+test "a pane's header is a row over its children, as high as the strip the window's buttons are in and clear of them" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const header: View = Row({ children: Array<View>(Text({ value: () => "Files" })) });
+  const sidebar = Sidebar({ header: header, style: () => Style({ padding: Insets.all(10) }), children: Array<View>(Text({ value: () => "Side" })) });
+  const content: View = Text({ value: () => "Main" });
+  app.open(Window({ title: () => "Main", width: 600, height: 400, titleBar: TitleBar.hidden, sidebar: sidebar, content: content }));
+  // View 3 is the header's row, with the app's own row in it, and 6 the column
+  // of the children, which the pane's style is for.
+  expect(log.takeStarting(Array<String>("open", "frame"))).toEqual("open 600x400, sidebar 220, sidebar header\nframe 1 = 0,0 600x400\nframe 3 = 0,0 200x32\nframe 4 = 0,6 200x20\nframe 5 = 0,0 100x20\nframe 6 = 0,32 200x368\nframe 7 = 10,10 100x20");
+  let window = host.windows[0];
+  window.floatButtons(Covered({ left: 78, height: 40 }));
+  window.resize(600, 400);
+  expect(log.takeStarting(Array<String>("frame"))).toEqual("frame 3 = 0,0 200x40\nframe 4 = 78,10 122x20\nframe 6 = 0,40 200x360");
+  // Full screen takes the buttons with no resize after it. The row stays.
+  window.floatButtons(Covered());
+  window.change(WindowState({ fullscreen: true, minimized: false, zoomed: false, focused: false }));
+  expect(log.takeStarting(Array<String>("frame"))).toEqual("frame 4 = 0,10 200x20");
 }
 
 @thread(main)

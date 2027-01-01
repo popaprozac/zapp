@@ -10,6 +10,7 @@ import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, Co
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
+import { Covered } from "../src/titlebar.zs";
 
 // The calls in order. A host and its windows share one.
 export class Log {
@@ -251,7 +252,8 @@ export class RecordingHost implements Host {
     const sidebar = spec.sidebar ? `, sidebar ${f64(spec.sidebarWidth)}` : "";
     const inspector = spec.inspector ? `, inspector ${f64(spec.inspectorWidth)}` : "";
     const bar = spec.noTitleBar ? ", no title bar" : "";
-    const panes = `${sidebar}${inspector}${bar}`;
+    const headers = `${spec.sidebarHeader ? ", sidebar header" : ""}${spec.inspectorHeader ? ", inspector header" : ""}`;
+    const panes = `${sidebar}${inspector}${headers}${bar}`;
     this.log.add(`open ${i32(spec.width)}x${i32(spec.height)}${panes}${spec.hasBackground ? ", own background" : ""}`);
     let window = new RecordingWindow(this.log, spec.width, spec.height);
     match (in spec.position) {
@@ -672,6 +674,7 @@ class Shown {
   contents: Array<usize>;    // by view: a scroll's content view
   options: Array<String>;    // by view: a choice's, joined with ", "
   cut: Array<usize>;         // the texts with one line, which take less than their width
+  covered: Covered;          // what the window's buttons are over of each pane
   state: WindowState;
   focus: Option<usize>;      // the view with keyboard focus
   search: Option<usize>;     // or the toolbar's search field, by its slot
@@ -732,6 +735,7 @@ export class RecordingWindow implements NativeWindow {
       position: Position({ x: 0, y: 0 }),
       screen: 1,
       cut: Array<usize>(),
+      covered: Covered(),
       scale: 1,
     });
     this.hooks = Array<Hook>();
@@ -1249,6 +1253,17 @@ export class RecordingWindow implements NativeWindow {
     this.hooks.push(Hook({ event: "resize", view: view.index, run: resized }));
     this.record(`${paneName(pane)} pane ${view.index}`);
     return view;
+  }
+
+  function coveredPane(view: ViewId): Covered {
+    return this.shown.covered;
+  }
+
+  // The window's buttons are over this much of each pane from the next layout
+  // on, or from the next state change.
+  function floatButtons(covered: Covered): void {
+    let shown = this.shown;
+    shown.covered = covered;
   }
 
   // A real window reports the change later; this one has it at once.

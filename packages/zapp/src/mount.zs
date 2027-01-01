@@ -17,6 +17,7 @@ import { Placement } from "./placement.zs";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageSource, KeyPress, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
 import { ControlLook, Theming } from "./theme.zs";
+import { Covered, sameCovered } from "./titlebar.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
 
 // What an app describes a window's content with. A kind makes its native
@@ -302,6 +303,18 @@ class Scrolling {
   visible: f32;      // the visible height the root's style was last set for
 }
 
+// How high a pane's header is where the window's buttons aren't over it, and
+// nothing has said yet how high their strip is.
+const headerHeight: f32 = 32;
+
+// A window pane's header: its row, and the room last made in it.
+@thread(main)
+class PaneHeader {
+  pane: ViewId;
+  row: Node;
+  room: Covered;   // its height stays when the buttons go, as in full screen
+}
+
 // What a toolbar's items run, by their index among its slots: a class, so
 // the native side's callbacks may hold it.
 @thread(main)
@@ -330,6 +343,7 @@ export class WindowTree {
   position: Option<Signal<Position>>;
   sidebarShown: Option<Signal<boolean>>;
   inspectorShown: Option<Signal<boolean>>;
+  headers: Array<PaneHeader>;
   focusBindings: Array<FocusBinding>;
   searchFocus: Array<SearchFocus>;
   arranging: boolean;
@@ -374,6 +388,7 @@ export class WindowTree {
       position: Option.none,
       sidebarShown: Option.none,
       inspectorShown: Option.none,
+      headers: Array<PaneHeader>(),
       focusBindings: Array<FocusBinding>(),
       searchFocus: Array<SearchFocus>(),
       arranging: false,
@@ -440,11 +455,44 @@ export class WindowTree {
   }
 
   // The window's sidebar or inspector: its own layout root, which a column of
-  // `children` fills.
-  function mountWindowPane(inout this, pane: WindowPane, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>): void {
+  // `children` fills, below the header's row.
+  function mountWindowPane(inout this, pane: WindowPane, in header: Option<View>, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>): void {
     const arranges = weak this;
     const id = this.native.windowPane(pane, move (): void => arrangeTree(in arranges));
-    this.mountColumn(in children, style, contextMenu, id);
+    match (in header) {
+      some(view) => {
+        let root = Node.container(Style({ stack: Direction.column, width: Length.grow(1), height: Length.grow(1) }));
+        this.roots.push(LayoutRoot({ node: root, view: id, scroll: Option.none }));
+        const row = this.native.addContainer(id);
+        let node = Node.container(Style({ stack: Direction.row }));
+        this.place(node, row);
+        let shown = view.mount(inout this, row);
+        shown.fill(Length.grow(1), Length.fit);
+        node.append(shown);
+        root.append(node);
+        let made = new PaneHeader({ pane: id, row: node, room: Covered({ height: headerHeight }) });
+        made.row.setStyle(headerStyle(made.room));
+        this.headers.push(made);
+        this.fillColumn(root, in children, style, contextMenu, id);
+      }
+      none => this.mountColumn(in children, style, contextMenu, id);
+    }
+  }
+
+  // Keeps each pane's header clear of the window's buttons, and as high as the
+  // strip they're in. Whether any had to change.
+  private function makeRoom(inout this): boolean {
+    let changed = false;
+    for (const header of this.headers) {
+      let made = header;
+      const covered = this.native.coveredPane(made.pane);
+      const room = Covered({ left: covered.left, right: covered.right, height: covered.height > 0 ? covered.height : made.room.height });
+      if (sameCovered(room, made.room)) continue;
+      made.room = room;
+      made.row.setStyle(headerStyle(room));
+      changed = true;
+    }
+    return changed;
   }
 
   // `container` as a layout root, which a column of `children` fills: a
@@ -452,6 +500,11 @@ export class WindowTree {
   function mountColumn(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, container: ViewId): void {
     let root = Node.container(Style({ stack: Direction.overlay, width: Length.grow(1), height: Length.grow(1) }));
     this.roots.push(LayoutRoot({ node: root, view: container, scroll: Option.none }));
+    this.fillColumn(root, in children, style, contextMenu, container);
+  }
+
+  private function fillColumn(inout this, around: Node, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, container: ViewId): void {
+    let root = around;
     let top = this.mountStack(in children, style, Option.none, contextMenu, Direction.column, container);
     top.fill(Length.grow(1), Length.grow(1));
     root.append(top);
@@ -939,6 +992,8 @@ export class WindowTree {
     }
     if (changed) {
       this.settle();
+    } else if (this.makeRoom()) {   // full screen takes the buttons after the last resize
+      this.arrange();
     }
   }
 
@@ -956,6 +1011,7 @@ export class WindowTree {
         node.invalidate();
       }
     }
+    this.makeRoom();
     let index: usize = 0;
     while (index < this.roots.length) {
       const root = this.roots[index].node;
@@ -2480,6 +2536,10 @@ function sized(length: Option<f32>): Length {
     some(points) => return Length.fixed(points);
     none => return Length.fit;
   }
+}
+
+function headerStyle(room: Covered): Style {
+  return Style({ stack: Direction.row, width: Length.grow(1), minHeight: room.height, padding: Insets({ left: room.left, right: room.right }), alignY: Align.center });
 }
 
 @thread(main)

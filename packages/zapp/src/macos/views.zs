@@ -128,21 +128,21 @@ export class MacWindow implements NativeWindow {
       if (spec.sidebar) {
         const width = f64(spec.sidebarWidth);
         const root = new HostView(WebKit.NSMakeRect(0, 0, width, f64(spec.height)));
-        const item = WebKit.NSSplitViewItem.sidebarWithViewController(paneController(root, width, false));
+        const item = WebKit.NSSplitViewItem.sidebarWithViewController(paneController(root, width, false, spec.hiddenTitleBar && spec.sidebarHeader));
         item.collapseBehavior = WebKit.NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
         this.sidebarFloor = item.minimumThickness;
         split.addSplitViewItem(item);
         this.sidebarItem = item;
         this.sidebarRoot = root;
       }
-      const middle = paneController(this.root, f64(spec.width), spec.hiddenTitleBar);
+      const middle = paneController(this.root, f64(spec.width), spec.hiddenTitleBar, false);
       const pane = middle.view;
       if (spec.hasBackground && pane instanceof PaneView) this.behind = pane;
       split.addSplitViewItem(WebKit.NSSplitViewItem.splitViewItemWithViewController(middle));
       if (spec.inspector) {
         const width = f64(spec.inspectorWidth);
         const root = new HostView(WebKit.NSMakeRect(0, 0, width, f64(spec.height)));
-        const item = WebKit.NSSplitViewItem.inspectorWithViewController(paneController(root, width, false));
+        const item = WebKit.NSSplitViewItem.inspectorWithViewController(paneController(root, width, false, spec.hiddenTitleBar && spec.inspectorHeader));
         item.collapseBehavior = WebKit.NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
         this.inspectorFloor = item.minimumThickness;
         split.addSplitViewItem(item);
@@ -153,7 +153,7 @@ export class MacWindow implements NativeWindow {
       // Taking the split sized the window to its panes.
       this.window.setContentSize(WebKit.NSMakeSize(f64(spec.width), f64(spec.height)));
     } else if (spec.hasBackground) {
-      const pane = new PaneView(this.root, f64(spec.width), spec.hiddenTitleBar);
+      const pane = new PaneView(this.root, f64(spec.width), spec.hiddenTitleBar, false);
       this.window.contentView = pane;
       this.behind = pane;
     } else {
@@ -286,6 +286,10 @@ export class MacWindow implements NativeWindow {
     const id = this.register(ViewId({ index: 0 }), shown, false);
     shown.listen(this.keep(id.index, resized));
     return id;
+  }
+
+  function coveredPane(view: ViewId): Covered {
+    return underButtons(this.views[view.index], true);
   }
 
   function setPaneShown(pane: WindowPane, shown: boolean): void {
@@ -452,6 +456,11 @@ export class MacWindow implements NativeWindow {
     window.toolbar = built.toolbar;
     window.toolbarStyle = WebKit.NSWindowToolbarStyleUnified;
     this.toolbar = Option.some(built);
+    // It's over the panes' headers until they're laid out again.
+    const sidebar = this.sidebarItem;
+    const inspector = this.inspectorItem;
+    if (sidebar != null) sidebar.viewController.view.needsLayout = true;
+    if (inspector != null) inspector.viewController.view.needsLayout = true;
   }
 
   function setToolbarEnabled(index: usize, enabled: boolean): void {
@@ -2073,11 +2082,12 @@ function shows(item: WebKit.NSSplitViewItem | null): boolean {
 }
 
 // A split item's view controller: its view keeps `root` within the area the
-// title bar and toolbar leave clear, or with `fills` runs it under them.
+// title bar and toolbar leave clear, or with `fills` runs it under them, and
+// with `headed` under a title bar only.
 @thread(main)
-function paneController(root: HostView, width: f64, fills: boolean): WebKit.NSViewController {
+function paneController(root: HostView, width: f64, fills: boolean, headed: boolean): WebKit.NSViewController {
   const controller = WebKit.NSViewController.alloc().init();
-  controller.view = new PaneView(root, width, fills);
+  controller.view = new PaneView(root, width, fills, headed);
   return controller;
 }
 
@@ -2131,9 +2141,10 @@ function hideButton(window: WebKit.NSWindow, kind: WebKit.NSWindowButton): void 
 }
 
 // What the title bar and its traffic lights are over of the view: nothing in
-// full screen, which hides them, or below a title bar.
+// full screen, which hides them, or below a title bar. With `rests`, of a pane
+// that AppKit slides in or out past the window's edge as if it were all in.
 @thread(main)
-internal function underButtons(view: WebKit.NSView): Covered {
+internal function underButtons(view: WebKit.NSView, rests: boolean = false): Covered {
   const window = view.window;
   if (window == null || isFullscreen(in window)) return Covered();
   const close = window.standardWindowButton(WebKit.NSWindowCloseButton);
@@ -2148,7 +2159,11 @@ internal function underButtons(view: WebKit.NSView): Covered {
   const start = mirrored ? last.origin.x : first.origin.x;
   const end = mirrored ? first.origin.x + first.size.width : last.origin.x + last.size.width;
   const buttons = Frame({ x: math.toF32(start), y: 0, width: math.toF32(end - start), height: math.toF32(top - clear.origin.y - clear.size.height) });
-  const page = Frame({ x: math.toF32(shown.origin.x), y: math.toF32(top - shown.origin.y - shown.size.height), width: math.toF32(shown.size.width), height: math.toF32(shown.size.height) });
+  let side = shown.origin.x;
+  const most = window.frame.size.width - shown.size.width;
+  if (rests && side > most) side = most;
+  if (rests && side < 0) side = 0;
+  const page = Frame({ x: math.toF32(side), y: math.toF32(top - shown.origin.y - shown.size.height), width: math.toF32(shown.size.width), height: math.toF32(shown.size.height) });
   return coveredPart(page, buttons);
 }
 
@@ -3012,19 +3027,22 @@ function makeShadow(opacity: f64, blur: f64, drop: f64): WebKit.NSShadow {
 }
 
 // A window pane's view, which AppKit's split sizes: it keeps a layout root
-// within the area the title bar and toolbar leave clear, or with `fills` over
-// the whole pane, and behind it the material a window's background can be.
+// within the area the title bar and toolbar leave clear, or over the whole pane
+// with `fills`, and with `headed` while there's no toolbar. Behind it is the
+// material a window's background can be.
 @thread(main)
 class PaneView extends WebKit.NSView {
   private inner: WebKit.NSView;
   private fills: boolean;
+  private headed: boolean;
   private material: WebKit.NSVisualEffectView | null;   // once one has shown
   private paint: WebKit.NSBox | null;                   // in it: the content's own color
 
-  constructor(inner: WebKit.NSView, width: f64, fills: boolean) {
+  constructor(inner: WebKit.NSView, width: f64, fills: boolean, headed: boolean) {
     super.initWithFrame(WebKit.NSMakeRect(0, 0, width, 0));
     this.inner = inner;
     this.fills = fills;
+    this.headed = headed;
     this.material = null;
     this.paint = null;
     this.addSubview(inner);
@@ -3044,9 +3062,15 @@ class PaneView extends WebKit.NSView {
     this.paint = paint;
   }
 
+  // A stack gives its window one as it shows.
+  private function hasNoToolbar(): boolean {
+    const window = this.window;
+    return window == null || window.toolbar == null;
+  }
+
   private function fit(): void {
     let inner = this.inner;
-    inner.frame = this.fills ? this.bounds : this.safeAreaRect;
+    inner.frame = this.fills || this.headed && this.hasNoToolbar() ? this.bounds : this.safeAreaRect;
     const material = this.materialView();
     if (material != null) material.frame = this.bounds;
   }
