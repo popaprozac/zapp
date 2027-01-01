@@ -24,6 +24,8 @@ import { IconButton, TabRow, UnsavedDot } from "./tabs.zs";
 import { FolderTree, sidebarTitle } from "./tree.zs";
 import { Welcome } from "./welcome.zs";
 
+const widestSidebar: f32 = 360;
+
 function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
   const fullscreen = signal(false);
   return (
@@ -37,7 +39,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
       titleBar={TitleBar.hidden}
       onCloseRequest={await editors.mayClose()}
     >
-      <Sidebar open={sidebar} minWidth={170} maxWidth={360} dividerHighlight={quiet()} header={sideButtons(editors)}>
+      <Sidebar open={sidebar} minWidth={170} maxWidth={widestSidebar} dividerHighlight={quiet()} header={sideButtons(editors)}>
         <DropTarget onDrop={(paths: Array<String>) => editors.open(paths)} style={{ width: Length.grow(1), height: Length.grow(1) }}>
           {(state: DropState) => (
             <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
@@ -54,7 +56,11 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
           });
           return (
             <ToastArea toasts={editors.toasts}>
-              <TabRow editors={editors} buttons={target.macos && !sidebar.get() && !fullscreen.get() ? f32(70) : f32(0)}>
+              <TabRow
+                editors={editors}
+                width={editors.jump.size.get().width - (sidebar.get() ? widestSidebar : f32(0))}
+                buttons={target.macos && !sidebar.get() && !fullscreen.get() ? f32(70) : f32(0)}
+              >
                 <IconButton icon={Icon.sidebar} label="Show or hide the sidebar" onPress={toggle(sidebar)} />
               </TabRow>
               <Row style={{ width: Length.grow(1), height: Length.fixed(1) }}
