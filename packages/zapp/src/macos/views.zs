@@ -247,6 +247,10 @@ export class MacWindow implements NativeWindow {
     // app with no Dock icon, which macOS doesn't bring forward.
     WebKit.NSApplication.sharedApplication.activate();
     window.makeKeyAndOrderFront(null);
+    match (in this.toolbar) {
+      some(toolbar) => toolbar.windowShown();
+      none => {}
+    }
     for (const kept of this.popovers) {
       kept.item.present();
     }
@@ -473,6 +477,20 @@ export class MacWindow implements NativeWindow {
   function setToolbarIcon(index: usize, in icon: ImageSource): void {
     match (in this.toolbar) {
       some(toolbar) => toolbar.setIcon(index, in icon);
+      none => {}
+    }
+  }
+
+  function isToolbarFocused(index: usize): boolean {
+    match (in this.toolbar) {
+      some(toolbar) => return toolbar.isFocused(index);
+      none => return false;
+    }
+  }
+
+  function setToolbarFocus(index: usize, focused: boolean): void {
+    match (in this.toolbar) {
+      some(toolbar) => toolbar.setFocus(index, focused);
       none => {}
     }
   }

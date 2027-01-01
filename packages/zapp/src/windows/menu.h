@@ -249,7 +249,7 @@ static bool win_bar_leave(win_window *w) {
   }
   win_release(titles);
   win_release(bar);
-  if (had && w->acting >= 0) zapp_focus(w->number, w->acting, 1);
+  if (had && w->acting >= 0) win_focus_give(w, w->acting);
   return had;
 }
 // Makes room for a toolbar this high, above the window's views. Its content

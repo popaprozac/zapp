@@ -1491,6 +1491,21 @@ export class SharedWindow implements NativeWindow {
       none => {}
     }
   }
+
+  function isToolbarFocused(index: usize): boolean {
+    match (this.toolbar) {
+      some(toolbar) => return native.zapp_focused(this.window, toolbar.views[index]) != 0;
+      none => return false;
+    }
+  }
+
+  function setToolbarFocus(index: usize, focused: boolean): void {
+    match (this.toolbar) {
+      some(toolbar) => native.zapp_focus(this.window, toolbar.views[index], focused ? 1 : 0);
+      none => {}
+    }
+  }
+
   // A button without an icon it can show has its label in its place.
   function setToolbarIcon(index: usize, in icon: ImageSource): void {
     match (this.tool(index)) {

@@ -668,6 +668,7 @@ class Shown {
   cut: Array<usize>;         // the texts with one line, which take less than their width
   state: WindowState;
   focus: Option<usize>;      // the view with keyboard focus
+  search: Option<usize>;     // or the toolbar's search field, by its slot
   position: Position;           // the window's top-left corner
   screen: u32;               // the Screen it's on
   scale: f32;                // and that one's scale
@@ -719,6 +720,7 @@ export class RecordingWindow implements NativeWindow {
       options: Array<String>(""),
       state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
       focus: Option.none,
+      search: Option.none,
       position: Position({ x: 0, y: 0 }),
       screen: 1,
       cut: Array<usize>(),
@@ -1115,6 +1117,15 @@ export class RecordingWindow implements NativeWindow {
   function moveFocus(view: Option<usize>): void {
     let shown = this.shown;
     shown.focus = view;
+    shown.search = Option.none;
+    this.fire("change", 0);
+  }
+
+  // Keyboard focus moved to the toolbar's search field at `index`.
+  function moveToSearch(index: usize): void {
+    let shown = this.shown;
+    shown.focus = Option.none;
+    shown.search = Option.some(index);
     this.fire("change", 0);
   }
 
@@ -1196,6 +1207,7 @@ export class RecordingWindow implements NativeWindow {
     this.record(`focus ${view.index} ${focused}`);
     let shown = this.shown;
     shown.focus = focused ? Option.some(view.index) : Option.none;
+    if (focused) shown.search = Option.none;
   }
 
   // A real window reports its new state later; this one has it at once.
@@ -1353,6 +1365,20 @@ export class RecordingWindow implements NativeWindow {
       file(path) => this.record(`toolbar icon ${index} = file ${path}`);
       _ => this.record(`toolbar icon ${index} = ${iconShown(in icon)}`);
     }
+  }
+
+  function isToolbarFocused(index: usize): boolean {
+    match (this.shown.search) {
+      some(at) => return at == index;
+      none => return false;
+    }
+  }
+
+  function setToolbarFocus(index: usize, focused: boolean): void {
+    this.record(`toolbar focus ${index} ${focused}`);
+    let shown = this.shown;
+    shown.search = focused ? Option.some(index) : Option.none;
+    if (focused) shown.focus = Option.none;
   }
 
   function release(inout this): void {

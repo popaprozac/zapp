@@ -17,6 +17,9 @@ export class NativeToolbar {
   delegate: objc.Adapter<WebKit.NSToolbarDelegate>;
   buttons: Array<WebKit.NSToolbarItem | null>;   // by slot: a button's item
   fields: Array<WebKit.NSSearchField | null>;   // by slot: a search's field
+  finds: Array<WebKit.NSSearchToolbarItem | null>;   // by slot: and its item
+  shown: boolean;         // with its window; until then no field is in one
+  first: Option<usize>;   // the search that takes focus then
   searches: Array<objc.Adapter<WebKit.NSSearchFieldDelegate>>;   // the fields hold them weakly
   connections: Array<objc.Connection>;
 
@@ -53,6 +56,40 @@ export class NativeToolbar {
     if (field != null) field.placeholderString = copy label;
   }
 
+  function isFocused(index: usize): boolean {
+    if (!this.shown) {
+      match (this.first) {
+        some(at) => return at == index;
+        none => return false;
+      }
+    }
+    const field = this.fields[index];
+    return field != null && field.currentEditor() != null;
+  }
+
+  // A search AppKit shrank to its icon, for want of room, opens.
+  function setFocus(index: usize, focused: boolean): void {
+    if (!this.shown) {
+      let toolbar = this;
+      toolbar.first = focused ? Option.some(index) : Option.none;
+      return;
+    }
+    const item = this.finds[index];
+    if (item == null) return;
+    if (focused) item.beginSearchInteraction();
+    else item.endSearchInteraction();
+  }
+
+  // Once the window is on screen, and AppKit gave its first view focus.
+  function windowShown(): void {
+    let toolbar = this;
+    toolbar.shown = true;
+    match (this.first) {
+      some(index) => this.setFocus(index, true);
+      none => {}
+    }
+  }
+
   function setIcon(index: usize, in icon: ImageSource): void {
     const item = this.buttons[index];
     if (item != null) item.image = nsImage(in icon);
@@ -65,6 +102,7 @@ export class NativeToolbar {
 export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sidebar: boolean, inspector: boolean, back: WebKit.NSToolbarItem | null, pressed: @thread(main) (index: usize) => void, edited: @thread(main) (index: usize, in text: String) => void, submitted: @thread(main) (index: usize) => void): NativeToolbar {
   let buttons = Array<WebKit.NSToolbarItem | null>();
   let fields = Array<WebKit.NSSearchField | null>();
+  let finds = Array<WebKit.NSSearchToolbarItem | null>();
   let searches = Array<objc.Adapter<WebKit.NSSearchFieldDelegate>>();
   let connections = Array<objc.Connection>();
   let built = Array<WebKit.NSToolbarItem>();
@@ -74,6 +112,7 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
     const identifier = `zapp.item.${at}`;
     let button: WebKit.NSToolbarItem | null = null;
     let field: WebKit.NSSearchField | null = null;
+    let find: WebKit.NSSearchToolbarItem | null = null;
     match (slots[at].kind) {
       button => {
         const item = WebKit.NSToolbarItem.alloc().initWithItemIdentifier(identifier);
@@ -87,6 +126,8 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
         const item = WebKit.NSSearchToolbarItem.alloc().initWithItemIdentifier(identifier);
         let search = item.searchField;
         search.sendsWholeSearchString = true;   // the action comes on Return and on clearing
+        const cell = search.cell;
+        if (cell != null) cell.sendsActionOnEndEditing = false;   // and not as focus leaves the field
         // Each keystroke reports the text through the delegate. The action
         // submits on Return, and reports the empty text, without submitting,
         // on clearing, which isn't a keystroke.
@@ -102,6 +143,7 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
         }));
         built.push(item);
         field = search;
+        find = item;
       }
       space => {}
       flexibleSpace => {}
@@ -110,6 +152,7 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
     }
     buttons.push(button);
     fields.push(field);
+    finds.push(find);
     index = index + 1;
   }
   let identifiers = WebKit.NSMutableArray.array();
@@ -128,7 +171,7 @@ export function makeToolbar(in slots: Array<ToolbarSlot>, in name: String, sideb
   const toolbar = WebKit.NSToolbar.alloc().initWithIdentifier(copy name);
   toolbar.displayMode = WebKit.NSToolbarDisplayModeIconOnly;
   toolbar.delegate = delegate;
-  return new NativeToolbar({ toolbar: toolbar, source: source, delegate: delegate, buttons: buttons, fields: fields, searches: searches, connections: connections });
+  return new NativeToolbar({ toolbar: toolbar, source: source, delegate: delegate, buttons: buttons, fields: fields, finds: finds, shown: false, first: Option.none, searches: searches, connections: connections });
 }
 
 // Each slot in `group`, in order, by its identifier: a built item's, or one

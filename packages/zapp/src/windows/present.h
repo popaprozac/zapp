@@ -197,7 +197,7 @@ static void win_present_close(win_window *w, int32_t view) {
   win_release(v->host);
   v->shade = v->host = NULL;
   // A popover's goes back by itself.
-  if (open && v->kind == ZAPP_SHEET && win_at(w, v->before) && w->views[v->before].kind) zapp_focus(w->number, v->before, 1);
+  if (open && v->kind == ZAPP_SHEET && win_at(w, v->before) && w->views[v->before].kind) win_focus_give(w, v->before);
 }
 
 // Tells win_present_event `kind` before each frame WinUI draws, until

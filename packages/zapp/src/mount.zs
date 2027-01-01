@@ -181,6 +181,13 @@ struct FocusBinding {
   focused: Signal<boolean>;
 }
 
+// And a toolbar's search field's, by its slot.
+@thread(main)
+struct SearchFocus {
+  index: usize;
+  focused: Signal<boolean>;
+}
+
 // A view mounted after its window opened, by Show: its node in the
 // fragment that holds it, the native view at its top, if it has one, and the
 // owner of its effects.
@@ -324,6 +331,7 @@ export class WindowTree {
   sidebarShown: Option<Signal<boolean>>;
   inspectorShown: Option<Signal<boolean>>;
   focusBindings: Array<FocusBinding>;
+  searchFocus: Array<SearchFocus>;
   arranging: boolean;
   keeping: boolean;                // what stops now stays in the window: a view on its way out holds it
   scale: f32;                      // the last layout's
@@ -367,6 +375,7 @@ export class WindowTree {
       sidebarShown: Option.none,
       inspectorShown: Option.none,
       focusBindings: Array<FocusBinding>(),
+      searchFocus: Array<SearchFocus>(),
       arranging: false,
       keeping: false,
       scale: 0,
@@ -541,6 +550,16 @@ export class WindowTree {
           this.bindProp(search.placeholder, move (tree: WindowTree, label: String): void => tree.native.setToolbarLabel(index, in label));
           const value = search.value;
           this.bindProp(move () => value.get(), move (tree: WindowTree, text: String): void => tree.native.setToolbarText(index, in text));
+          match (search.focused) {
+            some(signal) => {   // as bindFocus does for a view
+              this.searchFocus.push(SearchFocus({ index: index, focused: signal }));
+              const wanted = signal;
+              this.bindProp(move () => wanted.get(), move (tree: WindowTree, want: boolean): void => {
+                if (want != tree.native.isToolbarFocused(index)) tree.native.setToolbarFocus(index, want);
+              });
+            }
+            none => {}
+          }
         }
         space => this.addToolbarMark(ToolbarKind.space, group, inout slots, actions);
         flexibleSpace => this.addToolbarMark(ToolbarKind.flexibleSpace, group, inout slots, actions);
@@ -913,6 +932,10 @@ export class WindowTree {
       const signal = this.focusBindings[index].focused;
       changed = report(in signal, this.native.isFocused(this.focusBindings[index].view)) || changed;
       index = index + 1;
+    }
+    for (const search of this.searchFocus) {
+      const signal = search.focused;
+      changed = report(in signal, this.native.isToolbarFocused(search.index)) || changed;
     }
     if (changed) {
       this.settle();

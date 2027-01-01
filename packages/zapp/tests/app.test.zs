@@ -7,7 +7,7 @@ import { delay } from "std/time";
 import { Align, Insets, Length, Style } from "layout";
 import { NotReady, Signal } from "signals";
 import { View } from "../src/mount.zs";
-import { Button, Column, Each, Loading, Overlay, Popover, Row, Show, Spacer, Text, WebView } from "../src/view.zs";
+import { Button, Column, Each, Loading, Overlay, Popover, Row, Show, Spacer, Text, TextField, WebView } from "../src/view.zs";
 import { Inspector, Sidebar } from "../src/panes.zs";
 import { Animation, Appearance, Box, Color, Curve, Edge, Enter, ImageSource, Locale, Screen, WindowBackground, WindowState } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
@@ -1273,4 +1273,34 @@ test "a toolbar's buttons press and settle, follow their label, icon and enabled
   query.set("dog");
   host.runLater();
   expect(log.takeStarting(Array<String>("toolbar"))).toEqual("toolbar text 3 = dog");
+}
+
+@thread(main)
+test "a toolbar's search field takes the keyboard while its focused signal is true, and the user's moves set it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const searching = rt.signal(true);
+  const writing = rt.signal(false);
+  const content: View = TextField({ value: rt.signal(""), focused: writing });
+  app.open(Window({
+    title: () => "Main",
+    toolbar: Toolbar({ content: Array<ToolbarItem>(ToolbarItem.flexibleSpace, ToolbarItem.search(ToolbarSearch({ value: rt.signal(""), focused: searching }))) }),
+    content: content,
+  }));
+  expect(log.takeStarting(Array<String>("toolbar focus"))).toEqual("toolbar focus 1 true");
+  let window = host.windows[0];
+  window.moveFocus(Option.some(1));   // the user clicks the field
+  expect(searching.get()).toEqual(false);
+  expect(writing.get()).toEqual(true);
+  searching.set(true);                // Find, in the menu
+  host.runLater();
+  expect(log.takeStarting(Array<String>("toolbar focus", "focus"))).toEqual("toolbar focus 1 true");
+  window.moveToSearch(1);
+  expect(writing.get()).toEqual(false);
+  expect(searching.get()).toEqual(true);
+  searching.set(false);
+  host.runLater();
+  expect(log.takeStarting(Array<String>("toolbar focus", "focus"))).toEqual("toolbar focus 1 false");
 }

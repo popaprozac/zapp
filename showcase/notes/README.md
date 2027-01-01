@@ -101,10 +101,7 @@ note's conflict file is an ordinary one, as the text couldn't go into it.
 - The folder is read again when the window comes to the front, not while it's
   there. An open note that another program changed is then shown anew, unless it
   has changes of its own.
-- No key puts the cursor in the search field: Zapp's `ToolbarSearch` can't take
-  it yet.
-- On Windows, what you type in the first second or so after the first new note is
-  lost, while WebView2 starts.
+- No key puts the cursor in the search field.
 - A file with both kinds of line ending gets Windows ones on its first change.
 
 ## The files
