@@ -120,6 +120,10 @@ export class SharedHost implements Host {
     native.zapp_badge(shown, label);
   }
 
+  function setDockProgress(percent: i32): void {
+    native.zapp_progress(percent);
+  }
+
   // refreshDockMenu shows it.
   function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void {
     let events = this.events;

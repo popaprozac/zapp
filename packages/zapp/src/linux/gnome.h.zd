@@ -117,6 +117,7 @@ declare module "gnome.h" {
   }
   export function g_dbus_error_get_remote_error(in error: _): _ | null { deinit g_free; }
   export function g_dbus_method_invocation_return_value(move invocation: _, in parameters: _ | null): _;
+  export function g_dgettext(in domain: _, in msgid: _): _ { borrowed; }
   export function g_error_get_code(in error: _): _;
   export function g_error_get_text(in error: _): _ { borrowed; }
   export function g_exec(in path: _): _;
@@ -209,8 +210,18 @@ declare module "gnome.h" {
     callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _, in res: _, data: _) => _; }
   }
   export function gdk_clipboard_read_text_finish(in clipboard: _, in result: _, error: null): _ | null { deinit g_free; }
+  export function gdk_clipboard_read_texture_async_then(in clipboard: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
+    callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _, in res: _, data: _) => _; }
+  }
+  export function gdk_clipboard_read_texture_finish(in clipboard: _, in result: _, error: null): _ | null { owned; }
+  export function gdk_clipboard_read_value_async_then(in clipboard: _, type: _, io_priority: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
+    callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _, in res: _, data: _) => _; }
+  }
+  export function gdk_clipboard_read_value_finish(in clipboard: _, in result: _, error: null): _ | null { borrowed; }
   export function gdk_clipboard_set_content(in clipboard: _, in provider: _ | null): _;
   export function gdk_clipboard_set_text(in clipboard: _, in text: _): _;
+  export function gdk_clipboard_set_texture(in clipboard: _, in texture: _): _;
+  export function gdk_content_provider_new_for_bytes(in mime_type: _, in bytes: _): _ { owned; }
   export function gdk_content_provider_new_int(value: _): _ { owned; }
   export function gdk_display_get_app_launch_context(in display: _): _ { owned; }
   export function gdk_display_get_clipboard(in display: _): _ { borrowed; }
@@ -241,6 +252,7 @@ declare module "gnome.h" {
   export function gdk_texture_new_from_bytes(in bytes: _, error: null): _ | null { owned; }
   export function gdk_texture_new_from_filename(in path: _, error: null): _ | null { owned; }
   export function gdk_texture_save_to_png(in texture: _, in filename: _): _;
+  export function gdk_texture_save_to_png_bytes(in texture: _): _ { owned; }
   export function gdk_toplevel_begin_move(in toplevel: _, in device: _, button: _, x: _, y: _, timestamp: _): _;
   export function gsk_cairo_renderer_new(): _ { owned; }
   export function gsk_renderer_realize(in renderer: _, in surface: _ | null, error: null): _;
@@ -503,6 +515,8 @@ declare module "gnome.h" {
   export function gtk_popover_set_has_arrow(in popover: _, has_arrow: _): _;
   export function gtk_popover_set_pointing_to(in popover: _, in rect: _): _;
   export function gtk_popover_set_position(in popover: _, position: _): _;
+  export function gtk_print_settings_new(): _ { owned; }
+  export function gtk_print_settings_set(in settings: _, in key: _, in value: _): _;
   export function gtk_progress_bar_new(): _ { unclaimed; }
   export function gtk_progress_bar_pulse(in pbar: _): _;
   export function gtk_progress_bar_set_fraction(in pbar: _, fraction: _): _;
@@ -715,6 +729,16 @@ declare module "gnome.h" {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, suggested_filename: _, data: _) => _; }
   }
   export function webkit_download_set_destination(in download: _, in destination: _): _;
+  export function webkit_find_controller_on_failed_to_find_text(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
+  }
+  export function webkit_find_controller_on_found_text(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, match_count: _, data: _) => _; }
+  }
+  export function webkit_find_controller_search(in find_controller: _, in search_text: _, find_options: _, max_match_count: _): _;
+  export function webkit_find_controller_search_finish(in find_controller: _): _;
+  export function webkit_find_controller_search_next(in find_controller: _): _;
+  export function webkit_find_controller_search_previous(in find_controller: _): _;
   export function webkit_navigation_action_get_request(in navigation: _): _ { borrowed; }
   export function webkit_navigation_policy_decision_get_navigation_action(in decision: _): _ { borrowed; }
   export function webkit_network_session_get_default(): _ { borrowed; }
@@ -726,6 +750,15 @@ declare module "gnome.h" {
   export function webkit_policy_decision_download(in decision: _): _;
   export function webkit_policy_decision_ignore(in decision: _): _;
   export function webkit_policy_decision_use(in decision: _): _;
+  export function webkit_print_operation_new(in web_view: _): _ { owned; }
+  export function webkit_print_operation_on_failed(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, in error: _, data: _) => _; }
+  }
+  export function webkit_print_operation_on_finished(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
+  }
+  export function webkit_print_operation_print(in print_operation: _): _;
+  export function webkit_print_operation_set_print_settings(in print_operation: _, in print_settings: _): _;
   export function webkit_response_policy_decision_get_request(in decision: _): _ { borrowed; }
   export function webkit_response_policy_decision_get_response(in decision: _): _ { borrowed; }
   export function webkit_response_policy_decision_is_main_frame_main_resource(in decision: _): _;
@@ -740,6 +773,7 @@ declare module "gnome.h" {
   export function webkit_security_manager_register_uri_scheme_as_secure(in security_manager: _, in scheme: _): _;
   export function webkit_settings_get_user_agent(in settings: _): _ { borrowed; }
   export function webkit_settings_set_enable_developer_extras(in settings: _, enabled: _): _;
+  export function webkit_settings_set_print_backgrounds(in settings: _, print_backgrounds: _): _;
   export function webkit_settings_set_user_agent_or_null(in settings: _, in user_agent: _): _;
   export function webkit_uri_request_get_uri(in request: _): _ { borrowed; }
   export function webkit_uri_response_get_http_headers(in response: _): _ { borrowed; }
@@ -774,6 +808,7 @@ declare module "gnome.h" {
   }
   export function webkit_web_view_evaluate_javascript_or_null(in web_view: _, in script: _, length: _, in world_name: _, in source_uri: _, cancellable: null, callback: null, user_data: null): _;
   export function webkit_web_view_execute_editing_command(in web_view: _, in command: _): _;
+  export function webkit_web_view_get_find_controller(in web_view: _): _ { borrowed; }
   export function webkit_web_view_get_settings(in web_view: _): _ { borrowed; }
   export function webkit_web_view_get_uri(in web_view: _): _ { borrowed; }
   export function webkit_web_view_get_zoom_level(in web_view: _): _;
@@ -798,6 +833,7 @@ declare module "gnome.h" {
   }
   export function webkit_web_view_reload(in web_view: _): _;
   export function webkit_web_view_set_background_color(in web_view: _, in rgba: _): _;
+  export function webkit_web_view_set_is_muted(in web_view: _, muted: _): _;
   export function webkit_web_view_set_zoom_level(in web_view: _, zoom_level: _): _;
   export function webkit_web_view_try_close(in web_view: _): _;
 }

@@ -2,6 +2,7 @@
 // click and press does, and the icons following their signals, with no AppKit.
 import { expect } from "std/test";
 import { thread } from "std/thread";
+import { Signal } from "signals";
 import { View } from "../src/mount.zs";
 import { Column, Show, Text } from "../src/view.zs";
 import { ImageSource } from "../src/host.zs";
@@ -167,6 +168,33 @@ test "the Dock's badge and icon follow their signals, the badge is set again aft
   unread.set(5);
   host.runLater();
   expect(log.take()).toEqual("dock menu, none\ndock badge \"\"");
+}
+
+@thread(main)
+test "the bar on the icon follows its signal a hundredth at a time, and goes with its Dock" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const done: Signal<Option<f64>> = rt.signal(Option<f64>.none);
+  app.dock(Dock({ progress: move () => done.get() }));
+  const shows = Array<String>("dock progress");
+  expect(log.takeStarting(in shows)).toEqual("");
+  const steps = Array<f64>(0, 0.25, 0.2501, 1.5, -3);
+  for (const step of steps) {
+    done.set(Option.some(step));
+    host.runLater();
+  }
+  expect(log.takeStarting(in shows)).toEqual("dock progress 0\ndock progress 25\ndock progress 100\ndock progress 0");
+  done.set(Option.none);
+  host.runLater();
+  expect(log.takeStarting(in shows)).toEqual("dock progress -1");
+  done.set(Option.some(0.5));
+  host.runLater();
+  app.dock(Dock({}));
+  done.set(Option.some(0.75));
+  host.runLater();
+  expect(log.takeStarting(in shows)).toEqual("dock progress 50\ndock progress -1");
 }
 
 @thread(main)

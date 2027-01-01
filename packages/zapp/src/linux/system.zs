@@ -58,6 +58,67 @@ export function zapp_clipboard_write(in text: String): i32 {
   return 1;
 }
 
+// The files on the clipboard, which zapp_got then has, each on a line. It waits
+// as zapp_clipboard_read does.
+export function zapp_clipboard_files(): i32 {
+  const display = gnome.gdk_display_get_default();
+  if (display == null) return 0;
+  const clipboard = gnome.gdk_display_get_clipboard(display);
+  let all = desk();
+  all.got = "";
+  all.waits = true;
+  gnome.gdk_clipboard_read_value_async_then(clipboard, gnome.gdk_file_list_get_type(), 0, null, move (source, result) => {
+    let answered = desk();
+    const value = gnome.gdk_clipboard_read_value_finish(source, result, null);
+    if (value != null) answered.got = filesIn(value);
+    answered.waits = false;
+  });
+  while (all.waits) {
+    gnome.g_main_context_iteration(null, 1);
+  }
+  return all.got == "" ? 0 : 1;
+}
+
+// The files in what was copied or dropped, by path, each on a line.
+internal function filesIn(in value: gnome.GValue): String {
+  const list = gnome.g_value_get_boxed(value);
+  if (list == null) return "";
+  const files = gnome.gdk_file_list_get_files(list);
+  let lines = "";
+  let index: u32 = 0;
+  while (true) {
+    const file = gnome.g_slist_nth_data(files, index);
+    if (file == null) break;
+    const path = pathOf(file);
+    if (path != "") lines = lines == "" ? path : `${lines}\n${path}`;
+    index = index + 1;
+  }
+  return lines;
+}
+
+// Puts files there, each path on a line, as the list every desktop reads.
+export function zapp_clipboard_put(in paths: String): i32 {
+  const display = gnome.gdk_display_get_default();
+  if (display == null) return 0;
+  let list = "";
+  const each = paths.split("\n");
+  for (const path of each) {
+    const address = gnome.g_filename_to_uri_or_null(path, "", null);
+    if (address == null) return 0;
+    list = `${list}${String.from(address)}\r\n`;
+  }
+  let bytes = Array<u8>();
+  let index: usize = 0;
+  while (index < list.byteLength) {
+    bytes.push(list.byteAt(index));
+    index = index + 1;
+  }
+  const given = gnome.g_bytes_new(bytes);
+  const files = gnome.gdk_content_provider_new_for_bytes("text/uri-list", given);
+  const clipboard = gnome.gdk_display_get_clipboard(display);
+  return gnome.gdk_clipboard_set_content(clipboard, files);
+}
+
 export function zapp_clipboard_clear(): void {
   const display = gnome.gdk_display_get_default();
   if (display == null) return;

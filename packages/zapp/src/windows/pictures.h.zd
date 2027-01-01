@@ -1,0 +1,8 @@
+declare module "pictures.h" {
+  export function win_picture_take(inout room: _, size: _): _ {
+    project inout space: Slice<u8> { data room; length size; }
+  }
+  export function win_picture_write(in png: _, size: _): _ {
+    project given: Slice<u8> { data png; length size; }
+  }
+}

@@ -24,7 +24,8 @@ const webviewInterfaces = names(`
   ICoreWebView2MoveFocusRequestedEventArgs ICoreWebView2AcceleratorKeyPressedEventArgs
   ICoreWebView2ScriptDialogOpeningEventArgs ICoreWebView2Deferral ICoreWebView2Environment10
   ICoreWebView2ControllerOptions ICoreWebView2_13 ICoreWebView2Profile ICoreWebView2Profile8
-  ICoreWebView2WebResourceResponse
+  ICoreWebView2WebResourceResponse ICoreWebView2_16 ICoreWebView2_28 ICoreWebView2Environment15
+  ICoreWebView2Find ICoreWebView2FindOptions
 `);
 
 const webviewHandlers = names(`
@@ -34,6 +35,8 @@ const webviewHandlers = names(`
   WebResourceRequestedEventHandler MoveFocusRequestedEventHandler FocusChangedEventHandler
   AcceleratorKeyPressedEventHandler ProcessFailedEventHandler ScriptDialogOpeningEventHandler
   DOMContentLoadedEventHandler CallDevToolsProtocolMethodCompletedHandler ExecuteScriptCompletedHandler
+  PrintToPdfCompletedHandler FindStartCompletedHandler FindActiveMatchIndexChangedEventHandler
+  FindMatchCountChangedEventHandler
 `).map((name) => `ICoreWebView2${name}`);
 
 const winrtTypes: Record<string, string> = {
@@ -158,9 +161,9 @@ function webview2(header: string): string {
     return `${type} ${pointer}${name}`;
   };
   const id = (name: string) => {
-    const found = header.match(new RegExp(`MIDL_INTERFACE\\("([0-9a-f-]+)"\\)\\s*\\n\\s*${name} : public`));
+    const found = header.match(new RegExp(`MIDL_INTERFACE\\("([0-9a-fA-F-]+)"\\)\\s*\\n\\s*${name} : public`));
     if (!found) throw new Error(`WebView2.h has no ${name}`);
-    const [a, b, c, d, e] = found[1]!.split("-");
+    const [a, b, c, d, e] = found[1]!.toLowerCase().split("-");
     return `{0x${a}, 0x${b}, 0x${c}, {${(d! + e!).match(/../g)!.map((byte) => `0x${byte}`).join(", ")}}}`;
   };
   const tables = every.map((name) => {

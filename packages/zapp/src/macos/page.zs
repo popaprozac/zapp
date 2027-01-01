@@ -9,7 +9,8 @@ import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { BridgeSession } from "../bridge.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
-import { Color, PageSpec, WebStorage, drawnScript, isClear, scriptBody, startBody, unseen } from "../host.zs";
+import { countMatches, findFromHere, findNothing, matchesIn } from "../find.zs";
+import { Color, PageFind, PageMatches, PageSpec, WebStorage, drawnScript, isClear, scriptBody, startBody, unseen } from "../host.zs";
 import { MoveTarget, PageMove, PageRules, PageStep, bridgeOrigin, originOf } from "../navigation.zs";
 import { PageAnswers, PageHeader, PageRequest, PageResponse, answerHeaders, asksForApp, requestFor, wholeBodies } from "../requests.zs";
 import embedded from "../shared/embedded.h";
@@ -19,6 +20,8 @@ import { Downloads, downloadsFolder } from "./downloads.zs";
 import { PageUI, frameOrigin, openOutside } from "./pageui.zs";
 import { nsColor } from "./color.zs";
 import { dropPageNavigation } from "./menu.zs";
+import { Prints, Saving, printScript } from "./printing.zs";
+import { bytesOf } from "./bytes.zs";
 
 // Dev builds (no --release): a page's menu keeps Reload and adds Inspect
 // Element, Safari's Develop menu can attach, and pages come from the dev
@@ -63,6 +66,7 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
   const rules = new PageRules(spec.asks);
   const controller = configuration.userContentController;
   const webview = makeWebView(in spec, configuration, DEV);
+  const prints = new Prints({ rules: rules });
   let page = new Page({
     view: webview,
     controller: controller,
@@ -73,6 +77,11 @@ internal function openPage(in spec: PageSpec, session: Option<BridgeSession>, se
     whole: whole && !site,
     startScript: copy spec.startScript,
     messages: Option.none,
+    prints: objc.register({
+      add: controller.addScriptMessageHandler(prints, "zappPrint"),
+      remove: controller.removeScriptMessageHandlerForName("zappPrint"),
+    }),
+    saving: Array<Saving>(),
     navigation: Option.none,
     ui: Option.none,
     ended: Option.none,
@@ -184,6 +193,34 @@ function showBehind(page: PageWebView, in color: Color): void {
   run(page);
   let own = page;
   if (!isClear(in color)) own.back(nsColor(in color));
+}
+
+// How a page's sound goes silent, private to WebKit as well.
+@thread(main)
+class Muting {
+  run: @thread(main) (page: WebKit.WKWebView, muted: boolean) => void;
+  life: Option<OnceLifetime<Muting>>;   // its own, as Clearing's
+}
+
+const muting = Once<Muting>();
+
+@thread(main)
+internal function allowMuting(run: @thread(main) (page: WebKit.WKWebView, muted: boolean) => void): void {
+  if (muting.state() == OnceState.initialized) return;
+  const made = new Muting({ run: run, life: Option.none });
+  let kept = made;
+  kept.life = Option.some(muting.initialize(move made));
+}
+
+@thread(main)
+internal function mutePage(page: WebKit.WKWebView, muted: boolean): void {
+  if (muting.state() != OnceState.initialized) {
+    if comptime (DEV) { if (muted) console.error("zapp: this page is still heard: a WebView's muted needs a private API on a Mac. Call allowPageMuting() from zapp/private before the first window."); }
+    return;
+  }
+  const allowed = muting.get();
+  const run = allowed.run;
+  run(page, muted);
 }
 
 // A page's WebView. WebKit's own context menu loses Back/Forward, which would
@@ -325,6 +362,8 @@ internal class Page {
   whole: boolean;              // needs wholeBodies
   startScript: Option<String>;
   messages: Option<objc.Registration>;
+  prints: objc.Registration;
+  saving: Array<Saving>;       // the PDFs being written
   navigation: Option<objc.Adapter<WebKit.WKNavigationDelegate>>;
   ui: Option<objc.Adapter<WebKit.WKUIDelegate>>;
   ended: Option<@thread(main) () => void>;   // the app's onProcessEnded, in place of loading again
@@ -400,6 +439,7 @@ internal class Page {
   // newer.
   function refresh(): void {
     this.controller.removeAllUserScripts();
+    this.controller.addUserScript(documentStart(copy printScript));
     if (!sameCovered(this.covered, Covered())) this.controller.addUserScript(documentStart(coveredScript(this.covered)));
     match (in this.devScript) {
       some(source) => this.controller.addUserScript(documentStart(copy source));
@@ -414,6 +454,47 @@ internal class Page {
       some(script) => this.controller.addUserScript(documentStart(startBody(in script)));
       none => {}
     }
+  }
+
+  // Has WebKit go to the next match, in the selection's place, and count where
+  // that is: it only says whether it found one.
+  function find(in text: String, step: PageFind, done: @thread(main) (found: PageMatches) => void): void {
+    const page = this.view;
+    if (text == "") {
+      const ends = copy findNothing;
+      apart(page, in ends, move (in said: String): void => done(PageMatches()));
+      return;
+    }
+    const wanted = copy text;
+    const how = WebKit.WKFindConfiguration.alloc().init();
+    how.backwards = step == PageFind.previous;
+    const go: @thread(main) (in said: String) => void = move (in said: String): void => {
+      const sought = copy wanted;
+      page.findString(copy wanted, withConfiguration: how, completionHandler: move (result: WebKit.WKFindResult): void => {
+        if (!result.matchFound) {
+          done(PageMatches());
+          return;
+        }
+        const counts = countMatches(in sought);
+        apart(page, in counts, move (in said: String): void => done(matchesIn(in said)));
+      });
+    };
+    if (step == PageFind.text) {
+      const starts = copy findFromHere;
+      apart(page, in starts, go);
+    } else go("");
+  }
+
+  // Keeps who waits for a PDF until it's written. A page that goes lets go.
+  function saves(inout this, done: @thread(main) (in trouble: String) => void): Saving {
+    let left = Array<Saving>();
+    for (const one of this.saving) {
+      if (!one.over) left.push(one);
+    }
+    const saving = new Saving({ done: done, over: false });
+    left.push(saving);
+    this.saving = left;
+    return saving;
   }
 
   // Tells the page what the window's buttons are over, when that changed.
@@ -444,6 +525,20 @@ internal class Page {
       none => {}
     }
   }
+}
+
+// Runs `script` as a function's body out of the page's own scripts' sight, and
+// gives the text it returned, "" for none.
+@thread(main)
+internal function apart(page: WebKit.WKWebView, in script: String, done: @thread(main) (in said: String) => void): void {
+  page.callAsyncJavaScript(copy script, arguments: null, inFrame: null, inContentWorld: WebKit.WKContentWorld.worldWithName("zapp"), completionHandler: move (result, error): void => {
+    if (result instanceof WebKit.NSString) {
+      const text: String = result;
+      done(in text);
+      return;
+    }
+    done("");
+  });
 }
 
 @thread(main)
@@ -747,13 +842,7 @@ function requestOf(in task: WebKit.WKURLSchemeTask, url: WebKit.NSURL): PageRequ
   if (named != null) method = named;
   let body = Array<u8>();
   const sent = asked.HTTPBody;
-  if (sent != null) {
-    let index: usize = 0;
-    while (index < usize(sent.length)) {
-      body.push(byteIn(sent, index));
-      index = index + 1;
-    }
-  }
+  if (sent != null) body = bytesOf(sent);
   const address = addressOf(url);
   return requestFor(in address, method, headers, body);
 }
@@ -772,12 +861,6 @@ function isCutOff(in task: WebKit.WKURLSchemeTask, in request: PageRequest): boo
     }
     none => return false;
   }
-}
-
-// Z imports no way to read an NSData's bytes: each takes or gives a bare pointer.
-@raw(objc)
-function byteIn(data: WebKit.NSData, index: usize): u8 {
-  return ((const uint8_t *)data.bytes)[index];
 }
 
 @thread(main)

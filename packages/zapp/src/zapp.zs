@@ -59,6 +59,7 @@ export {
   Pressable,
   Progress,
   ProgressKind,
+  PrintError,
   Row,
   ScriptError,
   Scroll,
@@ -104,6 +105,7 @@ export {
   KeyPress,
   MacMaterial,
   Materials,
+  PageMatches,
   PopoverEdge,
   Rgb,
   Shadow,
@@ -581,6 +583,7 @@ export class App {
   private waitingClicks: Array<NotificationClick>;   // clicked before there was a handler
   private trayState: Option<TrayState>;
   private dockOwner: Option<Owner>;        // the Dock's effects
+  private dockBar: DockBar;                // and the bar it shows
   private askingToQuit: boolean;           // a quit is waiting on the windows' answers
   private globals: Array<GlobalShortcut>;  // the last globalShortcuts, by the host's index
   private active: Signal<boolean>;         // the app is in front, for appActive()
@@ -630,6 +633,7 @@ export class App {
     this.waitingClicks = Array<NotificationClick>();
     this.trayState = Option.none;
     this.dockOwner = Option.none;
+    this.dockBar = new DockBar({ percent: -1 });
     this.askingToQuit = false;
     this.globals = Array<GlobalShortcut>();
     this.active = rt.signal(this.host.isActive());
@@ -1051,10 +1055,25 @@ export class App {
     const quits = weak this;
     this.host.setDockMenu(in dock.menu, move (): void => settleApp(in settles), move (): void => quitApp(in quits));
     if (!hasBadge(in dock)) this.host.setDockBadge("");   // a badge an earlier Dock set
+    match (dock.progress) {
+      some(read) => {}
+      none => this.progressDock(this.dockBar, -1);
+    }
     // One effect for both, so the badge is set again after each show: macOS
     // clears it when the icon comes back.
     let effects = Array<@thread(main) () => void throws NotReady>();
     effects.push(dockEffect(weak this, dock.shown, dock.badge));
+    match (dock.progress) {
+      some(read) => {
+        const shows = weak this;
+        const bar = this.dockBar;
+        effects.push(move (): void => {
+          const done = percentOf(try read());
+          dockProgressApp(in shows, bar, done);
+        });
+      }
+      none => {}
+    }
     const reads = weak this;
     effects.push(move (): void => dockMenuApp(in reads));
     const running = new DockEffects({ items: effects });
@@ -1102,6 +1121,11 @@ export class App {
 
   internal function badgeDock(in label: String): void {
     this.host.setDockBadge(in label);
+  }
+
+  internal function progressDock(bar: DockBar, percent: i32): void {
+    let shown = bar;
+    if (shown.shows(percent)) this.host.setDockProgress(percent);
   }
 
   internal function readDockMenu(): void {
@@ -1829,6 +1853,37 @@ function dockBadgeApp(in link: Weak<App>, in label: String): void {
     success(app) => app.badgeDock(in label);
     failure(error) => {}
   }
+}
+
+@thread(main)
+function dockProgressApp(in link: Weak<App>, bar: DockBar, percent: i32): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => app.progressDock(bar, percent);
+    failure(error) => {}
+  }
+}
+
+// The bar on the app's icon, 0 to 100, or -1 for none. Apart from the App, whose
+// dock() is still running when the first percent comes.
+@thread(main)
+class DockBar {
+  percent: i32;
+
+  // Whether that's a change: a download says how far it is far more often.
+  function shows(inout this, percent: i32): boolean {
+    if (percent == this.percent) return false;
+    this.percent = percent;
+    return true;
+  }
+}
+
+// What a Dock's `progress` gives as the host takes it: 0 to 100, or -1 for no bar.
+function percentOf(done: Option<f64>): i32 {
+  return match (done) {
+    some(part) => part >= 1 ? 100 : part > 0 ? i32(math.floor(part * 100)) : 0;   // not a number is 0
+    none => -1;
+  };
 }
 
 @thread(main)

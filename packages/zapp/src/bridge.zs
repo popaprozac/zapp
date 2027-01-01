@@ -315,7 +315,7 @@ function bridgeFailure(code: String, message: String): String {
 }
 
 // `text` as a JSON string literal.
-function quote(text: String): String {
+internal function quote(text: String): String {
   const wire = Wire<String>({ value: text });
   const encoded = attempt json.encode(in wire);
   return match (encoded) {

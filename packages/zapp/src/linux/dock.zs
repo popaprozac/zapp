@@ -22,6 +22,14 @@ export function zapp_badge(in shown: String, in label: String): void {
   update();
 }
 
+// A bar over it: 0 to 100, or -1 for none.
+export function zapp_progress(percent: i32): void {
+  let icon = desk().icon;
+  if (icon.percent == percent) return;
+  icon.percent = percent;
+  update();
+}
+
 export function zapp_icon_menu(menu: i32, in list: String): void {
   const icon = desk().icon;
   let served = icon.menu;
@@ -50,5 +58,5 @@ function update(): void {
   }
   const file = `application://${app}.desktop`;
   const counted = icon.badge != "";
-  emit(in connection, PLACE, ENTRY, "Update", `(${quoted(in file)}, {'count': <int64 ${counted ? copy icon.badge : "0"}>, 'count-visible': <${counted}>, 'quicklist': <'${icon.menu.menu == 0 ? "" : MENU_PLACE}'>})`);
+  emit(in connection, PLACE, ENTRY, "Update", `(${quoted(in file)}, {'count': <int64 ${counted ? copy icon.badge : "0"}>, 'count-visible': <${counted}>, 'progress': <double ${f64(icon.percent) / 100}>, 'progress-visible': <${icon.percent >= 0}>, 'quicklist': <'${icon.menu.menu == 0 ? "" : MENU_PLACE}'>})`);
 }

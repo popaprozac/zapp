@@ -11,6 +11,7 @@ import WebKit from "WebKit/WebKit.h";
 import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
 import { Folder, NotificationClick } from "../platform.zs";
 import { Menu, Shortcut } from "../menu.zs";
+import { showProgress } from "./dockbar.zs";
 import { addFontFile } from "./font.zs";
 import { HotKeys } from "./hotkey.zs";
 import { launchedAtLogin, opensAtLogin, setOpensAtLogin } from "./login.zs";
@@ -267,6 +268,10 @@ export class MacHost implements Host {
       tile.badgeLabel = copy label;
     }
     tile.display();   // an app that started with no Dock icon shows the label only then
+  }
+
+  function setDockProgress(percent: i32): void {
+    showProgress(percent);
   }
 
   // AppKit asks the delegate for it each time the Dock opens the menu.

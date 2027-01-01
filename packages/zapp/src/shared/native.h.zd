@@ -64,6 +64,7 @@ declare module "native.h" {
     borrowed;
   }
   export function zapp_clipboard_write(in text: _): _;
+  export function zapp_clipboard_put(in paths: _): _;
   export function zapp_exists(in path: _): _;
   export function zapp_open_path(in path: _): _;
   export function zapp_reveal(in path: _): _;

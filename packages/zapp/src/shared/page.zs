@@ -20,7 +20,7 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { actOnPage, answerOf, answerPage, askedBody, askedRequest, askOf, askPage, forwardPage, holdRequest, openPage, postScript, respondPage, runInPage, serverUrl, setPageStart, showInPage, takeRequest } from "./system.zs";
+import { actOnPage, answerOf, answerPage, askedBody, askedRequest, askOf, askPage, forwardPage, holdRequest, openPage, postScript, respondPage, runInPage, serverUrl, setPageStart, showInPage, takeRequest, writePage } from "./system.zs";
 
 const DEV = !build.release;
 
@@ -46,9 +46,30 @@ struct Asked {
   done: @thread(main) (answer: ScriptAnswer) => void;
 }
 
+struct Saving {
+  number: i32;
+  done: @thread(main) (in trouble: String) => void;
+}
+
+// Writes the page to `path` for who waits under `number`.
+@thread(main)
+internal function writeToFile(page: SharedPage, in path: String, number: i32): void {
+  const link = weak page;
+  writePage(page.window, i32(page.view), in path, move (in trouble: String): void => {
+    const upgraded = attempt link.upgrade();
+    match (upgraded) {
+      success(live) => {
+        let own = live;
+        own.saved(number, in trouble);
+      }
+      failure(error) => {}
+    }
+  });
+}
+
 @thread(main)
 internal class SharedPage {
-  private window: i32;
+  readonly window: i32;
   view: usize;
   private files: PageFiles;
   private rules: PageRules;
@@ -58,6 +79,7 @@ internal class SharedPage {
   private settle: @thread(main) () => void;
   private asked: Array<Asked>;
   private asks: i32;
+  private saving: Array<Saving>;   // PDFs; a page that goes lets go of who waits
   private covered: Covered;   // by the window's buttons, as the page was told
   ended: Option<@thread(main) () => void>;   // in place of loading it again
   loaded: Option<@thread(main) () => void>;
@@ -71,6 +93,7 @@ internal class SharedPage {
     this.settle = settle;
     this.asked = Array<Asked>();
     this.asks = 0;
+    this.saving = Array<Saving>();
     this.covered = Covered();
     this.ended = Option.none;
     this.loaded = Option.none;
@@ -251,6 +274,7 @@ internal class SharedPage {
       reload => names.ZAPP_RELOADS;
       back => names.ZAPP_GOES_BACK;
       forward => names.ZAPP_GOES_ON;
+      print => names.ZAPP_PRINTS;
     };
     actOnPage(this.window, i32(this.view), what);
   }
@@ -266,6 +290,23 @@ internal class SharedPage {
       }
       none => done(ScriptAnswer.failed("The script isn't valid text."));
     }
+  }
+
+  // Keeps who waits for a PDF, and gives the number to tell it by.
+  function saves(inout this, done: @thread(main) (in trouble: String) => void): i32 {
+    this.asks = this.asks + 1;
+    this.saving.push(Saving({ number: this.asks, done: done }));
+    return this.asks;
+  }
+
+  function saved(inout this, number: i32, in trouble: String): void {
+    let left = Array<Saving>();
+    for (const one of this.saving) {
+      const done = one.done;
+      if (one.number == number) done(in trouble);
+      else left.push(copy one);
+    }
+    this.saving = left;
   }
 
   function answered(inout this, number: i32, in text: String): void {
@@ -327,6 +368,7 @@ internal class SharedPage {
       const done = one.done;
       done(ScriptAnswer.failed("The page closed."));
     }
+    this.saving = Array<Saving>();
     this.answers = Option.none;   // what it hasn't answered stops
     this.ended = Option.none;
     this.loaded = Option.none;

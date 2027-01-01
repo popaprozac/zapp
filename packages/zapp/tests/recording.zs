@@ -6,7 +6,7 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, NativeTray, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, NativeTray, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -314,6 +314,11 @@ export class RecordingHost implements Host {
   function setDockBadge(in label: String): void {
     let log = this.log;
     log.add(`dock badge "${label}"`);
+  }
+
+  function setDockProgress(percent: i32): void {
+    let log = this.log;
+    log.add(`dock progress ${percent}`);
   }
 
   function addRecentFile(in path: String): void {
@@ -670,6 +675,7 @@ class Shown {
   state: WindowState;
   focus: Option<usize>;      // the view with keyboard focus
   search: Option<usize>;     // or the toolbar's search field, by its slot
+  found: Option<@thread(main) (found: PageMatches) => void>;   // who waits for a find
   position: Position;           // the window's top-left corner
   screen: u32;               // the Screen it's on
   scale: f32;                // and that one's scale
@@ -722,6 +728,7 @@ export class RecordingWindow implements NativeWindow {
       state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
       focus: Option.none,
       search: Option.none,
+      found: Option.none,
       position: Position({ x: 0, y: 0 }),
       screen: 1,
       cut: Array<usize>(),
@@ -1680,8 +1687,43 @@ export class RecordingWindow implements NativeWindow {
       reload => "reload";
       back => "back";
       forward => "forward";
+      print => "print";
     };
     this.record(`page ${view.index} ${name}`);
+  }
+
+  // Answers once answerFind says so, as a page takes a while.
+  function findInPage(view: ViewId, in text: String, step: PageFind, done: @thread(main) (found: PageMatches) => void): void {
+    const way = match (step) {
+      text => "find";
+      next => "next";
+      previous => "previous";
+    };
+    this.record(`${way} ${view.index}: ${text}`);
+    let shown = this.shown;
+    shown.found = Option.some(done);
+  }
+
+  // As the page having found the text, at `at` of `count` matches.
+  function answerFind(at: i32, count: i32): void {
+    let shown = this.shown;
+    const waits = shown.found;
+    shown.found = Option.none;
+    match (waits) {
+      some(done) => done(PageMatches({ at: at, count: count }));
+      none => this.record("no find waits");
+    }
+  }
+
+  // A path that starts with "/gone" can't be written.
+  function savePage(view: ViewId, in path: String, done: @thread(main) (in trouble: String) => void): void {
+    this.record(`save ${view.index}: ${path}`);
+    const trouble = path.startsWith("/gone") ? "There's no such folder." : "";
+    done(in trouble);
+  }
+
+  function setPageMuted(view: ViewId, muted: boolean): void {
+    this.record(`muted ${view.index} = ${muted}`);
   }
 
   // Answers at once: a script that starts with "throw " fails with the rest,

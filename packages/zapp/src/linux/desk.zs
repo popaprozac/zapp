@@ -6,6 +6,7 @@
 import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { TextBuffer } from "std/text";
+import { PageMatches } from "../host.zs";
 import names from "../shared/names.h";
 import gnome from "./gnome.h";
 
@@ -60,6 +61,14 @@ internal class LinuxPage {
   trouble: String;                   // why what it loads failed, or ""
   stopped: boolean;                  // or it was stopped, or went elsewhere
   wants: boolean;                    // the focus, once it shows
+  finds: boolean;                    // it hears what WebKit finds
+  sought: String;                    // what it's looking for
+  finding: Option<LinuxFind>;        // and who waits for that
+}
+
+internal struct LinuxFind {
+  text: String;
+  done: @thread(main) (found: PageMatches) => void;
 }
 
 // A row GTK has made for a list. It shows one of the list's rows at a time.
@@ -121,6 +130,7 @@ internal class LinuxServed {
 internal class LinuxIcon {
   readonly menu: LinuxServed;
   badge: String;                       // a number, or ""
+  percent: i32;                        // its bar, or -1
   told: boolean;                       // the desktop has heard of either
 }
 
@@ -239,7 +249,7 @@ internal function openDesk(): void {
   const loop = gnome.g_main_loop_new(null, 0);
   const sheet = gnome.gtk_css_provider_new();
   const tray = new LinuxTray({ connection: Option.none, shown: false, menu: new LinuxServed({ menu: 0, opens: true, changes: 1, marks: true }), icon: "", drawn: false, source: "", named: false, follows: false, tip: "", title: "" });
-  const icon = new LinuxIcon({ menu: new LinuxServed({ menu: 0, opens: false, changes: 1, marks: false }), badge: "", told: false });
+  const icon = new LinuxIcon({ menu: new LinuxServed({ menu: 0, opens: false, changes: 1, marks: false }), badge: "", percent: -1, told: false });
   const made = new Desk({ windows: Array<Option<LinuxWindow>>(Option.none), listener: Option.none, told: "", number: 0, place: 0, time: 0, got: "", rows: Array<Option<LinuxRow>>(), waiting: Array<i32>(), filling: -1, dragged: -1, menus: Array<Option<LinuxMenu>>(Option.none), bar: 0, showing: Option.none, popped: 0, picked: -1, waits: false, dialog: Option.none, dialogs: 0, stores: Array<Store>(), request: Option.none, server: Option.none, quiet: 0, loop: loop, sheet: sheet, rules: Array<String>(), accent: "", said: Array<String>(), token: "", begun: false, coming: Array<i32>(), bus: Option.none, system: Option.none, lock: Option.none, notices: Array<Notice>(), hears: false, portal: false, globals: Array<Global>(), sessions: 0, session: "", asked: "", client: "", leaves: 0, leaving: false, tray: tray, icon: icon, life: Option.none });
   let kept = made;
   kept.life = Option.some(root.initialize(move made));

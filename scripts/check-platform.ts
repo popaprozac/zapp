@@ -23,6 +23,7 @@ const allowed = (path: string) =>
 // in a private.zs, off until the app turns it on.
 const privateApis = [
   { code: 'forKey: "drawsBackground"', name: "drawsBackground", files: ["macos/private.zs"] },
+  { code: 'forKey: "pageMuted"', name: "pageMuted", files: ["macos/private.zs"] },
   { code: "developerExtrasEnabled", name: "developerExtrasEnabled", files: ["macos/page.zs"] },
   { code: "MAKEINTRESOURCEA(135)", name: "uxtheme", files: ["windows/classic.h"] },
   { code: "StartupApproved", name: "StartupApproved", files: ["windows/login.zs", "windows/setup.h"] },

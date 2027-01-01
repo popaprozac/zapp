@@ -56,6 +56,54 @@ static wchar_t *win_path(const char *path) {
   free(wide);
   return full;
 }
+// The files on the clipboard, which zapp_got then has, each on a line.
+static inline int32_t zapp_clipboard_files(void) {
+  if (!win_clipboard_open()) return 0;
+  HDROP held = GetClipboardData(CF_HDROP);
+  UINT count = held ? DragQueryFileW(held, 0xffffffff, NULL, 0) : 0;
+  size_t length = 1;
+  for (UINT i = 0; i < count; i++) length += DragQueryFileW(held, i, NULL, 0) + 1;
+  wchar_t *lines = calloc(length, sizeof *lines), *to = lines;
+  for (UINT i = 0; i < count; i++) {
+    if (i) *to++ = L'\n';
+    to += DragQueryFileW(held, i, to, (UINT)(lines + length - to));
+  }
+  CloseClipboard();
+  win_reads(lines);
+  free(lines);
+  return (int32_t)count;
+}
+// Puts files there, as Explorer does.
+static inline int32_t zapp_clipboard_put(const char *paths) {
+  char *each = _strdup(paths), *end;
+  DROPFILES about = { .pFiles = sizeof about, .fWide = TRUE };
+  size_t size = sizeof about;
+  BYTE *all = malloc(size);
+  memcpy(all, &about, size);
+  for (char *at = each; at; at = end) {
+    end = strchr(at, '\n');
+    if (end) *end++ = 0;
+    wchar_t *full = win_path(at);
+    size_t more = (wcslen(full) + 1) * sizeof *full;
+    all = realloc(all, size + more);
+    memcpy(all + size, full, more);
+    size += more;
+    free(full);
+  }
+  free(each);
+  HGLOBAL held = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size + sizeof(wchar_t));   // another zero ends the list
+  bool wrote = false;
+  if (held && win_clipboard_open()) {
+    memcpy(GlobalLock(held), all, size);
+    GlobalUnlock(held);
+    EmptyClipboard();
+    wrote = SetClipboardData(CF_HDROP, held) != NULL;
+    CloseClipboard();
+  }
+  if (!wrote) GlobalFree(held);
+  free(all);
+  return wrote;
+}
 static inline int32_t zapp_exists(const char *path) {
   wchar_t *full = win_path(path);
   DWORD found = GetFileAttributesW(full);

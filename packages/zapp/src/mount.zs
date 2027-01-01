@@ -1904,6 +1904,10 @@ export class WindowTree {
     this.bindProp(zoom, move (tree: WindowTree, value: f64): void => tree.native.setPageZoom(view, value));
   }
 
+  function bindPageMuted(inout this, view: ViewId, muted: @thread(main) () => boolean throws NotReady): void {
+    this.bindProp(muted, move (tree: WindowTree, value: boolean): void => tree.native.setPageMuted(view, value));
+  }
+
   // Shows each list of options in a choice, with the signal's selection;
   // new options remeasure it.
   function bindChoice(inout this, view: ViewId, node: Node, options: @thread(main) () => Array<String> throws NotReady, selection: Signal<usize>): void {

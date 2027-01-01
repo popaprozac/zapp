@@ -9,14 +9,14 @@ import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { MenuItem, Shortcut, keyOf } from "../menu.zs";
 import { MoveTarget } from "../navigation.zs";
 import { columnWidths, dragColumn } from "../columns.zs";
 import { dragPane, paneWidths } from "../split.zs";
 import { Covered, coveredPart } from "../titlebar.zs";
 import { isAdaptive } from "./color.zs";
-import { linesOf } from "./files.zs";
+import { imagePlace, linesOf } from "./files.zs";
 import { modifiersOf } from "./keys.zs";
 import { ContextMenu, SharedMenu } from "./menu.zs";
 import names from "./names.h";
@@ -24,8 +24,8 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { SharedPage } from "./page.zs";
-import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, dividerLook, eventText, fieldLook, fontFamily, headerHeight, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, plainTint, resourceFolder, rowLook, setBehind, setThrough, shadowRise, sidebarIcon, textLook, zoomPage } from "./system.zs";
+import { SharedPage, writeToFile } from "./page.zs";
+import { backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, dividerLook, eventText, fieldLook, fontFamily, headerHeight, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, lookInPage, mutePage, plainTint, resourceFolder, rowLook, setBehind, setThrough, shadowRise, sidebarIcon, textLook, zoomPage } from "./system.zs";
 
 function isPressable(kind: i32): boolean {
   return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH || kind == names.ZAPP_PRESS_OPENS || kind == names.ZAPP_PRESS_ARROW;
@@ -1548,7 +1548,8 @@ export class SharedWindow implements NativeWindow {
         let shown = this.views[view.index];
         shown.text = "";   // a button's title, which the image replaces
         if (native.zapp_image(this.window, i32(view.index), path) != 0) return true;
-        console.log(`No image Zapp can read at ${resourceFolder()}/${path}, so it shows nothing`);
+        const folder = resourceFolder();
+        console.log(`No image Zapp can read at ${imagePlace(in path, in folder)}, so it shows nothing`);
         return false;
       }
       _ => return false;
@@ -2525,6 +2526,23 @@ export class SharedWindow implements NativeWindow {
       return;
     }
     done(ScriptAnswer.failed("The page closed."));
+  }
+
+  function findInPage(view: ViewId, in text: String, step: PageFind, done: @thread(main) (found: PageMatches) => void): void {
+    lookInPage(this.window, i32(view.index), in text, step, done);
+  }
+
+  function savePage(view: ViewId, in path: String, done: @thread(main) (in trouble: String) => void): void {
+    for (const page of this.pages) {
+      if (page.view != view.index) continue;
+      let asked = page;
+      const number = asked.saves(done);
+      writeToFile(page, in path, number);
+    }
+  }
+
+  function setPageMuted(view: ViewId, muted: boolean): void {
+    mutePage(this.window, i32(view.index), muted);
   }
 
   function setProcessEnded(inout this, view: ViewId, ended: @thread(main) () => void): void {

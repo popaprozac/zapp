@@ -10,7 +10,8 @@ import { thread } from "std/thread";
 import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Direction, Style } from "layout";
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
-import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, KeyPress, PageAction, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowColumn, RowMove, RowSelection, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, TreePlace, ViewId, WebStorage } from "./host.zs";
+import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, KeyPress, PageAction, PageFind, PageMatches, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowColumn, RowMove, RowSelection, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, TreePlace, ViewId, WebStorage } from "./host.zs";
+import { Searches, giveUp, search } from "./find.zs";
 import { Key, MenuItem } from "./menu.zs";
 import { Drag } from "./drag.zs";
 import { mostSpeed } from "./motion.zs";
@@ -3378,6 +3379,9 @@ export struct WebView implements View {
   inspectable: boolean = false;    // Safari's Web Inspector may attach (Develop menu); macOS 13.3+
   zoom: @thread(main) () => f64 throws NotReady = () => 1;   // page zoom, like View > Zoom In in Safari
   pinchToZoom: boolean = false;    // a trackpad pinch magnifies the page
+  // The page's sound plays on unheard. A Mac does this only through a private
+  // API: until the app calls allowPageMuting() from zapp/private, it's heard.
+  muted?: @thread(main) () => boolean throws NotReady;
   underPageColor?: Color;          // past the page's edges when it scrolls beyond them; else the page's background
   // What shows where the page paints nothing: Color.clear is what's behind it,
   // on Windows the window's own `background` and no other view. A Mac does this
@@ -3387,7 +3391,7 @@ export struct WebView implements View {
   userAgent?: String;              // replaces WebKit's user agent
   userAgentSuffix?: String;        // added to the end of WebKit's: "MyApp/1.0"
   storage: WebStorage = WebStorage.shared;   // cookies, localStorage, IndexedDB and cache; set when it's made
-  ref?: WebViewRef;                // reload, back, forward and scripts, from native code
+  ref?: WebViewRef;                // reload, back, forward, scripts, find and print, from native code
   // Runs each time the page has loaded and drawn; then Zapp settles. A page
   // that can't start or load, and never has, fails as a read in it would: an
   // Errored around it shows its fallback, whose retry() loads it again.
@@ -3419,6 +3423,10 @@ export struct WebView implements View {
     const page = tree.native.addWebView(parent, in spec, session, settle);
     const node = tree.leaf(page, measureNothing(), this.style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     tree.bindPageZoom(page, this.zoom);
+    match (this.muted) {
+      some(read) => tree.bindPageMuted(page, read);
+      none => {}
+    }
     tree.bindFocus(page, this.focused);
     tree.paged = true;
     this.followLoads(inout tree, page);
@@ -3516,31 +3524,51 @@ export struct ScriptError {
   message: String;
 }
 
+// Why a page couldn't be saved as a PDF.
+export struct PrintError {
+  message: String;
+}
+
 // A handle for acting on a WebView's page: make one, pass it as WebView.ref,
 // and call it from callbacks. While no WebView holds it, before it shows,
-// after it goes or after its window closes, its calls do nothing and
-// evaluate throws. A ref given to two WebViews acts on the last one shown.
+// after it goes or after its window closes, its calls do nothing, a find has no
+// matches, and evaluate and savePDF throw. A ref given to two WebViews acts on
+// the last one shown.
 @thread(main)
 export class WebViewRef {
   private tree: Option<Weak<WindowTree>>;
   private page: ViewId;
   private binding: usize;   // which mount bound it, so an older one's cleanup leaves a newer one
+  private searches: Searches;
 
   constructor() {
     this.tree = Option.none;
     this.page = ViewId({ index: 0 });
     this.binding = 0;
+    this.searches = new Searches(Option.none);
   }
 
   internal function bind(inout this, tree: WindowTree, page: ViewId): usize {
     this.tree = Option.some(weak tree);
     this.page = page;
     this.binding = this.binding + 1;
+    const link = weak tree;
+    giveUp(this.searches);
+    this.searches = new Searches(Option.some(move (in text: String, step: PageFind, done: @thread(main) (found: PageMatches) => void): void => {
+      const upgraded = attempt link.upgrade();
+      match (upgraded) {
+        success(window) => window.native.findInPage(page, in text, step, done);
+        failure(error) => {}
+      }
+    }));
     return this.binding;
   }
 
   internal function unbind(inout this, binding: usize): void {
-    if (binding == this.binding) this.tree = Option.none;
+    if (binding != this.binding) return;
+    this.tree = Option.none;
+    giveUp(this.searches);
+    this.searches = new Searches(Option.none);
   }
 
   function reload(): void {
@@ -3554,6 +3582,51 @@ export class WebViewRef {
 
   function goForward(): void {
     this.act(PageAction.forward);
+  }
+
+  // Shows the system's print dialog for the page.
+  function print(): void {
+    this.act(PageAction.print);
+  }
+
+  // Writes the page to the file at `path` as a PDF, in pages as on paper, over
+  // what's there.
+  async function savePDF(path: String): void throws PrintError {
+    const { sender, receiver } = Channel<String>.oneshot();
+    if (!this.save(in path, sender)) throw PrintError({ message: "No page is showing." });
+    const got = await receiver.receive();
+    match (got) {
+      some(trouble) => if (trouble != "") throw PrintError({ message: trouble });
+      none => throw PrintError({ message: "The page went before it was saved." });
+    }
+  }
+
+  // Finds `text` in the page, whatever its case, marks it and scrolls to it. It
+  // stays at the match it's at while that still fits, as when the user types
+  // another letter, and "" ends the find. The keyboard stays where it is.
+  // Windows and Linux mark every match, a Mac the one it's at.
+  async function find(text: String): PageMatches {
+    return await this.seek(move text, PageFind.text);
+  }
+
+  // The match after or before this one, with the last find's text. After the
+  // last match comes the first.
+  async function findNext(): PageMatches {
+    const text = this.searches.lastText();
+    return await this.seek(text, PageFind.next);
+  }
+
+  async function findPrevious(): PageMatches {
+    const text = this.searches.lastText();
+    return await this.seek(text, PageFind.previous);
+  }
+
+  // Ends the find, and takes its marks off the page.
+  function stopFinding(): void {
+    const searches = this.searches;
+    let all = searches;
+    all.add("", PageFind.text, (found: PageMatches): void => {});
+    search(searches);
   }
 
   // Runs `script` in the page, with the page's own globals, as the body of an
@@ -3572,6 +3645,44 @@ export class WebViewRef {
         }
       }
       none => throw ScriptError({ message: "The page went before it answered." });
+    }
+  }
+
+  private async function seek(text: String, step: PageFind): PageMatches {
+    const { sender, receiver } = Channel<PageMatches>.oneshot();
+    const searches = this.searches;
+    let all = searches;
+    all.add(text, step, move (found: PageMatches): void => {
+      const sent = attempt sender.send(copy found);
+      match (sent) {
+        success => {}
+        failure(_) => {}   // nobody waits: the call was cancelled
+      }
+    });
+    search(searches);
+    const got = await receiver.receive();
+    return got ?? PageMatches();
+  }
+
+  private function save(in path: String, sender: OneshotSender<String>): boolean {
+    match (in this.tree) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(tree) => {
+            tree.native.savePage(this.page, in path, move (in trouble: String): void => {
+              const sent = attempt sender.send(copy trouble);
+              match (sent) {
+                success => {}
+                failure(_) => {}
+              }
+            });
+            return true;
+          }
+          failure(error) => return false;
+        }
+      }
+      none => return false;
     }
   }
 

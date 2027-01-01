@@ -132,6 +132,7 @@ void zapp_listen_sleep(void);
 
 // The app's icon in the taskbar or the desktop's dock.
 void zapp_badge(const char *shown, const char *label);   // what badgeText made of `label`; "" for none
+void zapp_progress(int32_t percent);                      // a bar: 0 to 100, or -1 for none
 // Its menu, or 0; again after each change. `list` is that menu as listed.zs
 // makes it, for a system that keeps it and tells ZAPP_LISTED.
 void zapp_icon_menu(int32_t menu, const char *list);
@@ -158,6 +159,8 @@ const char *zapp_app_version(void);
 const char *zapp_data_folder(void);   // Windows: where the app keeps its files
 int32_t zapp_clipboard_read(void);
 int32_t zapp_clipboard_write(const char *text);
+int32_t zapp_clipboard_files(void);                       // zapp_got has their paths, each on a line; 0 for none
+int32_t zapp_clipboard_put(const char *paths);            // files: each path on a line
 void zapp_clipboard_clear(void);
 int32_t zapp_exists(const char *path);
 int32_t zapp_open_path(const char *path);

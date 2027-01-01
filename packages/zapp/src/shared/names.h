@@ -125,7 +125,7 @@ enum { ZAPP_MINIMIZED = 1, ZAPP_ZOOMED = 2, ZAPP_FOCUSED = 4, ZAPP_FULL = 8 };
 enum { ZAPP_LEADS = 1, ZAPP_STARTS, ZAPP_ENDS };
 
 // What zapp_page_act does.
-enum { ZAPP_RELOADS = 1, ZAPP_GOES_BACK, ZAPP_GOES_ON };
+enum { ZAPP_RELOADS = 1, ZAPP_GOES_BACK, ZAPP_GOES_ON, ZAPP_PRINTS };
 
 // What a window has at its top, for zapp_title_bar: a title bar, its buttons
 // over the content, or nothing.

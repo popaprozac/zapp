@@ -9,7 +9,7 @@ import gnome from "./gnome.h";
 import { askMenu, modifiersFrom } from "./menus.zs";
 import { dropPage, hideLayer } from "./pages.zs";
 import { changeRows, fillRow, isList, leaveRow, makeList, makeTable, modelOf, nameRow, selectRows, setLevel, setTall, setTitle } from "./rows.zs";
-import { pathOf } from "./system.zs";
+import { filesIn } from "./system.zs";
 import { canvas, hearKeys, measure, whole } from "./windows.zs";
 
 function pressed(window: i32, view: i32): void {
@@ -332,18 +332,7 @@ function drop(window: i32, view: i32): gnome.GObject {
   gnome.gtk_drop_target_on_leave(target, move (self) => picked(window, view, 0));
   gnome.gtk_drop_target_on_drop(target, move (self, value, x, y) => {
     picked(window, view, 0);
-    const dropped = gnome.g_value_get_boxed(value);
-    if (dropped == null) return 0;
-    const files = gnome.gdk_file_list_get_files(dropped);
-    let lines = "";
-    let index: u32 = 0;
-    while (true) {
-      const file = gnome.g_slist_nth_data(files, index);
-      if (file == null) break;
-      const path = pathOf(file);
-      if (path != "") lines = lines == "" ? path : `${lines}\n${path}`;
-      index = index + 1;
-    }
+    const lines = filesIn(value);
     if (lines != "") tell(names.ZAPP_FILES, window, view, lines);
     return 1;
   });

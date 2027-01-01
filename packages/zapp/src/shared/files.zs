@@ -1,6 +1,6 @@
 // What a page's address names: the parts of a URL, and the file under the
-// page's folder that zapp://app/<path> means. And the text a file dialog takes
-// and answers. Plain text.
+// page's folder that zapp://app/<path> means. Where an image is. And the text a
+// file dialog takes and answers. Plain text.
 
 import { lower } from "../navigation.zs";
 
@@ -33,6 +33,12 @@ export function pageFile(in address: String): Option<String> {
     success(path) => return hasParent(in path) ? Option.none : Option.some(path);
     failure(error) => return Option.none;
   }
+}
+
+// Where an image file is: under the app's `folder`, unless `path` is a full one.
+export function imagePlace(in path: String, in folder: String): String {
+  const drive = path.byteLength > 1 && path.byteAt(1) == 58;   // "C:"
+  return drive || path.startsWith("/") || path.startsWith("\\\\") ? copy path : `${folder}/${path}`;
 }
 
 // Where a file on the web is, for a download.

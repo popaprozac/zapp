@@ -64,24 +64,28 @@ export function askedRequest(in address: String): PageRequest {
 
 // None for one the app can't ask for.
 export function askedBody(): Option<Array<u8>> {
-  let bytes = Array<u8>();
   const asked = copy desk().request;
   match (asked) {
     some(request) => {
       if (!isWhole(in request)) return Option.none;
       const body = gnome.webkit_uri_scheme_request_get_http_body(request);
-      if (body == null) return Option.some(bytes);
-      let room = Array<u8>();
-      room.appendRepeated(0, 65536);
-      let got = gnome.g_input_stream_read(body, inout room, null, null);
-      while (got > 0) {
-        bytes.append(room.slice(0, usize(got)));
-        got = gnome.g_input_stream_read(body, inout room, null, null);
-      }
+      return Option.some(body == null ? Array<u8>() : bytesIn(body));
     }
-    none => {}
+    none => return Option.some(Array<u8>());
   }
-  return Option.some(bytes);
+}
+
+// All that's left of a stream.
+internal function bytesIn(in stream: gnome.GObject): Array<u8> {
+  let bytes = Array<u8>();
+  let room = Array<u8>();
+  room.appendRepeated(0, 65536);
+  let got = gnome.g_input_stream_read(stream, inout room, null, null);
+  while (got > 0) {
+    bytes.append(room.slice(0, usize(got)));
+    got = gnome.g_input_stream_read(stream, inout room, null, null);
+  }
+  return bytes;
 }
 
 // Whether the app can ask for a request's body. For one with a Blob in it,

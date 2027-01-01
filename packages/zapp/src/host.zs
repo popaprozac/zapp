@@ -52,6 +52,7 @@ export trait Host {
   // switcher.
   function setDockShown(shown: boolean): void;
   function setDockBadge(in label: String): void;   // "" for none
+  function setDockProgress(percent: i32): void;    // 0 to 100, or -1 for no bar
   // Items above the system's own when the user right-clicks the icon; none for
   // only the system's. Items settle after they run.
   function setDockMenu(inout this, in menu: Option<Menu>, settle: @thread(main) () => void, quit: @thread(main) () => void): void;
@@ -285,11 +286,25 @@ export enum WebStorage {
   named String,    // kept across launches; every WebView with this name shares it, apart from the rest
 }
 
-// A WebView's reload, back and forward, as in a browser.
+// A WebView's reload, back, forward and print, as in a browser.
 export enum PageAction {
   reload,
   back,
   forward,
+  print,   // the system's print dialog
+}
+
+// Where a find in a page goes from the match it's at.
+export enum PageFind {
+  text,       // nowhere, if the text is still there; else to the next one
+  next,
+  previous,
+}
+
+// Which of its matches a find is at, from 1: "3 of 121". 0 of 0 for none.
+export struct PageMatches {
+  at: i32 = 0;
+  count: i32 = 0;
 }
 
 // What a page's script gave back: the JSON text of its value, or the message
@@ -494,7 +509,7 @@ export enum TextAlign {
 // Where an image comes from.
 export enum ImageSource {
   // A file the app ships, found like a font file: from the working folder, or
-  // the app's Resources once bundled.
+  // the app's Resources once bundled. Or any file, by its full path.
   file String,
   // One of the system's everyday icons, as Icon.trash.
   icon Icon,
@@ -858,6 +873,14 @@ export trait NativeWindow {
   // `return` gives the value and `await` waits, and answers with the JSON text
   // of the value ("null" for none) or the message it threw.
   function evaluateScript(view: ViewId, in script: String, done: @thread(main) (answer: ScriptAnswer) => void): void;
+  // Finds `text` in a WebView's page, marks it and scrolls to it, without the
+  // keyboard leaving where it is. After the last match comes the first. ""
+  // ends the find. `done` runs once, unless the page goes.
+  function findInPage(view: ViewId, in text: String, step: PageFind, done: @thread(main) (found: PageMatches) => void): void;
+  // Writes a WebView's page to `path` as a PDF, over what's there. `done` gets
+  // what went wrong, "" for nothing.
+  function savePage(view: ViewId, in path: String, done: @thread(main) (in trouble: String) => void): void;
+  function setPageMuted(view: ViewId, muted: boolean): void;    // a WebView's sound, which plays on unheard
   // Calls `ended` when a WebView's web process ends (it crashed, or the
   // system reclaimed it), in place of loading the page again.
   function setProcessEnded(inout this, view: ViewId, ended: @thread(main) () => void): void;

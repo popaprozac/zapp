@@ -36,7 +36,7 @@ export struct TopicRow {
 // Dock icon can build it again after it closes: its signals keep their values,
 // and its page loads again.
 export function mainWindow(bridge: Bridge, restart: @thread(main) () => void): Window {
-  const { picked, topic, window, page, size, fullscreen, minimized, zoomed, focused, pageZoom, last } = state.get();
+  const { picked, topic, window, page, size, fullscreen, minimized, zoomed, focused, pageZoom, muted, last } = state.get();
   const drawn = signal(false);
   return (
     <Window
@@ -84,7 +84,7 @@ export function mainWindow(bridge: Bridge, restart: @thread(main) () => void): W
             )}
           >
             <Loading until={drawn} enter={{ opacity: 0 }} fallback={middle(<Progress kind={ProgressKind.spinner} />)}>
-              <WebView entry="web/index.html" ref={page} onLoad={animate(() => drawn.set(true))} inspectable zoom={pageZoom} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} onRequest={answerPage} startScript={copy startScript} />
+              <WebView entry="web/index.html" ref={page} onLoad={animate(() => drawn.set(true))} inspectable zoom={pageZoom} muted={muted} pinchToZoom userAgentSuffix="ZappDemo/1.0" bridge={copy bridge} onRequest={answerPage} startScript={copy startScript} />
             </Loading>
           </Errored>
         </Split>

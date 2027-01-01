@@ -1,5 +1,6 @@
 // Mounting a window's views through a RecordingWindow: what core code asks
 // of the platform, with no AppKit.
+import Foundation from "Foundation/Foundation.h";
 import { TaskScope } from "std/async";
 import { expect } from "std/test";
 import { thread } from "std/thread";
@@ -2046,6 +2047,101 @@ test "a ref's script answers with the page's value, throws what the page threw, 
   });
   expect(answers.take()).toEqual("value \"Notes\"\nerror ReferenceError: nope\nerror No page is showing.");
   expect(log.take()).toEqual("script 2: \"Notes\"\nscript 2: throw ReferenceError: nope");
+}
+
+@thread(main)
+test "a page's finds run one at a time, and a text typed meanwhile takes the place of the one that waits" {
+  let log = new Log({ lines: Array<String>() });
+  let window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const open = rt.signal(true);
+  const page = new WebViewRef();
+  const given = page;
+  const content: View = Column({
+    children: Array<View>(
+      Show({ when: move () => open.get(), child: move (): View => WebView({ entry: "web/index.html", ref: given }) })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  log.clear();
+  let answers = new Answers({ lines: Array<String>() });
+  const tasks = new TaskScope();
+  const texts = Array<String>("f", "fo", "fox");
+  for (const text of texts) {
+    const wanted = copy text;
+    tasks.schedule(thread.main, async move (): void => {
+      const found = await page.find(copy wanted);
+      answers.add(`${wanted} ${found.at} of ${found.count}`);
+    });
+  }
+  tasks.schedule(thread.main, async move (): void => {
+    const found = await page.findNext();
+    answers.add(`next ${found.at} of ${found.count}`);
+  });
+  expect(log.take()).toEqual("find 2: f");
+  window.answerFind(1, 9);
+  expect(log.take()).toEqual("find 2: fox");
+  settleTasks();
+  expect(answers.take()).toEqual("f 1 of 9");
+  window.answerFind(1, 3);
+  expect(log.take()).toEqual("next 2: fox");
+  settleTasks();
+  const both = answers.take();   // in no order
+  expect(both.contains("fo 1 of 3") && both.contains("fox 1 of 3")).toEqual(true);
+  window.answerFind(2, 3);
+  settleTasks();
+  expect(answers.take()).toEqual(`${both}\nnext 2 of 3`);
+  page.stopFinding();
+  expect(log.take()).toEqual("find 2: ");
+  // A page that goes has no matches, and the next one starts afresh.
+  tasks.schedule(thread.main, async move (): void => {
+    const found = await page.find("cat");
+    answers.add(`cat ${found.at} of ${found.count}`);
+  });
+  open.set(false);
+  rt.flush();
+  settleTasks();
+  expect(answers.take()).toEqual(`${both}\nnext 2 of 3\ncat 0 of 0`);
+  log.clear();
+  open.set(true);
+  rt.flush();
+  log.clear();
+  page.stopFinding();
+  expect(log.take()).toEqual("find 3: ");
+}
+
+@thread(main)
+test "a page prints, saves itself as a PDF or says why not, and is muted by a signal" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const quiet = rt.signal(false);
+  const page = new WebViewRef();
+  const content: View = Column({ children: Array<View>(WebView({ entry: "web/index.html", ref: page, muted: move () => quiet.get() })) });
+  let tree = mount(window, rt, in content, (): void => {});
+  log.clear();
+  quiet.set(true);
+  rt.flush();
+  page.print();
+  let answers = new Answers({ lines: Array<String>() });
+  const unshown = new WebViewRef();
+  const tasks = new TaskScope();
+  tasks.schedule(thread.main, async move (): void => {
+    const saved = attempt await page.savePDF("/tmp/page.pdf");
+    answers.add(match (saved) { success => "saved"; failure(error) => copy error.message; });
+    const refused = attempt await page.savePDF("/gone/page.pdf");
+    answers.add(match (refused) { success => "saved"; failure(error) => copy error.message; });
+    const none = attempt await unshown.savePDF("/tmp/page.pdf");
+    answers.add(match (none) { success => "saved"; failure(error) => copy error.message; });
+  });
+  expect(answers.take()).toEqual("saved\nThere's no such folder.\nNo page is showing.");
+  expect(log.take()).toEqual("muted 2 = true\npage 2 print\nsave 2: /tmp/page.pdf\nsave 2: /gone/page.pdf");
+}
+
+// Lets the tasks that wait for an answer go on.
+@thread(main)
+function settleTasks(): void {
+  Foundation.NSRunLoop.currentRunLoop.runUntilDate(Foundation.NSDate.dateWithTimeIntervalSinceNow(0.05));
 }
 
 // What each script call answered, in order.

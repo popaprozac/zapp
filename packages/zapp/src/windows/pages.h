@@ -39,6 +39,7 @@ void win_page_step(int32_t window, int32_t view, int32_t on);
 int32_t win_page_told(int32_t kind, int32_t window, int32_t view, double number, const char *text);
 void win_page_says(int32_t kind, int32_t window, int32_t view, const char *text);
 void win_page_ended(int32_t window, int32_t view);
+const char *win_page_file(const char *path);   // in full, with backslashes
 int32_t win_page_leaving(void);
 void win_page_focused(int32_t window, int32_t view);
 int32_t win_page_key(int32_t window, int32_t key, int32_t down);

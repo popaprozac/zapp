@@ -147,6 +147,16 @@ export trait Platform {
   function readClipboardText(): Option<String>;
   // Replaces everything on the clipboard with `text`.
   function writeClipboardText(in text: String): void throws ClipboardError;
+  // The files and folders on the clipboard, by path; empty for none.
+  function readClipboardFiles(): Array<String>;
+  // Replaces everything on the clipboard with the files and folders at `paths`, at least one.
+  function writeClipboardFiles(in paths: Array<String>): void throws ClipboardError;
+  // Calls `done` once with the clipboard's image as a PNG, whatever kind it is
+  // there, or none when it holds no image.
+  function readClipboardImage(done: @thread(main) (png: Option<Array<u8>>) => void): void;
+  // Replaces everything on the clipboard with an image, for apps that take a
+  // PNG and for those that take the system's own kind.
+  function writeClipboardImage(in png: Array<u8>): void throws ClipboardError;
   function clearClipboard(): void;
 
   // Opens `address` in its default app: web URLs in the browser, mailto in mail.
