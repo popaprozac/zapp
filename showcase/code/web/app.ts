@@ -1,9 +1,13 @@
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { javascript } from "@codemirror/lang-javascript";
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { addCursorAbove, addCursorBelow, defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { bracketMatching, codeFolding, foldAll, foldCode, foldGutter, indentOnInput, unfoldAll, unfoldCode } from "@codemirror/language";
+import { findNext, findPrevious, replaceAll, replaceNext, selectNextOccurrence } from "@codemirror/search";
 import { Annotation, type ChangeSpec, EditorState, type StateEffect, Transaction } from "@codemirror/state";
-import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, scrollPastEnd } from "@codemirror/view";
+import { type Command, EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, rectangularSelection, scrollPastEnd } from "@codemirror/view";
 import { connect } from "@zapp/client";
 import type { Change } from "../zapp.gen.d.ts";
+import { find, finding } from "./find.ts";
+import { type Grammar, grammarFor, indentOf } from "./languages.ts";
 import { look } from "./look.ts";
 
 const zapp = connect("editor");   // the Bridge named "editor" in page.zx
@@ -12,6 +16,7 @@ const zapp = connect("editor");   // the Bridge named "editor" in page.zx
 interface Known {
   turn: number;           // the app's own changes to it that are in its text here
   state: EditorState;     // as it was when another file took its place
+  language: string;
   scroll?: StateEffect<unknown>;
   loading?: boolean;
 }
@@ -27,10 +32,23 @@ const extensions = [
   lineNumbers(),
   highlightActiveLine(),
   highlightActiveLineGutter(),
+  codeFolding(),
+  foldGutter({ markerDOM: foldMark }),
+  bracketMatching(),
+  closeBrackets(),
+  indentOnInput(),
+  autocompletion({ icons: false }),
+  finding,
+  EditorState.allowMultipleSelections.of(true),
+  EditorView.editorAttributes.compute(["selection"], ({ selection }) => ({ class: selection.ranges.length > 1 ? "several" : "" })),
+  rectangularSelection(),
   history({ minDepth: 1000 }),
   drawSelection({ cursorBlinkRate: 0 }),   // the browser's own cursor blinks: see look.ts
   scrollPastEnd(),
-  keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+  keymap.of([
+    { key: "Escape", run: closeFind }, { key: "Tab", run: acceptCompletion },
+    ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab,
+  ]),
   EditorState.lineSeparator.of("\n"),
   EditorView.clipboardInputFilter.of((text) => text.replace(/\r\n?/g, "\n")),
   EditorView.contentAttributes.of({ "aria-label": "Code" }),
@@ -42,7 +60,7 @@ const extensions = [
       update.changes.iterChanges((start, end, _start, _end, insert) => {
         changes.push({ start, end, insert: insert.toString().toWellFormed() });
       });
-      for (const part of parts(changes)) void send(shown, part);
+      for (const part of parts(joined(changes, update.state))) void send(shown, part);
     }
     if (update.docChanged || update.selectionSet) tellPlace(update.state);
   }),
@@ -50,19 +68,32 @@ const extensions = [
 
 const nothing = EditorState.create({ extensions: [look, EditorState.readOnly.of(true), EditorView.editable.of(false)] });
 
-function start(text: string, grammar: string): EditorState {
-  const language = grammar ? javascript({ typescript: true, jsx: grammar === "tsx" }) : [];
-  return EditorState.create({ doc: text, extensions: [extensions, language] });
+function start(text: string, grammar: Grammar): EditorState {
+  return EditorState.create({ doc: text, extensions: [extensions, grammar.extensions, indentOf(text)] });
+}
+
+function foldMark(open: boolean): HTMLElement {
+  const mark = document.createElement("span");
+  mark.className = open ? "fold" : "fold closed";
+  mark.title = open ? "Fold" : "Unfold";
+  return mark;
+}
+
+function closeFind(): boolean {
+  if (!zapp.signals.finding.get()) return false;
+  void zapp.commands.stopFind({});
+  return true;
 }
 
 const view = new EditorView({ parent: document.body, state: nothing });
 
-zapp.signals.sheet.subscribe(async ({ file, grammar }) => {
+zapp.signals.sheet.subscribe(async ({ file, name }) => {
   wanted = file;
   if (file === shown) return;
   if (file && !files.has(file)) {
+    const grammar = await grammarFor(name);
     const { text, turn } = await zapp.commands.text(file);
-    files.set(file, { turn, state: start(text, grammar) });
+    files.set(file, { turn, state: start(text, grammar), language: grammar.label });
     if (file !== wanted) return;   // another was picked meanwhile
   }
   const before = files.get(shown);
@@ -75,10 +106,37 @@ zapp.signals.sheet.subscribe(async ({ file, grammar }) => {
   view.setState(next?.state ?? nothing);
   if (next?.scroll) view.dispatch({ effects: next.scroll });
   else view.scrollDOM.scrollTop = 0;
+  if (next) find(view, false);
   tellPlace(view.state);
   tellScrolled();
+  zapp.signals.language.set(next?.language ?? "");
   zapp.signals.drawn.set(shown);
   if (document.hasFocus()) view.focus();
+});
+
+zapp.signals.finding.subscribe(() => {
+  if (shown) find(view, false);
+});
+zapp.signals.query.subscribe(() => {
+  if (shown) find(view, zapp.signals.finding.get());
+});
+
+// The menu's and the find bar's commands, by the names menus.zs and findbar.zx have for them.
+const orders: Record<string, Command> = {
+  findNext, findPrevious, replaceNext, replaceAll,
+  selectNext: selectNextOccurrence, addCursorAbove, addCursorBelow,
+  fold: foldCode, unfold: unfoldCode, foldAll: andShow(foldAll), unfoldAll: andShow(unfoldAll),
+};
+// The cursor, which moves far when the lines above it fold.
+function andShow(command: Command): Command {
+  return (view) => {
+    const done = command(view);
+    view.dispatch({ scrollIntoView: true });
+    return done;
+  };
+}
+zapp.channels.orders.listen(({ name }) => {
+  if (shown) orders[name]?.(view);
 });
 
 zapp.channels.closed.listen(({ file }) => files.delete(file));
@@ -114,6 +172,15 @@ async function send(file: number, changes: Change[]): Promise<void> {
 // The bridge drops a message over 8 MiB, and a character takes 6 bytes there at most.
 const longest = 1_000_000;
 
+// A great many changes, as from Replace All, go as one that covers them all.
+function joined(changes: Change[], { doc }: EditorState): Change[] {
+  const first = changes[0];
+  const last = changes.at(-1);
+  if (!first || !last || changes.length <= 1000) return changes;
+  const grown = changes.reduce((sum, { start, end, insert }) => sum + insert.length - (end - start), 0);
+  return [{ start: first.start, end: last.end, insert: doc.sliceString(first.start, last.end + grown, "\n").toWellFormed() }];
+}
+
 // The changes in as many messages as they need: one, but for a huge paste.
 function* parts(changes: Change[]): Generator<Change[]> {
   if (changes.reduce((sum, { insert }) => sum + insert.length, 0) <= longest) {
@@ -132,9 +199,11 @@ function* parts(changes: Change[]): Generator<Change[]> {
 }
 
 function tellPlace(state: EditorState): void {
-  const { head } = state.selection.main;
+  const { from, to, head } = state.selection.main;
   const line = state.doc.lineAt(head);
-  zapp.signals.place.set({ line: line.number, column: head - line.from + 1 });
+  // What Find starts with: a few words at most.
+  const selected = from >= line.from && to <= line.to && to - from <= 200 ? state.sliceDoc(from, to) : "";
+  zapp.signals.place.set({ line: line.number, column: head - line.from + 1, selected: selected.toWellFormed() });
 }
 
 function tellScrolled(): void {

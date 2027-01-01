@@ -13,7 +13,8 @@ import { homeFolder } from "zapp/files";
 import { reveal } from "zapp/shell";
 import { WindowRef } from "zapp/window";
 import { Change, Document } from "./document.zs";
-import { Language, Saved, folderOf, languageOf, nameOf, readFile, same, saveFile } from "./files.zs";
+import { Saved, folderOf, nameOf, readFile, same, saveFile } from "./files.zs";
+import { Find } from "./find.zs";
 import { spring } from "./look.zs";
 
 // An open file, as the tabs and the sidebar show it.
@@ -27,12 +28,18 @@ export struct Tab {
 export struct Place {
   line: i32;
   column: i32;
+  selected: String = "";   // the selected text, when it's short and in one line
 }
 
-// What the page shows. File 0 is none.
+// What the page shows. File 0 is none. The name tells which language it's in.
 export struct ShownFile {
   file: i32;
-  grammar: String;
+  name: String;
+}
+
+// A command for the page, which has the text: see `orders` in web/app.ts.
+export struct Order {
+  name: String;
 }
 
 // A file's text for the page, and how often Z has changed it by itself.
@@ -82,6 +89,7 @@ export class Editors {
   picked: Signal<Option<String>>;    // the sidebar's row
   drawn: Signal<i32>;                // the file the page shows by now
   place: Signal<Place>;
+  language: Signal<String>;          // the shown file's, as the page knows it
   scrolled: Signal<boolean>;         // there is text above what the page shows
   dragging: Signal<boolean>;         // files are held over the window
   typing: Signal<boolean>;           // the page has the keyboard
@@ -92,6 +100,8 @@ export class Editors {
   remember: @thread(main) (path: String) => void;   // a file that was opened or saved
   page: WebViewRef;
   toasts: Toasts;
+  finder: Find;
+  orders: Channel<Order>;
   rewrites: Channel<Rewrite>;
   closed: Channel<Closed>;
   files: Array<File>;   // what the signals show, in the order of the tabs
@@ -102,10 +112,10 @@ export class Editors {
   static function create(window: WindowRef, asks: @thread(main) async (options: MessageOptions) => Option<usize>, remember: @thread(main) (path: String) => void): Editors {
     const editors = new Editors({
       tabs: signal(Array<Tab>()), shown: signal(0), picked: signal(Option<String>.none), drawn: signal(0),
-      place: signal(Place({ line: 1, column: 1 })), scrolled: signal(false), dragging: signal(false),
+      place: signal(Place({ line: 1, column: 1 })), language: signal(""), scrolled: signal(false), dragging: signal(false),
       typing: signal(false), front: signal(false), asking: signal(false),
       window: window, asks: asks, remember: remember, page: new WebViewRef(), toasts: new Toasts(),
-      rewrites: new Channel<Rewrite>(), closed: new Channel<Closed>(),
+      finder: Find.create(), orders: new Channel<Order>(), rewrites: new Channel<Rewrite>(), closed: new Channel<Closed>(),
       files: Array<File>(), current: 0, newest: 0, busy: false,
     });
     watch(move () => editors.picked.get(), move (before, now): void => editors.follow(copy now ?? ""));
@@ -151,15 +161,32 @@ export class Editors {
   }
 
   function sheet(): ShownFile {
-    const name = this.name();
-    const { grammar } = languageOf(name);
-    return ShownFile({ file: this.shown.get(), grammar: grammar });
+    return ShownFile({ file: this.shown.get(), name: this.name() });
   }
 
   // Whether a menu's command can run on a file: one is open, and no sheet
   // waits for an answer.
   function ready(): boolean {
     return this.shown.get() != 0 && !this.asking.get();
+  }
+
+  function canFind(): boolean {
+    return this.ready() && this.finder.text.get() != "";
+  }
+
+  function order(name: String): void {
+    this.orders.post(Order({ name: name }));
+  }
+
+  // Opens the find bar, with what's selected to look for.
+  function startFind(replacing: boolean): void {
+    const { selected } = this.place.get();
+    this.finder.start(selected, replacing);
+  }
+
+  function stopFind(): void {
+    this.finder.close();
+    this.typing.set(true);
   }
 
   function choose(): void {
@@ -248,9 +275,11 @@ export class Editors {
   // `picked` itself, so by then this has nothing to do.
   private function follow(row: String): void {
     if (row == `${this.current}` || this.current == 0) return;
+    const editors = this;
     for (const file of this.files) {
       if (`${file.number}` == row) {
-        this.press(file.number);
+        const picked = file.number;
+        schedule(async move (): void => editors.press(picked));   // what a watch itself changes isn't animated
         return;
       }
     }

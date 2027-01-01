@@ -13,7 +13,8 @@ import { MenuItem } from "zapp/menu";
 import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, openWindow } from "zapp/window";
 import { delay } from "std/time";
 import { Editors, Tab } from "./editors.zs";
-import { endOf, languageOf } from "./files.zs";
+import { endOf } from "./files.zs";
+import { FindBar } from "./findbar.zs";
 import { accent, frame, ink, line, paper, quiet } from "./look.zs";
 import { menuBar } from "./menus.zs";
 import { EditorPage } from "./page.zs";
@@ -33,7 +34,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
       titleBar={TitleBar.hidden}
       onCloseRequest={await editors.mayClose()}
     >
-      <Sidebar open={sidebar} minWidth={170} maxWidth={360}>
+      <Sidebar open={sidebar} minWidth={170} maxWidth={360} dividerHighlight={quiet()}>
         <DropTarget onDrop={(paths: Array<String>) => editors.open(paths)} style={{ width: Length.grow(1), height: Length.grow(1) }}>
           {(state: DropState) => openFiles(editors)}
         </DropTarget>
@@ -50,8 +51,9 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
               </TabRow>
               <Row style={{ width: Length.grow(1), height: Length.fixed(1) }}
                 box={{ background: editors.scrolled.get() ? line() : paper(), transition: Animation({ duration: 0.18 }) }} />
-              <Overlay style={{ width: Length.grow(1), height: Length.grow(1) }} box={{ background: paper() }}>
+              <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.end }} box={{ background: paper() }}>
                 <EditorPage editors={editors} />
+                <FindBar editors={editors} />
                 {cover(editors)}
                 {veil(editors)}
               </Overlay>
@@ -106,21 +108,22 @@ function fileRow(tab: @thread(main) () => Tab): View {
   );
 }
 
-// The welcome is over the page until the page shows a file, so the text is
-// there as it fades.
+// The welcome is over the page until the page shows a file, and then goes at
+// once. It fades in as the last file closes.
 function cover(editors: Editors): View {
-  const covered = signal(true);
-  watch(move () => editors.shown.get() == 0 || editors.drawn.get() == 0, move (before, now): void => {
-    animate(() => covered.set(now));
-  });
-  return <Show when={covered} enter={{ opacity: 0 }}><Welcome editors={editors} /></Show>;
+  return <Show when={editors.shown.get() == 0 || editors.drawn.get() == 0} enter={{ opacity: 0 }}><Welcome editors={editors} /></Show>;
 }
 
 // Over the page while files are held over the window: a page isn't told where
 // a dropped file is, and this is.
 function veil(editors: Editors): View {
   const shown = signal(false);
-  watch(move () => editors.dragging.get(), move (before, now): void => animate(() => shown.set(now), Animation({ duration: 0.15 })));
+  watch(move () => editors.dragging.get(), move (before, now): void => {
+    // What a watch itself changes isn't animated.
+    schedule(async move (): void => {
+      animate(() => shown.set(now), Animation({ duration: 0.15 }));
+    });
+  });
   return (
     <Show when={shown} enter={{ opacity: 0 }}>
       <DropTarget
@@ -168,11 +171,7 @@ function statusRow(editors: Editors): View {
         const { line, column } = editors.place.get();
         return editors.shown.get() == 0 ? "" : `Line ${line}, column ${column}`;
       })}
-      {status(move () => {
-        const name = editors.name();
-        const { label } = languageOf(name);
-        return name == "" ? "" : label;
-      })}
+      {status(move () => editors.language.get())}
     </Row>
   );
 }
