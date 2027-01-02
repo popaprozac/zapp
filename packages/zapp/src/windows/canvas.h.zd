@@ -9,6 +9,8 @@ declare module "canvas.h" {
   export function win_canvas_show(window: _, view: _, in surface: _, width: _, height: _): _;
   export function win_canvas_clip(in to: _, in shape: _): _;
   export function win_canvas_image(in to: _, in path: _, out width: _, out height: _): _ | null { owned; }
+  export function win_canvas_svg(in to: _, in path: _, out width: _, out height: _): _ | null { owned; }
+  export function win_canvas_draw(in to: _, in drawing: _, opacity: _): _;
   export function win_canvas_ink(window: _, view: _, in look: _, out red: _, out green: _, out blue: _, out alpha: _): _;
   export function win_canvas_font(index: _): _ { borrowed; }
 

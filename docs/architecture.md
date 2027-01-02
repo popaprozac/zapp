@@ -156,7 +156,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 
 - `core.h` defines the functions `src/shared/native.h` declares, `island.h`
   has WinUI's part, `controls.h` the form controls, `views.h` boxes, images
-  and scrolling, `rows.h` a list's rows, `present.h` popovers and sheets,
+  and scrolling, `svg.h` the SVG files of those, menus, the tray and canvases, `rows.h` a list's rows, `present.h` popovers and sheets,
   `page.h` the windows pages are in, `devserver.h` pages from a dev server, `menu.h`
   the menus, `classic.h` the menus of an app without WinUI, `tray.h` the tray, `system.h` the dialogs, clipboard and files,
   `toast.h` the notifications, `opened.h` links, files and the app's one copy, `taskbar.h` the
@@ -1578,7 +1578,11 @@ opens in the screen's top left corner.
   name. A
   file that's missing or isn't an image, or a name the platform doesn't have,
   shows nothing and logs a line; a `Symbol` with no name for the platform
-  shows nothing. On macOS an image is an `NSImageView`
+  shows nothing. Windows and Linux differ for an SVG file. On Windows, Direct2D
+  draws it, sharp at any size, but skips its `<text>` and the rules of a
+  `<style>`, so give shapes their colors with `fill` and `stroke`. On Linux it is
+  drawn at its own size, so it is soft where it shows larger. On macOS an image
+  is an `NSImageView`
   loaded with `NSImage`'s `initWithContentsOfFile` or
   `imageWithSystemSymbolName`, and an icon's font is an
   `NSImageSymbolConfiguration`: a text style's, or a font's size and weight.

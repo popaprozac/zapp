@@ -21,6 +21,7 @@ struct Ink {
 struct Bitmap {
   path: String;
   pixels: Option<win.ID2D1Bitmap>;   // none for an image that can't be read
+  drawing: Option<win.ID2D1SvgDocument>;   // an SVG's, in their place
   width: f32;
   height: f32;
   used: boolean;
@@ -367,6 +368,14 @@ export class CanvasView {
           }
           none => {}
         }
+        match (in found.drawing) {
+          some(drawing) => {
+            const place = Matrix({ a: size.width / found.width, d: size.height / found.height, x: drawn.x, y: drawn.y });
+            to.SetTransform(through(screen, within(drawn.matrix, place)));
+            win.win_canvas_draw(to, drawing, drawn.paint.opacity);
+          }
+          none => {}
+        }
       }
       _ => {
         const own = iconText(in drawn.source);
@@ -395,9 +404,14 @@ export class CanvasView {
     }
     let width: f32 = 1;
     let height: f32 = 1;
+    const drawing = win.win_canvas_svg(to, path, out width, out height);
+    if (drawing != null) {
+      this.bitmaps.push(Bitmap({ path: copy path, pixels: Option.none, drawing: Option.some(drawing), width, height, used: true }));
+      return index;
+    }
     const read = win.win_canvas_image(to, path, out width, out height);
     const pixels = read == null ? Option<win.ID2D1Bitmap>.none : Option.some(read);
-    this.bitmaps.push(Bitmap({ path: copy path, pixels, width, height, used: true }));
+    this.bitmaps.push(Bitmap({ path: copy path, pixels, drawing: Option.none, width, height, used: true }));
     return index;
   }
 }

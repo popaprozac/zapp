@@ -733,6 +733,7 @@ static void win_element_set(win_view *v, int32_t what, int32_t value) {
   if (what == ZAPP_SELECTABLE) text->v->put_IsTextSelectionEnabled(text, value != 0);
   if (what == ZAPP_LINES) {
     text->v->put_MaxLines(text, value);
+    text->v->put_TextWrapping(text, value == 1 ? 1 : 2);   // one line ends at a letter, where wrapping would end it at a word
     text->v->put_TextTrimming(text, value > 0 ? 1 : 0);   // an ellipsis, or none
   }
   win_release(text);

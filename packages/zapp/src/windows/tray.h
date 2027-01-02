@@ -76,22 +76,25 @@ static DWORD *win_pixels(const char *path, UINT size) {
   IStream *bytes = NULL;
   IWICImagingFactory *images = NULL;
   IWICBitmapDecoder *file = NULL;
-  IWICBitmapFrameDecode *frame = NULL;
+  IWICBitmapSource *picture = NULL;
   IWICBitmapScaler *scaled = NULL;
   IWICFormatConverter *colors = NULL;
   static const GUID bgra = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0f } };
   UINT width = 0, height = 0;
   DWORD *pixels = NULL;
   CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)&images);
-  if (images && SUCCEEDED(win_image_file(path, &bytes))) images->lpVtbl->CreateDecoderFromStream(images, bytes, NULL, WICDecodeMetadataCacheOnDemand, &file);
-  if (file) file->lpVtbl->GetFrame(file, 0, &frame);
-  if (frame) frame->lpVtbl->GetSize(frame, &width, &height);
+  if (images && SUCCEEDED(win_image_file(path, &bytes))) {
+    if (win_is_svg(path)) picture = (IWICBitmapSource *)win_svg_picture(bytes, size);
+    else images->lpVtbl->CreateDecoderFromStream(images, bytes, NULL, WICDecodeMetadataCacheOnDemand, &file);
+  }
+  if (file) file->lpVtbl->GetFrame(file, 0, (IWICBitmapFrameDecode **)&picture);
+  if (picture) picture->lpVtbl->GetSize(picture, &width, &height);
   if (width && height) {
     UINT most = max(width, height), across = max(1, width * size / most), down = max(1, height * size / most);
     pixels = calloc((size_t)size * size, sizeof *pixels);
     images->lpVtbl->CreateBitmapScaler(images, &scaled);
     images->lpVtbl->CreateFormatConverter(images, &colors);
-    HRESULT read = scaled->lpVtbl->Initialize(scaled, (IWICBitmapSource *)frame, across, down, WICBitmapInterpolationModeFant);
+    HRESULT read = scaled->lpVtbl->Initialize(scaled, picture, across, down, WICBitmapInterpolationModeFant);
     if (SUCCEEDED(read)) read = colors->lpVtbl->Initialize(colors, (IWICBitmapSource *)scaled, &bgra, WICBitmapDitherTypeNone, NULL, 0, WICBitmapPaletteTypeCustom);
     DWORD *first = pixels + (size - down) / 2 * size + (size - across) / 2;
     if (SUCCEEDED(read)) read = colors->lpVtbl->CopyPixels(colors, NULL, size * 4, (UINT)((BYTE *)(pixels + (size_t)size * size) - (BYTE *)first), (BYTE *)first);
@@ -102,7 +105,7 @@ static DWORD *win_pixels(const char *path, UINT size) {
   }
   win_release(colors);
   win_release(scaled);
-  win_release(frame);
+  win_release(picture);
   win_release(file);
   win_release(images);
   win_release(bytes);

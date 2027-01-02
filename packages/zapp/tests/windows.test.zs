@@ -3,6 +3,7 @@
 // and what menus and file dialogs say.
 import { expect } from "std/test";
 import { TextBuffer } from "std/text";
+import { Insets } from "layout";
 import { Accent, Adaptive, Border, Box, ButtonKind, Color, ControlSize, CustomFont, Font, ImageSource, Rgb, SystemFont, TextStyle } from "../src/host.zs";
 import { Icon, Symbol } from "../src/icon.zs";
 import { Key, Shortcut, keyOf } from "../src/menu.zs";
@@ -17,7 +18,7 @@ import { clickOn, partName } from "../src/shared/notice.zs";
 import { Edges, Inner, innerAt, isBehind, isNearRefresh, sameEdges, stillGoes } from "../src/windows/edges.zs";
 import { iconText } from "../src/windows/icons.zs";
 import { Layer, partsOver } from "../src/windows/layers.zs";
-import { accentLook, boxLook, buttonLook, dividerLook, iconLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
+import { accentLook, bareLook, boxLook, buttonLook, dividerLook, fieldLook, iconLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
 import { noticeOf } from "../src/windows/toast.zs";
 import { badgeText, keyCode } from "../src/windows/words.zs";
 
@@ -160,6 +161,14 @@ test "a box that paints nothing has no style, and a border alone has one" {
   expect(boxLook(in bare, false)).toEqual("");
   const edged = Box({ border: Border({ width: 1.5, color: Color.rgb(Rgb({ red: 0.8, green: 0, blue: 0 })) }) });
   expect(boxLook(in edged, false)).toEqual(`${opening}"Border"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="1.5"/><Setter Property="BorderBrush" Value="#FFCC0000"/></Style>`);
+}
+
+test "a password's field has a style for its own kind of control" {
+  expect(fieldLook(ControlSize.large, false).startsWith(`${opening}"TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">`)).toEqual(true);
+  expect(fieldLook(ControlSize.large, true).startsWith(`${opening}"PasswordBox" BasedOn="{StaticResource DefaultPasswordBoxStyle}">`)).toEqual(true);
+  const inside = Insets.all(4);
+  const color = Color.label;
+  expect(bareLook(in inside, in color, false, "", true).startsWith(`${opening}"PasswordBox" BasedOn="{StaticResource DefaultPasswordBoxStyle}">`)).toEqual(true);
 }
 
 test "a list's rows are as tall as the app says" {

@@ -26,6 +26,7 @@ typedef struct ID2D1PathGeometry ID2D1PathGeometry;
 typedef struct ID2D1GeometrySink ID2D1GeometrySink;
 typedef struct ID2D1StrokeStyle ID2D1StrokeStyle;
 typedef struct ID2D1Bitmap ID2D1Bitmap;
+typedef struct ID2D1SvgDocument ID2D1SvgDocument;
 typedef struct IDWriteFactory6 IDWriteFactory6;
 typedef struct IDWriteFontCollection IDWriteFontCollection;
 typedef struct IDWriteFontSetBuilder1 IDWriteFontSetBuilder1;
@@ -110,6 +111,14 @@ typedef struct ID2D1BitmapVtbl {
   ULONG (*Release)(ID2D1Bitmap *This);
 } ID2D1BitmapVtbl;
 struct ID2D1Bitmap { const ID2D1BitmapVtbl *lpVtbl; };
+
+static const IID IID_ID2D1SvgDocument = {0x86b88e4d, 0xafa4, 0x4d7b, {0x88, 0xe4, 0x68, 0xa5, 0x1c, 0x4a, 0x0a, 0xec}};
+typedef struct ID2D1SvgDocumentVtbl {
+  HRESULT (*QueryInterface)(ID2D1SvgDocument *This, REFIID riid, void **ppvObject);
+  ULONG (*AddRef)(ID2D1SvgDocument *This);
+  ULONG (*Release)(ID2D1SvgDocument *This);
+} ID2D1SvgDocumentVtbl;
+struct ID2D1SvgDocument { const ID2D1SvgDocumentVtbl *lpVtbl; };
 
 static const IID IID_ID2D1DeviceContext = {0xe8f7fe7a, 0x191c, 0x466d, {0xad, 0x95, 0x97, 0x56, 0x78, 0xbd, 0xa9, 0x98}};
 typedef struct ID2D1DeviceContextVtbl {
@@ -244,19 +253,9 @@ struct ISurfaceImageSourceNativeWithD2D { const ISurfaceImageSourceNativeWithD2D
 #if defined(_WIN32)
 #include "../shared/native.h"
 
-// From a library of Windows' that only an app with a canvas loads.
-static void *win_canvas_from(const wchar_t *library, const char *name) {
-  HMODULE loaded = LoadLibraryExW(library, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-  return loaded ? (void *)GetProcAddress(loaded, name) : NULL;
-}
-static inline ID2D1Factory *win_canvas_shapes(void) {
-  static const IID newer = {0xbb12d362, 0xdaee, 0x4b9a, {0xaa, 0x1d, 0x14, 0xba, 0x40, 0x1c, 0xfa, 0x1f}};   // ID2D1Factory1, which starts with the other's functions
-  HRESULT (WINAPI *make)(int, REFIID, const void *, void **) = win_canvas_from(L"d2d1.dll", "D2D1CreateFactory");
-  void *made = NULL;
-  return make && !win_failed("load Direct2D", make(0 /* for one thread */, &newer, NULL, &made)) ? made : NULL;
-}
+static inline ID2D1Factory *win_canvas_shapes(void) { return win_d2d_make(); }
 static inline IDWriteFactory6 *win_canvas_letters(void) {
-  HRESULT (WINAPI *make)(int, REFIID, void **) = win_canvas_from(L"dwrite.dll", "DWriteCreateFactory");
+  HRESULT (WINAPI *make)(int, REFIID, void **) = win_drawing_from(L"dwrite.dll", "DWriteCreateFactory");
   void *made = NULL;
   return make && !win_failed("load DirectWrite", make(0 /* shared */, &IID_IDWriteFactory6, &made)) ? made : NULL;
 }
@@ -273,7 +272,7 @@ static const win_event_table win_canvas_table = { win_handler_query, win_handler
 static inline ID2D1Device *win_canvas_device(ID2D1Factory *shapes) {
   static const GUID id_dxgi = {0x54ec77fa, 0x1377, 0x44e6, {0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c}};
   static bool hears;
-  HRESULT (WINAPI *make)(void *, int, HMODULE, UINT, const void *, UINT, UINT, void **, void *, void *) = win_canvas_from(L"d3d11.dll", "D3D11CreateDevice");
+  HRESULT (WINAPI *make)(void *, int, HMODULE, UINT, const void *, UINT, UINT, void **, void *, void *) = win_drawing_from(L"d3d11.dll", "D3D11CreateDevice");
   void *graphics = NULL, *shared = NULL, *made = NULL;
   for (int kind = 1 /* hardware */; make && !graphics && kind <= 5 /* software */; kind += 4) make(NULL, kind, NULL, 0x20 /* for Direct2D */, NULL, 0, 7, &graphics, NULL, NULL);
   if (graphics) shared = win_as(graphics, &id_dxgi);
@@ -336,13 +335,15 @@ static inline float win_canvas_grown(void) {
   return (float)percent / 100;
 }
 
-// What follows shows only inside `shape`, until PopLayer.
-static inline void win_canvas_clip(ID2D1DeviceContext *to, ID2D1PathGeometry *shape) {
+// What follows shows only inside `shape`, or anywhere, and that much of it,
+// until PopLayer.
+static void win_canvas_layer(ID2D1DeviceContext *to, ID2D1PathGeometry *shape, float opacity) {
   struct { win_d2d_rect bounds; void *shape; int32_t smooth; win_d2d_matrix transform; float opacity; void *brush; int32_t options; } inside = {
-    .bounds = { -1e9f, -1e9f, 1e9f, 1e9f }, .shape = shape, .transform = { .m11 = 1, .m22 = 1 }, .opacity = 1,
+    .bounds = { -1e9f, -1e9f, 1e9f, 1e9f }, .shape = shape, .transform = { .m11 = 1, .m22 = 1 }, .opacity = opacity,
   };
   to->lpVtbl->PushLayer(to, &inside, NULL);
 }
+static inline void win_canvas_clip(ID2D1DeviceContext *to, ID2D1PathGeometry *shape) { win_canvas_layer(to, shape, 1); }
 
 // One of the app's images, and its size in points. NULL: it can't be read.
 static inline ID2D1Bitmap *win_canvas_image(ID2D1DeviceContext *to, const char *path, float *width, float *height) {
@@ -361,6 +362,20 @@ static inline ID2D1Bitmap *win_canvas_image(ID2D1DeviceContext *to, const char *
   win_release(images);
   win_release(bytes);
   return made;
+}
+
+// The same of an SVG, and NULL for any other file.
+static inline ID2D1SvgDocument *win_canvas_svg(ID2D1DeviceContext *to, const char *path, float *width, float *height) {
+  IStream *bytes = NULL;
+  *width = *height = 1;
+  ID2D1SvgDocument *made = win_is_svg(path) && SUCCEEDED(win_image_file(path, &bytes)) ? win_svg_open(to, bytes, width, height) : NULL;
+  win_release(bytes);
+  return made;
+}
+static inline void win_canvas_draw(ID2D1DeviceContext *to, ID2D1SvgDocument *drawing, float opacity) {
+  if (opacity < 1) win_canvas_layer(to, NULL, opacity);
+  win_svg_draw(to, drawing);
+  if (opacity < 1) to->lpVtbl->PopLayer(to);
 }
 
 // The color `look`, a TextBlock's <Style>, writes in now: a theme says it only
@@ -415,6 +430,8 @@ void win_canvas_show(int32_t window, int32_t view, ISurfaceImageSourceNativeWith
 float win_canvas_grown(void);
 void win_canvas_clip(ID2D1DeviceContext *to, ID2D1PathGeometry *shape);
 ID2D1Bitmap *win_canvas_image(ID2D1DeviceContext *to, const char *path, float *width, float *height);
+ID2D1SvgDocument *win_canvas_svg(ID2D1DeviceContext *to, const char *path, float *width, float *height);
+void win_canvas_draw(ID2D1DeviceContext *to, ID2D1SvgDocument *drawing, float opacity);
 int32_t win_canvas_ink(int32_t window, int32_t view, const char *look, float *red, float *green, float *blue, float *alpha);
 const char *win_canvas_font(int32_t index);
 #endif

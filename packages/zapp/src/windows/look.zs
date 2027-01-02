@@ -182,15 +182,17 @@ export function onTint(in color: Color, dark: boolean): String {
   }
 }
 
-export function fieldLook(size: ControlSize): String {
-  return controlLook("TextBox", size);
+// A password's is another control, which takes no style of a text's.
+export function fieldLook(size: ControlSize, password: boolean): String {
+  return controlLook(password ? "PasswordBox" : "TextBox", size);
 }
 
 // A field with nothing of Windows' around its text, which has no line under it
 // while the keyboard is in it either.
-export function bareLook(in inside: Insets, in color: Color, dark: boolean, in family: String): String {
+export function bareLook(in inside: Insets, in color: Color, dark: boolean, in family: String, password: boolean): String {
+  const control = password ? "PasswordBox" : "TextBox";
   const padding = `${f64(inside.left)},${f64(inside.top)},${f64(inside.right)},${f64(inside.bottom)}`;
-  return style("TextBox", "DefaultTextBoxStyle", `${familySetter(in family)}${setter("Foreground", brush(in color, dark))}${setter("Padding", padding)}${setter("MinHeight", "0")}${setter("MinWidth", "0")}${setter("BorderThickness", "0")}${setter("Background", "Transparent")}`);
+  return style(copy control, `Default${control}Style`, `${familySetter(in family)}${setter("Foreground", brush(in color, dark))}${setter("Padding", padding)}${setter("MinHeight", "0")}${setter("MinWidth", "0")}${setter("BorderThickness", "0")}${setter("Background", "Transparent")}`);
 }
 
 // What its template looks up as the pointer and the keyboard come and go.

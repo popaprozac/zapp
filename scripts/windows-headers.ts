@@ -77,7 +77,7 @@ const winrtTypes: Record<string, string> = {
   "Microsoft.UI.Xaml.Media": `
     IBrush ICompositionTargetStatics IImageSource IMicaBackdropFactory IRectangleGeometry ISolidColorBrush
     ISolidColorBrushFactory ISystemBackdrop IVisualTreeHelperStatics`,
-  "Microsoft.UI.Xaml.Media.Imaging": "IBitmapImage IBitmapSource ISurfaceImageSourceFactory",
+  "Microsoft.UI.Xaml.Media.Imaging": "IBitmapImage IBitmapSource ISurfaceImageSourceFactory ISvgImageSource",
   "Windows.ApplicationModel.DataTransfer": "IDataPackageView IStandardDataFormatsStatics",
   "Windows.Data.Xml.Dom": "IXmlDocumentIO",
   "Windows.Foundation": "IPropertyValueStatics IUriRuntimeClassFactory",
