@@ -35,7 +35,8 @@ function start(user: User, kept: Signal<Kept>): Editors {
     },
     signal(""),
     signal(Array<String>()),
-    kept
+    kept,
+    signal(0.5)
   );
 }
 
@@ -75,6 +76,36 @@ function seen(editors: Editors): String {
     all = tab.file == shown ? `${all}[${name}] ` : `${all}${name} `;
   }
   return `${all}| ${picked ?? "none"}`;
+}
+
+// The tabs of each side, with a > before those of the active one.
+@thread(main)
+function seenOnSides(editors: Editors): String {
+  const sides = editors.sides.peek();
+  const active = editors.active.peek();
+  let all = "";
+  for (const side of sides) {
+    const tabs = side.tabs.peek();
+    const shown = side.shown.peek();
+    if (all != "") all = `${all}|| `;
+    if (side.number == active) all = `${all}> `;
+    for (const tab of tabs) {
+      const name = tab.unsaved ? `${tab.name}*` : copy tab.name;
+      all = tab.file == shown ? `${all}[${name}] ` : `${all}${name} `;
+    }
+  }
+  return all;
+}
+
+@thread(main)
+function sidesBecome(in app: App, editors: Editors, in expected: String): String {
+  let turns = 0;
+  turn(app);
+  while ((seenOnSides(editors) != expected || editors.busy) && turns < 200) {
+    turn(app);
+    turns = turns + 1;
+  }
+  return seenOnSides(editors);
 }
 
 @thread(main)
@@ -416,6 +447,83 @@ test "files open, save, meet other programs' changes, and close" {
   const last = start(user, kept);
   expect(becomes(app, last, "[one.ts] | 1")).toEqual("[one.ts] | 1");
   expect(keptNames(kept)).toEqual("one.ts | one.ts");
+
+  // Side by side. What's before a || is the left side, and > is before the active one's.
+  const keptBoth = signal(Kept());
+  const both = start(user, keptBoth);
+  user.press = 2;
+  user.asked = "";
+  put(one, "one\n");
+  remove(two);
+  put(two, "two\n");
+  remove(three);
+  put(three, "three\n");
+  both.toggleSides();   // nothing to show there yet
+  both.open(Array<String>(copy one, copy two, copy three));
+  expect(sidesBecome(app, both, "> one.ts two.ts [three.ts] ")).toEqual("> one.ts two.ts [three.ts] ");
+  both.press(2);
+
+  // The second side starts with the file that shows, and files open on the
+  // side that has the keyboard.
+  both.toggleSides();
+  expect(sidesBecome(app, both, "one.ts [two.ts] three.ts || > [two.ts] ")).toEqual("one.ts [two.ts] three.ts || > [two.ts] ");
+  both.open(Array<String>(copy one));
+  expect(sidesBecome(app, both, "one.ts [two.ts] three.ts || > two.ts [one.ts] ")).toEqual("one.ts [two.ts] three.ts || > two.ts [one.ts] ");
+  expect(seen(both)).toEqual("[one.ts] two.ts three.ts | 1");
+
+  // One text, so both tabs have the mark, and closing one of them doesn't ask.
+  expect(type(both, 2, 0, 0, "x")).toEqual(true);
+  expect(sidesBecome(app, both, "one.ts [two.ts*] three.ts || > two.ts* [one.ts] ")).toEqual("one.ts [two.ts*] three.ts || > two.ts* [one.ts] ");
+  const right = both.at;
+  both.closeTab(right, 2);
+  expect(sidesBecome(app, both, "one.ts [two.ts*] three.ts || > [one.ts] ")).toEqual("one.ts [two.ts*] three.ts || > [one.ts] ");
+  expect(user.asked).toEqual("");
+
+  // The commands are for the side the user went to.
+  both.goToSide(1);
+  both.step(1);
+  expect(sidesBecome(app, both, "> one.ts two.ts* [three.ts] || [one.ts] ")).toEqual("> one.ts two.ts* [three.ts] || [one.ts] ");
+  const left = both.at;
+  both.move(left, 3);
+  expect(sidesBecome(app, both, "one.ts [two.ts*] || > one.ts [three.ts] ")).toEqual("one.ts [two.ts*] || > one.ts [three.ts] ");
+  const { sides, active } = both.pageSides();
+  expect(`${sides.length} ${sides[1].name} ${sides[1].file} ${sides[1].files.length} ${active}`).toEqual("2 three.ts 3 2 3");
+
+  // The next start has both.
+  const again = start(user, keptBoth);
+  expect(sidesBecome(app, again, "one.ts [two.ts] || > one.ts [three.ts] ")).toEqual("one.ts [two.ts] || > one.ts [three.ts] ");
+  expect(again.files.length).toEqual(3);
+
+  // A changed file shows where it's open as it asks.
+  both.close(2);
+  expect(sidesBecome(app, both, "> one.ts [two.ts*] || one.ts [three.ts] ")).toEqual("> one.ts [two.ts*] || one.ts [three.ts] ");
+  expect(user.asked).toEqual("Save the changes to “two.ts”?");
+  user.press = 1;
+  both.close(2);
+  expect(sidesBecome(app, both, "> [one.ts] || one.ts [three.ts] ")).toEqual("> [one.ts] || one.ts [three.ts] ");
+
+  // A side goes with its last tab, and its file stays open on the other.
+  both.closeCurrent();
+  expect(sidesBecome(app, both, "> one.ts [three.ts] ")).toEqual("> one.ts [three.ts] ");
+
+  // Back to one side, no tab is lost.
+  both.move(both.at, 1);
+  expect(sidesBecome(app, both, "[three.ts] || > [one.ts] ")).toEqual("[three.ts] || > [one.ts] ");
+  both.otherSide();
+  expect(sidesBecome(app, both, "> [three.ts] || [one.ts] ")).toEqual("> [three.ts] || [one.ts] ");
+  both.otherSide();
+  both.toggleSides();
+  expect(sidesBecome(app, both, "> three.ts [one.ts] ")).toEqual("> three.ts [one.ts] ");
+  const { right: keptRight } = keptBoth.peek();
+  expect(keptRight.length).toEqual(0);
+
+  // Closing the files one by one leaves one empty side.
+  both.toggleSides();
+  both.close(1);
+  expect(sidesBecome(app, both, "> [three.ts] ")).toEqual("> [three.ts] ");
+  both.close(3);
+  expect(sidesBecome(app, both, "> ")).toEqual("> ");
+  expect(both.shown.peek()).toEqual(0);
 }
 
 function remove(in path: String): void {

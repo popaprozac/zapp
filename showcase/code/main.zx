@@ -16,7 +16,7 @@ import { Editors, Kept, Tab } from "./editors.zs";
 import { endOf } from "./files.zs";
 import { FindBar } from "./findbar.zs";
 import { JumpCard } from "./jumpcard.zs";
-import { accent, frame, ink, line, paper, quiet, spring } from "./look.zs";
+import { accent, frame, ink, paper, quiet, spring } from "./look.zs";
 import { commandsIn, menuBar } from "./menus.zs";
 import { EditorPage } from "./page.zs";
 import { Results, SearchField } from "./results.zs";
@@ -61,10 +61,8 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
                 width={editors.jump.size.get().width - (sidebar.get() ? widestSidebar : f32(0))}
                 buttons={target.macos && !sidebar.get() && !fullscreen.get() ? f32(70) : f32(0)}
               >
-                <IconButton icon={Icon.sidebar} label="Show or hide the sidebar" onPress={toggle(sidebar)} />
+                <IconButton icon={ImageSource.icon(Icon.sidebar)} label="Show or hide the sidebar" onPress={toggle(sidebar)} />
               </TabRow>
-              <Row style={{ width: Length.grow(1), height: Length.fixed(1) }}
-                box={{ background: editors.scrolled.get() ? line() : paper(), transition: Animation({ duration: 0.18 }) }} />
               <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.end }} box={{ background: paper() }}>
                 <EditorPage editors={editors} />
                 <FindBar editors={editors} />
@@ -114,8 +112,8 @@ function sideButtons(editors: Editors): View {
           box={{ x: search.shown.get() ? 32 : 0, background: Color.fill, radius: 8, transition: spring() }}
         />
         <Row gap={2}>
-          <IconButton icon={Icon.folder} label="Files" on={!search.shown.get()} onPress={editors.showFiles()} />
-          <IconButton icon={Icon.search} label="Search" on={search.shown.get()} onPress={editors.showSearch()} />
+          <IconButton icon={ImageSource.icon(Icon.folder)} label="Files" on={!search.shown.get()} onPress={editors.showFiles()} />
+          <IconButton icon={ImageSource.icon(Icon.search)} label="Search" on={search.shown.get()} onPress={editors.showSearch()} />
         </Row>
       </Overlay>
     </Show>
@@ -277,7 +275,7 @@ function run(): i32 {
   let app = App.create();
   const window = new WindowRef();
   const asks = sheetsOn(window);
-  const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path), setting("folder", ""), setting("openFolders", Array<String>()), setting("tabs", Kept()));
+  const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path), setting("folder", ""), setting("openFolders", Array<String>()), setting("tabs", Kept()), setting("divider", 0.5));
   const sidebar = setting("sidebar", true);
   const menu = menuBar(editors, sidebar);
   editors.takeCommands(commandsIn(menu));
