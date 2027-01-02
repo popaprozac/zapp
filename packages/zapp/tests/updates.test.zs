@@ -147,6 +147,25 @@ function applied(in header: String, in body: Array<u8>): String {
 }
 
 @thread(main)
+test "a folder goes with its last file, and so does one that was empty" {
+  const folder = scratchFolder();
+  const app = `${folder}/1.app`;
+  const wrote = attempt writeApp(in app);
+  const resources = `${app}/Contents/Resources`;
+  const made = attempt fs.createDirectories(`${resources}/web/pages`);
+  const page = attempt fs.writeText(`${resources}/web/pages/a.html`, "a");
+  const left = attempt fs.createDirectories(`${resources}/images`);
+  const none = Array<u8>();
+  const update = plain(`{"old":["Contents/Resources/web/pages/a.html"],"files":[],"steps":[]}`, in none);
+  const result = attempt applyPatch(in update, in app);
+  expect(match (result) { success(files) => `${files.length} files`; failure(problem) => problem; }).toEqual("0 files");
+  expect(fs.exists(`${resources}/web`)).toEqual(false);
+  expect(fs.exists(`${resources}/images`)).toEqual(false);
+  expect(fs.exists(`${resources}/same.txt`)).toEqual(true);
+  const gone = attempt fs.deleteTree(folder);
+}
+
+@thread(main)
 test "an update that doesn't fit is refused, never read past its end" {
   const list = "Contents/Info.plist";   // 10 bytes
   const none = Array<u8>();

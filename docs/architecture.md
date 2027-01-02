@@ -3275,7 +3275,7 @@ only through grants (below).
   format come
   from `zapp package` (below); `src/patch.zs` rebuilds an app from one,
   checking every length and path, since the bytes are untrusted until the
-  signature says otherwise. On macOS:
+  signature says otherwise, and drops the folders that end up empty. On macOS:
   - A check and a download use an ephemeral `NSURLSession` and an item
     replacement folder, which is on the app's disk, so the swap is a rename.
     Both throw first when the app or the folder it's in can't be written to.

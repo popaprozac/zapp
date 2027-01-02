@@ -59,7 +59,21 @@ internal function applyPatch(in update: Array<u8>, in app: String): Array<PatchF
     start = start + file.size;
   }
   if (start != made.length) throw "the update's files don't add up";
+  try clearEmpty(in app);
   return copy header.files;
+}
+
+// Removes the folders in `folder` that hold no file, such as those whose last
+// one the update took. A whole update doesn't make any either.
+@thread(any)
+function clearEmpty(in folder: String): void throws String {
+  const names = try fs.list(folder);
+  for (const name of names) {
+    const path = `${folder}/${name}`;
+    if (!fs.isDirectory(path)) continue;
+    try clearEmpty(in path);
+    const emptied = attempt fs.delete(path);   // fails when there's something in it
+  }
 }
 
 // The new run of bytes: each step's part of the old one with the differences
