@@ -2577,6 +2577,24 @@ typedef struct ISurfaceImageSourceFactoryTable {
 } ISurfaceImageSourceFactoryTable;
 typedef struct ISurfaceImageSourceFactory { const ISurfaceImageSourceFactoryTable *v; } ISurfaceImageSourceFactory;
 
+static const GUID ID_ISvgImageSource = {0xd5b61d3c, 0xb68d, 0x53a2, {0xb0, 0x7b, 0xba, 0x6a, 0xdf, 0xdd, 0x58, 0x87}};
+typedef struct ISvgImageSourceTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_UriSource)(void *, void * *);
+  HRESULT (*put_UriSource)(void *, void *);
+  HRESULT (*get_RasterizePixelWidth)(void *, double *);
+  HRESULT (*put_RasterizePixelWidth)(void *, double);
+  HRESULT (*get_RasterizePixelHeight)(void *, double *);
+  HRESULT (*put_RasterizePixelHeight)(void *, double);
+  HRESULT (*add_Opened)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_Opened)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*add_OpenFailed)(void *, void *, Windows_Foundation_EventRegistrationToken *);
+  HRESULT (*remove_OpenFailed)(void *, Windows_Foundation_EventRegistrationToken);
+  HRESULT (*SetSourceAsync)(void *, void *, void * *);
+} ISvgImageSourceTable;
+typedef struct ISvgImageSource { const ISvgImageSourceTable *v; } ISvgImageSource;
+
 static const GUID ID_RoutedEventHandler = {0xdae23d85, 0x69ca, 0x5bdf, {0x80, 0x5b, 0x61, 0x61, 0xa3, 0xa2, 0x15, 0xcc}};
 typedef struct RoutedEventHandlerTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);

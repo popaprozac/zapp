@@ -8,6 +8,7 @@ static const GUID win_scrolled_id = { 0xd792e426, 0x9f8e, 0x544a, { 0x9a, 0x21, 
 static const GUID win_files_ready = { 0x51436e75, 0xace1, 0x5a68, { 0xb2, 0x60, 0xf8, 0x43, 0xb8, 0x46, 0xf0, 0xdb } };
 static const GUID win_id_wic = { 0xcacaf262, 0x9370, 0x4615, { 0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a } };
 static const GUID win_id_wic_factory = { 0xec5ec8a9, 0xc395, 0x4314, { 0x9c, 0x77, 0x54, 0xd7, 0xa9, 0x35, 0xff, 0x70 } };
+#include "svg.h"
 
 // Where the views in `v` go: a container that cuts them has a canvas for it.
 static void *win_inside(win_view *v) { return v->inside ? v->inside : v->element; }
@@ -410,11 +411,14 @@ static inline int32_t zapp_image(int32_t window, int32_t view, const char *path)
   IWICImagingFactory *images = NULL;
   IWICBitmapFrameDecode *frame = NULL;
   v->own_width = v->own_height = 0;
-  if (*path && SUCCEEDED(win_image_file(path, &bytes))) frame = win_image_frame(bytes, &images, &v->own_width, &v->own_height);
+  void *source = NULL;
+  if (*path && SUCCEEDED(win_image_file(path, &bytes))) {
+    if (win_is_svg(path)) source = win_svg_source(bytes, &v->own_width, &v->own_height);
+    else frame = win_image_frame(bytes, &images, &v->own_width, &v->own_height);
+  }
   if (frame) frame->lpVtbl->GetSize(frame, &width, &height);
   win_release(frame);
   win_release(images);
-  void *source = NULL;
   if (width) {
     size_t length;
     void *made = win_new(L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage");
@@ -431,14 +435,15 @@ static inline int32_t zapp_image(int32_t window, int32_t view, const char *path)
   }
   shown->v->put_Source(shown, source);
   if (v->kind == ZAPP_IMAGE) win_image_size(v);
-  IContentControl *button = width ? WIN_AS(IContentControl, v->element) : NULL;
+  IContentControl *button = source ? WIN_AS(IContentControl, v->element) : NULL;
   if (button) button->v->put_Content(button, picture);
+  bool shows = source != NULL;
   win_release(button);
   win_release(source);
   win_release(shown);
   win_release(picture);
   win_release(bytes);
-  return width > 0;
+  return shows;
 }
 
 static inline float zapp_scroll(int32_t window, int32_t view) {

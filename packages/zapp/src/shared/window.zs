@@ -1236,14 +1236,15 @@ export class SharedWindow implements NativeWindow {
     }
     if (view.kind == names.ZAPP_FIELD || view.kind == names.ZAPP_PASSWORD || view.kind == names.ZAPP_AREA) {
       const bare = copy view.bare;
+      const password = view.kind == names.ZAPP_PASSWORD;
       match (bare) {
         some(inside) => {
           const family = copy this.family;
           const colors = bareTint(in color, native.zapp_dark() != 0);
           native.zapp_tint(this.window, i32(index), colors);
-          look = bareLook(in inside, in color, native.zapp_dark() != 0, in family);
+          look = bareLook(in inside, in color, native.zapp_dark() != 0, in family, password);
         }
-        none => look = fieldLook(view.size);
+        none => look = fieldLook(view.size, password);
       }
     }
     if (view.kind == names.ZAPP_COMBO) look = choiceLook(view.size);

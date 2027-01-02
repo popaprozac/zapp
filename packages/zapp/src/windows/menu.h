@@ -135,17 +135,24 @@ static void win_item_icon(void *element, const win_item *item) {
     IStream *bytes = NULL;
     made = win_load(L"<ImageIcon/>");
     if (SUCCEEDED(win_image_file(item->icon, &bytes))) {
-      void *loads = win_new(L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage"), *source = win_as(loads, &ID_IImageSource);
-      IBitmapImage *bitmap = WIN_AS(IBitmapImage, loads);
       IImageIcon *icon = WIN_AS(IImageIcon, made);
-      bitmap->v->put_DecodePixelType(bitmap, 1 /* Logical */);
-      bitmap->v->put_DecodePixelHeight(bitmap, 16);
-      win_image_read(loads, bytes);
+      void *source = NULL;
+      if (win_is_svg(item->icon)) {
+        float width, height;
+        source = win_svg_source(bytes, &width, &height);
+      } else {
+        void *loads = win_new(L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage");
+        IBitmapImage *bitmap = WIN_AS(IBitmapImage, loads);
+        bitmap->v->put_DecodePixelType(bitmap, 1 /* Logical */);
+        bitmap->v->put_DecodePixelHeight(bitmap, 16);
+        win_image_read(loads, bytes);
+        source = win_as(loads, &ID_IImageSource);
+        win_release(bitmap);
+        win_release(loads);
+      }
       icon->v->put_Source(icon, source);
-      win_release(icon);
-      win_release(bitmap);
       win_release(source);
-      win_release(loads);
+      win_release(icon);
     }
     win_release(bytes);
   }

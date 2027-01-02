@@ -143,12 +143,12 @@ function onTint(in color: Color, dark: boolean): String {
   }
 }
 
-export function fieldLook(size: ControlSize): String {
+export function fieldLook(size: ControlSize, password: boolean): String {
   return `|${sizeCss(size)}`;
 }
 
 // A field with nothing of GNOME's around its text: desk.zs has the rule.
-export function bareLook(in inside: Insets, in color: Color, dark: boolean, in family: String): String {
+export function bareLook(in inside: Insets, in color: Color, dark: boolean, in family: String, password: boolean): String {
   return `zapp-bare|${familyCss(in family)}color: ${brush(in color, dark)}; --zapp-inside: ${f64(inside.top)}px ${f64(inside.right)}px ${f64(inside.bottom)}px ${f64(inside.left)}px;`;
 }
 
