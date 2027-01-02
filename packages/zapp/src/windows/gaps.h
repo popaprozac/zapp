@@ -17,9 +17,14 @@ typedef void (*win_gaps_listener)(void *context, int32_t what, int32_t window);
 
 #if defined(_WIN32)
 #include "../shared/native.h"
+// shortcut: Z can't own what a Windows function itself returns when it reads
+// Windows' headers; gaps.zs can call CreateRectRgn once it can.
+static inline HRGN win_gaps_region(int left, int top, int right, int bottom) {
+  return CreateRectRgn(left, top, right, bottom);
+}
 #else
 typedef struct HRGN__ *HRGN;
-HRGN CreateRectRgn(int x1, int y1, int x2, int y2);
+HRGN win_gaps_region(int left, int top, int right, int bottom);
 int CombineRgn(HRGN hrgnDst, HRGN hrgnSrc1, HRGN hrgnSrc2, int iMode);
 BOOL EqualRgn(HRGN hrgn1, HRGN hrgn2);
 int GetWindowRgn(HWND hWnd, HRGN hRgn);

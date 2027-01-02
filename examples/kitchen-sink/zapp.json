@@ -2,7 +2,7 @@
   "app": {
     "id": "dev.zapp.kitchen-sink",
     "name": "Kitchen Sink",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "description": "Everything Zapp can do, in one app.",
     "author": "The Zapp authors",
     "homepage": "https://github.com/popaprozac/zapp",

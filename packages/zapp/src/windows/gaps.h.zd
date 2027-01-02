@@ -12,7 +12,7 @@ declare module "gaps.h" {
   export function win_gaps_window(window: _): _ | null {
     borrowed;
   }
-  export function CreateRectRgn(x1: _, y1: _, x2: _, y2: _): _ | null {
+  export function win_gaps_region(left: _, top: _, right: _, bottom: _): _ | null {
     deinit DeleteObject;
   }
   export function CombineRgn(in hrgnDst: _, in hrgnSrc1: _, in hrgnSrc2: _, iMode: _): _;
