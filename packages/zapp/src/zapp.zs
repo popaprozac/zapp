@@ -65,6 +65,7 @@ export {
   ScriptError,
   Scroll,
   ScrollAnchor,
+  ScrollAxis,
   Segmented,
   Sheet,
   Show,

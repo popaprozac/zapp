@@ -926,9 +926,12 @@ export class MacWindow implements NativeWindow {
     return id;
   }
 
-  function addScroll(inout this, parent: ViewId): ViewId {
-    const scroll = WebKit.NSScrollView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
-    scroll.hasVerticalScroller = true;
+  function addScroll(inout this, parent: ViewId, across: boolean): ViewId {
+    const none = WebKit.NSMakeRect(0, 0, 0, 0);
+    let scroll: WebKit.NSScrollView = new DownScroll(none);
+    if (across) scroll = new SideScroll(none);
+    scroll.hasVerticalScroller = !across;
+    if (across) scroll.verticalScrollElasticity = WebKit.NSScrollElasticityNone;
     scroll.drawsBackground = false;
     // Under a hidden title bar AppKit would inset the content by the bar.
     scroll.automaticallyAdjustsContentInsets = false;
@@ -948,7 +951,7 @@ export class MacWindow implements NativeWindow {
   // row view.
   // With `moved`, a row drags within its table only.
   function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, isTitle: Option<@thread(main) (index: usize) => boolean>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId {
-    const scroll = WebKit.NSScrollView.alloc().initWithFrame(WebKit.NSMakeRect(0, 0, 0, 0));
+    const scroll = new DownScroll(WebKit.NSMakeRect(0, 0, 0, 0));
     scroll.hasVerticalScroller = true;
     scroll.automaticallyAdjustsContentInsets = false;
     scroll.drawsBackground = false;   // the table paints its own, and none in a sidebar
@@ -1181,12 +1184,11 @@ export class MacWindow implements NativeWindow {
     return Frame({ x: 0, y: 0, width: 0, height: 0 });
   }
 
-  function scrollTo(scroll: ViewId, y: f32): void {
+  function scrollTo(scroll: ViewId, place: f32): void {
     const view = this.views[scroll.index];
     if (view instanceof WebKit.NSScrollView) {
-      const clip = view.contentView;
-      clip.scrollToPoint(clip.constrainBoundsRect(WebKit.NSMakeRect(0, f64(y), clip.bounds.size.width, clip.bounds.size.height)).origin);
-      view.reflectScrolledClipView(clip);
+      const across = view instanceof SideScroll;
+      scrollClip(view, across ? f64(place) : f64(0), across ? f64(0) : f64(place));
     }
   }
 
@@ -2806,6 +2808,67 @@ class HostView extends WebKit.NSView {
   }
 }
 
+// Scrolls a view to a point of its content, within what the content allows.
+@thread(main)
+function scrollClip(scroll: WebKit.NSScrollView, x: f64, y: f64): void {
+  const clip = scroll.contentView;
+  clip.scrollToPoint(clip.constrainBoundsRect(WebKit.NSMakeRect(x, y, clip.bounds.size.width, clip.bounds.size.height)).origin);
+  scroll.reflectScrolledClipView(clip);
+}
+
+// A wheel's turn as macOS sends it while Shift is held.
+@thread(main)
+function sideways(event: WebKit.NSEvent): WebKit.NSEvent | null {
+  const own = event.CGEvent;
+  if (own == null) return null;
+  const turned = WebKit.CGEventCreateCopy(own);
+  if (turned == null) return null;
+  const lines = WebKit.CGEventGetIntegerValueField(own, WebKit.kCGScrollWheelEventDeltaAxis1);
+  const exact = WebKit.CGEventGetDoubleValueField(own, WebKit.kCGScrollWheelEventFixedPtDeltaAxis1);
+  const points = WebKit.CGEventGetDoubleValueField(own, WebKit.kCGScrollWheelEventPointDeltaAxis1);
+  // The lines first: setting them sets the other two.
+  WebKit.CGEventSetIntegerValueField(turned, WebKit.kCGScrollWheelEventDeltaAxis1, 0);
+  WebKit.CGEventSetIntegerValueField(turned, WebKit.kCGScrollWheelEventDeltaAxis2, lines);
+  WebKit.CGEventSetDoubleValueField(turned, WebKit.kCGScrollWheelEventFixedPtDeltaAxis2, exact);
+  WebKit.CGEventSetDoubleValueField(turned, WebKit.kCGScrollWheelEventPointDeltaAxis2, points);
+  return WebKit.NSEvent.eventWithCGEvent(turned);
+}
+
+// A Scroll's view, or a list's. AppKit passes on to it what goes up or down in
+// a sideways scroll inside it.
+@thread(main)
+class DownScroll extends WebKit.NSScrollView {
+  constructor(frame: WebKit.NSRect) {
+    super.initWithFrame(frame);
+  }
+
+  override function wantsForwardedScrollEventsForAxis(axis: WebKit.NSEventGestureAxis): boolean as "wantsForwardedScrollEventsForAxis:" {
+    return axis == WebKit.NSEventGestureAxisVertical;
+  }
+}
+
+// A Scroll's that goes sideways: also by a plain mouse wheel, unless that
+// scrolls what's around it.
+@thread(main)
+class SideScroll extends WebKit.NSScrollView {
+  constructor(frame: WebKit.NSRect) {
+    super.initWithFrame(frame);
+  }
+
+  override function wantsForwardedScrollEventsForAxis(axis: WebKit.NSEventGestureAxis): boolean as "wantsForwardedScrollEventsForAxis:" {
+    return axis == WebKit.NSEventGestureAxisHorizontal;
+  }
+
+  override function scrollWheel(in event: WebKit.NSEvent): void as "scrollWheel:" {
+    if (!event.hasPreciseScrollingDeltas && event.scrollingDeltaX == 0 && this.enclosingScrollView == null) {
+      const turned = sideways(event);
+      if (turned != null) super.scrollWheel(turned);
+    } else {
+      super.scrollWheel(event);
+    }
+  }
+}
+
 // A container's view: top-left origin; layout places its children. A painted
 // one has a backdrop below its children: a custom NSBox, which paints with
 // layer properties and resolves its colors for the view's appearance, light
@@ -3360,7 +3423,7 @@ class AppWindow extends WebKit.NSWindow {
   override function makeFirstResponder(in responder: WebKit.NSResponder | null): boolean as "makeFirstResponder:" {
     if (putOff(in responder)) return false;
     const made = super.makeFirstResponder(responder);
-    focusMoved(copy this.focus);
+    focusMoved(copy this.focus, responder);
     return made;
   }
 

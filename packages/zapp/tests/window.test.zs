@@ -15,7 +15,9 @@ import { storeId } from "../src/storage.zs";
 import { pageSpecOf } from "../src/view.zs";
 import { nsColor } from "../src/macos/color.zs";
 import { DividerLight } from "../src/macos/divider.zs";
+import { showFocused } from "../src/macos/focus.zs";
 import { imageView, measureImage, nsImage } from "../src/macos/image.zs";
+import { PressableView } from "../src/macos/pressable.zs";
 import { nsControlSize, styleButton, tintButton } from "../src/macos/button.zs";
 import { watchAppearance } from "../src/macos/screen.zs";
 import { addFontFile, appFile, nsFont, symbolConfiguration } from "../src/macos/font.zs";
@@ -1255,7 +1257,7 @@ class Presses {
 test "a scroll shows its content from the offset it's scrolled to, within the content, with no inset under a hidden title bar" {
   const options = Window({ title: () => "", titleBar: TitleBar.hidden, content: Spacer() });
   let window = new MacWindow(specOf(in options));
-  const scroll = window.addScroll(window.content());
+  const scroll = window.addScroll(window.content(), false);
   const content = window.addScrollContent(scroll);
   window.setFrame(scroll, Frame({ x: 0, y: 0, width: 200, height: 100 }));
   window.setFrame(content, Frame({ x: 0, y: 0, width: 200, height: 500 }));
@@ -1268,6 +1270,123 @@ test "a scroll shows its content from the offset it's scrolled to, within the co
   expect(window.visibleRect(scroll).y).toEqual(400.0);
   window.setFrame(content, Frame({ x: 0, y: 0, width: 200, height: 300 }));
   expect(window.visibleRect(scroll).y).toEqual(200.0);
+}
+
+// The first view in a scroll's content.
+@thread(main)
+function firstIn(scroll: WebKit.NSScrollView): WebKit.NSView | null {
+  const content = scroll.documentView;
+  if (content == null || content.subviews.count == 0) return null;
+  const first = content.subviews.objectAtIndex(0);
+  if (first instanceof WebKit.NSView) return first;
+  return null;
+}
+
+// A mouse wheel's turn, or with `fingers` a trackpad's move.
+@thread(main)
+function wheel(view: WebKit.NSView, down: i32, across: i32, fingers: boolean): void {
+  const unit = fingers ? AppKit.kCGScrollEventUnitPixel : AppKit.kCGScrollEventUnitLine;
+  const turned = AppKit.CGEventCreateScrollWheelEvent2(null, unit, 2, down, across, 0);
+  if (turned == null) return;
+  const event = WebKit.NSEvent.eventWithCGEvent(turned);
+  if (event != null) view.scrollWheel(event);
+  WebKit.NSRunLoop.currentRunLoop.runUntilDate(WebKit.NSDate.dateWithTimeIntervalSinceNow(0.3));   // a wheel's glides
+}
+
+@thread(main)
+test "a sideways scroll is as high as its content, without bars; a wheel turns it, except in another scroll, and a key's focus comes into view, its ring inside" {
+  const options = Window({ title: () => "", width: 400, height: 300, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const row = window.addScroll(window.content(), true);
+  const tabs = window.addScrollContent(row);
+  window.setFrame(row, Frame({ x: 0, y: 0, width: 200, height: 26 }));
+  window.setFrame(tabs, Frame({ x: 0, y: 0, width: 900, height: 26 }));
+  const shown = window.visibleRect(row);
+  expect(shown.width == 200 && shown.height == 26).toEqual(true);
+  window.scrollTo(row, 150);
+  expect(window.visibleRect(row).x).toEqual(150.0);
+  window.scrollTo(row, 1000);
+  expect(window.visibleRect(row).x).toEqual(700.0);
+  window.scrollTo(row, 0);
+  const native = viewAt(window, Array<usize>(0));
+  expect(native instanceof WebKit.NSScrollView).toEqual(true);
+  if (native instanceof WebKit.NSScrollView) {
+    expect(native.hasHorizontalScroller || native.hasVerticalScroller).toEqual(false);
+    expect(native.contentView.mouseDownCanMoveWindow).toEqual(true);
+    wheel(native, -3, 0, false);
+    const turned = window.visibleRect(row);
+    expect(turned.x > 0 && turned.y == 0).toEqual(true);
+    wheel(native, 30, 0, false);
+    expect(window.visibleRect(row).x).toEqual(0.0);
+  }
+  const field = window.addTextField(tabs, false, (in text: String): void => {}, Option.none);
+  window.setFrame(field, Frame({ x: 500, y: 2, width: 100, height: 22 }));
+  if (native instanceof WebKit.NSScrollView) {
+    const inner = firstIn(native);
+    if (inner != null) showFocused(inner);
+  }
+  const came = window.visibleRect(row);
+  expect(came.x >= 400 && came.x <= 500).toEqual(true);
+
+  const tab = window.addPressable(tabs, PressableRole.button, (): void => {}, (state: Interaction): void => {});
+  window.setFrame(tab, Frame({ x: 0, y: 0, width: 100, height: 26 }));
+  if (native instanceof WebKit.NSScrollView) {
+    const content = native.documentView;
+    if (content != null) {
+      const last = content.subviews.lastObject;
+      expect(last instanceof PressableView).toEqual(true);
+      if (last instanceof PressableView) expect(last.focusRingMaskBounds.size.height).toEqual(20.0);   // the ring is inside
+    }
+  }
+
+  const page = window.addScroll(window.content(), false);
+  const long = window.addScrollContent(page);
+  window.setFrame(page, Frame({ x: 0, y: 40, width: 200, height: 100 }));
+  window.setFrame(long, Frame({ x: 0, y: 0, width: 200, height: 900 }));
+  const nested = window.addScroll(long, true);
+  const wide = window.addScrollContent(nested);
+  window.setFrame(nested, Frame({ x: 0, y: 0, width: 200, height: 26 }));
+  window.setFrame(wide, Frame({ x: 0, y: 0, width: 900, height: 26 }));
+  const outer = viewAt(window, Array<usize>(1));
+  if (outer instanceof WebKit.NSScrollView) {
+    const inner = firstIn(outer);
+    expect(inner instanceof WebKit.NSScrollView).toEqual(true);
+    if (inner instanceof WebKit.NSScrollView) {
+      wheel(inner, -3, 0, false);
+      expect(window.visibleRect(nested).x).toEqual(0.0);
+      expect(window.visibleRect(page).y > 0).toEqual(true);
+      const before = window.visibleRect(page).y;
+      wheel(inner, -40, 0, true);
+      expect(window.visibleRect(page).y > before).toEqual(true);
+      expect(window.visibleRect(nested).x).toEqual(0.0);
+      const down = window.visibleRect(page).y;
+      wheel(inner, 0, -40, true);
+      expect(window.visibleRect(nested).x > 0).toEqual(true);
+      expect(window.visibleRect(page).y == down).toEqual(true);
+    }
+  }
+
+  // A column in a board: each scrolls its own way.
+  const column = window.addScroll(tabs, false);
+  const cards = window.addScrollContent(column);
+  window.setFrame(column, Frame({ x: 0, y: 0, width: 100, height: 26 }));
+  window.setFrame(cards, Frame({ x: 0, y: 0, width: 100, height: 500 }));
+  window.scrollTo(row, 0);
+  if (native instanceof WebKit.NSScrollView) {
+    const content = native.documentView;
+    let inner: WebKit.NSView | null = null;
+    if (content != null) {
+      const last = content.subviews.lastObject;
+      if (last instanceof WebKit.NSView) inner = last;
+    }
+    expect(inner instanceof WebKit.NSScrollView).toEqual(true);
+    if (inner instanceof WebKit.NSScrollView) {
+      wheel(inner, 0, -40, true);
+      wheel(inner, -40, 0, true);
+      expect(window.visibleRect(row).x).toEqual(40.0);
+      expect(window.visibleRect(column).y).toEqual(40.0);
+    }
+  }
 }
 
 @thread(main)
@@ -1306,7 +1425,7 @@ test "removing a view takes only what's still inside it: not what went before, a
   const first = window.addText(group);
   expect(window.removeView(first).length).toEqual(usize(1));
   const second = window.addText(group);
-  const scroll = window.addScroll(group);
+  const scroll = window.addScroll(group, false);
   const content = window.addScrollContent(scroll);
   const inner = window.addText(content);
   const kept = window.addText(window.content());

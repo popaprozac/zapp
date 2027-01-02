@@ -797,17 +797,20 @@ export trait NativeWindow {
   function setStackScreens(inout this, stack: ViewId, in screens: Array<ViewId>): void;
   // While the screen shows, its title replaces setTitle's.
   function setStackTitle(screen: ViewId, in title: String): void;
-  // A view that scrolls its content vertically; addScrollContent makes the
-  // content. Its insets don't follow the title bar.
-  function addScroll(inout this, parent: ViewId): ViewId;
+  // A view that scrolls its content vertically, or `across`, sideways;
+  // addScrollContent makes the content. Its insets don't follow the title bar.
+  // One that scrolls sideways shows no scroll bar, and a mouse wheel turns it
+  // unless it's in one that scrolls vertically.
+  function addScroll(inout this, parent: ViewId, across: boolean): ViewId;
   // What `scroll` scrolls: a container with a top-left origin, which setFrame
   // sizes.
   function addScrollContent(inout this, scroll: ViewId): ViewId;
   // The part of a scroll's content on screen, beside a scroll bar that takes
-  // room; y is how far it's scrolled.
+  // room; y, or x for one that scrolls sideways, is how far it's scrolled.
   function visibleRect(scroll: ViewId): Frame;
-  // Scrolls so the content's `y` is at the top, within what the content allows.
-  function scrollTo(scroll: ViewId, y: f32): void;
+  // Scrolls so `place`, down or across the content, is at the start, within what
+  // the content allows.
+  function scrollTo(scroll: ViewId, place: f32): void;
   // A list that scrolls, its rows `rowHeight` tall, or with 0 each as tall as
   // setRowHeight says, made as they come on screen and dropped once they're off
   // it: `row` with each new row's index and its container, which the row fills,

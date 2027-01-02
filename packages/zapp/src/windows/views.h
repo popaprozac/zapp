@@ -421,10 +421,9 @@ static inline int32_t zapp_image(int32_t window, int32_t view, const char *path)
   return width > 0;
 }
 
-// How far down a scroll is.
 static inline float zapp_scroll(int32_t window, int32_t view) {
   win_view *v = win_at(win_find(window), view);
-  return v ? v->down : 0;
+  return v ? v->gone : 0;
 }
 // WinUI's bars are over the content.
 static inline float zapp_scroll_bar(int32_t window, int32_t view) {
@@ -432,7 +431,7 @@ static inline float zapp_scroll_bar(int32_t window, int32_t view) {
   (void)view;
   return 0;
 }
-static inline void zapp_scroll_to(int32_t window, int32_t view, float down) {
+static inline void zapp_scroll_to(int32_t window, int32_t view, float place) {
   win_view *v = win_at(win_find(window), view);
   IScrollViewer *scroll = v ? WIN_AS(IScrollViewer, v->element) : NULL;
   if (!scroll) return;
@@ -441,10 +440,11 @@ static inline void zapp_scroll_to(int32_t window, int32_t view, float down) {
   win_release(e);
   void *made = NULL;
   uint8_t moved = 0;
-  win_values()->v->CreateDouble(win_values(), down, &made);
+  win_values()->v->CreateDouble(win_values(), place, &made);
   void *to = win_as(made, &win_ref_double);
-  v->down = down;   // WinUI's own says so later
-  scroll->v->ChangeView2(scroll, NULL, to, NULL, 1, &moved);
+  v->gone = place;   // WinUI's own says so later
+  bool across = v->kind == ZAPP_SCROLL_ACROSS;
+  scroll->v->ChangeView2(scroll, across ? to : NULL, across ? NULL : to, NULL, 1, &moved);
   win_release(to);
   win_release(made);
   win_release(scroll);
@@ -464,7 +464,7 @@ static double win_touched(win_view *v) {
   return (over ? ZAPP_OVER : 0) | (down ? ZAPP_DOWN : 0) | (focus ? ZAPP_FOCUS : 0);
 }
 
-enum { WIN_DRAGGED = 300, WIN_LEFT_OVER, WIN_LET_GO, WIN_MOVED, WIN_GRABBED, WIN_SLID, WIN_HOLDS, WIN_POINTS, WIN_LOST, WIN_ROW_DOWN, WIN_ROW_UP };   // what win_view_event hears, besides native.h's
+enum { WIN_DRAGGED = 300, WIN_LEFT_OVER, WIN_LET_GO, WIN_MOVED, WIN_GRABBED, WIN_SLID, WIN_HOLDS, WIN_POINTS, WIN_LOST, WIN_ROW_DOWN, WIN_ROW_UP, WIN_WHEEL, WIN_WHEEL_PAST };   // what win_view_event hears, besides native.h's
 // Tells where the pointer that holds a pressable is. A button keeps the pointer
 // from its press on, and lets it go after its Click.
 static void win_pointed(win_view *v, win_handler *h, IPointerRoutedEventArgs *pointer) {
@@ -491,6 +491,30 @@ static void win_pointed(win_view *v, win_handler *h, IPointerRoutedEventArgs *po
   win_place_told = at.Y - v->from_y;
   win_time_told = (double)time / 1e6;
   win_tell_number(v->held ? ZAPP_POINTED : ZAPP_LET_GO, h->window, h->view, at.X - v->from_x);
+}
+
+// WinUI turns a sideways scroll by any wheel. In something that scrolls, one that
+// goes down is for that: the content takes it, and its scroll gives it back once
+// it has passed it by. With Shift held it's the scroll's own.
+static void win_wheeled(win_view *v, win_handler *h, IPointerRoutedEventArgs *pointer) {
+  if (h->kind == WIN_WHEEL_PAST) {
+    if (v->passes) pointer->v->put_Handled(pointer, 0);
+    v->passes = false;
+    return;
+  }
+  void *point = NULL, *properties = NULL;
+  uint8_t across = 0;
+  int32_t held = 0;
+  pointer->v->GetCurrentPoint(pointer, NULL, &point);
+  if (!point) return;
+  ((IPointerPoint *)point)->v->get_Properties(point, &properties);
+  ((IPointerPointProperties *)properties)->v->get_IsHorizontalMouseWheel(properties, &across);
+  pointer->v->get_KeyModifiers(pointer, &held);
+  win_release(properties);
+  win_release(point);
+  if (across || (held & 4 /* Shift */)) return;
+  win_at(win_find(h->window), v->parent)->passes = true;
+  pointer->v->put_Handled(pointer, 1);
 }
 
 // The files of a drop, once Windows has them. That is told on another thread.
@@ -556,12 +580,14 @@ static HRESULT win_view_event(void *self, void *sender, void *details) {
   if (h->kind == ZAPP_PRESSED) win_tell(ZAPP_PRESSED, h->window, h->view, NULL);
   if (h->kind == ZAPP_PICKED) win_tell_number(ZAPP_PICKED, h->window, h->view, win_touched(v));
   if (h->kind == WIN_HOLDS || h->kind == WIN_POINTS || h->kind == WIN_LOST) win_pointed(v, h, details);
+  if (h->kind == WIN_WHEEL || h->kind == WIN_WHEEL_PAST) win_wheeled(v, h, details);
   if (h->kind == WIN_MOVED) {   // a scroll
-    double down = 0;
+    double gone = 0;
     IScrollViewer *scroll = WIN_AS(IScrollViewer, v->element);
-    scroll->v->get_VerticalOffset(scroll, &down);
+    if (v->kind == ZAPP_SCROLL_ACROSS) scroll->v->get_HorizontalOffset(scroll, &gone);
+    else scroll->v->get_VerticalOffset(scroll, &gone);
     win_release(scroll);
-    v->down = (float)down;
+    v->gone = (float)gone;
     win_webs_place(w, false);
   }
   if (h->kind == WIN_ROW_DOWN) v->opens = 0;   // a press that became a scroll never came up
@@ -616,11 +642,35 @@ static void win_hear_pointer(IUIElement *e, win_window *w, int32_t view, void *e
   win_release(event);
 }
 
+// `view` is the content of a sideways scroll: hears the wheel for win_wheeled, if
+// what's around them scrolls.
+static void win_wheel_hear(win_window *w, int32_t view) {
+  int32_t scroll = w->views[view].parent, at = scroll;
+  do {
+    at = w->views[at].parent;
+    if (at < 0 || win_presents(w->views[at].kind)) return;
+  } while (w->views[at].kind != ZAPP_SCROLL && w->views[at].kind != ZAPP_SCROLL_ACROSS && w->views[at].kind != ZAPP_LIST);
+  win_catch(w, view);   // between its views too
+  Windows_Foundation_EventRegistrationToken token;
+  IUIElement *content = WIN_AS(IUIElement, w->views[view].element), *around = WIN_AS(IUIElement, w->views[scroll].element);
+  win_handler *wheel = win_handler_make(&win_view_table, &ID_PointerEventHandler, WIN_WHEEL, w->number, view);
+  content->v->add_PointerWheelChanged(content, wheel, &token);
+  win_handler_drop(wheel);
+  IUIElementStatics *events = win_factory(L"Microsoft.UI.Xaml.UIElement", &ID_IUIElementStatics);
+  void *past = NULL;
+  events->v->get_PointerWheelChangedEvent(events, &past);
+  win_hear_pointer(around, w, scroll, past, WIN_WHEEL_PAST);
+  win_release(events);
+  win_release(around);
+  win_release(content);
+}
+
 static const wchar_t *win_view_xaml(int32_t kind) {
   switch (kind) {
     case ZAPP_IMAGE: return L"<Image AutomationProperties.AccessibilityView=\"Raw\"/>";
     case ZAPP_GLYPH: return L"<TextBlock AutomationProperties.AccessibilityView=\"Raw\"/>";
     case ZAPP_SCROLL: return L"<ScrollViewer HorizontalScrollMode=\"Disabled\" HorizontalScrollBarVisibility=\"Disabled\" VerticalScrollBarVisibility=\"Auto\" VerticalContentAlignment=\"Top\"/>";
+    case ZAPP_SCROLL_ACROSS: return L"<ScrollViewer HorizontalScrollMode=\"Enabled\" HorizontalScrollBarVisibility=\"Hidden\" VerticalScrollMode=\"Disabled\" VerticalScrollBarVisibility=\"Disabled\" HorizontalContentAlignment=\"Left\"/>";
     case ZAPP_LIST: return L"<ListView SelectionMode=\"None\"><ListView.ItemTemplate><DataTemplate><Canvas/></DataTemplate></ListView.ItemTemplate></ListView>";
     // A line in the middle of what can be dragged, and over it a wider one in
     // dividerLook's color, or none, under the pointer and through a drag.
@@ -650,7 +700,7 @@ static void *win_view_make(win_window *w, int32_t view, int32_t kind) {
   if (!element) return NULL;
   Windows_Foundation_EventRegistrationToken token;
   IUIElement *e = WIN_AS(IUIElement, element);
-  if (kind == ZAPP_SCROLL) {
+  if (kind == ZAPP_SCROLL || kind == ZAPP_SCROLL_ACROSS) {
     IScrollViewer *scroll = WIN_AS(IScrollViewer, element);
     win_handler *moved = win_handler_make(&win_view_table, &win_scrolled_id, WIN_MOVED, w->number, view);
     scroll->v->add_ViewChanged(scroll, moved, &token);

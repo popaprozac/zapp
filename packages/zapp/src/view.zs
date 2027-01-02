@@ -40,10 +40,11 @@ export struct Row implements View {
   contextMenu?: @thread(main) () => Array<MenuItem>;   // built each time it opens
   onKey?: @thread(main) (in press: KeyPress) => boolean;   // a key pressed while the keyboard is in a view inside it; true: it goes no further
   tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
+  scrollIntoView?: @thread(main) () => boolean throws NotReady;   // as it turns true, the scrolls around it move to show it
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const style = withAttributes(this.style, Attributes({ width: this.width, height: this.height, gap: this.gap, padding: this.padding, alignX: this.alignX, alignY: this.alignY, wrap: this.wrap }));
-    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.row, parent, this.label, this.onKey, this.tooltip, this.opacity);
+    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.row, parent, this.label, this.onKey, this.tooltip, this.opacity, this.scrollIntoView);
   }
 }
 
@@ -64,10 +65,11 @@ export struct Column implements View {
   contextMenu?: @thread(main) () => Array<MenuItem>;
   onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a Row's
   tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
+  scrollIntoView?: @thread(main) () => boolean throws NotReady;   // as it turns true, the scrolls around it move to show it
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const style = withAttributes(this.style, Attributes({ width: this.width, height: this.height, gap: this.gap, padding: this.padding, alignX: this.alignX, alignY: this.alignY }));
-    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.column, parent, this.label, this.onKey, this.tooltip, this.opacity);
+    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.column, parent, this.label, this.onKey, this.tooltip, this.opacity, this.scrollIntoView);
   }
 }
 
@@ -86,10 +88,11 @@ export struct Overlay implements View {
   contextMenu?: @thread(main) () => Array<MenuItem>;
   onKey?: @thread(main) (in press: KeyPress) => boolean;   // as a Row's
   tooltip?: @thread(main) () => String throws NotReady;   // shows while the pointer rests on it
+  scrollIntoView?: @thread(main) () => boolean throws NotReady;   // as it turns true, the scrolls around it move to show it
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const style = withAttributes(this.style, Attributes({ width: this.width, height: this.height, padding: this.padding, alignX: this.alignX, alignY: this.alignY }));
-    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.overlay, parent, Option.none, this.onKey, this.tooltip, this.opacity);
+    return tree.mountStack(in this.children, style, this.box, this.contextMenu, Direction.overlay, parent, Option.none, this.onKey, this.tooltip, this.opacity, this.scrollIntoView);
   }
 }
 
@@ -108,9 +111,15 @@ export struct Spacer implements View {
 // stays put. ScrollAnchor.bottom starts at the end and keeps the newest in
 // view, as a chat does, and puts content shorter than the scroll at its
 // bottom. It has no size of its own: its default style grows on both axes.
+//
+// ScrollAxis.horizontal scrolls sideways instead, with no scroll bar. Its
+// content is as tall as the scroll, and as wide as it needs with nothing in it
+// squeezed: a view that grows gives way down to its minWidth. ScrollAnchor.top
+// is its left end there, and ScrollAnchor.bottom its right.
 @thread(main)
 export struct Scroll implements View {
   content: View;
+  axis: ScrollAxis = ScrollAxis.vertical;
   anchor: ScrollAnchor = ScrollAnchor.top;
   style?: @thread(main) () => Style throws NotReady;   // unset: fills both ways
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
@@ -122,8 +131,17 @@ export struct Scroll implements View {
       top => false;
       bottom => true;
     };
-    return tree.mountScroll(in this.content, bottom, withAttributes(this.style, Attributes({ width: this.width, height: this.height }), fills()), parent, this.opacity);
+    const across = match (this.axis) {
+      vertical => false;
+      horizontal => true;
+    };
+    return tree.mountScroll(in this.content, across, bottom, withAttributes(this.style, Attributes({ width: this.width, height: this.height }), fills()), parent, this.opacity);
   }
+}
+
+export enum ScrollAxis {
+  vertical,
+  horizontal,
 }
 
 export enum ScrollAnchor {
@@ -2481,6 +2499,7 @@ export struct Pressable implements View {
   alignX?: @thread(main) () => Align throws NotReady;   // over the one in style
   alignY?: @thread(main) () => Align throws NotReady;   // over the one in style
   contextMenu?: @thread(main) () => Array<MenuItem>;
+  scrollIntoView?: @thread(main) () => boolean throws NotReady;   // as it turns true, the scrolls around it move to show it
 
   function mount(inout tree: WindowTree, parent: ViewId): Node {
     const role = match (in this.expanded) {
@@ -2553,6 +2572,7 @@ export struct Pressable implements View {
     let node = Node.container(Style({ stack: Direction.overlay }));
     tree.bindStyle(node, withAttributes(this.style, Attributes({ width: this.width, height: this.height, padding: this.padding, alignX: this.alignX, alignY: this.alignY })));
     tree.place(node, pressable);
+    tree.bindIntoView(node, this.scrollIntoView);
     const build = this.content;
     const content = build(state);
     node.append(content.mount(inout tree, surface));
