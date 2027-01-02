@@ -11,7 +11,7 @@ import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageS
 import { Icon } from "../src/icon.zs";
 import { Key, MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Errored, FieldKind, Image, List, Loading, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView, WebViewRef } from "../src/view.zs";
+import { Async, Button, Checkbox, Column, DatePicker, DatePickerKind, DropState, DropTarget, Each, Errored, FieldKind, FieldState, Image, List, Loading, Overlay, Picker, Popover, PressState, Pressable, Progress, ProgressKind, Row, Scroll, ScrollAnchor, Segmented, Sheet, Show, Slider, Spacer, Split, Stepper, Switch, Tab, Tabs, Text, TextArea, TextField, WebView, WebViewRef } from "../src/view.zs";
 import { Log, RecordingWindow } from "./recording.zs";
 import { focusOnIn } from "../src/zapp.zs";
 
@@ -422,6 +422,26 @@ test "a focused signal gives its view focus; the window's moves set it; false gi
   nameFocused.set(true);
   rt.flush();
   expect(log.take()).toEqual("focus 2 true");
+}
+
+@thread(main)
+test "a field with a box of its own that appears with the focus has its text by then, for the focus to select" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const focused = rt.signal(true);
+  const content: View = Column({
+    children: Array<View>(
+      TextField({ value: rt.signal("name"), focused: focused, box: (state: FieldState) => Box({ background: Color.clear }) }),
+      TextArea({ value: rt.signal("notes"), focused: focused, box: (state: FieldState) => Box({ background: Color.clear }) })
+    ),
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  let seen = "";
+  for (const line of log.lines) {
+    if (line.startsWith("field 3 =") || line.startsWith("field 5 =") || line.startsWith("focus ")) seen = `${seen}${line}, `;
+  }
+  expect(seen).toEqual("field 3 = name, focus 3 true, field 5 = notes, focus 5 true, ");
 }
 
 @thread(main)
