@@ -1,5 +1,6 @@
 import { BridgeError, CommandError, connect } from "@zapp/client";
 import { readText, writeText } from "@zapp/client/clipboard";
+import { console as appConsole } from "@zapp/client/console";
 import { message, openDirectory, openFile, openFiles, saveFile } from "@zapp/client/dialog";
 import { showContextMenu } from "@zapp/client/menu";
 import { notify, removeNotification } from "@zapp/client/notification";
@@ -103,6 +104,10 @@ $("paste").onclick = call("clipboard.readText", async () => {
 });
 $("web").onclick = call("shell.openURL", () => openURL("https://github.com/popaprozac/zapp"));
 $("file").onclick = call("shell.openURL file://", () => openURL("file:///etc/hosts"));
+$("log").onclick = () => appConsole.log("A line from the page");
+$("throw").onclick = () => {
+  throw new Error("Nothing in the page catches this");
+};
 
 let notices = 0;
 $("notify").onclick = call("notification.notify", () => {

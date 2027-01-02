@@ -100,11 +100,13 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 - **System**: `appActive()`, `appearance()`, `allScreens()`, `languages()`,
   `region()` and a count of `app.onWake`, which update as you switch apps,
   change the appearance, plug in a display, change your languages, or sleep the
-  Mac, a bar on the app's icon, the app's folders, what started the app and the
-  arguments it got, a switch that has it ask before it quits, a button that
+  Mac, a bar on the app's icon, the app's folders, its log, why it stopped when
+  the last run crashed (Crash makes one), what started the app and the arguments
+  it got, a switch that has it ask before it quits, a button that
   restarts it, a made-up password to save, read back after quitting, and delete, and the
   last `kitchensink://` link opened. The page copies to and pastes from the
-  Mac's clipboard, and has links that open in the browser.
+  Mac's clipboard, has links that open in the browser, and writes to the app's
+  log, where an error it doesn't catch goes too.
 - **Web View**: Reload, Back, Forward, and Read, which runs a script in the page
   and shows the JSON it returns, a field that finds text in the page, Print, and
   Save as PDF, Dev Tools, and a cookie set, read and deleted for a site, all
@@ -139,7 +141,8 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   Delete, and the heart and the buttons have a `tooltip`.
 - **Table**: 1,000 songs in a `Table` with five columns. A click on a title
   sorts by it, and another turns the order around; the songs are sorted in
-  the window's own `sorted`. One column's cells are hearts to press.
+  the window's own `sorted`, which `zapp dev --trace` shows as Sort the songs.
+  One column's cells are hearts to press.
 - **Tree**: a project's files in a `List` that is a tree, in two sections.
   The arrows, or Right and Left, open and close a folder, and what's in one
   is asked for once it's open. New File adds one to the selected folder and

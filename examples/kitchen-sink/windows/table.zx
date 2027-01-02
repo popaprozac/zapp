@@ -2,6 +2,7 @@
 
 import { Align, Insets, Length } from "layout";
 import { Color, Column, Pressable, Row, Spacer, Table, TableColumn, TableSort, Text, View, signal } from "zapp";
+import { measure } from "zapp/trace";
 import { Window } from "zapp/window";
 import { Signal } from "signals";
 
@@ -122,7 +123,10 @@ export function tableWindow(): Window {
             const now = all.get();
             const by = order.get();
             match (in by) {
-              some(sort) => return sorted(in now, in sort);
+              some(sort) => {
+                const ordered = measure("Sort the songs", () => sorted(in now, in sort));   // `zapp dev --trace` shows it
+                return ordered;
+              }
               none => return now;
             }
           }}

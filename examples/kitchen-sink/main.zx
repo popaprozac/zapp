@@ -8,11 +8,11 @@
 // views they use as tags, and state.zs has the state the whole app shares.
 @thread(main);
 
-import console from "std/console";
 import { target } from "std/target";
 import { delay } from "std/time";
 import { Insets } from "layout";
 import { App, AppOptions, Button, Column, ControlSize, Dock, Font, GlobalShortcut, ImageSource, Row, Symbol, Text, TextStyle, Tray, View, WebStorage, memo, schedule, signal, startedBy } from "zapp";
+import console from "zapp/console";
 import { FileFilter, MessageOptions, OpenDialogOptions, message, openFile } from "zapp/dialog";
 import { NamedWindow, Window, openWindow } from "zapp/window";
 import { NotificationClick } from "zapp/notification";

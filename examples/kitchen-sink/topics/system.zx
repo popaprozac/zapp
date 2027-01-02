@@ -1,11 +1,12 @@
 @thread(main);
 
 import { Align, Length } from "layout";
-import console from "std/console";
 import math from "std/math";
 import { Signal } from "signals";
-import { Appearance, Button, Color, ControlSize, FieldKind, Row, Slider, StartedBy, Switch, Text, TextField, View, appActive, appearance, languages, region, schedule, signal, startedBy } from "zapp";
-import { cacheFolder, dataFolder, downloadsFolder, logFolder, resourceFolder } from "zapp/files";
+import { Appearance, Button, Color, Column, ControlSize, FieldKind, Row, Slider, StartedBy, Switch, Text, TextField, View, appActive, appVersion, appearance, languages, region, schedule, signal, startedBy } from "zapp";
+import console from "zapp/console";
+import { lastCrash } from "zapp/crash";
+import { cacheFolder, dataFolder, downloadsFolder, logFile, logFolder, resourceFolder } from "zapp/files";
 import { allScreens } from "zapp/screen";
 import { deleteSecret, readSecret, saveSecret } from "zapp/secrets";
 import { openPath } from "zapp/shell";
@@ -52,6 +53,16 @@ export function systemTopic(restart: @thread(main) () => void): View {
         {folder("Shipped", resourceFolder())}
         {folder("Downloads", downloadsFolder())}
       </Card>
+      <Card title="Log" detail="Its lines go here when no terminal has them, as in an app opened from its icon.">
+        <Row gap={8}>
+          <Button onPress={console.log("A line from a native button")}>Write a line</Button>
+          <Button onPress={open(logFile())}>Open the log</Button>
+        </Row>
+      </Card>
+      <Card title="Last crash" detail="The app knows it at its next start, and sends it nowhere. Crash stops it at once.">
+        {crashed()}
+        <Button onPress={crash()}>Crash</Button>
+      </Card>
       <Card title="Starting and quitting" detail="Start it in a terminal with arguments, also while it runs, and they show here.">
         {fact("Started by", () => starterLabel())}
         {fact("Arguments", move () => arguments.get())}
@@ -87,6 +98,29 @@ function folder(name: String, path: String): View {
       <Text selectable width={Length.grow(1)}>{path}</Text>
     </Row>
   );
+}
+
+// What the last run stopped on, when it crashed: it doesn't change while the
+// app runs.
+function crashed(): View {
+  return match (lastCrash()) {
+    some(crash) => {
+      const report = copy crash.file;
+      return (
+        <Column gap={8}>
+          <Text selectable>{crash.reason}</Text>
+          <Button onPress={open(copy report)}>Open the report</Button>
+        </Column>
+      );
+    }
+    none => <Text color={Color.secondaryLabel}>The last run ended by itself.</Text>;
+  };
+}
+
+// A place the list doesn't have: Z stops the app there.
+function crash(): void {
+  const parts = Array<String>("only", "two");
+  console.log(parts[parts.length + appVersion().byteLength]);
 }
 
 function open(path: String): void {
