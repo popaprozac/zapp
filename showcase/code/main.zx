@@ -20,11 +20,9 @@ import { accent, frame, ink, paper, quiet, spring } from "./look.zs";
 import { commandsIn, menuBar } from "./menus.zs";
 import { EditorPage } from "./page.zs";
 import { Results, SearchField } from "./results.zs";
-import { IconButton, TabRow, UnsavedDot } from "./tabs.zs";
+import { IconButton, TabRow, UnsavedDot, widestSidebar } from "./tabs.zs";
 import { FolderTree, sidebarTitle } from "./tree.zs";
 import { Welcome } from "./welcome.zs";
-
-const widestSidebar: f32 = 360;
 
 function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
   const fullscreen = signal(false);
@@ -56,11 +54,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
           });
           return (
             <ToastArea toasts={editors.toasts}>
-              <TabRow
-                editors={editors}
-                width={editors.jump.size.get().width - (sidebar.get() ? widestSidebar : f32(0))}
-                buttons={target.macos && !sidebar.get() && !fullscreen.get() ? f32(70) : f32(0)}
-              >
+              <TabRow editors={editors} buttons={target.macos && !sidebar.get() && !fullscreen.get() ? f32(70) : f32(0)}>
                 <IconButton icon={ImageSource.icon(Icon.sidebar)} label="Show or hide the sidebar" onPress={toggle(sidebar)} />
               </TabRow>
               <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.end }} box={{ background: paper() }}>
