@@ -4,10 +4,10 @@
 // since a message has a limit and a page shouldn't wait for the whole.
 
 import { TaskScope } from "std/async";
-import console from "std/console";
 import json from "std/json";
 import { thread } from "std/thread";
 import { BridgeCommand, Bytes, Caller, PageDocument, Reply, Wire, bridgeFailure, respond } from "./bridge.zs";
+import console from "./console.zs";
 import { bridgeOrigin, originOf } from "./navigation.zs";
 import { WebEvent, WebRequest, WebTask } from "./platform.zs";
 import { PageHeader, sameName } from "./requests.zs";

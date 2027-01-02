@@ -16,7 +16,7 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { answerText, appVersion as ownVersion, deleteUpdateFolder as deleteFolder, download as downloadFile, dropSecret, folderAt, keepSecret, keptSecret, noticeOf, prepareUpdate as prepare, readListing as listingIn, readPicture, replaceApp as replace, sendRequest, showNotice, trashName, updateFolder as workFolder, updateSource as updatesFrom, writePicture } from "./system.zs";
+import { answerText, appName as ownName, appVersion as ownVersion, deleteUpdateFolder as deleteFolder, download as downloadFile, dropSecret, folderAt, keepSecret, keptSecret, noticeOf, prepareUpdate as prepare, readListing as listingIn, readPicture, replaceApp as replace, sendRequest, showNotice, trashName, updateFolder as workFolder, updateSource as updatesFrom, writePicture } from "./system.zs";
 
 @thread(main)
 export struct SharedPlatform implements Platform {
@@ -179,6 +179,10 @@ export struct SharedPlatform implements Platform {
 
   async function deleteSecret(move this, name: String): void throws SecretError {
     try await dropSecret(name);
+  }
+
+  function appName(): String {
+    return ownName();
   }
 
   function appVersion(): String {

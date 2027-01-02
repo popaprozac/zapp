@@ -6,11 +6,11 @@
 
 import { TaskScope } from "std/async";
 import { Set } from "std/collections";
-import console from "std/console";
 import { thread } from "std/thread";
 import { Align, Frame, Insets, Length, Measure, Node, Position, Proposal, Size, Stack as Direction, Style, layout, leastWidth } from "layout";
 import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
+import console from "./console.zs";
 import { Swing, plain } from "./motion.zs";
 import { bridgeOrigin, originOf } from "./navigation.zs";
 import { Placement } from "./placement.zs";
@@ -19,6 +19,7 @@ import { MenuItem } from "./menu.zs";
 import { ControlLook, Theming } from "./theme.zs";
 import { Covered, sameCovered } from "./titlebar.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
+import { began, handled } from "./trace.zs";
 
 // What an app describes a window's content with. A kind makes its native
 // view in `parent` through the tree, places its layout node, binds its
@@ -650,7 +651,9 @@ export class WindowTree {
     this.native.setToolbar(in slots, move (index: usize): void => {
       match (presses.presses[index]) {
         some(run) => {
+          const from = began();
           run();
+          handled("onPress", from);
           settlesPress();
         }
         none => {}
@@ -670,7 +673,9 @@ export class WindowTree {
     }, move (index: usize): void => {
       match (submits.submits[index]) {
         some(run) => {
+          const from = began();
           run();
+          handled("onSubmit", from);
           settlesSubmit();
         }
         none => {}
@@ -2506,7 +2511,9 @@ export class WindowTree {
       some(pressed) => {
         const settle = this.settle;
         this.native.setKeyHandler(view, move (in press: KeyPress): boolean => {
+          const from = began();
           const used = pressed(in press);
+          handled("onKey", from);
           settle();
           return used;
         });

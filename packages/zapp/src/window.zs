@@ -2,10 +2,10 @@
 // acting on one; and the windows an app names with app.windows(), which any
 // callback opens, closes and lists by name.
 
-import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { Signal } from "signals";
 import { Position, Size } from "layout";
+import console from "./console.zs";
 import { View, WindowTree, openMenuIn } from "./mount.zs";
 import { Inspector, Sidebar } from "./panes.zs";
 import { Toolbar } from "./toolbar.zs";

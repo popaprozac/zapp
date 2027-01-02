@@ -1,9 +1,9 @@
 // Where the app and the user keep files, and the files someone last opened or
 // saved with the app (recent.zs). Main thread only.
 
-import console from "std/console";
 import fs from "std/fs";
 import { thread } from "std/thread";
+import console from "./console.zs";
 import { Folder } from "./platform.zs";
 import { platform } from "./target.zs";
 
@@ -27,6 +27,13 @@ export function cacheFolder(): String {
 @thread(main)
 export function logFolder(): String {
   return made(Folder.log);
+}
+
+// The app's log (see console.zs), to show or attach. In `zapp dev` nothing
+// writes to it: the terminal has the lines.
+@thread(main)
+export function logFile(): String {
+  return fileIn(logFolder(), `${platform().appName()}.log`);
 }
 
 // Where the files zapp.json's build.resources ships are, by the names it gives
@@ -56,6 +63,11 @@ export function documentsFolder(): String {
 @thread(main)
 export function downloadsFolder(): String {
   return platform().folder(Folder.downloads);
+}
+
+// Windows' own folders come with its slashes.
+internal function fileIn(folder: String, name: String): String {
+  return folder.contains("\\") ? `${folder}\\${name}` : `${folder}/${name}`;
 }
 
 @thread(main)

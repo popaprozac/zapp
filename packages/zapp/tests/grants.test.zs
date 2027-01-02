@@ -3,7 +3,7 @@
 // move a window.
 import { expect } from "std/test";
 import { thread } from "std/thread";
-import { Bridge, BridgeCommand, BridgeSession } from "../src/bridge.zs";
+import { Bridge, BridgeCommand, BridgeSession, PAGE_LOG } from "../src/bridge.zs";
 import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationRemove, shellOpenURL, windowClose, windowMinimize, windowDoubleClickTitleBar, windowOpen, windowStartDragging, windowZoom } from "../src/grants.zs";
 import { Text } from "../src/view.zs";
 import { App } from "../src/zapp.zs";
@@ -39,7 +39,7 @@ function granting(): BridgeSession {
 test "a bridge lists the platform commands it grants" {
   const session = granting();
   const script = session.snapshot();
-  expect(script).toEqual(`if(self===top&&location.origin==="zapp://app")globalThis.__zapp={bridge:{"name":"app","signals":{},"commands":["zapp.clipboard.readText","zapp.clipboard.writeText","zapp.shell.openURL","zapp.dialog.openFile","zapp.dialog.openFiles","zapp.dialog.openDirectory","zapp.dialog.saveFile","zapp.dialog.message","zapp.window.minimize","zapp.window.zoom","zapp.window.close","zapp.window.startDragging","zapp.window.doubleClickTitleBar","zapp.window.open","zapp.menu.popup","zapp.notification.remove"],"channels":{}},b(batch){}};`);
+  expect(script).toEqual(`if(self===top&&location.origin==="zapp://app"){globalThis.__zapp={bridge:{"name":"app","signals":{},"commands":["zapp.clipboard.readText","zapp.clipboard.writeText","zapp.shell.openURL","zapp.dialog.openFile","zapp.dialog.openFiles","zapp.dialog.openDirectory","zapp.dialog.saveFile","zapp.dialog.message","zapp.window.minimize","zapp.window.zoom","zapp.window.close","zapp.window.startDragging","zapp.window.doubleClickTitleBar","zapp.window.open","zapp.menu.popup","zapp.notification.remove"],"channels":{}},b(batch){},${PAGE_LOG}`);
 }
 
 @thread(main)

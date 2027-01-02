@@ -2,13 +2,14 @@
 // Windows, in the taskbar's corner), and Dock, its icon in the Dock, as
 // App.tray and App.dock take them.
 
-import console from "std/console";
 import { thread } from "std/thread";
 import { NotReady, Owner, Runtime, Signal } from "signals";
+import console from "./console.zs";
 import { Host, ImageSource, NativeTray, PopoverEdge, ViewId } from "./host.zs";
 import { Menu } from "./menu.zs";
 import { View, WindowTree } from "./mount.zs";
 import { ControlLook } from "./theme.zs";
+import { began, handled } from "./trace.zs";
 import { presentPopover } from "./view.zs";
 
 // The app's icon in the menu bar. Its closures are read again whenever a
@@ -77,7 +78,9 @@ internal class TrayState {
     }
     match (this.onClick) {
       some(run) => {
+        const from = began();
         run();
+        handled("tray onClick", from);
         return;
       }
       none => {}

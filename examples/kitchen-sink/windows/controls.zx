@@ -1,12 +1,12 @@
 // Not main-only file-wide, as the other files are: fetchGreeting runs on a
 // worker thread.
-import console from "std/console";
 import math from "std/math";
 import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Align, Insets, Length } from "layout";
 import { NotReady, Signal } from "signals";
 import { Async, Button, Checkbox, Color, Column, ControlSize, Errored, Loading, Picker, Progress, ProgressKind, Row, Segmented, Show, Slider, Spacer, Switch, Text, TextAlign, View, asyncMemo, asyncValue, effect, memo, schedule, signal } from "zapp";
+import console from "zapp/console";
 import { Window } from "zapp/window";
 import { FormRow } from "zapp/components";
 import { state } from "../state.zs";

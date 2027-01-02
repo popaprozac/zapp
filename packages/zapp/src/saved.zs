@@ -2,11 +2,11 @@
 // app's own folder, read as the app starts and written soon after a change.
 // setting() in zapp.zs makes the app's own.
 
-import console from "std/console";
 import fs from "std/fs";
 import json from "std/json";
 import { Runtime, Signal } from "signals";
 import { Wire } from "./bridge.zs";
+import console from "./console.zs";
 
 // One name in the file. `text` is {"value":...}, or "" while the file says
 // nothing about it.

@@ -13,6 +13,8 @@
 // build or exits with an error starts again at the next change, and one that
 // calls restart() at once. Ctrl-C, or the
 // app quitting, stops both; if the dev server stops first, the app stops too.
+// With --trace each start of the app writes trace.json anew, in the app's
+// folder: where its time went (see zapp/trace).
 // Each time the app starts, the page's types (zapp.gen.d.ts) are written beside
 // it, one run at a time, so the newest app's types land last.
 
@@ -39,6 +41,7 @@ export type DevOptions = {
   codesign?: string; // the tool that signs the dev bundle; tests pass a stand-in
   platform?: NodeJS.Platform; // the system to run the app as; tests pass the other one
   given?: string[]; // what each start of the app gets as its arguments
+  trace?: boolean; // the app writes where its time goes
 };
 
 // How the app is built and started, once for each change to it.
@@ -86,6 +89,11 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
   process.on("SIGHUP", interrupted);
   try {
     const { ZAPP_DEV_URL: _inherited, ...env } = process.env;
+    const trace = join(resolve(folder), "trace.json");
+    if (options.trace) {
+      env.ZAPP_TRACE = trace;
+      log(`[dev] the app writes where its time goes to ${trace}: open it in Chrome's Performance panel or at ui.perfetto.dev`);
+    }
     let serverStopped = new Promise<Outcome>(() => {});
     if (server) {
       let announce = (_url: string) => {};

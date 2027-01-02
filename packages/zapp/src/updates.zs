@@ -7,12 +7,12 @@
 // serves the files need not be trusted. macOS checks the app's own signature;
 // elsewhere the listing is signed, and has the hash of all the rest.
 
-import console from "std/console";
 import json from "std/json";
 import { Channel } from "std/channel";
 import { Once, OnceLifetime } from "std/sync";
 import { thread } from "std/thread";
 import { Signal } from "signals";
+import console from "./console.zs";
 import { UpdateError, UpdateFile, UpdateSource } from "./platform.zs";
 import { platform } from "./target.zs";
 

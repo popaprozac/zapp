@@ -2,10 +2,10 @@
 @thread(main);
 
 import { build } from "std/build";
-import console from "std/console";
 import fs from "std/fs";
 import math from "std/math";
 import { TextBuffer } from "std/text";
+import console from "../console.zs";
 import names from "../shared/names.h";
 import { appId, executable, zapp_app_name } from "./app.zs";
 import { Key, LinuxView, LinuxWindow, VIEW, desk, isScroll, later, loadRules, openDesk, presenterOf, say, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";

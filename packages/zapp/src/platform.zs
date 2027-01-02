@@ -255,6 +255,8 @@ export trait Platform {
   // None when there is none.
   async function readSecret(move this, name: String): Option<String> throws SecretError;
   async function deleteSecret(move this, name: String): void throws SecretError;
+  // The app's name as its user sees it: a program without one goes by its file's.
+  function appName(): String;
   // zapp.json's app.version, or "".
   function appVersion(): String;
   // The folder's full path. It may not be there yet.

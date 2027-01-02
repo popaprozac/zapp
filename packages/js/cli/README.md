@@ -205,6 +205,14 @@ What follows `--` goes to the app, each time it starts, for `app.onArguments`:
 zapp dev -- --new "Shopping list"
 ```
 
+With `--trace`, before the `--`, each start of the app writes `trace.json` in its
+folder anew: where its time went, for Chrome's Performance panel or
+ui.perfetto.dev. `measure` from `zapp/trace` adds the app's own parts.
+
+```sh
+zapp dev --trace
+```
+
 ### Several pages
 
 One dev server and one build serve every page in `web/`. Name each HTML file

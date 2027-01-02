@@ -3,12 +3,12 @@
 // backend doesn't draw yet are empty containers, so the rest of the window
 // still lays out.
 
-import console from "std/console";
 import math from "std/math";
 import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
+import console from "../console.zs";
 import { CookieAnswer, CookieStep } from "../cookies.zs";
 import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, MenuPlace, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { Menu, MenuItem, Shortcut, keyOf } from "../menu.zs";

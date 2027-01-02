@@ -7,7 +7,6 @@
 // out what changed.
 
 import { TaskScope } from "std/async";
-import console from "std/console";
 import { build } from "std/build";
 import math from "std/math";
 import process from "std/process";
@@ -17,8 +16,11 @@ import { delay } from "std/time";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import { Position, Size } from "layout";
 import { Attributes, withAttributes } from "./attributes.zs";
+import console from "./console.zs";
 import { Animation, Appearance, Host, Locale, NativeWindow, Screen, StartedBy, WindowButton, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, Shortcut, defaultMenu, shortcutText } from "./menu.zs";
+import { Crashes, watchApp } from "./crash.zs";
+import { began, handled, startTrace, worked } from "./trace.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
 import { platform, platformHost } from "./target.zs";
@@ -604,6 +606,8 @@ export class App {
   private contrast: Signal<boolean>;       // the user asked for more contrast, for the theme
   private theming: Option<Theming>;        // theme()'s
   private themeOwner: Option<Owner>;       // its memo and effect
+  private crashLifetime: Option<OnceLifetime<Crashes>>;
+  private created: i64;                    // when, for a trace
   private screenLifetime: Option<OnceLifetime<Screening>>;   // set when this app published its screens
   private updateLifetime: Option<OnceLifetime<Updating>>;    // and its updates
   private settings: Option<SavedValues>;                     // setting()'s
@@ -660,6 +664,8 @@ export class App {
     this.contrast = rt.signal(this.host.highContrast());
     this.theming = Option.none;
     this.themeOwner = Option.none;
+    this.crashLifetime = Option.none;
+    this.created = 0;
     this.screenLifetime = Option.none;
     this.updateLifetime = Option.none;
     this.settings = Option.none;
@@ -683,7 +689,14 @@ export class App {
   // event. The runtime is the one signal() and the rest use until this App is
   // gone. Call it once: a second call stops the program.
   static function create(options: AppOptions = AppOptions({})): App {
-    return App.publishing(platformHost(), options);
+    startTrace(platform().appName());
+    const created = began();
+    const host = platformHost();   // a copy that only hands over what it was given ends in here
+    const watching = watchApp();
+    let app = App.publishing(host, options);
+    app.crashLifetime = Option.some(watching);
+    app.created = created;
+    return app;
   }
 
   // An app on `host` with a runtime of its own: tests pass one that records,
@@ -1132,7 +1145,9 @@ export class App {
   internal function globalPressed(index: usize): void {
     if (index >= this.globals.length) return;
     const run = this.globals[index].onPress;
+    const from = began();
     run();
+    handled("global shortcut", from);
     this.settle();
   }
 
@@ -1375,7 +1390,9 @@ export class App {
     const handler = this.argumentsHandler;
     match (handler) {
       some(handle) => {
+        const from = began();
         handle(copy arguments, copy folder);
+        handled("onArguments", from);
         this.settle();
         return true;
       }
@@ -1390,7 +1407,9 @@ export class App {
     const handler = this.sleepHandler;
     match (handler) {
       some(handle) => {
+        const from = began();
         handle();
+        handled("onSleep", from);
         this.settle();
       }
       none => {}
@@ -1401,7 +1420,9 @@ export class App {
     const handler = this.wakeHandler;
     match (handler) {
       some(handle) => {
+        const from = began();
         handle();
+        handled("onWake", from);
         this.settle();
       }
       none => {}
@@ -1424,7 +1445,9 @@ export class App {
     const handler = this.urlHandler;
     match (handler) {
       some(handle) => {
+        const from = began();
         handle(copy url);
+        handled("onOpenURL", from);
         this.settle();
       }
       none => {
@@ -1437,7 +1460,9 @@ export class App {
     const handler = this.fileHandler;
     match (handler) {
       some(handle) => {
+        const from = began();
         handle(copy path);
+        handled("onOpenFile", from);
         this.settle();
       }
       none => {
@@ -1450,7 +1475,9 @@ export class App {
     const handler = this.clickHandler;
     match (handler) {
       some(handle) => {
+        const from = began();
         handle(copy click);
+        handled("onNotificationClick", from);
         this.settle();
       }
       none => {
@@ -1471,7 +1498,9 @@ export class App {
     const handler = this.reopenHandler;
     match (handler) {
       some(handle) => {
+        const from = began();
         handle(visibleWindows);
+        handled("onReopen", from);
         this.settle();
       }
       none => {}
@@ -1496,6 +1525,7 @@ export class App {
   function run(inout this): i32 {
     if (!this.menuSet) this.menu(defaultMenu());
     this.settle();
+    handled("start", this.created);
     this.host.run();
     return this.code;
   }
@@ -1677,13 +1707,22 @@ export class App {
       none => {}
     }
     app.flushing = true;
+    const effects = began();
     this.rt.flush();
+    worked("effects", effects);
     app.flushing = false;
     let index: usize = 0;
     while (index < this.trees.length) {
       let tree = this.trees[index];
+      const layout = began();
       tree.arrange();
+      if (layout != 0) {
+        const which = tree.name == "" ? `layout of window ${index + 1}` : `layout of ${tree.name}`;
+        worked(in which, layout);
+      }
+      const pages = began();
       tree.send();
+      worked("signals to the page", pages);
       tree.animation = Option.none;
       index = index + 1;
     }

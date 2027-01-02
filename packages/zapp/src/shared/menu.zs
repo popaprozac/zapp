@@ -1,10 +1,10 @@
 // The menus: the bar at the top of each window, views' context menus
 // and pages' menus, from zapp/menu's values. The platform shows them.
 
-import console from "std/console";
 import math from "std/math";
 import { target } from "std/target";
 import { thread } from "std/thread";
+import console from "../console.zs";
 import { recentMenu } from "../recent.zs";
 import { ImageSource, iconNamed } from "../icon.zs";
 import { Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Key, Submenu, optionsOf } from "../menu.zs";
@@ -19,6 +19,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { appName, iconText, keyCode, quitTitle, resourceFolder, roleKeys } from "./system.zs";
+import { began, handled } from "../trace.zs";
 
 // What an item native.h numbered does; neither for a submenu or a line.
 @thread(main)
@@ -62,7 +63,9 @@ internal class SharedMenu {
         }
         if ((flags & names.ZAPP_ITEM_ON) == 0 || (flags & names.ZAPP_ITEM_HIDDEN) != 0) return 0;
         const run = own.onSelect;
+        const from = began();
         run();
+        handled("onSelect", from);
         this.settle();
         return 1;
       }

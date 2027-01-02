@@ -28,6 +28,7 @@ packages/
     src/requests.zs    what a page asks of the app's onRequest, and its answers
     src/web.zs         a page's requests to other sites, which the app makes
     src/cookies.zs     a web site's cookies, and a browser's rules for them
+    src/watch.h        the log, the note of a crash and the trace, in C on every platform
     src/macos/         the macOS backend
     src/shared/        what the Windows and Linux backends have in common
     src/linux/         the Linux backend's own part, not complete yet
@@ -107,8 +108,11 @@ doesn't compile, so a new platform's work list is the traits, its
 - `bun scripts/check-platform.ts` fails when a package source file outside
   `src/linux/`, `src/macos/`, `src/shared/`, `src/windows/` and `target.zs`
   imports a native header or `std/objc`, has a `@raw` native body, or imports
-  or re-exports a backend's folder. In `src/shared/` only `system.zs` may name
-  a platform's folder, but for the imports of Linux's `native.zs`.
+  or re-exports a backend's folder. `src/watch.h` is the one header of Zapp's
+  outside them: its functions are the same on each platform, and it's C because
+  nothing may allocate or take a lock as a program crashes. In `src/shared/`
+  only `system.zs` may name a platform's folder, but for the imports of Linux's
+  `native.zs`.
 
 ### The shared half
 
@@ -189,9 +193,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 - Windows gives a program with windows no terminal, so what it prints would be
   lost. An app started from one, whose output goes nowhere else, prints there
   until `App.create()`: enough to answer `--version`. Then it lets go of the
-  terminal, or Ctrl+C there, or closing it, would end the app. Command Prompt
-  and PowerShell don't wait for such a program, so the text comes after their
-  next prompt.
+  terminal, or Ctrl+C there, or closing it, would end the app, and what it
+  prints goes to its log. Command Prompt and PowerShell don't wait for such a
+  program, so the text comes after their next prompt.
 - A file type is a class `<app.id>.<extension>`, which each extension names in
   its `OpenWithProgids`, so the app is in Open With. One with `own` is the
   extension's default too, unless the user chose another app. The .exe has the
@@ -3020,7 +3024,7 @@ WebView({
   `webkit.messageHandlers.zapp` as a header line, then a body:
   `{"kind":"set","name":"title","seq":3}` then `{"value":"Draft"}`. Kinds are
   `hello`, `set`, `call`, `cancel` (a header alone, naming the call's `id`),
-  and `post`. A task's first message is posted at
+  `post`, and `log` (its name is the level). A task's first message is posted at
   once; the ones it sends after that are posted together at its microtask,
   joined by byte 0x1E, which JSON text never contains, so a burst of calls
   crosses to native once. Native answers once per tick, after the
@@ -3035,7 +3039,11 @@ WebView({
   `globalThis.__zapp`, the bridge's shape and every signal's value, so a page
   reads them synchronously at load. It is refreshed before each main-frame load,
   and defines nothing on another origin than the page's own. Native sends a page
-  nothing until its `hello`, which also makes native resend every value.
+  nothing until its `hello`, which also makes native resend every value. The
+  script also sends each error and rejection the page doesn't catch to the app's
+  log, with its message, file and line, so one in the page's first script counts
+  too. The page's own `console` stays as it is: wrapped, each line in the dev
+  tools would point at the wrapper.
 - Page writes are optimistic. `set` changes the page's value at once. After the
   flush, native acks the write in a patch carrying the signal's value, changed
   or not, and the page adopts it once its latest write is acked, so native
@@ -3172,6 +3180,53 @@ only through grants (below).
   `windows.json` and its folders for secrets and web pages, so an app uses other
   names, and doesn't empty it. On macOS the cache folder has the web pages' cache
   too: delete files there one by one, not the folder.
+- `zapp/console`: `import console from "zapp/console"`, then `console.log(text)`,
+  `console.warn(text)` and `console.error(text)`, from any thread. They print in
+  the terminal, file or program that the app's output goes to, as `zapp dev`'s
+  does. An app without one, as the system opens it, has a log instead:
+  `logFile()` from `zapp/files`, `<the app's name>.log` in `logFolder()`. Each
+  line there starts with the date and time, and a warning or an error says so.
+  What `std/console`, Z's runtime and the system's libraries print goes there
+  too, as it is. After 5 MB the log becomes `<name>.old.log`, in place of the one
+  before, so the two take 10 MB at most. Zapp's own messages go the same way. On
+  Windows an app started in a terminal has let go of it, so it writes its log. A
+  page writes there with `@zapp/client/console`, and what it doesn't catch goes
+  there by itself (see Bridge).
+- `zapp/crash`: `lastCrash()` is why the app's last run crashed, as
+  `Option<Crash>`, and none when that run ended by itself. A `Crash` has the
+  `reason`, the app's `version` then, the `stack` (the functions it was in, the
+  innermost first) and `file`, a text with all of that, the system's version and
+  the log's last 100 lines, `<name>.crash.txt` in `logFolder()`. The next crash
+  replaces the file. Zapp sends it nowhere: that's for the app, once its user
+  agrees. In `zapp dev` the stack is printed as it happens. The system still
+  makes its own report.
+
+  A handler in `watch.h` writes what it knows as the app stops, and the next
+  `App.create()` makes the report of it. It hears a failed check in Z (an index
+  out of range), memory that isn't the app's, a stack that ran out, and on a Mac
+  an Objective-C exception that nothing catches. It doesn't hear the user forcing
+  the app to quit, the system ending it for want of memory, a broken heap on
+  Windows, which Windows handles alone, or a page's process, which
+  `onProcessEnded` tells of. The stack has names, not lines, and a small
+  function the compiler put in its caller shows as that one. The names come from
+  the program's own symbols: a program that's been stripped of them has addresses.
+- `zapp/trace`: `measure(name, body)` runs `body`, gives back what it gives, and
+  records how long it took. The body may throw, and with `await measure(…)` it
+  may wait, on the main thread. Z can't choose between these in
+  `return measure(…)` yet, so give the answer a name first:
+
+  ```z
+  const found = measure("Search", () => search(in words));
+  const notes = await measure("Load", async () => await load());
+  ```
+
+  `zapp dev --trace` writes the record to `trace.json` in the app's folder, and a
+  built app started with `ZAPP_TRACE=<file>` writes that file: for Chrome's
+  Performance panel, or ui.perfetto.dev. Zapp's own parts are in it: the start,
+  each handler of the app's by its name, and after it the effects, each window's
+  layout and the signals sent to its page; a page's first load, its calls, and
+  the requests `onRequest` answers. Effects, layout and signals that took under
+  10 microseconds are left out. Without a trace, `measure` only runs the body.
 - `zapp/files` also has the app's recent files: `addRecentFile(path)` puts a
   file first in the list, `recentFiles()` gives their full paths, newest first
   and 10 at most, and

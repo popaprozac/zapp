@@ -5,10 +5,10 @@
 // they return, Z and the page send each other messages, Z sends the page how
 // long it has been running every second, and the page uses native dialogs,
 // the clipboard and notifications through grants.
-import console from "std/console";
 import { build } from "std/build";
 import { delay } from "std/time";
 import { App, WebView, schedule } from "zapp";
+import console from "zapp/console";
 import { TitleBar, Window } from "zapp/window";
 import { Bridge, BridgeChannel, BridgeCommand, Channel, Nothing } from "zapp/bridge";
 import { clipboardWriteText, dialogOpenFile, notificationNotify, windowDoubleClickTitleBar, windowStartDragging } from "zapp/grants";

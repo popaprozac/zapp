@@ -3,6 +3,7 @@
 import { TaskScope } from "std/async";
 import { thread } from "std/thread";
 import { appOrigin } from "./navigation.zs";
+import { answered, began } from "./trace.zs";
 
 export struct PageHeader {
   name: String;
@@ -85,7 +86,9 @@ class Asked {
 async function answerLater(job: Asked): void {
   const run = job.run;
   const request = copy job.request;
+  const from = began();
   const answer = await run(in request);
+  if (from != 0) answered(`request for ${request.path}`, from);
   const done = job.done;
   done(answer);
   job.settle();

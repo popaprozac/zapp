@@ -1,10 +1,10 @@
 // The app: its event loop, its windows, its look and its displays.
 
-import console from "std/console";
 import { OnceLifetime } from "std/sync";
 import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame } from "layout";
+import console from "../console.zs";
 import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, StartedBy, WindowSpec } from "../host.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { NotificationClick } from "../platform.zs";

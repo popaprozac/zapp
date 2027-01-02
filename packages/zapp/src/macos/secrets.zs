@@ -4,12 +4,12 @@
 // as every build of zapp dev is. So those keep them in plain files instead.
 
 import { build } from "std/build";
-import console from "std/console";
 import fs from "std/fs";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
 import Security from "Security/Security.h";
 import stat from "sys/stat.h";
+import console from "../console.zs";
 import { SecretError } from "../platform.zs";
 import { bytesOf, deleteSecretFile, readSecretFile, textIn, writeSecretFile } from "../secretfiles.zs";
 import { dataFolder, ownName } from "./host.zs";

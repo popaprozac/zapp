@@ -2,12 +2,12 @@
 // and bridge messages.
 
 import { build } from "std/build";
-import console from "std/console";
 import objc from "std/objc";
 import { Once, OnceLifetime, OnceState } from "std/sync";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { BridgeSession } from "../bridge.zs";
+import console from "../console.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
 import { countMatches, findFromHere, findNothing, matchesIn } from "../find.zs";
 import { Color, PageFind, PageMatches, PageSpec, WebStorage, drawnScript, isClear, scriptBody, startBody, unseen } from "../host.zs";
@@ -248,16 +248,17 @@ internal function allowInspecting(ready: @thread(main) (configuration: WebKit.WK
 
 @thread(main)
 internal function inspectPage(page: WebKit.WKWebView): void {
-  if comptime (DEV) inspect(page);
-  else {
-    if (inspecting.state() != OnceState.initialized) {
-      console.error("zapp: openDevTools() did nothing: it needs a private API on a Mac. Call allowPageDevTools() from zapp/private before the first window.");
-      return;
-    }
-    const allowed = inspecting.get();
-    const run = allowed.run;
-    run(page);
+  if comptime (DEV) {
+    inspect(page);
+    return;
   }
+  if (inspecting.state() != OnceState.initialized) {
+    console.error("zapp: openDevTools() did nothing: it needs a private API on a Mac. Call allowPageDevTools() from zapp/private before the first window.");
+    return;
+  }
+  const allowed = inspecting.get();
+  const run = allowed.run;
+  run(page);
 }
 
 // A page's WebView. WebKit's own context menu loses Back/Forward, which would

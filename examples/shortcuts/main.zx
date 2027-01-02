@@ -3,10 +3,10 @@
 // Keys: shortcuts for one window, which run while it's the key window, and a
 // global shortcut, which runs whichever app is in front. Another app's global
 // shortcut on the same key wins over a window's.
-import console from "std/console";
 import { target } from "std/target";
 import { Insets } from "layout";
 import { App, Column, GlobalShortcut, Text, TextArea, View, signal } from "zapp";
+import console from "zapp/console";
 import { Window, WindowRef, WindowShortcut } from "zapp/window";
 import { Key, Shortcut } from "zapp/menu";
 

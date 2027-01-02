@@ -1,5 +1,6 @@
 .DS_Store
 .z-cache/
 build/
+trace.json
 # Made from the .zx file; add a line for each .zx file you add.
 app.zs
