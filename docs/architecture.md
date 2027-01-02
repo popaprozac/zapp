@@ -1954,11 +1954,21 @@ opens in the screen's top left corner.
   rows. Without either, no row can be selected. When a selected row's item
   leaves the list, its key leaves the signal; a key that has had no row yet
   stays, since its item may be on its way. A repeated key's items each get a
-  row, and selecting the key selects the first. `onOpen` runs with a row's key
-  when the user double-clicks it, or presses Return with it selected (of
-  several, the one with the keyboard). A `Button` or a `Pressable` in a row
-  has its own clicks: they neither select the row nor open it. A right-click
-  opens the `contextMenu` of what's in the row, without selecting the row.
+  row, and selecting the key selects the first.
+
+  When the app sets `selection` to another key, the list scrolls as little as
+  it takes to show that row, as it does for the key it starts with. A row that
+  isn't there yet, since its item is on its way or a row it's under is closed,
+  is scrolled to when it comes, if it's still the selected one. Only the change
+  counts: the user can scroll away after, and new items don't bring the list
+  back. The user's own pick scrolls nothing, nor does the app setting that key
+  again. Scrolling doesn't move the keyboard. `selections` doesn't scroll.
+
+  `onOpen` runs with a row's key when the user double-clicks it, or presses
+  Return with it selected (of several, the one with the keyboard). A `Button`
+  or a `Pressable` in a row has its own clicks: they neither select the row nor
+  open it. A right-click opens the `contextMenu` of what's in the row, without
+  selecting the row.
 
   With `onMove: (index, to) => void` the user can drag a row to a new place
   within the list: `onMove` runs with the row's index and the index it should

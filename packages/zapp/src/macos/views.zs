@@ -1074,6 +1074,24 @@ export class MacWindow implements NativeWindow {
     if (window != null) window.makeFirstResponder(table);
   }
 
+  function scrollToRow(list: ViewId, index: usize): void {
+    const table = this.tableOf(list);
+    if (table == null) return;
+    const row = isize(index);
+    table.scrollRowToVisible(row);
+    if (!table.usesAutomaticRowHeights) return;
+    // The rows that come have guessed heights until they're laid out, and theirs
+    // can push this one out again.
+    let tries: i32 = 0;
+    while (tries < 10) {
+      table.layoutSubtreeIfNeeded();
+      const top = table.visibleRect.origin.y;
+      table.scrollRowToVisible(row);
+      if (table.visibleRect.origin.y == top) return;
+      tries = tries + 1;
+    }
+  }
+
   function isListFocused(list: ViewId): boolean {
     const table = this.tableOf(list);
     if (table == null) return false;

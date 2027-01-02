@@ -854,6 +854,9 @@ export trait NativeWindow {
   // Scrolls a list to its row `index`, and puts its keyboard there. `above` is
   // the same row, or the one over it if that should show too.
   function goToRow(list: ViewId, index: usize, above: usize): void;
+  // Scrolls a list that has a size as little as it takes to show its row
+  // `index`. The keyboard stays where it is.
+  function scrollToRow(list: ViewId, index: usize): void;
   // Whether the keyboard is on the list itself, not on something in a row.
   function isListFocused(list: ViewId): boolean;
   // Where the tree's row in `container` is, for a screen reader.

@@ -6,7 +6,7 @@ import { Runtime, RuntimeOptions } from "signals";
 import { MacWindow } from "../src/macos/views.zs";
 import { MenuItem } from "../src/menu.zs";
 import { View, WindowTree } from "../src/mount.zs";
-import { List, Pressable, Row, Spacer, Text } from "../src/view.zs";
+import { Column, List, Pressable, Row, Spacer, Text, TextField } from "../src/view.zs";
 import { Window } from "../src/window.zs";
 import { specOf } from "../src/zapp.zs";
 import { Log } from "./recording.zs";
@@ -239,6 +239,121 @@ test "a fast scroll upward through rows of different heights moves them by what 
     steps = steps + 1;
   }
   expect(jumps).toEqual(0);
+}
+
+// How much of the table's row is out of sight, over the top or under the bottom.
+@thread(main)
+function hidden(in table: WebKit.NSTableView, row: isize): f64 {
+  const shown = table.visibleRect;
+  const own = table.rectOfRow(row);
+  const over = shown.origin.y - own.origin.y;
+  const under = own.origin.y + own.size.height - shown.origin.y - shown.size.height;
+  const most = over > under ? over : under;
+  return most > 0 ? most : 0;
+}
+
+// A list of `count` rows, of one height or as tall as the 1 to 5 lines in them,
+// under a field with the keyboard: the app selects rows, and the user scrolls.
+// What went wrong, or "".
+@thread(main)
+function selectsFar(tall: f32, titles: boolean, count: usize): String {
+  const options = Window({ title: () => "", width: 300, height: 400, content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const rt = new Runtime(RuntimeOptions());
+  let all = Array<String>();
+  while (all.length < count) {
+    let text = `${all.length}`;
+    let line = all.length * 37 % 5;
+    while (line > 0) {
+      text = `${text}\nline`;
+      line = line - 1;
+    }
+    all.push(text);
+  }
+  const names = copy all;
+  const items = rt.signal(all);
+  const picked = rt.signal<Option<String>>(Option.some(copy names[count / 2]));
+  const content: View = Column({ children: Array<View>(TextField({ value: rt.signal("") }), List<String>({
+    items: move () => items.get(),
+    key: (in item: String): String => copy item,
+    row: (item: @thread(main) () => String): View => Text({ value: move (): String => item() }),
+    rowHeight: tall,
+    section: move (in item: String): String => titles ? item.copyBytes(0, 1) : "",
+    selection: picked,
+  })) });
+  let tree = WindowTree.create(window, rt, (): void => {}, (): void => {});
+  tree.mountContent(in content);
+  tree.start();
+  rt.flush();
+  tree.arrange();
+  const native = WebKit.NSApplication.sharedApplication.windowWithWindowNumber(window.number());
+  if (native == null) return "no list";
+  const root = native.contentView;
+  if (root == null) return "no list";
+  const table = tableIn(root);
+  if (table == null) return "no list";
+  const scroll = table.enclosingScrollView;
+  if (scroll == null) return "no list";
+  const clip = scroll.contentView;
+  // The one it starts with, and still once AppKit has laid its rows out.
+  native.layoutIfNeeded();
+  if (table.selectedRow < isize(count / 2) || hidden(table, table.selectedRow) >= 1) return "the first one is out of sight";
+
+  let fields = Array<WebKit.NSView>();
+  labelsIn(root, inout fields);
+  native.makeFirstResponder(fields[0]);
+  const keyboard = native.firstResponder;
+  if (keyboard == null || keyboard == table || keyboard == native) return "the field has no keyboard";
+  const places = Array<usize>(count - 1, 3, count / 3, count / 3 + 2, count / 3 - 30, count / 3 + 40, 0);
+  for (const place of places) {
+    const before = clip.bounds.origin.y;
+    picked.set(Option.some(copy names[place]));
+    rt.flush();
+    tree.arrange();
+    native.layoutIfNeeded();
+    const row = table.selectedRow;
+    if (hidden(table, row) >= 1) return `row ${row} is out of sight`;
+    // As little as it takes: the row is at the edge it came in at.
+    const own = table.rectOfRow(row);
+    const top = own.origin.y - clip.bounds.origin.y;
+    const under = clip.bounds.size.height - top - own.size.height;
+    const moved = clip.bounds.origin.y - before;
+    if (moved != 0 && top >= 24 && under >= 24) return `row ${row} came too far`;
+  }
+  if (native.firstResponder != keyboard) return "the keyboard went elsewhere";
+
+  // The user scrolls away, and stays there as items come and change.
+  clip.scrollToPoint(WebKit.NSMakePoint(0, 2000));
+  scroll.reflectScrolledClipView(clip);
+  native.layoutIfNeeded();
+  const away = clip.bounds.origin.y;
+  let more = copy names;
+  more.push("new");
+  items.set(more);
+  rt.flush();
+  tree.arrange();
+  native.layoutIfNeeded();
+  if (clip.bounds.origin.y != away) return "a new item pulled the list back";
+  // The user picks the row that's half in sight at the top.
+  const half = table.rowAtPoint(WebKit.NSMakePoint(10, away));
+  clip.scrollToPoint(WebKit.NSMakePoint(0, table.rectOfRow(half).origin.y + 10));
+  scroll.reflectScrolledClipView(clip);
+  native.layoutIfNeeded();
+  const there = clip.bounds.origin.y;
+  table.selectRowIndexes(WebKit.NSIndexSet.indexSetWithIndex(usize(half)), byExtendingSelection: false);
+  rt.flush();
+  tree.arrange();
+  native.layoutIfNeeded();
+  if (table.selectedRow != half || hidden(table, half) < 5 || clip.bounds.origin.y != there) return "the user's pick moved the list";
+  return "";
+}
+
+@thread(main)
+test "a macOS list scrolls to the row the app selects, as little as it takes, and leaves the keyboard and the user's scroll" {
+  expect(selectsFar(24, false, 10000)).toEqual("");
+  expect(selectsFar(24, true, 1000)).toEqual("");
+  expect(selectsFar(0, false, 10000)).toEqual("");
+  expect(selectsFar(0, true, 1000)).toEqual("");
 }
 
 // What a window does once the user has done something: the signals settle.

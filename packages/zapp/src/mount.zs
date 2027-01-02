@@ -442,6 +442,7 @@ export class WindowTree {
   entering: Array<Entering>;       // views Show or Each added this settle, which grow in
   waits: Array<Wait>;              // Loadings whose child doesn't show yet
   revealing: Array<Node>;          // what's to come into view at the end of the next layout
+  revealingRows: Array<@thread(main) () => boolean>;   // the same for a List's rows: each scrolls to its own, or is false while it can't yet
   paged: boolean;                  // it has had a WebView
   rt: Runtime;                     // the app's: views that keep state make their signals in it
   name: String;                    // the name the app opened it by, or ""
@@ -489,6 +490,7 @@ export class WindowTree {
       entering: Array<Entering>(),
       waits: Array<Wait>(),
       revealing: Array<Node>(),
+      revealingRows: Array<@thread(main) () => boolean>(),
       paged: false,
       rt: rt,
       name: "",
@@ -1415,6 +1417,11 @@ export class WindowTree {
       if (!this.bringIntoView(node)) waits.push(node);
     }
     this.revealing = move waits;
+    const rows = copy this.revealingRows;
+    this.revealingRows = Array<@thread(main) () => boolean>();
+    for (const show of rows) {
+      if (!show()) this.revealingRows.push(show);
+    }
     for (const root of this.roots) {
       match (root.scroll) {
         some(scrolling) => {

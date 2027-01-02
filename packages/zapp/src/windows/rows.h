@@ -248,6 +248,37 @@ static void win_row_reached(win_window *w, int32_t view) {
   v->goes = 0;
 }
 
+static inline void zapp_row_show(int32_t window, int32_t view, int32_t row) {
+  win_window *w = win_find(window);
+  win_view *v = win_at(w, view);
+  if (!v || !v->element || row < 0 || row >= v->row_count) return;
+  v->shows = v->rows[row];
+  PostMessageW(w->handle, WM_APP, 8, view);   // the layout it needs first has Z make rows
+}
+static void win_row_shows(win_window *w, int32_t view) {
+  win_view *v = win_at(w, view);
+  if (!v || !v->element || !v->shows) return;
+  if (win_waits(v)) {   // it doesn't scroll until it has loaded, which comes back here
+    win_hear_loaded(w, view);
+    return;
+  }
+  IUIElement *e = WIN_AS(IUIElement, v->element);
+  e->v->UpdateLayout(e);   // WinUI may not find an item that came since the last one
+  win_release(e);
+  v = win_at(w, view);   // as Z's views for it can have moved them all
+  if (!v || !v->element) return;
+  int32_t row = 0;
+  while (row < v->row_count && v->rows[row] != v->shows) row++;
+  v->shows = 0;
+  if (row == v->row_count) return;
+  void *items = win_items(v), *item = win_nth(items, (uint32_t)row);
+  IListViewBase *list = WIN_AS(IListViewBase, v->element);
+  win_failed("scroll to a row", list->v->ScrollIntoView(list, item));
+  win_release(list);
+  win_release(item);
+  win_release(items);
+}
+
 // Z's row of the list that `at`, an element, is in. -1 for one in a control in
 // a row, which has its own use for a click or a key.
 static int32_t win_row_around(win_window *w, int32_t view, void *at) {

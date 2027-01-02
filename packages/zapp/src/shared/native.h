@@ -96,6 +96,7 @@ void zapp_rows_add(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_drop(int32_t window, int32_t view, int32_t at, int32_t count);
 void zapp_rows_move(int32_t window, int32_t view, int32_t row, int32_t to);
 void zapp_row_go(int32_t window, int32_t view, int32_t row, int32_t above);   // scrolls to both rows, and puts the list's keyboard on the first
+void zapp_row_show(int32_t window, int32_t view, int32_t row);   // scrolls as little as it takes to show the row, in a ZAPP_TABLE too, and leaves the keyboard
 void zapp_rows_mark(int32_t window, int32_t view, int32_t at, int32_t count, int32_t on);   // selects rows, or stops, in a list that lets the user select any number
 // A ZAPP_TABLE's column, added the first time. A click on the title of one that
 // sorts is ZAPP_SORTED.

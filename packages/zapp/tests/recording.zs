@@ -1958,6 +1958,10 @@ export class RecordingWindow implements NativeWindow {
     this.record(`go to ${index} in ${list.index}${over}`);
   }
 
+  function scrollToRow(list: ViewId, index: usize): void {
+    this.record(`show ${index} in ${list.index}`);
+  }
+
   function isListFocused(list: ViewId): boolean {
     return this.isFocused(list);
   }

@@ -364,6 +364,65 @@ test "a row stays selected under a closed one, and no longer than its item" {
 }
 
 @thread(main)
+test "a list with titles, or a tree, scrolls to the row the app selects, once the rows over it are open" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const files = filesOf(rt);
+  const content = fileList(files);
+  let tree = mount(window, rt, in content);
+  const shows = Array<String>("show", "go");
+  files.selected.set(Option.some("src/ui/a"));
+  rt.flush();
+  tree.arrange();
+  files.open.set(Array<String>("src"));
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in shows)).toEqual("");
+  files.open.set(Array<String>("src", "src/ui"));
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in shows)).toEqual("show 2 in 1");
+  // Not as it comes back.
+  files.open.set(Array<String>("src"));
+  rt.flush();
+  tree.arrange();
+  files.open.set(Array<String>("src", "src/ui"));
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in shows)).toEqual("");
+  // Left goes to the folder on its own.
+  window.moveFocus(Option.some(1));
+  expect(window.key(1, pressing(Key.left))).toEqual(true);
+  rt.flush();
+  tree.arrange();
+  expect(selectedIn(files)).toEqual("src/ui");
+  expect(log.takeStarting(in shows)).toEqual("go to 1 in 1");
+  tree.dispose();
+
+  const selected = rt.signal<Option<String>>(Option.none);
+  const titled: View = List<String>({
+    items: () => Array<String>("a1", "a2", "b1"),
+    key: (in name: String): String => copy name,
+    section: (in name: String): String => letterOf(in name),
+    row: (name: @thread(main) () => String): View => named(name),
+    selection: selected,
+  });
+  const other = new RecordingWindow(log, 400, 300);
+  let sections = mount(other, rt, in titled);
+  selected.set(Option.some("b1"));
+  rt.flush();
+  sections.arrange();
+  expect(log.takeStarting(in shows)).toEqual("show 4 in 1");
+  // Up from b1 comes to its title, and goes on to a2 as it always has.
+  pick(other, 3);
+  rt.flush();
+  sections.arrange();
+  expect(log.takeStarting(in shows)).toEqual("go to 2 in 1");
+  sections.dispose();
+}
+
+@thread(main)
 test "without hasChildren a tree's rows have an arrow if anything is under them, and a row under itself stays closed" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);

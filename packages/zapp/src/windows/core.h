@@ -54,6 +54,7 @@ typedef struct {
   int32_t row;             // a list's row: which of the list's numbers it shows
   int32_t opens;           // the number of the item a double click is on, until it ends, or 0
   int32_t goes;            // the number of the item the keyboard goes to, or 0
+  int32_t shows;           // and of the one it scrolls to
   bool several;            // a list's rows can be selected at once
   bool dragged;            // the user moved a row, which Z is told of
   void *host, *shade;      // a popover's flyout or a sheet's popup, and what a sheet covers the rest with
@@ -220,6 +221,7 @@ static void win_trip_told(win_trip_note *note);
 static void win_dialogs_close(HWND owner);
 static void win_row_clicked(win_window *w, int32_t view);
 static void win_row_reached(win_window *w, int32_t view);
+static void win_row_shows(win_window *w, int32_t view);
 enum { WIN_TRAY_SAYS = WM_APP + 1, WIN_TRAY_SHUT = 500, WIN_TRAY_CLASSIC, WIN_MENU_ASKED };   // Windows about the tray's icon, its menu closed, a classic one opens, and zapp_menu_open's does
 static int32_t win_tray_host;   // the window the tray's menu is in, which nobody sees
 static bool win_tray_heard(UINT message, LPARAM what);
@@ -416,6 +418,10 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
       }
       if (wide == 7) {
         win_row_reached(w, (int32_t)long_);
+        return 0;
+      }
+      if (wide == 8) {
+        win_row_shows(w, (int32_t)long_);
         return 0;
       }
       if (wide == 0) win_had(w);

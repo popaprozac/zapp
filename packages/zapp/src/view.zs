@@ -939,7 +939,7 @@ export struct List<T> implements View {
   hasChildren?: @thread(main) (in item: T) => boolean throws NotReady;
   open?: Signal<Array<String>>;                 // two-way: the keys of the open rows; unset: all start closed
   rowHeight?: f32;                              // every row's; unset: each is as tall as its content
-  selection?: Signal<Option<String>>;           // the key of the row the user selected
+  selection?: Signal<Option<String>>;           // the key of the row the user selected; the list scrolls to another the app sets
   selections?: Signal<Array<String>>;           // in place of `selection`, for any number of rows: their keys, from the first row to the last
   onOpen?: @thread(main) (in key: String) => void;   // the user double-clicked a row, or pressed Return on it
   onKey?: @thread(main) (in press: KeyPress) => boolean;   // a key pressed while the keyboard is in the list, before it uses the key: Delete for the selected rows; true: it goes no further
@@ -1182,7 +1182,7 @@ struct Rows<T> {
       }
       none => {}
     }
-    const selected = new SelectedKeys({ one: this.selection, several: this.selections });
+    const selected = new SelectedKeys({ one: this.selection, several: this.selections, known: Array<String>() });
     const selects = selected.kind();
     const selectable = selects != RowSelection.none;
     const height = this.height;
@@ -1338,6 +1338,16 @@ struct Rows<T> {
           success(live) => {
             const spans = found.spansOf(in names);
             live.native.selectRows(list, in spans);
+            if (!follows.isNews(in names)) return;
+            let window = live;
+            const name = copy names[0];
+            window.revealingRows.push(move (): boolean => {
+              const asked = attempt follow.upgrade();
+              match (asked) {
+                success(tree) => return found.reveal(tree, in name, follows);
+                failure(error) => return true;
+              }
+            });
           }
           failure(error) => {}
         }
@@ -1373,6 +1383,16 @@ struct MountedRows {
 class SelectedKeys {
   one: Option<Signal<Option<String>>>;
   several: Option<Signal<Array<String>>>;
+  known: Array<String>;   // as the list last had them, from the user or the app
+
+  // Whether `names`, which the signal has now, are the app's pick of another
+  // row, and not what the list put there itself.
+  function isNews(in names: Array<String>): boolean {
+    let own = this;
+    const before = copy own.known;
+    own.known = copy names;
+    return names.length > 0 && !sameKeys(in before, in names) && this.kind() == RowSelection.one;
+  }
 
   function kind(): RowSelection {
     match (in this.several) {
@@ -1408,6 +1428,8 @@ class SelectedKeys {
   }
 
   function set(in names: Array<String>): void {
+    let own = this;
+    own.known = copy names;
     match (in this.several) {
       some(signal) => {
         signal.set(copy names);
@@ -1817,6 +1839,21 @@ class ListRows<T> {
       if (row == 1 || left > row) above = row - 1;
     }
     tree.native.goToRow(this.list, row, above);
+  }
+
+  // Scrolls to the row the app selected, and leaves the keyboard. False while
+  // its item or the list's size is on its way; over once another is selected.
+  function reveal(tree: WindowTree, in name: String, selected: SelectedKeys): boolean {
+    const names = selected.peek();
+    if (this.closed || names.length == 0 || names[0] != name) return true;
+    match (this.at.get(name)) {
+      some(row) => {
+        if (tree.native.size(this.list).height <= 0) return false;
+        tree.native.scrollToRow(this.list, row);
+        return true;
+      }
+      none => return false;
+    }
   }
 
   private function setOpen(row: usize, open: boolean): void {

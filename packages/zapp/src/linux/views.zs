@@ -401,7 +401,7 @@ function scroller(inner: gnome.GObject): gnome.GObject {
 }
 
 function newView(kind: i32, parent: i32, outer: gnome.GObject, inner: gnome.GObject): LinuxView {
-  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, columns: Array<gnome.GObject>(), web: Option.none, row: -1, label: "", submits: false, menu: false, composes: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, grabbed: 0, unseen: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
+  return new LinuxView({ kind: kind, parent: parent, outer: outer, inner: inner, model: Option.none, columns: Array<gnome.GObject>(), web: Option.none, row: -1, label: "", submits: false, menu: false, composes: false, open: false, drags: false, tool: false, selects: false, x: 0, y: 0, width: 0, height: 0, edge: 0, scale: 1, degrees: 0, style: Array<String>(), tint: Array<String>(), box: Array<String>(), fade: Array<String>(), value: -1, least: 0, most: 1, side: 0, shows: 0, grabbed: 0, unseen: false, fromX: 0, fromY: 0, goneX: 0, goneY: 0 });
 }
 
 function makeView(window: i32, view: i32, parent: i32, kind: i32): LinuxView {
