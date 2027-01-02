@@ -117,6 +117,8 @@ Those that show are read again when the window comes to the front. `.git` and
 A row's content is a `Pressable`, so a click is the app's and the arrow keys are
 the list's. The file that shows is selected, the folders around it open, and the
 list scrolls to its row. It stays where the user scrolls it until another file shows.
+The tabs scroll to its tab the same way, and also when a file that already shows is
+asked for again.
 
 On an M4 Pro, a folder with 10,000 files and folders in it is read and
 sorted in 17 ms, off the main thread, and its rows are up 29 ms later. Opening or
