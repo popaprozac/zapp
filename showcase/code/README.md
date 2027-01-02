@@ -171,8 +171,9 @@ letter takes under 2 ms to match.
 `animate` in `Editors.tell` covers everything that follows the open file: the
 highlight that slides to its tab, tabs that come and go, and the sidebar's row.
 The highlight is laid out like the tabs, with as much space before it as they
-take, so nothing measures them. The page takes no part in that, so typing and
-motion don't wait for each other.
+take, so nothing measures them. Tabs share the row down to 120 points each. With
+more of them the row scrolls sideways, and glides to the tab that shows. The page
+takes no part in that, so typing and motion don't wait for each other.
 
 The colors are in `look.zs`. The page gets them as CSS variables before it draws,
 for light and dark, so neither side has a copy.
