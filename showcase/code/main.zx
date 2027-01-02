@@ -21,7 +21,7 @@ import { accent, frame, ink, paper, quiet, spring } from "./look.zs";
 import { commandsIn, menuBar } from "./menus.zs";
 import { EditorPage } from "./page.zs";
 import { Results, SearchField } from "./results.zs";
-import { IconButton, TabRow, UnsavedDot, widestSidebar } from "./tabs.zs";
+import { IconButton, SidebarButton, TabRow, UnsavedDot, widestSidebar } from "./tabs.zs";
 import { FolderTree, TreeTitle, folderMenu, sidebarTitle } from "./tree.zs";
 import { Welcome } from "./welcome.zs";
 
@@ -38,7 +38,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
       titleBar={TitleBar.hidden}
       onCloseRequest={await editors.mayClose()}
     >
-      <Sidebar open={sidebar} minWidth={170} maxWidth={widestSidebar} dividerHighlight={quiet()} header={sideButtons(editors)}>
+      <Sidebar open={sidebar} minWidth={170} maxWidth={widestSidebar} dividerHighlight={quiet()} header={sideButtons(editors, sidebar)}>
         <DropTarget onDrop={(paths: Array<String>) => editors.open(paths)} style={{ width: Length.grow(1), height: Length.grow(1) }}>
           {(state: DropState) => (
             <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
@@ -55,9 +55,7 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
           });
           return (
             <ToastArea toasts={editors.toasts}>
-              <TabRow editors={editors} buttons={target.macos && !sidebar.get() && !fullscreen.get() ? f32(70) : f32(0)}>
-                <IconButton icon={ImageSource.icon(Icon.sidebar)} label="Show or hide the sidebar" onPress={toggle(sidebar)} />
-              </TabRow>
+              <TabRow editors={editors} sidebar={sidebar} fullscreen={fullscreen.get()} />
               <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.end }} box={{ background: paper() }}>
                 <EditorPage editors={editors} />
                 <FindBar editors={editors} />
@@ -103,26 +101,35 @@ function openFolder(editors: Editors): View {
   );
 }
 
-// What the sidebar shows, at the end of the strip beside the window's buttons,
-// over the tree's +. The light under them slides to the one that's on.
-function sideButtons(editors: Editors): View {
+// The strip over the sidebar. What the sidebar shows is at its start, and at its
+// end, over the tree's +, is the button that hides it. macOS has the window's
+// buttons at the start, so there the first is at the end, and the other in the
+// tabs' row.
+function sideButtons(editors: Editors, sidebar: Signal<boolean>): View {
+  return (
+    <Row width={Length.grow(1)} padding={Insets({ left: 8, right: 8 })}>
+      <Show when={target.macos}><Spacer /></Show>
+      <Show when={editors.folder.root.get() != ""}>{shownButtons(editors)}</Show>
+      <Show when={!target.macos}><Spacer /></Show>
+      <Show when={!target.macos}><SidebarButton sidebar={sidebar} /></Show>
+    </Row>
+  );
+}
+
+// The light under them slides to the one that's on.
+function shownButtons(editors: Editors): View {
   const search = editors.search;
   return (
-    <Show when={editors.folder.root.get() != ""}>
-      <Row width={Length.grow(1)} padding={Insets({ right: 8 })}>
-        <Spacer />
-        <Overlay>
-          <Row
-            width={Length.fixed(30)} height={Length.fixed(26)}
-            box={{ x: search.shown.get() ? 32 : 0, background: Color.fill, radius: 8, transition: spring() }}
-          />
-          <Row gap={2}>
-            <IconButton icon={ImageSource.icon(Icon.folder)} label="Files" on={!search.shown.get()} onPress={editors.showFiles()} />
-            <IconButton icon={ImageSource.icon(Icon.search)} label="Search" on={search.shown.get()} onPress={editors.showSearch()} />
-          </Row>
-        </Overlay>
+    <Overlay>
+      <Row
+        width={Length.fixed(30)} height={Length.fixed(26)}
+        box={{ x: search.shown.get() ? 32 : 0, background: Color.fill, radius: 8, transition: spring() }}
+      />
+      <Row gap={2}>
+        <IconButton icon={ImageSource.icon(Icon.folder)} label="Files" on={!search.shown.get()} onPress={editors.showFiles()} />
+        <IconButton icon={ImageSource.icon(Icon.search)} label="Search" on={search.shown.get()} onPress={editors.showSearch()} />
       </Row>
-    </Show>
+    </Overlay>
   );
 }
 
@@ -267,10 +274,6 @@ function statusRow(editors: Editors): View {
 
 function status(value: @thread(main) () => String): View {
   return <Text lines={1} font={Font.system(SystemFont({ size: 11 }))} color={quiet()} value={value()} />;
-}
-
-function toggle(sidebar: Signal<boolean>): void {
-  animate(() => sidebar.set(!sidebar.get()));
 }
 
 function sheetsOn(window: WindowRef): @thread(main) async (options: MessageOptions) => Option<usize> {

@@ -2,14 +2,14 @@
 
 // The open files along the window's top edge, where its title would be. They
 // share the row until they're at their least width, and then it scrolls. The
-// part with no tabs moves the window. It's as tall as macOS makes a title bar,
-// so its middle is the middle of the window's buttons.
+// part with no tabs moves the window. It's as tall as the system makes a title
+// bar, so its middle is the middle of the window's buttons.
 import math from "std/math";
 import { target } from "std/target";
 import { Align, Insets, Length, Style } from "layout";
-import { Border, Box, Color, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, Scroll, ScrollAxis, Symbol, SystemFont, Text, View, effect, memo, signal } from "zapp";
+import { Border, Box, Color, Each, Enter, Font, Icon, Image, ImageSource, Overlay, Pressable, PressState, Row, Scroll, ScrollAxis, Show, Symbol, SystemFont, Text, View, animate, effect, memo, signal } from "zapp";
 import { MenuItem } from "zapp/menu";
-import { Memo } from "signals";
+import { Memo, Signal } from "signals";
 import { Editors, Side, Tab } from "./editors.zs";
 import { accent, frame, ink, lamp, line, paper, quiet, spring } from "./look.zs";
 import { finderName } from "./menus.zs";
@@ -17,32 +17,36 @@ import { finderName } from "./menus.zs";
 const widest: f32 = 200;     // a tab, which gives way when there are many
 const least: f32 = 120;      // and no further
 const tall: f32 = 26;
-const before: f32 = 42;      // the row's edge, the button for the sidebar and a gap
+const edge: f32 = 8;         // of the row
+const after: f32 = 34;       // the button for the sidebar and a gap
 const button: f32 = 30;
 
 export const widestSidebar: f32 = 360;
 
 export struct TabRowProps {
   editors: Editors;
-  buttons: @thread(main) () => f32;    // how far the window's buttons reach into it
-  children: Array<View>;               // before the tabs
+  sidebar: Signal<boolean>;
+  fullscreen: @thread(main) () => boolean;
 }
 
 // Each side's tabs are over its text, so they end where the divider is. It has a
 // ground of its own, so the second covers the first one's tabs as it comes in.
 export function TabRow(props: TabRowProps): View {
-  const { editors, buttons, children } = move props;
+  const { editors, sidebar, fullscreen } = move props;
   const end: f32 = target.macos ? 8 : 190;   // Windows and Linux have the window's buttons there
-  const inset = memo(buttons);
+  const strip: f32 = target.linux ? 46 : 32;   // GNOME's buttons need more than the others
+  const inset = memo(move (): f32 => sidebar.get() || (target.macos && fullscreen()) ? f32(0) : shift());
   return (
-    <Overlay width={Length.grow(1)} height={Length.fixed(32)} alignX={Align.end} alignY={Align.center} box={{ background: frame() }}>
+    <Overlay width={Length.grow(1)} height={Length.fixed(strip)} alignX={Align.end} alignY={Align.center} box={{ background: frame() }}>
       <Overlay width={Length.grow(1)} height={Length.grow(1)} alignX={Align.start} alignY={Align.center}>
         <Row width={Length.grow(1)} height={Length.grow(1)}>
           <Each<Side> items={editors.sides} key={(in side: Side) => `${side.number}`} enter={{ opacity: 0, x: 24 }}>
             {(side) => sideTabs(editors, side(), inset, end + button)}
           </Each>
         </Row>
-        <Row box={{ x: 8 + inset.get() }} children={children} />
+        <Row box={{ x: target.macos ? edge + inset.get() : edge }}>
+          <Show when={target.macos || !sidebar.get()} enter={{ opacity: 0 }}><SidebarButton sidebar={sidebar} /></Show>
+        </Row>
       </Overlay>
       <Row box={{ x: -end }}>
         <IconButton
@@ -54,13 +58,18 @@ export function TabRow(props: TabRowProps): View {
   );
 }
 
-// The box moves the left side's tabs past the window's buttons, into room on
-// their right. Padding would put them there at once: they get a new width at
-// each step of the sidebar's slide, which ends a move of their own. That room is
-// there without the buttons too, or the tabs would change their width at once,
-// unless a tab may not fit then: the widest sidebar counts, as its width can't
-// be read.
-function sideTabs(editors: Editors, side: Side, buttons: Memo<f32>, end: f32): View {
+// What comes before the tabs while the sidebar is hidden: the window's buttons on
+// macOS, and elsewhere the sidebar's own, which is over the sidebar until then.
+function shift(): f32 {
+  return target.macos ? 70 : after;
+}
+
+// The box moves the left side's tabs past those, into room on their right.
+// Padding would put them there at once: they get a new width at each step of the
+// sidebar's slide, which ends a move of their own. That room is there while the
+// sidebar shows too, or the tabs would change their width at once, unless a tab
+// may not fit then: the widest sidebar counts, as its width can't be read.
+function sideTabs(editors: Editors, side: Side, inset: Memo<f32>, end: f32): View {
   const { number } = side;
   const first = memo(move (): boolean => {
     const sides = editors.sides.get();
@@ -72,20 +81,20 @@ function sideTabs(editors: Editors, side: Side, buttons: Memo<f32>, end: f32): V
     const left = at > 0 && at < 1 ? math.toF32(at) : f32(0.5);   // the setting may have been edited
     return first.get() ? left : 1 - left;
   });
-  const left = memo(move (): f32 => first.get() ? before : f32(8));
+  const left = memo(move (): f32 => first.get() && target.macos ? edge + after : edge);
   const right = memo(move (): f32 => {
     const last = editors.sides.get().length == 1 || !first.get();
-    const edge: f32 = last ? 8 + end : 8;
-    if (!target.macos || !first.get()) return edge;
-    const fits = (editors.jump.size.get().width - widestSidebar) * share.get() >= left.get() + least + edge + 70;
-    return edge + (fits ? f32(70) : buttons.get());
+    const room: f32 = last ? edge + end : edge;
+    if (!first.get()) return room;
+    const fits = (editors.jump.size.get().width - widestSidebar) * share.get() >= left.get() + least + room + shift();
+    return room + (fits ? shift() : inset.get());
   });
   return (
     <Row width={Length.grow(share.get())} height={Length.grow(1)} box={{ background: frame() }}>
       <Row width={Length.fixed(first.get() ? f32(0) : f32(1))} height={Length.grow(1)} box={{ background: line() }} />
       <Row
         width={Length.grow(1)} height={Length.grow(1)} padding={Insets({ left: left.get(), right: right.get() })} alignY={Align.center}
-        box={{ x: first.get() ? buttons.get() : 0 }}
+        box={{ x: first.get() ? inset.get() : 0 }}
       >
         <Scroll axis={ScrollAxis.horizontal} width={Length.grow(1)} height={Length.fixed(tall)}>
           <Overlay width={Length.grow(1)} height={Length.grow(1)}>
@@ -210,6 +219,15 @@ export function UnsavedDot(props: UnsavedDotProps): View {
       />
     </Row>
   );
+}
+
+export struct SidebarButtonProps {
+  sidebar: Signal<boolean>;
+}
+
+export function SidebarButton(props: SidebarButtonProps): View {
+  const { sidebar } = move props;
+  return <IconButton icon={ImageSource.icon(Icon.sidebar)} label="Show or hide the sidebar" onPress={animate(() => sidebar.set(!sidebar.get()))} />;
 }
 
 export struct IconButtonProps {
