@@ -606,7 +606,12 @@ export class SharedWindow implements NativeWindow {
         some(shade) => true;
         none => false;
       };
-      if (isAdaptive(in color) || tinted) this.style(index);
+      const bare = copy view.bare;
+      const boxed = match (bare) {   // a field's text, which Windows keeps a color of its own for
+        some(inside) => true;
+        none => false;
+      };
+      if (isAdaptive(in color) || tinted || boxed) this.style(index);
       const box = copy view.box;
       if (isAdaptive(in box.background) || isAdaptive(in box.border.color)) this.paint(index, 0);
       index = index + 1;

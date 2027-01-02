@@ -58,7 +58,7 @@ const winrtTypes: Record<string, string> = {
     IMenuBarItemFactory
     IMenuFlyout IMenuFlyoutFactory IMenuFlyoutItem IMenuFlyoutItemBase IMenuFlyoutItemFactory
     IMenuFlyoutSeparatorFactory IMenuFlyoutSubItem IPanel IPasswordBox IProgressRing IRadioMenuFlyoutItem
-    IScrollViewer ISelectorBar ISelectorBarItem ISlider ISliderFactory ITextBlock ITextBox ITextBoxFactory IToggleMenuFlyoutItem
+    IScrollContentPresenter IScrollViewer ISelectorBar ISelectorBarItem ISlider ISliderFactory ITextBlock ITextBox ITextBoxFactory IToggleMenuFlyoutItem
     IToggleMenuFlyoutItemFactory IToggleSwitch IToolTipServiceStatics IUIElementCollection IXamlControlsResources
     SelectionChangedEventHandler TextChangedEventHandler`,
   "Microsoft.UI.Xaml.Controls.Primitives": `
@@ -78,6 +78,7 @@ const winrtTypes: Record<string, string> = {
     IBrush ICompositionTargetStatics IImageSource IMicaBackdropFactory IRectangleGeometry ISolidColorBrush
     ISolidColorBrushFactory ISystemBackdrop IVisualTreeHelperStatics`,
   "Microsoft.UI.Xaml.Media.Imaging": "IBitmapImage IBitmapSource ISurfaceImageSourceFactory ISvgImageSource",
+  "Microsoft.UI.Xaml.Shapes": "IShape",
   "Windows.ApplicationModel.DataTransfer": "IDataPackageView IStandardDataFormatsStatics",
   "Windows.Data.Xml.Dom": "IXmlDocumentIO",
   "Windows.Foundation": "IPropertyValueStatics IUriRuntimeClassFactory",

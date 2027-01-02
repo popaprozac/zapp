@@ -101,8 +101,6 @@ static HRESULT win_menu_event(void *self, void *sender, void *details) {
   return S_OK;
 }
 static const win_event_table win_menu_table = { win_handler_query, win_handler_keep, win_handler_drop, win_menu_event };
-// EventHandler of Object, whose id Windows works out from its type.
-static const GUID win_object_event = { 0xc50898f6, 0xc536, 0x5f47, { 0x85, 0x83, 0x8b, 0x2c, 0x24, 0x38, 0xa1, 0x3b } };
 
 static void win_item_put(void *element, const char *title, int32_t flags) {
   IMenuFlyoutItem *item = WIN_AS(IMenuFlyoutItem, element);

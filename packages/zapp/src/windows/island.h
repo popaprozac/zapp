@@ -238,8 +238,57 @@ static void *win_new_canvas(void) { return win_new_open(L"Microsoft.UI.Xaml.Cont
 
 // Tab leaving the island. The id is of TypedEventHandler with its two types,
 // which Windows works out from their names.
-enum { WIN_LEFT = 200, WIN_LOADED, WIN_RELEASED, WIN_PRESSED, WIN_FIRST = 3, WIN_LAST = 4 };   // WinUI's reasons: into the first or the last control
+enum { WIN_LEFT = 200, WIN_LOADED, WIN_RELEASED, WIN_PRESSED, WIN_ARRANGED, WIN_FIRST = 3, WIN_LAST = 4 };   // WinUI's reasons: into the first or the last control
 static const GUID win_left_id = { 0xa16513ab, 0xcc2e, 0x57a0, { 0x9b, 0x6a, 0x0c, 0xe9, 0xf4, 0x83, 0x72, 0x85 } };
+// EventHandler of Object, whose id Windows works out from its type.
+static const GUID win_object_event = { 0xc50898f6, 0xc536, 0x5f47, { 0x85, 0x83, 0x8b, 0x2c, 0x24, 0x38, 0xa1, 0x3b } };
+
+// The first part of a control, itself included, that has the interface.
+static void *win_part_of(void *control, const GUID *id) {
+  static IVisualTreeHelperStatics *tree;
+  if (!tree) tree = win_factory(L"Microsoft.UI.Xaml.Media.VisualTreeHelper", &ID_IVisualTreeHelperStatics);
+  void *found = win_as(control, id);
+  IDependencyObject *object = found ? NULL : WIN_AS(IDependencyObject, control);
+  int32_t count = 0;
+  if (object) tree->v->GetChildrenCount(tree, object, &count);
+  for (int32_t i = 0; i < count && !found; i++) {
+    void *part = NULL;
+    tree->v->GetChild(tree, object, i, &part);
+    found = win_part_of(part, id);
+    win_release(part);
+  }
+  win_release(object);
+  return found;
+}
+// Gives a field's text cursor the color of its text. WinUI's own shows the
+// opposite of what the app drew behind it, which is white where a see-through
+// box shows the window's material. WinUI has no setting for it: it's the shape
+// in the field's text, made when it first shows. Without one it stays WinUI's.
+static void win_caret(win_view *v) {
+  int32_t focus = 0;
+  IUIElement *field = WIN_AS(IUIElement, v->element);
+  if (field) field->v->get_FocusState(field, &focus);
+  win_release(field);
+  void *text = focus ? win_part_of(v->element, &ID_IScrollContentPresenter) : NULL;
+  IShape *caret = text ? win_part_of(text, &ID_IShape) : NULL;
+  if (caret) {
+    void *ink = NULL, *has = NULL;
+    IControl *control = WIN_AS(IControl, v->element);
+    control->v->get_Foreground(control, &ink);
+    caret->v->get_Fill(caret, &has);
+    if (ink && ink != has) {
+      IUIElement *shown = WIN_AS(IUIElement, caret);
+      caret->v->put_Fill(caret, ink);
+      shown->v->put_CompositeMode(shown, 0 /* Inherit */);
+      win_release(shown);
+    }
+    win_release(has);
+    win_release(ink);
+    win_release(control);
+  }
+  win_release(caret);
+  win_release(text);
+}
 
 // What happened to a control, or to the island's root (view -1).
 static HRESULT win_control_event(void *self, void *sender, void *details) {
@@ -258,6 +307,11 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
     if (w->wants == h->view) zapp_focus(w->number, h->view, 1);
     win_view *v = win_at(w, h->view);
     if (v && v->shows) PostMessageW(w->handle, WM_APP, 8, h->view);
+    return S_OK;
+  }
+  if (h->kind == WIN_ARRANGED) {   // WinUI has placed what's new or moved in the island
+    win_view *v = win_at(w, h->view);
+    if (v && v->element) win_caret(v);
     return S_OK;
   }
   if (h->kind == WIN_LEFT) {   // Tab went past the last control, or Shift+Tab the first
@@ -611,6 +665,13 @@ static void win_element_add(win_window *w, int32_t view) {
     item->v->add_KeyDown(item, key, &token);
     win_handler_drop(key);
     win_release(item);
+  }
+  if (kind == ZAPP_FIELD || kind == ZAPP_AREA || kind == ZAPP_PASSWORD) {
+    IFrameworkElement *field = WIN_AS(IFrameworkElement, element);
+    win_handler *arranged = win_handler_make(&win_control_table, &win_object_event, WIN_ARRANGED, w->number, view);
+    field->v->add_LayoutUpdated(field, arranged, &token);
+    win_handler_drop(arranged);
+    win_release(field);
   }
   if (!element) return;
   w->views[view].element = element;
