@@ -213,7 +213,10 @@ test "files open, save, meet other programs' changes, and close" {
   const hears = user;
   const subscription = editors.rewrites.listen(move (in rewrite: Rewrite): void => {
     let to = hears;
-    to.rewritten = `${rewrite.file} ${rewrite.change.start}-${rewrite.change.end} "${rewrite.change.insert}"`;
+    to.rewritten = `${rewrite.file}`;
+    for (const change of rewrite.changes) {
+      to.rewritten = `${to.rewritten} ${change.start}-${change.end} "${change.insert}"`;
+    }
   });
   const one = made("one.ts");
   const two = made("two.ts");
@@ -259,30 +262,98 @@ test "files open, save, meet other programs' changes, and close" {
   expect(type(editors, 1, 0, 0, "a three, ")).toEqual(true);
   editors.showSearch();
   editors.search.text.set("Three");
-  expect(finds(app, editors, "2 lines in 2 files")).toEqual("2 lines in 2 files");
+  expect(finds(app, editors, "2 matches in 2 files")).toEqual("2 matches in 2 files");
   expect(editors.search.typing.peek()).toEqual(true);
-  editors.openResult(`${one}:1`);
-  editors.openResult(`${three}:1`);
+  editors.openResult(`${one}:1:2`);
+  editors.openResult(`${three}:1:0`);
   expect(becomes(app, editors, "one.ts* two.ts [three.ts] | 3")).toEqual("one.ts* two.ts [three.ts] | 3");
   const spot = editors.spot.peek();
   expect(`${spot.file}: ${spot.line}:${spot.column}+${spot.length}, ${spot.turn}`).toEqual("3: 1:0+5, 2");
   expect(type(editors, 1, 0, 9, "")).toEqual(true);
   expect(becomes(app, editors, "one.ts two.ts [three.ts] | 3")).toEqual("one.ts two.ts [three.ts] | 3");
   leaveAndReturn(app, editors);
-  expect(finds(app, editors, "1 line in 1 file")).toEqual("1 line in 1 file");
+  expect(finds(app, editors, "1 match in 1 file")).toEqual("1 match in 1 file");
+
+  // Replacing: an open file gets it in its text, each match by itself. One that
+  // isn't saved gets it there only, and the others on the disk too.
+  const closed = made("closed.ts");
+  put(closed, "three\n");
+  put(two, "three, two, three\r\n");
+  expect(type(editors, 1, 0, 0, "a three, ")).toEqual(true);
+  leaveAndReturn(app, editors);
+  const search = editors.search;
+  expect(finds(app, editors, "5 matches in 4 files")).toEqual("5 matches in 4 files");
+  expect(search.canReplace()).toEqual(false);   // it's just a search
+  search.replacement.set("3");
+  search.leaveOut(copy three);
+  turn(app);
+  expect(search.canReplace()).toEqual(true);
+  editors.replaceAll();
+  const replaced = "Replaced 4 in 3 files";
+  expect(finds(app, editors, replaced)).toEqual(replaced);
+  expect(pageText(editors, 1)).toEqual("a 3, one\n");
+  expect(textOf(one)).toEqual("one\n");
+  expect(textOf(two)).toEqual("3, two, 3\r\n");
+  expect(textOf(closed)).toEqual("3\n");
+  expect(textOf(three)).toEqual("three\n");
+  expect(user.rewritten).toEqual("2 0-5 \"3\" 12-17 \"3\"");
+  expect(becomes(app, editors, "one.ts* two.ts [three.ts] | 3")).toEqual("one.ts* two.ts [three.ts] | 3");
+  expect(search.previews()).toEqual(false);
+
+  // The undo leaves a file that has something else by now, and says so.
+  put(closed, "3 and more\n");
+  editors.undoReplace();
+  expect(finds(app, editors, "3 in 2 files")).toEqual("3 in 2 files");
+  expect(pageText(editors, 1)).toEqual("a three, one\n");
+  expect(textOf(two)).toEqual("three, two, three\r\n");
+  expect(textOf(closed)).toEqual("3 and more\n");
+  expect(user.rewritten).toEqual("2 0-1 \"three\" 8-9 \"three\"");
+
+  // A replacement that's typed later can't undo it, and an empty one deletes
+  // only after the command for it.
+  editors.replaceAll();
+  expect(finds(app, editors, "Replaced 3 in 2 files")).toEqual("Replaced 3 in 2 files");
+  search.replacement.set("");
+  turn(app);
+  expect(search.previews()).toEqual(false);
+  editors.undoReplace();
+  turn(app);
+  expect(textOf(two)).toEqual("3, two, 3\r\n");
+  search.text.set("3, ");
+  expect(finds(app, editors, "2 matches in 2 files")).toEqual("2 matches in 2 files");
+  expect(search.canReplace()).toEqual(false);
+  editors.startSearch(true);
+  turn(app);
+  expect(search.canReplace()).toEqual(true);
+  editors.replaceAll();
+  expect(finds(app, editors, "Deleted 2 in 2 files")).toEqual("Deleted 2 in 2 files");
+  expect(textOf(two)).toEqual("two, 3\r\n");
+  expect(pageText(editors, 1)).toEqual("a one\n");
+
+  // The results follow what's typed in the text, once the user pauses.
+  search.text.set("Three");
+  expect(finds(app, editors, "1 in 1 file")).toEqual("1 in 1 file");
+  expect(type(editors, 1, 0, 0, "three ")).toEqual(true);
+  expect(finds(app, editors, "2 in 2 files")).toEqual("2 in 2 files");
+  expect(type(editors, 1, 0, 8, "")).toEqual(true);
+  expect(becomes(app, editors, "one.ts two.ts [three.ts] | 3")).toEqual("one.ts two.ts [three.ts] | 3");
+  put(two, "two\r\n");
+  put(closed, "");
+  leaveAndReturn(app, editors);
+  expect(finds(app, editors, "1 in 1 file")).toEqual("1 in 1 file");
 
   // The tree has its turn, and the search is as it was, but for what changed.
   editors.showFiles();
   put(two, "two\r\nthree\r\n");
   leaveAndReturn(app, editors);
   expect(editors.search.shown.peek()).toEqual(false);
-  expect(editors.search.outcome()).toEqual("1 line in 1 file");
+  expect(editors.search.outcome()).toEqual("1 match in 1 file");
   editors.showSearch();
   expect(editors.search.text.peek()).toEqual("Three");
-  expect(finds(app, editors, "2 lines in 2 files")).toEqual("2 lines in 2 files");
+  expect(finds(app, editors, "2 matches in 2 files")).toEqual("2 matches in 2 files");
   put(two, "two\r\n");
   leaveAndReturn(app, editors);
-  expect(finds(app, editors, "1 line in 1 file")).toEqual("1 line in 1 file");
+  expect(finds(app, editors, "1 match in 1 file")).toEqual("1 match in 1 file");
   editors.folder.close();
   expect(finds(app, editors, "")).toEqual("");
   expect(editors.search.text.peek()).toEqual("");
