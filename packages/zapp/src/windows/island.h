@@ -591,6 +591,13 @@ static void win_element_add(win_window *w, int32_t view) {
   }
   if (!element) return;
   w->views[view].element = element;
+  int32_t around = w->views[view].parent < 0 ? ZAPP_CONTAINER : w->views[w->views[view].parent].kind;
+  if (around == ZAPP_SCROLL || around == ZAPP_SCROLL_ACROSS) {   // or WinUI centers it while an animation has the scroll larger than it
+    IFrameworkElement *content = WIN_AS(IFrameworkElement, element);
+    content->v->put_HorizontalAlignment(content, 0 /* Left */);
+    content->v->put_VerticalAlignment(content, 0 /* Top */);
+    win_release(content);
+  }
   win_put_in(w, view, true);
   win_element_hide(&w->views[view], win_covered(w, view, true));
   win_element_place(&w->views[view]);

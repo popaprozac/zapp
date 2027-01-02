@@ -450,6 +450,8 @@ export class WindowTree {
   key: String;                     // and the key, or ""
   wasFocused: boolean;             // it was the key window at the last state change
   wasOn: u32;                      // the screen it was on at the last state change
+  holding: boolean;                // effects run, so what the window reports waits: letGo
+  reported: boolean;               // and it did report something
   focusMoved: Option<@thread(main) () => void>;   // called as it becomes or stops being the key window, or changes screen
   placement: Option<Placement>;    // as it was last normal; none for one that doesn't save it
   placementMoved: Option<@thread(main) (tree: WindowTree) => void>;   // called as it may have moved, for one that does
@@ -498,6 +500,8 @@ export class WindowTree {
       key: "",
       wasFocused: false,
       wasOn: 0,
+      holding: false,
+      reported: false,
       focusMoved: Option.none,
       placement: Option.none,
       placementMoved: Option.none,
@@ -1036,6 +1040,10 @@ export class WindowTree {
   // Sets each state signal that differs from the window, then settles once.
   // The window wins: after a change, every signal holds what it shows.
   function stateChanged(inout this): void {
+    if (this.holding) {
+      this.reported = true;
+      return;
+    }
     const now = this.native.state();
     const on = this.native.screen();
     if (now.focused != this.wasFocused || on != this.wasOn) {
@@ -1116,6 +1124,16 @@ export class WindowTree {
     } else if (this.makeRoom()) {   // full screen takes the buttons after the last resize
       this.arrange();
     }
+  }
+
+  // The effects have run: takes in what the window reported meanwhile, if it
+  // did. Sooner, its signals would take what an effect still to run changes.
+  function letGo(inout this): boolean {
+    this.holding = false;
+    if (!this.reported) return false;
+    this.reported = false;
+    this.stateChanged();
+    return true;
   }
 
   // Lays out each root at its view's size and the backing scale, then sets
@@ -1238,7 +1256,8 @@ export class WindowTree {
   // sideways, then scrolls to hold the anchor.
   function arrangeScroll(inout this, root: Node, scrolling: Scrolling, scale: f32): void {
     const across = scrolling.across;
-    const visible = this.native.visibleRect(scrolling.scroll);
+    const now = this.native.visibleRect(scrolling.scroll);
+    const visible = this.onceThere(scrolling, now);
     const room = across ? visible.width : visible.height;
     const at = across ? visible.x : visible.y;
     // Where the end was before a resize moved it: the start stays put.
@@ -1274,9 +1293,10 @@ export class WindowTree {
       some(how) => scrolling.laid && past == 0;
       none => glides;
     };
-    const held: f32 = moves ? at + room : f32(0);   // what shows now, which a glide starts from
+    const before = across ? now.width : now.height;
+    const held: f32 = moves ? at + (before > room ? before : room) : f32(0);   // all that shows on the way, as a glide starts from here
     this.sizeScroll(root, scrolling, visible, held, scale);
-    const beside = this.native.visibleRect(scrolling.scroll);
+    const beside = this.onceThere(scrolling, this.native.visibleRect(scrolling.scroll));
     if (!across && beside.width != visible.width) this.sizeScroll(root, scrolling, beside, held, scale);   // a scroll bar came or went
     this.applyFrames();
     const most = farthest(scrolling);
@@ -1292,6 +1312,17 @@ export class WindowTree {
     if (target > most) target = most;
     if (target < 0) target = 0;
     this.scrollTo(scrolling, target, past);
+  }
+
+  // What `shows` of a scroll, in the size it has once its frame has arrived.
+  // Under an animation that's still the old one, and no layout comes at the
+  // end: laid out for the new one, the content moves there along with it.
+  private function onceThere(scrolling: Scrolling, shows: Frame): Frame {
+    for (const placed of this.placed) {
+      if (placed.view.index != scrolling.scroll.index || placed.target.width < 0) continue;
+      return Frame({ x: shows.x, y: shows.y, width: shows.width + (placed.target.width - placed.applied.width), height: shows.height + (placed.target.height - placed.applied.height) });
+    }
+    return shows;
   }
 
   // Lays out a scroll's content in `room`. Its size is set at once: what
