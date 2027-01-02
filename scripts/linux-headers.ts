@@ -93,6 +93,48 @@ static inline GHashTable *secret_names_new(const char *app, const char *name) {
 }`,
     "(in app: _, in name: _): _ { owned; }",
   ],
+  // A list of a store's cookies, which go with it.
+  webkit_cookie_manager_get_cookies_finish: [
+    `GList *webkit_cookie_manager_get_cookies_finish(GObject *manager, GObject *result, void **error);
+void g_list_free_full(void *list, void (*release)(void *object));
+static inline void gnome_cookies_free(void *list) { g_list_free_full(list, soup_cookie_free); }`,
+    "(in manager: _, in result: _, error: null): _ | null { deinit gnome_cookies_free; }",
+  ],
+  gnome_cookies_nth: ["void *g_list_nth_data(GList *list, uint32_t n);\nstatic inline const SoupCookie *gnome_cookies_nth(GList *list, uint32_t n) { return g_list_nth_data(list, n); }", "(in list: _, n: _): _ | null { borrowed; }"],
+  // Requests that can be stopped, by what GNOME calls a cancellable: the
+  // generated ones are never given one.
+  g_cancellable_new: ["GObject *g_cancellable_new(void);", "(): _ { owned; }"],
+  g_cancellable_cancel: ["void g_cancellable_cancel(GObject *cancellable);", "(in cancellable: _): _;"],
+  soup_session_send_until: [
+    `void soup_session_send_async(GObject *session, GObject *message, int32_t priority, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *data);
+static inline void soup_session_send_until(GObject *session, GObject *message, GObject *cancellable, void (*callback)(GObject *source, GObject *result, void *data), void *data, void (*release)(void *data)) {
+  soup_session_send_async(session, message, 0, cancellable, gnome_answered, gnome_answer_new(callback, data, release));
+}`,
+    "(in session: _, in message: _, in cancellable: _, move callback: _, data: _, release: _): _ {\n    callback callback { context data; deinit release; thread caller; invoked once; type (in source: _, in result: _, data: _) => _; }\n  }",
+  ],
+  soup_session_send_finish_or_error: [
+    `GObject *soup_session_send_finish(GObject *session, GObject *result, void **error);
+static inline GObject *soup_session_send_finish_or_error(GObject *session, GObject *result, GError **error) { return soup_session_send_finish(session, result, (void **)error); }`,
+    "(in session: _, in result: _, out error: _ | null { deinit g_error_free; }): _ | null { owned; }",
+  ],
+  g_input_stream_read_bytes_until: [
+    `void g_input_stream_read_bytes_async(GObject *stream, size_t count, int32_t priority, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *data);
+static inline void g_input_stream_read_bytes_until(GObject *stream, size_t count, GObject *cancellable, void (*callback)(GObject *source, GObject *result, void *data), void *data, void (*release)(void *data)) {
+  g_input_stream_read_bytes_async(stream, count, 0, cancellable, gnome_answered, gnome_answer_new(callback, data, release));
+}`,
+    "(in stream: _, count: _, in cancellable: _, move callback: _, data: _, release: _): _ {\n    callback callback { context data; deinit release; thread caller; invoked once; type (in source: _, in result: _, data: _) => _; }\n  }",
+  ],
+  g_input_stream_read_bytes_finish: ["GBytes *g_input_stream_read_bytes_finish(GObject *stream, GObject *result, GError **error);", "(in stream: _, in result: _, out error: _ | null { deinit g_error_free; }): _ | null { owned; }"],
+  g_bytes_to_base64: [
+    `char *g_base64_encode(const void *data, size_t size);
+const void *g_bytes_get_data(GBytes *bytes, size_t *size);
+static inline char *g_bytes_to_base64(GBytes *bytes) {
+  size_t size;
+  const void *data = g_bytes_get_data(bytes, &size);
+  return g_base64_encode(data, size);
+}`,
+    "(in bytes: _): _ { deinit g_free; }",
+  ],
   g_slist_nth_data: ["GObject *g_slist_nth_data(GSList *list, uint32_t n);", "(in list: _, n: _): _ | null { borrowed; }"],
   GTK_INVALID_LIST_POSITION: ["static inline uint32_t GTK_INVALID_LIST_POSITION(void) { return UINT32_MAX; }", "(): _;"],
   G_TYPE_INT: ["static inline size_t G_TYPE_INT(void) { return 6 << 2; }", "(): _;"],
@@ -644,8 +686,9 @@ for (const name of [...used].sort()) {
       const [c, z] = written[name];
       hand.push(c);
       contracts.push(`export function ${name}${z}`);
-      for (const [type] of c.matchAll(/\b(G[A-Za-z]+|cairo_t)\b/g)) if (named.has(type!)) keep(named.get(type!)!);
-      if (name === "gtk_text_buffer_get_all_text") releases.add("g_free");
+      for (const [type] of c.matchAll(/\b(G[A-Za-z]+|SoupCookie|cairo_t)\b/g)) if (named.has(type!)) keep(named.get(type!)!);
+      if (z.includes("deinit g_free;")) releases.add("g_free");
+      if (c.includes("soup_cookie_free")) releases.add("soup_cookie_free");
     } else if (constants.has(name)) numbers.push(`${name} = ${constants.get(name)}`);
     else if (named.has(name)) keep(named.get(name)!);
     else if (name.endsWith("_get_type")) {
@@ -662,7 +705,7 @@ if (wrong.length) {
 }
 
 const owners = [...kept.values()].flatMap(([, z]) => [...z.matchAll(/(share|claim|deinit) (\w+);/g)].map(([, kind, name]) => `${kind === "deinit" ? "void " : "void *"}${name}(void *object);`));
-const answers = lines.some((line) => line.includes("gnome_answered")) ? `
+const answers = [...hand, ...lines].some((line) => line.includes("gnome_answered")) ? `
 // An async function's closure: called once with the answer, and then let go of.
 typedef struct { void (*ready)(GObject *, GObject *, void *); void *data; void (*release)(void *); } gnome_answer;
 static inline gnome_answer *gnome_answer_new(void (*ready)(GObject *, GObject *, void *), void *data, void (*release)(void *)) {

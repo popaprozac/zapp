@@ -6,6 +6,7 @@ import { TaskScope } from "std/async";
 import math from "std/math";
 import { Once, OnceLifetime, OnceState } from "std/sync";
 import { thread } from "std/thread";
+import { delay } from "std/time";
 import { Animation, Curve, PageMatches } from "../host.zs";
 import { Swing } from "../motion.zs";
 import { appOrigin, originOf } from "../navigation.zs";
@@ -66,6 +67,7 @@ internal class WindowsPage {
   looks: i32;                // how many texts it has looked for
   turning: boolean;          // it goes to another match
   finding: Option<@thread(main) (found: PageMatches) => void>;   // who waits for that
+  waiting: Array<@thread(main) () => void>;   // what's to run once it's open, or can't be
 }
 
 // How a page's window goes from showing `first` of itself to `last`.
@@ -139,6 +141,29 @@ internal function afterwards(run: @thread(main) () => void): void {
   browsers().after.schedule(thread.main, async move (): void => run());
 }
 
+// The same, `wait` milliseconds from now.
+internal function later(wait: u64, run: @thread(main) () => void): void {
+  browsers().after.schedule(thread.main, async move (): void => {
+    await delay(wait);
+    run();
+  });
+}
+
+// Runs `run` once the page has its core, before it loads anything, or can't
+// have one.
+internal function whenOpen(page: WindowsPage, run: @thread(main) () => void): void {
+  let own = page;
+  if (page.core != null) run();
+  else own.waiting.push(run);
+}
+
+function opened(page: WindowsPage): void {
+  let own = page;
+  const waiting = copy page.waiting;
+  own.waiting = Array<@thread(main) () => void>();
+  for (const run of waiting) { run(); }
+}
+
 internal function environmentNow(): WebView2.ICoreWebView2Environment | null {
   return browsers().environment;
 }
@@ -189,6 +214,7 @@ function fail(page: WindowsPage, in what: String, status: WebView2.HRESULT): voi
   host.win_page_failed(failed, status);
   const lacks = status == NOT_FOUND;
   host.win_page_says(names.ZAPP_UNLOADED, page.window, page.view, lacks ? "This PC has no WebView2." : `Windows couldn't ${what}.`);
+  opened(page);
 }
 
 function open(page: WindowsPage): void {
@@ -243,6 +269,7 @@ function show(page: WindowsPage, in controller: WebView2.ICoreWebView2Controller
   if (page.own != "") try core.AddScriptToExecuteOnDocumentCreated(page.own, (status, id) => {});
   const loads = page.home == appOrigin && page.address != "";   // a web site may take long
   const wanted = host.win_page_made(page.window, page.view, 1, loads ? 1 : 0) != 0;
+  opened(page);
   if (page.address != "") try core.Navigate(page.address);
   if (wanted) try controller.MoveFocus(FOCUS_FROM_APP);
 }
@@ -614,7 +641,7 @@ export function openPage(window: i32, view: i32, in address: String, in start: S
     all.alone = all.alone + 1;
     kept = `alone-${host.win_page_process()}-${all.alone}`;
   }
-  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, clear: clear != 0, tools: tools != 0, pinch: pinch != 0, own: copy own, home: copy appOrigin, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, shown: 1, fade: Option.none, opening: false, closed: false, over: false, browser: 0, controller: null, core: null, muted: false, finder: null, sought: "", looks: 0, turning: false, finding: Option.none });
+  const page = new WindowsPage({ window: window, view: view, agent: copy agent, suffix: copy suffix, store: kept, alone: alone != 0, background: background, clear: clear != 0, tools: tools != 0, pinch: pinch != 0, own: copy own, home: copy appOrigin, address: copy address, start: copy start, startId: "", going: "", missing: false, zoom: 1, shown: 1, fade: Option.none, opening: false, closed: false, over: false, browser: 0, controller: null, core: null, muted: false, finder: null, sought: "", looks: 0, turning: false, finding: Option.none, waiting: Array<@thread(main) () => void>() });
   all.pages.push(page);
   fade(page, 0, names.ZAPP_LINEAR);   // what it's in may be faint
   startBrowser();

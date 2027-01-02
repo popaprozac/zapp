@@ -2,6 +2,7 @@
 // implements View (mount.zs) and mounts itself through the window's tree;
 // zapp.zs exports them.
 
+import { build } from "std/build";
 import { Channel, OneshotSender } from "std/channel";
 import console from "std/console";
 import { Map } from "std/collections";
@@ -12,6 +13,7 @@ import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Attributes, withAttributes } from "./attributes.zs";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
 import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, KeyPress, PageAction, PageFind, PageMatches, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowColumn, RowMove, RowSelection, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, TreePlace, ViewId, WebStorage } from "./host.zs";
+import { Cookie, CookieAnswer, CookieError, CookieStep, refusedAddress, refusedCookie } from "./cookies.zs";
 import { Searches, giveUp, search } from "./find.zs";
 import { Key, MenuItem } from "./menu.zs";
 import { Drag } from "./drag.zs";
@@ -3525,7 +3527,7 @@ export struct WebView implements View {
   width?: @thread(main) () => Length throws NotReady;   // over the one in style
   height?: @thread(main) () => Length throws NotReady;   // over the one in style
   opacity?: @thread(main) () => f32 throws NotReady;   // 0 to 1: how much of it shows
-  inspectable: boolean = false;    // Safari's Web Inspector may attach (Develop menu); macOS 13.3+
+  inspectable: boolean = false;    // the user may open the dev tools in a released app, and ref.openDevTools() does
   zoom: @thread(main) () => f64 throws NotReady = () => 1;   // page zoom, like View > Zoom In in Safari
   pinchToZoom: boolean = false;    // a trackpad pinch magnifies the page
   // The page's sound plays on unheard. A Mac does this only through a private
@@ -3540,7 +3542,7 @@ export struct WebView implements View {
   userAgent?: String;              // replaces WebKit's user agent
   userAgentSuffix?: String;        // added to the end of WebKit's: "MyApp/1.0"
   storage: WebStorage = WebStorage.shared;   // cookies, localStorage, IndexedDB and cache; set when it's made
-  ref?: WebViewRef;                // reload, back, forward, scripts, find and print, from native code
+  ref?: WebViewRef;                // reload, back, forward, scripts, find, print, cookies and dev tools, from native code
   // Runs each time the page has loaded and drawn; then Zapp settles. A page
   // that can't start or load, and never has, fails as a read in it would: an
   // Errored around it shows its fallback, whose retry() loads it again.
@@ -3594,7 +3596,7 @@ export struct WebView implements View {
     match (this.ref) {
       some(handle) => {
         let ref = handle;
-        const binding = ref.bind(tree, page);
+        const binding = ref.bind(tree, page, this.inspectable);
         // Never re-runs: its cleanup runs when the views around it go.
         const rt = tree.runtime();
         tree.addEffect(move (): void => {
@@ -3669,6 +3671,8 @@ class Loads {
   gone: boolean;
 }
 
+const DEV = !build.release;
+
 // What a page's script threw, or why it didn't run.
 export struct ScriptError {
   message: String;
@@ -3682,25 +3686,28 @@ export struct PrintError {
 // A handle for acting on a WebView's page: make one, pass it as WebView.ref,
 // and call it from callbacks. While no WebView holds it, before it shows,
 // after it goes or after its window closes, its calls do nothing, a find has no
-// matches, and evaluate and savePDF throw. A ref given to two WebViews acts on
-// the last one shown.
+// matches, and evaluate, savePDF and the calls for cookies throw. A ref given
+// to two WebViews acts on the last one shown.
 @thread(main)
 export class WebViewRef {
   private tree: Option<Weak<WindowTree>>;
   private page: ViewId;
+  private inspectable: boolean;
   private binding: usize;   // which mount bound it, so an older one's cleanup leaves a newer one
   private searches: Searches;
 
   constructor() {
     this.tree = Option.none;
     this.page = ViewId({ index: 0 });
+    this.inspectable = false;
     this.binding = 0;
     this.searches = new Searches(Option.none);
   }
 
-  internal function bind(inout this, tree: WindowTree, page: ViewId): usize {
+  internal function bind(inout this, tree: WindowTree, page: ViewId, inspectable: boolean): usize {
     this.tree = Option.some(weak tree);
     this.page = page;
+    this.inspectable = inspectable;
     this.binding = this.binding + 1;
     const link = weak tree;
     giveUp(this.searches);
@@ -3795,6 +3802,87 @@ export class WebViewRef {
         }
       }
       none => throw ScriptError({ message: "The page went before it answered." });
+    }
+  }
+
+  // The cookies a request to `url` carries: "https://example.com/app". Also
+  // the ones hidden from the page's scripts. Every WebView with the same
+  // `storage` has the same ones.
+  async function cookies(url: String): Array<Cookie> throws CookieError {
+    const refused = refusedAddress(in url);
+    if (refused != "") throw CookieError({ message: refused });
+    const answer = try await this.ask(url, CookieStep.read);
+    const { found } = move answer;
+    return found;
+  }
+
+  // Sets a cookie as the server at `url` would, over one with the same name,
+  // domain and path. The next request has it. A maxAge of 0 deletes it.
+  async function setCookie(url: String, cookie: Cookie): void throws CookieError {
+    const refused = refusedCookie(in url, in cookie);
+    if (refused != "") throw CookieError({ message: refused });
+    const answer = try await this.ask(url, CookieStep.set(cookie));
+  }
+
+  // Deletes the cookies called `name` that a request to `url` carries, if any.
+  async function deleteCookie(url: String, name: String): void throws CookieError {
+    const refused = refusedAddress(in url);
+    if (refused != "") throw CookieError({ message: refused });
+    const answer = try await this.ask(url, CookieStep.drop(name));
+  }
+
+  // Shows the browser's dev tools for the page: in a window of their own on a
+  // Mac and Windows, and on Linux inside the page where it has the room. In a released app the WebView
+  // has to be `inspectable`, and a Mac does this only through a private API:
+  // call allowPageDevTools() from zapp/private before the first window.
+  function openDevTools(): void {
+    match (in this.tree) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(tree) => {
+            if (this.inspectable || DEV) tree.native.showDevTools(this.page);
+            else console.error("zapp: openDevTools() did nothing: in a released app the WebView needs `inspectable`.");
+          }
+          failure(error) => {}
+        }
+      }
+      none => {}
+    }
+  }
+
+  private async function ask(url: String, step: CookieStep): CookieAnswer throws CookieError {
+    const { sender, receiver } = Channel<CookieAnswer>.oneshot();
+    if (!this.askNative(in url, in step, sender)) throw CookieError({ message: "No page is showing." });
+    const got = await receiver.receive();
+    match (got) {
+      some(answer) => {
+        if (answer.trouble != "") throw CookieError({ message: copy answer.trouble });
+        return answer;
+      }
+      none => throw CookieError({ message: "The page went before it answered." });
+    }
+  }
+
+  private function askNative(in url: String, in step: CookieStep, sender: OneshotSender<CookieAnswer>): boolean {
+    match (in this.tree) {
+      some(link) => {
+        const upgraded = attempt link.upgrade();
+        match (upgraded) {
+          success(tree) => {
+            tree.native.askCookies(this.page, in url, in step, move (answer: CookieAnswer): void => {
+              const sent = attempt sender.send(copy answer);
+              match (sent) {
+                success => {}
+                failure(_) => {}   // nobody waits: the call was cancelled
+              }
+            });
+            return true;
+          }
+          failure(error) => return false;
+        }
+      }
+      none => return false;
     }
   }
 

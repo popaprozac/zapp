@@ -11,10 +11,12 @@ import { TaskControl, TaskScope } from "std/async";
 import json from "std/json";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Signal } from "signals";
+import { base64, fromBase64 } from "./base64.zs";
 import { appOrigin } from "./navigation.zs";
 
-// Larger page messages are dropped; big data goes through commands that read
-// files natively. At ~3.6 ns per byte, 8 MiB decodes in about 30 ms on main.
+// Larger page messages are refused; big data goes through onRequest, or
+// commands that read files natively. At ~3.6 ns per byte, 8 MiB decodes in
+// about 30 ms on main.
 const INBOUND_LIMIT: usize = 8388608;
 
 // Every signal value and command input or result travels in this envelope,
@@ -25,6 +27,26 @@ export struct Wire<T> {
 
 // A command input or result that carries nothing; on the wire, {}.
 export struct Nothing {}
+
+// Bytes for a bridge, as a file's or a picture's: a Uint8Array on the page.
+// They go anywhere a value does: a command's input or result, a signal, a
+// channel's message, or a field of one. About 6 MB fits in a page's message.
+// JSON has no bytes, so they travel as base64 text, which the page's client
+// knows by the field's name.
+export struct Bytes {
+  zappBytes: String = "";
+
+  static function from(in data: Array<u8>): Bytes {
+    return Bytes({ zappBytes: base64(in data) });
+  }
+
+  function toArray(): Array<u8> {
+    return fromBase64(in this.zappBytes);
+  }
+}
+
+// How a value with Bytes in it shows in JSON. In a text it would be escaped.
+const BYTES_KEY: String = "\"zappBytes\":";
 
 // A signal as the bridge sees it: no T in the type.
 @thread(main)
@@ -263,10 +285,17 @@ async function answerLater<I, O, E>(job: TaskCall<I, O, E>): void {
 export class Reply {
   private session: Weak<BridgeSession>;
   private id: i32;
+  private from: PageDocument;
 
-  internal constructor(session: Weak<BridgeSession>, id: i32) {
+  internal constructor(session: Weak<BridgeSession>, id: i32, from: PageDocument) {
     this.session = session;
     this.id = id;
+    this.from = from;
+  }
+
+  // The one that made the call.
+  internal function document(): PageDocument {
+    return this.from;
   }
 
   // {"ok":...}, {"error":...} or {"bridge":...}
@@ -275,10 +304,32 @@ export class Reply {
     match (upgraded) {
       success(session) => {
         let live = session;
-        live.answer(this.id, in result);
+        live.answer(this.id, this.from, in result);
       }
       failure(error) => {}
     }
+  }
+}
+
+// What a page's window shows until the page closes, loads again or goes to
+// another.
+@thread(main)
+internal class PageDocument {
+  private gone: Array<@thread(main) () => void>;
+
+  constructor() {
+    this.gone = Array<@thread(main) () => void>();
+  }
+
+  // For what it has open beyond one call.
+  function whenGone(inout this, run: @thread(main) () => void): void {
+    this.gone.push(run);
+  }
+
+  function leave(inout this): void {
+    const all = copy this.gone;
+    this.gone = Array<@thread(main) () => void>();
+    for (const run of all) { run(); }
   }
 }
 
@@ -289,7 +340,7 @@ class Running {
   control: TaskControl;
 }
 
-function respond<O, E>(ran: Result<O, E>): String {
+internal function respond<O, E>(ran: Result<O, E>): String {
   return match (ran) {
     success(output) => {
       const wire = Wire<O>({ value: output });
@@ -310,7 +361,7 @@ function fragment(key: String, encoded: Result<String, json.JsonEncodeError>): S
 }
 
 // The page rejects the call with a BridgeError carrying this code.
-function bridgeFailure(code: String, message: String): String {
+internal function bridgeFailure(code: String, message: String): String {
   return `{"bridge":{"code":"${code}","message":${quote(message)}}}`;
 }
 
@@ -514,6 +565,7 @@ export class BridgeSession {
   private calling: i32;                   // the call being started; 0 between calls
   private answeredAtOnce: boolean;        // that call answered before it returned
   private home: String;                   // the origin of the page it's for, "" for none
+  private document: PageDocument;
 
   private constructor(in bridge: Bridge) {
     this.dirty = new Dirty({ flags: Array<boolean>() });
@@ -533,6 +585,7 @@ export class BridgeSession {
     this.calling = 0;
     this.answeredAtOnce = false;
     this.home = copy appOrigin;
+    this.document = new PageDocument();
     let problems = Array<String>();
     duplicates(in bridge, inout problems);
     this.errors = joinAll(in problems);
@@ -651,15 +704,15 @@ export class BridgeSession {
 
   private function receiveOne(inout this, in text: String): void {
     const size = text.byteLength;
-    if (size > INBOUND_LIMIT) {
-      this.report(`message of ${size} bytes dropped: the limit is ${INBOUND_LIMIT}`);
-      return;
-    }
     let split: usize = 0;
     while (split < size && text.byteAt(split) != 10) {
       split = split + 1;
     }
     const head = text.copyBytes(0, split);
+    if (size > INBOUND_LIMIT) {
+      this.refuse(in head, size);
+      return;
+    }
     let body = "";
     if (split < size) body = text.copyBytes(split + 1, size);
     const decoded = attempt json.decode<Header>(in head);
@@ -672,6 +725,27 @@ export class BridgeSession {
       failure(error) => {
         this.report(`bad message header: ${error.message}`);
       }
+    }
+  }
+
+  // A message too large to read. The page waits for a call's answer, and keeps
+  // its own value of a signal until its set is acked, so both are told.
+  private function refuse(inout this, in head: String, size: usize): void {
+    const reason = `${size} bytes, over the bridge's limit of ${INBOUND_LIMIT}`;
+    const decoded = attempt json.decode<Header>(in head);
+    match (decoded) {
+      success(header) => {
+        if (header.kind == "call") {
+          const reply = new Reply(weak this, header.id, this.document);
+          this.receiving = true;
+          reply.send(bridgeFailure("too-large", `the input of ${header.name} is ${reason}`));
+          this.receiving = false;
+          return;
+        }
+        if (header.kind == "set") this.acknowledge(in header.name, header.seq);
+        this.report(`a ${header.kind} of ${header.name} was dropped: ${reason}`);
+      }
+      failure(error) => this.report(`a message was dropped: ${reason}`);
     }
   }
 
@@ -691,7 +765,8 @@ export class BridgeSession {
       index = index + 1;
     }
     if (patches == "" && this.results == "" && this.messages == "" && this.errors == "") return "";
-    const script = `location.origin===${quote(copy this.home)}&&__zapp.b({"patches":[${patches}],"results":[${this.results}],"messages":[${this.messages}],"errors":[${this.errors}]})`;
+    const bytes = patches.contains(BYTES_KEY) || this.results.contains(BYTES_KEY) || this.messages.contains(BYTES_KEY) ? `"bytes":true,` : "";
+    const script = `location.origin===${quote(copy this.home)}&&__zapp.b({${bytes}"patches":[${patches}],"results":[${this.results}],"messages":[${this.messages}],"errors":[${this.errors}]})`;
     this.results = "";
     this.messages = "";
     this.errors = "";
@@ -701,6 +776,7 @@ export class BridgeSession {
   // The page is a web site's, at `origin`. "" for one that may have no bridge.
   function follow(inout this, in origin: String): void {
     this.home = copy origin;
+    this.document.leave();
   }
 
   // Whether a message from a page at `origin` counts.
@@ -721,6 +797,7 @@ export class BridgeSession {
   // The page is closing: stops forwarding channel posts and cancels task commands.
   function dispose(inout this): void {
     this.closed = true;
+    this.document.leave();
     this.tasks = new TaskScope();   // dropping the old one on main cancels its tasks
     this.running = Array<Running>();
     let index: usize = 0;
@@ -769,6 +846,10 @@ export class BridgeSession {
     if (header.kind == "hello") {
       // A new document: send every value, since the page may have missed patches.
       this.connected = true;
+      this.document.leave();
+      this.document = new PageDocument();
+      this.running = Array<Running>();   // the last one's, which go on unheard
+      this.results = "";
       let index: usize = 0;
       while (index < this.dirty.flags.length) {
         this.dirty.mark(index);
@@ -798,16 +879,11 @@ export class BridgeSession {
   // The patch acks `seq` with the signal's value after the flush, changed or
   // not, so the page drops its optimistic value: native wins.
   private function set(inout this, in name: String, seq: i32, in body: String): void {
-    let index: usize = 0;
-    while (index < this.signals.length && this.signals[index].name != name) {
-      index = index + 1;
-    }
+    const index = this.acknowledge(in name, seq);
     if (index == this.signals.length) {
       this.report(`no signal ${name}`);
       return;
     }
-    this.dirty.mark(index);
-    this.acks[index] = seq;
     const handle = this.signals[index];
     if (!handle.writable) {
       this.report(`signal ${name} is read-only`);
@@ -822,12 +898,26 @@ export class BridgeSession {
     }
   }
 
+  // Acks the page's set with the next batch. The signal's index, or how many
+  // there are for none with that name.
+  private function acknowledge(inout this, in name: String, seq: i32): usize {
+    let index: usize = 0;
+    while (index < this.signals.length && this.signals[index].name != name) {
+      index = index + 1;
+    }
+    if (index < this.signals.length) {
+      this.dirty.mark(index);
+      this.acks[index] = seq;
+    }
+    return index;
+  }
+
   private function call(inout this, in name: String, id: i32, in body: String): void {
     let index: usize = 0;
     while (index < this.commands.length && this.commands[index].name != name) {
       index = index + 1;
     }
-    const reply = new Reply(weak this, id);
+    const reply = new Reply(weak this, id, this.document);
     if (index == this.commands.length) {
       reply.send(bridgeFailure("unknown", `no command ${name}`));
     } else {
@@ -871,8 +961,10 @@ export class BridgeSession {
   }
 
   // A call's result, now or from a task; a late one settles to be sent.
-  internal function answer(inout this, id: i32, in result: String): void {
-    if (this.closed) return;
+  // One for a document that's gone has no one to hear it: the next one numbers
+  // its calls from 1 too.
+  internal function answer(inout this, id: i32, document: PageDocument, in result: String): void {
+    if (this.closed || document != this.document) return;
     if (id == this.calling) this.answeredAtOnce = true;
     else this.forget(id);
     const item = `{"id":${id},"result":${result}}`;

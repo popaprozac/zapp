@@ -25,7 +25,8 @@ const webviewInterfaces = names(`
   ICoreWebView2ScriptDialogOpeningEventArgs ICoreWebView2Deferral ICoreWebView2Environment10
   ICoreWebView2ControllerOptions ICoreWebView2_13 ICoreWebView2Profile ICoreWebView2Profile8
   ICoreWebView2WebResourceResponse ICoreWebView2_16 ICoreWebView2_28 ICoreWebView2Environment15
-  ICoreWebView2Find ICoreWebView2FindOptions
+  ICoreWebView2Find ICoreWebView2FindOptions ICoreWebView2CookieManager ICoreWebView2CookieList
+  ICoreWebView2Cookie
 `);
 
 const webviewHandlers = names(`
@@ -36,7 +37,7 @@ const webviewHandlers = names(`
   AcceleratorKeyPressedEventHandler ProcessFailedEventHandler ScriptDialogOpeningEventHandler
   DOMContentLoadedEventHandler CallDevToolsProtocolMethodCompletedHandler ExecuteScriptCompletedHandler
   PrintToPdfCompletedHandler FindStartCompletedHandler FindActiveMatchIndexChangedEventHandler
-  FindMatchCountChangedEventHandler
+  FindMatchCountChangedEventHandler GetCookiesCompletedHandler
 `).map((name) => `ICoreWebView2${name}`);
 
 const winrtTypes: Record<string, string> = {

@@ -6,6 +6,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { Align, Insets, Length, Style } from "layout";
 import { Runtime, RuntimeOptions, Signal, Status } from "signals";
+import { Cookie, CookieError, SameSite } from "../src/cookies.zs";
 import { Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Font, ImageScaling, ImageSource, KeyPress, PopoverEdge, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, ViewId, scriptAnswer } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { Key, MenuItem } from "../src/menu.zs";
@@ -2198,6 +2199,53 @@ test "a page prints, saves itself as a PDF or says why not, and is muted by a si
   });
   expect(answers.take()).toEqual("saved\nThere's no such folder.\nNo page is showing.");
   expect(log.take()).toEqual("muted 2 = true\npage 2 print\nsave 2: /tmp/page.pdf\nsave 2: /gone/page.pdf");
+}
+
+@thread(main)
+test "a page's cookies are read, set and deleted, and the browser's rules are kept" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 300);
+  const rt = new Runtime(RuntimeOptions());
+  const page = new WebViewRef();
+  const content: View = Column({ children: Array<View>(WebView({ entry: "web/index.html", ref: page })) });
+  let tree = mount(window, rt, in content, (): void => {});
+  log.clear();
+  let answers = new Answers({ lines: Array<String>() });
+  const unshown = new WebViewRef();
+  const tasks = new TaskScope();
+  const say: @thread(main) (result: Result<void, CookieError>) => void = move (result: Result<void, CookieError>): void => {
+    let all = answers;
+    all.add(match (result) { success => "done"; failure(error) => copy error.message; });
+  };
+  tasks.schedule(thread.main, async move (): void => {
+    const site = "https://app.example.com/in";
+    say(attempt await page.setCookie(copy site, Cookie({ name: "session", value: "a=1, b", domain: "example.com", httpOnly: true, maxAge: Option.some(60) })));
+    say(attempt await page.setCookie(copy site, Cookie({ name: "theme", value: "dark" })));
+    say(attempt await page.deleteCookie(copy site, "theme"));
+    const all = attempt await page.cookies(copy site);
+    match (all) {
+      success(found) => {
+        for (const one of found) {
+          answers.add(`${one.name}=${one.value} ${one.domain} ${one.httpOnly}`);
+        }
+      }
+      failure(error) => answers.add(copy error.message);
+    }
+    say(attempt await page.setCookie(copy site, Cookie({ name: "a b", value: "" })));
+    say(attempt await page.setCookie(copy site, Cookie({ name: "a", value: "x; Domain=evil.com" })));
+    say(attempt await page.setCookie(copy site, Cookie({ name: "a", value: "", path: "in" })));
+    say(attempt await page.setCookie(copy site, Cookie({ name: "a", value: "", domain: "ample.com" })));
+    say(attempt await page.setCookie("http://example.com", Cookie({ name: "a", value: "", secure: true })));
+    say(attempt await page.setCookie(copy site, Cookie({ name: "a", value: "", sameSite: SameSite.none })));
+    say(attempt await page.deleteCookie("example.com", "a"));
+    say(attempt await page.deleteCookie("https://gone.test", "a"));
+    say(attempt await unshown.deleteCookie(copy site, "a"));
+  });
+  settleTasks();
+  page.openDevTools();
+  unshown.openDevTools();
+  expect(answers.take()).toEqual("done\ndone\ndone\nsession=a=1, b example.com true\n\"a b\" can't be a cookie's name: it takes letters, digits and signs, but no space, comma, ; or =.\nThe value of the cookie a has a ; or a line break, which cookies can't.\n\"in\" can't be the path of the cookie a: it starts with / and has no ;.\nhttps://app.example.com/in can't set the cookie a for ample.com.\nThe cookie a is secure, which needs an https address.\nThe cookie a has SameSite.none, which needs secure: true.\n\"example.com\" isn't a web site's address, as https://example.com is.\nThere's no store.\nNo page is showing.");
+  expect(log.take()).toEqual("set cookie 2: https://app.example.com/in session=a=1, b\nset cookie 2: https://app.example.com/in theme=dark\ndelete cookie 2: https://app.example.com/in theme\ncookies 2: https://app.example.com/in\ndelete cookie 2: https://gone.test a\ndev tools 2");
 }
 
 // Lets the tasks that wait for an answer go on.

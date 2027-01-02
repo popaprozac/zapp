@@ -1,16 +1,17 @@
 // Platform calls a bridge may grant its page. Each function returns one
 // command for a bridge's `commands`, named `zapp.<module>.<call>`; the page
 // calls it through @zapp/client/clipboard, /shell, /dialog, /window, /menu,
-// or /notification.
+// /notification, or /web.
 
 import { thread } from "std/thread";
 import { BridgeCommand, Caller, Nothing } from "./bridge.zs";
 import { ClipboardError, readText, writeText } from "./clipboard.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
 import { Notification, NotificationError, notify, removeNotification } from "./notification.zs";
-import { PagePopup } from "./platform.zs";
+import { PagePopup, WebEvent, WebRequest, WebTask } from "./platform.zs";
 import { ShellError, openURL } from "./shell.zs";
 import { platform } from "./target.zs";
+import { webCommand } from "./web.zs";
 import { openPublished } from "./window.zs";
 
 // What windowOpen refuses: a name not on its list, or one the app gave no
@@ -127,6 +128,15 @@ export function windowOpen(names: Array<String>): BridgeCommand {
     }
     throw WindowError({ message: `this page may not open a window named ${opening.name}` });
   });
+}
+
+// Web requests to sites that don't allow the page to ask (CORS), made by the app:
+// @zapp/client/web's fetch. Only to the origins in `origins`, as
+// "https://api.example.com", or any https one with "https://*"; of http only
+// this computer, as "http://localhost:8080".
+@thread(main)
+export function webFetch(origins: Array<String>): BridgeCommand {
+  return webCommand(in origins, move (in request: WebRequest, heard: @thread(main) (event: WebEvent) => void): WebTask throws String => try platform().startRequest(in request, heard));
 }
 
 // A native menu the page describes, in the calling page's window, at the

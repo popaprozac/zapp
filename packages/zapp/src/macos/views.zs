@@ -27,7 +27,9 @@ import { paneFloor, paneWidths } from "../split.zs";
 import { Covered, coveredPart } from "../titlebar.zs";
 import { KeyHandler, KeyHandlers } from "./keys.zs";
 import { NativeMenu, ShortcutMenu, attachContextMenu, buildMenu, menuBar, popUp, shortcutMenu, shortcutRan } from "./menu.zs";
-import { Page, PageWebView, holdPage, mutePage, openPage, putOff } from "./page.zs";
+import { Page, PageWebView, holdPage, inspectPage, mutePage, openPage, putOff } from "./page.zs";
+import { CookieAnswer, CookieStep } from "../cookies.zs";
+import { askCookies as askJar } from "./cookies.zs";
 import { printPage, savePage as writePage } from "./printing.zs";
 import { NativePopover, makePopover } from "./popover.zs";
 import { NativeSheet, makeSheet } from "./sheet.zs";
@@ -1563,6 +1565,16 @@ export class MacWindow implements NativeWindow {
       const saving = page.saves(done);
       writePage(page.view, in path, saving);
     }
+  }
+
+  function askCookies(view: ViewId, in url: String, in step: CookieStep, done: @thread(main) (answer: CookieAnswer) => void): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.WKWebView) askJar(native, in url, in step, done);
+  }
+
+  function showDevTools(view: ViewId): void {
+    const native = this.views[view.index];
+    if (native instanceof WebKit.WKWebView) inspectPage(native);
   }
 
   function setPageMuted(view: ViewId, muted: boolean): void {

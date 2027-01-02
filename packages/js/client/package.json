@@ -10,6 +10,7 @@
     "./menu": "./src/menu.ts",
     "./notification": "./src/notification.ts",
     "./shell": "./src/shell.ts",
+    "./web": "./src/web.ts",
     "./window": "./src/window.ts",
     "./react": "./src/react.ts",
     "./solid": "./src/solid.ts",

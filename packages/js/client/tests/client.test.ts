@@ -58,6 +58,56 @@ describe("connect", () => {
   });
 });
 
+describe("bytes", () => {
+  const photos = {
+    name: "photos",
+    signals: { cover: { writable: true, wire: { value: { name: "a", data: { zappBytes: "TWFu" } } } } },
+    commands: ["thumbnail"],
+    channels: {},
+  };
+  const man = new Uint8Array([77, 97, 110]);
+
+  test("are a Uint8Array in a signal, a call and its answer", async () => {
+    const sent = page(photos);
+    const zapp = connect("photos");
+    expect(zapp.signals.cover!.get()).toEqual({ name: "a", data: man });
+    const asked = zapp.commands.thumbnail!({ size: null, pictures: [man] });
+    await Promise.resolve();
+    expect(sent[1]).toBe(`{"kind":"call","name":"thumbnail","id":1}\n{"value":{"size":null,"pictures":[{"zappBytes":"TWFu"}]}}`);
+    deliver({ bytes: true, results: [{ id: 1, result: { ok: { value: { zappBytes: "TWE=" } } } }] });
+    expect(await asked).toEqual(new Uint8Array([77, 97]));
+  });
+
+  test("leave Uint8Array as it was", () => {
+    page(photos);
+    connect("photos").signals.cover!.set!({ name: "b", data: man });
+    expect("toJSON" in man).toBe(false);
+    expect(JSON.stringify(man)).toBe(`{"0":77,"1":97,"2":110}`);
+  });
+
+  test("cross without the engine's own base64", async () => {
+    const proto = Uint8Array.prototype as any;
+    const own = Uint8Array as any;
+    const kept = [Object.getOwnPropertyDescriptor(proto, "toBase64"), Object.getOwnPropertyDescriptor(own, "fromBase64")];
+    delete proto.toBase64;
+    delete own.fromBase64;
+    try {
+      const sent = page(photos);
+      const zapp = connect("photos");
+      const large = Uint8Array.from({ length: 70000 }, (_, index) => index * 7);
+      zapp.commands.thumbnail!(large);
+      await Promise.resolve();
+      const text = JSON.parse(sent[1]!.split("\n")[1]!).value.zappBytes;
+      expect(text).toBe(Buffer.from(large).toString("base64"));
+      deliver({ bytes: true, patches: [{ name: "cover", wire: { value: { zappBytes: text } } }] });
+      expect(zapp.signals.cover!.get()).toEqual(large);
+    } finally {
+      if (kept[0]) Object.defineProperty(proto, "toBase64", kept[0]);
+      if (kept[1]) Object.defineProperty(own, "fromBase64", kept[1]);
+    }
+  });
+});
+
 describe("signals", () => {
   test("a set shows at once and native's value wins once acked", async () => {
     const sent = page(editor);
@@ -247,6 +297,15 @@ describe("commands", () => {
     const bridge = (await refused.catch((error) => error)) as BridgeError;
     expect(bridge).toBeInstanceOf(BridgeError);
     expect(bridge.code).toBe("bad-input");
+  });
+
+  test("a call too large for the bridge rejects, and says so", async () => {
+    page(editor);
+    const call = connect("editor").commands.save({ title: "long" });
+    deliver({ results: [{ id: 1, result: { bridge: { code: "too-large", message: "the input of save is 9000000 bytes" } } }] });
+    const error = (await call.catch((error) => error)) as BridgeError;
+    expect(error).toBeInstanceOf(BridgeError);
+    expect(error.code).toBe("too-large");
   });
 
   test("abort rejects at once, tells native to cancel, and ignores the late result", async () => {

@@ -1,9 +1,10 @@
-// The private APIs of macOS that an app can turn on, from zapp/private. Only
-// here is one named: the code that uses it gets a closure from this module, so
-// an app that doesn't import it doesn't have the name in it.
+// The private APIs of macOS that an app can turn on, from zapp/private. One is
+// named only here and in inspector.zs: the code that uses it gets a closure from
+// this module, so a released app that doesn't import it doesn't have the name in it.
 
 import WebKit from "WebKit/WebKit.h";
-import { allowClearing, allowMuting } from "./page.zs";
+import { inspect, readyToInspect } from "./inspector.zs";
+import { allowClearing, allowInspecting, allowMuting } from "./page.zs";
 
 // Lets a WebView's `background` show on a Mac: a color there, or what's behind
 // the page. Call it once, before the first window. WebKit's `drawsBackground`
@@ -23,6 +24,14 @@ export function allowPageMuting(): void {
   allowMuting((page: WebKit.WKWebView, muted: boolean): void => {
     if (has(page, "_setPageMuted:")) page.setValue(WebKit.NSNumber.numberWithInt(muted ? 1 : 0), forKey: "pageMuted");   // 1 is its sound, and not its microphone
   });
+}
+
+// Lets a WebViewRef's openDevTools() open them on a Mac in a released app, for
+// a WebView that's `inspectable`. Call it once, before the first window. WebKit's
+// `_inspector` and `developerExtrasEnabled`; in public only Safari can attach.
+@thread(main)
+export function allowPageDevTools(): void {
+  allowInspecting((configuration: WebKit.WKWebViewConfiguration): void => readyToInspect(configuration), (page: WebKit.WKWebView): void => inspect(page));
 }
 
 // Setting a key that's gone would stop the app; without them the page is white,

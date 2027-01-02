@@ -102,6 +102,9 @@ declare module "gnome.h" {
   export function g_bytes_get_size(in bytes: _): _;
   export function g_bytes_new(in data: _, size: _): _ { owned; project bytes: Slice<u8> { data data; length size; } }
   export function g_bytes_new_embedded(in path: _): _ | null { owned; }
+  export function g_bytes_to_base64(in bytes: _): _ { deinit g_free; }
+  export function g_cancellable_cancel(in cancellable: _): _;
+  export function g_cancellable_new(): _ { owned; }
   export function g_child_watch_add_full(priority: _, pid: _, move function: _, data: _, notify: _): _ {
     callback function { context data; deinit notify; thread caller; invoked repeatedly; type (pid: _, wait_status: _, data: _) => _; }
   }
@@ -110,6 +113,7 @@ declare module "gnome.h" {
   export function g_date_time_get_month(in datetime: _): _;
   export function g_date_time_get_year(in datetime: _): _;
   export function g_date_time_new_local(year: _, month: _, day: _, hour: _, minute: _, seconds: _): _ | null { owned; }
+  export function g_date_time_to_unix(in datetime: _): _;
   export function g_dbus_address_get_for_bus_sync(bus_type: _, cancellable: null, error: null): _ | null { deinit g_free; }
   export function g_dbus_connection_call_for_files(in connection: _, in bus_name: _, in object_path: _, in interface_name: _, in method_name: _, in parameters: _): _ | null { owned; }
   export function g_dbus_connection_call_sync_or_null(in connection: _, in bus_name: _, in object_path: _, in interface_name: _, in method_name: _, in parameters: _ | null, in reply_type: _ | null, flags: _, timeout_msec: _, cancellable: null, error: null): _ | null { owned; }
@@ -146,6 +150,7 @@ declare module "gnome.h" {
   export function g_filename_to_uri_or_null(in filename: _, in hostname: _, error: null): _ | null { deinit g_free; }
   export function g_get_current_dir(): _ { deinit g_free; }
   export function g_get_home_dir(): _ { borrowed; }
+  export function g_get_real_time(): _;
   export function g_get_user_cache_dir(): _ { borrowed; }
   export function g_get_user_config_dir(): _ { borrowed; }
   export function g_get_user_data_dir(): _ { borrowed; }
@@ -157,6 +162,10 @@ declare module "gnome.h" {
     callback function { context data; deinit notify; thread caller; invoked repeatedly; type (data: _) => _; }
   }
   export function g_input_stream_read(in stream: _, inout buffer: _, count: _, cancellable: null, error: null): _ { project inout room: Slice<u8> { data buffer; length count; } }
+  export function g_input_stream_read_bytes_finish(in stream: _, in result: _, out error: _ | null { deinit g_error_free; }): _ | null { owned; }
+  export function g_input_stream_read_bytes_until(in stream: _, count: _, in cancellable: _, move callback: _, data: _, release: _): _ {
+    callback callback { context data; deinit release; thread caller; invoked once; type (in source: _, in result: _, data: _) => _; }
+  }
   export function g_list_model_get_n_items(in list: _): _;
   export function g_list_model_get_object(in list: _, position: _): _ | null { owned; }
   export function g_list_model_on_items_changed(in self: _, move handler: _, data: _, release: _): _ {
@@ -267,6 +276,7 @@ declare module "gnome.h" {
   export function gdk_texture_save_to_png(in texture: _, in filename: _): _;
   export function gdk_texture_save_to_png_bytes(in texture: _): _ { owned; }
   export function gdk_toplevel_begin_move(in toplevel: _, in device: _, button: _, x: _, y: _, timestamp: _): _;
+  export function gnome_cookies_nth(in list: _, n: _): _ | null { borrowed; }
   export function gsk_cairo_renderer_new(): _ { owned; }
   export function gsk_renderer_realize(in renderer: _, in surface: _ | null, error: null): _;
   export function gsk_renderer_render_texture(in renderer: _, in root: _, in viewport: _): _ { owned; }
@@ -736,6 +746,19 @@ declare module "gnome.h" {
   export function secret_password_storev_then_or_null(in schema: _ | null, in attributes: _, in collection: _, in label: _, in password: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
     callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _ | null, in res: _, data: _) => _; }
   }
+  export function soup_cookie_get_domain(in cookie: _): _ { borrowed; }
+  export function soup_cookie_get_expires(in cookie: _): _ | null { borrowed; }
+  export function soup_cookie_get_http_only(in cookie: _): _;
+  export function soup_cookie_get_name(in cookie: _): _ { borrowed; }
+  export function soup_cookie_get_path(in cookie: _): _ { borrowed; }
+  export function soup_cookie_get_same_site_policy(in cookie: _): _;
+  export function soup_cookie_get_secure(in cookie: _): _;
+  export function soup_cookie_get_value(in cookie: _): _ { borrowed; }
+  export function soup_cookie_new(in name: _, in value: _, in domain: _, in path: _, max_age: _): _ { deinit soup_cookie_free; }
+  export function soup_cookie_set_http_only(in cookie: _, http_only: _): _;
+  export function soup_cookie_set_same_site_policy(in cookie: _, policy: _): _;
+  export function soup_cookie_set_secure(in cookie: _, secure: _): _;
+  export function soup_message_add_flags(in msg: _, flags: _): _;
   export function soup_message_get_request_headers(in msg: _): _ { borrowed; }
   export function soup_message_get_response_headers(in msg: _): _ { borrowed; }
   export function soup_message_get_status(in msg: _): _;
@@ -752,7 +775,23 @@ declare module "gnome.h" {
     callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _, in res: _, data: _) => _; }
   }
   export function soup_session_send_finish(in session: _, in result: _, error: null): _ | null { owned; }
+  export function soup_session_send_finish_or_error(in session: _, in result: _, out error: _ | null { deinit g_error_free; }): _ | null { owned; }
+  export function soup_session_send_until(in session: _, in message: _, in cancellable: _, move callback: _, data: _, release: _): _ {
+    callback callback { context data; deinit release; thread caller; invoked once; type (in source: _, in result: _, data: _) => _; }
+  }
   export function soup_session_set_proxy_resolver(in session: _, in proxy_resolver: _ | null): _;
+  export function webkit_cookie_manager_add_cookie_finish(in cookie_manager: _, in result: _, error: null): _;
+  export function webkit_cookie_manager_add_cookie_then(in cookie_manager: _, in cookie: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
+    callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _, in res: _, data: _) => _; }
+  }
+  export function webkit_cookie_manager_delete_cookie_finish(in cookie_manager: _, in result: _, error: null): _;
+  export function webkit_cookie_manager_delete_cookie_then(in cookie_manager: _, in cookie: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
+    callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _, in res: _, data: _) => _; }
+  }
+  export function webkit_cookie_manager_get_cookies_finish(in manager: _, in result: _, error: null): _ | null { deinit gnome_cookies_free; }
+  export function webkit_cookie_manager_get_cookies_then(in cookie_manager: _, in uri: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
+    callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _, in res: _, data: _) => _; }
+  }
   export function webkit_download_on_decide_destination(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, suggested_filename: _, data: _) => _; }
   }
@@ -769,6 +808,7 @@ declare module "gnome.h" {
   export function webkit_find_controller_search_previous(in find_controller: _): _;
   export function webkit_navigation_action_get_request(in navigation: _): _ { borrowed; }
   export function webkit_navigation_policy_decision_get_navigation_action(in decision: _): _ { borrowed; }
+  export function webkit_network_session_get_cookie_manager(in session: _): _ { borrowed; }
   export function webkit_network_session_get_default(): _ { borrowed; }
   export function webkit_network_session_new_ephemeral(): _ { owned; }
   export function webkit_network_session_new_or_null(in data_directory: _, in cache_directory: _): _ { owned; }
@@ -830,6 +870,7 @@ declare module "gnome.h" {
   export function webkit_web_context_register_uri_scheme(in context: _, in scheme: _, move callback: _, user_data: _, user_data_destroy_func: _): _ {
     callback callback { context user_data; deinit user_data_destroy_func; thread caller; invoked repeatedly; type (in request: _, data: _) => _; }
   }
+  export function webkit_web_inspector_show(in inspector: _): _;
   export function webkit_web_view_call_async_javascript_function_finish(in web_view: _, in result: _, error: null): _ | null { owned; }
   export function webkit_web_view_call_async_javascript_function_then(in web_view: _, in body: _, length: _, in arguments: _ | null, in world_name: _, in source_uri: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
     callback callback { context user_data; deinit release; thread caller; invoked once; type (in source_object: _, in res: _, data: _) => _; }
@@ -837,6 +878,8 @@ declare module "gnome.h" {
   export function webkit_web_view_evaluate_javascript_or_null(in web_view: _, in script: _, length: _, in world_name: _, in source_uri: _, cancellable: null, callback: null, user_data: null): _;
   export function webkit_web_view_execute_editing_command(in web_view: _, in command: _): _;
   export function webkit_web_view_get_find_controller(in web_view: _): _ { borrowed; }
+  export function webkit_web_view_get_inspector(in web_view: _): _ { borrowed; }
+  export function webkit_web_view_get_network_session(in web_view: _): _ { borrowed; }
   export function webkit_web_view_get_settings(in web_view: _): _ { borrowed; }
   export function webkit_web_view_get_uri(in web_view: _): _ { borrowed; }
   export function webkit_web_view_get_zoom_level(in web_view: _): _;

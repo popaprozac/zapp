@@ -3,7 +3,7 @@ import { expect } from "std/test";
 import { thread } from "std/thread";
 import { delay } from "std/time";
 import { NotReady, Owner, Runtime, RuntimeOptions, Signal } from "signals";
-import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Caller, Channel, Nothing, Reply, Subscription } from "../src/bridge.zs";
+import { Bridge, BridgeChannel, BridgeCommand, BridgeSession, BridgeSignal, Bytes, Caller, Channel, Nothing, Reply, Subscription } from "../src/bridge.zs";
 
 export struct Note {
   title: String;
@@ -17,6 +17,11 @@ export struct SaveError {
 export struct Cursor {
   line: i32;
   column: i32;
+}
+
+export struct Attachment {
+  name: String;
+  data: Bytes;
 }
 
 // Closures own their captures, so tests record through a shared class.
@@ -61,6 +66,65 @@ function watch(rt: Runtime, session: BridgeSession): Owner {
       index = index + 1;
     }
   });
+}
+
+@thread(main)
+function firstBytes(in file: Attachment): Bytes throws String {
+  const data = file.data.toArray();
+  let first = Array<u8>();
+  for (const byte of data) {
+    if (first.length < 2) first.push(byte);
+  }
+  return Bytes.from(in first);
+}
+
+test "bytes survive the trip to text and back" {
+  let all = Array<u8>();
+  let next: u32 = 0;
+  while (next < 259) {   // every byte, and each length of the last group
+    const text = Bytes.from(in all);
+    const back = text.toArray();
+    expect(back.length).toEqual(all.length);
+    let at: usize = 0;
+    while (at < all.length) {
+      if (back[at] != all[at]) expect(`byte ${at} of ${all.length}`).toEqual("the same");
+      at = at + 1;
+    }
+    all.push(u8(next * 7 & 255));
+    next = next + 1;
+  }
+  const man = Array<u8>(77, 97, 110, 77);
+  const made = Bytes.from(in man);
+  expect(made.zappBytes).toEqual("TWFuTQ==");
+  const broken = Bytes({ zappBytes: "TWE!TWE=" });
+  const good = broken.toArray();
+  expect(good.length).toEqual(2);   // what's before the !
+}
+
+@thread(main)
+test "bytes cross in a field and as a whole value, and the batch says so" {
+  const session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(BridgeCommand.sync("first", firstBytes), BridgeCommand.sync("save", save)) }));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"first\",\"id\":1}\n{\"value\":{\"name\":\"a\",\"data\":{\"zappBytes\":\"TWFu\"}}}");
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"bytes":true,"patches":[],"results":[{"id":1,"result":{"ok":{"value":{"zappBytes":"TWE="}}}}],"messages":[],"errors":[]})`);
+  session.receive("{\"kind\":\"call\",\"name\":\"save\",\"id\":2}\n{\"value\":{\"title\":\"b\"}}");
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[{"id":2,"result":{"ok":{"value":7}}}],"messages":[],"errors":[]})`);
+}
+
+@thread(main)
+test "a call or a set over the limit is answered, not left waiting" {
+  const rt = new Runtime(RuntimeOptions());
+  const title = rt.signal("a");
+  const session = BridgeSession.create(Bridge({ signals: Array<BridgeSignal>(BridgeSignal.write("title", title)), commands: Array<BridgeCommand>(BridgeCommand.sync("save", save)) }));
+  session.receive("{\"kind\":\"hello\"}");
+  const first = session.batch();
+  let big = "aaaaaaaa";
+  while (big.byteLength <= 8388608) {
+    big = `${big}${big}`;
+  }
+  session.receive(`{"kind":"call","name":"save","id":1}\n${big}`);
+  session.receive(`{"kind":"set","name":"title","seq":3}\n${big}`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[{"name":"title","ack":3,"wire":{"value":"a"}}],"results":[{"id":1,"result":{"bridge":{"code":"too-large","message":"the input of save is 16777253 bytes, over the bridge's limit of 8388608"}}}],"messages":[],"errors":["a set of title was dropped: 16777254 bytes, over the bridge's limit of 8388608"]})`);
 }
 
 @thread(main)
@@ -193,7 +257,7 @@ test "hello resends every value; junk and oversize messages are reported" {
     big = `${big}${big}`;
   }
   session.receive(big);
-  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[{"name":"title","wire":{"value":"a"}},{"name":"title","wire":{"value":"a"}}],"results":[],"messages":[],"errors":["signal title is listed twice","bad message header: expected JSON object","message of 16777216 bytes dropped: the limit is 8388608"]})`);
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[{"name":"title","wire":{"value":"a"}},{"name":"title","wire":{"value":"a"}}],"results":[],"messages":[],"errors":["signal title is listed twice","bad message header: expected JSON object","a message was dropped: 16777216 bytes, over the bridge's limit of 8388608"]})`);
 }
 
 @thread(main)
@@ -301,6 +365,29 @@ test "a reply sent later settles to go out, and goes nowhere once the page close
   second.send("{\"ok\":{\"value\":8}}");
   expect(heard.lines.length).toEqual(1);
   expect(session.batch()).toEqual("");
+}
+
+// The page counts its calls from one each time it loads.
+@thread(main)
+test "an answer to a page that loaded again doesn't go to the new one's call" {
+  let held = new Held({ replies: Array<Reply>() });
+  let session = BridgeSession.create(Bridge({ commands: Array<BridgeCommand>(new BridgeCommand({
+    name: "later",
+    call: move (in caller: Caller, in input: String, tasks: TaskScope, reply: Reply): Option<TaskControl> => {
+      held.keep(reply);
+      return Option.none;
+    },
+  })) }));
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"later\",\"id\":1}\n{\"value\":null}");
+  session.receive("{\"kind\":\"hello\"}");
+  session.receive("{\"kind\":\"call\",\"name\":\"later\",\"id\":1}\n{\"value\":null}");
+  const first = held.replies[0];
+  first.send("{\"ok\":{\"value\":7}}");
+  expect(session.batch()).toEqual("");
+  const second = held.replies[1];
+  second.send("{\"ok\":{\"value\":8}}");
+  expect(session.batch()).toEqual(`location.origin==="zapp://app"&&__zapp.b({"patches":[],"results":[{"id":1,"result":{"ok":{"value":8}}}],"messages":[],"errors":[]})`);
 }
 
 @thread(main)

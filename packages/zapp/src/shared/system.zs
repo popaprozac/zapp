@@ -31,10 +31,22 @@ export { actOnPage, answerPage, askedBody, askedRequest, askPage, forwardPage, h
 export { zapp_page_act as actOnPage, zapp_answer as answerPage, zapp_page_ask as askPage, zapp_forward as forwardPage, zapp_page as openPage, zapp_page_script as runInPage, zapp_page_show as showInPage, zapp_page_start as setPageStart, zapp_page_zoom as zoomPage } from "../linux/native.zs";
 
 @if(target.windows)
-export { findInPage as lookInPage, mutePage, savePage as writePage } from "../windows/pagetools.zs";
+export { findInPage as lookInPage, mutePage, savePage as writePage, showTools } from "../windows/pagetools.zs";
+
+@if(target.windows)
+export { askCookies as askJar } from "../windows/cookies.zs";
+
+@if(target.windows)
+export { sendRequest } from "../windows/web.zs";
 
 @if(target.linux)
-export { findInPage as lookInPage, mutePage, savePage as writePage } from "../linux/pagetools.zs";
+export { findInPage as lookInPage, mutePage, savePage as writePage, showTools } from "../linux/pagetools.zs";
+
+@if(target.linux)
+export { askCookies as askJar } from "../linux/cookies.zs";
+
+@if(target.linux)
+export { sendRequest } from "../linux/web.zs";
 
 @if(target.windows)
 export { readPicture, writePicture } from "../windows/pictures.zs";
