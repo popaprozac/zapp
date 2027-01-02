@@ -81,11 +81,25 @@ static inline void win_caption_listen(win_caption_listener listener, void *conte
   win_captions_context = context;
 }
 static inline void win_caption_again(int32_t window) { win_window *w = win_find(window); if (w) win_caption_draw(w); }
-static inline void win_backs(int32_t window, int32_t on) {
+// Whether WinUI draws it from here on. Answers whether it did.
+static inline int32_t win_backs(int32_t window, int32_t on) {
   win_window *w = win_find(window);
-  if (!w || w->backs == (on != 0)) return;
+  if (!w || w->backs == (on != 0)) return on;
   w->backs = on;
   if (w->island) win_island_back(w, on);
+  return !on;
+}
+static inline int32_t win_under(int32_t window) { win_window *w = win_find(window); return w && w->under; }
+// Windows draws what's behind the window's content from here on, where the window itself is black.
+static inline void win_clear(int32_t window) {
+  win_window *w = win_find(window);
+  if (!w || w->clears) return;
+  w->clears = true;
+  RECT all;
+  GetClientRect(w->handle, &all);
+  HDC on = GetDCEx(w->handle, NULL, DCX_CACHE);   // under its own children too, which WM_ERASEBKGND leaves out
+  FillRect(on, &all, GetStockObject(BLACK_BRUSH));
+  ReleaseDC(w->handle, on);
 }
 #else
 typedef struct _MARGINS { int cxLeftWidth, cxRightWidth, cyTopHeight, cyBottomHeight; } MARGINS;
@@ -100,5 +114,8 @@ void win_caption_listen(win_caption_listener listener, void *context, void (*dro
 void win_caption_again(int32_t window);
 int32_t win_look(HWND window, int32_t what, int32_t value);
 int32_t win_bare(int32_t window);
-void win_backs(int32_t window, int32_t on);
+int32_t win_backs(int32_t window, int32_t on);
+int32_t win_under(int32_t window);
+void win_clear(int32_t window);
+void win_island_plain(int32_t window);
 #endif

@@ -144,6 +144,8 @@ static void *win_present_make(win_window *w, int32_t view, int32_t kind);
 static void win_present_close(win_window *w, int32_t view);
 static int32_t win_sheet_front(win_window *w);
 static void *win_load(const wchar_t *xaml);
+static void *win_gap_make(void);
+static inline void zapp_fade(int32_t window, int32_t view, double opacity, double seconds, int32_t curve);
 static void *win_read_style(const char *xaml);
 static ICanvasStatics *win_canvas;
 static IXamlReaderStatics *win_reader;
@@ -463,6 +465,15 @@ static void win_island_back(win_window *w, bool on) {
   win_release(backdrop);
   win_release(mica);
 }
+// The color Windows 10 draws in Mica's place, under the views.
+static inline void win_island_plain(int32_t window) {
+  win_window *w = win_find(window);
+  void *color = win_load(L"<Grid Width=\"32767\" Height=\"32767\" IsHitTestVisible=\"False\" Background=\"{ThemeResource SolidBackgroundFillColorBaseBrush}\"/>"), *item = win_as(color, &ID_IUIElement), *children = win_children(w->whole);
+  if (children && item) win_list(children)->insert_at(children, 0, item);
+  win_release(children);
+  win_release(item);
+  win_release(color);
+}
 
 // The window's island, with every container it has so far.
 static void win_island_open(win_window *w) {
@@ -501,14 +512,14 @@ static void win_island_open(win_window *w) {
   root->v->add_KeyDown(root, key, &token);
   win_handler_drop(key);
   win_release(content);
-  if (!w->behind || w->backs) win_island_back(w, true);
+  if (w->backs) win_island_back(w, true);
   island->v->get_SiteBridge(island, &bridge);
   w->bridge = WIN_AS(IDesktopSiteBridge, bridge);
   win_release(bridge);
   win_island_size(w);
   win_caption_place(w);   // over it
   ((IDesktopSiteBridge *)w->bridge)->v->Show(w->bridge);
-  for (int32_t i = 0; i < w->count; i++) if (w->views[i].kind == ZAPP_CONTAINER) win_element_add(w, i);
+  for (int32_t i = 0; i < w->count; i++) if (w->views[i].kind == ZAPP_CONTAINER || w->views[i].kind == ZAPP_WEB) win_element_add(w, i);
 }
 // Keyboard focus into the first control, or the last. False: none takes it.
 static bool win_island_enter(win_window *w, bool last) {
@@ -543,17 +554,18 @@ static void win_island_close(win_window *w) {
 }
 
 // Makes the view's element and puts it in the nearest container around it.
-// A container waits until the window has an island.
+// A container and a page wait until the window has an island.
 static void win_element_add(win_window *w, int32_t view) {
   int32_t kind = w->views[view].kind;
   if (!w->island) {
-    if (kind == ZAPP_CONTAINER) return;
+    if (kind == ZAPP_CONTAINER || kind == ZAPP_WEB) return;
     win_island_open(w);
   }
   if (w->views[view].element) return;
   void *element = NULL;
   Windows_Foundation_EventRegistrationToken token;
   if (kind == ZAPP_CONTAINER) element = win_new_canvas();
+  if (kind == ZAPP_WEB) element = win_gap_make();
   if (kind == ZAPP_TEXT) {
     element = win_new(L"Microsoft.UI.Xaml.Controls.TextBlock");
     ITextBlock *text = WIN_AS(ITextBlock, element);
@@ -612,6 +624,7 @@ static void win_element_add(win_window *w, int32_t view) {
   win_put_in(w, view, true);
   win_element_hide(&w->views[view], win_covered(w, view, true));
   win_element_place(&w->views[view]);
+  if (w->views[view].faint > 0) zapp_fade(w->number, view, 1 - w->views[view].faint, 0, ZAPP_LINEAR);   // since before there was an island
   win_element_menu(w, view);
   if (kind == ZAPP_CONTAINER && w->views[view].parent >= 0 && w->views[w->views[view].parent].kind == ZAPP_SCROLL_ACROSS) win_wheel_hear(w, view);
 }

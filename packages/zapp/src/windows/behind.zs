@@ -29,24 +29,40 @@ internal function backdropOf(kind: i32): i32 {
 export function setBehind(window: i32, kind: i32): void {
   const handle = win.win_window_handle(window);
   if (handle == null) return;
-  const drawn = win.win_look(handle, BACKDROP, backdropOf(kind)) >= 0;
   const clear = kind == names.ZAPP_SEEN_THROUGH;
-  // It draws a material only under the frame, so all of the window is frame,
-  // from its bottom up: from the top it would draw buttons of its own there. A
-  // clear window with so much is white.
-  const frame = win.MARGINS({ cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 0, cyBottomHeight: drawn && !clear ? ALL : 0 });
-  win.DwmExtendFrameIntoClientArea(handle, frame);
+  const drawn = draw(window, kind);
   // Windows' own border and shadow would show how big a clear window is. A
   // title bar and its buttons are part of that frame, so a window with those
   // keeps it.
   const alone = clear && win.win_bare(window) != 0;
   win.win_look(handle, FRAME, alone ? 1 : 0);   // DWMNCRP_DISABLED, or as the window's style has it
   win.win_look(handle, EDGE, alone ? -2 : -1);  // DWMWA_COLOR_NONE, or the usual
-  win.win_backs(window, drawn || clear ? 0 : 1);   // an older Windows: WinUI's own
+  win.win_backs(window, drawn || clear || win.win_under(window) != 0 ? 0 : 1);   // an older Windows: WinUI's own
   match (attempt showCaption(window)) {
     success => {}
     failure(status) => console.error(`zapp: a window's buttons aren't shown: DirectComposition answered ${status}`);
   }
+}
+
+// Has the compositor draw it. False on an older Windows, which has none.
+function draw(window: i32, kind: i32): boolean {
+  const handle = win.win_window_handle(window);
+  if (handle == null) return false;
+  const drawn = win.win_look(handle, BACKDROP, backdropOf(kind)) >= 0;
+  // It draws a material only under the frame, so all of the window is frame,
+  // from its bottom up: from the top it would draw buttons of its own there. A
+  // clear window with so much is white.
+  const frame = win.MARGINS({ cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 0, cyBottomHeight: drawn && kind != names.ZAPP_SEEN_THROUGH ? ALL : 0 });
+  win.DwmExtendFrameIntoClientArea(handle, frame);
+  return drawn;
+}
+
+// For a window whose pages are now under its native views: WinUI's own Mica,
+// which a window has unless it says otherwise, would lie over them.
+export function drawUnder(window: i32): void {
+  if (win.win_backs(window, 0) == 0) return;   // the compositor does
+  if (draw(window, names.ZAPP_USUAL)) win.win_clear(window);
+  else win.win_island_plain(window);
 }
 
 export function setThrough(window: i32, on: i32): void {

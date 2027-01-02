@@ -141,7 +141,7 @@ static void win_present_open(win_window *w, int32_t view) {
   win_append(under < 0 ? w->whole : w->views[under].element, v->shade);
   win_append(w->whole, v->host);
   win_sheets_place(w);
-  win_webs_place(w, true);   // shades the pages too
+  win_webs_place(w, true);   // pages can't be used either
   IPopup *popup = WIN_AS(IPopup, v->host);
   win_failed("open a sheet", popup->v->put_IsOpen(popup, 1));
   win_release(popup);
@@ -225,6 +225,7 @@ static inline int32_t win_frames(int32_t window, int32_t on) {
   if (!w || !w->island) return 0;
   win_frames_end(&w->following);
   if (on) w->following = win_frames_hear(window, WIN_FOLLOWS);
+  win_gaps_soon(w);
   return 1;
 }
 

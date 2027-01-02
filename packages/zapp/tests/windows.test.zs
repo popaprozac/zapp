@@ -14,8 +14,9 @@ import { ListedItem, isLineOf, listOf } from "../src/shared/listed.zs";
 import names from "../src/shared/names.h";
 import { byteOf } from "../src/shared/color.zs";
 import { clickOn, partName } from "../src/shared/notice.zs";
-import { Edges, Inner, innerAt, isBehind, isNearRefresh, stillGoes } from "../src/windows/edges.zs";
+import { Edges, Inner, innerAt, isBehind, isNearRefresh, sameEdges, stillGoes } from "../src/windows/edges.zs";
 import { iconText } from "../src/windows/icons.zs";
+import { Layer, partsOver } from "../src/windows/layers.zs";
 import { accentLook, boxLook, buttonLook, dividerLook, iconLook, onTint, rowLook, textLook } from "../src/windows/look.zs";
 import { noticeOf } from "../src/windows/toast.zs";
 import { badgeText, keyCode } from "../src/windows/words.zs";
@@ -335,4 +336,34 @@ test "an image is one of the app's files, or any by its full path" {
   expect(imagePlace("C:\\b.png", "C:/app")).toEqual("C:\\b.png");
   expect(imagePlace("\\\\pc\\b.png", "C:/app")).toEqual("\\\\pc\\b.png");
   expect(imagePlace("", "/app")).toEqual("/app/");
+}
+
+function layer(around: i32, place: i32, part: Edges, shows: boolean): Layer {
+  return Layer({ page: false, shows: shows, around: around, place: place, part: part, room: 0 });
+}
+function edges(left: i32, top: i32, right: i32, bottom: i32): Edges {
+  return Edges({ left: left, top: top, right: right, bottom: bottom });
+}
+
+test "the views over a page are those drawn after it, where they lie on it" {
+  const all = edges(0, 0, 100, 100);
+  let layers = Array<Layer>(
+    layer(-1, 1, all, true),                       // 0: the window's box, which everything is in
+    layer(0, 2, edges(20, 0, 100, 100), true),     // 1: a painted box the page is in
+    layer(1, 1, edges(20, 0, 100, 100), false),    // 2: the page
+    layer(0, 1, all, true),                        // 3: a view under that box
+    layer(0, 3, edges(0, 0, 20, 100), true),       // 4: a sidebar beside the page
+    layer(0, 4, all, false),                       // 5: a box over it that paints nothing
+    layer(5, 1, edges(10, 80, 60, 90), true),      // 6: and a card in that, part of it on the page
+  );
+  layers[2].page = true;
+  layers[4].room = 32;
+  layers[6].room = 3;
+  const parts = partsOver(in layers, 2);
+  expect(parts.length).toEqual(1);
+  expect(sameEdges(parts[0], edges(20, 77, 63, 93))).toEqual(true);   // with the room for its shadow, and no further than the page
+  layers[6].place = -1;   // first in its box, which is still over the page
+  expect(partsOver(in layers, 2).length).toEqual(1);
+  layers[5].place = 0;    // now that box goes under the page's
+  expect(partsOver(in layers, 2).length).toEqual(0);
 }
