@@ -98,6 +98,11 @@ static win_web *win_web_of(int32_t window, int32_t view) {
 
 static inline void win_page_failed(const char *what, HRESULT result) { win_failed(what, result); }
 static inline int32_t win_page_process(void) { return (int32_t)GetCurrentProcessId(); }
+static inline double win_page_now(void) {
+  FILETIME now;   // in tenths of a microsecond, since 1601
+  GetSystemTimeAsFileTime(&now);
+  return (double)((uint64_t)now.dwHighDateTime << 32 | now.dwLowDateTime) / 1e7 - 11644473600.0;
+}
 static inline HWND win_page_window(int32_t window, int32_t view) {
   win_web *p = win_web_of(window, view);
   return p ? p->handle : NULL;

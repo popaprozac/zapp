@@ -7,6 +7,8 @@
 import { Position } from "layout";
 import { OneshotSender } from "std/channel";
 import { thread } from "std/thread";
+import { Bytes } from "./bridge.zs";
+import { PageHeader } from "./requests.zs";
 
 export struct ClipboardError {
   message: String;
@@ -119,6 +121,33 @@ internal struct UpdateFile {
   appHash: String;
 }
 
+// A request the app makes for a page: one trip, without cookies, a cache or a
+// redirect followed, which web.zs leaves to the page.
+internal struct WebRequest {
+  method: String;
+  url: String;
+  headers: Array<PageHeader>;
+  body: Array<u8>;
+}
+
+internal struct WebHead {
+  status: i32;
+  headers: Array<PageHeader>;
+}
+
+// What comes of one, in this order: its head, pieces of its body, and its end.
+internal enum WebEvent {
+  head WebHead,
+  piece Bytes,
+  end String,        // "" when all of it came, else why not
+}
+
+// One on its way. Each does nothing once it's over.
+internal struct WebTask {
+  hold: @thread(main) (held: boolean) => void;   // no more pieces, but for those on their way, until it's let go
+  stop: @thread(main) () => void;                // and nothing more is heard of it
+}
+
 // What a page sends to show a native menu (@zapp/client/menu). Items nest for
 // submenus; `id` is the page's own, sent back when the item is chosen (0 for
 // none). enabled and checked are the page's values when it asks.
@@ -203,6 +232,10 @@ export trait Platform {
   // Shows a page's menu in the window until it closes: the chosen item's id,
   // or none.
   function popUpMenu(window: isize, in popup: PagePopup): Option<i32>;
+
+  // Makes a page's web request, without following a redirect, and tells how it
+  // goes later, never during the call. Throws why, when it can't be made.
+  function startRequest(in request: WebRequest, heard: @thread(main) (event: WebEvent) => void): WebTask throws String;
 
   // The system answers these on its own threads, so each answer goes to a
   // one-shot sender, which any thread may use, not to a main-thread callback.

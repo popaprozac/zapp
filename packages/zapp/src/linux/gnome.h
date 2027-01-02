@@ -88,6 +88,9 @@ typedef int32_t WebKitUserScriptInjectionTime;
 typedef int32_t WebKitPolicyDecisionType;
 typedef int32_t WebKitLoadEvent;
 typedef int32_t WebKitWebProcessTerminationReason;
+typedef struct SoupCookie SoupCookie;
+typedef int32_t SoupSameSitePolicy;
+typedef int32_t SoupMessageFlags;
 
 enum {
   ADW_RESPONSE_SUGGESTED = 1,
@@ -183,6 +186,10 @@ enum {
   PANGO_WRAP_WORD_CHAR = 2,
   SECRET_SEARCH_NONE = 0,
   SOUP_MESSAGE_HEADERS_RESPONSE = 1,
+  SOUP_MESSAGE_NO_REDIRECT = 2,
+  SOUP_SAME_SITE_POLICY_LAX = 1,
+  SOUP_SAME_SITE_POLICY_NONE = 0,
+  SOUP_SAME_SITE_POLICY_STRICT = 2,
   WEBKIT_FIND_OPTIONS_CASE_INSENSITIVE = 1,
   WEBKIT_FIND_OPTIONS_WRAP_AROUND = 16,
   WEBKIT_LOAD_FINISHED = 3,
@@ -240,6 +247,7 @@ void *webkit_user_script_ref(void *object);
 void webkit_user_script_unref(void *object);
 void g_free(void *memory);
 void g_slist_free(void *memory);
+void soup_cookie_free(void *memory);
 unsigned long g_signal_connect_data(void *object, const char *signal, void (*handler)(void), void *data, void (*release)(void *data, struct GClosure *closure), int32_t flags);
 void *g_object_new(size_t type, const char *first, ...);
 void g_object_get(void *object, const char *first, ...);
@@ -282,6 +290,15 @@ static inline GBytes *g_bytes_new_embedded(const char *path) {
   const char *bytes = zapp_embedded(path, &length);
   return bytes ? g_bytes_new_static(bytes, length) : 0;
 }
+char *g_base64_encode(const void *data, size_t size);
+const void *g_bytes_get_data(GBytes *bytes, size_t *size);
+static inline char *g_bytes_to_base64(GBytes *bytes) {
+  size_t size;
+  const void *data = g_bytes_get_data(bytes, &size);
+  return g_base64_encode(data, size);
+}
+void g_cancellable_cancel(GObject *cancellable);
+GObject *g_cancellable_new(void);
 GVariant *g_dbus_connection_call_with_unix_fd_list_sync(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters, const GVariantType *reply_type, GDBusCallFlags flags, int32_t timeout_msec, GObject *fd_list, GObject **out_fd_list, GObject *cancellable, void **error);
 static inline GObject *g_dbus_connection_call_for_files(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters) {
   GObject *files = 0;
@@ -324,6 +341,11 @@ static inline int32_t g_exec(const char *path) {
   return execv(path, (char *const[]){ (char *)path, NULL });
 }
 ssize_t g_input_stream_read(GObject *stream, void *buffer, size_t count, GObject *cancellable, GError **error);
+GBytes *g_input_stream_read_bytes_finish(GObject *stream, GObject *result, GError **error);
+void g_input_stream_read_bytes_async(GObject *stream, size_t count, int32_t priority, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *data);
+static inline void g_input_stream_read_bytes_until(GObject *stream, size_t count, GObject *cancellable, void (*callback)(GObject *source, GObject *result, void *data), void *data, void (*release)(void *data)) {
+  g_input_stream_read_bytes_async(stream, count, 0, cancellable, gnome_answered, gnome_answer_new(callback, data, release));
+}
 intptr_t g_object_get_data(GObject *object, const char *key);
 static inline int32_t g_object_get_flag(GObject *object, const char *key) {
   int32_t on = 0;
@@ -354,6 +376,8 @@ static inline void gdk_surface_take_no_input(GObject *surface) {
   gdk_surface_set_input_region(surface, nothing);
   cairo_region_destroy(nothing);
 }
+void *g_list_nth_data(GList *list, uint32_t n);
+static inline const SoupCookie *gnome_cookies_nth(GList *list, uint32_t n) { return g_list_nth_data(list, n); }
 void gtk_accessible_update_state(GObject *self, int32_t state, ...);
 static inline void gtk_accessible_update_flag(GObject *self, int32_t state, int32_t on) {
   gtk_accessible_update_state(self, state, on, -1);
@@ -449,6 +473,14 @@ GObject *soup_session_new_with_options(const char *first, ...);
 static inline GObject *soup_session_new_with_room(void) {
   return soup_session_new_with_options("max-conns", 64, "max-conns-per-host", 64, (void *)0);
 }
+GObject *soup_session_send_finish(GObject *session, GObject *result, void **error);
+static inline GObject *soup_session_send_finish_or_error(GObject *session, GObject *result, GError **error) { return soup_session_send_finish(session, result, (void **)error); }
+void soup_session_send_async(GObject *session, GObject *message, int32_t priority, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *data);
+static inline void soup_session_send_until(GObject *session, GObject *message, GObject *cancellable, void (*callback)(GObject *source, GObject *result, void *data), void *data, void (*release)(void *data)) {
+  soup_session_send_async(session, message, 0, cancellable, gnome_answered, gnome_answer_new(callback, data, release));
+}
+GList *webkit_cookie_manager_get_cookies_finish(GObject *manager, GObject *result, void **error);
+static inline void gnome_cookies_free(void *list) { g_list_free_full(list, soup_cookie_free); }
 GObject *webkit_uri_scheme_request_get_http_body(GObject *request);
 static inline GObject *webkit_web_view_new_with(GObject *context, GObject *session, GObject *content) {
   return g_object_new(webkit_web_view_get_type(), "web-context", context, "network-session", session, "user-content-manager", content, (void *)0);
@@ -540,6 +572,7 @@ int32_t g_date_time_get_day_of_month(GDateTime *datetime);
 int32_t g_date_time_get_month(GDateTime *datetime);
 int32_t g_date_time_get_year(GDateTime *datetime);
 GDateTime *g_date_time_new_local(int32_t year, int32_t month, int32_t day, int32_t hour, int32_t minute, double seconds);
+int64_t g_date_time_to_unix(GDateTime *datetime);
 char *g_dbus_address_get_for_bus_sync(GBusType bus_type, GObject *cancellable, void **error);
 GVariant *g_dbus_connection_call_sync(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters, const GVariantType *reply_type, GDBusCallFlags flags, int32_t timeout_msec, GObject *cancellable, void **error);
 static inline GVariant *g_dbus_connection_call_sync_or_null(GObject *connection, const char *bus_name, const char *object_path, const char *interface_name, const char *method_name, GVariant *parameters, const GVariantType *reply_type, GDBusCallFlags flags, int32_t timeout_msec, GObject *cancellable, void **error) {
@@ -579,6 +612,7 @@ static inline char *g_filename_to_uri_or_null(const char *filename, const char *
 }
 char *g_get_current_dir(void);
 const char *g_get_home_dir(void);
+int64_t g_get_real_time(void);
 const char *g_get_user_cache_dir(void);
 const char *g_get_user_config_dir(void);
 const char *g_get_user_data_dir(void);
@@ -1169,6 +1203,19 @@ void secret_password_storev(SecretSchema *schema, GHashTable *attributes, const 
 static inline void secret_password_storev_then_or_null(SecretSchema *schema, GHashTable *attributes, const char *collection, const char *label, const char *password, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
   secret_password_storev(schema, attributes, *collection ? collection : 0, label, password, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
 }
+const char *soup_cookie_get_domain(const SoupCookie *cookie);
+GDateTime *soup_cookie_get_expires(const SoupCookie *cookie);
+int32_t soup_cookie_get_http_only(const SoupCookie *cookie);
+const char *soup_cookie_get_name(const SoupCookie *cookie);
+const char *soup_cookie_get_path(const SoupCookie *cookie);
+SoupSameSitePolicy soup_cookie_get_same_site_policy(const SoupCookie *cookie);
+int32_t soup_cookie_get_secure(const SoupCookie *cookie);
+const char *soup_cookie_get_value(const SoupCookie *cookie);
+SoupCookie *soup_cookie_new(const char *name, const char *value, const char *domain, const char *path, int32_t max_age);
+void soup_cookie_set_http_only(const SoupCookie *cookie, int32_t http_only);
+void soup_cookie_set_same_site_policy(const SoupCookie *cookie, SoupSameSitePolicy policy);
+void soup_cookie_set_secure(const SoupCookie *cookie, int32_t secure);
+void soup_message_add_flags(GObject *msg, SoupMessageFlags flags);
 SoupMessageHeaders *soup_message_get_request_headers(GObject *msg);
 SoupMessageHeaders *soup_message_get_response_headers(GObject *msg);
 SoupStatus soup_message_get_status(GObject *msg);
@@ -1187,6 +1234,20 @@ static inline void soup_session_send_async_then(GObject *session, GObject *msg, 
 }
 GObject *soup_session_send_finish(GObject *session, GObject *result, void **error);
 void soup_session_set_proxy_resolver(GObject *session, GObject *proxy_resolver);
+void webkit_cookie_manager_add_cookie(GObject *cookie_manager, const SoupCookie *cookie, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
+int32_t webkit_cookie_manager_add_cookie_finish(GObject *cookie_manager, GObject *result, void **error);
+static inline void webkit_cookie_manager_add_cookie_then(GObject *cookie_manager, const SoupCookie *cookie, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
+  webkit_cookie_manager_add_cookie(cookie_manager, cookie, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
+}
+void webkit_cookie_manager_delete_cookie(GObject *cookie_manager, const SoupCookie *cookie, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
+int32_t webkit_cookie_manager_delete_cookie_finish(GObject *cookie_manager, GObject *result, void **error);
+static inline void webkit_cookie_manager_delete_cookie_then(GObject *cookie_manager, const SoupCookie *cookie, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
+  webkit_cookie_manager_delete_cookie(cookie_manager, cookie, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
+}
+void webkit_cookie_manager_get_cookies(GObject *cookie_manager, const char *uri, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
+static inline void webkit_cookie_manager_get_cookies_then(GObject *cookie_manager, const char *uri, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
+  webkit_cookie_manager_get_cookies(cookie_manager, uri, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
+}
 static inline void webkit_download_on_decide_destination(GObject *self, int32_t (*handler)(GObject *self, const char *suggested_filename, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "decide-destination", (void (*)(void))handler, data, release, 0);
 }
@@ -1203,6 +1264,7 @@ void webkit_find_controller_search_next(GObject *find_controller);
 void webkit_find_controller_search_previous(GObject *find_controller);
 GObject *webkit_navigation_action_get_request(const WebKitNavigationAction *navigation);
 WebKitNavigationAction *webkit_navigation_policy_decision_get_navigation_action(GObject *decision);
+GObject *webkit_network_session_get_cookie_manager(GObject *session);
 GObject *webkit_network_session_get_default(void);
 GObject *webkit_network_session_new_ephemeral(void);
 GObject *webkit_network_session_new(const char *data_directory, const char *cache_directory);
@@ -1275,6 +1337,7 @@ WebKitUserScript *webkit_user_script_new_for_world(const char *source, WebKitUse
 GObject *webkit_web_context_get_default(void);
 GObject *webkit_web_context_get_security_manager(GObject *context);
 void webkit_web_context_register_uri_scheme(GObject *context, const char *scheme, void (*callback)(GObject *request, void *data), void *user_data, void (*user_data_destroy_func)(void *data));
+void webkit_web_inspector_show(GObject *inspector);
 GObject *webkit_web_view_call_async_javascript_function_finish(GObject *web_view, GObject *result, void **error);
 void webkit_web_view_call_async_javascript_function(GObject *web_view, const char *body, ptrdiff_t length, GVariant *arguments, const char *world_name, const char *source_uri, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
 static inline void webkit_web_view_call_async_javascript_function_then(GObject *web_view, const char *body, ptrdiff_t length, GVariant *arguments, const char *world_name, const char *source_uri, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
@@ -1286,6 +1349,8 @@ static inline void webkit_web_view_evaluate_javascript_or_null(GObject *web_view
 }
 void webkit_web_view_execute_editing_command(GObject *web_view, const char *command);
 GObject *webkit_web_view_get_find_controller(GObject *web_view);
+GObject *webkit_web_view_get_inspector(GObject *web_view);
+GObject *webkit_web_view_get_network_session(GObject *web_view);
 GObject *webkit_web_view_get_settings(GObject *web_view);
 const char *webkit_web_view_get_uri(GObject *web_view);
 double webkit_web_view_get_zoom_level(GObject *web_view);

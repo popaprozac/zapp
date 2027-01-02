@@ -59,7 +59,7 @@ interface UnlistedBridge {
   channels: Record<string, ZChannel<any>>;
 }
 
-export type BridgeErrorCode = "absent" | "bad-input" | "unknown" | "encode" | "cancelled";
+export type BridgeErrorCode = "absent" | "bad-input" | "too-large" | "unknown" | "encode" | "cancelled";
 
 // The bridge refused or could not carry a call.
 export class BridgeError extends Error {
@@ -104,6 +104,7 @@ interface Patch {
 type Result = { ok: { value: unknown } } | { error: { value: unknown } } | { bridge: { code: BridgeErrorCode; message: string } };
 
 interface Batch {
+  bytes?: true; // it has some, as encode writes them
   patches: Patch[];
   results: { id: number; result: Result }[];
   messages: { name: string; message: unknown }[];
@@ -125,6 +126,47 @@ const scope = globalThis as unknown as {
   __zapp?: Injected;
   webkit?: { messageHandlers: { zapp?: { postMessage(text: string): void } } };
 };
+
+// Bytes travel as base64 text: { zappBytes: "TWFu" }, as Z's Bytes does.
+const prototype = Uint8Array.prototype as unknown as { toJSON?: unknown };
+
+// JSON text, with each Uint8Array's bytes in it. Only while this runs does
+// one have a toJSON: a replacer function would cost four times the whole.
+function encode(value: unknown): string {
+  const own = prototype.toJSON;
+  prototype.toJSON = function (this: Uint8Array) {
+    return { zappBytes: toBase64(this) };
+  };
+  try {
+    return JSON.stringify(value);
+  } finally {
+    if (own) prototype.toJSON = own;
+    else delete prototype.toJSON;
+  }
+}
+
+// The same value, with a Uint8Array wherever one was.
+function decode(value: any): any {
+  if (typeof value !== "object" || value === null) return value;
+  if (typeof value.zappBytes === "string") return fromBase64(value.zappBytes);
+  for (const key in value) {
+    if (typeof value[key] === "object") value[key] = decode(value[key]);
+  }
+  return value;
+}
+
+// An older WebKit, as macOS 14 came with, has no base64 of its own.
+function toBase64(bytes: Uint8Array & { toBase64?(): string }): string {
+  if (bytes.toBase64) return bytes.toBase64();
+  let text = "";
+  for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768));
+  return btoa(text);
+}
+
+function fromBase64(text: string): Uint8Array {
+  const own = Uint8Array as unknown as { fromBase64?(text: string): Uint8Array };
+  return own.fromBase64 ? own.fromBase64(text) : Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+}
 
 let connection: { name: string; bridge: BridgeShape } | undefined;
 
@@ -154,7 +196,7 @@ export function connect(name: string): BridgeShape {
     handler.postMessage(text);
   };
   const send = (header: object, body?: unknown) => {
-    const text = body === undefined ? JSON.stringify(header) : `${JSON.stringify(header)}\n${JSON.stringify(body)}`;
+    const text = body === undefined ? JSON.stringify(header) : `${JSON.stringify(header)}\n${encode(body)}`;
     if (busy) {
       queued.push(text);
       return;
@@ -163,7 +205,7 @@ export function connect(name: string): BridgeShape {
     queueMicrotask(flush);
     handler.postMessage(text);
   };
-  const bridge = build(injected.bridge, send);
+  const bridge = build(decode(injected.bridge), send);
   injected.b = bridge.apply;
   connection = { name, bridge: bridge.shape };
   send({ kind: "hello" });
@@ -238,6 +280,7 @@ function build(shape: Shape, send: (header: object, body?: unknown) => void) {
   }
 
   const apply = (batch: Batch) => {
+    if (batch.bytes) decode(batch);
     for (const patch of batch.patches) signals[patch.name]?.patch(patch);
     for (const { id, result } of batch.results) {
       const waiting = pending.get(id);
@@ -307,14 +350,14 @@ class AsyncMirror extends Source {
     super(undefined);
     this.start();
     if (load) this.apply(load);
-    this.snapshot = JSON.stringify(load);
+    this.snapshot = encode(load);
   }
 
   patch(patch: Patch) {
     if (!patch.wire) return;
     // The hello's resend of what the page loaded with keeps its promise, so
     // the page doesn't draw it twice.
-    const resent = this.snapshot !== undefined && this.snapshot === JSON.stringify(patch.wire);
+    const resent = this.snapshot !== undefined && this.snapshot === encode(patch.wire);
     this.snapshot = undefined;
     if (!resent) this.apply(patch.wire);
   }

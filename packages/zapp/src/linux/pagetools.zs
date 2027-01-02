@@ -1,5 +1,5 @@
 // What an app does with a page beyond showing it: find a text in it, save it as
-// a PDF, and mute it.
+// a PDF, mute it, and show the dev tools for it.
 @thread(main);
 
 import { countMatches, findFromHere, findNothing, matchesIn } from "../find.zs";
@@ -118,4 +118,11 @@ export function savePage(window: i32, view: i32, in path: String, done: @thread(
 export function mutePage(window: i32, view: i32, muted: boolean): void {
   const web = webAt(window, view);
   if (web != null) gnome.webkit_web_view_set_is_muted(web, muted ? 1 : 0);
+}
+
+export function showTools(window: i32, view: i32): void {
+  const web = webAt(window, view);
+  if (web == null) return;
+  const inspector = gnome.webkit_web_view_get_inspector(web);
+  gnome.webkit_web_inspector_show(inspector);
 }

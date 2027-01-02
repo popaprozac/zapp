@@ -6,6 +6,7 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
+import { Cookie, CookieAnswer, CookieStep } from "../src/cookies.zs";
 import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, MenuPlace, NativeTray, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, StartedBy, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
@@ -702,6 +703,7 @@ class Shown {
   state: WindowState;
   focus: Option<usize>;      // the view with keyboard focus
   search: Option<usize>;     // or the toolbar's search field, by its slot
+  cookies: Array<Cookie>;
   found: Option<@thread(main) (found: PageMatches) => void>;   // who waits for a find
   position: Position;           // the window's top-left corner
   screen: u32;               // the Screen it's on
@@ -758,6 +760,7 @@ export class RecordingWindow implements NativeWindow {
       state: WindowState({ fullscreen: false, minimized: false, zoomed: false, focused: false }),
       focus: Option.none,
       search: Option.none,
+      cookies: Array<Cookie>(),
       found: Option.none,
       position: Position({ x: 0, y: 0 }),
       screen: 1,
@@ -1803,6 +1806,32 @@ export class RecordingWindow implements NativeWindow {
     this.record(`save ${view.index}: ${path}`);
     const trouble = path.startsWith("/gone") ? "There's no such folder." : "";
     done(in trouble);
+  }
+
+  // Keeps what's set, and has those of one address only. "https://gone.test"
+  // has no store.
+  function askCookies(view: ViewId, in url: String, in step: CookieStep, done: @thread(main) (answer: CookieAnswer) => void): void {
+    let shown = this.shown;
+    match (in step) {
+      read => this.record(`cookies ${view.index}: ${url}`);
+      set(cookie) => {
+        this.record(`set cookie ${view.index}: ${url} ${cookie.name}=${cookie.value}`);
+        shown.cookies.push(copy cookie);
+      }
+      drop(name) => {
+        this.record(`delete cookie ${view.index}: ${url} ${name}`);
+        let left = Array<Cookie>();
+        for (const cookie of shown.cookies) {
+          if (cookie.name != name) left.push(copy cookie);
+        }
+        shown.cookies = left;
+      }
+    }
+    done(CookieAnswer({ found: copy shown.cookies, trouble: url.startsWith("https://gone.test") ? "There's no store." : "" }));
+  }
+
+  function showDevTools(view: ViewId): void {
+    this.record(`dev tools ${view.index}`);
   }
 
   function setPageMuted(view: ViewId, muted: boolean): void {

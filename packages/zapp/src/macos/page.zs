@@ -21,6 +21,8 @@ import { PageUI, frameOrigin, openOutside } from "./pageui.zs";
 import { nsColor } from "./color.zs";
 import { Prints, Saving, printScript } from "./printing.zs";
 import { bytesOf } from "./bytes.zs";
+import { inspect, readyToInspect } from "./inspector.zs";
+import { headersOf } from "./web.zs";
 
 // Dev builds (no --release): a page's menu keeps Reload and adds Inspect
 // Element, Safari's Develop menu can attach, and pages come from the dev
@@ -137,8 +139,12 @@ function dataStore(in storage: WebStorage): WebKit.WKWebsiteDataStore {
 @thread(main)
 internal function makeWebView(in spec: PageSpec, configuration: WebKit.WKWebViewConfiguration, dev: boolean): PageWebView {
   if comptime (DEV) {
-    // WebKit's private key for Inspect Element; read when the WebView is made.
-    if (dev) configuration.preferences.setValue(WebKit.NSNumber.numberWithBool(true), forKey: "developerExtrasEnabled");
+    if (dev) readyToInspect(configuration);
+  }
+  if (spec.inspectable && inspecting.state() == OnceState.initialized) {
+    const allowed = inspecting.get();
+    const ready = allowed.ready;
+    ready(configuration);
   }
   match (in spec.userAgentSuffix) {
     some(suffix) => configuration.applicationNameForUserAgent = copy suffix;
@@ -220,6 +226,38 @@ internal function mutePage(page: WebKit.WKWebView, muted: boolean): void {
   const allowed = muting.get();
   const run = allowed.run;
   run(page, muted);
+}
+
+// And how its dev tools open in a released app.
+@thread(main)
+class Inspecting {
+  ready: @thread(main) (configuration: WebKit.WKWebViewConfiguration) => void;
+  run: @thread(main) (page: WebKit.WKWebView) => void;
+  life: Option<OnceLifetime<Inspecting>>;
+}
+
+const inspecting = Once<Inspecting>();
+
+@thread(main)
+internal function allowInspecting(ready: @thread(main) (configuration: WebKit.WKWebViewConfiguration) => void, run: @thread(main) (page: WebKit.WKWebView) => void): void {
+  if (inspecting.state() == OnceState.initialized) return;
+  const made = new Inspecting({ ready: ready, run: run, life: Option.none });
+  let kept = made;
+  kept.life = Option.some(inspecting.initialize(move made));
+}
+
+@thread(main)
+internal function inspectPage(page: WebKit.WKWebView): void {
+  if comptime (DEV) inspect(page);
+  else {
+    if (inspecting.state() != OnceState.initialized) {
+      console.error("zapp: openDevTools() did nothing: it needs a private API on a Mac. Call allowPageDevTools() from zapp/private before the first window.");
+      return;
+    }
+    const allowed = inspecting.get();
+    const run = allowed.run;
+    run(page);
+  }
 }
 
 // A page's WebView. WebKit's own context menu loses Back/Forward, which would
@@ -828,20 +866,7 @@ function requestOf(in task: WebKit.WKURLSchemeTask, url: WebKit.NSURL): PageRequ
   const asked = task.request;
   let headers = Array<PageHeader>();
   const fields = asked.allHTTPHeaderFields;
-  if (fields != null) {
-    const names = fields.allKeys;
-    let index: usize = 0;
-    while (index < usize(names.count)) {
-      const name = names.objectAtIndex(index);
-      const value = fields.objectForKey(name);
-      if (name instanceof WebKit.NSString && value instanceof WebKit.NSString) {
-        const key: String = name;
-        const said: String = value;
-        headers.push(PageHeader({ name: key, value: said }));
-      }
-      index = index + 1;
-    }
-  }
+  if (fields != null) headers = headersOf(fields);
   let method = "GET";
   const named = asked.HTTPMethod;
   if (named != null) method = named;

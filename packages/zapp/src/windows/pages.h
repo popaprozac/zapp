@@ -28,6 +28,7 @@ void win_page_listen(win_page_listener listener, void *context, void (*drop)(voi
 HRESULT win_browser_start(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler *ready);
 void win_page_failed(const char *what, HRESULT result);
 int32_t win_page_process(void);
+double win_page_now(void);   // in seconds, since 1970
 HWND win_page_window(int32_t window, int32_t view);
 uint32_t win_page_backdrop(void);
 int32_t win_page_made(int32_t window, int32_t view, int32_t made, int32_t loads);

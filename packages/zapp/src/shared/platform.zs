@@ -5,7 +5,7 @@ import { Position } from "layout";
 import { OneshotSender } from "std/channel";
 import { target } from "std/target";
 import { thread } from "std/thread";
-import { ClipboardError, Folder, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
+import { ClipboardError, Folder, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource, WebEvent, WebRequest, WebTask } from "../platform.zs";
 import { message, open, save } from "./dialog.zs";
 import { schemeOf } from "../navigation.zs";
 import { firstOf, linesOf } from "./files.zs";
@@ -16,7 +16,7 @@ import names from "./names.h";
 import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
-import { answerText, appVersion as ownVersion, deleteUpdateFolder as deleteFolder, download as downloadFile, dropSecret, folderAt, keepSecret, keptSecret, noticeOf, prepareUpdate as prepare, readListing as listingIn, readPicture, replaceApp as replace, showNotice, trashName, updateFolder as workFolder, updateSource as updatesFrom, writePicture } from "./system.zs";
+import { answerText, appVersion as ownVersion, deleteUpdateFolder as deleteFolder, download as downloadFile, dropSecret, folderAt, keepSecret, keptSecret, noticeOf, prepareUpdate as prepare, readListing as listingIn, readPicture, replaceApp as replace, sendRequest, showNotice, trashName, updateFolder as workFolder, updateSource as updatesFrom, writePicture } from "./system.zs";
 
 @thread(main)
 export struct SharedPlatform implements Platform {
@@ -136,6 +136,10 @@ export struct SharedPlatform implements Platform {
 
   function popUpMenu(window: isize, in popup: PagePopup): Option<i32> {
     return popUpPageMenu(window, in popup);
+  }
+
+  function startRequest(in request: WebRequest, heard: @thread(main) (event: WebEvent) => void): WebTask throws String {
+    return try sendRequest(in request, heard);
   }
 
   function notificationPermission(answer: OneshotSender<NotificationPermission>): void {

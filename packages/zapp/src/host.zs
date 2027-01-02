@@ -5,6 +5,7 @@
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Size } from "layout";
 import { BridgeSession } from "./bridge.zs";
+import { CookieAnswer, CookieStep } from "./cookies.zs";
 import { ImageSource } from "./icon.zs";
 import { Key, Menu, MenuItem, Shortcut } from "./menu.zs";
 import { NavigationPolicy, NavigationRequest } from "./navigation.zs";
@@ -910,6 +911,10 @@ export trait NativeWindow {
   // Writes a WebView's page to `path` as a PDF, over what's there. `done` gets
   // what went wrong, "" for nothing.
   function savePage(view: ViewId, in path: String, done: @thread(main) (in trouble: String) => void): void;
+  // Reads, sets or deletes cookies a WebView's page sends to `url`, which its
+  // store has. `done` runs once that's so, unless the page goes.
+  function askCookies(view: ViewId, in url: String, in step: CookieStep, done: @thread(main) (answer: CookieAnswer) => void): void;
+  function showDevTools(view: ViewId): void;                    // of a WebView that's inspectable, or any in a development build
   function setPageMuted(view: ViewId, muted: boolean): void;    // a WebView's sound, which plays on unheard
   // Calls `ended` when a WebView's web process ends (it crashed, or the
   // system reclaimed it), in place of loading the page again.

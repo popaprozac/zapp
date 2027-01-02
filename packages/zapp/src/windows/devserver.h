@@ -50,8 +50,8 @@ static bool win_fetch_ask(win_fetch *f) {
     f->answered = calloc(1, size + sizeof(wchar_t));
     WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, NULL, f->answered, &size, NULL);
     // shortcut: the page gets the answer once it's whole, so one that never
-    // ends, as server-sent events, never arrives; hand WebView2 a stream that
-    // fills when a dev server needs that. Live reload is a WebSocket, which
+    // ends, as server-sent events, never arrives. WebView2 reads any stream to
+    // its end before the page sees it, so a page that needs one asks by webFetch. Live reload is a WebSocket, which
     // goes to the dev server itself.
     char *all = NULL;
     DWORD length = 0, more = 0;

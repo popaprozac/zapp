@@ -4,7 +4,7 @@ import { Position } from "layout";
 import { OneshotSender } from "std/channel";
 import fs from "std/fs";
 import { thread } from "std/thread";
-import { ClipboardError, Folder, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
+import { ClipboardError, Folder, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource, WebEvent, WebRequest, WebTask } from "../platform.zs";
 import { popUpPageMenu } from "./menu.zs";
 import { permission as notificationsAllowed, post as postToCenter, remove as removeFromCenter, requestPermission as askToNotify } from "./notification.zs";
 import { clear as clearText, readFiles, readImage, readText, writeFiles, writeImage, writeText } from "./clipboard.zs";
@@ -13,6 +13,7 @@ import { folderAt } from "./host.zs";
 import { dropSecret, keepSecret, keptSecret } from "./secrets.zs";
 import { openPath as openFileAt, openURL as openAddress, reveal as revealPath, trash as trashPath, urlScheme as schemeOf } from "./shell.zs";
 import { appVersion as bundleVersion, deleteFolder, download as downloadFile, prepare, replace, source as updatesFrom, workFolder } from "./updates.zs";
+import { sendRequest } from "./web.zs";
 import { center, close, doubleClickTitleBar as doubleClick, focus, minimize, startDragging, zoom } from "./window.zs";
 
 @thread(main)
@@ -116,6 +117,10 @@ export struct MacPlatform implements Platform {
 
   function popUpMenu(window: isize, in popup: PagePopup): Option<i32> {
     return popUpPageMenu(window, in popup);
+  }
+
+  function startRequest(in request: WebRequest, heard: @thread(main) (event: WebEvent) => void): WebTask throws String {
+    return try sendRequest(in request, heard);
   }
 
   function notificationPermission(answer: OneshotSender<NotificationPermission>): void {

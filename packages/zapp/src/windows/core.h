@@ -4,7 +4,7 @@
 #pragma once
 #include <stdint.h>
 
-enum { WIN_FETCHED = 200 };   // the dev server answered a page: devserver.h's, among native.h's events
+enum { WIN_FETCHED = 200, WIN_TRIP };   // the dev server answered a page: devserver.h's, among native.h's events; a page's web request: trips.h's
 
 #undef _WIN32_WINNT // MinGW's own is Windows 7, which hides newer calls
 #define _WIN32_WINNT 0x0A00
@@ -25,6 +25,7 @@ enum { WIN_FETCHED = 200 };   // the dev server answered a page: devserver.h's, 
 #include <wchar.h>
 #include "../shared/embedded.h"
 #include "resize.h"
+#include "web.h"
 
 typedef struct win_web win_web;   // page.h's
 typedef struct {
@@ -214,6 +215,8 @@ static bool win_leaving;   // Windows is logging out, unless the user goes back
 static void win_webs_back(void);
 typedef struct win_fetch win_fetch;
 static void win_fetched(win_fetch *f);
+typedef struct win_trip_note win_trip_note;
+static void win_trip_told(win_trip_note *note);
 static void win_dialogs_close(HWND owner);
 static void win_row_clicked(win_window *w, int32_t view);
 static void win_row_reached(win_window *w, int32_t view);
@@ -496,6 +499,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       else if (wide == ZAPP_ANSWERED) win_dialog_answered((win_dialog *)long_);
       else if (wide == ZAPP_FILES) win_dropped((win_drop_note *)long_);
       else if (wide == WIN_FETCHED) win_fetched((win_fetch *)long_);
+      else if (wide == WIN_TRIP) win_trip_told((win_trip_note *)long_);
       else if (wide == ZAPP_CLICKED) win_clicked((win_click *)long_);
       else if (wide == ZAPP_OPENED) win_opened((wchar_t *)long_);
       else if (wide == ZAPP_LISTED) {
@@ -1039,6 +1043,7 @@ static win_handler *win_handler_make(const void *table, const GUID *id, int32_t 
 #include "present.h"
 #include "tray.h"
 #include "system.h"
+#include "trips.h"
 #include "toast.h"
 #include "opened.h"
 #include "taskbar.h"

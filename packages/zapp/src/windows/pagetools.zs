@@ -1,11 +1,11 @@
 // What an app does with a page beyond showing it: find a text in it, save it as
-// a PDF, and mute it.
+// a PDF, mute it, and show the dev tools for it.
 @thread(main);
 
 import { caretBefore, findNothing } from "../find.zs";
 import { PageFind, PageMatches } from "../host.zs";
 import host from "./pages.h";
-import { WindowsPage, afterwards, answerFind, coreAt, environmentNow, pageAt, report } from "./pages.zs";
+import { WindowsPage, afterwards, answerFind, coreAt, environmentNow, pageAt, report, whenOpen } from "./pages.zs";
 import WebView2 from "./webview2.h";
 
 // WebView2's own finder, without its bar: it marks every match and counts them.
@@ -160,6 +160,16 @@ export function mutePage(window: i32, view: i32, muted: boolean): void {
       const core = page.core;
       if (core != null && core instanceof WebView2.ICoreWebView2_13) report("mute a page", attempt core.put_IsMuted(muted));
     }
+    none => {}
+  }
+}
+
+export function showTools(window: i32, view: i32): void {
+  match (pageAt(window, view)) {
+    some(page) => whenOpen(page, move (): void => {
+      const core = page.core;
+      if (core != null) report("show the dev tools", attempt core.OpenDevToolsWindow());
+    });
     none => {}
   }
 }

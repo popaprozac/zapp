@@ -6,10 +6,10 @@
 import { target } from "std/target";
 
 @if(target.macos)
-export { allowPageMuting, allowSeeThroughPages } from "./macos/private.zs";
+export { allowPageDevTools, allowPageMuting, allowSeeThroughPages } from "./macos/private.zs";
 
 @if(target.windows)
-export { allowPageMuting, allowSeeThroughPages } from "./shared/private.zs";
+export { allowPageDevTools, allowPageMuting, allowSeeThroughPages } from "./shared/private.zs";
 
 @if(target.linux)
-export { allowPageMuting, allowSeeThroughPages } from "./shared/private.zs";
+export { allowPageDevTools, allowPageMuting, allowSeeThroughPages } from "./shared/private.zs";

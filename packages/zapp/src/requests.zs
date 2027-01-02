@@ -152,7 +152,7 @@ function ofApp(in page: String): boolean {
   return rest == appOrigin || rest.startsWith(`${appOrigin}/`);
 }
 
-function sameName(in left: String, in right: String): boolean {
+internal function sameName(in left: String, in right: String): boolean {
   if (left.byteLength != right.byteLength) return false;
   let index: usize = 0;
   while (index < left.byteLength) {

@@ -92,6 +92,9 @@ typedef struct ICoreWebView2_28 ICoreWebView2_28;
 typedef struct ICoreWebView2Environment15 ICoreWebView2Environment15;
 typedef struct ICoreWebView2Find ICoreWebView2Find;
 typedef struct ICoreWebView2FindOptions ICoreWebView2FindOptions;
+typedef struct ICoreWebView2CookieManager ICoreWebView2CookieManager;
+typedef struct ICoreWebView2CookieList ICoreWebView2CookieList;
+typedef struct ICoreWebView2Cookie ICoreWebView2Cookie;
 typedef struct ICoreWebView2ProfileDeletedEventHandler ICoreWebView2ProfileDeletedEventHandler;
 typedef struct ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler;
 typedef struct ICoreWebView2CreateCoreWebView2ControllerCompletedHandler ICoreWebView2CreateCoreWebView2ControllerCompletedHandler;
@@ -113,6 +116,7 @@ typedef struct ICoreWebView2PrintToPdfCompletedHandler ICoreWebView2PrintToPdfCo
 typedef struct ICoreWebView2FindStartCompletedHandler ICoreWebView2FindStartCompletedHandler;
 typedef struct ICoreWebView2FindActiveMatchIndexChangedEventHandler ICoreWebView2FindActiveMatchIndexChangedEventHandler;
 typedef struct ICoreWebView2FindMatchCountChangedEventHandler ICoreWebView2FindMatchCountChangedEventHandler;
+typedef struct ICoreWebView2GetCookiesCompletedHandler ICoreWebView2GetCookiesCompletedHandler;
 
 static const IID IID_ICoreWebView2 = {0x76eceacb, 0x0462, 0x4d94, {0xac, 0x83, 0x42, 0x3a, 0x67, 0x93, 0x77, 0x5e}};
 typedef struct ICoreWebView2Vtbl {
@@ -629,7 +633,7 @@ typedef struct ICoreWebView2_13Vtbl {
   HRESULT (*NavigateWithWebResourceRequest)(ICoreWebView2_13 *This, ICoreWebView2WebResourceRequest *request);
   HRESULT (*add_DOMContentLoaded)(ICoreWebView2_13 *This, ICoreWebView2DOMContentLoadedEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_DOMContentLoaded)(ICoreWebView2_13 *This, EventRegistrationToken token);
-  HRESULT (*get_CookieManager)(ICoreWebView2_13 *This, void **cookieManager);
+  HRESULT (*get_CookieManager)(ICoreWebView2_13 *This, ICoreWebView2CookieManager **cookieManager);
   HRESULT (*get_Environment)(ICoreWebView2_13 *This, ICoreWebView2Environment **environment);
   HRESULT (*TrySuspend)(ICoreWebView2_13 *This, void *handler);
   HRESULT (*Resume)(ICoreWebView2_13 *This);
@@ -706,7 +710,7 @@ typedef struct ICoreWebView2Profile8Vtbl {
   HRESULT (*put_PreferredTrackingPreventionLevel)(ICoreWebView2Profile8 *This, int32_t value);
   HRESULT (*SetPermissionState)(ICoreWebView2Profile8 *This, int32_t PermissionKind, LPCWSTR origin, int32_t State, void *handler);
   HRESULT (*GetNonDefaultPermissionSettings)(ICoreWebView2Profile8 *This, void *handler);
-  HRESULT (*get_CookieManager)(ICoreWebView2Profile8 *This, void **value);
+  HRESULT (*get_CookieManager)(ICoreWebView2Profile8 *This, ICoreWebView2CookieManager **value);
   HRESULT (*get_IsPasswordAutosaveEnabled)(ICoreWebView2Profile8 *This, BOOL *value);
   HRESULT (*put_IsPasswordAutosaveEnabled)(ICoreWebView2Profile8 *This, BOOL value);
   HRESULT (*get_IsGeneralAutofillEnabled)(ICoreWebView2Profile8 *This, BOOL *value);
@@ -802,7 +806,7 @@ typedef struct ICoreWebView2_16Vtbl {
   HRESULT (*NavigateWithWebResourceRequest)(ICoreWebView2_16 *This, ICoreWebView2WebResourceRequest *request);
   HRESULT (*add_DOMContentLoaded)(ICoreWebView2_16 *This, ICoreWebView2DOMContentLoadedEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_DOMContentLoaded)(ICoreWebView2_16 *This, EventRegistrationToken token);
-  HRESULT (*get_CookieManager)(ICoreWebView2_16 *This, void **cookieManager);
+  HRESULT (*get_CookieManager)(ICoreWebView2_16 *This, ICoreWebView2CookieManager **cookieManager);
   HRESULT (*get_Environment)(ICoreWebView2_16 *This, ICoreWebView2Environment **environment);
   HRESULT (*TrySuspend)(ICoreWebView2_16 *This, void *handler);
   HRESULT (*Resume)(ICoreWebView2_16 *This);
@@ -923,7 +927,7 @@ typedef struct ICoreWebView2_28Vtbl {
   HRESULT (*NavigateWithWebResourceRequest)(ICoreWebView2_28 *This, ICoreWebView2WebResourceRequest *request);
   HRESULT (*add_DOMContentLoaded)(ICoreWebView2_28 *This, ICoreWebView2DOMContentLoadedEventHandler *eventHandler, EventRegistrationToken *token);
   HRESULT (*remove_DOMContentLoaded)(ICoreWebView2_28 *This, EventRegistrationToken token);
-  HRESULT (*get_CookieManager)(ICoreWebView2_28 *This, void **cookieManager);
+  HRESULT (*get_CookieManager)(ICoreWebView2_28 *This, ICoreWebView2CookieManager **cookieManager);
   HRESULT (*get_Environment)(ICoreWebView2_28 *This, ICoreWebView2Environment **environment);
   HRESULT (*TrySuspend)(ICoreWebView2_28 *This, void *handler);
   HRESULT (*Resume)(ICoreWebView2_28 *This);
@@ -1066,6 +1070,54 @@ typedef struct ICoreWebView2FindOptionsVtbl {
   HRESULT (*put_SuppressDefaultFindDialog)(ICoreWebView2FindOptions *This, BOOL value);
 } ICoreWebView2FindOptionsVtbl;
 struct ICoreWebView2FindOptions { const ICoreWebView2FindOptionsVtbl *lpVtbl; };
+
+static const IID IID_ICoreWebView2CookieManager = {0x177cd9e7, 0xb6f5, 0x451a, {0x94, 0xa0, 0x5d, 0x7a, 0x3a, 0x4c, 0x41, 0x41}};
+typedef struct ICoreWebView2CookieManagerVtbl {
+  HRESULT (*QueryInterface)(ICoreWebView2CookieManager *This, REFIID riid, void **ppvObject);
+  ULONG (*AddRef)(ICoreWebView2CookieManager *This);
+  ULONG (*Release)(ICoreWebView2CookieManager *This);
+  HRESULT (*CreateCookie)(ICoreWebView2CookieManager *This, LPCWSTR name, LPCWSTR value, LPCWSTR domain, LPCWSTR path, ICoreWebView2Cookie **cookie);
+  HRESULT (*CopyCookie)(ICoreWebView2CookieManager *This, ICoreWebView2Cookie *cookieParam, ICoreWebView2Cookie **cookie);
+  HRESULT (*GetCookies)(ICoreWebView2CookieManager *This, LPCWSTR uri, ICoreWebView2GetCookiesCompletedHandler *handler);
+  HRESULT (*AddOrUpdateCookie)(ICoreWebView2CookieManager *This, ICoreWebView2Cookie *cookie);
+  HRESULT (*DeleteCookie)(ICoreWebView2CookieManager *This, ICoreWebView2Cookie *cookie);
+  HRESULT (*DeleteCookies)(ICoreWebView2CookieManager *This, LPCWSTR name, LPCWSTR uri);
+  HRESULT (*DeleteCookiesWithDomainAndPath)(ICoreWebView2CookieManager *This, LPCWSTR name, LPCWSTR domain, LPCWSTR path);
+  HRESULT (*DeleteAllCookies)(ICoreWebView2CookieManager *This);
+} ICoreWebView2CookieManagerVtbl;
+struct ICoreWebView2CookieManager { const ICoreWebView2CookieManagerVtbl *lpVtbl; };
+
+static const IID IID_ICoreWebView2CookieList = {0xf7f6f714, 0x5d2a, 0x43c6, {0x95, 0x03, 0x34, 0x6e, 0xce, 0x02, 0xd1, 0x86}};
+typedef struct ICoreWebView2CookieListVtbl {
+  HRESULT (*QueryInterface)(ICoreWebView2CookieList *This, REFIID riid, void **ppvObject);
+  ULONG (*AddRef)(ICoreWebView2CookieList *This);
+  ULONG (*Release)(ICoreWebView2CookieList *This);
+  HRESULT (*get_Count)(ICoreWebView2CookieList *This, UINT32 *value);
+  HRESULT (*GetValueAtIndex)(ICoreWebView2CookieList *This, UINT32 index, ICoreWebView2Cookie **value);
+} ICoreWebView2CookieListVtbl;
+struct ICoreWebView2CookieList { const ICoreWebView2CookieListVtbl *lpVtbl; };
+
+static const IID IID_ICoreWebView2Cookie = {0xad26d6be, 0x1486, 0x43e6, {0xbf, 0x87, 0xa2, 0x03, 0x40, 0x06, 0xca, 0x21}};
+typedef struct ICoreWebView2CookieVtbl {
+  HRESULT (*QueryInterface)(ICoreWebView2Cookie *This, REFIID riid, void **ppvObject);
+  ULONG (*AddRef)(ICoreWebView2Cookie *This);
+  ULONG (*Release)(ICoreWebView2Cookie *This);
+  HRESULT (*get_Name)(ICoreWebView2Cookie *This, LPWSTR *name);
+  HRESULT (*get_Value)(ICoreWebView2Cookie *This, LPWSTR *value);
+  HRESULT (*put_Value)(ICoreWebView2Cookie *This, LPCWSTR value);
+  HRESULT (*get_Domain)(ICoreWebView2Cookie *This, LPWSTR *domain);
+  HRESULT (*get_Path)(ICoreWebView2Cookie *This, LPWSTR *path);
+  HRESULT (*get_Expires)(ICoreWebView2Cookie *This, double *expires);
+  HRESULT (*put_Expires)(ICoreWebView2Cookie *This, double expires);
+  HRESULT (*get_IsHttpOnly)(ICoreWebView2Cookie *This, BOOL *isHttpOnly);
+  HRESULT (*put_IsHttpOnly)(ICoreWebView2Cookie *This, BOOL isHttpOnly);
+  HRESULT (*get_SameSite)(ICoreWebView2Cookie *This, int32_t *sameSite);
+  HRESULT (*put_SameSite)(ICoreWebView2Cookie *This, int32_t sameSite);
+  HRESULT (*get_IsSecure)(ICoreWebView2Cookie *This, BOOL *isSecure);
+  HRESULT (*put_IsSecure)(ICoreWebView2Cookie *This, BOOL isSecure);
+  HRESULT (*get_IsSession)(ICoreWebView2Cookie *This, BOOL *isSession);
+} ICoreWebView2CookieVtbl;
+struct ICoreWebView2Cookie { const ICoreWebView2CookieVtbl *lpVtbl; };
 
 static const IID IID_ICoreWebView2ProfileDeletedEventHandler = {0xdf35055d, 0x772e, 0x4dbe, {0xb7, 0x43, 0x5f, 0xbf, 0x74, 0xa2, 0xb2, 0x58}};
 typedef struct ICoreWebView2ProfileDeletedEventHandlerVtbl {
@@ -1255,3 +1307,12 @@ typedef struct ICoreWebView2FindMatchCountChangedEventHandlerVtbl {
   HRESULT (*Invoke)(ICoreWebView2FindMatchCountChangedEventHandler *This, ICoreWebView2Find *sender, IUnknown *args);
 } ICoreWebView2FindMatchCountChangedEventHandlerVtbl;
 struct ICoreWebView2FindMatchCountChangedEventHandler { const ICoreWebView2FindMatchCountChangedEventHandlerVtbl *lpVtbl; };
+
+static const IID IID_ICoreWebView2GetCookiesCompletedHandler = {0x5a4f5069, 0x5c15, 0x47c3, {0x86, 0x46, 0xf4, 0xde, 0x1c, 0x11, 0x66, 0x70}};
+typedef struct ICoreWebView2GetCookiesCompletedHandlerVtbl {
+  HRESULT (*QueryInterface)(ICoreWebView2GetCookiesCompletedHandler *This, REFIID riid, void **ppvObject);
+  ULONG (*AddRef)(ICoreWebView2GetCookiesCompletedHandler *This);
+  ULONG (*Release)(ICoreWebView2GetCookiesCompletedHandler *This);
+  HRESULT (*Invoke)(ICoreWebView2GetCookiesCompletedHandler *This, HRESULT errorCode, ICoreWebView2CookieList *result);
+} ICoreWebView2GetCookiesCompletedHandlerVtbl;
+struct ICoreWebView2GetCookiesCompletedHandler { const ICoreWebView2GetCookiesCompletedHandlerVtbl *lpVtbl; };

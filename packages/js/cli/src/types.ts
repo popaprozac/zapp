@@ -216,6 +216,7 @@ function tsType(zType: string, path: string, structs: Map<string, Symbol[]>, int
   if (symbol?.kind === "enum") throw fail("can't cross the bridge: derived JSON codecs have no enums yet");
   if (symbol?.kind !== "struct" || !symbol.typeSignature) throw fail("can't cross the bridge; see the wire types in docs/architecture.md#bridge");
   if (symbol.typeSignature.typeParameters.length > 0) throw fail("is a generic struct, which the page's types don't cover yet");
+  if (symbol.typeSignature.fields.some((f) => f.name === "zappBytes")) return "Uint8Array<ArrayBuffer>"; // zapp/bridge's Bytes
   if (!interfaces.has(type)) {
     interfaces.set(type, ""); // reserved first, so a struct that holds itself ends
     const fields = symbol.typeSignature.fields

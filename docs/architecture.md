@@ -26,6 +26,8 @@ packages/
     src/mount.zs       the View trait and WindowTree, a window's mounted views
     src/navigation.zs  where a page may go: PageRules, and onNavigate's types
     src/requests.zs    what a page asks of the app's onRequest, and its answers
+    src/web.zs         a page's requests to other sites, which the app makes
+    src/cookies.zs     a web site's cookies, and a browser's rules for them
     src/macos/         the macOS backend
     src/shared/        what the Windows and Linux backends have in common
     src/linux/         the Linux backend's own part, not complete yet
@@ -141,7 +143,7 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 | Windows: size and limits, position, title, state, full screen, always on top, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Table`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars | |
-| `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, zoom, scripts, find, print, PDF, muting, reload, `onLoad`, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
+| `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, cookies, zoom, scripts, find, print, PDF, muting, dev tools, requests to other sites, reload, `onLoad`, `onProcessEnded`, dragging the window by its page, and web and mail links in the browser | A right-click menu without Back and Reload, a page inside a popover or sheet |
 | The menu bar, context menus, menus a page shows, the tray with its menu and panel, and a badge, a progress bar and items in the menu on the app's taskbar button (`app.dock`) | |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, text, files and images on the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), opening at log-in (`zapp/login`), one running copy of an app, asking its windows before the user logs out, sleep and wake, and updates (`zapp/updates`) | |
@@ -156,7 +158,9 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   and `words.zs` are Windows' part of `src/shared/system.zs`.
 - `pages.zs` is WebView2's part, in Z: it opens each page, answers its events
   and requests, and runs its scripts. `updates.zs` downloads, checks and
-  prepares an update. `secrets.zs` keeps the secrets' files, which `secrets.h`
+  prepares an update. `web.zs` makes a page's requests to other sites with
+  WinHTTP, which tells how each goes on a thread of its own; `trips.h` passes
+  that to the main one. `secrets.zs` keeps the secrets' files, which `secrets.h`
   has Windows encrypt: the struct that takes holds a pointer, which Z can't fill in yet.
   `login.zs` opens the app at log-in; `login.h` reads the registry for it.
   `resize.zs` decides where a dragged window edge goes, and
@@ -315,7 +319,7 @@ opens in the screen's top left corner.
 | Windows: size and smallest size, title, state, full screen, title-bar buttons, a title bar drawn by the page or none, close requests, shortcuts, displays | Placing or centering a window, and a largest size: Wayland and GTK have neither |
 | Every view and control, with its box, size, tint and animations; `Split`, `List`, `Table`, `Tabs`, `NavigationStack`, `Sidebar`, `Inspector`, popovers and sheets | |
 | Toolbars, in the title bar | |
-| `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, zoom, scripts, find, print, PDF, muting, reload, `onLoad`, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
+| `WebView` with an app's page or a web site, its bridge, `onNavigate`, `onRequest`, storage, cookies, zoom, scripts, find, print, PDF, muting, dev tools, requests to other sites, reload, `onLoad`, downloads, dragging the window by its page, and web and mail links in the browser | Turning pinch zoom off |
 | The menu bar, behind a button in the title bar; context menus, menus a page shows, the tray with its menu and panel, and a badge, a progress bar and items in the menu on the app's icon in Ubuntu's dock (`app.dock`) | Those three in GNOME's own dash, which has none |
 | File and message dialogs, a page's `alert()`, `confirm()` and `prompt()`, text, files and images on the clipboard, `zapp/shell`, light and dark mode | |
 | Notifications, global shortcuts, links (`app.urlSchemes`), files (`app.fileTypes`), recent files, settings and windows that last, secrets (`zapp/secrets`), opening at log-in (`zapp/login`), one running copy of an app, asking its windows before the user logs out, and sleep and wake | |
@@ -331,6 +335,7 @@ opens in the screen's top left corner.
   `session.zs` logging out, `sleep.zs` sleeping and waking, `secrets.zs` the keyring,
   `login.zs` opening the app at log-in,
   `answers.zs` what a page's requests get, from the app's files or a dev server,
+  `web.zs` its requests to other sites, by libsoup,
   and `app.zs` the app's id, link schemes, name and folder.
   `native.zs` exports what `src/shared/native.h` lists. `look.zs`, `notice.zs`,
   `page.zs` and `words.zs` are Linux's part of `src/shared/system.zs`.
@@ -2394,6 +2399,28 @@ opens in the screen's top left corner.
 - `muted: () => boolean` silences a page, which goes on playing. On a Mac only a
   private API does that: it's heard until the app calls `allowPageMuting()` from
   `zapp/private`.
+- `ref.cookies(url)` gives the cookies a request to that address carries, those
+  hidden from scripts (`httpOnly`) too; `setCookie(url, cookie)` sets one, and
+  `deleteCookie(url, name)` is done once it's gone. They work on the WebView's
+  `storage`, so WebViews with the same one share cookies, and throw `CookieError`
+  when no page is showing or a browser wouldn't take the cookie.
+
+  ```z
+  const session = Cookie({ name: "session", value: token, secure: true, httpOnly: true, maxAge: Option.some(3600) });
+  try await page.setCookie("https://example.com", session);
+  const kept = try await page.cookies("https://example.com");
+  ```
+
+  Without a `domain` a cookie is for the address's own host; with
+  `"example.com"`, for the sites under it too. `maxAge` is in seconds; without one
+  it lasts until the app quits. Only http and https addresses count, so not the
+  app's own pages at `zapp://app`. Nothing tells of a change: WebView2 has no such
+  event.
+- `ref.openDevTools()` shows the browser's dev tools: in their own window on macOS
+  and Windows, and on Linux inside the page where it has the room, which WebKitGTK
+  decides. In a release build the WebView must be `inspectable`, else it does
+  nothing and says so in the console; on a Mac the app must also call
+  `allowPageDevTools()` from `zapp/private`.
 - Dev mode is any build without `--release`, `z test` included. Every
   WebView is inspectable, its page menu keeps Reload, and it adds WebKit's
   Inspect Element (the private `developerExtrasEnabled` preference). A
@@ -2966,6 +2993,19 @@ WebView({
 - WebViews share state and messages through native: give two bridges the same
   signal or channel. Same-origin browser APIs (BroadcastChannel, storage) also
   work, outside the bridge.
+- `Bytes` carries a file, a picture or a sound: anywhere a value goes, as a
+  command's input or result, a field of a struct, a signal or a message. The page
+  has it as a `Uint8Array`.
+
+  ```z
+  function thumbnail(in picture: Bytes): Bytes throws String {
+    const small = try shrink(picture.toArray());
+    return Bytes.from(in small);
+  }
+  ```
+
+  It crosses as base64 text, so a third longer: about 6 MB fits in a message.
+  For more, a page asks `onRequest`, or sends it a body.
 - Wire: JSON text. A page message goes through
   `webkit.messageHandlers.zapp` as a header line, then a body:
   `{"kind":"set","name":"title","seq":3}` then `{"value":"Draft"}`. Kinds are
@@ -2976,7 +3016,9 @@ WebView({
   crosses to native once. Native answers once per tick, after the
   flush and layout, with one `evaluateJavaScript` batch of patches, command
   results, channel messages, and errors. Signal values and command inputs and
-  results travel as `{"value": ...}`; channel messages travel bare. A value
+  results travel as `{"value": ...}`; channel messages travel bare. `Bytes` are
+  `{"zappBytes":"<base64>"}`, and a batch that may hold some says `"bytes":true`, so
+  the page looks for them only then. A value
   that loads travels as `{"value": ...}` once ready, `{"loading":true}`, or
   `{"failed":"why"}`, and the snapshot marks its signal `"loads":true`.
 - Snapshot: a document-start script in the main frame defines
@@ -2992,7 +3034,8 @@ WebView({
 - Security: messages count only from the main frame on `zapp://app`, or on a web
   site's own origin (iframes there are refused). Names are checked against the
   bridge, access per entry; values decode strictly with Z's derived codecs;
-  messages over 8 MiB are dropped. Pages have no OS API of their own, only the bridge's entries.
+  a call over 8 MiB is refused with `too-large`, and any other message that long is
+  dropped, with a line in the page's console. Pages have no OS API of their own, only the bridge's entries.
 - `zapp dev` and `zapp build` write the page's types to `zapp.gen.d.ts` at
   the app's root, from `z metadata` on the app. It adds an entry to
   `@zapp/client`'s `Bridges` for each `Bridge({ name: "...", ... })`, so
@@ -3032,6 +3075,7 @@ Values on the wire (Z's derived JSON codecs):
 | `String`, `boolean` | string, boolean |
 | `i8`–`i32`, `u8`–`u32`, `f64` | number |
 | `Array<T>` | array |
+| `Bytes` (from `zapp/bridge`) | `Uint8Array` |
 | `Option<T>` | the value, or `null` |
 | `Nothing` (from `zapp/bridge`) | `{}`: a command with no input or result |
 | `enum` | not yet: derived codecs have no enums |
@@ -3048,7 +3092,7 @@ JS contract (`@zapp/client`):
   only for writable signals.
 - A command is `(input, { signal }) => Promise<O>`. It rejects with
   `CommandError`, whose `error` is the command's typed error, or with
-  `BridgeError` (`bad-input`, `unknown`, `encode`, `cancelled`). Aborting
+  `BridgeError` (`bad-input`, `too-large`, `unknown`, `encode`, `cancelled`). Aborting
   rejects at once with `cancelled` and cancels a task command where it
   waits; a sync command has already run.
 - A channel has `listen(listener)`, which returns an unsubscribe function, and
@@ -3361,6 +3405,36 @@ only through grants (below).
   Zapp's icons, tooltips, and disabled items. It opens at the mouse, or at a
   point in the page under the mouse, and answers with the chosen item's id until
   the menu closes. The page runs that item's callback.
+- `webFetch(origins)` lets a page ask other sites through the app, which a site
+  needn't allow (CORS), with a `fetch` that works as the browser's:
+
+  ```z
+  commands: Array<BridgeCommand>(webFetch(Array<String>("https://api.example.com"))),
+  ```
+
+  ```js
+  import { fetch } from "@zapp/client/web";
+
+  const response = await fetch("https://api.example.com/items", { headers: { Authorization: key } });
+  for await (const piece of response.body) show(piece);
+  ```
+
+  - The list has whole origins, or `"https://*"` for any https site. Only https
+    counts, and http on this computer. Each redirect is checked against it, and
+    one that leaves the origin loses `Authorization` and `Cookie`. An address that
+    isn't on the list, or that nothing answers, rejects with a `TypeError`.
+  - It sends and keeps no cookies, has no cache, and says no `Origin`. Headers a
+    browser won't let a page set, such as `Cookie`, do go; `Host` and the
+    connection's own don't. `response.statusText` is empty, as with HTTP/2.
+  - Bodies go over the bridge in pieces, both ways. An answer shows as it comes, so
+    server-sent events work, and a page that reads slowly has the server wait, with
+    a few MB read ahead. A request's body is in the app's memory until it has
+    all come from the page.
+  - Aborting, dropping the response, and leaving the page all end the request.
+  - On a Mac the first bytes of a short `text/plain` answer wait, unless the server
+    sends `X-Content-Type-Options: nosniff`, and an HTTP/1.1 answer in chunks that
+    breaks off ends as if it were whole: macOS reports nothing. Anywhere else an
+    answer that breaks off rejects.
 - The page calls them through `@zapp/client/clipboard` (`readText`,
   `writeText`), `@zapp/client/shell` (`openURL`), `@zapp/client/dialog`
   (`openFile`, `openFiles`, `openDirectory`, `saveFile`, `message`),
@@ -3388,7 +3462,7 @@ only through grants (below).
   returns a promise; dialogs resolve to `null` when the user cancels. A call
   the bridge doesn't grant rejects with `BridgeError` code `absent`, and a
   refused one with `CommandError`.
-- `packages/zapp/tests/{clipboard,shell,dialog,grants,downloads,pageui,printing,find,window,menu}.test.zs`
+- `packages/zapp/tests/{clipboard,shell,dialog,grants,web,cookies,downloads,pageui,printing,find,window,menu}.test.zs`
   use `@thread(main)` tests, and `navigation.test.zs` tests the policy
   without WebKit. None touch the user's clipboard, open an app, show a panel, or
   show a window, and menus are built without being installed; downloads
@@ -3422,15 +3496,16 @@ These are off until the app turns them on:
 |---|---|---|---|---|
 | `drawsBackground`, a key of `WKWebView` | macOS | A page's `background`: WebKit paints white where a page paints nothing, and has no public way not to | `allowSeeThroughPages()`, before the first window | Such a page is white again |
 | `pageMuted`, a key of `WKWebView` | macOS | A page's `muted`: in public WebKit can only pause what a page plays | `allowPageMuting()`, before the first window | The page is heard |
+| `_inspector`, a key of `WKWebView`, its `show`, and `developerExtrasEnabled`, a WebKit preference | macOS | `openDevTools()` in a released app: in public only Safari can attach to a page | `allowPageDevTools()`, before the first window | `openDevTools()` does nothing. Without the preference the app stops at its first page |
 
 A development build prints a line when a page has a `background`, or is `muted`,
-and the app hasn't called the function.
+and the app hasn't called the function. It opens the dev tools without.
 
 These are on:
 
 | API | Platform | What for | In which apps | If it goes |
 |---|---|---|---|---|
-| `developerExtrasEnabled`, a WebKit preference | macOS | Inspect Element in a page's menu | development builds only, so none a store sees | A development build stops at its first page |
+| `_inspector` and `developerExtrasEnabled`, as above | macOS | Inspect Element in a page's menu, and `openDevTools()` | development builds only, so none a store sees | A development build stops at its first page |
 | `uxtheme`'s function number 135 | Windows | Dark menus | apps with `"winui": "none"` | The menus are light |
 | `StartupApproved`, a registry key | Windows | Reading whether the user turned off opening at log-in | apps that call `openAtLogin()` | The signal is true though the user said no |
 

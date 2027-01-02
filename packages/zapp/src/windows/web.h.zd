@@ -1,0 +1,38 @@
+// What the headers can't say: which handles the caller closes and how, which
+// arguments are always the same, and which bytes go with which length.
+declare module "web.h" {
+  export function WinHttpOpen(agent: null, access: _, proxy: null, bypass: null, flags: _): _ | null {
+    deinit WinHttpCloseHandle;
+  }
+  export function WinHttpConnect(in session: _, in server: _, port: _, reserved: _ { fixed 0; }): _ | null {
+    deinit WinHttpCloseHandle;
+  }
+  export function WinHttpOpenRequest(in connection: _, in verb: _, in object: _, version: null, referrer: null, types: null, flags: _): _ | null {
+    deinit WinHttpCloseHandle;
+  }
+  export function WinHttpSetTimeouts(in handle: _, resolve: _, connect: _, send: _, receive: _): _;
+  export function WinHttpAddRequestHeaders(in request: _, in headers: _, length: _, modifiers: _): _;
+  export function WinHttpReceiveResponse(in request: _, reserved: null): _;
+
+  export function win_http_status(in request: _): _;
+  export function win_http_set(in handle: _, option: _, value: _): _;
+  export function win_http_headers(in request: _): _ {
+    borrowed;
+  }
+  export function win_trip_listen(in request: _, move heard: _, data: _, release: _): _ {
+    callback heard {
+      context data;
+      deinit release;
+      invoked repeatedly;
+      thread caller;
+    }
+  }
+  export function win_trip_send(in request: _, in body: _, size: _): _ {
+    project bytes: Slice<u8> { data body; length size; }
+  }
+  export function win_trip_wait(in request: _): _;
+  export function win_trip_read(in request: _, size: _): _;
+  export function win_trip_take(in request: _, inout into: _, size: _): _ {
+    project inout room: Slice<u8> { data into; length size; }
+  }
+}

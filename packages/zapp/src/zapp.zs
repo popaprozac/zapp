@@ -120,6 +120,7 @@ export {
   WindowsMaterial,
 } from "./host.zs";
 export { Key } from "./menu.zs";   // a KeyPress's; zapp/menu has it for shortcuts
+export { Cookie, CookieError, SameSite } from "./cookies.zs";
 export { NavigationPolicy, NavigationRequest } from "./navigation.zs";
 export { PageHeader, PageRequest, PageResponse } from "./requests.zs";
 export { Controls, Theme } from "./theme.zs";
