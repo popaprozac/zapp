@@ -9,6 +9,7 @@ import { delay } from "std/time";
 import { Position, Size } from "layout";
 import { AsyncMemo, NotReady, Signal } from "signals";
 import { Rgb, WebViewRef, memo, setting, signal } from "zapp";
+import { Database } from "zapp/database";
 import { WindowRef } from "zapp/window";
 import { primaryScreen } from "zapp/screen";
 
@@ -16,6 +17,7 @@ export class AppState {
   count: Signal<i32>;
   note: Signal<String>;
   submits: Signal<i32>;
+  notes: Database;              // the Database topic's
   // The sidebar's selection, and the topic it shows: a click on an empty spot
   // selects nothing, and the topic stays.
   picked: Signal<Option<String>>;
@@ -53,13 +55,14 @@ export class AppState {
   themed: Signal<boolean>;      // whether Zapp draws the controls, in the theme's look
 
   // Call it once, after App.create().
-  static function create(): AppState {
+  static function create(notes: Database): AppState {
     const picked = signal(Option<String>.some("Overview"));
     const person = signal("Ada");
     return new AppState({
       count: signal(i32(0)),
       note: signal(""),
       submits: signal(i32(0)),
+      notes: notes,
       picked: picked,
       topic: signal(move (in previous: Option<String>): String => picked.get() ?? copy previous ?? "Overview"),
       person: person,

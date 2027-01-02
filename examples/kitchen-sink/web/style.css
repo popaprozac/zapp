@@ -125,10 +125,29 @@ output {
   overflow-wrap: anywhere;
 }
 
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+}
+
+li label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
 pre {
   margin: 0;
   overflow-x: auto;
   font: 11px/1.5 ui-monospace, monospace;
+}
+
+#rows {
+  white-space: pre-wrap;
 }
 
 .chip {
@@ -165,6 +184,12 @@ input {
   border-radius: 6px;
   background: var(--field);
   box-shadow: none;
+}
+
+input[type="checkbox"] {
+  flex: none;
+  min-width: 0;
+  accent-color: var(--accent);
 }
 
 input[type="file"] {

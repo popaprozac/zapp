@@ -6,10 +6,13 @@
 import { thread } from "std/thread";
 import { BridgeCommand, Caller, Nothing } from "./bridge.zs";
 import { ClipboardError, readText, writeText } from "./clipboard.zs";
+import { Database } from "./database.zs";
 import { MessageOptions, OpenDialogOptions, SaveDialogOptions, messageOn, openDirectoryOn, openFileOn, openFilesOn, saveFileOn } from "./dialog.zs";
 import { Notification, NotificationError, notify, removeNotification } from "./notification.zs";
 import { PagePopup, WebEvent, WebRequest, WebTask } from "./platform.zs";
 import { ShellError, openURL } from "./shell.zs";
+import { Asker } from "./sql.zs";
+import { databaseCommand } from "./statements.zs";
 import { platform } from "./target.zs";
 import { webCommand } from "./web.zs";
 import { openPublished } from "./window.zs";
@@ -137,6 +140,21 @@ export function windowOpen(names: Array<String>): BridgeCommand {
 @thread(main)
 export function webFetch(origins: Array<String>): BridgeCommand {
   return webCommand(in origins, move (in request: WebRequest, heard: @thread(main) (event: WebEvent) => void): WebTask throws String => try platform().startRequest(in request, heard));
+}
+
+// SQL from the page that reads `db`: @zapp/client/database's query, rows and
+// live. The page may ask for any of what's in it, and so may a script the page
+// shouldn't have run; a command that does one thing gives away less.
+@thread(main)
+export function databaseQuery(db: Database): BridgeCommand {
+  return databaseCommand("query", db, Asker.reader);
+}
+
+// The same, and it may add, change and delete rows too: run and batch. Not the
+// tables, which the app's steps make.
+@thread(main)
+export function databaseRun(db: Database): BridgeCommand {
+  return databaseCommand("run", db, Asker.writer);
 }
 
 // A native menu the page describes, in the calling page's window, at the

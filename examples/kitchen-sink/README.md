@@ -12,7 +12,8 @@ git ignores.
 - `components/` has the views those use as tags, beside Zapp's own from
   `zapp/components` (`<Card>`, `<FormRow>`).
 - `web/` is the page, with a `<section>` for each of its cards.
-- `state.zs` is plain Z for the state the whole app shares.
+- `state.zs` is plain Z for the state the whole app shares, and `notes.zs` for the
+  Database topic's notes.
 - `answers.zs` has what Z answers the page's requests with.
 - `themes.zs` has the looks the Themes topic offers, and gives the page the same
   colors as CSS variables.
@@ -90,6 +91,11 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   the page, the same dialogs as sheets, the browser's own, and downloads. A
   `.sink` note picked in one of Z's opens in its window. The page only gets the
   path: a page that may open that window could show any file in it.
+- **Database**: notes in `notes.db`, in the app's own folder. The list is a live
+  query, so what either half adds, ticks or deletes shows in both. Add three
+  runs in a transaction; Fail on the third adds two and then one with no title,
+  and none stay. Count runs a slow query on a thread of its own. The page runs any
+  SQL you type, and its `databaseRun` refuses `drop table`.
 - **Notifications**: Notify posts one with Mark Done, Reply (a text field) and
   Delete (in red), and Remove Last takes the newest away. The card below, and
   the bar, show the last one clicked with its button and text, also one

@@ -1,6 +1,7 @@
 import { BridgeError, CommandError, connect } from "@zapp/client";
 import { readText, writeText } from "@zapp/client/clipboard";
 import { console as appConsole } from "@zapp/client/console";
+import { database } from "@zapp/client/database";
 import { message, openDirectory, openFile, openFiles, saveFile } from "@zapp/client/dialog";
 import { showContextMenu } from "@zapp/client/menu";
 import { notify, removeNotification } from "@zapp/client/notification";
@@ -239,6 +240,47 @@ for (const [id, ask] of [["browser-fetch", fetch], ["zapp-fetch", zappFetch]]) {
     } catch (error) {
       $("fetched").textContent = String(error);
     }
+  };
+}
+
+const notes = database("notes");
+// The latest rows, or why there are none.
+const shownNotes = notes.live("select id, title, done from notes order by id desc");
+shownNotes.subscribe(async (load) => {
+  const rows = await load.catch((error) => log(`live notes → ${error.message}`));
+  if (!rows || shownNotes.get() !== load) return;
+  $("notes").replaceChildren(...rows.map(({ id, title, done }) => {
+    const label = document.createElement("label");
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: done });
+    box.onchange = call("update", () => notes.run("update notes set done = ? where id = ?", [box.checked, id]));
+    label.append(box, title);
+    const item = document.createElement("li");
+    item.append(label);
+    return item;
+  }));
+});
+$("new-note").onsubmit = (event) => {
+  event.preventDefault();
+  const title = $("note-title").value;
+  if (title) call("insert", () => notes.run("insert into notes (title) values (?)", [title]))();
+  $("note-title").value = "";
+};
+const runSQL = async () => {
+  try {
+    const rows = await notes.query($("sql").value);
+    $("rows").textContent = rows.length ? rows.map((row) => JSON.stringify(row)).join("\n") : "Done, with no rows to show";
+  } catch (error) {
+    $("rows").textContent = error.message;
+  }
+};
+$("sql-form").onsubmit = (event) => {
+  event.preventDefault();
+  runSQL();
+};
+for (const button of document.querySelectorAll(".try")) {
+  button.onclick = () => {
+    $("sql").value = button.textContent;
+    runSQL();
   };
 }
 

@@ -196,6 +196,29 @@ toasts.show("Saved")</pre>
       <p>An error the page doesn't catch goes to the app's log by itself.</p>
     </section>
 
+    <section data-topic="Database">
+      <h2>The same notes</h2>
+      <form id="new-note" class="row">
+        <input id="note-title" placeholder="A new note" aria-label="New note">
+        <button>Add</button>
+      </form>
+      <ul id="notes"></ul>
+      <p>A live query of the page's. It hears of the native half's changes too.</p>
+    </section>
+    <section data-topic="Database">
+      <h2>SQL from the page</h2>
+      <form id="sql-form" class="row">
+        <input id="sql" aria-label="SQL" spellcheck="false" autocapitalize="off" value="select done, count(*) as notes from notes group by done">
+        <button>Run</button>
+      </form>
+      <div class="row">
+        <button class="try">update notes set done = true</button>
+        <button class="try">drop table notes</button>
+      </div>
+      <pre id="rows"></pre>
+      <p>Its bridge has <code>databaseRun(notes)</code>: it may read and change rows, and Z refuses the rest.</p>
+    </section>
+
     <section data-topic="Web View">
       <h2>Storage</h2>
       <div id="visits" class="value"></div>

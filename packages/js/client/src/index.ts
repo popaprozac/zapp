@@ -132,7 +132,8 @@ const prototype = Uint8Array.prototype as unknown as { toJSON?: unknown };
 
 // JSON text, with each Uint8Array's bytes in it. Only while this runs does
 // one have a toJSON: a replacer function would cost four times the whole.
-function encode(value: unknown): string {
+// @internal: for the platform modules.
+export function encode(value: unknown): string {
   const own = prototype.toJSON;
   prototype.toJSON = function (this: Uint8Array) {
     return { zappBytes: toBase64(this) };
@@ -342,7 +343,8 @@ class Mirror extends Source {
 }
 
 // One loading value's page copy: its value is a promise for the current load.
-class AsyncMirror extends Source {
+// @internal: for the platform modules.
+export class AsyncMirror extends Source {
   private settle: ((load: Wire) => void) | undefined;   // while the promise is pending
   private snapshot: string | undefined;
 

@@ -15,6 +15,7 @@
       "./components": "src/components.zs",
       "./console": "src/console.zs",
       "./crash": "src/crash.zs",
+      "./database": "src/database.zs",
       "./dialog": "src/dialog.zs",
       "./files": "src/files.zs",
       "./grants": "src/grants.zs",
@@ -31,8 +32,8 @@
     },
     "native": {
       "platforms": {
-        "linux": { "link": { "libraries": ["m"] }, "pkgConfig": ["gtk4", "libadwaita-1", "libsecret-1", "webkitgtk-6.0"] },
-        "macos": { "link": { "frameworks": ["AppKit", "Carbon", "CoreText", "QuartzCore", "Security", "ServiceManagement", "UniformTypeIdentifiers", "UserNotifications", "WebKit"], "libraries": ["compression"] } },
+        "linux": { "link": { "libraries": ["m", "sqlite3"] }, "pkgConfig": ["gtk4", "libadwaita-1", "libsecret-1", "webkitgtk-6.0"] },
+        "macos": { "link": { "frameworks": ["AppKit", "Carbon", "CoreText", "QuartzCore", "Security", "ServiceManagement", "UniformTypeIdentifiers", "UserNotifications", "WebKit"], "libraries": ["compression", "sqlite3"] } },
         "windows": { "link": { "libraries": ["advapi32", "bcrypt", "cabinet", "crypt32", "dcomp", "dwmapi", "gdi32", "ole32", "shcore", "shell32", "shlwapi", "user32", "uuid", "winhttp"] } }
       }
     }

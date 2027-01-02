@@ -1,0 +1,110 @@
+@thread(main);
+
+import { Align, Insets, Length } from "layout";
+import { Button, Color, Column, Icon, Image, ImageSource, List, Pressable, Progress, ProgressKind, Row, Show, Text, TextField, View, schedule, signal } from "zapp";
+import console from "zapp/console";
+import { Database, DatabaseError } from "zapp/database";
+import { Card } from "zapp/components";
+import { Signal } from "signals";
+import { Topic } from "../components/topic.zs";
+import { Note, addNote, addThree, allNotes, countSlowly, deleteNote, openCount, toggleNote } from "../notes.zs";
+import { state } from "../state.zs";
+
+export function databaseTopic(): View {
+  const db = state.get().notes;
+  const all = allNotes(db);
+  const open = openCount(db);
+  const draft = signal("");
+  const said = signal("Each is a transaction.");
+  const counting = signal(false);
+  const counted = signal("The window goes on while it runs.");
+  const add: @thread(main) () => void = move (): void => {
+    if (draft.get() == "") return;
+    logged(attempt addNote(db, draft.get()));
+    draft.set("");
+  };
+  return (
+    <Topic title="Database">
+      <Card title="Notes" detail="Rows in notes.db, in the app's own folder. Two live queries show them, and the page has its own.">
+        <Row width={Length.grow(1)} gap={8} alignY={Align.center}>
+          <TextField value={draft} label="New note" placeholder="A new note" onSubmit={add()} width={Length.grow(1)} />
+          <Button onPress={add()}>Add</Button>
+        </Row>
+        <List<Note> items={try all.get()} key={(in note) => `${note.id}`} rowHeight={32} width={Length.grow(1)} height={Length.fixed(192)}>
+          {note => noteRow(note, db)}
+        </List>
+        <Text color={Color.secondaryLabel}>{`${try open.get()} to do`}</Text>
+      </Card>
+      <Card title="All or none" detail={said.get()}>
+        <Row gap={8}>
+          <Button onPress={three(db, "Jam", said)}>Add three</Button>
+          <Button onPress={three(db, "", said)}>Fail on the third</Button>
+        </Row>
+      </Card>
+      <Card title="A slow query" detail="Over ten million rows, on a thread of its own.">
+        <Row gap={8} alignY={Align.center}>
+          <Button onPress={count(db, counting, counted)} enabled={!counting.get()}>Count</Button>
+          <Show when={counting.get()}>
+            <Progress kind={ProgressKind.spinner} />
+          </Show>
+          <Text>{counted.get()}</Text>
+        </Row>
+      </Card>
+    </Topic>
+  );
+}
+
+// The row's note, as the database has it: what a press changes comes back
+// through the live query.
+function noteRow(note: @thread(main) () => Note, db: Database): View {
+  const first = note();
+  const id = first.id;   // the row's key, so it never changes
+  const isDone = @thread(main) move (): boolean => {
+    const { done } = note();
+    return done;
+  };
+  return (
+    <Row padding={Insets.axes(10, 4)} gap={8} width={Length.grow(1)} alignY={Align.center}>
+      <Pressable onPress={logged(attempt toggleNote(db, id))} label="Done">
+        {state => <Text color={isDone() ? Color.accent : Color.secondaryLabel}>{isDone() ? "●" : "○"}</Text>}
+      </Pressable>
+      <Text
+        lines={1}
+        width={Length.grow(1)}
+        color={isDone() ? Color.secondaryLabel : Color.label}
+        value={(): String => {
+          const { title } = note();
+          return title;
+        }}
+      />
+      <Pressable onPress={logged(attempt deleteNote(db, id))} label="Delete" tooltip="Delete this note">
+        {state => <Image source={ImageSource.icon(Icon.trash)} color={Color.secondaryLabel} />}
+      </Pressable>
+    </Row>
+  );
+}
+
+function three(db: Database, last: String, said: Signal<String>): void {
+  match (attempt addThree(db, last)) {
+    success => said.set("Added all three.");
+    failure(problem) => said.set(`Added none: ${problem.message}.`);
+  }
+}
+
+function logged(ran: Result<void, DatabaseError>): void {
+  match (ran) {
+    success => {}
+    failure(problem) => console.error(problem.message);
+  }
+}
+
+function count(db: Database, counting: Signal<boolean>, counted: Signal<String>): void {
+  counting.set(true);
+  schedule(async move (): void => {
+    match (attempt await countSlowly(db)) {
+      success(found) => counted.set(`${found} of them divide by 7.`);
+      failure(problem) => counted.set(copy problem.message);
+    }
+    counting.set(false);
+  });
+}

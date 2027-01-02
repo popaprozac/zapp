@@ -22,6 +22,7 @@ await writeText("Hello");            // the bridge must grant clipboardWriteText
 | `@zapp/client/clipboard`, `/dialog`, `/shell` | Granted clipboard, dialog, and link calls |
 | `@zapp/client/window` | Granted window actions and `data-zapp-drag` title-bar regions |
 | `@zapp/client/web` | `fetch`: a request to another site, made by the app, for the sites the bridge lists |
+| `@zapp/client/database` | `database(name)`: SQL in a database the app opened and the bridge grants, with `query`, `rows`, `run`, `batch` and `live` |
 | `@zapp/client/console` | `console`: writes to the dev tools and to the app's log. An error the page doesn't catch goes to the log without it |
 | `@zapp/client/menu` | Native pop-up menus from the page |
 | `@zapp/client/notification` | `notify`: a granted notification in the system's notification center |
