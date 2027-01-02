@@ -21,6 +21,7 @@ import { Find } from "./find.zs";
 import { Folder } from "./folder.zs";
 import { Jump } from "./jump.zs";
 import { spring } from "./look.zs";
+import { Done, Job, Left, Listed, Pass, Swap, changesOf, find, run, swapped } from "./replace.zs";
 import { Unsaved, Wanted } from "./scan.zs";
 import { Search } from "./search.zs";
 
@@ -93,11 +94,12 @@ export struct Edit {
   changes: Array<Change>;
 }
 
-// What another program changed in the file, which the page then shows.
+// What another program changed in the file, or the replacing in the whole folder.
+// The page then shows it.
 export struct Rewrite {
   file: i32;
   turn: i32;
-  change: Change;
+  changes: Array<Change>;
 }
 
 // The open files, for the next start. The last three are the second side's.
@@ -244,6 +246,7 @@ export class Editors {
   newest: i32;
   made: i32;            // how many sides there have been
   busy: boolean;        // see take()
+  edits: i32;           // how many there have been: see lookSoon()
 
   // `root` and `opened` are the folder's, as Folder.create has them. `kept` may
   // have files from last time, and `divider` is where it was.
@@ -270,7 +273,7 @@ export class Editors {
       window: window, asks: asks, remember: remember, discard: discard, moves: Array<Move>(), clicked: "", page: new WebViewRef(), toasts: toasts, folder: folder,
       finder: Find.create(), search: Search.create(), jump: Jump.create(Size({ width: 1080, height: 720 })), spot: signal(Spot({ file: 0, line: 1, column: 0, length: 0, turn: 0 })),
       orders: new Channel<Order>(), rewrites: new Channel<Rewrite>(),
-      kept: kept, files: files, row: row, at: at, newest: count, made: 2, busy: false,
+      kept: kept, files: files, row: row, at: at, newest: count, made: 2, busy: false, edits: 0,
     });
     if (count > 0) {
       const shown = two && last.onRight ? copy last.rightShown : copy last.shown;
@@ -287,6 +290,7 @@ export class Editors {
     });
     watch(move () => editors.search.wanted(), move (before, now): void => editors.look(now));
     watch(move () => editors.search.shown.get(), move (before, now): void => editors.lookAgain());
+    watch(move () => editors.search.replacement.get(), move (before, now): void => editors.search.forget());
     watch(move () => editors.jump.text.get(), move (before, now): void => editors.jump.look(now, false));
     // It closes when something else gets the keyboard, as by a click on a tab.
     watch(move () => editors.elsewhere(), move (before, now): void => {
@@ -373,10 +377,10 @@ export class Editors {
   }
 
   // Shows the sidebar's search, with what's selected to look for.
-  function startSearch(): void {
+  function startSearch(replacing: boolean): void {
     const { selected } = this.place.get();
     this.folder.focused.set(false);
-    this.search.start(selected);
+    this.search.start(selected, replacing);
   }
 
   // The tree comes back, and the text has the keyboard.
@@ -392,13 +396,13 @@ export class Editors {
 
   // The sidebar's buttons. The tree gets the keyboard if the search had it.
   function showFiles(): void {
-    if (this.search.typing.get() || this.search.focused.get()) this.folder.focused.set(true);
+    if (this.search.typing.get() || this.search.writing.get() || this.search.focused.get()) this.folder.focused.set(true);
     this.search.leave();
   }
 
   function showSearch(): void {
     this.folder.focused.set(false);
-    this.search.start("");
+    this.search.start("", false);
   }
 
   // What the list can run.
@@ -447,7 +451,7 @@ export class Editors {
 
   // Whether the keyboard is in one of the window's other parts, or a sheet.
   private function elsewhere(): boolean {
-    return this.asking.get() || this.typing.get() || this.finder.typing.get() || this.search.typing.get() || this.search.focused.get() || this.folder.focused.get() || this.folder.naming.typing.get();
+    return this.asking.get() || this.typing.get() || this.finder.typing.get() || this.search.typing.get() || this.search.writing.get() || this.search.focused.get() || this.folder.focused.get() || this.folder.naming.typing.get();
   }
 
   // Looks in the folder's files, and in place of those that aren't saved in
@@ -466,8 +470,151 @@ export class Editors {
     if (this.search.shown.get() && wanted.text != "") this.look(wanted);
   }
 
+  // Once the user pauses: the results' places are in the text from before.
+  private function lookSoon(): void {
+    if (!this.search.shown.peek() || this.search.text.peek() == "") return;
+    let editors = this;
+    editors.edits = editors.edits + 1;
+    const edit = editors.edits;
+    schedule(async move (): void => {
+      await delay(300);
+      if (editors.edits == edit) editors.lookAgain();
+    });
+  }
+
+  // Replaces all that's listed in the results.
+  function replaceAll(): void {
+    if (!this.search.canReplace()) return;
+    const editors = this;
+    const job = this.search.job();
+    this.search.busy.set(true);
+    schedule(async move (): void => await editors.rework(copy job, false));
+  }
+
+  function undoReplace(): void {
+    if (this.search.said.peek() == "" || this.search.busy.peek()) return;
+    const editors = this;
+    const job = this.search.takeUndo();
+    this.search.busy.set(true);
+    schedule(async move (): void => await editors.rework(copy job, true));
+  }
+
+  // Replaces in files, or puts them back. One with unsaved changes gets it in its
+  // text here and stays unsaved, and all others get it on the disk.
+  private async function rework(job: Job, undo: boolean): void {
+    const editors = this;
+    const search = this.search;
+    const swap = copy job.swap;
+    schedule(async move (): void => {
+      await delay(200);
+      if (search.busy.peek()) search.slow.set(undo ? "Putting back…" : "Replacing…");
+    });
+    await this.settle();
+    await this.take();
+    let pass = Pass();
+    let onDisk = Job({ swap: copy swap });
+    for (const listed of job.files) {
+      match (this.unsavedAt(listed.path)) {
+        some(file) => this.replaceHere(file, listed, swap, inout pass);
+        none => onDisk.files.push(copy listed);
+      }
+    }
+    for (const done of job.undo) {
+      match (this.unsavedAt(done.path)) {
+        some(file) => this.putBackHere(file, done, swap, inout pass);
+        none => onDisk.undo.push(copy done);
+      }
+    }
+    const worker = thread.spawn(async move (): Pass => await run(onDisk));
+    const { done, left } = await worker;
+    for (const each of done) {
+      pass.done.push(copy each);
+      match (this.find(this.numberAt(each.path))) {
+        some(file) => await this.follows(file, each, swap, undo);
+        none => {}
+      }
+    }
+    for (const each of left) {
+      pass.left.push(copy each);
+    }
+    editors.busy = false;
+    search.busy.set(false);
+    search.slow.set("");
+    this.sayLeft(pass.left);
+    if (!undo) search.replaced(copy pass.done, swap);
+    this.lookAgain();
+  }
+
+  private function unsavedAt(in path: String): Option<File> {
+    return match (this.find(this.numberAt(path))) {
+      some(file) => file.unsaved ? Option.some(file) : Option<File>.none;
+      none => Option<File>.none;
+    };
+  }
+
+  private function replaceHere(file: File, in listed: Listed, in swap: Swap, inout pass: Pass): void {
+    const now = file.document.contents();
+    match (find(now, listed, swap.wanted)) {
+      some(done) => {
+        this.rewriteAt(file, done, swap, false);
+        this.mark(file);
+        pass.done.push(done);
+      }
+      none => pass.left.push(Left({ path: copy listed.path }));
+    }
+  }
+
+  private function putBackHere(file: File, in done: Done, in swap: Swap, inout pass: Pass): void {
+    const after = swapped(done, swap);
+    if (!file.document.matches(after)) {
+      pass.left.push(Left({ path: copy done.path }));
+      return;
+    }
+    this.rewriteAt(file, done, swap, true);
+    this.mark(file);
+    pass.done.push(copy done);
+  }
+
+  // An open file has on the disk what the replacing or its undo wrote.
+  private async function follows(file: File, in done: Done, in swap: Swap, undo: boolean): void {
+    if (!file.read) return;
+    const before = undo ? swapped(done, swap) : copy done.before;
+    if (file.unsaved || !file.document.matches(before)) {
+      await this.rereadFile(file);
+      return;
+    }
+    this.rewriteAt(file, done, swap, undo);
+    file.saved = file.document.contents();
+    this.mark(file);
+  }
+
+  // Each match is a change of its own, so the cursor between two of them stays.
+  private function rewriteAt(file: File, in done: Done, in swap: Swap, undo: boolean): void {
+    let open = file;
+    const changes = changesOf(done, swap, open.document.returns, undo);
+    if (!open.document.change(changes)) return;
+    open.turn = open.turn + 1;
+    this.rewrites.post(Rewrite({ file: open.number, turn: open.turn, changes: changes }));
+  }
+
+  private function sayLeft(in left: Array<Left>): void {
+    let changed = Array<String>();
+    let failed = Array<String>();
+    let problem = "";
+    for (const each of left) {
+      if (each.problem == "") {
+        changed.push(nameOf(each.path));
+        continue;
+      }
+      failed.push(nameOf(each.path));
+      problem = copy each.problem;
+    }
+    if (changed.length > 0) this.toasts.show(`${namesOf(changed)} changed since and stayed as ${changed.length == 1 ? "it is" : "they are"}`);
+    if (failed.length > 0) this.toasts.show(`${namesOf(failed)} can't be changed: ${problem}`);
+  }
+
   // A click on a row of the results, or Return: a file opens or closes there,
-  // and a line shows in its file.
+  // and a match shows in its file.
   function openResult(key: String): void {
     match (this.search.result(key)) {
       some(result) => {
@@ -1032,6 +1179,7 @@ export class Editors {
           return false;
         }
         this.mark(file);
+        this.lookSoon();
         return true;
       }
       none => return true;   // it's closed
@@ -1147,7 +1295,7 @@ export class Editors {
     file.document = next;
     file.saved = now;
     file.turn = file.turn + 1;
-    this.rewrites.post(Rewrite({ file: file.number, turn: file.turn, change: change }));
+    this.rewrites.post(Rewrite({ file: file.number, turn: file.turn, changes: Array<Change>(change) }));
     this.mark(file);
   }
 
@@ -1298,6 +1446,13 @@ export class Editors {
 
 export function trashName(): String {
   return target.windows ? "Recycle Bin" : "Trash";
+}
+
+// Two of the names, and how many more there are.
+function namesOf(in names: Array<String>): String {
+  if (names.length == 1) return `“${names[0]}”`;
+  if (names.length == 2) return `“${names[0]}” and “${names[1]}”`;
+  return `“${names[0]}”, “${names[1]}” and ${names.length - 2} more`;
 }
 
 // A side as it was last time. Its files that aren't open yet join them.

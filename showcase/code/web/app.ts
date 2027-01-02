@@ -253,14 +253,14 @@ zapp.channels.orders.listen(({ name }) => {
   if (shown) orders[name]?.(view);
 });
 
-// Another program wrote the file, and the app has read it again.
-zapp.channels.rewrites.listen(({ file, turn, change }) => {
+// The app changed the file's text by itself, as when another program wrote it.
+zapp.channels.rewrites.listen(({ file, turn, changes }) => {
   const known = files.get(file);
   const length = lengthOf(file);
   // Not on top of an edit the app hasn't taken: it refuses that one, and send() loads it all.
-  if (!known || turn !== known.turn + 1 || change.end > length) return;
+  if (!known || turn !== known.turn + 1 || changes.some((change) => change.end > length)) return;
   known.turn = turn;
-  for (const side of sides) replace(side, file, { from: change.start, to: change.end, insert: change.insert });
+  for (const side of sides) replace(side, file, changes.map(({ start, end, insert }) => ({ from: start, to: end, insert })));
 });
 
 function lengthOf(file: number): number {
