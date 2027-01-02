@@ -216,10 +216,13 @@ class Minimap {
   private tell(): "told" | null {
     const { view } = this;
     const { signals, channels } = zapp;
-    const shows = view.dom.clientWidth >= least;
-    if (signals.edge.get() !== shows) signals.edge.set(shows);
-    if (!shows || !signals.minimap.get()) return null;
     const { state, defaultLineHeight: row, scrollDOM: pane } = view;
+    const wide = view.dom.clientWidth >= least;
+    const bar = pane.offsetWidth - pane.clientWidth;
+    const high = pane.offsetHeight > pane.clientHeight ? pane.clientHeight : 0;
+    const now = signals.edge.get();
+    if (now.wide !== wide || now.bar !== bar || now.high !== high) signals.edge.set({ wide, bar, high });
+    if (!wide || !signals.minimap.get()) return null;
     const { scale, height, offset } = this.place();
     const start = view.documentPadding.top * scale;
     const rows = Math.round(view.lineBlockAt(state.doc.length).bottom / row);

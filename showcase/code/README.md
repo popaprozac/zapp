@@ -183,6 +183,11 @@ itself, as a part of what scrolls.
   1 MB would take too much memory, so parts of it may be without color until they
   have been on the screen.
 - A side narrower than 600 points has no minimap.
+- Where scroll bars take room, as on Windows, the page gives their size in the `edge`
+  signal. The minimap stands left of the one and ends above the other, as a view takes
+  the clicks of all it covers.
+- On Windows and Linux a mouse wheel over the native minimap does nothing: a `Canvas`
+  has no event for it.
 - A `Canvas` makes a color again for each step that has one, so all bars of a color
   are one step. That's seven times as fast as a step for each bar.
 - Every bar starts and ends on a whole pixel of the screen, or it would be a blur on
