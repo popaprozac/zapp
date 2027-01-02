@@ -24,6 +24,50 @@ export function textLook(in font: Font, in color: Color, dark: boolean, in famil
   return `${classes}|${css}color: ${brush(in color, dark)};`;
 }
 
+// A Canvas draws in the desktop's colors: each has a class, for shapes and for
+// text, so canvas.zs can ask a widget what it is now.
+export function inkRules(): String {
+  let rules = "";
+  const all = Array<Color>(Color.label, Color.secondaryLabel, Color.tertiaryLabel, Color.accent, Color.onAccent, Color.background, Color.surface, Color.selection, Color.separator, Color.fill, Color.danger, Color.success, Color.warning, Color.link, Color.clear);
+  for (const color of all) {
+    rules = `${rules}.zapp-ink-${inkOf(in color, false)}{color:${paint(in color, false)};}.zapp-ink-${inkOf(in color, true)}{color:${brush(in color, false)};}`;
+  }
+  return rules;
+}
+
+// The number of its class, or -1 for a color of the app's own.
+export function inkOf(in color: Color, words: boolean): i32 {
+  const which = match (in color) {
+    label => 0;
+    secondaryLabel => 2;
+    tertiaryLabel => 4;
+    accent => 6;
+    onAccent => 8;
+    background => 10;
+    surface => 12;
+    selection => 14;
+    separator => 16;
+    fill => 18;
+    danger => 20;
+    success => 22;
+    warning => 24;
+    link => 26;
+    clear => 28;
+    rgb(value) => -1;
+    adaptive(pair) => -1;
+  };
+  return which >= 0 && words ? which + 1 : which;
+}
+
+// An app's own color as the system is, light or dark.
+export function rgbOf(in color: Color, dark: boolean): Rgb {
+  match (in color) {
+    rgb(value) => return value;
+    adaptive(pair) => return dark ? pair.dark : pair.light;
+    _ => return Rgb({ red: 0, green: 0, blue: 0, alpha: 0 });
+  }
+}
+
 export function buttonLook(kind: ButtonKind, size: ControlSize): String {
   const name = match (kind) {
     standard => "";

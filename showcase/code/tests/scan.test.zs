@@ -2,7 +2,7 @@ import fs from "std/fs";
 import { Mutex } from "std/sync";
 import { expect } from "std/test";
 import { Rule, addRules, isIgnored } from "../ignore.zs";
-import { Newest, Wanted, filesIn, linesWith } from "../scan.zs";
+import { Newest, Wanted, filesIn, limit, matchesIn } from "../scan.zs";
 
 const root = "build/scan-test/harbor";
 
@@ -47,13 +47,13 @@ function ignored(in rules: String, in paths: Array<String>): String {
   return seen;
 }
 
-// What a search shows of each line: its number, column and length, and its text
-// with the match in brackets.
-function lines(in text: String, word: String, matchCase: boolean, wholeWord: boolean): String {
+// What a search shows of each match: its line, column and length, and the line's
+// text with the match in brackets.
+function found(in text: String, word: String, matchCase: boolean, wholeWord: boolean): String {
   const wanted = Wanted({ text: copy word, matchCase: matchCase, wholeWord: wholeWord });
   const bytes = bytesOf(text);
   const looked = bytesOf(word);
-  const all = linesWith("a.ts", bytes, looked, wanted);
+  const all = matchesIn("a.ts", bytes, looked, wanted);
   let seen = "";
   for (const each of all) {
     seen = `${seen}${each.line}:${each.column}+${each.length} ${each.before}[${each.found}]${each.after}\n`;
@@ -70,15 +70,31 @@ test "a .gitignore leaves out what Git would" {
   expect(ignored("*a*a*a*a*a*a*a*a*b\n", Array<String>("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))).toEqual("");   // and doesn't take forever
 }
 
-test "a line shows once, with its first match, in the page's places" {
-  expect(lines("tide\n\tThe Tide, the tide\r\nebb\n", "tide", false, false)).toEqual("1:0+4 [tide]\n2:5+4 The [Tide], the tide\n");
-  expect(lines("Tide tide\n", "tide", true, false)).toEqual("1:5+4 Tide [tide]\n");
-  expect(lines("tides _tide tide2\nhigh-tide\n", "tide", false, true)).toEqual("2:5+4 high-[tide]\n");
-  expect(lines("é🌊 tide", "tide", false, false)).toEqual("1:4+4 é🌊 [tide]\n");   // the wave is two for CodeMirror
-  expect(lines("  const level = harbor.tide;", "tide", false, false)).toEqual("1:23+4 …= harbor.[tide];\n");   // cut at a word
-  expect(lines("  harbor.berths.nearest.tide;", "tide", false, false)).toEqual("1:24+4 …ths.nearest.[tide];\n");
-  expect(lines("", "tide", false, false)).toEqual("");
-  expect(lines("tid", "tide", false, false)).toEqual("");
+test "each match shows, with the line around it, in the page's places" {
+  expect(found("tide\n\tThe Tide, the tide\r\nebb\n", "tide", false, false)).toEqual("1:0+4 [tide]\n2:5+4 The [Tide], the tide\n2:15+4 The Tide, the [tide]\n");
+  expect(found("Tide tide\n", "tide", true, false)).toEqual("1:5+4 Tide [tide]\n");
+  expect(found("tides _tide tide2\nhigh-tide\n", "tide", false, true)).toEqual("2:5+4 high-[tide]\n");
+  expect(found("é🌊 tide", "tide", false, false)).toEqual("1:4+4 é🌊 [tide]\n");   // the wave is two for CodeMirror
+  expect(found("  const level = harbor.tide;", "tide", false, false)).toEqual("1:23+4 …= harbor.[tide];\n");   // cut at a word
+  expect(found("  harbor.berths.nearest.tide;", "tide", false, false)).toEqual("1:24+4 …ths.nearest.[tide];\n");
+  expect(found("aaaaa", "aa", false, false)).toEqual("1:0+2 [aa]aaa\n1:2+2 aa[aa]a\n");
+  expect(found("", "tide", false, false)).toEqual("");
+  expect(found("tid", "tide", false, false)).toEqual("");
+}
+
+test "a file that's one long line doesn't take forever, and the matches stop at the limit" {
+  let bytes = Array<u8>();
+  const some = bytesOf("tide,ebb,flow,");
+  let times = 0;
+  while (times < 200000) {
+    bytes.append(some.slice(0, some.length));
+    times = times + 1;
+  }
+  const word = bytesOf("flow");
+  const all = matchesIn("a.js", bytes, word, Wanted({ text: "flow", matchCase: true, wholeWord: false }));
+  expect(all.length).toEqual(limit);
+  expect(all[limit - 1].column).toEqual(139995);
+  expect(all[limit - 1].after.byteLength).toEqual(200);
 }
 
 test "the files to go to leave out what .gitignore does, and a repository in the folder comes last" {

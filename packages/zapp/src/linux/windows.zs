@@ -8,7 +8,7 @@ import { TextBuffer } from "std/text";
 import console from "../console.zs";
 import names from "../shared/names.h";
 import { appId, executable, zapp_app_name } from "./app.zs";
-import { Key, LinuxView, LinuxWindow, VIEW, desk, isScroll, later, loadRules, openDesk, presenterOf, say, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
+import { Key, LinuxView, LinuxWindow, VIEW, desk, forgetInks, isScroll, later, loadRules, openDesk, presenterOf, say, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 import { menuKey, modifiersFrom, showBar } from "./menus.zs";
 import { givenLeave, onlyCopy } from "./opened.zs";
@@ -30,6 +30,7 @@ export function zapp_start(): void {
   gnome.gtk_style_context_add_provider_for_display(display, all.sheet, u32(gnome.GTK_STYLE_PROVIDER_PRIORITY_APPLICATION));
   const style = gnome.adw_style_manager_get_default();
   gnome.adw_style_manager_on_notify_dark(style, move (self, what) => systemChanged());
+  gnome.adw_style_manager_on_notify_accent_color(style, move (self, what) => systemChanged());   // for canvases: the rest follows by itself
   gnome.adw_style_manager_on_notify_high_contrast(style, move (self, what) => systemChanged());
   const monitors = gnome.gdk_display_get_monitors(display);
   gnome.g_list_model_on_items_changed(monitors, move (self, at, gone, come) => systemChanged());
@@ -52,6 +53,7 @@ function opened(link: String): void {
 }
 
 function systemChanged(): void {
+  forgetInks();
   tell(names.ZAPP_SYSTEM, 0, 0, "");
 }
 
@@ -883,12 +885,17 @@ export function zapp_shortcut(number: i32, key: i32, modifiers: i32): void {
   }
 }
 
-export function zapp_tick(number: i32, on: i32): i32 {
+export function zapp_moves(number: i32): i32 {
+  match (windowAt(number)) {
+    some(window) => return gnome.gtk_widget_get_mapped(window.root) != 0 && gnome.adw_get_enable_animations(window.root) != 0 ? 1 : 0;   // the user's setting, or no GPU to draw with
+    none => return 0;
+  }
+}
+
+export function zapp_tick(number: i32, on: i32): void {   // GTK has no frames for one that doesn't show
   match (windowAt(number)) {
     some(found) => {
       let window = found;
-      if (gnome.gtk_widget_get_mapped(window.root) == 0) return 0;
-      if (on != 0 && gnome.adw_get_enable_animations(window.root) == 0) return 0;   // the user's setting, or no GPU to draw with
       if (on != 0 && window.ticking == 0) {
         window.ticking = gnome.gtk_widget_add_tick_callback(window.root, move (self, clock) => {
           tellNumber(names.ZAPP_TICK, number, -1, f64(gnome.gdk_frame_clock_get_frame_time(clock)) / 1000000);
@@ -899,9 +906,8 @@ export function zapp_tick(number: i32, on: i32): i32 {
         gnome.gtk_widget_remove_tick_callback(window.root, window.ticking);
         window.ticking = 0;
       }
-      return 1;
     }
-    none => return 0;
+    none => {}
   }
 }
 
@@ -974,4 +980,5 @@ export function zapp_accent(in look: String): void {
   if (all.accent == look) return;
   all.accent = copy look;
   loadRules();
+  forgetInks();
 }

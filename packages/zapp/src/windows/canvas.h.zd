@@ -1,0 +1,35 @@
+// What the headers can't say: which results are the caller's, which parameters
+// are filled in, and which pointers stay empty.
+declare module "canvas.h" {
+  export function win_canvas_shapes(): _ | null { owned; }
+  export function win_canvas_letters(): _ | null { owned; }
+  export function win_canvas_device(in shapes: _): _ | null { owned; }
+  export function win_canvas_surface(in device: _, across: _, down: _): _ | null { owned; }
+  export function win_canvas_begin(in surface: _, across: _, down: _, out left: _, out top: _): _ | null { owned; }
+  export function win_canvas_show(window: _, view: _, in surface: _, width: _, height: _): _;
+  export function win_canvas_clip(in to: _, in shape: _): _;
+  export function win_canvas_image(in to: _, in path: _, out width: _, out height: _): _ | null { owned; }
+  export function win_canvas_ink(window: _, view: _, in look: _, out red: _, out green: _, out blue: _, out alpha: _): _;
+  export function win_canvas_font(index: _): _ { borrowed; }
+
+  export function ID2D1Factory.CreateTransformedGeometry(in source: _, in transform: _): _;
+  export function ID2D1Factory.CreateStrokeStyle(in properties: _, dashes: null, dashesCount: _): _;
+  export function ID2D1SolidColorBrush.SetColor(in color: _): _;
+  export function ID2D1GeometrySink.AddBezier(in bezier: _): _;
+  export function ID2D1GeometrySink.AddArc(in arc: _): _;
+  export function ID2D1DeviceContext.SetTransform(in transform: _): _;
+  export function ID2D1DeviceContext.Clear(in color: _): _;
+  export function ID2D1DeviceContext.PushAxisAlignedClip(in clipRect: _, antialiasMode: _): _;
+  export function ID2D1DeviceContext.FillRectangle(in rect: _, in brush: _): _;
+  export function ID2D1DeviceContext.FillEllipse(in ellipse: _, in brush: _): _;
+  export function ID2D1DeviceContext.CreateSolidColorBrush(in color: _, properties: null): _;
+  export function ID2D1DeviceContext.DrawEllipse(in ellipse: _, in brush: _, strokeWidth: _, in strokeStyle: _): _;
+  export function ID2D1DeviceContext.FillGeometry(in geometry: _, in brush: _, opacityBrush: null): _;
+  export function ID2D1DeviceContext.DrawBitmap(in bitmap: _, in destinationRectangle: _, opacity: _, interpolationMode: _, sourceRectangle: null, perspectiveTransform: null): _;
+  export function IDWriteFactory6.GetSystemFontCollection(includeDownloadableFonts: _, fontFamilyModel: _, out fontCollection: _ | null): _;
+  export function IDWriteFactory6.CreateFontFileReference(filePath: _, lastWriteTime: null): _;
+  export function IDWriteFactory6.CreateTextFormat(fontFamilyName: _, in fontCollection: _ | null, in fontAxisValues: _, fontAxisValueCount: _, fontSize: _, localeName: _): _;
+  export function IDWriteFactory6.CreateTextLayout(string: _, stringLength: _, in textFormat: _, maxWidth: _, maxHeight: _): _;
+  export function IDWriteFontCollection.FindFamilyName(familyName: _, out index: _, out exists: _): _;
+  export function IDWriteTextLayout.GetLineMetrics(out lineMetrics: _, maxLineCount: _, out actualLineCount: _): _;
+}

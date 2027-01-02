@@ -10,7 +10,7 @@ import { fetch as zappFetch } from "@zapp/client/web";
 import { currentWindow, openWindow } from "@zapp/client/window";
 
 const zapp = connect("demo");
-const { topic, count, note, person, fullName, fullscreen, minimized, zoomed, focused, link, notificationClick, updates, theme, accent, pageTheme } = zapp.signals;
+const { topic, count, note, sales, person, fullName, fullscreen, minimized, zoomed, focused, link, notificationClick, updates, theme, accent, pageTheme } = zapp.signals;
 const $ = (id) => document.getElementById(id);
 
 // The bar under the page shows the last line.
@@ -283,6 +283,65 @@ for (const button of document.querySelectorAll(".try")) {
     runSQL();
   };
 }
+
+// Draws on a page's canvas as Zapp does on its own: in points, sharp on any
+// screen, again when its size or the theme changes.
+const drawOn = (canvas, draw) => {
+  const again = () => {
+    const { clientWidth: width, clientHeight: height } = canvas;
+    canvas.width = width * devicePixelRatio;
+    canvas.height = height * devicePixelRatio;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(devicePixelRatio, devicePixelRatio);
+    // A variable can hold a light-dark(), which a canvas can't read: `color` is worked out.
+    draw(ctx, { width, height }, (name) => {
+      canvas.style.color = `var(${name})`;
+      return getComputedStyle(canvas).color;
+    });
+  };
+  new ResizeObserver(again).observe(canvas);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", again);
+  pageTheme.subscribe(again);
+  return again;
+};
+sales.subscribe(drawOn($("chart"), (ctx, size, color) => {
+  const wide = size.width / sales.get().length;
+  sales.get().forEach(({ sold }, index) => {
+    const tall = sold / 100 * (size.height - 20);
+    ctx.fillStyle = color(sold < 20 ? "--danger" : "--accent");
+    ctx.fillRect(index * wide + 2, size.height - tall, wide - 4, tall);
+  });
+}));
+$("chart").onpointerdown = $("chart").onpointermove = (event) => {
+  if (!event.buttons) return;
+  const { clientWidth, clientHeight } = $("chart");
+  $("chart").setPointerCapture(event.pointerId);
+  const index = Math.floor(event.offsetX / clientWidth * sales.get().length);
+  const sold = Math.max(0, Math.min(100, Math.round((clientHeight - event.offsetY) / (clientHeight - 20) * 100)));
+  sales.set(sales.get().map((month, at) => at === index ? { ...month, sold } : month));
+};
+drawOn($("shapes"), (ctx, size, color) => {
+  ctx.fillStyle = color("--accent");
+  ctx.strokeStyle = color("--text");
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(34, 45, 28, 0, 6.2832);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(80, 17, 56, 56, 12);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(156, 73);
+  ctx.bezierCurveTo(170, -20, 194, 110, 208, 17);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(262, 45);
+  ctx.rotate(-0.3);
+  ctx.font = "bold 20px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillText("Canvas", 0, 7);
+  ctx.restore();
+});
 
 const picture = $("pixels").getContext("2d");
 const colors = picture.createLinearGradient(0, 0, 192, 96);

@@ -251,20 +251,29 @@ static void win_beat(int32_t window) {
   if (w) win_beat_on(w);
 }
 
-// Tells ZAPP_TICK before each frame, until it's off. 0: the window can't tick
-// now, or the user has turned animations off.
-static inline int32_t zapp_tick(int32_t window, int32_t on) {
+static bool win_in_sight(win_window *w) { return IsWindowVisible(w->handle) && !IsIconic(w->handle); }
+static inline int32_t zapp_moves(int32_t window) {
   win_window *w = win_find(window);
-  if (!w) return 0;
+  return w && win_moves() && win_in_sight(w);
+}
+// WinUI's frames go on while nobody can see them.
+static void win_tick_go(win_window *w) {
+  bool goes = w->ticks && win_in_sight(w);
+  if (goes == (w->ticking || w->beats)) return;
   win_frames_end(&w->ticking);
   w->beats = false;
-  if (!on || !win_moves() || !IsWindowVisible(w->handle) || IsIconic(w->handle)) return 0;
-  if (w->island) w->ticking = win_frames_hear(window, WIN_DRAWN);
+  if (!goes) return;
+  if (w->island) w->ticking = win_frames_hear(w->number, WIN_DRAWN);
   else {
     w->beats = true;
     win_beat_on(w);
   }
-  return 1;
+}
+static inline void zapp_tick(int32_t window, int32_t on) {
+  win_window *w = win_find(window);
+  if (!w) return;
+  w->ticks = on;
+  win_tick_go(w);
 }
 
 static inline void zapp_accent(const char *look) {

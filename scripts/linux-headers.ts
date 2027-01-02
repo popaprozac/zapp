@@ -176,6 +176,12 @@ static inline GObject *gdk_content_provider_new_int(int32_t value) {
 }`,
     "(role: _): _ { unclaimed; }",
   ],
+  gtk_drawing_area_new_with_role: [
+    `static inline GObject *gtk_drawing_area_new_with_role(int32_t role) {
+  return g_object_new(gtk_drawing_area_get_type(), "accessible-role", role, (void *)0);
+}`,
+    "(role: _): _ { unclaimed; }",
+  ],
   gtk_box_new_with_role: [
     `static inline GObject *gtk_box_new_with_role(int32_t role) {
   return g_object_new(gtk_box_get_type(), "accessible-role", role, (void *)0);
@@ -347,11 +353,33 @@ static inline void gdk_surface_take_no_input(GObject *surface) {
   ],
   // Cairo has no .gir file with its functions.
   cairo_arc: ["void cairo_arc(cairo_t *cairo, double x, double y, double radius, double from, double to);", "(in cairo: _, x: _, y: _, radius: _, from: _, to: _): _;"],
+  cairo_arc_negative: ["void cairo_arc_negative(cairo_t *cairo, double x, double y, double radius, double from, double to);", "(in cairo: _, x: _, y: _, radius: _, from: _, to: _): _;"],
+  cairo_clip: ["void cairo_clip(cairo_t *cairo);", "(in cairo: _): _;"],
+  cairo_close_path: ["void cairo_close_path(cairo_t *cairo);", "(in cairo: _): _;"],
+  cairo_create: ["cairo_t *cairo_create(cairo_surface_t *surface);", "(in surface: _): _ { owned; }"],
+  cairo_curve_to: ["void cairo_curve_to(cairo_t *cairo, double x1, double y1, double x2, double y2, double x, double y);", "(in cairo: _, x1: _, y1: _, x2: _, y2: _, x: _, y: _): _;"],
   cairo_fill: ["void cairo_fill(cairo_t *cairo);", "(in cairo: _): _;"],
+  cairo_image_surface_create: ["cairo_surface_t *cairo_image_surface_create(int32_t format, int32_t width, int32_t height);", "(format: _, width: _, height: _): _ { owned; }"],
+  cairo_line_to: ["void cairo_line_to(cairo_t *cairo, double x, double y);", "(in cairo: _, x: _, y: _): _;"],
+  cairo_mask_surface: ["void cairo_mask_surface(cairo_t *cairo, cairo_surface_t *surface, double x, double y);", "(in cairo: _, in surface: _, x: _, y: _): _;"],
+  cairo_move_to: ["void cairo_move_to(cairo_t *cairo, double x, double y);", "(in cairo: _, x: _, y: _): _;"],
+  cairo_new_path: ["void cairo_new_path(cairo_t *cairo);", "(in cairo: _): _;"],
+  cairo_paint_with_alpha: ["void cairo_paint_with_alpha(cairo_t *cairo, double alpha);", "(in cairo: _, alpha: _): _;"],
   cairo_rectangle: ["void cairo_rectangle(cairo_t *cairo, double x, double y, double width, double height);", "(in cairo: _, x: _, y: _, width: _, height: _): _;"],
+  cairo_restore: ["void cairo_restore(cairo_t *cairo);", "(in cairo: _): _;"],
+  cairo_save: ["void cairo_save(cairo_t *cairo);", "(in cairo: _): _;"],
+  cairo_scale: ["void cairo_scale(cairo_t *cairo, double x, double y);", "(in cairo: _, x: _, y: _): _;"],
+  cairo_set_line_cap: ["void cairo_set_line_cap(cairo_t *cairo, int32_t cap);", "(in cairo: _, cap: _): _;"],
+  cairo_set_line_join: ["void cairo_set_line_join(cairo_t *cairo, int32_t join);", "(in cairo: _, join: _): _;"],
   cairo_set_line_width: ["void cairo_set_line_width(cairo_t *cairo, double width);", "(in cairo: _, width: _): _;"],
   cairo_set_source_rgba: ["void cairo_set_source_rgba(cairo_t *cairo, double red, double green, double blue, double alpha);", "(in cairo: _, red: _, green: _, blue: _, alpha: _): _;"],
+  cairo_set_source_surface: ["void cairo_set_source_surface(cairo_t *cairo, cairo_surface_t *surface, double x, double y);", "(in cairo: _, in surface: _, x: _, y: _): _;"],
   cairo_stroke: ["void cairo_stroke(cairo_t *cairo);", "(in cairo: _): _;"],
+  cairo_transform_by: [   // cairo_transform, without its struct
+    "static inline void cairo_transform_by(cairo_t *cairo, double a, double b, double c, double d, double x, double y) {\n  void cairo_transform(cairo_t *, const double *);\n  cairo_transform(cairo, (const double[]){ a, b, c, d, x, y });\n}",
+    "(in cairo: _, a: _, b: _, c: _, d: _, x: _, y: _): _;",
+  ],
+  cairo_translate: ["void cairo_translate(cairo_t *cairo, double x, double y);", "(in cairo: _, x: _, y: _): _;"],
 };
 // What `written`'s C calls, which isn't Z's to call.
 const under = `void *g_object_new(size_t type, const char *first, ...);
@@ -359,6 +387,7 @@ void g_object_get(void *object, const char *first, ...);
 void g_object_set_data_full(void *object, const char *key, void *data, void (*release)(void *data));
 size_t gtk_fixed_get_type(void);
 size_t gtk_box_get_type(void);
+size_t gtk_drawing_area_get_type(void);
 size_t webkit_web_view_get_type(void);
 void gtk_widget_set_layout_manager(GObject *widget, void *layout);
 void *gtk_custom_layout_new(void *mode, void (*measure)(GObject *, int32_t, int32_t, int32_t *, int32_t *, int32_t *, int32_t *), void (*allocate)(GObject *, int32_t, int32_t, int32_t));`;
@@ -368,6 +397,12 @@ const plain: Record<string, string> = {
   gint64: "int64_t", guint64: "uint64_t", gsize: "size_t", gssize: "ptrdiff_t", goffset: "int64_t", gdouble: "double",
   gfloat: "float", gfloat32: "float", GType: "size_t", gint8: "int8_t", guint8: "uint8_t", gchar: "char", glong: "long", gulong: "unsigned long",
   gint16: "int16_t", guint16: "uint16_t", gunichar: "uint32_t",
+};
+
+// Nor do its types: how each is shared and let go of.
+const cairo: Record<string, [share: string, release: string]> = {
+  cairo_t: ["cairo_reference", "cairo_destroy"],
+  cairo_surface_t: ["cairo_surface_reference", "cairo_surface_destroy"],
 };
 
 // The tags of a .gir file, without its documentation.
@@ -425,7 +460,8 @@ const isObject = (node: Node) => node.tag === "class" || node.tag === "interface
 // A record Z can make and read: numbers, and records of them.
 function isPlain(node: Node): boolean {
   const fields = all(node, "field");
-  return node.tag === "record" && fields.length > 0 && fields.every((field) => {
+  const counted = all(node, "method").some((one) => one.attributes.name === "unref");
+  return node.tag === "record" && !counted && fields.length > 0 && fields.every((field) => {
     const type = find(field, "type");
     if (!type || type.attributes["c:type"]?.includes("*")) return false;
     const name = type.attributes.name!;
@@ -686,7 +722,10 @@ for (const name of [...used].sort()) {
       const [c, z] = written[name];
       hand.push(c);
       contracts.push(`export function ${name}${z}`);
-      for (const [type] of c.matchAll(/\b(G[A-Za-z]+|SoupCookie|cairo_t)\b/g)) if (named.has(type!)) keep(named.get(type!)!);
+      for (const [type] of c.matchAll(/\b(G[A-Za-z]+|SoupCookie)\b/g)) if (named.has(type!)) keep(named.get(type!)!);
+      for (const [type, [share, release]] of Object.entries(cairo)) {
+        if (c.includes(type)) kept.set(type, [`typedef struct ${type} ${type};`, `export type ${type} { share ${share}; deinit ${release}; }`]);
+      }
       if (z.includes("deinit g_free;")) releases.add("g_free");
       if (c.includes("soup_cookie_free")) releases.add("soup_cookie_free");
     } else if (constants.has(name)) numbers.push(`${name} = ${constants.get(name)}`);

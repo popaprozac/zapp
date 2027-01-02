@@ -377,6 +377,26 @@ static void win_image_open(IBitmapImage *bitmap, const char *path) {
   }
   free(place);
 }
+// An image file's first frame, and its size in points. 72 pixels an inch is a
+// pixel a point, as on a Mac; so is 96, which Windows also says of a file that
+// doesn't tell.
+static IWICBitmapFrameDecode *win_image_frame(IStream *bytes, IWICImagingFactory **images, float *width, float *height) {
+  IWICBitmapDecoder *file = NULL;
+  IWICBitmapFrameDecode *frame = NULL;
+  UINT wide = 0, high = 0;
+  double across = 0, down = 0;
+  CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)images);
+  if (*images) (*images)->lpVtbl->CreateDecoderFromStream(*images, bytes, NULL, WICDecodeMetadataCacheOnDemand, &file);
+  if (file) file->lpVtbl->GetFrame(file, 0, &frame);
+  if (frame) {
+    frame->lpVtbl->GetSize(frame, &wide, &high);
+    frame->lpVtbl->GetResolution(frame, &across, &down);
+  }
+  *width = wide * (across > 0 && across != 96 ? 72 / across : 1);
+  *height = high * (down > 0 && down != 96 ? 72 / down : 1);
+  win_release(file);
+  return frame;
+}
 // Shows the app's image file `path` in an image, or in a button in place of its
 // title. 0: it can't be read, and an image then shows nothing.
 static inline int32_t zapp_image(int32_t window, int32_t view, const char *path) {
@@ -386,25 +406,14 @@ static inline int32_t zapp_image(int32_t window, int32_t view, const char *path)
   IImage *shown = WIN_AS(IImage, picture);
   // Its size now, which WinUI only knows once it has loaded the file.
   UINT width = 0, height = 0;
-  double across = 0, down = 0;
   IStream *bytes = NULL;
   IWICImagingFactory *images = NULL;
-  IWICBitmapDecoder *file = NULL;
   IWICBitmapFrameDecode *frame = NULL;
-  if (*path && SUCCEEDED(win_image_file(path, &bytes))) CoCreateInstance(&win_id_wic, NULL, CLSCTX_INPROC_SERVER, &win_id_wic_factory, (void **)&images);
-  if (images) images->lpVtbl->CreateDecoderFromStream(images, bytes, NULL, WICDecodeMetadataCacheOnDemand, &file);
-  if (file) file->lpVtbl->GetFrame(file, 0, &frame);
-  if (frame) {
-    frame->lpVtbl->GetSize(frame, &width, &height);
-    frame->lpVtbl->GetResolution(frame, &across, &down);
-  }
+  v->own_width = v->own_height = 0;
+  if (*path && SUCCEEDED(win_image_file(path, &bytes))) frame = win_image_frame(bytes, &images, &v->own_width, &v->own_height);
+  if (frame) frame->lpVtbl->GetSize(frame, &width, &height);
   win_release(frame);
-  win_release(file);
   win_release(images);
-  // 72 pixels an inch is a pixel a point, as on a Mac; so is 96, which
-  // Windows also says of a file that doesn't tell.
-  v->own_width = width * (across > 0 && across != 96 ? 72 / across : 1);
-  v->own_height = height * (down > 0 && down != 96 ? 72 / down : 1);
   void *source = NULL;
   if (width) {
     size_t length;
@@ -475,7 +484,7 @@ static double win_touched(win_view *v) {
   return (over ? ZAPP_OVER : 0) | (down ? ZAPP_DOWN : 0) | (focus ? ZAPP_FOCUS : 0);
 }
 
-enum { WIN_DRAGGED = 300, WIN_LEFT_OVER, WIN_LET_GO, WIN_MOVED, WIN_GRABBED, WIN_SLID, WIN_HOLDS, WIN_POINTS, WIN_LOST, WIN_ROW_DOWN, WIN_ROW_UP, WIN_WHEEL, WIN_WHEEL_PAST };   // what win_view_event hears, besides native.h's
+enum { WIN_DRAGGED = 300, WIN_LEFT_OVER, WIN_LET_GO, WIN_MOVED, WIN_GRABBED, WIN_SLID, WIN_HOLDS, WIN_POINTS, WIN_LOST, WIN_ROW_DOWN, WIN_ROW_UP, WIN_WHEEL, WIN_WHEEL_PAST, WIN_HOVERS, WIN_HOVERS_LOST = WIN_HOVERS + 4 };   // what win_view_event hears, besides native.h's
 // Tells where the pointer that holds a pressable is. A button keeps the pointer
 // from its press on, and lets it go after its Click.
 static void win_pointed(win_view *v, win_handler *h, IPointerRoutedEventArgs *pointer) {
@@ -502,6 +511,66 @@ static void win_pointed(win_view *v, win_handler *h, IPointerRoutedEventArgs *po
   win_place_told = at.Y - v->from_y;
   win_time_told = (double)time / 1e6;
   win_tell_number(v->held ? ZAPP_POINTED : ZAPP_LET_GO, h->window, h->view, at.X - v->from_x);
+}
+
+// What the pointer does at a canvas: `h->kind` is a ZAPP_POINTER_… past
+// WIN_HOVERS, or that another app or view took it. One that hears presses keeps
+// the pointer from a press until no button is down.
+static void win_hovered(win_window *w, win_view *v, win_handler *h, IPointerRoutedEventArgs *pointer) {
+  void *area = win_named(v, L"Area"), *found = NULL, *properties = NULL;
+  IUIElement *e = WIN_AS(IUIElement, area);
+  Windows_Foundation_Point at = { 0, 0 };
+  uint8_t left = 0, middle = 0, right = 0;
+  pointer->v->GetCurrentPoint(pointer, e, &found);
+  win_release(area);
+  IPointerPoint *point = found;
+  if (!point) {
+    win_release(e);
+    return;
+  }
+  point->v->get_Position(point, &at);
+  point->v->get_Properties(point, &properties);
+  IPointerPointProperties *about = properties;
+  about->v->get_IsLeftButtonPressed(about, &left);
+  about->v->get_IsMiddleButtonPressed(about, &middle);
+  about->v->get_IsRightButtonPressed(about, &right);
+  win_release(properties);
+  win_release(point);
+  int32_t step = h->kind == WIN_HOVERS_LOST ? ZAPP_POINTER_UP : h->kind - WIN_HOVERS, button = left ? 0 : middle ? 1 : right ? 2 : 0;
+  bool down = left || middle || right, tells = true;
+  if (step == ZAPP_POINTER_DOWN) {
+    if (v->kind == ZAPP_CANVAS_KEYS) win_focus_give(w, h->view);
+    tells = v->hears == 2 && !v->side && down && !(button == 2 && v->menu);   // its menu opens in place of this
+    if (tells) {
+      uint8_t took = 0;
+      void *which = NULL;
+      pointer->v->get_Pointer(pointer, &which);
+      e->v->CapturePointer(e, which, &took);
+      win_release(which);
+      v->side = button + 1;
+    }
+    if (tells || v->kind == ZAPP_CANVAS_KEYS) pointer->v->put_Handled(pointer, 1);
+  }
+  if (v->side) button = v->side - 1;
+  if (step == ZAPP_POINTER_UP) {
+    tells = v->side != 0;
+    v->side = 0;
+    down = false;
+    if (tells && h->kind != WIN_HOVERS_LOST) {
+      pointer->v->put_Handled(pointer, 1);
+      e->v->ReleasePointerCaptures(e);
+    }
+  }
+  win_release(e);
+  if (step == ZAPP_POINTER_MOVE && at.X == v->from_x && at.Y == v->from_y) return;   // WinUI says so of a still one too
+  if (step == ZAPP_POINTER_LEAVE || h->kind == WIN_HOVERS_LOST) at = (Windows_Foundation_Point){ v->from_x, v->from_y };
+  v->from_x = step == ZAPP_POINTER_LEAVE ? -1 : at.X;
+  v->from_y = at.Y;
+  if (!tells || !v->hears) return;
+  int32_t held = (GetKeyState(VK_CONTROL) < 0 ? ZAPP_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? ZAPP_SHIFT : 0) | (GetKeyState(VK_MENU) < 0 ? ZAPP_ALT : 0);
+  win_place_told = at.Y;
+  win_time_told = step + button * 4 + (down ? 16 : 0) + held * 32;
+  win_tell_number(ZAPP_HOVERED, h->window, h->view, at.X);
 }
 
 // WinUI turns a sideways scroll by any wheel. In something that scrolls, one that
@@ -592,6 +661,7 @@ static HRESULT win_view_event(void *self, void *sender, void *details) {
   if (h->kind == ZAPP_PICKED) win_tell_number(ZAPP_PICKED, h->window, h->view, win_touched(v));
   if (h->kind == WIN_HOLDS || h->kind == WIN_POINTS || h->kind == WIN_LOST) win_pointed(v, h, details);
   if (h->kind == WIN_WHEEL || h->kind == WIN_WHEEL_PAST) win_wheeled(v, h, details);
+  if (h->kind >= WIN_HOVERS) win_hovered(w, v, h, details);
   if (h->kind == WIN_MOVED) {   // a scroll
     double gone = 0;
     IScrollViewer *scroll = WIN_AS(IScrollViewer, v->element);
@@ -676,10 +746,14 @@ static void win_wheel_hear(win_window *w, int32_t view) {
   win_release(content);
 }
 
+#define WIN_CANVAS L"<Canvas x:Name=\"Area\"><Image x:Name=\"Picture\" Stretch=\"Fill\" AutomationProperties.AccessibilityView=\"Raw\"/><TextBlock x:Name=\"Ink\" Visibility=\"Collapsed\"/></Canvas>"
 static const wchar_t *win_view_xaml(int32_t kind) {
   switch (kind) {
     case ZAPP_IMAGE: return L"<Image AutomationProperties.AccessibilityView=\"Raw\"/>";
     case ZAPP_GLYPH: return L"<TextBlock AutomationProperties.AccessibilityView=\"Raw\"/>";
+    // canvas.h puts its picture in the Image, and asks the TextBlock for colors.
+    case ZAPP_CANVAS: return WIN_CANVAS;
+    case ZAPP_CANVAS_KEYS: return L"<UserControl IsTabStop=\"True\" UseSystemFocusVisuals=\"False\">" WIN_CANVAS L"</UserControl>";
     case ZAPP_SCROLL: return L"<ScrollViewer HorizontalScrollMode=\"Disabled\" HorizontalScrollBarVisibility=\"Disabled\" VerticalScrollBarVisibility=\"Auto\" VerticalContentAlignment=\"Top\"/>";
     case ZAPP_SCROLL_ACROSS: return L"<ScrollViewer HorizontalScrollMode=\"Enabled\" HorizontalScrollBarVisibility=\"Hidden\" VerticalScrollMode=\"Disabled\" VerticalScrollBarVisibility=\"Disabled\" HorizontalContentAlignment=\"Left\"/>";
     case ZAPP_LIST: return L"<ListView SelectionMode=\"None\"><ListView.ItemTemplate><DataTemplate><Canvas/></DataTemplate></ListView.ItemTemplate></ListView>";
@@ -752,6 +826,21 @@ static void *win_view_make(win_window *w, int32_t view, int32_t kind) {
     drag = win_handler_make(&win_view_table, &ID_DragEventHandler, WIN_LET_GO, w->number, view);
     e->v->add_Drop(e, drag, &token);
     win_handler_drop(drag);
+  }
+  if (kind == ZAPP_CANVAS || kind == ZAPP_CANVAS_KEYS) {
+    void *area = win_within(element, L"Area");
+    IUIElement *hears = WIN_AS(IUIElement, area);
+    IUIElementStatics *events = win_factory(L"Microsoft.UI.Xaml.UIElement", &ID_IUIElementStatics);
+    void *steps[5] = { NULL };
+    events->v->get_PointerPressedEvent(events, &steps[ZAPP_POINTER_DOWN]);
+    events->v->get_PointerMovedEvent(events, &steps[ZAPP_POINTER_MOVE]);
+    events->v->get_PointerReleasedEvent(events, &steps[ZAPP_POINTER_UP]);
+    events->v->get_PointerExitedEvent(events, &steps[ZAPP_POINTER_LEAVE]);
+    events->v->get_PointerCaptureLostEvent(events, &steps[4]);
+    for (int32_t i = 0; i < 5; i++) win_hear_pointer(hears, w, view, steps[i], WIN_HOVERS + i);
+    win_release(events);
+    win_release(hears);
+    win_release(area);
   }
   if (kind == ZAPP_PRESSABLE || kind == ZAPP_PRESS_CHECK || kind == ZAPP_PRESS_SWITCH || kind == ZAPP_PRESS_OPENS || kind == ZAPP_PRESS_ARROW) {
     if (kind == ZAPP_PRESS_ARROW) e->v->put_IsTabStop(e, 0);

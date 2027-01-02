@@ -966,6 +966,30 @@ test "a pane's open signal is two-way" {
   expect(log.takeStarting(Array<String>("sidebar"))).toEqual("");
 }
 
+// A window that gets another size reports its state at once, as on Windows.
+@thread(main)
+test "what the window reports while effects run doesn't undo what the app set" {
+  const log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const size = rt.signal(Size({ width: 400, height: 300 }));
+  const side = rt.signal(true);
+  const info = rt.signal(true);
+  const content: View = Text({ value: () => "hi" });
+  app.open(Window({ title: () => "Main", size: size, sidebar: Sidebar({ open: side }), inspector: Inspector({ open: info }), content: content }));
+  host.runLater();
+  const watched = Array<String>("window size", "sidebar shown", "inspector shown");
+  let all = log;
+  expect(all.takeStarting(in watched)).toEqual("");
+  size.set(Size({ width: 500, height: 300 }));
+  side.set(false);
+  info.set(false);
+  host.runLater();
+  expect(all.takeStarting(in watched)).toEqual("window size 500x300\nsidebar shown false\ninspector shown false");
+  expect(side.get() || info.get()).toEqual(false);
+}
+
 @thread(main)
 test "a window's size is two-way: it opens there, the user's resize writes it, and a set resizes within its limits" {
   let log = new Log({ lines: Array<String>() });

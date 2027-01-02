@@ -25,8 +25,12 @@ sidebar and the page all follow the same state.
 - **Find and replace** in a bar over the text, also with regular expressions. It
   counts the matches and goes to the nearest one while you type.
 - **Search the folder** with the sidebar's second button. A click or Return on a
-  line goes to it. Escape or the first button brings the tree back, and the search
+  match goes to it. Escape or the first button brings the tree back, and the search
   is still there the next time.
+- **Replace in the folder** with the field under that. Each match shows its old text
+  crossed out and the new one next to it, as you type. Leave one out, or a whole
+  file, with its ✕ or the Delete key. Replace All does the rest, and Undo puts it
+  back.
 - **Go to a file or run a command** with Command-P and a few letters. Before you
   type it lists the files you last had open, so Command-P and Return go back to the
   one before.
@@ -58,6 +62,7 @@ have colors of their own, and about 140 other languages have CodeMirror's.
 | Find…, Find and Replace… | Command-F, Option-Command-F | Ctrl+F, Ctrl+H |
 | Find Next, Find Previous | Command-G, Shift-Command-G | Ctrl+G, Ctrl+Shift+G |
 | Find in Folder… | Shift-Command-F | Ctrl+Shift+F |
+| Replace in Folder… | Option-Shift-Command-F | Ctrl+Shift+H |
 | Select Next Match | Command-D | Ctrl+D |
 | Add Cursor Above, Add Cursor Below | Option-Command-Up, Option-Command-Down | Ctrl+Alt+Up, Ctrl+Alt+Down |
 | Fold, Unfold | Option-Command-[, Option-Command-] | Ctrl+Alt+[, Ctrl+Alt+] |
@@ -159,15 +164,15 @@ expression in a big file, so the page makes one of everything.
 
 `scan` in `scan.zs` looks for plain text in every file, on four threads, and
 `search.zs` has what it's asked and what it found. Each key press starts a new
-search, and the one before it stops early. It runs again after a save, and when
-the window comes to the front.
+search, and the one before it stops early. It runs again after an edit, a save, and
+when the window comes to the front.
 
 - A file that isn't saved is searched in the text it has here.
 - What `.gitignore` lists is left out, as are `.git`, links to folders, files that
   aren't UTF-8 text, and those over 5 MB. `ignore.zs` reads the rules, also those
   of the folders around this one, up to the repository's top.
-- A line shows once, with its first match, and a search stops at 10,000 lines.
-- A line that's clicked goes to the page on the `spot` signal: the file, the line,
+- Each match has a row, and a search stops at 10,000.
+- A match that's clicked goes to the page on the `spot` signal: the file, the line,
   and what to select. The page goes there once it shows that file.
 
 The tree and the search take turns in the sidebar. The one that doesn't show has
@@ -177,6 +182,30 @@ search doesn't show, nothing runs it again until it does.
 On an M4 Pro, results in this repository's 700 files show 15 to 50 ms after a key
 press. Looking through 5,000 files with 246 MB takes 130 ms, and about 300 ms the
 first time.
+
+## Replacing in the folder
+
+`search.zs` has the new text and what's left out, and `run` in `replace.zs` changes
+the files, on four threads. Only what's listed changes:
+
+- A file is read again just before. If one of its listed matches isn't there any
+  more, the file stays as it is, and a message names it. So does one that can't be
+  written.
+- A file is saved as a whole new one in its place, so a crash leaves the old or the
+  new. Between files it can stop with some done and some not.
+- A file with changes that aren't saved gets the new text in its tab, and stays
+  unsaved. An open one that's saved follows its file. The page gets one change for
+  each match, so the cursor and the place stay. Command-Z doesn't undo them.
+- Undo has the old text of each file, and puts it back if the file is still as the
+  replacing left it. It's there until a field changes, the next search or the end
+  of the app. Above 200 MB of old text there's no replacing.
+- An empty field only searches. To delete what's found, choose the command: then the
+  button says Delete All.
+- With more than 10,000 matches the list isn't complete, so there's no Replace All.
+
+On an M4 Pro, 1,840 matches in 223 files of this repository are replaced in about
+90 ms and put back in about 100 ms. The first time takes 220 and 400 ms. A letter in
+the field takes 3.5 ms with the sidebar full of matches.
 
 ## Going to a file or a command
 
@@ -231,7 +260,7 @@ screen, so it's ready when a file opens.
 | `findbar.zx` | The find bar. |
 | `tree.zx` | The folder's tree, its name field and its menus. |
 | `jumpcard.zx` | The list to go to a file or run a command. |
-| `results.zx` | The search in the folder: its field, and what it found. |
+| `results.zx` | The search in the folder: its two fields, and what it found. |
 | `welcome.zx` | The first screen. |
 | `page.zx` | The page, and the bridge: all the page can reach. |
 | `menus.zs` | The menu bar. |
@@ -239,7 +268,8 @@ screen, so it's ready when a file opens.
 | `folder.zs` | The open folder: what's in it, and which parts are open. |
 | `naming.zs` | The name field in the tree: what it's for, and what's wrong with the name. |
 | `find.zs` | What the find bar looks for, and what the page found. |
-| `search.zs` | What the search in the folder looks for, and what it found. |
+| `search.zs` | What the search in the folder looks for, what it found, and what's left out. |
+| `replace.zs` | Replacing in the folder's files, and putting them back. |
 | `jump.zs` | What fits in the list to go to a file or run a command. |
 | `fit.zs` | How well a name fits what's typed. |
 | `scan.zs` | The looking, and the folder's list of files, off the main thread. |
@@ -267,6 +297,7 @@ z test tests/document.test.zs
 z test tests/files.test.zs
 z test tests/find.test.zs
 z test tests/scan.test.zs
+z test tests/replace.test.zs
 z test tests/fit.test.zs
 z test tests/folder.test.zs    # macOS only
 z test tests/search.test.zs    # macOS only

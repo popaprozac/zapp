@@ -1,54 +1,103 @@
 @thread(main);
 
-// The search in the folder's files, in the sidebar: its field, over the tree,
+// The search in the folder's files, in the sidebar: its fields, over the tree,
 // and the results in the tree's place. They're a tree too, of files and their
-// lines, where the same keys and clicks do the same.
+// matches, where the same keys and clicks do the same. With something to put in
+// their place, each match shows it next to the old text, which is crossed out.
+import { Signal } from "signals";
 import { Align, Insets, Length, Style } from "layout";
-import { Box, Color, Each, FieldState, Font, FontWeight, KeyPress, List, Pressable, PressState, Row, SystemFont, Text, TextField, View } from "zapp";
+import { Box, Color, Column, Each, FieldState, Font, FontWeight, Icon, Image, ImageSource, KeyPress, List, Overlay, Pressable, PressState, Row, Show, SystemFont, Text, TextField, View, effect, signal } from "zapp";
 import { Key } from "zapp/menu";
+import { follows } from "./document.zs";
 import { Editors } from "./editors.zs";
 import { nameOf } from "./files.zs";
 import { choice, well } from "./findbar.zs";
-import { chosen, ink } from "./look.zs";
+import { accent, chosen, ink, quiet } from "./look.zs";
 import { Result } from "./scan.zs";
 
-export struct SearchFieldProps {
+export struct SearchProps {
   editors: Editors;
 }
 
-export function SearchField(props: SearchFieldProps): View {
+export function SearchFields(props: SearchProps): View {
   const { editors } = move props;
   const search = editors.search;
   return (
-    <Row
-      style={{ width: Length.grow(1), padding: Insets({ left: 10, right: 10, top: 10 }) }}
+    <Column
+      style={{ width: Length.grow(1), gap: 6, padding: Insets({ left: 10, right: 10, top: 10 }) }}
       onKey={(in press: KeyPress): boolean => {
         if (press.key == Key.down) search.enter();
         else if (press.key == Key.escape) editors.stopSearch();
+        else if (press.key == Key.tab && !press.shift && search.typing.get()) search.writing.set(true);
         else return false;
         return true;
       }}
     >
       {well(search.typing, Array<View>(
-        <TextField
-          value={search.text} label="Find in the folder" placeholder="Find in folder" focused={search.typing} color={ink()}
-          box={(state: FieldState) => Box({ background: Color.clear })}
-          style={{ width: Length.grow(1) }}
-          onSubmit={search.enter()}
-        />,
+        field(editors, search.text, search.typing, "Find in folder"),
         choice("Aa", "Match case", search.matchCase),
         choice("Word", "Whole words", search.wholeWord)
       ))}
+      {well(search.writing, Array<View>(field(editors, search.replacement, search.writing, "Replace with")))}
+    </Column>
+  );
+}
+
+function field(editors: Editors, value: Signal<String>, typing: Signal<boolean>, label: String): View {
+  const hint = copy label;
+  return (
+    <TextField
+      value={value} label={copy label} placeholder={copy hint} focused={typing} color={ink()}
+      box={(state: FieldState) => Box({ background: Color.clear })}
+      style={{ width: Length.grow(1) }}
+      onSubmit={editors.search.enter()}
+    />
+  );
+}
+
+// How the search went, with the button that replaces what's listed, or puts it back.
+export function ResultsTitle(props: SearchProps): View {
+  const { editors } = move props;
+  const search = editors.search;
+  return (
+    <Row style={{ width: Length.grow(1), height: Length.fixed(32), padding: Insets({ left: 18, right: 10, top: 4 }), alignY: Align.center }}>
+      <Text
+        lines={1} font={Font.system(SystemFont({ size: 11 }))} color={Color.secondaryLabel} style={{ width: Length.grow(1) }}
+        value={search.text.get() != "" ? search.outcome() : editors.folder.name()}
+      />
+      <Show when={search.previews() && search.hasMatches()}>
+        {link(
+          move () => search.replacement.get() == "" ? "Delete All" : "Replace All",
+          move () => search.answer.full ? "There are too many to replace at once" : "Replace all that's listed",
+          move () => search.canReplace(),
+          move () => editors.replaceAll()
+        )}
+      </Show>
+      <Show when={search.said.get() != ""}>
+        {link(() => "Undo", () => "Put back what was there", move () => !search.busy.get(), move () => editors.undoReplace())}
+      </Show>
     </Row>
   );
 }
 
-export struct ResultsProps {
-  editors: Editors;
+function link(text: @thread(main) () => String, hint: @thread(main) () => String, enabled: @thread(main) () => boolean, onPress: @thread(main) () => void): View {
+  return (
+    <Pressable
+      tooltip={hint()} enabled={enabled()} onPress={onPress()}
+      style={{ height: Length.fixed(22), padding: Insets.axes(7, 0), alignY: Align.center }}
+      box={(state: PressState) => Box({
+        background: state.hovered() ? Color.fill : Color.clear,
+        radius: 6,
+        opacity: !enabled() ? 0.4 : state.pressed() ? 0.6 : 1,
+      })}
+    >
+      {(state: PressState) => <Text lines={1} font={Font.system(SystemFont({ size: 11, weight: FontWeight.semibold }))} color={accent()} value={text()} />}
+    </Pressable>
+  );
 }
 
 // Another search has a list of its own, which starts at its top.
-export function Results(props: ResultsProps): View {
+export function Results(props: SearchProps): View {
   const { editors } = move props;
   const search = editors.search;
   return (
@@ -65,15 +114,17 @@ function results(editors: Editors): View {
       items={search.files()}
       key={(in result: Result) => copy result.key}
       hasChildren={(in result: Result) => result.count > 0}
-      childrenOf={(in result: Result) => search.lines(result)}
+      childrenOf={(in result: Result) => search.matches(result)}
       open={search.open}
       rowHeight={24}
       selection={search.picked}
       focused={search.focused}
       onOpen={(in key: String) => editors.openResult(copy key)}
       onKey={(in press: KeyPress): boolean => {
-        if (press.key != Key.escape) return false;
-        editors.stopSearch();
+        const row = search.picked.peek() ?? "";
+        if (press.key == Key.escape) editors.stopSearch();
+        else if ((press.key == Key.delete || press.key == Key.forwardDelete) && !press.command && row != "" && search.previews()) search.leaveOut(row);
+        else return false;
         return true;
       }}
     >
@@ -82,54 +133,147 @@ function results(editors: Editors): View {
   );
 }
 
-// A row's result changes as the user types: it's the same line, with another match.
+// A row's result changes as the user types: it's the same place, with another match.
+// Its ✕ is over the row, as a button in a button wouldn't get its clicks.
 function row(editors: Editors, result: @thread(main) () => Result): View {
-  const { key, path, count } = result();
-  const own = copy path;
+  const search = editors.search;
+  const { key, count } = result();
+  const own = copy key;
+  const other = copy key;
+  const over = signal(false);     // the pointer is on the row
+  const onCross = signal(false);
+  const marked: @thread(main) () => boolean = move (): boolean => search.previews() && (over.get() || onCross.get() || (search.picked.get() ?? "") == own);
+  return (
+    <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.end, alignY: Align.center }}>
+      {count > 0 ? fileRow(editors, result, over, marked) : matchRow(editors, result, over, marked)}
+      <Show when={search.previews()}>
+        <Pressable
+          label="Leave out" tooltip="Leave out" onPress={search.leaveOut(copy other)}
+          style={{ width: Length.fixed(18), height: Length.fixed(18), alignX: Align.center, alignY: Align.center }}
+          box={(state: PressState) => Box({ x: -4, background: state.hovered() ? Color.fill : Color.clear, radius: 5, opacity: marked() ? 1 : 0 })}
+        >
+          {(state: PressState) => {
+            effect(move (): void => onCross.set(state.hovered()));
+            return <Image source={ImageSource.icon(Icon.close)} color={quiet()} font={Font.system(SystemFont({ size: 9 }))} />;
+          }}
+        </Pressable>
+      </Show>
+    </Overlay>
+  );
+}
+
+function fileRow(editors: Editors, result: @thread(main) () => Result, over: Signal<boolean>, marked: @thread(main) () => boolean): View {
+  const { key, path } = result();
   const name = nameOf(path);
-  const look = Style({ width: Length.grow(1), height: Length.grow(1), alignY: Align.center });
-  if (count > 0) {
-    return (
-      <Pressable onPress={editors.openResult(copy key)} expanded={(): boolean => editors.search.isOpen(own)} style={look}>
-        {(state: PressState) => (
+  return (
+    <Pressable onPress={editors.openResult(copy key)} expanded={(): boolean => editors.search.isOpen(path)} style={rowStyle()}>
+      {(state: PressState) => {
+        effect(move (): void => over.set(state.hovered()));
+        return (
           <Row style={{ width: Length.grow(1), gap: 6, padding: Insets({ right: 8 }), alignY: Align.center }}>
             <Row style={{ width: Length.grow(1), gap: 6, alignY: Align.center }}>
               <Text lines={1} font={Font.system(SystemFont({ size: 12, weight: FontWeight.medium }))} value={copy name} />
               {part(move () => { const { folder } = result(); return folder; }, true)}
             </Row>
-            {part(move () => { const { count } = result(); return `${count}`; }, false)}
+            <Text
+              lines={1} font={plain()} color={Color.secondaryLabel} opacity={marked() ? 0 : 1}
+              value={(): String => { const { count } = result(); return `${count}`; }}
+            />
           </Row>
-        )}
-      </Pressable>
-    );
-  }
+        );
+      }}
+    </Pressable>
+  );
+}
+
+// What's before the match grows in a row that's only as wide as its content: with
+// too little room it gives way first, then the old text, and the new one last.
+function matchRow(editors: Editors, result: @thread(main) () => Result, over: Signal<boolean>, marked: @thread(main) () => boolean): View {
+  const search = editors.search;
+  const { key } = result();
   return (
     <Pressable
       label={(): String => {
         const { line, before, found, after } = result();
-        return `Line ${line}: ${before}${found}${after}`;
+        const change = !search.previews() ? "" : search.replacement.get() == "" ? ", to delete" : `, to replace with ${search.replacement.get()}`;
+        return `Line ${line}: ${before}${found}${after}${change}`;
       }}
       onPress={editors.openResult(copy key)}
-      style={look}
+      style={rowStyle()}
     >
-      {(state: PressState) => (
-        <Row style={{ width: Length.grow(1), alignY: Align.center }}>
-          {part(move () => { const { before } = result(); return before; }, false)}
-          <Row box={{ background: chosen(), radius: 3 }}>
-            <Text lines={1} font={Font.system(SystemFont({ size: 12 }))} color={ink()} value={(): String => { const { found } = result(); return found; }} />
+      {(state: PressState) => {
+        effect(move (): void => over.set(state.hovered()));
+        return (
+          <Row style={{ width: Length.grow(1), padding: Insets({ right: marked() ? 22 : 4 }), alignY: Align.center }}>
+            <Row style={{ alignY: Align.center }}>
+              <Row style={{ width: Length.grow(1), alignY: Align.center }}>
+                {part(move () => { const { before } = result(); return search.previews() ? endOfText(before) : before; }, true)}
+                <Show when={search.previews()}>{crossed(move () => { const { found } = result(); return startOfText(found); })}</Show>
+              </Row>
+              <Show when={!search.previews()}>{lit(move () => { const { found } = result(); return found; })}</Show>
+              <Show when={search.previews() && search.replacement.get() != ""}>{lit(move () => search.replacement.get())}</Show>
+            </Row>
+            {part(move () => { const { after } = result(); return after; }, true)}
           </Row>
-          {part(move () => { const { after } = result(); return after; }, true)}
-        </Row>
-      )}
+        );
+      }}
     </Pressable>
   );
+}
+
+function rowStyle(): Style {
+  return Style({ width: Length.grow(1), height: Length.grow(1), alignY: Align.center });
+}
+
+function plain(): Font {
+  return Font.system(SystemFont({ size: 12 }));
 }
 
 function part(value: @thread(main) () => String, grows: boolean): View {
   return (
     <Text
-      lines={1} font={Font.system(SystemFont({ size: 12 }))} color={Color.secondaryLabel} value={value()}
+      lines={1} font={plain()} color={Color.secondaryLabel} value={value()}
       style={grows ? Style({ width: Length.grow(1) }) : Style()}
     />
   );
+}
+
+// In the system's gray, which also reads well on a selected row's blue.
+// shortcut: a line over the text, until Zapp's Text can cross it out.
+function crossed(text: @thread(main) () => String): View {
+  return (
+    <Overlay style={{ alignY: Align.center }}>
+      <Text lines={1} font={plain()} color={Color.secondaryLabel} value={text()} />
+      <Row style={{ width: Length.grow(1), padding: Insets.axes(2, 0) }}>
+        <Row style={{ width: Length.grow(1), height: Length.fixed(1) }} box={{ background: Color.secondaryLabel }} />
+      </Row>
+    </Overlay>
+  );
+}
+
+function lit(text: @thread(main) () => String): View {
+  return (
+    <Row box={{ background: chosen(), radius: 3 }}>
+      <Text lines={1} font={plain()} color={ink()} value={text()} />
+    </Row>
+  );
+}
+
+// The old text and what's before it are cut short, so there's room for the new one.
+function startOfText(in text: String): String {
+  let end: usize = 16;
+  if (text.byteLength <= end) return copy text;
+  while (follows(text.byteAt(end))) {
+    end = end - 1;
+  }
+  return `${text.copyBytes(0, end)}…`;
+}
+
+function endOfText(in text: String): String {
+  if (text.byteLength <= 10) return copy text;
+  let start = text.byteLength - 10;
+  while (follows(text.byteAt(start))) {
+    start = start + 1;
+  }
+  return `…${text.copyBytes(start, text.byteLength)}`;
 }

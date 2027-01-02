@@ -18,6 +18,9 @@ enum {
   ZAPP_POINTED,       // the pointer went down on a pressable, or moved while it holds it: zapp_event_number and
                       // zapp_event_place are how far right and down of there, zapp_event_time when, in seconds
   ZAPP_LET_GO,        // and it was let go, after that press's ZAPP_PRESSED
+  ZAPP_HOVERED,       // the pointer, at a canvas with ZAPP_HEARS: zapp_event_number and zapp_event_place are how far right
+                      // and down of its corner, and zapp_event_time what it did: a ZAPP_POINTER_…, its button's 0 (left),
+                      // 1 (middle) or 2 (right) times 4, 16 while one is down, and the keys' modifiers times 32
   ZAPP_FILES,         // files dropped on a view: zapp_event_text's lines
   ZAPP_ROW,           // a list shows its row zapp_event_number: call zapp_add for it. A ZAPP_TABLE does so for each cell, in
                       // column zapp_event_place
@@ -88,6 +91,8 @@ enum {
   ZAPP_DROP,                    // a container that takes files
   ZAPP_POPOVER, ZAPP_SHEET,      // it opens once it has a size, by its parent or over it
   ZAPP_DIVIDER,                 // a line the user drags sideways: ZAPP_PICKED with its new x
+  ZAPP_CANVAS,                  // what the app draws: canvas.zs has how
+  ZAPP_CANVAS_KEYS,             // one that takes the keyboard
 };
 
 // What zapp_set sets. ZAPP_ALIGN: 0 center, 1 start, 2 end, or on Windows 1
@@ -101,9 +106,10 @@ enum {
 // list's row that the user can't click or select, and ZAPP_LEVEL is a tree's
 // row's, 1 at its top. ZAPP_JUST_OVER has a view draw and take clicks just over
 // the one beside it with that number, or at -1 over them all, and
-// ZAPP_JUST_UNDER just under that one. ZAPP_HIDDEN is 1, or ZAPP_UNSEEN for a
+// ZAPP_JUST_UNDER just under that one. ZAPP_HEARS has a canvas tell
+// ZAPP_HOVERED, at 2 also of a press, which is then its own. ZAPP_HIDDEN is 1, or ZAPP_UNSEEN for a
 // Loading's layer, where a page draws on.
-enum { ZAPP_ENABLED = 1, ZAPP_HIDDEN, ZAPP_ALIGN, ZAPP_LINES, ZAPP_SELECTABLE, ZAPP_SUBMITS, ZAPP_CLIPPED, ZAPP_FILLS, ZAPP_DRAGS, ZAPP_EDGE, ZAPP_CHECKED, ZAPP_JUST_OVER, ZAPP_TITLE, ZAPP_LEVEL, ZAPP_JUST_UNDER };
+enum { ZAPP_ENABLED = 1, ZAPP_HIDDEN, ZAPP_ALIGN, ZAPP_LINES, ZAPP_SELECTABLE, ZAPP_SUBMITS, ZAPP_CLIPPED, ZAPP_FILLS, ZAPP_DRAGS, ZAPP_EDGE, ZAPP_CHECKED, ZAPP_JUST_OVER, ZAPP_TITLE, ZAPP_LEVEL, ZAPP_JUST_UNDER, ZAPP_HEARS };
 enum { ZAPP_UNSEEN = 2 };
 
 // How a zapp_fade's speed changes: evenly, or slow at its start, its end or both.
@@ -115,6 +121,9 @@ enum { ZAPP_VALUE = 1, ZAPP_LEAST, ZAPP_MOST };
 
 // What a pressable is told by: the mouse over it, pressed, with the focus.
 enum { ZAPP_OVER = 1, ZAPP_DOWN = 2, ZAPP_FOCUS = 4 };
+
+// What the pointer did at a canvas.
+enum { ZAPP_POINTER_DOWN = 0, ZAPP_POINTER_MOVE, ZAPP_POINTER_UP, ZAPP_POINTER_LEAVE };
 
 // What zapp_menu_add adds, what an item is like, and a key's modifiers. A
 // radio item, one of several, has ZAPP_ITEM_CHECKS too.

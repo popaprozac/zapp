@@ -2843,6 +2843,7 @@ struct FieldLook implements View {
       const framed = frameField(inout tree, surface, control, this.field.box, this.field.color, withAttributes(this.field.style, Attributes({ width: this.field.width, height: this.field.height }), unset), unset, Insets.axes(10, 6), this.field.enabled, this.field.focused);
       tree.bindOpacity(surface, this.field.opacity);
       this.field.fill(inout tree, control, framed.text);
+      tree.bindFocus(control, Option.some(framed.focused));
       return framed.node;
     }
     const control = this.field.add(inout tree, parent);
@@ -2883,6 +2884,7 @@ function isStyled(in box: Option<@thread(main) (field: FieldState) => Box throws
 struct Framed {
   node: Node;
   text: Node;   // the platform's field, inside
+  focused: Signal<boolean>;   // to bind once the field has its text: the focus selects that
 }
 
 // Paints `surface` around `control`, the platform's field or area in it without
@@ -2925,9 +2927,8 @@ function frameField(inout tree: WindowTree, surface: ViewId, control: ViewId, bo
     none => {}
   }
   tree.bindTextColor(control, color ?? (): Color => Color.label);
-  tree.bindFocus(control, Option.some(focus));
   node.append(text);
-  return Framed({ node: node, text: text });
+  return Framed({ node: node, text: text, focused: focus });
 }
 
 function isPadded(inside: Insets): boolean {
@@ -3343,6 +3344,7 @@ struct AreaLook implements View {
       tree.bindOpacity(surface, this.area.opacity);
       tree.bindField(control, this.area.value);
       tree.bindEnabled(control, this.area.enabled);
+      tree.bindFocus(control, Option.some(framed.focused));
       return framed.node;
     }
     const control = this.area.add(inout tree, parent);

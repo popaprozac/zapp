@@ -21,25 +21,27 @@ export struct Unsaved {
   bytes: Array<u8>;
 }
 
-// A row of the results: a file, or a line in one with the first match in it.
+// A row of the results: a file, or a match in one with the line around it.
 export struct Result {
   key: String;
   path: String;
-  place: usize;          // a file's: where its lines are in Answer
-  count: usize = 0;      // a file's: how many lines. 0 for a line
+  place: usize;          // a file's: where its matches are in Answer
+  count: usize = 0;      // a file's: how many matches. 0 for a match
   folder: String = "";   // a file's, in the folder that's open
-  line: i32 = 0;         // a line's, from 1
-  column: i32 = 0;       // where the match starts, from 0, as CodeMirror counts
+  line: i32 = 0;         // a match's, from 1
+  column: i32 = 0;       // where it starts, from 0, as CodeMirror counts
   length: i32 = 0;
-  before: String = "";   // a line's text, without what there's no room for
+  before: String = "";   // its line's text, without what there's no room for
   found: String = "";
   after: String = "";
 }
 
 export struct Answer {
   files: Array<Result> = Array<Result>();
-  lines: Array<Array<Result>> = Array<Array<Result>>();
-  count: usize = 0;   // of all the lines
+  matches: Array<Array<Result>> = Array<Array<Result>>();
+  count: usize = 0;      // of all the matches
+  size: usize = 0;       // of all the files
+  full: boolean = false; // it stopped at the limit, so there may be more
 }
 
 // The number of the newest search. Older ones see it, and stop.
@@ -47,7 +49,7 @@ export class Newest {
   readonly number: Mutex<i32>;
 }
 
-// The results stop at so many lines.
+// The results stop at so many matches.
 export const limit: usize = 10000;
 
 const threads: usize = 4;
@@ -127,7 +129,14 @@ struct Job {
 struct Hit {
   at: usize;   // the file's place in the job's paths
   path: String;
-  lines: Array<Result>;
+  size: usize;
+  matches: Array<Result>;
+}
+
+// A file's matches, and its size.
+struct Looked {
+  matches: Array<Result> = Array<Result>();
+  size: usize = 0;
 }
 
 function isOld(number: i32, newest: Newest): boolean {
@@ -171,14 +180,14 @@ function walk(in folder: String, in real: String, number: i32, newest: Newest, i
 
 // Every fourth file, from `first` on.
 function part(in job: Job, first: usize, newest: Newest): Array<Hit> {
-  const word = bytesOf(job.wanted.text, !job.wanted.matchCase);
+  const word = wordOf(job.wanted);
   let all = Array<Hit>();
-  let lines: usize = 0;
+  let count: usize = 0;
   let at = first;
-  while (at < job.paths.length && lines < limit && !isOld(job.number, newest)) {
-    const found = linesIn(job.paths[at], job.unsaved, word, job.wanted);
-    lines = lines + found.length;
-    if (found.length > 0) all.push(Hit({ at: at, path: copy job.paths[at], lines: found }));
+  while (at < job.paths.length && count < limit && !isOld(job.number, newest)) {
+    const { matches, size } = lookIn(job.paths[at], job.unsaved, word, job.wanted);
+    count = count + matches.length;
+    if (matches.length > 0) all.push(Hit({ at: at, path: copy job.paths[at], size: size, matches: matches }));
     at = at + threads;
   }
   return all;
@@ -195,76 +204,82 @@ function joined(in root: String, in parts: Array<Array<Hit>>, count: usize): Ans
     const place = next[from];
     if (place < parts[from].length && parts[from][place].at == at) {
       next[from] = place + 1;
-      let lines = copy parts[from][place].lines;
-      while (answer.count + lines.length > limit) {
-        const dropped = lines.pop();
+      let matches = copy parts[from][place].matches;
+      while (answer.count + matches.length > limit) {
+        const dropped = matches.pop();
       }
       const path = copy parts[from][place].path;
       const around = parentOf(path);
       const folder = around.byteLength > start ? around.copyBytes(start, around.byteLength) : "";
-      answer.count = answer.count + lines.length;
+      answer.count = answer.count + matches.length;
+      answer.size = answer.size + parts[from][place].size;
       answer.files.push(Result({
-        key: copy path, path: path, place: answer.lines.length, count: lines.length,
+        key: copy path, path: path, place: answer.matches.length, count: matches.length,
         folder: endOf(folder),
       }));
-      answer.lines.push(lines);
+      answer.matches.push(matches);
     }
     at = at + 1;
   }
+  answer.full = answer.count == limit;
   return answer;
 }
 
-function linesIn(in path: String, in unsaved: Array<Unsaved>, in word: Array<u8>, in wanted: Wanted): Array<Result> {
+function lookIn(in path: String, in unsaved: Array<Unsaved>, in word: Array<u8>, in wanted: Wanted): Looked {
   for (const each of unsaved) {
-    if (each.path == path) return linesWith(path, each.bytes, word, wanted);
+    if (each.path == path) return Looked({ matches: matchesIn(path, each.bytes, word, wanted), size: each.bytes.length });
   }
   match (attempt fs.readBytes(path)) {
     success(bytes) => {
-      if (bytes.length > most) return Array<Result>();
-      const all = linesWith(path, bytes, word, wanted);
-      if (all.length == 0) return all;
+      if (bytes.length > most) return Looked();
+      const all = matchesIn(path, bytes, word, wanted);
+      if (all.length == 0) return Looked();
       // After the search, as most files have nothing and this takes longer.
       match (attempt checkText(bytes)) {
-        success => return all;
-        failure(_) => return Array<Result>();
+        success => return Looked({ matches: all, size: bytes.length });
+        failure(_) => return Looked();
       }
     }
-    failure(_) => return Array<Result>();
+    failure(_) => return Looked();
   }
 }
 
-// The lines with the word. Lines are only counted up to one that has it.
-export function linesWith(in path: String, in bytes: Array<u8>, in word: Array<u8>, in wanted: Wanted): Array<Result> {
+// What matchesIn and next look for: lower case, unless the case has to match.
+export function wordOf(in wanted: Wanted): Array<u8> {
+  return bytesOf(wanted.text, !wanted.matchCase);
+}
+
+// The matches, up to the limit. A line can be as long as the file, so nothing
+// here goes back to its start for each match in it.
+export function matchesIn(in path: String, in bytes: Array<u8>, in word: Array<u8>, in wanted: Wanted): Array<Result> {
   let all = Array<Result>();
   let line: i32 = 1;
-  let start: usize = 0;   // of the line
+  let column: i32 = 0;
+  let text: usize = 0;      // where the line's text starts, after its spaces
   let counted: usize = 0;
   let at = next(bytes, word, wanted, 0);
   while (at < bytes.length && all.length < limit) {
     while (counted < at) {
-      if (bytes[counted] == newline) {
-        line = line + 1;
-        start = counted + 1;
-      }
+      const byte = bytes[counted];
       counted = counted + 1;
+      if (byte == newline) {
+        line = line + 1;
+        column = 0;
+        text = counted;
+        continue;
+      }
+      if (!follows(byte)) column = column + (byte >= 240 ? 2 : 1);
+      if (text + 1 == counted && (byte == space || byte == tab)) text = counted;
     }
-    let end = at + word.length;
-    while (end < bytes.length && bytes[end] != newline) {
-      end = end + 1;
-    }
-    all.push(resultOf(path, bytes, line, start, at, at + word.length, end));
-    at = next(bytes, word, wanted, end);
+    all.push(resultOf(path, bytes, line, column, text, at, at + word.length));
+    at = next(bytes, word, wanted, at + word.length);
   }
   return all;
 }
 
-function resultOf(in path: String, in bytes: Array<u8>, line: i32, start: usize, at: usize, after: usize, end: usize): Result {
-  let first = start;
-  while (first < at && (bytes[first] == space || bytes[first] == tab)) {
-    first = first + 1;
-  }
-  let shown = first;
-  if (at - first > room + 2) {
+function resultOf(in path: String, in bytes: Array<u8>, line: i32, column: i32, text: usize, at: usize, after: usize): Result {
+  let shown = text;
+  if (at - text > room + 2) {
     shown = at - room;
     while (follows(bytes[shown])) {
       shown = shown + 1;
@@ -275,23 +290,28 @@ function resultOf(in path: String, in bytes: Array<u8>, line: i32, start: usize,
     }
     if (word < at) shown = word;
   }
-  let last = end > after && bytes[end - 1] == carriage ? end - 1 : end;
+  let last = after;
+  while (last < bytes.length && bytes[last] != newline && last - after <= rest) {
+    last = last + 1;
+  }
   if (last - after > rest) {
     last = after + rest;
     while (follows(bytes[last])) {
       last = last - 1;
     }
+  } else if (last > after && bytes[last - 1] == carriage) {
+    last = last - 1;
   }
   const before = textOf(bytes.slice(shown, at));
   return Result({
-    key: `${path}:${line}`, path: copy path, place: 0, line: line,
-    column: i32(unitsIn(bytes.slice(start, at), false)), length: i32(unitsIn(bytes.slice(at, after), false)),
-    before: shown > first ? `…${before}` : before, found: textOf(bytes.slice(at, after)), after: textOf(bytes.slice(after, last)),
+    key: `${path}:${line}:${column}`, path: copy path, place: 0, line: line,
+    column: column, length: i32(unitsIn(bytes.slice(at, after), false)),
+    before: shown > text ? `…${before}` : before, found: textOf(bytes.slice(at, after)), after: textOf(bytes.slice(after, last)),
   });
 }
 
 // Where the word is next, or the end of the bytes.
-function next(in bytes: Array<u8>, in word: Array<u8>, in wanted: Wanted, from: usize): usize {
+export function next(in bytes: Array<u8>, in word: Array<u8>, in wanted: Wanted, from: usize): usize {
   if (word.length == 0) return bytes.length;
   const first = word[0];
   const other = !wanted.matchCase && first >= 97 && first <= 122 ? first - 32 : first;   // its capital
@@ -320,7 +340,7 @@ function isLetter(byte: u8): boolean {
   return (low >= 97 && low <= 122) || (byte >= 48 && byte <= 57) || byte == 95 || byte >= 128;
 }
 
-function bytesOf(in text: String, lower: boolean): Array<u8> {
+export function bytesOf(in text: String, lower: boolean): Array<u8> {
   let all = Array<u8>.withCapacity(text.byteLength);
   let at: usize = 0;
   while (at < text.byteLength) {
@@ -330,7 +350,7 @@ function bytesOf(in text: String, lower: boolean): Array<u8> {
   return all;
 }
 
-function textOf(bytes: Slice<u8>): String {
+export function textOf(bytes: Slice<u8>): String {
   return match (attempt String.fromBytes(bytes)) {
     success(text) => text;
     failure(_) => "";   // the file isn't text, and then it's left out

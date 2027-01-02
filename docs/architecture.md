@@ -912,6 +912,8 @@ opens in the screen's top left corner.
   `TextField.value`: `fullscreen`, `minimized`, and `zoomed` move the window
   when set, and the window sets them, and `focused`, when the user changes it.
   The window wins: after a change, each signal holds what the window shows.
+  What a window reports while effects run waits until all of them have: Windows
+  reports a resize at once, when a signal set with it may not show yet.
   Setting `focused` does nothing. A page gets the state through the same
   signals in its bridge (`BridgeSignal.write("fullscreen", fullscreen)`).
   A `Window(...)` can leave them out.
@@ -1597,6 +1599,69 @@ opens in the screen's top left corner.
   Image({ source: () => ImageSource.icon(Icon.starFill), font: () => Font.text(TextStyle.title), color: () => Color.accent })
   ```
 
+- `Canvas` is a view whose picture the app draws: `draw` gets a
+  `CanvasContext` and the canvas' size in points. The context has the names of a
+  web page's 2D canvas: `fillStyle`, `strokeStyle`, `lineWidth`, `lineCap`,
+  `lineJoin`, `font`, `textAlign`, `globalAlpha`; `fillRect`, `strokeRect`,
+  `beginPath`, `moveTo`, `lineTo`, `quadraticCurveTo`, `bezierCurveTo`, `arc`,
+  `rect`, `roundRect`, `closePath`, `fill`, `stroke`, `clip`, `fillText`,
+  `measureText`, `drawImage`, `save`, `restore`, `translate`, `rotate` and
+  `scale`. Its values are Zapp's: a `Color`, which follows light, dark, the
+  user's accent and `App.theme`, a `Font`, an `ImageSource`. `fillText` draws one
+  line with its baseline at `y`, and has no width to fit. An outline is filled
+  where it winds around a point, as on the web unless a page asks for `evenodd`,
+  and a miter longer than 10 times the line's width is a bevel.
+
+  ```tsx
+  <Canvas
+    label={`Sales, ${sales.get().length} months`}
+    height={Length.fixed(140)}
+    draw={(ctx, size) => {
+      const months = sales.get();
+      const wide = size.width / f32(months.length);
+      let x: f32 = 0;
+      for (const sold of months) {
+        const tall = sold / 100 * size.height;
+        ctx.fillStyle = sold < 20 ? Color.danger : Color.accent;
+        ctx.fillRect(x + 2, size.height - tall, wide - 4, tall);
+        x = x + wide;
+      }
+    }}
+  />
+  ```
+
+  `draw` runs again when a signal it read changes and when the canvas' size
+  does. Each run starts from an empty picture, so there's no `clearRect`, and it
+  only records: the platform draws the whole picture, sharp on any screen, as
+  often as it needs to, and again by itself when the system goes light or dark.
+  While `animating` is true, `draw` runs at each refresh of the screen, and
+  `ctx.time` has the seconds since it began. It rests while the window is hidden,
+  and goes on with Reduce Motion on, as a page's `requestAnimationFrame` does.
+  Zapp has no call that tells an app the user turned that on yet. A canvas is 300
+  by 150 points unless it's given a size. `draw` runs once with that before the
+  first layout, and not at all while the canvas has no width or height.
+
+  `onPointerDown`, `onPointerMove`, `onPointerUp` and `onPointerLeave` get a
+  `PointerEvent`: `x` and `y` in the canvas, the `button` (0 left, 1 middle, 2
+  right), whether one is `pressed`, and the modifier keys. From a press until it's
+  let go, moves keep coming outside the canvas too, and the leave waits. A canvas
+  with `onPointerDown` or `onPointerUp` keeps its presses; any other leaves them
+  to what it's in, such as a `Pressable`. With a `contextMenu`, the right button
+  opens it in place of `onPointerDown`. `focused` or `onKey` lets a canvas have
+  the keyboard, from a click or Tab. It shows no focus ring: `draw` can read
+  `focused` and draw one.
+
+  Give a canvas a `label`, above all one that takes the keyboard: a screen reader
+  can't see what's drawn. Without one it's skipped, but on Linux, where it's an
+  image with no name, as an `Image` is.
+
+  `src/canvas.zs` works out transforms and arcs, so a backend gets one
+  `CanvasPicture` of filled, stroked and clipped outlines, texts and images in the
+  canvas' own points (`setPicture`). macOS draws it with Core Graphics, Windows
+  with Direct2D and DirectWrite, Linux with cairo and Pango. Drawing is on the main
+  thread. There are no gradients, shadows, reading or writing of pixels, scroll
+  wheel or pinch, or a pointer shape of its own yet.
+
 - `Button` takes an optional `kind: () => ButtonKind`, `size: () =>
   ControlSize`, and `tint: () => Color`; unset, it is a standard, regular
   button in the platform's colors. A kind is `standard`, `primary` (the
@@ -2103,7 +2168,9 @@ opens in the screen's top left corner.
 
 - `Scroll` scrolls its `content` vertically when it's taller than the
   scroll. The content is as wide as the scroll's visible area (a fit width
-  fills it) and as tall as it needs, at least the visible height. `anchor`
+  fills it) and as tall as it needs, at least the visible height. While an
+  animation resizes the scroll, that's the area it ends with, and the content
+  goes there along with it. `anchor`
   is the edge it holds: at that edge, the scroll stays there as the content
   or the window changes; scrolled away from it, the view at the top of what's
   on screen stays put, so content added above or below doesn't move what the
@@ -2204,6 +2271,7 @@ opens in the screen's top left corner.
   | `Segmented` | NSSegmentedControl, one selected | fit |
   | `Progress` | NSProgressIndicator, bar or spinning style | a bar grows in width; a spinner fits |
   | `Image` | NSImageView in an NSView that clips it; filling, the image view takes the image's shape, centered | fit (the image's own size) |
+  | `Canvas` | flipped NSView that draws its picture in `drawRect:` | 300 by 150 |
   | `WebView` | WKWebView | grow on both axes |
   | `Split` | NSSplitView | grow on both axes |
   | `Tabs` | NSTabView; each tab's content a flipped NSView its NSTabViewItem holds | grow on both axes |

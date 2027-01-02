@@ -20,6 +20,10 @@ declare module "gnome.h" {
   export type SecretSchema { share secret_schema_ref; deinit secret_schema_unref; }
   export type SoupMessageHeaders { share soup_message_headers_ref; deinit soup_message_headers_unref; }
   export type WebKitUserScript { share webkit_user_script_ref; deinit webkit_user_script_unref; }
+  export type cairo_t { share cairo_reference; deinit cairo_destroy; }
+  export type cairo_surface_t { share cairo_surface_reference; deinit cairo_surface_destroy; }
+  export type PangoLayoutLine { share pango_layout_line_ref; deinit pango_layout_line_unref; }
+  export type PangoFontMetrics { share pango_font_metrics_ref; deinit pango_font_metrics_unref; }
   export function GTK_INVALID_LIST_POSITION(): _;
   export function G_TYPE_INT(): _;
   export function adw_about_dialog_new(): _ { unclaimed; }
@@ -64,6 +68,9 @@ declare module "gnome.h" {
   export function adw_style_manager_get_dark(in self: _): _;
   export function adw_style_manager_get_default(): _ { borrowed; }
   export function adw_style_manager_get_high_contrast(in self: _): _;
+  export function adw_style_manager_on_notify_accent_color(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, in what: _, data: _) => _; }
+  }
   export function adw_style_manager_on_notify_dark(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, in what: _, data: _) => _; }
   }
@@ -89,11 +96,30 @@ declare module "gnome.h" {
   export function adw_window_new(): _ { unclaimed; }
   export function adw_window_set_content(in self: _, in content: _ | null): _;
   export function cairo_arc(in cairo: _, x: _, y: _, radius: _, from: _, to: _): _;
+  export function cairo_arc_negative(in cairo: _, x: _, y: _, radius: _, from: _, to: _): _;
+  export function cairo_clip(in cairo: _): _;
+  export function cairo_close_path(in cairo: _): _;
+  export function cairo_create(in surface: _): _ { owned; }
+  export function cairo_curve_to(in cairo: _, x1: _, y1: _, x2: _, y2: _, x: _, y: _): _;
   export function cairo_fill(in cairo: _): _;
+  export function cairo_image_surface_create(format: _, width: _, height: _): _ { owned; }
+  export function cairo_line_to(in cairo: _, x: _, y: _): _;
+  export function cairo_mask_surface(in cairo: _, in surface: _, x: _, y: _): _;
+  export function cairo_move_to(in cairo: _, x: _, y: _): _;
+  export function cairo_new_path(in cairo: _): _;
+  export function cairo_paint_with_alpha(in cairo: _, alpha: _): _;
   export function cairo_rectangle(in cairo: _, x: _, y: _, width: _, height: _): _;
+  export function cairo_restore(in cairo: _): _;
+  export function cairo_save(in cairo: _): _;
+  export function cairo_scale(in cairo: _, x: _, y: _): _;
+  export function cairo_set_line_cap(in cairo: _, cap: _): _;
+  export function cairo_set_line_join(in cairo: _, join: _): _;
   export function cairo_set_line_width(in cairo: _, width: _): _;
   export function cairo_set_source_rgba(in cairo: _, red: _, green: _, blue: _, alpha: _): _;
+  export function cairo_set_source_surface(in cairo: _, in surface: _, x: _, y: _): _;
   export function cairo_stroke(in cairo: _): _;
+  export function cairo_transform_by(in cairo: _, a: _, b: _, c: _, d: _, x: _, y: _): _;
+  export function cairo_translate(in cairo: _, x: _, y: _): _;
   export function g_action_map_add_action(in action_map: _, in action: _): _;
   export function g_app_info_launch_default_for_uri(in uri: _, in context: _ | null, error: null): _;
   export function g_app_launch_context_get_startup_notify_id(in context: _, in info: _ | null, in files: _ | null): _ | null { deinit g_free; }
@@ -278,6 +304,7 @@ declare module "gnome.h" {
   export function gdk_toplevel_begin_move(in toplevel: _, in device: _, button: _, x: _, y: _, timestamp: _): _;
   export function gnome_cookies_nth(in list: _, n: _): _ | null { borrowed; }
   export function gsk_cairo_renderer_new(): _ { owned; }
+  export function gsk_render_node_draw(in node: _, in cr: _): _;
   export function gsk_renderer_realize(in renderer: _, in surface: _ | null, error: null): _;
   export function gsk_renderer_render_texture(in renderer: _, in root: _, in viewport: _): _ { owned; }
   export function gsk_renderer_unrealize(in renderer: _): _;
@@ -354,6 +381,7 @@ declare module "gnome.h" {
   export function gtk_drag_source_set_content(in source: _, in content: _ | null): _;
   export function gtk_drag_source_set_icon(in source: _, in paintable: _ | null, hot_x: _, hot_y: _): _;
   export function gtk_drawing_area_new(): _ { unclaimed; }
+  export function gtk_drawing_area_new_with_role(role: _): _ { unclaimed; }
   export function gtk_drawing_area_set_draw_func(in self: _, move draw_func: _, user_data: _, destroy: _): _ {
     callback draw_func { context user_data; deinit destroy; thread caller; invoked repeatedly; type (in drawing_area: _, in cr: _, width: _, height: _, data: _) => _; }
   }
@@ -397,6 +425,7 @@ declare module "gnome.h" {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, data: _) => _; }
   }
   export function gtk_event_controller_get_current_event(in controller: _): _ | null { borrowed; }
+  export function gtk_event_controller_get_current_event_state(in controller: _): _;
   export function gtk_event_controller_get_current_event_time(in controller: _): _;
   export function gtk_event_controller_get_widget(in controller: _): _ | null { borrowed; }
   export function gtk_event_controller_key_new(): _ { owned; }
@@ -474,6 +503,7 @@ declare module "gnome.h" {
   export function gtk_gesture_get_point(in gesture: _, in sequence: _ | null, out x: _, out y: _): _;
   export function gtk_gesture_group(in group_gesture: _, in gesture: _): _;
   export function gtk_gesture_set_state(in gesture: _, state: _): _;
+  export function gtk_gesture_single_get_current_button(in gesture: _): _;
   export function gtk_gesture_single_set_button(in gesture: _, button: _): _;
   export function gtk_icon_paintable_get_file(in self: _): _ | null { owned; }
   export function gtk_icon_paintable_new_for_file(in file: _, size: _, scale: _): _ { owned; }
@@ -640,6 +670,7 @@ declare module "gnome.h" {
   export function gtk_widget_compute_bounds(in widget: _, in target: _, out out_bounds: _): _;
   export function gtk_widget_contains(in widget: _, x: _, y: _): _;
   export function gtk_widget_create_pango_context(in widget: _): _ { owned; }
+  export function gtk_widget_create_pango_layout(in widget: _, in text: _): _ { owned; }
   export function gtk_widget_get_color(in widget: _, out color: _): _;
   export function gtk_widget_get_css_name(in self: _): _ { borrowed; }
   export function gtk_widget_get_default_direction(): _;
@@ -726,9 +757,16 @@ declare module "gnome.h" {
   export function jsc_value_to_string(in value: _): _ { deinit g_free; }
   export function pango_attr_list_from_string(in text: _): _ | null { owned; }
   export function pango_cairo_font_map_get_default(): _ { borrowed; }
+  export function pango_cairo_show_layout_line(in cr: _, in line: _): _;
   export function pango_context_get_font_description(in context: _): _ | null { borrowed; }
+  export function pango_context_get_metrics(in context: _, in desc: _ | null, in language: _ | null): _ { owned; }
   export function pango_context_set_font_description(in context: _, in desc: _ | null): _;
+  export function pango_font_description_get_size(in desc: _): _;
   export function pango_font_map_add_font_file(in fontmap: _, in filename: _, error: null): _;
+  export function pango_font_metrics_get_ascent(in metrics: _): _;
+  export function pango_font_metrics_get_descent(in metrics: _): _;
+  export function pango_layout_get_line_readonly(in layout: _, line: _): _ | null { borrowed; }
+  export function pango_layout_get_size(in layout: _, out width: _, out height: _): _;
   export function secret_names_new(in app: _, in name: _): _ { owned; }
   export function secret_password_clear_finish(in result: _, out error: _ | null { deinit g_error_free; }): _;
   export function secret_password_clearv_then(in schema: _ | null, in attributes: _, cancellable: null, move callback: _, user_data: _, release: _): _ {
