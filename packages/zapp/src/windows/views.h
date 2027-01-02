@@ -28,6 +28,7 @@ static void win_put_in(win_window *w, int32_t view, bool in) {
     if (!in) win_present_close(w, view);
     return;   // it's in a window of its own
   }
+  v->place = ++w->last_place;
   if (row && in) {
     v->slot = win_as(win_new_slot, &ID_IUIElement);
     v->item = win_as(win_new_item, &IID_IUnknown);
@@ -53,12 +54,12 @@ static void win_put_in(win_window *w, int32_t view, bool in) {
 // WinUI draws a panel's children in order, and Tab goes through them so. Over
 // them all is by a z-index, which leaves both the order and the pointer a
 // view holds alone.
-// shortcut: beside a page, which has no element, a view stays where it is; give pages one when that shows.
 static void win_stack(win_window *w, int32_t view, int32_t beside, bool over) {
   win_view *v = &w->views[view];
   IUIElement *e = WIN_AS(IUIElement, v->element);
   void *next = beside < 0 ? NULL : win_as(w->views[beside].element, &ID_IUIElement);
   if (e) win_canvas->v->SetZIndex(win_canvas, e, beside < 0 ? 1 : 0);
+  v->tops = e && beside < 0;
   if (e && next) {
     int32_t at = win_around(w, view);
     void *children = win_children(at < 0 ? w->root : win_inside(&w->views[at]));
@@ -70,12 +71,17 @@ static void win_stack(win_window *w, int32_t view, int32_t beside, bool over) {
     if (has && found) {
       if (from < to) to--;   // where that one is once this one is out
       win_failed("move a view", order->v->Move(order, from, over ? to + 1 : to));
+      int32_t place = w->views[beside].place + (over ? 1 : 0);
+      w->last_place++;
+      for (int32_t i = 0; i < w->count; i++) if (w->views[i].place >= place && win_around(w, i) == at) w->views[i].place++;
+      v->place = place;
     }
     win_release(order);
     win_release(children);
   }
   win_release(next);
   win_release(e);
+  win_gaps_soon(w);
 }
 
 // Cuts what `element` draws to a part of it, or stops.
@@ -230,12 +236,14 @@ static inline void zapp_box(int32_t window, int32_t view, const char *look, floa
   v->edge = edge;
   v->round = radius;
   v->cuts = cuts;
+  v->rise = rise;
   if (v->cut) {
     IFrameworkElement *f = WIN_AS(IFrameworkElement, v->inside);
     f->v->put_Margin(f, (Microsoft_UI_Xaml_Thickness){ -edge, -edge, 0, 0 });
     win_release(f);
   }
   win_box_size(v);
+  win_gaps_soon(w);
 }
 // An animation of a view's Opacity to `to`, which the system's compositor runs.
 static void *win_easing(double to, double seconds, int32_t curve) {
@@ -293,6 +301,9 @@ static inline void zapp_turn(int32_t window, int32_t view, double scale, double 
   IUIElement *e = v ? WIN_AS(IUIElement, v->element) : NULL;
   if (!e) return;
   v->turns = true;
+  v->drawn = (float)scale;
+  v->turned = (float)degrees;
+  win_gaps_soon(win_find(window));
   win_center(v);
   e->v->put_Scale(e, (Windows_Foundation_Numerics_Vector3){ (float)scale, (float)scale, 1 });
   e->v->put_Rotation(e, (float)degrees);

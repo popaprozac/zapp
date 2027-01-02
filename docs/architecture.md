@@ -170,8 +170,10 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   has Windows encrypt: the struct that takes holds a pointer, which Z can't fill in yet.
   `login.zs` opens the app at log-in; `login.h` reads the registry for it.
   `resize.zs` decides where a dragged window edge goes, and
-  `edges.zs` has its arithmetic. `pages.h` has the few calls between `pages.zs`
-  and `page.h`, and `resize.h` those between `resize.zs` and `core.h`. What Z can't write yet stays in C: a COM object with properties,
+  `edges.zs` has its arithmetic. `gaps.zs` decides where the native views over a
+  page take the mouse, and `layers.zs` has the rules for that. `pages.h` has the
+  few calls between `pages.zs` and `page.h`, `resize.h` those between `resize.zs`
+  and `core.h`, and `gaps.h` those between `gaps.zs` and both. What Z can't write yet stays in C: a COM object with properties,
   which WebView2 needs to know the `zapp` scheme, and a request answered from
   another thread, in `devserver.h`.
 - `winui.h` and `webview2.h` are generated: the C function tables of the WinUI
@@ -237,15 +239,31 @@ for the PC they're on (see [Web tooling](#web-tooling)).
 - WinUI takes an app's font only as `ms-appx:///<file>#<family>`, from the
   .exe's folder. In a dev build `app.fonts` copies each file beside the .exe
   first.
-- A page is a window of its own above WinUI's, which has a hole cut where each
-  page is so the page gets its clicks. WinUI can't cut a page off at the edge
-  of a scroll or of a box that clips, so Zapp does, with square corners. Tab
-  goes from the last native control into the first page, through the pages, and
-  back.
+- A page is a window of its own under WinUI's, so the native views an app lays
+  over it are drawn over it, half see-through ones and shadows too. In WinUI's
+  window the page is a `SwapChainPanel` with nothing in it, which leaves a gap
+  in the paint under it. Windows draws the page there only because WinUI's
+  window is a layered one, and was far larger than the app's when it became so:
+  one that fits stays black in its gaps. This needs a manifest that names
+  Windows 8 or later in `supportedOS`, as `zapp build` gives an app. In a window
+  with no native views and no menu bar the page is alone, without WinUI's.
+- The mouse goes to the upper window, gap or not. So `gaps.zs` cuts a hole in
+  WinUI's window where a page shows and no native view lies over it. The hole
+  cuts off what WinUI draws too, and WinUI draws a view that moved some frames
+  later: so while views move the hole only shrinks, and it's set to fit once
+  they've been still for a tenth of a second. A view's part is a box, with room
+  around it for a shadow. A click in that shadow, or just outside a round
+  corner, reaches neither the view nor the page.
+- WinUI's own Mica would lie over the pages, so in a window with both Windows
+  draws it, under them. Windows 11 before 22H2 can't, and Windows 10 has no
+  Mica: there the window gets the plain color WinUI uses in its place.
+- WinUI can't cut a page off at the edge of a scroll or of a box that clips, so
+  Zapp does, with square corners. Tab goes from the last native control into the
+  first page, through the pages, and back.
 - WinUI doesn't fade a page's window with the view it's in, so `pages.zs` steps
-  its opacity beside that, about 60 times a second. While any of what's under
-  a page shows through, WinUI's views have no hole there. This too needs the
-  `supportedOS` below; without it a page shows or goes at once.
+  its opacity beside that, about 60 times a second. What shows through the page
+  meanwhile is the window's background, not a box painted under the page. This
+  too needs the `supportedOS` above; without it a page shows or goes at once.
 - Windows moves keyboard focus after the call that asks for it returns, and a
   control takes none until it's on screen. A view that was given the focus
   counts as focused from then on, and takes it once it can. A page of the
@@ -254,10 +272,8 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   meanwhile, for 5 seconds at most, and types it again as the page takes the
   focus. The keys can't wait in Windows' queue: the mouse would wait behind
   them.
-- A sheet is drawn above its window, which can't be used until it closes. A
-  page under one is dimmed by a see-through window over it, which Windows
-  makes only for an app whose manifest names Windows 10 or later in
-  `supportedOS`.
+- A sheet is drawn above its window, which can't be used until it closes, the
+  pages in it included. It dims them with the rest.
 - Files dropped from Explorer, and rows dragged in a `List`, need the app to
   run as a normal user: Windows refuses both to one run as administrator.
 - Every window shows a menu bar above its content, its own `menu` or the app's:

@@ -8,6 +8,7 @@
 @thread(main);
 
 import { Edges, Inner, innerAt, isBehind, isNearRefresh, sameEdges, stillGoes } from "./edges.zs";
+import { startGaps } from "./gaps.zs";
 import win from "./resize.h";
 import native from "../shared/native.h";
 
@@ -28,6 +29,7 @@ class Drag {
 
 export function startSystem(): void {
   native.zapp_start();
+  startGaps();
   const none = Edges({ left: 0, top: 0, right: 0, bottom: 0 });
   const drag = new Drag({ window: 0, wanted: none, held: none, drawn: none, put: none, leads: false, left: false });
   win.win_edge_listen(move (what, window, left, top, right, bottom) => heard(drag, what, window, Edges({ left, top, right, bottom })));

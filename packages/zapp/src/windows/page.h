@@ -1,11 +1,11 @@
-// The windows Zapp's pages are in: a child window each, above the island. Z has
+// The windows Zapp's pages are in: a child window each, under the island. Z has
 // the pages themselves (pages.zs), and asks for and hears the rest through
 // pages.h. Here is what Z can't do yet: the objects WebView2 calls back for
 // zapp://, and what needs the window's own views.
 #include "pages.h"
 
 struct win_web {
-  HWND handle, shade;               // the shade is over it while a sheet is open
+  HWND handle;
   int32_t window, view;
   bool made;                        // it has its WebView2
   bool loads;                       // it's the app's own, and its scripts have yet to run
@@ -171,7 +171,11 @@ static inline int32_t win_page_left(int32_t window, int32_t view, int32_t back) 
 // A closed page's window, once WebView2 is done with it.
 static inline void win_page_drop(int32_t handle) { DestroyWindow((HWND)(intptr_t)handle); }
 
-// How much of a page is to show, from 0 to 1: as much as it and all it's in do.
+// How much of a page's window is to show, from 0 to 1: as much as it and all
+// it's in do.
+// shortcut: WinUI can't fade the gap, so through half a page shows the window's
+// background and not a box painted there; the page over WinUI's window meanwhile,
+// when an app needs that.
 static inline double win_page_goal(int32_t window, int32_t view) {
   win_window *w = win_find(window);
   double shows = 1;
@@ -283,70 +287,136 @@ static bool win_web_waits(win_window *w, int32_t view) {
   return waits;
 }
 
-// Puts each page's window over its view, and cuts it out of the island,
-// which would take its clicks, unless the views under it show through. `changed`: what shows may have, not only where.
+// The box around what the view `by` draws for a box in it, once it's turned or
+// drawn at another size, both around its middle.
+static void win_turned(win_view *by, float *left, float *top, float *right, float *bottom) {
+  float angle = by->turned * 3.14159265f / 180, along = cosf(angle) * by->drawn, across = sinf(angle) * by->drawn;
+  float x = (*left + *right - by->width) / 2, y = (*top + *bottom - by->height) / 2, wide = (*right - *left) / 2, tall = (*bottom - *top) / 2;
+  float middle = by->width / 2 + along * x - across * y, height = by->height / 2 + across * x + along * y;
+  float beside = fabsf(along) * wide + fabsf(across) * tall, above = fabsf(across) * wide + fabsf(along) * tall;
+  *left = middle - beside; *right = middle + beside;
+  *top = height - above; *bottom = height + above;
+}
+// Where a view is in its window, and the part of it that nothing around it cuts
+// off, in pixels. Without a `place`, how what it's in is turned counts too,
+// which a page's window doesn't follow.
+static void win_seen(win_window *w, int32_t view, RECT *place, RECT *shows) {
+  win_view *v = &w->views[view];
+  float x = 0, y = 0, left = 0, top = 0, right = v->width, bottom = v->height;
+  for (int32_t at = view; at >= 0; at = w->views[at].parent) {
+    win_view *by = &w->views[at];
+    bool across = by->kind == ZAPP_SCROLL_ACROSS;
+    if (at != view) {
+      if (across) { x -= by->gone; left -= by->gone; right -= by->gone; }
+      else { y -= by->gone; top -= by->gone; bottom -= by->gone; }
+    }
+    if (across || by->kind == ZAPP_SCROLL || by->cuts || by->clipped) {   // shortcut: square corners, until a page fills a rounded box
+      float edge = by->cuts && at != view ? by->edge : 0;
+      left = fmaxf(left, edge); top = fmaxf(top, edge);
+      right = fmaxf(left, fminf(right, by->width - edge)); bottom = fmaxf(top, fminf(bottom, by->height - edge));
+    }
+    if (by->turns && !place) win_turned(by, &left, &top, &right, &bottom);
+    x += by->x; left += by->x; right += by->x;
+    y += by->y; top += by->y; bottom += by->y;
+  }
+  y += w->top; top += w->top; bottom += w->top;
+  if (place) *place = (RECT){ lroundf(x * w->scale), lroundf(y * w->scale), lroundf((x + v->width) * w->scale), lroundf((y + v->height) * w->scale) };
+  *shows = (RECT){ lroundf(left * w->scale), lroundf(top * w->scale), lroundf(right * w->scale), lroundf(bottom * w->scale) };
+}
+
+// Puts each page's window where its view is, under WinUI's, which leaves a gap
+// for it. `changed`: what shows may have, not only where.
 static void win_webs_place(win_window *w, bool changed) {
   if (w->leads || (w->webs == 0 && !changed)) return;   // they move with the window
+  if (w->bridge && w->webs && !w->under) {
+    w->under = changed = true;
+    win_gaps_tell(w, WIN_GAPS_FIRST);
+  }
+  win_gaps_soon(w);
   for (int32_t i = 0; i < w->webs; i++) {
     win_view *v = &w->views[w->web_views[i]];
     win_web *p = v->web;
-    float x = 0, y = 0, left = 0, top = 0, right = v->width, bottom = v->height;   // where it is, and the part that shows
-    for (int32_t at = w->web_views[i]; at >= 0; at = w->views[at].parent) {
-      win_view *by = &w->views[at];
-      bool across = by->kind == ZAPP_SCROLL_ACROSS;
-      if (across) { x -= by->gone; left -= by->gone; right -= by->gone; }
-      else { y -= by->gone; top -= by->gone; bottom -= by->gone; }
-      if (across || by->kind == ZAPP_SCROLL || by->cuts || by->clipped) {   // shortcut: square corners, until a page fills a rounded box
-        float edge = by->cuts ? by->edge : 0;
-        left = fmaxf(left, edge); top = fmaxf(top, edge);
-        right = fmaxf(left, fminf(right, by->width - edge)); bottom = fmaxf(top, fminf(bottom, by->height - edge));
-      }
-      x += by->x; left += by->x; right += by->x;
-      y += by->y; top += by->y; bottom += by->y;
-    }
-    y += w->top; top += w->top; bottom += w->top;
-    RECT place = { lroundf(x * w->scale), lroundf(y * w->scale), lroundf((x + v->width) * w->scale), lroundf((y + v->height) * w->scale) };
-    RECT shows = { lroundf(left * w->scale), lroundf(top * w->scale), lroundf(right * w->scale), lroundf(bottom * w->scale) };
+    RECT place, shows;
+    win_seen(w, w->web_views[i], &place, &shows);
     if (EqualRect(&place, &p->place) && EqualRect(&shows, &p->shows) && !changed) continue;
     p->place = place;
     p->shows = shows;
     changed = true;
     bool waited = p->waits, waits = p->waits = win_web_waits(w, w->web_views[i]);
     bool hidden = win_covered(w, w->web_views[i], false) && !waits;
-    HWND after = w->caption ? w->caption : HWND_TOP;   // the window's own buttons stay over it
+    HWND after = w->bridge ? win_island_handle(w) : w->caption ? w->caption : HWND_TOP;   // the window's own buttons stay over it
     SetWindowPos(p->handle, after, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
-    bool shaded = win_sheet_front(w) >= 0;
-    EnableWindow(p->handle, !shaded);
-    // Windows makes one of these only for an app whose manifest names Windows
-    // 8 or later; without it the page stays bright.
-    if (shaded && !p->shade) {
-      p->shade = CreateWindowExW(WS_EX_LAYERED, L"Static", L"", WS_CHILD | SS_BLACKRECT, 0, 0, 0, 0, w->handle, NULL, NULL, NULL);
-      SetLayeredWindowAttributes(p->shade, 0, 77 /* WinUI's own, 30% */, LWA_ALPHA);
-    }
-    if (!shaded && p->shade) {
-      DestroyWindow(p->shade);
-      p->shade = NULL;
-    }
+    EnableWindow(p->handle, win_sheet_front(w) < 0);
     // A window of its own, so nothing around it cuts it. WebView2 stops the
     // frames of a hidden one, not of one with nothing of it left.
     OffsetRect(&shows, -place.left, -place.top);
     SetWindowRgn(p->handle, waits ? CreateRectRgn(0, 0, 0, 0) : EqualRect(&place, &p->shows) ? NULL : CreateRectRgnIndirect(&shows), TRUE);
-    if (p->shade) SetWindowRgn(p->shade, EqualRect(&place, &p->shows) ? NULL : CreateRectRgnIndirect(&shows), TRUE);
-    if (p->shade) SetWindowPos(p->shade, after, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOACTIVATE | (hidden ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     win_page_tell(p, WIN_PAGE_SIZED, place.right - place.left, place.bottom - place.top);
     win_page_tell(p, WIN_PAGE_SHOWS, !hidden, 0);
     if (waited && !waits && !p->loads && w->wants == w->web_views[i]) win_web_focus(v);
   }
-  if (!changed || !w->bridge) return;
-  HRGN region = CreateRectRgn(0, 0, INT16_MAX, INT16_MAX);   // cuts nothing off at any size
-  for (int32_t i = 0; i < w->webs; i++) {
-    if (win_covered(w, w->web_views[i], false) || w->views[w->web_views[i]].web->sheer) continue;
-    HRGN hole = CreateRectRgnIndirect(&w->views[w->web_views[i]].web->shows);
-    OffsetRgn(hole, w->inset.x, w->inset.y);
-    CombineRgn(region, region, hole, RGN_DIFF);
-    DeleteObject(hole);
-  }
-  SetWindowRgn(win_island_handle(w), region, TRUE);   // which owns it now
+}
+
+// A page's element: nothing WinUI draws, and no paint under it either, so the
+// page's window shows there, and then the views over it. A panel for an app's own
+// graphics does that, given a surface nobody draws on.
+HRESULT DCompositionCreateSurfaceHandle(DWORD access, SECURITY_ATTRIBUTES *security, HANDLE *surface);
+static void *win_gap_make(void) {
+  static const GUID id = { 0x88fd8248, 0x10da, 0x4810, { 0xbb, 0x4c, 0x01, 0x0d, 0xd2, 0x7f, 0xae, 0xa9 } };   // ISwapChainPanelNative2
+  typedef struct { const struct { void *others[4]; HRESULT (*SetSwapChainHandle)(void *, HANDLE); } *v; } win_gap;
+  static HANDLE surface;   // for them all
+  void *made = win_load(L"<SwapChainPanel IsHitTestVisible=\"False\"/>");
+  win_gap *gap = win_as(made, &id);
+  if (!gap) return made;
+  if (!surface) win_failed("make a surface", DCompositionCreateSurfaceHandle(3 /* COMPOSITIONOBJECT_ALL_ACCESS */, NULL, &surface));
+  win_failed("leave a gap for a page", gap->v->SetSwapChainHandle(gap, surface));
+  win_release(gap);
+  return made;
+}
+
+// What gaps.zs hears and asks for.
+static win_gaps_listener win_gaps;
+static void *win_gaps_context;
+static inline void win_gaps_listen(win_gaps_listener listener, void *context, void (*drop)(void *context)) {
+  (void)drop;   // it listens until the process ends
+  win_gaps = listener;
+  win_gaps_context = context;
+}
+static void win_gaps_tell(win_window *w, int32_t what) { if (win_gaps) win_gaps(win_gaps_context, what, w->number); }
+// Once for all that changes until the next message.
+static void win_gaps_soon(win_window *w) {
+  if (w && w->under && !w->asked_gaps) w->asked_gaps = PostMessageW(w->handle, WM_APP, 9, 0);
+}
+static void CALLBACK win_gaps_still(HWND handle, UINT message, UINT_PTR timer, DWORD now) {
+  (void)message; (void)now;
+  win_window *w = (win_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
+  KillTimer(handle, timer);
+  if (!w) return;
+  w->waits_gaps = false;
+  win_gaps_tell(w, WIN_GAPS_STILL);
+}
+// WIN_GAPS_STILL in a tenth of a second, and from now on `again` where it's waiting.
+static inline void win_gaps_wait(int32_t window, int32_t again) {
+  win_window *w = win_find(window);
+  if (!w || (w->waits_gaps && !again)) return;
+  w->waits_gaps = SetTimer(w->handle, 2, 100, win_gaps_still) != 0;
+}
+static inline HWND win_gaps_window(int32_t window) { win_window *w = win_find(window); return w && w->bridge ? win_island_handle(w) : NULL; }
+// Whether WinUI's window takes the mouse everywhere: under a sheet, and while
+// the user drags the window's edge.
+static inline int32_t win_gaps_whole(int32_t window) { win_window *w = win_find(window); return w && (w->following || win_sheet_front(w) >= 0); }
+static inline int32_t win_gaps_count(int32_t window) { win_window *w = win_find(window); return w ? w->count : 0; }
+static inline win_layer win_gaps_layer(int32_t window, int32_t view) {
+  win_window *w = win_find(window);
+  win_view *v = win_at(w, view);
+  if (!v || !v->element || win_presents(v->kind) || win_covered(w, view, false)) return (win_layer){ .around = v && v->kind ? win_around(w, view) : -1 };
+  RECT part;
+  if (v->web) part = v->web->shows;
+  else win_seen(w, view, NULL, &part);
+  OffsetRect(&part, w->inset.x, w->inset.y);
+  float room = v->rise > 0 ? 32 : v->kind == ZAPP_CONTAINER ? 0 : 3 /* the ring around what has the keyboard */;
+  bool shows = !v->web && (v->kind != ZAPP_CONTAINER || v->paint);
+  return (win_layer){ v->web != NULL, shows, win_around(w, view), v->place + (v->tops ? 1 << 30 : 0), part.left, part.top, part.right, part.bottom, (int32_t)ceilf(room * w->scale) };
 }
 enum { WIN_ON = 1, WIN_BACK = 2 };   // WebView2's reasons to move focus
 // Moves keyboard focus on from the native controls (`from` 0) or a page (its
@@ -451,7 +521,6 @@ static void win_web_close(win_view *v) {
   if (!p) return;
   v->web = NULL;
   KillTimer(p->handle, win_web_timer(p->window, p->view));
-  if (p->shade) DestroyWindow(p->shade);
   win_web_end(p, WIN_PAGE_CLOSES);
   free(p);
 }

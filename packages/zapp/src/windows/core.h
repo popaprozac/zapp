@@ -24,6 +24,7 @@ enum { WIN_FETCHED = 200, WIN_TRIP };   // the dev server answered a page: devse
 #include <stdlib.h>
 #include <wchar.h>
 #include "../shared/embedded.h"
+#include "gaps.h"
 #include "resize.h"
 #include "web.h"
 
@@ -38,7 +39,9 @@ typedef struct {
   void *element;           // WinUI's, once the window has any
   void *paint, *cut, *inside;   // a container's: its paint, and what cuts its views, with their canvas
   float edge, round;       // its border's width, and its corners
+  float rise;              // how high it sits over its shadow
   bool cuts, clipped, turns;
+  float drawn, turned;     // once it turns: how big it's drawn, and how far it's turned
   double faint;            // how much of it doesn't show: 0 none, 1 all
   float own_width, own_height;   // an image's
   int32_t fills;           // and how it fills its frame
@@ -61,6 +64,8 @@ typedef struct {
   int32_t edge_side, before;   // and the view that had the focus before
   bool open;
   win_web *web;
+  int32_t place;           // among what's in the same element: a later one is drawn over it
+  bool tops;               // and it's over those without this
 } win_view;
 typedef struct {
   HWND handle;
@@ -74,7 +79,10 @@ typedef struct {
   float scale, min_width, min_height, max_width, max_height;
   bool placed;
   bool tray;               // by the tray's icon: no frame, and nothing above its content
-  bool behind, backs;      // Windows draws what's behind its content (behind.zs), and WinUI does where Windows can't
+  bool behind, backs;      // Windows draws what's behind its content (behind.zs), and WinUI does, as where Windows can't
+  bool under, clears;      // its pages are under WinUI's window, and Windows draws the Mica under both (gaps.zs)
+  bool asked_gaps, waits_gaps;   // a message to win_gaps_tell is on its way, or win_gaps_still
+  int32_t last_place;      // a view's
   int32_t panel;           // what it's open for, or -1
   float top, tools;        // the height of what's above the content, and the toolbar's part of it
   int32_t title;           // ZAPP_TITLED, ZAPP_FLOATING or ZAPP_BARE
@@ -172,6 +180,8 @@ static bool win_step(void);
 static bool win_early_key(const MSG *message);
 static bool win_early_passes(void);
 static void win_webs_place(win_window *w, bool moved);
+static void win_gaps_soon(win_window *w);
+static void win_gaps_tell(win_window *w, int32_t what);
 static void win_web_close(win_view *v);
 static void win_web_finish(void);
 static int32_t win_bar;   // the app's menu bar's menu, or 0
@@ -424,6 +434,11 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
         win_row_shows(w, (int32_t)long_);
         return 0;
       }
+      if (wide == 9) {
+        w->asked_gaps = false;
+        win_gaps_tell(w, WIN_GAPS_MOVED);
+        return 0;
+      }
       if (wide == 0) win_had(w);
       if (wide == 2) win_tell(ZAPP_RESIZED, w->number, 0, NULL);
       win_tell(ZAPP_CHANGED, w->number, 0, NULL);
@@ -447,7 +462,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
     case WM_ERASEBKGND: {
       RECT all;
       GetClientRect(handle, &all);
-      HBRUSH brush = CreateSolidBrush(win_backdrop());
+      HBRUSH brush = CreateSolidBrush(w->clears ? 0 /* which shows what's behind */ : win_backdrop());
       FillRect((HDC)wide, &all, brush);
       DeleteObject(brush);
       return 1;
@@ -733,6 +748,7 @@ static inline int32_t zapp_open(float width, float height, int32_t resizable, in
   w->acting = w->wants = w->panel = -1;
   w->tray = tray;
   w->behind = behind;
+  w->backs = !behind;
   w->top = win_bar && !tray ? win_bar_height() : 0;
   int32_t round = 2 /* DWMWCP_ROUND */;   // on Windows 11, as its own by the taskbar are
   if (tray) DwmSetWindowAttribute(w->handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof round);
@@ -1068,10 +1084,13 @@ static inline void zapp_add(int32_t window, int32_t view, int32_t parent, int32_
     w->web_views = realloc(w->web_views, (size_t)(w->webs + 1) * sizeof *w->web_views);
     w->web_views[w->webs++] = view;
     win_web_add(w, view);
-    if (win_covered(w, view, false)) for (int32_t at = parent; at >= 0; at = w->views[at].parent) if (win_presents(w->views[at].kind)) zapp_missing("A page in a popover or a sheet");
-  } else if (kind != ZAPP_LAYER) {
-    win_element_add(w, view);
+    for (int32_t at = parent; at >= 0; at = w->views[at].parent) if (win_presents(w->views[at].kind)) {
+      zapp_missing("A page in a popover or a sheet");
+      return;
+    }
   }
+  if (kind != ZAPP_LAYER) win_element_add(w, view);
+  win_gaps_soon(w);
 }
 // Of a view and the views in it, the inner ones first.
 static inline void zapp_remove(int32_t window, int32_t view) {
@@ -1089,6 +1108,7 @@ static inline void zapp_remove(int32_t window, int32_t view) {
   if (w->acting == view) w->acting = -1;
   if (w->wants == view) w->wants = -1;
   *v = (win_view){0};
+  win_gaps_soon(w);
 }
 // Whether a layer that `view` is in is hidden, itself or by one around it.
 static bool win_covered(win_window *w, int32_t view, bool nearest) {

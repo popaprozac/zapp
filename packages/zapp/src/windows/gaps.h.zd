@@ -1,0 +1,28 @@
+// What the headers can't say: who frees a region, which result is borrowed, and
+// how the listener is kept.
+declare module "gaps.h" {
+  export function win_gaps_listen(move listener: _, context: _, drop: _): _ {
+    callback listener {
+      context context;
+      deinit drop;
+      invoked repeatedly;
+      thread caller;
+    }
+  }
+  export function win_gaps_window(window: _): _ | null {
+    borrowed;
+  }
+  export function CreateRectRgn(x1: _, y1: _, x2: _, y2: _): _ | null {
+    deinit DeleteObject;
+  }
+  export function CombineRgn(in hrgnDst: _, in hrgnSrc1: _, in hrgnSrc2: _, iMode: _): _;
+  export function EqualRgn(in hrgn1: _, in hrgn2: _): _;
+  export function GetWindowRgn(in hWnd: _, in hRgn: _): _;
+  // Windows keeps the region.
+  export function SetWindowRgn(in hWnd: _, move hRgn: _, bRedraw: _): _;
+  export function GetWindowLongPtrW(in hWnd: _, nIndex: _): _;
+  export function SetWindowLongPtrW(in hWnd: _, nIndex: _, dwNewLong: _): _;
+  export function GetWindowRect(in hWnd: _, out lpRect: _): _;
+  export function SetWindowPos(in hWnd: _, hWndInsertAfter: null, X: _, Y: _, cx: _, cy: _, uFlags: _): _;
+  export function SetLayeredWindowAttributes(in hwnd: _, crKey: _, bAlpha: _, dwFlags: _): _;
+}
