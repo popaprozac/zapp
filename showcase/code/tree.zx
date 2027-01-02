@@ -60,6 +60,7 @@ function row(editors: Editors, entry: Entry): View {
   const path = copy entry.path;
   const own = copy path;
   const other = copy path;
+  if (naming.at == path) naming.wait();
   effect(move (): void => {
     let shows = naming;
     if (shows.row.get() == path) shows.seen = true;
