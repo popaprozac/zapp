@@ -308,6 +308,4 @@ bun run check
 ```
 
 It's made on macOS, on an Apple silicon Mac. It has also been tried on Windows 11
-and Ubuntu 26.04, in virtual machines on ARM. On Windows, what's over the page is
-hidden behind it for now: the first screen, the find bar and the list that
-Ctrl-P opens.
+and Ubuntu 26.04, in virtual machines on ARM.
