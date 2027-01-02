@@ -2,7 +2,7 @@ import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap } 
 import { addCursorAbove, addCursorBelow, defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { bracketMatching, codeFolding, foldAll, foldCode, foldGutter, indentOnInput, unfoldAll, unfoldCode } from "@codemirror/language";
 import { closeSearchPanel, findNext, findPrevious, replaceAll, replaceNext, selectNextOccurrence } from "@codemirror/search";
-import { Annotation, type ChangeSpec, type EditorSelection, EditorState, type Extension, type StateEffect, type Text, Transaction } from "@codemirror/state";
+import { Annotation, type ChangeSpec, Compartment, type EditorSelection, EditorState, type Extension, type StateEffect, type Text, Transaction } from "@codemirror/state";
 import { type Command, EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, rectangularSelection, scrollPastEnd } from "@codemirror/view";
 import { connect } from "@zapp/client";
 import type { Change } from "../zapp.gen.d.ts";
@@ -15,8 +15,10 @@ const zapp = connect("editor");   // the Bridge named "editor" in page.zx
 // An open file, by the app's number for it: all the page hears of where it is.
 interface Known {
   turn: number;           // the app's own changes to it that are in its text here
-  language: string;
-  extensions: Extension;
+  name: string;
+  language: string;       // by its name, and so is its grammar
+  grammar: Extension;
+  indent: Extension;
   loading?: boolean;
 }
 
@@ -44,6 +46,7 @@ let active = 0;               // the number of the one the app's commands are fo
 let gone = 0;                 // the turn of the last spot the page went to
 
 const fromApp = Annotation.define<true>();
+const grammars = new Compartment();   // a file's grammar, which changes with its name
 
 const extensions = [
   look,
@@ -89,8 +92,8 @@ const extensions = [
 
 const nothing = EditorState.create({ extensions: [look, EditorState.readOnly.of(true), EditorView.editable.of(false)] });
 
-function start(doc: string | Text, { extensions: own }: Known, selection?: EditorSelection): EditorState {
-  return EditorState.create({ doc, selection, extensions: [extensions, own] });
+function start(doc: string | Text, { grammar, indent }: Known, selection?: EditorSelection): EditorState {
+  return EditorState.create({ doc, selection, extensions: [extensions, grammars.of(grammar), indent] });
 }
 
 function foldMark(open: boolean): HTMLElement {
@@ -135,7 +138,7 @@ function load(file: number, name: string): Promise<string> {
   const read = async (): Promise<string> => {
     const grammar = await grammarFor(name);
     const { text, turn } = await zapp.commands.text(file);
-    files.set(file, { turn, language: grammar.label, extensions: [grammar.extensions, indentOf(text)] });
+    files.set(file, { turn, name, language: grammar.label, grammar: grammar.extensions, indent: indentOf(text) });
     return text;
   };
   const coming = loads.get(file) ?? read().finally(() => loads.delete(file));
@@ -143,9 +146,27 @@ function load(file: number, name: string): Promise<string> {
   return coming;
 }
 
+// A file with a new name may be in another language. Its text, undo and place stay.
+async function rename(file: number, name: string): Promise<void> {
+  const known = files.get(file);
+  if (!known || known.name === name) return;
+  known.name = name;
+  const { label, extensions: grammar } = await grammarFor(name);
+  if (known.name !== name || known.language === label) return;   // renamed again meanwhile, or as it was
+  known.language = label;
+  known.grammar = grammar;
+  const effects = grammars.reconfigure(grammar);
+  for (const { shown, view, kept } of sides) {
+    const sheet = kept.get(file);
+    if (file === shown) view.dispatch({ effects });
+    else if (sheet) kept.set(file, { ...sheet, state: sheet.state.update({ effects }).state });
+  }
+  if (file === current().shown) zapp.signals.language.set(label);
+}
+
 async function show(side: Side, file: number, name: string): Promise<void> {
   side.wanted = file;
-  if (file === side.shown) return;
+  if (file === side.shown) return rename(file, name);
   if (file && !side.kept.has(file)) {
     const there = () => sides.map((other) => sheetOn(other, file)).find((sheet) => sheet);
     const text = there() ? "" : await load(file, name);
@@ -165,6 +186,7 @@ async function show(side: Side, file: number, name: string): Promise<void> {
   else side.view.scrollDOM.scrollTop = 0;
   markScrolled(side);
   follow();
+  void rename(file, name);
   // In two frames the text is on the screen, and what covers the page can go.
   if (sides.every(({ shown, wanted }) => shown === wanted)) {
     requestAnimationFrame(() => requestAnimationFrame(() => zapp.signals.drawn.set(current().shown)));

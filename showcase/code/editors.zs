@@ -2,6 +2,7 @@
 // The tabs, the sidebar and the page all show it.
 @thread(main);
 
+import { target } from "std/target";
 import { thread } from "std/thread";
 import { delay } from "std/time";
 import { Size } from "layout";
@@ -12,10 +13,10 @@ import { Toasts } from "zapp/components";
 import { MessageOptions, OpenDialogOptions } from "zapp/dialog";
 import { homeFolder, recentFiles } from "zapp/files";
 import { MenuEntry } from "zapp/menu";
-import { reveal } from "zapp/shell";
+import { ShellError, reveal } from "zapp/shell";
 import { WindowRef } from "zapp/window";
 import { Change, Document } from "./document.zs";
-import { Opened, Saved, folderOf, gone, nameOf, readFile, readPath, same, saveFile } from "./files.zs";
+import { Kind, Opened, Placed, Saved, folderOf, gone, isIn, moved, nameFrom, nameOf, pathIn, place, readFile, readPath, same, saveFile } from "./files.zs";
 import { Find } from "./find.zs";
 import { Folder } from "./folder.zs";
 import { Jump } from "./jump.zs";
@@ -36,6 +37,12 @@ export struct Place {
   line: i32;
   column: i32;
   selected: String = "";   // the selected text, when it's short and in one line
+}
+
+// A file or a folder that got a new name.
+export struct Move {
+  from: String;
+  to: String;
 }
 
 // What the page shows on one of its sides. File 0 is none. The name tells which
@@ -217,12 +224,15 @@ export class Editors {
   window: WindowRef;
   asks: @thread(main) async (options: MessageOptions) => Option<usize>;   // shows a sheet, and gives the place of the button that was pressed
   remember: @thread(main) (path: String) => void;   // a file that was opened or saved
+  discard: @thread(main) (path: String) => void throws ShellError;   // moves a file or a folder to the Trash
   page: WebViewRef;
   toasts: Toasts;
   folder: Folder;
   finder: Find;
   search: Search;
   jump: Jump;
+  moves: Array<Move>;            // what got a new name, in turn
+  clicked: String;               // the file in the tree that was clicked just now, or ""
   spot: Signal<Spot>;
   orders: Channel<Order>;
   rewrites: Channel<Rewrite>;
@@ -236,7 +246,7 @@ export class Editors {
 
   // `root` and `opened` are the folder's, as Folder.create has them. `kept` may
   // have files from last time, and `divider` is where it was.
-  static function create(window: WindowRef, asks: @thread(main) async (options: MessageOptions) => Option<usize>, remember: @thread(main) (path: String) => void, root: Signal<String>, opened: Signal<Array<String>>, kept: Signal<Kept>, divider: Signal<f64>): Editors {
+  static function create(window: WindowRef, asks: @thread(main) async (options: MessageOptions) => Option<usize>, remember: @thread(main) (path: String) => void, discard: @thread(main) (path: String) => void throws ShellError, root: Signal<String>, opened: Signal<Array<String>>, kept: Signal<Kept>, divider: Signal<f64>): Editors {
     const toasts = new Toasts();
     const folder = Folder.create(root, opened, move (problem: String): void => toasts.show(problem));
     const last = kept.peek();
@@ -256,7 +266,7 @@ export class Editors {
       tabs: signal(tabs), sides: signal(copy row, sameSides), active: signal(at.number), shown: signal(current), picked: signal(rowOf(current)), drawn: signal(current == 0 ? 0 : -1),
       place: signal(Place({ line: 1, column: 1 })), language: signal(""), divider: divider, dragging: signal(false),
       typing: signal(current != 0), front: signal(false), asking: signal(false),
-      window: window, asks: asks, remember: remember, page: new WebViewRef(), toasts: toasts, folder: folder,
+      window: window, asks: asks, remember: remember, discard: discard, moves: Array<Move>(), clicked: "", page: new WebViewRef(), toasts: toasts, folder: folder,
       finder: Find.create(), search: Search.create(), jump: Jump.create(Size({ width: 1080, height: 720 })), spot: signal(Spot({ file: 0, line: 1, column: 0, length: 0, turn: 0 })),
       orders: new Channel<Order>(), rewrites: new Channel<Rewrite>(),
       kept: kept, files: files, row: row, at: at, newest: count, made: 2, busy: false,
@@ -271,6 +281,9 @@ export class Editors {
       schedule(async move (): void => await editors.dropGone());
     }
     watch(move () => editors.picked.get(), move (before, now): void => editors.follow(copy now ?? ""));
+    watch(move () => editors.folder.naming.typing.get(), move (before, now): void => {
+      if (before && !now) editors.takeName(true);
+    });
     watch(move () => editors.search.wanted(), move (before, now): void => editors.look(now));
     watch(move () => editors.search.shown.get(), move (before, now): void => editors.lookAgain());
     watch(move () => editors.jump.text.get(), move (before, now): void => editors.jump.look(now, false));
@@ -433,7 +446,7 @@ export class Editors {
 
   // Whether the keyboard is in one of the window's other parts, or a sheet.
   private function elsewhere(): boolean {
-    return this.asking.get() || this.typing.get() || this.finder.typing.get() || this.search.typing.get() || this.search.focused.get() || this.folder.focused.get();
+    return this.asking.get() || this.typing.get() || this.finder.typing.get() || this.search.typing.get() || this.search.focused.get() || this.folder.focused.get() || this.folder.naming.typing.get();
   }
 
   // Looks in the folder's files, and in place of those that aren't saved in
@@ -465,7 +478,7 @@ export class Editors {
         const editors = this;
         const { path, line, column, length } = move result;
         schedule(async move (): void => {
-          await editors.openOne(copy path);
+          await editors.openOne(copy path, false);
           editors.goTo(copy path, line, column, length);
         });
       }
@@ -507,10 +520,202 @@ export class Editors {
     });
   }
 
-  // A click on a row of the folder's tree, or Return.
+  // A click on a row of the folder's tree. A file shows, and the keyboard is in
+  // the tree, as F2 and the Trash are for the row. A double click is as Return.
+  // shortcut: half a second, not the system's own setting; that once a Pressable hears double clicks.
+  function clickRow(path: String): void {
+    if (this.folder.has(path) || path == this.clicked) {
+      this.openRow(path);
+      return;
+    }
+    this.takeName(true);
+    this.folder.pick(copy path);
+    let editors = this;
+    editors.clicked = copy path;
+    const own = copy path;
+    schedule(async move (): void => await editors.openOne(copy path, true));
+    schedule(async move (): void => {
+      await delay(500);
+      let late = editors;
+      if (late.clicked == own) late.clicked = "";
+    });
+  }
+
+  // Return on a row of the tree: a folder opens or closes, and a file shows with
+  // the keyboard in its text.
   function openRow(path: String): void {
+    this.takeName(true);   // the click leaves the keyboard in the name field
     if (this.folder.has(path)) this.folder.toggle(path);
     else this.open(Array<String>(path));
+  }
+
+  // What the menus' Rename and Move to Trash are for: the tree's row while the
+  // tree has the keyboard, or else the file that shows. "" when that isn't in
+  // the folder.
+  function chosen(): String {
+    const root = this.folder.root.get();
+    const path = this.folder.focused.get() ? this.folder.picked.get() ?? "" : match (this.tab()) {
+      some(tab) => copy tab.path;
+      none => "";
+    };
+    return this.folder.holds(path) && !path.endsWith("/") ? path : "";   // not a row that waits for its name
+  }
+
+  function canName(): boolean {
+    return this.folder.root.get() != "" && !this.asking.get();
+  }
+
+  // Puts the name field in the tree: see Folder.startNaming.
+  function startNaming(kind: Kind, at: String): void {
+    this.takeName(true);
+    this.showFiles();
+    this.folder.startNaming(kind, at);
+  }
+
+  // Escape in the name field.
+  function dropName(): void {
+    this.folder.stopNaming();
+    this.folder.focused.set(true);
+  }
+
+  // Return in the name field. Or the keyboard `left` it, and then a name that
+  // can't be used is dropped, and the keyboard stays where it went.
+  function takeName(left: boolean): void {
+    const folder = this.folder;
+    let naming = folder.naming;
+    if (naming.at == "" || naming.busy) return;
+    const typed = naming.name.peek();
+    const name = nameFrom(typed);
+    const problem = folder.problemWith(typed, true);
+    if (!left && problem != "") {
+      naming.say(problem);
+      return;
+    }
+    const kind = naming.kind;
+    const around = copy naming.folder;
+    const before = copy naming.before;
+    const dropped = name == before || problem != "";
+    if (left) folder.stopNaming();
+    else if (dropped) this.dropName();
+    if (dropped) return;
+    naming.busy = !left;
+    const editors = this;
+    schedule(async move (): void => await editors.useName(kind, copy around, copy before, copy name, left));
+  }
+
+  private async function useName(kind: Kind, around: String, before: String, name: String, left: boolean): void {
+    await this.take();
+    const editors = this;
+    const folder = this.folder;
+    const where = copy around;
+    const old = copy before;
+    const wanted = copy name;
+    const worker = thread.spawn(move (): Placed throws String => { return try place(kind, where, old, wanted); });
+    let made = "";
+    match (attempt await worker) {
+      success(placed) => {
+        const { path, inside } = move placed;
+        if (kind == Kind.rename) this.moveFiles(pathIn(around, before), copy path);
+        folder.take(around, inside);
+        if (!left) folder.stopNaming();
+        made = path;
+      }
+      failure(problem) => {
+        if (left) {
+          this.toasts.show(`“${kind == Kind.rename ? before : name}” can't be ${kind == Kind.rename ? "renamed" : "made"}: ${problem}`);
+        } else {
+          let naming = folder.naming;
+          naming.busy = false;
+          naming.say(problem);
+        }
+      }
+    }
+    editors.busy = false;
+    if (made == "" || left) return;
+    if (kind == Kind.file) {
+      await this.openOne(made, false);
+      return;
+    }
+    folder.show(copy made);
+    if (kind == Kind.folder) folder.toggle(made);
+    folder.focused.set(true);
+  }
+
+  // Where a path is after the moves since there were so many. What's clicked in a
+  // folder whose name is being typed has another path by the time it's its turn.
+  private function followed(in path: String, moves: usize): String {
+    let now = copy path;
+    let at = moves;
+    while (at < this.moves.length) {
+      now = moved(now, this.moves[at].from, this.moves[at].to);
+      at = at + 1;
+    }
+    return now;
+  }
+
+  // What was at `from` is at `to`. Its open files stay open, with their text.
+  private function moveFiles(from: String, to: String): void {
+    let editors = this;
+    editors.moves.push(Move({ from: copy from, to: copy to }));
+    for (const file of this.files) {
+      if (!isIn(file.path, from)) continue;
+      let open = file;
+      open.path = moved(file.path, from, to);
+      if (file.path == to) this.remember(copy to);
+    }
+    this.jump.follow(copy from, to);
+    this.folder.move(from, to);
+    this.tell();
+    this.lookAgain();
+  }
+
+  function discardAt(path: String): void {
+    const editors = this;
+    const inTree = this.folder.focused.peek();
+    this.takeName(true);
+    schedule(async move (): void => await editors.discardOne(copy path, inTree));
+  }
+
+  // Moves it to the Trash, and closes the files in it. The keyboard stays in
+  // the tree if it was there.
+  private async function discardOne(asked: String, inTree: boolean): void {
+    const moves = this.moves.length;
+    await this.settle();
+    const path = this.followed(asked, moves);
+    let unsaved = Array<i32>();
+    for (const file of this.files) {
+      if (file.unsaved && isIn(file.path, path)) unsaved.push(file.number);
+    }
+    if (!await this.mayLoseAll(unsaved)) return;
+    await this.take();
+    const editors = this;
+    const discard = this.discard;
+    match (attempt discard(copy path)) {
+      success => {
+        let open = Array<i32>();
+        for (const file of this.files) {
+          if (isIn(file.path, path)) open.push(file.number);
+        }
+        for (const number of open) {
+          this.remove(number);
+        }
+        this.jump.follow(copy path, "");
+        this.folder.forget(copy path);
+        if (inTree) {
+          this.typing.set(false);
+          this.folder.focused.set(true);
+        } else {
+          this.folder.show(this.pathOf(this.at.current));
+        }
+        this.toasts.show(`“${nameOf(path)}” is in the ${trashName()}`);
+        this.lookAgain();
+      }
+      failure(problem) => {
+        this.toasts.show(copy problem.message);
+        this.folder.reread();
+      }
+    }
+    editors.busy = false;
   }
 
   // Files, or a folder for the sidebar.
@@ -522,16 +727,20 @@ export class Editors {
   // The last of them shows.
   async function openAll(paths: Array<String>): void {
     for (const path of paths) {
-      await this.openOne(copy path);
+      await this.openOne(copy path, false);
     }
   }
 
-  private async function openOne(path: String): void {
+  // `stays` leaves the keyboard where it is.
+  private async function openOne(asked: String, stays: boolean): void {
+    const moves = this.moves.length;
     await this.take();
+    const path = this.followed(asked, moves);
     const editors = this;
     const known = this.numberAt(path);
     if (known != 0) {
-      this.press(known);
+      this.show(known);
+      if (!stays) this.toText();
       editors.busy = false;
       return;
     }
@@ -540,8 +749,12 @@ export class Editors {
     match (attempt await worker) {
       success(found) => {
         const { folder, bytes } = move found;
-        if (folder) this.folder.start(path);
-        else this.add(path, bytes);
+        if (folder) {
+          this.folder.start(path);
+        } else {
+          this.add(path, bytes);
+          if (!stays) this.toText();
+        }
       }
       failure(problem) => this.toasts.show(`${nameOf(path)} can't be opened: ${problem}`);
     }
@@ -553,12 +766,17 @@ export class Editors {
     editors.newest = editors.newest + 1;
     const document = Document.open(bytes);
     editors.files.push(new File({ number: editors.newest, path: copy path, read: true, document: document, saved: bytes, unsaved: false, turn: 0 }));
-    this.press(editors.newest);
+    this.show(editors.newest);
     this.remember(path);
   }
 
   // Shows an open file on the active side, and gives its text the keyboard.
   function press(file: i32): void {
+    this.show(file);
+    this.toText();
+  }
+
+  private function show(file: i32): void {
     let side = this.at;
     if (file != 0) side.add(file);
     side.current = file;
@@ -567,7 +785,6 @@ export class Editors {
       some(found) => copy found.path;
       none => "";
     });
-    this.typing.set(file != 0);
   }
 
   // The same on a side, which is the active one then.
@@ -764,9 +981,14 @@ export class Editors {
   private async function loadFile(file: File): void {
     let late = file;
     const path = copy file.path;
+    const wanted = copy path;
     const worker = thread.spawn(move (): Array<u8> throws String => { return try readFile(path); });
     const answer = attempt await worker;
     if (late.read || this.numberAt(late.path) != late.number) return;   // read or closed since
+    if (late.path != wanted) {   // renamed since
+      await this.loadFile(late);
+      return;
+    }
     match (answer) {
       success(bytes) => {
         late.document = Document.open(bytes);
@@ -944,11 +1166,13 @@ export class Editors {
 
   function reveal(number: i32): void {
     match (this.find(number)) {
-      some(file) => {
-        const shown = attempt reveal(file.path);
-      }
+      some(file) => this.revealAt(file.path);
       none => {}
     }
+  }
+
+  function revealAt(in path: String): void {
+    const shown = attempt reveal(path);
   }
 
   function close(number: i32): void {
@@ -1037,7 +1261,10 @@ export class Editors {
   // Whether the window may close: with every change saved, or given up.
   async function mayClose(): boolean {
     await this.settle();
-    const unsaved = this.unsavedFiles();
+    return await this.mayLoseAll(this.unsavedFiles());
+  }
+
+  private async function mayLoseAll(unsaved: Array<i32>): boolean {
     if (unsaved.length == 0) return true;
     if (unsaved.length == 1) return await this.mayLose(unsaved[0]);
     const pressed = await this.askToSave(`Save the changes to ${unsaved.length} files?`, "Save All");
@@ -1056,6 +1283,10 @@ export class Editors {
     }
     return all;
   }
+}
+
+export function trashName(): String {
+  return target.windows ? "Recycle Bin" : "Trash";
 }
 
 // A side as it was last time. Its files that aren't open yet join them.

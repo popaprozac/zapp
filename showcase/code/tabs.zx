@@ -12,6 +12,7 @@ import { MenuItem } from "zapp/menu";
 import { Memo } from "signals";
 import { Editors, Side, Tab } from "./editors.zs";
 import { accent, frame, ink, lamp, line, paper, quiet, spring } from "./look.zs";
+import { finderName } from "./menus.zs";
 
 const widest: f32 = 200;     // a tab, which gives way when there are many
 const least: f32 = 120;      // and no further
@@ -128,8 +129,7 @@ function space(tabs: @thread(main) () => usize): View {
 }
 
 function tabView(editors: Editors, side: Side, tab: @thread(main) () => Tab): View {
-  const { file, name, folder } = tab();
-  const label = copy name;
+  const { file } = tab();
   const { number } = side;
   const over = signal(false);
   return (
@@ -138,8 +138,8 @@ function tabView(editors: Editors, side: Side, tab: @thread(main) () => Tab): Vi
       scrollIntoView={side.shown.get() == file}
     >
       <Pressable
-        label={isUnsaved(tab) ? `${label}, not saved` : copy label}
-        tooltip={`${folder}`}
+        label={isUnsaved(tab) ? `${nameIn(tab)}, not saved` : nameIn(tab)}
+        tooltip={folderIn(tab)}
         onPress={editors.pressOn(side, file)}
         contextMenu={(): Array<MenuItem> => tabMenu(editors, side, file)}
         style={{ width: Length.grow(1), height: Length.grow(1), padding: Insets({ left: 12, right: 28 }), alignY: Align.center }}
@@ -150,7 +150,7 @@ function tabView(editors: Editors, side: Side, tab: @thread(main) () => Tab): Vi
       >
         {(state: PressState) => {
           effect(move (): void => over.set(state.hovered()));
-          return <Text lines={1} font={Font.system(SystemFont({ size: 12 }))} color={side.shown.get() == file && editors.active.get() == number ? ink() : quiet()}>{name}</Text>;
+          return <Text lines={1} font={Font.system(SystemFont({ size: 12 }))} color={side.shown.get() == file && editors.active.get() == number ? ink() : quiet()} value={nameIn(tab)} />;
         }}
       </Pressable>
       <UnsavedDot unsaved={isUnsaved(tab) && !over.get()} />
@@ -172,6 +172,16 @@ function tabView(editors: Editors, side: Side, tab: @thread(main) () => Tab): Vi
   );
 }
 
+function nameIn(tab: @thread(main) () => Tab): String {
+  const { name } = tab();
+  return name;
+}
+
+function folderIn(tab: @thread(main) () => Tab): String {
+  const { folder } = tab();
+  return folder;
+}
+
 function isUnsaved(tab: @thread(main) () => Tab): boolean {
   const { unsaved } = tab();
   return unsaved;
@@ -181,7 +191,7 @@ function tabMenu(editors: Editors, side: Side, file: i32): Array<MenuItem> {
   return Array<MenuItem>(
     MenuItem.item({ title: () => "Close", onSelect: move () => editors.closeTab(side, file) }),
     MenuItem.item({ title: () => "Move to the Other Side", enabled: move () => editors.canMove(side), onSelect: move () => editors.move(side, file) }),
-    MenuItem.item({ title: () => target.macos ? "Show in Finder" : "Show in Folder", onSelect: move () => editors.reveal(file) })
+    MenuItem.item({ title: () => finderName(), onSelect: move () => editors.reveal(file) })
   );
 }
 

@@ -1,12 +1,19 @@
 @thread(main);
 
 // The open folder's tree, in the sidebar. A click on a folder opens or closes
-// it, and on a file opens it in a tab; the arrow keys only select.
+// it, and on a file opens it in a tab, with the row selected; a double click or
+// Return goes to its text, and the arrow keys only select. A row has a field in
+// place of its name while that's being changed, and so has the row of a new file
+// or folder.
+import { target } from "std/target";
 import { Align, Insets, Length, Style } from "layout";
-import { Box, Color, Column, Font, List, Pressable, PressState, Row, SystemFont, Text, View } from "zapp";
+import { Border, Box, Color, Column, FieldState, Font, Icon, ImageSource, KeyPress, List, Pressable, PressState, Row, Show, SystemFont, Text, TextField, View, effect } from "zapp";
+import { Key, MenuItem } from "zapp/menu";
 import { Editors } from "./editors.zs";
-import { Entry } from "./files.zs";
-import { UnsavedDot } from "./tabs.zs";
+import { Entry, Kind } from "./files.zs";
+import { accent, field, ink, lamp } from "./look.zs";
+import { finderName, trashTitle } from "./menus.zs";
+import { IconButton, UnsavedDot } from "./tabs.zs";
 
 export struct FolderTreeProps {
   editors: Editors;
@@ -29,27 +36,57 @@ export function FolderTree(props: FolderTreeProps): View {
       selection={folder.picked}
       focused={folder.focused}
       onOpen={(in path: String) => editors.openRow(copy path)}
+      onKey={(in press: KeyPress): boolean => treeKey(editors, press)}
     >
       {entry => row(editors, entry())}
     </List>
   );
 }
 
+// The tree also hears the keys typed in its name field, which aren't for it.
+function treeKey(editors: Editors, in press: KeyPress): boolean {
+  const folder = editors.folder;
+  const at = folder.picked.peek() ?? "";
+  if (at == "" || folder.naming.at != "") return false;
+  if (press.key == Key.f2) editors.startNaming(Kind.rename, at);
+  else if (target.macos ? press.key == Key.delete && press.command : press.key == Key.forwardDelete) editors.discardAt(at);
+  else return false;
+  return true;
+}
+
 // A row stays while its path does, so its entry never changes.
 function row(editors: Editors, entry: Entry): View {
+  const naming = editors.folder.naming;
+  const path = copy entry.path;
+  const own = copy path;
+  const other = copy path;
+  effect(move (): void => {
+    let shows = naming;
+    if (shows.row.get() == path) shows.seen = true;
+  });
+  return (
+    <Row style={{ width: Length.grow(1), height: Length.grow(1), alignY: Align.center }}>
+      <Show when={naming.row.get() != own || naming.apart.get()}>{nameRow(editors, copy entry)}</Show>
+      <Show when={naming.row.get() == other && !naming.apart.get()}>{nameField(editors)}</Show>
+    </Row>
+  );
+}
+
+function nameRow(editors: Editors, entry: Entry): View {
   const { path, name, folder } = move entry;
+  const chosen = copy path;
   const look = Style({ width: Length.grow(1), height: Length.grow(1), alignY: Align.center });
   if (folder) {
     const own = copy path;
     return (
-      <Pressable onPress={editors.openRow(copy path)} expanded={(): boolean => editors.folder.isOpen(own)} style={look}>
+      <Pressable onPress={editors.clickRow(copy path)} expanded={(): boolean => editors.folder.isOpen(own)} contextMenu={(): Array<MenuItem> => rowMenu(editors, chosen)} style={look}>
         {(state: PressState) => <Text lines={1} style={{ width: Length.grow(1) }}>{name}</Text>}
       </Pressable>
     );
   }
   const own = copy path;
   return (
-    <Pressable onPress={editors.openRow(copy path)} style={look}>
+    <Pressable onPress={editors.clickRow(copy path)} contextMenu={(): Array<MenuItem> => rowMenu(editors, chosen)} style={look}>
       {(state: PressState) => {
         const at = copy own;
         return (
@@ -60,6 +97,75 @@ function row(editors: Editors, entry: Entry): View {
         );
       }}
     </Pressable>
+  );
+}
+
+// Its frame says whether the name can be used, and the folder's title says why not.
+function nameField(editors: Editors): View {
+  const naming = editors.folder.naming;
+  return (
+    <TextField
+      value={naming.name} label={naming.label()} placeholder={naming.label()} focused={naming.typing} color={ink()}
+      onKey={(in press: KeyPress): boolean => {
+        // Not onSubmit: on macOS a list takes the keyboard from a field in its
+        // rows at Return, also when the name can't be used.
+        if (press.key == Key.enter) editors.takeName(false);
+        else if (press.key == Key.escape) editors.dropName();
+        else return false;
+        return true;
+      }}
+      box={(state: FieldState) => Box({
+        x: -5, background: field(), radius: 6,
+        border: Border({ width: 1.5, color: naming.problem.get() == "" ? accent() : lamp() }),
+      })}
+      style={{ width: Length.grow(1), height: Length.fixed(22), padding: Insets.axes(7, 3) }}
+    />
+  );
+}
+
+function rowMenu(editors: Editors, in path: String): Array<MenuItem> {
+  const own = copy path;
+  const other = copy path;
+  let items = folderMenu(editors, path);
+  items.push(MenuItem.separator);
+  items.push(MenuItem.item({ title: () => "Rename…", onSelect: move () => editors.startNaming(Kind.rename, copy own) }));
+  items.push(MenuItem.item({ title: () => trashTitle(""), onSelect: move () => editors.discardAt(copy other) }));
+  return items;
+}
+
+// For a place in the tree, or the folder itself.
+export function folderMenu(editors: Editors, in path: String): Array<MenuItem> {
+  const first = copy path;
+  const second = copy path;
+  const third = copy path;
+  return Array<MenuItem>(
+    MenuItem.item({ title: () => "New File…", onSelect: move () => editors.startNaming(Kind.file, copy first) }),
+    MenuItem.item({ title: () => "New Folder…", onSelect: move () => editors.startNaming(Kind.folder, copy second) }),
+    MenuItem.separator,
+    MenuItem.item({ title: () => finderName(), onSelect: move () => editors.revealAt(third) })
+  );
+}
+
+// The folder's name over its tree, or what's wrong with the one in the name
+// field. That's over the tree too when its row isn't in view.
+export function TreeTitle(props: FolderTreeProps): View {
+  const { editors } = move props;
+  const folder = editors.folder;
+  const naming = folder.naming;
+  return (
+    <Column style={{ width: Length.grow(1) }}>
+      <Row style={{ width: Length.grow(1), height: Length.fixed(34), padding: Insets({ left: 18, right: 8 }), alignY: Align.center }}>
+        <Text
+          lines={1} font={Font.system(SystemFont({ size: 11 }))} style={{ width: Length.grow(1) }}
+          color={naming.problem.get() == "" ? Color.secondaryLabel : lamp()}
+          value={naming.problem.get() == "" ? folder.name() : naming.problem.get()}
+        />
+        <IconButton icon={ImageSource.icon(Icon.add)} label="New file" onPress={editors.startNaming(Kind.file, folder.place())} />
+      </Row>
+      <Show when={naming.apart.get()}>
+        <Row style={{ width: Length.grow(1), padding: Insets({ left: 18, right: 10, bottom: 6 }) }}>{nameField(editors)}</Row>
+      </Show>
+    </Column>
   );
 }
 

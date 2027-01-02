@@ -1,6 +1,8 @@
-// Reading and saving a file, and reading a folder. All wait for the disk, so
-// editors.zs and folder.zs call them on a thread of their own.
+// Reading and saving a file, reading a folder, and making and renaming what's in
+// one. All wait for the disk, so editors.zs and folder.zs call them on a thread
+// of their own.
 import fs from "std/fs";
+import { target } from "std/target";
 
 export const most: usize = 5000000;
 
@@ -138,6 +140,121 @@ export function same(in one: Array<u8>, in other: Array<u8>): boolean {
     index = index + 1;
   }
   return true;
+}
+
+// What a typed name is for.
+export enum Kind { file, folder, rename }
+
+// A name as it's typed, without the spaces around it. A path in it has the same
+// slashes on every system.
+export function nameFrom(in typed: String): String {
+  let start: usize = 0;
+  let end = typed.byteLength;
+  while (start < end && isSpace(typed.byteAt(start))) {
+    start = start + 1;
+  }
+  while (end > start && isSpace(typed.byteAt(end - 1))) {
+    end = end - 1;
+  }
+  const name = typed.copyBytes(start, end);
+  if (!target.windows) return name;
+  const parts = name.split("\\");
+  let all = "";
+  for (const part of parts) {
+    all = all == "" ? copy part : `${all}/${part}`;
+  }
+  return all;
+}
+
+function isSpace(byte: u8): boolean {
+  return byte == 32 || byte == 9;
+}
+
+// Why a name can't be used, or "". Until it's `done`, its end may be on the way
+// to one that can: "web/" or ".".
+export function nameProblem(in name: String, kind: Kind, done: boolean): String {
+  if (kind == Kind.rename && name.contains("/")) return "A name can't have / in it";
+  const parts = name.split("/");
+  let at: usize = 0;
+  while (at < parts.length) {
+    const part = copy parts[at];
+    at = at + 1;
+    if (target.windows) {
+      for (const mark of ["\\", ":", "*", "?", "\"", "<", ">", "|"]) {
+        if (part.contains(mark)) return `A name can't have ${mark} in it`;
+      }
+    }
+    if (at == parts.length && !done) return "";
+    if (part == "") return "A name is missing beside /";
+    if (part == "." || part == "..") return `A name can't be ${part}`;
+    if (target.windows && (part.endsWith(".") || part.endsWith(" "))) return "A name can't end with a dot or a space";
+  }
+  return "";
+}
+
+// The path of a name that may have folders in it.
+export function pathOf(in folder: String, in name: String): String {
+  const parts = name.split("/");
+  let path = copy folder;
+  for (const part of parts) {
+    path = pathIn(path, part);
+  }
+  return path;
+}
+
+export function takenBy(in name: String): String {
+  return `“${name}” is already there`;
+}
+
+export struct Placed {
+  path: String;
+  inside: Array<Entry>;   // what its folder has now
+}
+
+// Makes an empty file or a folder in `folder`, with the folders around it, or
+// gives the one called `before` its new name. What has the name already stays.
+// shortcut: another program can take the name between the look and the rename;
+// std/fs has no rename that refuses then.
+export function place(kind: Kind, in folder: String, in before: String, in name: String): Placed throws String {
+  const path = pathOf(folder, name);
+  if (kind == Kind.rename) {
+    if (try isTaken(folder, before, name)) throw takenBy(name);
+    const old = pathIn(folder, before);
+    try fs.replace(old, path);
+  } else {
+    if (fs.exists(path)) throw takenBy(name);
+    const made = kind == Kind.folder ? copy path : parentOf(path);
+    try fs.createDirectories(made);
+    if (kind == Kind.file) try fs.writeText(path, "");
+  }
+  return Placed({ path: path, inside: try readFolder(folder) });
+}
+
+// Most Macs and Windows find a.ts as A.ts too. Only the folder's list tells a
+// file from itself with other capitals.
+function isTaken(in folder: String, in before: String, in name: String): boolean throws String {
+  const path = pathIn(folder, name);
+  if (!fs.exists(path)) return false;
+  if (!isSame(before, name)) return true;
+  const names = try fs.list(folder);
+  for (const each of names) {
+    if (each == name) return true;
+  }
+  return false;
+}
+
+function isSame(in one: String, in other: String): boolean {
+  return !isBefore(one, other) && !isBefore(other, one);
+}
+
+// Whether a path is `folder`, or in it.
+export function isIn(in path: String, in folder: String): boolean {
+  return path == folder || path.startsWith(pathIn(folder, ""));
+}
+
+// Where a path is, once what was at `from` is at `to`.
+export function moved(in path: String, in from: String, in to: String): String {
+  return isIn(path, from) ? `${to}${path.copyBytes(from.byteLength, path.byteLength)}` : copy path;
 }
 
 export function nameOf(in path: String): String {
