@@ -63,7 +63,8 @@ void zapp_title_press(int32_t window);       // what a double click on a title b
 void zapp_tools(int32_t window, float height);   // the row above the content the toolbar gets, on a platform that has it there
 void zapp_tool(int32_t window, int32_t view, int32_t place);   // or the toolbar's item goes in the title bar, on one that has it there
 void zapp_shortcut(int32_t window, int32_t key, int32_t modifiers);
-int32_t zapp_tick(int32_t window, int32_t on);
+int32_t zapp_moves(int32_t window);          // whether its views may move: it shows, and the user didn't ask for less of that
+void zapp_tick(int32_t window, int32_t on);  // ZAPP_TICK before each frame, while it shows
 void zapp_center(int32_t window);
 int32_t zapp_middle(int32_t window, float *x, float *y);   // where zapp_center puts it; 0 if that also changes its size, or does nothing
 float zapp_width(int32_t window);

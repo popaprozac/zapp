@@ -528,6 +528,144 @@ export struct CustomFont {
   size: f32;        // points
 }
 
+// What a Canvas' `draw` left: its steps in order, and the outlines they fill,
+// stroke and cut to. All in points from the canvas' corner, with what
+// translate, rotate and scale did in it already.
+export struct CanvasPicture {
+  size: Size;          // what it was drawn for
+  steps: Array<CanvasStep>;
+  parts: Array<PathPart>;
+}
+
+export enum CanvasStep {
+  rect FilledRect,
+  fill FilledPath,
+  stroke StrokedPath,
+  clip Outline,        // what follows shows only inside it, until its unclip
+  unclip,              // one for each clip, the last one's first
+  text DrawnText,
+  image DrawnImage,
+}
+
+// `opacity` is over the color's own.
+export struct Paint {
+  color: Color;
+  opacity: f32;
+}
+
+// Some of a picture's parts. They start with a move.
+export struct Outline {
+  start: usize;
+  end: usize;     // past the last
+}
+
+export enum PathPart {
+  move Position,
+  line Position,
+  curve PathCurve,
+  arc PathArc,     // from where the last part ended
+  close,           // a move follows, if anything does
+}
+
+export struct PathCurve {
+  first: Position;     // the two it bends toward
+  second: Position;
+  end: Position;
+}
+
+// `sweep` radians from `from`, clockwise, or the other way below 0; all around at 2 pi.
+export struct PathArc {
+  center: Position;
+  radius: f32;
+  from: f32;
+  sweep: f32;
+}
+
+export struct FilledRect {
+  frame: Frame;
+  paint: Paint;
+}
+
+export struct FilledPath {
+  outline: Outline;
+  paint: Paint;
+}
+
+// The pen is `line` seen through `stretch`, when that isn't the same both
+// ways; the outline has it already.
+export struct StrokedPath {
+  outline: Outline;
+  paint: Paint;
+  line: CanvasLine;
+  stretch?: Matrix;
+}
+
+export struct CanvasLine {
+  width: f32;
+  cap: LineCap;
+  join: LineJoin;   // a miter longer than 10 times the width is a bevel
+}
+
+// How a line ends: there, or half its width on, round or square.
+export enum LineCap { butt, round, square }
+
+// And how two meet.
+export enum LineJoin { miter, round, bevel }
+
+// Through `matrix`, from `x` on the baseline `y`.
+export struct DrawnText {
+  text: String;
+  font: Font;
+  paint: Paint;
+  x: f32;
+  y: f32;
+  matrix: Matrix;
+}
+
+// An icon is in the paint's color; a file only takes its opacity. Without a
+// size, its own, or the font's for an icon.
+export struct DrawnImage {
+  source: ImageSource;
+  font: Font;
+  paint: Paint;
+  x: f32;
+  y: f32;
+  size?: Size;
+  matrix: Matrix;
+}
+
+// A point's place is (a * x + c * y + x0, b * x + d * y + y0).
+export struct Matrix {
+  a: f32 = 1;
+  b: f32 = 0;
+  c: f32 = 0;
+  d: f32 = 1;
+  x: f32 = 0;
+  y: f32 = 0;
+}
+
+// How big a text in one line is, by the web's names: how wide, and how far
+// its font goes over the baseline and under it.
+export struct TextMetrics {
+  width: f32;
+  fontBoundingBoxAscent: f32;
+  fontBoundingBoxDescent: f32;
+}
+
+// Where the pointer is, in points from a canvas' corner.
+export struct PointerEvent {
+  x: f32;
+  y: f32;
+  button: u32;         // as on the web: 0 the left one, 1 the middle one, 2 the right one
+  pressed: boolean;    // it's held down
+  shift: boolean;
+  command: boolean;    // the platform's primary modifier, as a KeyPress': Ctrl on Windows and Linux
+  option: boolean;     // Alt on Windows and Linux
+  control: boolean;
+}
+
+export enum PointerMove { down, move, up, leave }
+
 // Where a text's lines sit across its frame. Leading and trailing follow the
 // layout direction: leading is the left in English, the right in Hebrew.
 export enum TextAlign {
@@ -786,6 +924,17 @@ export trait NativeWindow {
   // An image, empty until setImage, that fills its frame by `scaling`. A
   // screen reader skips it until it has a label.
   function addImage(inout this, parent: ViewId, scaling: ImageScaling): ViewId;
+  // A view that shows a picture, none until setPicture, cut to its frame. Only
+  // one that `focuses` can have the keyboard.
+  function addCanvas(inout this, parent: ViewId, focuses: boolean): ViewId;
+  // Shows it in place of the last one, and again by itself as the system goes
+  // light or dark.
+  function setPicture(view: ViewId, picture: CanvasPicture): void;
+  // Runs `heard` as the pointer moves over a canvas or leaves it, and when it
+  // `presses`, as it goes down there and until it's let go, wherever that is.
+  // Otherwise a press is for what the canvas is in.
+  function hearPointer(inout this, view: ViewId, presses: boolean, heard: @thread(main) (how: PointerMove, event: PointerEvent) => void): void;
+  function measureText(in text: String, in font: Font): TextMetrics;   // as a canvas draws it
   // Side-by-side panes; when it resizes, the first pane keeps its width if
   // holdsFirst. Every pane stays at least minPaneWidth wide while they all fit.
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean, minPaneWidth: f32): ViewId;
@@ -964,10 +1113,12 @@ export trait NativeWindow {
   // Relative to its parent. A view starts at 0,0 0x0. Under an animation,
   // core code calls it again at each tick, a step closer each time.
   function setFrame(view: ViewId, frame: Frame): void;
+  // Whether views may move now: not in a hidden window, or with Reduce Motion
+  // on. Their changes show at once then.
+  function canAnimate(): boolean;
   // Calls `tick` with the time in seconds at each display refresh until it
-  // returns false. False when the window can't tick now (hidden, or Reduce
-  // Motion on): then `tick` isn't called, and changes show at once.
-  function startTicks(tick: @thread(main) (time: f64) => boolean): boolean;
+  // returns false. It waits while the window is hidden.
+  function startTicks(tick: @thread(main) (time: f64) => boolean): void;
   // Cuts `view`'s children to its bounds, while it grows in or shrinks out.
   function setClipped(view: ViewId, clipped: boolean): void;
   // Has `view` draw and take clicks over the views beside it: all of them, as a

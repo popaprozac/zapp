@@ -91,6 +91,10 @@ typedef int32_t WebKitWebProcessTerminationReason;
 typedef struct SoupCookie SoupCookie;
 typedef int32_t SoupSameSitePolicy;
 typedef int32_t SoupMessageFlags;
+typedef struct cairo_surface_t cairo_surface_t;
+typedef struct PangoLayoutLine PangoLayoutLine;
+typedef struct PangoLanguage PangoLanguage;
+typedef struct PangoFontMetrics PangoFontMetrics;
 
 enum {
   ADW_RESPONSE_SUGGESTED = 1,
@@ -98,6 +102,8 @@ enum {
   GDK_ACTION_MOVE = 2,
   GDK_ALT_MASK = 8,
   GDK_BUTTON1_MASK = 256,
+  GDK_BUTTON2_MASK = 512,
+  GDK_BUTTON3_MASK = 1024,
   GDK_CONTROL_MASK = 4,
   GDK_KEY_0 = 48,
   GDK_KEY_Delete = 65535,
@@ -130,6 +136,7 @@ enum {
   GTK_ACCESSIBLE_ROLE_CHECKBOX = 6,
   GTK_ACCESSIBLE_ROLE_GENERIC = 15,
   GTK_ACCESSIBLE_ROLE_GROUP = 18,
+  GTK_ACCESSIBLE_ROLE_IMG = 20,
   GTK_ACCESSIBLE_ROLE_SWITCH = 63,
   GTK_ACCESSIBLE_STATE_CHECKED = 1,
   GTK_ACCESSIBLE_STATE_EXPANDED = 3,
@@ -143,6 +150,7 @@ enum {
   GTK_CONTENT_FIT_SCALE_DOWN = 3,
   GTK_EVENT_CONTROLLER_SCROLL_VERTICAL = 1,
   GTK_EVENT_SEQUENCE_CLAIMED = 1,
+  GTK_EVENT_SEQUENCE_DENIED = 2,
   GTK_JUSTIFY_CENTER = 2,
   GTK_JUSTIFY_LEFT = 0,
   GTK_JUSTIFY_RIGHT = 1,
@@ -248,12 +256,21 @@ void webkit_user_script_unref(void *object);
 void g_free(void *memory);
 void g_slist_free(void *memory);
 void soup_cookie_free(void *memory);
+void *cairo_reference(void *object);
+void cairo_destroy(void *object);
+void *cairo_surface_reference(void *object);
+void cairo_surface_destroy(void *object);
+void *pango_layout_line_ref(void *object);
+void pango_layout_line_unref(void *object);
+void *pango_font_metrics_ref(void *object);
+void pango_font_metrics_unref(void *object);
 unsigned long g_signal_connect_data(void *object, const char *signal, void (*handler)(void), void *data, void (*release)(void *data, struct GClosure *closure), int32_t flags);
 void *g_object_new(size_t type, const char *first, ...);
 void g_object_get(void *object, const char *first, ...);
 void g_object_set_data_full(void *object, const char *key, void *data, void (*release)(void *data));
 size_t gtk_fixed_get_type(void);
 size_t gtk_box_get_type(void);
+size_t gtk_drawing_area_get_type(void);
 size_t webkit_web_view_get_type(void);
 void gtk_widget_set_layout_manager(GObject *widget, void *layout);
 void *gtk_custom_layout_new(void *mode, void (*measure)(GObject *, int32_t, int32_t, int32_t *, int32_t *, int32_t *, int32_t *), void (*allocate)(GObject *, int32_t, int32_t, int32_t));
@@ -276,11 +293,33 @@ static void gnome_answered(GObject *source, GObject *result, void *data) {
 static inline uint32_t GTK_INVALID_LIST_POSITION(void) { return UINT32_MAX; }
 static inline size_t G_TYPE_INT(void) { return 6 << 2; }
 void cairo_arc(cairo_t *cairo, double x, double y, double radius, double from, double to);
+void cairo_arc_negative(cairo_t *cairo, double x, double y, double radius, double from, double to);
+void cairo_clip(cairo_t *cairo);
+void cairo_close_path(cairo_t *cairo);
+cairo_t *cairo_create(cairo_surface_t *surface);
+void cairo_curve_to(cairo_t *cairo, double x1, double y1, double x2, double y2, double x, double y);
 void cairo_fill(cairo_t *cairo);
+cairo_surface_t *cairo_image_surface_create(int32_t format, int32_t width, int32_t height);
+void cairo_line_to(cairo_t *cairo, double x, double y);
+void cairo_mask_surface(cairo_t *cairo, cairo_surface_t *surface, double x, double y);
+void cairo_move_to(cairo_t *cairo, double x, double y);
+void cairo_new_path(cairo_t *cairo);
+void cairo_paint_with_alpha(cairo_t *cairo, double alpha);
 void cairo_rectangle(cairo_t *cairo, double x, double y, double width, double height);
+void cairo_restore(cairo_t *cairo);
+void cairo_save(cairo_t *cairo);
+void cairo_scale(cairo_t *cairo, double x, double y);
+void cairo_set_line_cap(cairo_t *cairo, int32_t cap);
+void cairo_set_line_join(cairo_t *cairo, int32_t join);
 void cairo_set_line_width(cairo_t *cairo, double width);
 void cairo_set_source_rgba(cairo_t *cairo, double red, double green, double blue, double alpha);
+void cairo_set_source_surface(cairo_t *cairo, cairo_surface_t *surface, double x, double y);
 void cairo_stroke(cairo_t *cairo);
+static inline void cairo_transform_by(cairo_t *cairo, double a, double b, double c, double d, double x, double y) {
+  void cairo_transform(cairo_t *, const double *);
+  cairo_transform(cairo, (const double[]){ a, b, c, d, x, y });
+}
+void cairo_translate(cairo_t *cairo, double x, double y);
 double g_ascii_strtod(const char *text, void **end);
 GBytes *g_bytes_new(const void *data, size_t size);
 #include "../shared/embedded.h"
@@ -392,6 +431,9 @@ static inline void gtk_accessible_update_text(GObject *self, int32_t property, c
 }
 static inline GObject *gtk_box_new_with_role(int32_t role) {
   return g_object_new(gtk_box_get_type(), "accessible-role", role, (void *)0);
+}
+static inline GObject *gtk_drawing_area_new_with_role(int32_t role) {
+  return g_object_new(gtk_drawing_area_get_type(), "accessible-role", role, (void *)0);
 }
 static inline GObject *gtk_fixed_new_with_role(int32_t role) {
   return g_object_new(gtk_fixed_get_type(), "accessible-role", role, (void *)0);
@@ -534,6 +576,9 @@ GObject *adw_spinner_new(void);
 int32_t adw_style_manager_get_dark(GObject *self);
 GObject *adw_style_manager_get_default(void);
 int32_t adw_style_manager_get_high_contrast(GObject *self);
+static inline void adw_style_manager_on_notify_accent_color(GObject *self, void (*handler)(GObject *self, GParamSpec *what, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "notify::accent-color", (void (*)(void))handler, data, release, 0);
+}
 static inline void adw_style_manager_on_notify_dark(GObject *self, void (*handler)(GObject *self, GParamSpec *what, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "notify::dark", (void (*)(void))handler, data, release, 0);
 }
@@ -677,7 +722,7 @@ static inline GVariant *g_variant_parse_or_null(const GVariantType *type, const 
   return g_variant_parse(type, text, *limit ? limit : 0, *endptr ? endptr : 0, error);
 }
 char *g_variant_print(GVariant *value, int32_t type_annotate);
-void gdk_cairo_set_source_rgba(const cairo_t *cr, const GdkRGBA *rgba);
+void gdk_cairo_set_source_rgba(cairo_t *cr, const GdkRGBA *rgba);
 void gdk_clipboard_read_text_async(GObject *clipboard, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
 static inline void gdk_clipboard_read_text_async_then(GObject *clipboard, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
   gdk_clipboard_read_text_async(clipboard, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));
@@ -728,6 +773,7 @@ int32_t gdk_texture_save_to_png(GObject *texture, const char *filename);
 GBytes *gdk_texture_save_to_png_bytes(GObject *texture);
 void gdk_toplevel_begin_move(GObject *toplevel, GObject *device, int32_t button, double x, double y, uint32_t timestamp);
 GObject *gsk_cairo_renderer_new(void);
+void gsk_render_node_draw(GskRenderNode *node, cairo_t *cr);
 int32_t gsk_renderer_realize(GObject *renderer, GObject *surface, void **error);
 GObject *gsk_renderer_render_texture(GObject *renderer, GskRenderNode *root, const graphene_rect_t *viewport);
 void gsk_renderer_unrealize(GObject *renderer);
@@ -803,7 +849,7 @@ void gtk_drag_source_set_actions(GObject *source, GdkDragAction actions);
 void gtk_drag_source_set_content(GObject *source, GObject *content);
 void gtk_drag_source_set_icon(GObject *source, GObject *paintable, int32_t hot_x, int32_t hot_y);
 GObject *gtk_drawing_area_new(void);
-void gtk_drawing_area_set_draw_func(GObject *self, void (*draw_func)(GObject *drawing_area, const cairo_t *cr, int32_t width, int32_t height, void *data), void *user_data, void (*destroy)(void *data));
+void gtk_drawing_area_set_draw_func(GObject *self, void (*draw_func)(GObject *drawing_area, cairo_t *cr, int32_t width, int32_t height, void *data), void *user_data, void (*destroy)(void *data));
 uint32_t gtk_drop_down_get_selected(GObject *self);
 GObject *gtk_drop_down_new(GObject *model, GtkExpression *expression);
 static inline void gtk_drop_down_on_notify_selected(GObject *self, void (*handler)(GObject *self, GParamSpec *what, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
@@ -847,6 +893,7 @@ static inline void gtk_event_controller_focus_on_leave(GObject *self, void (*han
   g_signal_connect_data(self, "leave", (void (*)(void))handler, data, release, 0);
 }
 GdkEvent *gtk_event_controller_get_current_event(GObject *controller);
+GdkModifierType gtk_event_controller_get_current_event_state(GObject *controller);
 uint32_t gtk_event_controller_get_current_event_time(GObject *controller);
 GObject *gtk_event_controller_get_widget(GObject *controller);
 GObject *gtk_event_controller_key_new(void);
@@ -933,6 +980,7 @@ static inline void gtk_gesture_drag_on_drag_update(GObject *self, void (*handler
 int32_t gtk_gesture_get_point(GObject *gesture, const GdkEventSequence *sequence, double *x, double *y);
 void gtk_gesture_group(GObject *group_gesture, GObject *gesture);
 int32_t gtk_gesture_set_state(GObject *gesture, GtkEventSequenceState state);
+uint32_t gtk_gesture_single_get_current_button(GObject *gesture);
 void gtk_gesture_single_set_button(GObject *gesture, uint32_t button);
 GObject *gtk_icon_paintable_get_file(GObject *self);
 GObject *gtk_icon_paintable_new_for_file(GObject *file, int32_t size, int32_t scale);
@@ -1096,6 +1144,7 @@ void gtk_widget_allocate(GObject *widget, int32_t width, int32_t height, int32_t
 int32_t gtk_widget_compute_bounds(GObject *widget, GObject *target, graphene_rect_t *out_bounds);
 int32_t gtk_widget_contains(GObject *widget, double x, double y);
 GObject *gtk_widget_create_pango_context(GObject *widget);
+GObject *gtk_widget_create_pango_layout(GObject *widget, const char *text);
 void gtk_widget_get_color(GObject *widget, GdkRGBA *color);
 const char *gtk_widget_get_css_name(GObject *self);
 GtkTextDirection gtk_widget_get_default_direction(void);
@@ -1184,9 +1233,16 @@ int32_t jsc_value_is_undefined(GObject *value);
 char *jsc_value_to_string(GObject *value);
 PangoAttrList *pango_attr_list_from_string(const char *text);
 GObject *pango_cairo_font_map_get_default(void);
+void pango_cairo_show_layout_line(cairo_t *cr, PangoLayoutLine *line);
 PangoFontDescription *pango_context_get_font_description(GObject *context);
+PangoFontMetrics *pango_context_get_metrics(GObject *context, const PangoFontDescription *desc, const PangoLanguage *language);
 void pango_context_set_font_description(GObject *context, const PangoFontDescription *desc);
+int32_t pango_font_description_get_size(const PangoFontDescription *desc);
 int32_t pango_font_map_add_font_file(GObject *fontmap, const char *filename, void **error);
+int32_t pango_font_metrics_get_ascent(PangoFontMetrics *metrics);
+int32_t pango_font_metrics_get_descent(PangoFontMetrics *metrics);
+PangoLayoutLine *pango_layout_get_line_readonly(GObject *layout, int32_t line);
+void pango_layout_get_size(GObject *layout, int32_t *width, int32_t *height);
 void secret_password_clearv(SecretSchema *schema, GHashTable *attributes, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
 static inline void secret_password_clearv_then(SecretSchema *schema, GHashTable *attributes, GObject *cancellable, void (*callback)(GObject *source_object, GObject *res, void *data), void *user_data, void (*release)(void *data)) {
   secret_password_clearv(schema, attributes, cancellable, gnome_answered, gnome_answer_new(callback, user_data, release));

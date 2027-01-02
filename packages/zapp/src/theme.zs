@@ -13,9 +13,10 @@ export enum Controls {
 }
 
 // Everything Zapp paints by one of these names takes the theme's color: a box,
-// a text, an icon. Color.adaptive gives a color a light and a dark side; the
-// platform's own controls keep following the system's, so give each one both.
-// A name given as a value, like `surface: Color.fill`, is the platform's.
+// a text, an icon, a canvas. Color.adaptive gives a color a light and a dark
+// side; the platform's own controls keep following the system's, so give each
+// one both. A name given as a value, like `surface: Color.fill`, is the
+// platform's.
 export struct Theme {
   accent?: Color;          // also the platform's own controls', when it's Color.rgb or Color.adaptive
   onAccent?: Color;        // unset, with an accent of the theme's: black or white, whichever reads better on it
@@ -39,6 +40,26 @@ export struct Theme {
   controls: Controls = Controls.platform;
 }
 
+internal function themeColor(in own: Theme, in color: Color): Color {
+  match (in color) {
+    accent => return own.accent ?? Color.accent;
+    onAccent => return own.onAccent ?? inkOn(own.accent ?? Color.accent);
+    background => return own.background ?? Color.background;
+    surface => return own.surface ?? Color.surface;
+    label => return own.label ?? Color.label;
+    secondaryLabel => return own.secondaryLabel ?? Color.secondaryLabel;
+    tertiaryLabel => return own.tertiaryLabel ?? Color.tertiaryLabel;
+    selection => return own.selection ?? Color.selection;
+    separator => return own.separator ?? Color.separator;
+    fill => return own.fill ?? Color.fill;
+    danger => return own.danger ?? Color.danger;
+    success => return own.success ?? Color.success;
+    warning => return own.warning ?? Color.warning;
+    link => return own.link ?? Color.link;
+    _ => return copy color;
+  }
+}
+
 // What a window looks its colors up in, from App.theme.
 internal class Theming {
   chosen: Memo<Theme>;
@@ -55,23 +76,7 @@ internal class Theming {
   // Tracked: the theme's color for a name it sets, any other as it is.
   function color(in color: Color): Color {
     const own = this.theme();
-    match (in color) {
-      accent => return own.accent ?? Color.accent;
-      onAccent => return own.onAccent ?? inkOn(own.accent ?? Color.accent);
-      background => return own.background ?? Color.background;
-      surface => return own.surface ?? Color.surface;
-      label => return own.label ?? Color.label;
-      secondaryLabel => return own.secondaryLabel ?? Color.secondaryLabel;
-      tertiaryLabel => return own.tertiaryLabel ?? Color.tertiaryLabel;
-      selection => return own.selection ?? Color.selection;
-      separator => return own.separator ?? Color.separator;
-      fill => return own.fill ?? Color.fill;
-      danger => return own.danger ?? Color.danger;
-      success => return own.success ?? Color.success;
-      warning => return own.warning ?? Color.warning;
-      link => return own.link ?? Color.link;
-      _ => return copy color;
-    }
+    return themeColor(in own, in color);
   }
 
   // Tracked: behind a window's content; clear without one of the theme's, to

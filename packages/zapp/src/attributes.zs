@@ -60,7 +60,7 @@ export function withAttributes(style: Option<@thread(main) () => Style throws No
   });
 }
 
-function isGiven<T>(in value: Option<T>): boolean {
+internal function isGiven<T>(in value: Option<T>): boolean {
   return match (value) {
     some(read) => true;
     none => false;

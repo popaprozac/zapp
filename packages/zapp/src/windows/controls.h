@@ -552,7 +552,9 @@ static inline void zapp_label(int32_t window, int32_t view, const char *text) {
     win_name_stepper(properties, v, text);
     return;
   }
-  void *object = WIN_AS(IDependencyObject, v->item ? v->item : v->element);   // a list's row, which the list calls by its number
+  void *picture = v->kind == ZAPP_CANVAS ? win_named(v, L"Picture") : NULL;   // what's around it has no name of its own
+  void *object = WIN_AS(IDependencyObject, picture ? picture : v->item ? v->item : v->element);   // a list's row, which the list calls by its number
+  win_release(picture);
   HSTRING value = win_string_utf8(text);
   properties->v->SetName(properties, object, value);
   properties->v->SetAccessibilityView(properties, object, 2 /* Content */);   // an image without one is skipped

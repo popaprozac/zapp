@@ -7,7 +7,7 @@ import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
 import { Cookie, CookieAnswer, CookieStep } from "../src/cookies.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, MenuPlace, NativeTray, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, StartedBy, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, CanvasStep, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, Matrix, MenuPlace, NativeTray, NativeWindow, Outline, PageAction, PageFind, PageMatches, PageSpec, Paint, PaneLimits, PathPart, CanvasPicture, PointerEvent, PointerMove, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, StartedBy, TextAlign, TextMetrics, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -628,6 +628,11 @@ struct PointerHook {
   run: @thread(main) (step: PointerStep) => void;
 }
 
+struct HoverHook {
+  view: usize;
+  run: @thread(main) (how: PointerMove, event: PointerEvent) => void;
+}
+
 struct DropHook {
   view: usize;
   over: @thread(main) (over: boolean) => void;
@@ -729,6 +734,7 @@ export class RecordingWindow implements NativeWindow {
   private edits: Array<EditHook>;
   private interactions: Array<PressHook>;
   private pointers: Array<PointerHook>;
+  private hovers: Array<HoverHook>;
   private drops: Array<DropHook>;
   private toggles: Array<ToggleHook>;
   private slides: Array<SlideHook>;
@@ -773,6 +779,7 @@ export class RecordingWindow implements NativeWindow {
     this.edits = Array<EditHook>();
     this.interactions = Array<PressHook>();
     this.pointers = Array<PointerHook>();
+    this.hovers = Array<HoverHook>();
     this.drops = Array<DropHook>();
     this.toggles = Array<ToggleHook>();
     this.slides = Array<SlideHook>();
@@ -2051,12 +2058,47 @@ export class RecordingWindow implements NativeWindow {
     return this.shown.sizes[view.index];
   }
 
-  function startTicks(tick: @thread(main) (time: f64) => boolean): boolean {
+  function canAnimate(): boolean {
+    return !this.ticker.covered;
+  }
+
+  function startTicks(tick: @thread(main) (time: f64) => boolean): void {
     let ticker = this.ticker;
-    if (ticker.covered) return false;
     this.record("ticks");
     ticker.run = Option.some(tick);
-    return true;
+  }
+
+  function addCanvas(inout this, parent: ViewId, focuses: boolean): ViewId {
+    const view = this.add(parent);
+    this.record(`canvas ${view.index} in ${parent.index}${focuses ? ", focuses" : ""}`);
+    return view;
+  }
+
+  // Each step, and the outline it's with.
+  function setPicture(view: ViewId, picture: CanvasPicture): void {
+    let steps = "";
+    for (const step of picture.steps) {
+      steps = `${steps}\n  ${stepName(in step, in picture.parts)}`;
+    }
+    this.record(`picture ${view.index}:${steps}`);
+  }
+
+  function hearPointer(inout this, view: ViewId, presses: boolean, heard: @thread(main) (how: PointerMove, event: PointerEvent) => void): void {
+    this.hovers.push(HoverHook({ view: view.index, run: heard }));
+  }
+
+  // As if the pointer did that at a place in the canvas.
+  function hover(view: usize, how: PointerMove, event: PointerEvent): void {
+    for (const hook of this.hovers) {
+      if (hook.view != view) continue;
+      const run = hook.run;
+      run(how, event);
+    }
+  }
+
+  // 10 points for each byte.
+  function measureText(in text: String, in font: Font): TextMetrics {
+    return TextMetrics({ width: f32(text.byteLength) * 10, fontBoundingBoxAscent: 15, fontBoundingBoxDescent: 5 });
   }
 
   function setOver(view: ViewId, under: Option<ViewId>): void {
@@ -2172,6 +2214,69 @@ export class RecordingWindow implements NativeWindow {
 // Each part as a percentage.
 function parts(color: Rgb): String {
   return `${i32(color.red * 100)}-${i32(color.green * 100)}-${i32(color.blue * 100)}`;
+}
+
+function stepName(in step: CanvasStep, in parts: Array<PathPart>): String {
+  match (in step) {
+    rect(filled) => return `rect ${frameOf(filled.frame)} ${paintName(in filled.paint)}`;
+    fill(filled) => return `fill ${paintName(in filled.paint)}:${outlineText(filled.outline, in parts)}`;
+    stroke(drawn) => {
+      const cap = match (drawn.line.cap) { butt => "butt"; round => "round"; square => "square"; };
+      const join = match (drawn.line.join) { miter => "miter"; round => "round"; bevel => "bevel"; };
+      return `stroke ${f64(drawn.line.width)} ${cap} ${join}${match (drawn.stretch) { some(matrix) => matrixText(matrix); none => ""; }} ${paintName(in drawn.paint)}:${outlineText(drawn.outline, in parts)}`;
+    }
+    clip(outline) => return `clip:${outlineText(outline, in parts)}`;
+    unclip => return "unclip";
+    text(drawn) => return `text ${drawn.text} at ${places(Position({ x: drawn.x, y: drawn.y }))}${matrixText(drawn.matrix)} ${paintName(in drawn.paint)}`;
+    image(drawn) => {
+      const shown = match (in drawn.source) { file(path) => copy path; _ => iconShown(in drawn.source); };
+      return `image ${shown} at ${places(Position({ x: drawn.x, y: drawn.y }))}${match (drawn.size) { some(size) => ` ${f64(size.width)}x${f64(size.height)}`; none => ""; }}${matrixText(drawn.matrix)} ${paintName(in drawn.paint)}`;
+    }
+  }
+}
+
+function paintName(in paint: Paint): String {
+  return paint.opacity == 1 ? colorName(in paint.color) : `${colorName(in paint.color)} ${hundredth(paint.opacity)}`;
+}
+
+function outlineText(outline: Outline, in parts: Array<PathPart>): String {
+  let text = "";
+  let index = outline.start;
+  while (index < outline.end) {
+    const next = match (parts[index]) {
+      move(to) => `move ${places(to)}`;
+      line(to) => `line ${places(to)}`;
+      curve(bend) => `curve ${places(bend.first)} ${places(bend.second)} ${places(bend.end)}`;
+      arc(given) => `arc ${places(given.center)} ${hundredth(given.radius)} ${hundredth(given.from)} ${hundredth(given.sweep)}`;
+      close => "close";
+    };
+    text = `${text} ${next}`;
+    index = index + 1;
+  }
+  return text;
+}
+
+function frameOf(frame: Frame): String {
+  return `${places(Position({ x: frame.x, y: frame.y }))} ${hundredth(frame.width)}x${hundredth(frame.height)}`;
+}
+
+function places(at: Position): String {
+  return `${hundredth(at.x)},${hundredth(at.y)}`;
+}
+
+// "" for one that leaves everything where it is.
+function matrixText(matrix: Matrix): String {
+  if (matrix.a == 1 && matrix.b == 0 && matrix.c == 0 && matrix.d == 1 && matrix.x == 0 && matrix.y == 0) return "";
+  return ` [${hundredth(matrix.a)} ${hundredth(matrix.b)} ${hundredth(matrix.c)} ${hundredth(matrix.d)} ${places(Position({ x: matrix.x, y: matrix.y }))}]`;
+}
+
+// To two decimals, and none that are 0.
+function hundredth(value: f32): String {
+  const near = i64(math.floor(f64(value) * 100 + 0.5));
+  const whole = near < 0 ? 0 - near : near;
+  const cents = whole % 100;
+  const rest = cents == 0 ? "" : cents % 10 == 0 ? `.${cents / 10}` : cents < 10 ? `.0${cents}` : `.${cents}`;
+  return `${near < 0 ? "-" : ""}${whole / 100}${rest}`;
 }
 
 function colorName(in color: Color): String {

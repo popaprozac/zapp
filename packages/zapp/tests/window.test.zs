@@ -25,7 +25,7 @@ import { Inspector, Sidebar } from "../src/panes.zs";
 import { PageWebView } from "../src/macos/page.zs";
 import { FlippedView, MacWindow, interpolateFrame, makeWindow, movedTo, paintContainer, underButtons } from "../src/macos/views.zs";
 import { nsTextAlignment } from "../src/macos/text.zs";
-import { Animation, CalendarDate, Curve, ImageSource, Interaction, KeyPress, PaneLimits, PressableRole, RowColumn, RowSelection, RowSpan, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
+import { Animation, CalendarDate, Curve, ImageSource, Interaction, KeyPress, PaneLimits, PointerEvent, PointerMove, PressableRole, RowColumn, RowSelection, RowSpan, ToolbarGroup, ToolbarKind, ToolbarSlot, ViewId, WindowButton, WindowPane } from "../src/host.zs";
 import { Icon } from "../src/icon.zs";
 import { TitleBarAction, allowing, center, centeredFrame, titleBarAction, zoom } from "../src/macos/window.zs";
 import { filePaths } from "../src/macos/drop.zs";
@@ -1681,6 +1681,57 @@ test "dragging a pressable doesn't move a window dragged by its background, and 
   expect(button != null && !button.mouseDownCanMoveWindow).toEqual(true);
   const beside = viewAt(window, Array<usize>(1));
   expect(beside != null && beside.mouseDownCanMoveWindow).toEqual(true);
+}
+
+@thread(main)
+test "a canvas is an image to accessibility once it has a label" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const canvas = window.addCanvas(window.content(), false);
+  const found = viewAt(window, Array<usize>(0));
+  expect(found != null).toEqual(true);
+  if (found != null) {
+    expect(found.accessibilityElement).toEqual(false);
+    const name = "Sales";
+    window.setAccessibilityLabel(canvas, in name);
+    expect(found.accessibilityElement).toEqual(true);
+    expect(found.accessibilityRole == WebKit.NSAccessibilityImageRole).toEqual(true);
+    expect(spoken(in found)).toEqual("Sales");
+    const none = "";
+    window.setAccessibilityLabel(canvas, in none);
+    expect(found.accessibilityElement).toEqual(false);
+  }
+}
+
+@thread(main)
+test "a canvas tells of the pointer as it comes, moves and leaves, and keeps a press it hears" {
+  const options = Window({ title: () => "", content: Spacer() });
+  let window = new MacWindow(specOf(in options));
+  const log = new Log({ lines: Array<String>() });
+  const canvas = window.addCanvas(window.content(), false);
+  window.setFrame(canvas, Frame({ x: 10, y: 10, width: 100, height: 50 }));
+  window.hearPointer(canvas, true, move (how: PointerMove, event: PointerEvent): void => {
+    let own = log;
+    const step = match (how) { down => "down"; move => "move"; up => "up"; leave => "leave"; };
+    own.lines.push(`${step} ${f64(event.x)},${f64(event.y)}${event.pressed ? " pressed" : ""}`);
+  });
+  const found = viewAt(window, Array<usize>(0));
+  expect(found != null).toEqual(true);
+  if (found != null) {
+    const moved = mouse(WebKit.NSEventTypeMouseMoved, in found, 5, 6);
+    const down = mouse(WebKit.NSEventTypeLeftMouseDown, in found, 5, 6);
+    const dragged = mouse(WebKit.NSEventTypeLeftMouseDragged, in found, 120, 6);
+    const up = mouse(WebKit.NSEventTypeLeftMouseUp, in found, 120, 6);
+    if (moved != null) found.mouseEntered(moved);
+    if (down != null) found.mouseDown(down);
+    if (dragged != null) found.mouseDragged(dragged);
+    if (up != null) {
+      found.mouseUp(up);
+      found.mouseExited(up);
+    }
+  }
+  let heard = log;
+  expect(heard.take()).toEqual("move 5,6\ndown 5,6 pressed\nmove 120,6 pressed\nup 120,6\nleave 120,6");
 }
 
 @thread(main)

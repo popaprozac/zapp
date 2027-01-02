@@ -69,6 +69,11 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
   `Disclosure` that opens and closes a row, `Badge`s, and toasts, which Save and
   Delete show over the topic for four seconds. Delete's has Undo in it. The page
   shows how they are written.
+- **Canvas**: pictures the app draws itself, beside the same ones on the page's
+  own `<canvas>`. Both charts draw from one signal, `sales`: Another Year
+  changes it from Z, and dragging the page's bars from JavaScript. The shapes are
+  the same lines of code on both sides. Below are a pad to draw on with the
+  pointer and a wave that draws at each screen refresh while it plays.
 - **Windows**: opens the windows below by the names `app.windows()` gave them,
   with `openWindow` from `zapp/window` on one side and from
   `@zapp/client/window` on the other. The page's Sticky Note button is refused:

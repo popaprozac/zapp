@@ -9,6 +9,7 @@ import console from "../console.zs";
 import { PageMatches } from "../host.zs";
 import names from "../shared/names.h";
 import gnome from "./gnome.h";
+import { inkRules } from "./look.zs";
 
 internal class LinuxView {
   readonly kind: i32;
@@ -193,6 +194,13 @@ internal struct Key {
   modifiers: i32;
 }
 
+// A widget in no window, for its font.
+@thread(main)
+internal struct LinuxFace {
+  look: String;
+  label: gnome.GObject;
+}
+
 internal class Desk {
   windows: Array<Option<LinuxWindow>>;   // none once closed
   listener: Option<@thread(main) (kind: i32, window: i32, view: i32) => i32>;
@@ -222,6 +230,8 @@ internal class Desk {
   readonly sheet: gnome.GObject;         // the style sheet with every rule
   rules: Array<String>;
   accent: String;                        // zapp_accent's, or ""
+  inks: Array<Option<gnome.GdkRGBA>>;    // the colors canvases drew in, by look.zs' inkOf
+  faces: Array<LinuxFace>;               // and their fonts
   said: Array<String>;
   token: String;                         // the desktop's leave to come to the front, from the last click
   begun: boolean;                        // the desktop knows the app has started
@@ -257,7 +267,7 @@ internal function openDesk(): void {
   const sheet = gnome.gtk_css_provider_new();
   const tray = new LinuxTray({ connection: Option.none, shown: false, menu: new LinuxServed({ menu: 0, opens: true, changes: 1, marks: true }), icon: "", drawn: false, source: "", named: false, follows: false, tip: "", title: "" });
   const icon = new LinuxIcon({ menu: new LinuxServed({ menu: 0, opens: false, changes: 1, marks: false }), badge: "", percent: -1, told: false });
-  const made = new Desk({ windows: Array<Option<LinuxWindow>>(Option.none), listener: Option.none, told: "", number: 0, place: 0, time: 0, got: "", rows: Array<Option<LinuxRow>>(), waiting: Array<i32>(), filling: -1, dragged: -1, menus: Array<Option<LinuxMenu>>(Option.none), bar: 0, showing: Option.none, popped: 0, picked: -1, waits: false, dialog: Option.none, dialogs: 0, stores: Array<Store>(), request: Option.none, server: Option.none, web: Option.none, quiet: 0, loop: loop, sheet: sheet, rules: Array<String>(), accent: "", said: Array<String>(), token: "", begun: false, coming: Array<i32>(), given: Array<String>(), folder: "", bus: Option.none, system: Option.none, lock: Option.none, notices: Array<Notice>(), hears: false, portal: false, globals: Array<Global>(), sessions: 0, session: "", asked: "", client: "", leaves: 0, leaving: false, tray: tray, icon: icon, life: Option.none });
+  const made = new Desk({ windows: Array<Option<LinuxWindow>>(Option.none), listener: Option.none, told: "", number: 0, place: 0, time: 0, got: "", rows: Array<Option<LinuxRow>>(), waiting: Array<i32>(), filling: -1, dragged: -1, menus: Array<Option<LinuxMenu>>(Option.none), bar: 0, showing: Option.none, popped: 0, picked: -1, waits: false, dialog: Option.none, dialogs: 0, stores: Array<Store>(), request: Option.none, server: Option.none, web: Option.none, quiet: 0, loop: loop, sheet: sheet, rules: Array<String>(), accent: "", inks: Array<Option<gnome.GdkRGBA>>(), faces: Array<LinuxFace>(), said: Array<String>(), token: "", begun: false, coming: Array<i32>(), given: Array<String>(), folder: "", bus: Option.none, system: Option.none, lock: Option.none, notices: Array<Notice>(), hears: false, portal: false, globals: Array<Global>(), sessions: 0, session: "", asked: "", client: "", leaves: 0, leaving: false, tray: tray, icon: icon, life: Option.none });
   let kept = made;
   kept.life = Option.some(root.initialize(move made));
   loadRules();
@@ -416,6 +426,7 @@ internal function loadRules(): void {
   sheet.append("window.csd.zapp-through{box-shadow:0 0 14px 6px transparent,0 0 10px 5px rgb(0 0 0/8%),0 0 0 1px rgb(0 0 0/5%);}");
   sheet.append(".zapp-ring{color:var(--accent-bg-color);}");
   sheet.append(".zapp-press:disabled label{filter:none;}");   // its box dims it, as on macOS and Windows; so a bare field
+  sheet.append(inkRules());
   let index: usize = 0;
   while (index < all.rules.length) {
     sheet.append(`\n.z${index}{${all.rules[index]}}`);
@@ -423,6 +434,13 @@ internal function loadRules(): void {
   }
   const css = sheet.finish();
   gnome.gtk_css_provider_load_from_string(all.sheet, css);
+}
+
+// Has canvases ask for the desktop's colors and fonts again.
+internal function forgetInks(): void {
+  let all = desk();
+  all.inks.clear();
+  all.faces.clear();
 }
 
 // The class with those declarations.

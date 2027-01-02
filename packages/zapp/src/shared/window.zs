@@ -10,7 +10,7 @@ import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../bridge.zs";
 import console from "../console.zs";
 import { CookieAnswer, CookieStep } from "../cookies.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, MenuPlace, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, CanvasPicture, Color, ControlSize, CustomFont, Font, ImageScaling, ImageSource, Interaction, KeyPress, MenuPlace, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerEvent, PointerMove, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, TextAlign, TextMetrics, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState } from "../host.zs";
 import { Menu, MenuItem, Shortcut, keyOf } from "../menu.zs";
 import { MoveTarget } from "../navigation.zs";
 import { columnWidths, dragColumn } from "../columns.zs";
@@ -26,7 +26,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { SharedPage, writeToFile } from "./page.zs";
-import { askJar, backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, dividerLook, eventText, fieldLook, fontFamily, headerHeight, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, lookInPage, mutePage, plainTint, resourceFolder, rowLook, setBehind, setThrough, shadowRise, sidebarIcon, showTools, textLook, zoomPage } from "./system.zs";
+import { CanvasView, askJar, backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, checkboxLook, choiceLook, dividerLook, eventText, fieldLook, fontFamily, headerHeight, iconButtonLook, iconLook, iconText, inspectorIcon, keyCode, lookInPage, measureLine, mutePage, plainTint, resourceFolder, rowLook, setBehind, setThrough, shadowRise, sidebarIcon, showTools, textLook, zoomPage } from "./system.zs";
 
 function isPressable(kind: i32): boolean {
   return kind == names.ZAPP_PRESSABLE || kind == names.ZAPP_PRESS_CHECK || kind == names.ZAPP_PRESS_SWITCH || kind == names.ZAPP_PRESS_OPENS || kind == names.ZAPP_PRESS_ARROW;
@@ -65,6 +65,8 @@ class View {
   picked: Option<@thread(main) (value: f64) => void>;    // what the user set a control's value to
   dropped: Option<@thread(main) (paths: Array<String>) => void>;
   moved: Option<@thread(main) (step: PointerStep) => void>;   // where the pointer is while it holds a pressable
+  canvas: Option<CanvasView>;
+  hovered: Option<@thread(main) (how: PointerMove, event: PointerEvent) => void>;
   menu: Option<ContextMenu>;
   keys: Option<@thread(main) (in press: KeyPress) => boolean>;   // hears those pressed in it
   split: Option<SplitPanes>;
@@ -80,6 +82,13 @@ class View {
     gone.picked = Option.none;
     gone.dropped = Option.none;
     gone.moved = Option.none;
+    gone.hovered = Option.none;
+    const canvas = gone.canvas;
+    match (canvas) {
+      some(drawn) => drawn.drop();
+      none => {}
+    }
+    gone.canvas = Option.none;
     gone.keys = Option.none;
     gone.stack = Option.none;
     gone.list = Option.none;
@@ -90,6 +99,27 @@ class View {
     }
     gone.menu = Option.none;
   }
+}
+
+// What ZAPP_HOVERED says, in an app's words.
+@thread(main)
+function tellPointer(tell: @thread(main) (how: PointerMove, event: PointerEvent) => void): void {
+  const what = i32(native.zapp_event_time());
+  const step = what % 4;
+  const held = what / 32;
+  const control = (held & names.ZAPP_CONTROL) != 0;
+  const event = PointerEvent({
+    x: math.toF32(native.zapp_event_number()),
+    y: math.toF32(native.zapp_event_place()),
+    button: u32(what / 4 % 4),
+    pressed: (what & 16) != 0,
+    shift: (held & names.ZAPP_SHIFT) != 0,
+    command: control,
+    option: (held & names.ZAPP_ALT) != 0,
+    control: control,
+  });
+  const how = step == names.ZAPP_POINTER_DOWN ? PointerMove.down : step == names.ZAPP_POINTER_UP ? PointerMove.up : step == names.ZAPP_POINTER_LEAVE ? PointerMove.leave : PointerMove.move;
+  tell(how, event);
 }
 
 // The window's toolbar: a row above its content, each group over its pane. A
@@ -341,6 +371,7 @@ export class SharedWindow implements NativeWindow {
   // What native.h tells about this window. 1 refuses it.
   internal function heard(inout this, kind: i32, view: i32): i32 {
     if (kind == names.ZAPP_RESIZED) {
+      this.drawAgain();   // it may be on a display with another scale
       this.arrange();
       const panes = copy this.panes;
       for (const pane of panes) {
@@ -442,6 +473,14 @@ export class SharedWindow implements NativeWindow {
       const moved = this.views[index].moved;
       match (moved) {
         some(tell) => tell(step);
+        none => {}
+      }
+      return 0;
+    }
+    if (kind == names.ZAPP_HOVERED) {
+      const hovered = this.views[index].hovered;
+      match (hovered) {
+        some(tell) => tellPointer(tell);
         none => {}
       }
       return 0;
@@ -553,6 +592,7 @@ export class SharedWindow implements NativeWindow {
   // Tints, and colors that differ in light and dark, follow the system's
   // change. The platform's own colors follow it by themselves.
   internal function restyle(): void {
+    this.drawAgain();
     let index: usize = 0;
     while (index < this.views.length) {
       const view = this.views[index];
@@ -570,6 +610,16 @@ export class SharedWindow implements NativeWindow {
       const box = copy view.box;
       if (isAdaptive(in box.background) || isAdaptive(in box.border.color)) this.paint(index, 0);
       index = index + 1;
+    }
+  }
+
+  private function drawAgain(): void {
+    for (const view of this.views) {
+      const canvas = view.canvas;
+      match (canvas) {
+        some(drawn) => drawn.again(native.zapp_dark() != 0);
+        none => {}
+      }
     }
   }
 
@@ -1142,6 +1192,8 @@ export class SharedWindow implements NativeWindow {
       picked: Option.none,
       dropped: Option.none,
       moved: Option.none,
+      canvas: Option.none,
+      hovered: Option.none,
       menu: Option.none,
       keys: Option.none,
       split: Option.none,
@@ -1837,6 +1889,33 @@ export class SharedWindow implements NativeWindow {
       _ => false;
     });
     return id;
+  }
+
+  function addCanvas(inout this, parent: ViewId, focuses: boolean): ViewId {
+    const id = this.add(i32(parent.index), focuses ? names.ZAPP_CANVAS_KEYS : names.ZAPP_CANVAS);
+    const family = copy this.family;
+    let made = this.views[id.index];
+    made.canvas = Option.some(CanvasView.create(this.window, i32(id.index), in family));
+    return id;
+  }
+
+  function setPicture(view: ViewId, picture: CanvasPicture): void {
+    const canvas = this.views[view.index].canvas;
+    match (canvas) {
+      some(drawn) => drawn.show(move picture, native.zapp_dark() != 0);
+      none => {}
+    }
+  }
+
+  function hearPointer(inout this, view: ViewId, presses: boolean, heard: @thread(main) (how: PointerMove, event: PointerEvent) => void): void {
+    let own = this.views[view.index];
+    own.hovered = Option.some(heard);
+    this.set(view, names.ZAPP_HEARS, presses ? 2 : 1);
+  }
+
+  function measureText(in text: String, in font: Font): TextMetrics {
+    const family = copy this.family;
+    return measureLine(in text, in font, in family);
   }
 
   function addSplit(inout this, parent: ViewId, holdsFirst: boolean, minPaneWidth: f32): ViewId {
@@ -2674,11 +2753,14 @@ export class SharedWindow implements NativeWindow {
     this.place(view.index, frame);
   }
 
-  function startTicks(tick: @thread(main) (time: f64) => boolean): boolean {
-    if (native.zapp_tick(this.window, 1) == 0) return false;
+  function canAnimate(): boolean {
+    return native.zapp_moves(this.window) != 0;
+  }
+
+  function startTicks(tick: @thread(main) (time: f64) => boolean): void {
     let ticks = this.ticks;
     ticks.run = Option.some(tick);
-    return true;
+    native.zapp_tick(this.window, 1);
   }
 
   private function tick(time: f64): void {

@@ -196,6 +196,21 @@ toasts.show("Saved")</pre>
       <p>An error the page doesn't catch goes to the app's log by itself.</p>
     </section>
 
+    <section data-topic="Canvas">
+      <h2>The same chart</h2>
+      <canvas id="chart" role="img" aria-label="Sales by month"></canvas>
+      <p>Drag its bars. The native chart draws from the same signal.</p>
+    </section>
+    <section data-topic="Canvas">
+      <h2>The same shapes</h2>
+      <canvas id="shapes" role="img" aria-label="A circle, a square, a curve and a word"></canvas>
+      <pre>ctx.fillStyle = Color.accent;
+ctx.beginPath();
+ctx.arc(34, 45, 28, 0, 6.2832);
+ctx.fill();</pre>
+      <p>In Z the lines are these, with Zapp's colors and fonts.</p>
+    </section>
+
     <section data-topic="Database">
       <h2>The same notes</h2>
       <form id="new-note" class="row">

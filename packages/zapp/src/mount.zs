@@ -14,9 +14,9 @@ import console from "./console.zs";
 import { Swing, plain } from "./motion.zs";
 import { bridgeOrigin, originOf } from "./navigation.zs";
 import { Placement } from "./placement.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageScaling, ImageSource, KeyPress, MenuPlace, NativeWindow, PaneLimits, PopoverEdge, TextAlign, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Edge, Enter, Font, ImageScaling, ImageSource, KeyPress, MenuPlace, NativeWindow, PaneLimits, CanvasPicture, PopoverEdge, TextAlign, TextMetrics, ToolbarGroup, ToolbarKind, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane } from "./host.zs";
 import { MenuItem } from "./menu.zs";
-import { ControlLook, Theming } from "./theme.zs";
+import { ControlLook, Theme, Theming } from "./theme.zs";
 import { Covered, sameCovered } from "./titlebar.zs";
 import { Toolbar, ToolbarItem } from "./toolbar.zs";
 import { began, handled } from "./trace.zs";
@@ -169,7 +169,8 @@ internal class Motions {
   pointer: f64;            // that of the pointer's step being told; -1 outside one
   window: Option<WindowMotion>;
   place: Option<PlaceMotion>;
-  ticking: boolean;
+  going: boolean;          // they go on with each tick
+  ticking: boolean;        // the window calls frame
 
   // The pointer's step at `time` is being told; -1: it has been.
   function pointed(time: f64): void {
@@ -206,6 +207,16 @@ internal class Motions {
       none => return still();
     }
   }
+}
+
+// What a Canvas' picture is drawn for. Its signals have that run again.
+@thread(main)
+class Drawing {
+  view: ViewId;
+  size: Signal<Size>;
+  time: Signal<f64>;     // seconds since it began animating
+  animating: boolean;
+  since: f64;            // the first tick's time; -1 before it
 }
 
 // A view's two-way focused signal.
@@ -440,6 +451,8 @@ export class WindowTree {
   scale: f32;                      // the last layout's
   animation: Option<Animation>;    // how this settle's frame and opacity changes animate: animate()'s
   motions: Motions;                // views moving, a step each display tick
+  drawings: Array<Drawing>;        // the Canvases
+  resized: boolean;                // one has a size since the last flush that it isn't drawn for
   entering: Array<Entering>;       // views Show or Each added this settle, which grow in
   waits: Array<Wait>;              // Loadings whose child doesn't show yet
   revealing: Array<Node>;          // what's to come into view at the end of the next layout
@@ -489,7 +502,9 @@ export class WindowTree {
       keeping: false,
       scale: 0,
       animation: Option.none,
-      motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), scrolls: Array<ScrollMotion>(), shifts: Array<Shift>(), above: Array<ViewId>(), restack: false, last: -1, pointer: -1, window: Option.none, place: Option.none, ticking: false }),
+      motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), scrolls: Array<ScrollMotion>(), shifts: Array<Shift>(), above: Array<ViewId>(), restack: false, last: -1, pointer: -1, window: Option.none, place: Option.none, going: false, ticking: false }),
+      drawings: Array<Drawing>(),
+      resized: false,
       entering: Array<Entering>(),
       waits: Array<Wait>(),
       revealing: Array<Node>(),
@@ -1171,7 +1186,23 @@ export class WindowTree {
     this.reveal();
     this.entering = Array<Entering>();
     this.stack();
+    this.sizeDrawings();
     this.arranging = false;
+  }
+
+  // Tells each Canvas the size layout gave it: where it's going, while it
+  // moves there.
+  private function sizeDrawings(inout this): void {
+    let resized = false;
+    for (const drawing of this.drawings) {
+      const frame = this.headedFor(drawing.view);
+      const size = Size({ width: frame.width, height: frame.height });
+      const last = drawing.size.peek();
+      if (size.width == last.width && size.height == last.height) continue;
+      drawing.size.set(size);
+      resized = true;
+    }
+    if (resized) this.resized = true;
   }
 
   // What the root at `index` is laid out in: its view, or for a row that fits
@@ -1645,29 +1676,65 @@ export class WindowTree {
     }
   }
 
+  // Something is on its way.
+  private function isGoing(): boolean {
+    const motions = this.motions;
+    return motions.items.length > 0 || motions.turnings.length > 0 || motions.scrolls.length > 0 || this.resizing() || this.moving();
+  }
+
+  private function isAnimating(): boolean {
+    for (const drawing of this.drawings) {
+      if (drawing.animating) return true;
+    }
+    return false;
+  }
+
   function startTicking(inout this): void {
     let motions = this.motions;
-    if (motions.ticking || (motions.items.length == 0 && motions.turnings.length == 0 && motions.scrolls.length == 0 && !this.resizing() && !this.moving())) return;
+    if (!motions.going && this.isGoing()) {
+      if (this.native.canAnimate()) motions.going = true;
+      else this.arriveAll();
+    }
+    if (motions.ticking || (!motions.going && !this.isAnimating())) return;
+    motions.ticking = true;
     const link = weak this;
-    const started = this.native.startTicks(move (time: f64): boolean => {
+    this.native.startTicks(move (time: f64): boolean => {
       let going = false;
       const upgraded = attempt link.upgrade();
       match (upgraded) {
         success(tree) => {
           let live = tree;
-          going = live.tick(time);
+          going = live.frame(time);
         }
         failure(error) => {}
       }
       return going;
     });
-    if (started) motions.ticking = true;
-    else this.arriveAll();
   }
 
-  // One display tick: the window and each moving view a step on. False once
-  // none moves. The window goes first: resizing it lays the tree out again.
-  function tick(inout this, time: f64): boolean {
+  // One display tick. False once nothing needs another.
+  private function frame(inout this, time: f64): boolean {
+    let motions = this.motions;
+    if (motions.going) this.tick(time);
+    let draws = false;
+    for (const drawing of this.drawings) {
+      if (!drawing.animating) continue;
+      let own = drawing;
+      if (own.since < 0) own.since = time;
+      own.time.set(time - own.since);
+      draws = true;
+    }
+    if (draws) {
+      const settle = this.settle;
+      settle();
+    }
+    motions.ticking = motions.going || this.isAnimating();
+    return motions.ticking;
+  }
+
+  // The window and each moving view a step on. The window goes first: resizing
+  // it lays the tree out again.
+  function tick(inout this, time: f64): void {
     let motions = this.motions;
     // What starts while others move goes on from the last tick: turned back at
     // every frame, a view would stand still otherwise.
@@ -1744,10 +1811,9 @@ export class WindowTree {
     this.turn(time, since);
     this.glide(time, since);
     this.stack();
-    if (motions.items.length > 0 || motions.turnings.length > 0 || motions.scrolls.length > 0 || this.resizing() || this.moving()) return true;
-    motions.ticking = false;
+    if (this.isGoing()) return;
+    motions.going = false;
     motions.last = -1;
-    return false;
   }
 
   // Each scale and turn, a step on.
@@ -1982,8 +2048,7 @@ export class WindowTree {
       }
       none => {}
     }
-    let ending = this.tick(1e9);
-    ending = false;
+    this.tick(1e9);
   }
 
   // Ends a fade that hasn't begun.
@@ -2297,6 +2362,54 @@ export class WindowTree {
           if (want != tree.native.isFocused(view)) tree.native.setFocus(view, want);
         });
       }
+      none => {}
+    }
+  }
+
+  // How wide the window draws a text.
+  function measuring(): @thread(main) (in text: String, in font: Font) => TextMetrics {
+    const link = weak this;
+    return move (in text: String, in font: Font): TextMetrics => {
+      match (attempt link.upgrade()) {
+        success(tree) => return tree.native.measureText(in text, in font);
+        failure(error) => return TextMetrics({ width: 0, fontBoundingBoxAscent: 0, fontBoundingBoxDescent: 0 });
+      }
+    };
+  }
+
+  // Shows what `draw` gives for a Canvas' size, and at every tick while
+  // `animating` for the seconds since that began. Nothing for one without a
+  // size. Until layout gives it one, an HTML canvas's.
+  function bindPicture(inout this, view: ViewId, draw: @thread(main) (size: Size, time: f64, theme: Option<Theme>) => CanvasPicture throws NotReady, animating: Option<@thread(main) () => boolean throws NotReady>): void {
+    const drawing = new Drawing({ view: view, size: this.rt.signal(Size({ width: 300, height: 150 })), time: this.rt.signal(0.0), animating: false, since: -1 });
+    this.drawings.push(drawing);
+    const size = drawing.size;
+    const time = drawing.time;
+    const themes = this.theming;
+    this.bindProp(move (): Option<CanvasPicture> => {
+      const room = size.get();
+      const now = time.get();
+      if (!(room.width > 0) || !(room.height > 0)) return Option.none;
+      const theme = match (themes) {
+        some(theming) => Option.some(theming.theme());
+        none => Option<Theme>.none;
+      };
+      return Option.some(try draw(room, now, move theme));
+    }, move (tree: WindowTree, drawn: Option<CanvasPicture>): void => {
+      match (move drawn) {
+        some(picture) => tree.native.setPicture(view, move picture);
+        none => {}
+      }
+    });
+    match (animating) {
+      some(wanted) => this.bindProp(wanted, move (tree: WindowTree, on: boolean): void => {
+        let own = drawing;
+        if (on == own.animating) return;
+        own.animating = on;
+        own.since = -1;
+        if (on) tree.startTicking();
+        else own.time.set(0);
+      });
       none => {}
     }
   }
@@ -2839,6 +2952,11 @@ export class WindowTree {
       index = index + 1;
     }
     this.focusBindings = move bindings;
+    let drawings = Array<Drawing>();
+    for (const drawing of this.drawings) {
+      if (!removed.has(drawing.view.index)) drawings.push(drawing);
+    }
+    this.drawings = move drawings;
     let motions = this.motions;
     let moving = Array<Motion>();
     for (const motion of motions.items) {

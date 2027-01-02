@@ -13,11 +13,17 @@ import { Database } from "zapp/database";
 import { WindowRef } from "zapp/window";
 import { primaryScreen } from "zapp/screen";
 
+export struct Month {
+  name: String;
+  sold: i32;   // from 0 to 100
+}
+
 export class AppState {
   count: Signal<i32>;
   note: Signal<String>;
   submits: Signal<i32>;
   notes: Database;              // the Database topic's
+  sales: Signal<Array<Month>>;  // the Canvas topic's chart
   // The sidebar's selection, and the topic it shows: a click on an empty spot
   // selects nothing, and the topic stays.
   picked: Signal<Option<String>>;
@@ -63,6 +69,7 @@ export class AppState {
       note: signal(""),
       submits: signal(i32(0)),
       notes: notes,
+      sales: signal(firstYear()),
       picked: picked,
       topic: signal(move (in previous: Option<String>): String => picked.get() ?? copy previous ?? "Overview"),
       person: person,
@@ -98,6 +105,15 @@ export class AppState {
 }
 
 export const state: Once<AppState> = Once<AppState>();
+
+function firstYear(): Array<Month> {
+  return Array<Month>(
+    Month({ name: "Jan", sold: 42 }), Month({ name: "Feb", sold: 55 }), Month({ name: "Mar", sold: 38 }),
+    Month({ name: "Apr", sold: 61 }), Month({ name: "May", sold: 74 }), Month({ name: "Jun", sold: 15 }),
+    Month({ name: "Jul", sold: 49 }), Month({ name: "Aug", sold: 83 }), Month({ name: "Sep", sold: 67 }),
+    Month({ name: "Oct", sold: 90 }), Month({ name: "Nov", sold: 58 }), Month({ name: "Dec", sold: 72 })
+  );
+}
 
 // A pretend server, for a value the page waits for.
 async function fetchFullName(name: String): String throws NotReady {

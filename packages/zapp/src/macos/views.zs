@@ -15,12 +15,13 @@ import WebKit from "WebKit/WebKit.h";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { leastColumn } from "../columns.zs";
 import { BridgeSession } from "../bridge.zs";
-import { Animation, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, MenuPlace, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
+import { Animation, Box, ButtonKind, CalendarDate, CanvasStep, Color, ControlSize, Curve, Font, ImageScaling, ImageSource, Interaction, KeyPress, MenuPlace, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PathPart, CanvasPicture, PointerEvent, PointerMove, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, ScriptAnswer, Shadow, TextAlign, TextMetrics, TextStyle, ToolbarSlot, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, scriptAnswer, scriptBody, isClear, unseen } from "../host.zs";
 import { nsControlSize, styleButton, tintButton } from "./button.zs";
+import { CanvasFace, LoadedImages, fontFor, makeCanvas, measureText as measureLine, watchPointer } from "./canvas.zs";
 import { nsColor, tintColor } from "./color.zs";
 import { calendarDate, nsDate } from "./date.zs";
 import { DividerLight, lightDividers, lightPane, placeLights } from "./divider.zs";
-import { inFamily, nsFont, symbolConfiguration } from "./font.zs";
+import { symbolConfiguration } from "./font.zs";
 import { ImageBox, imageView, measureImage, nsImage } from "./image.zs";
 import { Menu, MenuItem, Shortcut } from "../menu.zs";
 import { paneFloor, paneWidths } from "../split.zs";
@@ -64,6 +65,7 @@ export class MacWindow implements NativeWindow {
   private listeners: Array<Kept<Listener>>;   // native views hold them weakly
   private edits: Array<Kept<EditListener>>;
   private presses: Array<PressListener>;      // pressables hold them weakly; each knows its view
+  private canvases: Array<CanvasFace>;        // and canvases these
   private dropTargets: Array<DropListener>;   // drop targets hold them weakly; each knows its view
   private pages: Array<Kept<Page>>;
   private lists: Array<Kept<ListParts>>;     // tables hold their data sources weakly
@@ -104,7 +106,7 @@ export class MacWindow implements NativeWindow {
 
   constructor(spec: WindowSpec) {
     this.window = makeWindow(in spec);
-    this.ticks = new ViewTicks({ run: (time: f64): boolean => false });
+    this.ticks = new ViewTicks({ run: (time: f64): boolean => false, link: null });
     // AppKit resizes it to the content area.
     this.root = new HostView(WebKit.NSMakeRect(0, 0, f64(spec.width), f64(spec.height)));
     this.sidebarItem = null;
@@ -181,6 +183,7 @@ export class MacWindow implements NativeWindow {
     this.listeners = Array<Kept<Listener>>();
     this.edits = Array<Kept<EditListener>>();
     this.presses = Array<PressListener>();
+    this.canvases = Array<CanvasFace>();
     this.dropTargets = Array<DropListener>();
     this.pages = Array<Kept<Page>>();
     this.lists = Array<Kept<ListParts>>();
@@ -751,6 +754,11 @@ export class MacWindow implements NativeWindow {
       index = index + 1;
     }
     this.presses = move presses;
+    let canvases = Array<CanvasFace>();
+    for (const face of this.canvases) {
+      if (!gone.has(face.view)) canvases.push(face);
+    }
+    this.canvases = move canvases;
     let dropTargets = Array<DropListener>();
     index = 0;
     while (index < this.dropTargets.length) {
@@ -910,6 +918,47 @@ export class MacWindow implements NativeWindow {
     for (const listener of this.presses) {
       if (listener.view == view.index) listener.follow(moved);
     }
+  }
+
+  function addCanvas(inout this, parent: ViewId, focuses: boolean): ViewId {
+    const face = new CanvasFace({ view: this.views.length, focuses: focuses, family: copy this.family, picture: CanvasPicture({ size: Size({ width: 0, height: 0 }), steps: Array<CanvasStep>(), parts: Array<PathPart>() }), images: new LoadedImages(), heard: Option.none, presses: false });
+    this.canvases.push(face);
+    return this.add(parent, makeCanvas(face), false);
+  }
+
+  function setPicture(view: ViewId, picture: CanvasPicture): void {
+    match (this.canvasAt(view)) {
+      some(face) => {
+        let own = face;
+        own.picture = move picture;
+        this.views[view.index].needsDisplay = true;
+      }
+      none => {}
+    }
+  }
+
+  function hearPointer(inout this, view: ViewId, presses: boolean, heard: @thread(main) (how: PointerMove, event: PointerEvent) => void): void {
+    match (this.canvasAt(view)) {
+      some(face) => {
+        let own = face;
+        own.heard = Option.some(heard);
+        own.presses = presses;
+        watchPointer(this.views[view.index]);
+      }
+      none => {}
+    }
+  }
+
+  function measureText(in text: String, in font: Font): TextMetrics {
+    const family = copy this.family;
+    return measureLine(in text, in font, in family);
+  }
+
+  private function canvasAt(view: ViewId): Option<CanvasFace> {
+    for (const face of this.canvases) {
+      if (face.view == view.index) return Option.some(face);
+    }
+    return Option.none;
   }
 
   function addDropTarget(inout this, parent: ViewId, over: @thread(main) (over: boolean) => void, dropped: @thread(main) (paths: Array<String>) => void): ViewId {
@@ -1443,7 +1492,11 @@ export class MacWindow implements NativeWindow {
       }
       return;
     }
-    const native = this.views[view.index];
+    let native = this.views[view.index];
+    match (this.canvasAt(view)) {
+      some(face) => native.accessibilityElement = label != "";
+      none => {}
+    }
     const area = textViewIn(native);
     if (area != null) nameView(area, in label);   // not its scroll view
     else nameView(native, in label);
@@ -1717,16 +1770,9 @@ export class MacWindow implements NativeWindow {
     this.family = copy family;
   }
 
-  // The font in the theme's family, unless it names its own.
   private function fontOf(font: Font): WebKit.NSFont {
-    const own = nsFont(in font);
     const family = copy this.family;
-    if (family == "") return own;
-    match (font) {
-      text(style) => return inFamily(own, in family);
-      system(face) => return inFamily(own, in family);
-      _ => return own;
-    }
+    return fontFor(in font, in family);
   }
 
   function setTextColor(view: ViewId, in color: Color): void {
@@ -1798,11 +1844,15 @@ export class MacWindow implements NativeWindow {
     return Size({ width: math.toF32(size.width), height: math.toF32(size.height) });
   }
 
-  function startTicks(tick: @thread(main) (time: f64) => boolean): boolean {
+  function canAnimate(): boolean {
+    return this.window.canAnimate();
+  }
+
+  function startTicks(tick: @thread(main) (time: f64) => boolean): void {
     let ticks = this.ticks;
     ticks.run = tick;
     let window = this.window;
-    return window.startViewTicks(ticks);
+    window.startViewTicks(ticks);
   }
 
   // Its place among AppKit's own subviews decides its clicks too, which a
@@ -3636,24 +3686,19 @@ class AppWindow extends WebKit.NSWindow {
     if (progress >= 1 && this.updateRestoreOnCompletion) this.restoreFrame = this.frame;
   }
 
-  // Calls `ticks` at each display refresh until it returns false; false when
-  // the window can't animate now.
-  function startViewTicks(inout this, ticks: ViewTicks): boolean {
-    if (!this.canAnimate()) return false;
+  // Calls `ticks` at each display refresh until it returns false.
+  function startViewTicks(inout this, ticks: ViewTicks): void {
+    if (this.closing) return;
     const target = this.viewTarget;
     if (target instanceof ViewTickTarget) {
       let ticking = target;
       ticking.start(this, ticks);
     }
-    return true;
   }
 
   private function stopViewTicks(inout this): void {
     const target = this.viewTarget;
-    if (target instanceof ViewTickTarget) {
-      let ticking = target;
-      ticking.stop();
-    }
+    if (target instanceof ViewTickTarget) target.stop();
   }
 
   // WindowEvents reports the close, from inside super.close(). Calls into
@@ -3698,7 +3743,7 @@ class AppWindow extends WebKit.NSWindow {
 
   // Display links pause while a window is hidden, and Reduce Motion asks
   // for none.
-  private function canAnimate(): boolean {
+  function canAnimate(): boolean {
     return !this.closing
       && !WebKit.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
       && this.screen != null
@@ -3711,61 +3756,69 @@ class AppWindow extends WebKit.NSWindow {
 @thread(main)
 class ViewTicks {
   run: @thread(main) (time: f64) => boolean;
-}
+  link: QuartzCore.CADisplayLink | null;   // only while it's called
 
-@thread(main)
-function ticked(link: Option<Weak<ViewTicks>>, time: f64): boolean {
-  let going = false;
-  match (in link) {
-    some(weakTicks) => {
-      const upgraded = attempt weakTicks.upgrade();
-      match (upgraded) {
-        success(ticks) => going = ticks.run(time);
-        failure(error) => {}
-      }
-    }
-    none => {}
+  function tick(link: QuartzCore.CADisplayLink): void {
+    const active = this.link;
+    if (active == null || link != active) link.invalidate();
+    else if (!this.run(link.targetTimestamp)) this.stop();
   }
-  return going;
+
+  // The link retains its target, so ticking ends by invalidating it.
+  function stop(): void {
+    let own = this;
+    const link = own.link;
+    own.link = null;
+    if (link != null) link.invalidate();
+  }
 }
 
-// A display link on the window's screen, ticking at up to its refresh rate.
 // What a window's view display link calls: an object of its own, not the
 // window, so a tick can resize the window (the window's methods trap while
-// one of them runs). A responder only because Z subclasses only AppKit's
+// one of them runs). Nothing of its own changes either, so a tick can close
+// the window. A responder only because Z subclasses only AppKit's
 // main-thread classes; it's in no responder chain.
 @thread(main)
 class ViewTickTarget extends WebKit.NSResponder {
-  private link: QuartzCore.CADisplayLink | null;   // only while views move
-  private ticks: Option<Weak<ViewTicks>>;          // the MacWindow holds it
+  private ticks: Option<Weak<ViewTicks>>;   // the MacWindow holds it
 
   constructor() {
     super.init();
-    this.link = null;
     this.ticks = Option.none;
   }
 
   // The link follows `window`'s screen.
   function start(inout this, in window: AppWindow, ticks: ViewTicks): void {
+    if (ticks.link != null) return;
     this.ticks = Option.some(weak ticks);
-    if (this.link == null) this.link = scheduled(window, window.displayLinkWithTarget(this, selector: objc.selector(ViewTickTarget.onTick)));
+    let own = ticks;
+    own.link = scheduled(window, window.displayLinkWithTarget(this, selector: objc.selector(ViewTickTarget.onTick)));
   }
 
-  function onTick(inout this, in link: QuartzCore.CADisplayLink): void as "zappViewTick:" {
-    const active = this.link;
-    if (active == null || link != active) {
-      link.invalidate();
-      return;
+  function onTick(in link: QuartzCore.CADisplayLink): void as "zappViewTick:" {
+    match (this.held()) {
+      some(ticks) => ticks.tick(link);
+      none => link.invalidate();
     }
-    if (!ticked(copy this.ticks, link.targetTimestamp)) this.stop();
   }
 
-  // The link retains its target, so ticking ends by invalidating it.
-  function stop(inout this): void {
-    this.ticks = Option.none;
-    const link = this.link;
-    if (link != null) link.invalidate();
-    this.link = null;
+  function stop(): void {
+    match (this.held()) {
+      some(ticks) => ticks.stop();
+      none => {}
+    }
+  }
+
+  private function held(): Option<ViewTicks> {
+    match (in this.ticks) {
+      some(link) => {
+        match (attempt link.upgrade()) {
+          success(ticks) => return Option.some(ticks);
+          failure(error) => return Option.none;
+        }
+      }
+      none => return Option.none;
+    }
   }
 }
 
@@ -3774,6 +3827,7 @@ function createDisplay(in window: AppWindow): QuartzCore.CADisplayLink {
   return scheduled(window, window.displayLinkWithTarget(window, selector: objc.selector(AppWindow.onDisplay)));
 }
 
+// `link` ticks on the window's screen, at up to its refresh rate.
 @thread(main)
 function scheduled(in window: AppWindow, link: QuartzCore.CADisplayLink): QuartzCore.CADisplayLink {
   const screen = window.screen;

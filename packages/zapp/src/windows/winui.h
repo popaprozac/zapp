@@ -2435,6 +2435,19 @@ typedef struct IXamlReaderStaticsTable {
 } IXamlReaderStaticsTable;
 typedef struct IXamlReaderStatics { const IXamlReaderStaticsTable *v; } IXamlReaderStatics;
 
+static const GUID ID_IBrush = {0x2de3cb83, 0x1329, 0x5679, {0x88, 0xf8, 0xc8, 0x22, 0xbc, 0x54, 0x42, 0xcb}};
+typedef struct IBrushTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Opacity)(void *, double *);
+  HRESULT (*put_Opacity)(void *, double);
+  HRESULT (*get_Transform)(void *, void * *);
+  HRESULT (*put_Transform)(void *, void *);
+  HRESULT (*get_RelativeTransform)(void *, void * *);
+  HRESULT (*put_RelativeTransform)(void *, void *);
+} IBrushTable;
+typedef struct IBrush { const IBrushTable *v; } IBrush;
+
 static const GUID ID_ICompositionTargetStatics = {0x12a4be6f, 0x6db1, 0x5165, {0xb6, 0x22, 0xd5, 0x7a, 0xb7, 0x82, 0x74, 0x5b}};
 typedef struct ICompositionTargetStaticsTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -2472,6 +2485,15 @@ typedef struct IRectangleGeometryTable {
   HRESULT (*put_Rect)(void *, Windows_Foundation_Rect);
 } IRectangleGeometryTable;
 typedef struct IRectangleGeometry { const IRectangleGeometryTable *v; } IRectangleGeometry;
+
+static const GUID ID_ISolidColorBrush = {0xb3865c31, 0x37c8, 0x55c1, {0x8a, 0x72, 0xd4, 0x1c, 0x67, 0x64, 0x2e, 0x2a}};
+typedef struct ISolidColorBrushTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Color)(void *, Windows_UI_Color *);
+  HRESULT (*put_Color)(void *, Windows_UI_Color);
+} ISolidColorBrushTable;
+typedef struct ISolidColorBrush { const ISolidColorBrushTable *v; } ISolidColorBrush;
 
 static const GUID ID_ISolidColorBrushFactory = {0x7b559384, 0x4daa, 0x54f4, {0x91, 0xef, 0x33, 0xa2, 0x3f, 0xd8, 0x16, 0xca}};
 typedef struct ISolidColorBrushFactoryTable {
@@ -2545,6 +2567,15 @@ typedef struct IBitmapSourceTable {
   HRESULT (*SetSourceAsync)(void *, void *, void * *);
 } IBitmapSourceTable;
 typedef struct IBitmapSource { const IBitmapSourceTable *v; } IBitmapSource;
+
+static const GUID ID_ISurfaceImageSourceFactory = {0x9a26ed2, 0x11b3, 0x5ef1, {0xac, 0x56, 0x20, 0xd0, 0x64, 0xcc, 0xca, 0x34}};
+typedef struct ISurfaceImageSourceFactoryTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*CreateInstanceWithDimensions)(void *, int32_t, int32_t, void *, void * *, void * *);
+  HRESULT (*CreateInstanceWithDimensionsAndOpacity)(void *, int32_t, int32_t, uint8_t, void *, void * *, void * *);
+} ISurfaceImageSourceFactoryTable;
+typedef struct ISurfaceImageSourceFactory { const ISurfaceImageSourceFactoryTable *v; } ISurfaceImageSourceFactory;
 
 static const GUID ID_RoutedEventHandler = {0xdae23d85, 0x69ca, 0x5bdf, {0x80, 0x5b, 0x61, 0x61, 0xa3, 0xa2, 0x15, 0xcc}};
 typedef struct RoutedEventHandlerTable {

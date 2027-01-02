@@ -1,0 +1,143 @@
+@thread(main);
+
+import math from "std/math";
+import { sin } from "math.h";
+import { Length } from "layout";
+import { Signal } from "signals";
+import { Button, Canvas, CanvasContext, Color, Column, Font, FontWeight, LineCap, LineJoin, PointerEvent, Row, SystemFont, TextAlign, TextStyle, View, signal } from "zapp";
+import { Card } from "zapp/components";
+import { Topic } from "../components/topic.zs";
+import { Month, state } from "../state.zs";
+
+// Where the pointer was while it drew; `starts` a new line.
+struct Dot {
+  x: f32;
+  y: f32;
+  starts: boolean;
+}
+
+export function canvasTopic(): View {
+  const sales = state.get().sales;
+  const dots = signal(Array<Dot>());
+  const playing = signal(false);
+  return (
+    <Topic title="Canvas">
+      <Card title="A chart" detail="It draws again when the signal it reads changes, here or on the page.">
+        <Canvas
+          label={`Sales: ${listed(sales.get())}`}
+          width={Length.grow(1)} height={Length.fixed(140)}
+          draw={(ctx, size) => {
+            const months = sales.get();
+            const wide = size.width / f32(months.length);
+            let x: f32 = 0;
+            for (const month of months) {
+              const tall = f32(month.sold) / 100 * (size.height - 20);
+              ctx.fillStyle = month.sold < 20 ? Color.danger : Color.accent;
+              ctx.fillRect(x + 2, size.height - tall, wide - 4, tall);
+              x = x + wide;
+            }
+            ctx.font = Font.text(TextStyle.caption);
+            ctx.fillStyle = Color.secondaryLabel;
+            ctx.fillText("Sales", 2, 12);
+          }}
+        />
+        <Button onPress={sales.set(another(sales.get()))}>Another Year</Button>
+      </Card>
+      <Card title="Shapes and text" detail="The names are the web canvas's. The page draws the same with its own.">
+        <Canvas label="A circle, a square, a curve and a word" width={Length.grow(1)} height={Length.fixed(90)} draw={(ctx, size) => shapes(ctx)} />
+      </Card>
+      <Card title="The pointer" detail="Draw in the gray. The line goes on past its edges while you hold the button.">
+        <Canvas
+          label="A pad to draw on"
+          width={Length.grow(1)} height={Length.fixed(140)}
+          onPointerDown={(event) => add(dots, event, true)}
+          onPointerMove={(event) => { if (event.pressed) add(dots, event, false); }}
+          draw={(ctx, size) => {
+            ctx.fillStyle = Color.fill;
+            ctx.roundRect(0, 0, size.width, size.height, 8);
+            ctx.fill();
+            ctx.strokeStyle = Color.label;
+            ctx.lineWidth = 3;
+            ctx.lineCap = LineCap.round;
+            ctx.lineJoin = LineJoin.round;
+            ctx.beginPath();
+            const drawn = dots.get();
+            for (const dot of drawn) {
+              if (dot.starts) ctx.moveTo(dot.x, dot.y);
+              ctx.lineTo(dot.x, dot.y);
+            }
+            ctx.stroke();
+          }}
+        />
+        <Button onPress={dots.set(Array<Dot>())}>Clear</Button>
+      </Card>
+      <Card title="Motion" detail="While it plays it draws at every screen refresh. It rests while the window is hidden.">
+        <Canvas
+          animating={playing.get()}
+          label="A wave"
+          width={Length.grow(1)} height={Length.fixed(80)}
+          draw={(ctx, size) => {
+            ctx.strokeStyle = Color.accent;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            let x: f32 = 0;
+            while (x <= size.width) {
+              ctx.lineTo(x, size.height / 2 + math.toF32(sin(f64(x) / 20 + ctx.time * 3)) * size.height / 3);
+              x = x + 4;
+            }
+            ctx.stroke();
+          }}
+        />
+        <Button onPress={playing.set(!playing.get())}>{playing.get() ? "Pause" : "Play"}</Button>
+      </Card>
+    </Topic>
+  );
+}
+
+// web/app.js has the same, line for line.
+function shapes(context: CanvasContext): void {
+  let ctx = context;
+  ctx.fillStyle = Color.accent;
+  ctx.strokeStyle = Color.label;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(34, 45, 28, 0, 6.2832);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(80, 17, 56, 56, 12);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(156, 73);
+  ctx.bezierCurveTo(170, -20, 194, 110, 208, 17);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(262, 45);
+  ctx.rotate(-0.3);
+  ctx.font = Font.system(SystemFont({ size: 20, weight: FontWeight.bold }));
+  ctx.textAlign = TextAlign.center;
+  ctx.fillText("Canvas", 0, 7);
+  ctx.restore();
+}
+
+function add(dots: Signal<Array<Dot>>, event: PointerEvent, starts: boolean): void {
+  let next = dots.get();
+  next.push(Dot({ x: event.x, y: event.y, starts }));
+  dots.set(next);
+}
+
+// Numbers that look picked at random.
+function another(months: Array<Month>): Array<Month> {
+  let next = Array<Month>();
+  for (const month of months) {
+    next.push(Month({ name: copy month.name, sold: (month.sold * 37 + i32(next.length) * 11 + 23) % 101 }));
+  }
+  return next;
+}
+
+function listed(months: Array<Month>): String {
+  let text = "";
+  for (const month of months) {
+    text = `${text}${text == "" ? "" : ", "}${month.name} ${month.sold}`;
+  }
+  return text;
+}

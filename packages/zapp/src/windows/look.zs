@@ -24,6 +24,12 @@ export function textLook(in font: Font, in color: Color, dark: boolean, in famil
   return style("TextBlock", base, `${setters}${setter("Foreground", brush(in color, dark))}`);
 }
 
+// A text that only says what a canvas' color is now: `words` for a text or an
+// icon, whose accent isn't a shape's.
+export function inkLook(in color: Color, words: boolean, dark: boolean): String {
+  return style("TextBlock", "BodyTextBlockStyle", setter("Foreground", words ? brush(in color, dark) : paint(in color, dark)));
+}
+
 export function buttonLook(kind: ButtonKind, size: ControlSize): String {
   const sized = sizeSetters(size);
   match (kind) {
@@ -275,7 +281,7 @@ function styleName(style: TextStyle): String {
 }
 
 // What those styles' sizes are.
-function textSize(style: TextStyle): f32 {
+export function textSize(style: TextStyle): f32 {
   return match (style) {
     largeTitle => 40;
     title => 28;
