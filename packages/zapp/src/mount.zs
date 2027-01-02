@@ -453,6 +453,7 @@ export class WindowTree {
   placementMoved: Option<@thread(main) (tree: WindowTree) => void>;   // called as it may have moved, for one that does
   closeRequest: Option<@thread(main) async () => boolean>;   // Window.onCloseRequest
   asking: boolean;                                      // closeRequest is running
+  lastClose: Option<@thread(main) (tree: WindowTree) => boolean>;   // whether the app has to agree first, as closing this quits it; it then closes it
   requests: TaskScope;                                  // runs it for the close button
   onClosed: Option<@thread(main) () => void>;          // Window.onClosed
   theming: Option<Theming>;                            // App.theme's; wear sets it before the content mounts
@@ -499,6 +500,7 @@ export class WindowTree {
       placementMoved: Option.none,
       closeRequest: Option.none,
       asking: false,
+      lastClose: Option.none,
       requests: new TaskScope(),
       onClosed: Option.none,
       theming: Option.none,
@@ -971,8 +973,17 @@ export class WindowTree {
   }
 
   // The close button and the rest: with no onCloseRequest the window closes
-  // now. Otherwise it stays open while that runs, and closes on a yes.
+  // now. Otherwise it stays open while that runs, and closes on a yes. So it
+  // does while the app is asked, when closing it quits the app.
   function closeAsked(inout this): boolean {
+    const last = this.lastClose;
+    match (last) {
+      some(waits) => {
+        const tree = this;
+        if (waits(tree)) return false;
+      }
+      none => {}
+    }
     match (in this.closeRequest) {
       some(request) => {}
       none => return true;

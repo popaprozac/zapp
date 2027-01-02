@@ -10,6 +10,10 @@ export type AppSettings = {
   id: string; // the bundle identifier, like "com.example.notes"
   name?: string; // shown in the menu bar and Finder; z.json's target name when left out
   version?: string; // like "1.2.0"
+  description?: string; // what it does, in a line; with the three below, in its About window and where the system lists it
+  author?: string; // who makes it
+  homepage?: string; // its web page
+  copyright?: string; // like "© 2026 Example"
   icon?: string; // a square .png here, at least 1024 pixels wide, that any platform can use
   macos?: MacOSSettings;
   windows?: WindowsSettings;
@@ -89,7 +93,7 @@ export const bundleID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 export const urlScheme = /^[a-z][a-z0-9+.-]*$/;
 
 function parseApp(app: Record<string, unknown>): AppSettings {
-  only(app, ["id", "name", "version", "icon", "macos", "windows", "linux", "urlSchemes", "fileTypes", "dock", "updates", "updateKey"], "app.");
+  only(app, ["id", "name", "version", "description", "author", "homepage", "copyright", "icon", "macos", "windows", "linux", "urlSchemes", "fileTypes", "dock", "updates", "updateKey"], "app.");
   if (typeof app.id !== "string" || !bundleID.test(app.id)) {
     throw new SettingsError(`zapp.json: "app.id" must be a bundle identifier like "com.example.notes"`);
   }
@@ -105,6 +109,18 @@ function parseApp(app: Record<string, unknown>): AppSettings {
       throw new SettingsError(`zapp.json: "app.version" must be three numbers, like "1.2.0"`);
     }
     parsed.version = app.version;
+  }
+  for (const field of ["description", "author", "copyright"] as const) {
+    const text = app[field];
+    if (text === undefined) continue;
+    if (typeof text !== "string" || text.trim() === "" || /[\x00-\x1f]/.test(text)) throw new SettingsError(`zapp.json: "app.${field}" must be a line of text`);
+    parsed[field] = text;
+  }
+  if (app.homepage !== undefined) {
+    if (typeof app.homepage !== "string" || !/^https?:\/\/[^\s/]+\S*$/.test(app.homepage)) {
+      throw new SettingsError(`zapp.json: "app.homepage" must be a web address, like "https://example.com"`);
+    }
+    parsed.homepage = app.homepage;
   }
   if (app.icon !== undefined) {
     if (typeof app.icon !== "string" || !inside(app.icon) || !app.icon.endsWith(".png")) {

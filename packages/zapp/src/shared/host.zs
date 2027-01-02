@@ -5,7 +5,7 @@ import { OnceLifetime } from "std/sync";
 import { target } from "std/target";
 import { thread } from "std/thread";
 import { Frame } from "layout";
-import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
+import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, StartedBy, WindowSpec } from "../host.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { NotificationClick } from "../platform.zs";
 import { Dialogs, publishDialogs } from "./dialog.zs";
@@ -20,7 +20,7 @@ import native from "./native.h";
 @if(target.linux)
 import native from "../linux/native.zs";
 import { clickOn } from "./notice.zs";
-import { accentLook, answerText, badgeText, cardCorner, eventText, keyCode, locale, opensAtLogin, screenName, setOpensAtLogin, settingsFolder, startSystem, stateFolder } from "./system.zs";
+import { accentLook, answerText, badgeText, cardCorner, eventText, givenText, keyCode, locale, opensAtLogin, screenName, setOpensAtLogin, settingsFolder, startSystem, stateFolder } from "./system.zs";
 import { SharedTray } from "./tray.zs";
 import { SharedWindow } from "./window.zs";
 
@@ -32,7 +32,7 @@ export class SharedHost implements Host {
   constructor() {
     startSystem();
     const dialogs = new Dialogs();
-    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, openedFile: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, pressed: Option.none, sleeping: Option.none, woke: Option.none, asleep: false, restarts: false });
+    this.events = new Events({ windows: Array<SharedWindow>(), queue: Array<@thread(main) () => void>(), changed: Option.none, bar: Option.none, dialogs: dialogs, tray: Option.none, icon: Option.none, opened: Option.none, openedFile: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, ending: Option.none, given: Option.none, pressed: Option.none, sleeping: Option.none, woke: Option.none, asleep: false, restarts: false });
     this.dialogs = publishDialogs(dialogs);
     const events = this.events;
     native.zapp_listen(move (kind: i32, window: i32, view: i32): i32 => events.heard(kind, window, view));
@@ -91,13 +91,15 @@ export class SharedHost implements Host {
     native.zapp_wake();
   }
 
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void, ending: @thread(main) () => void, given: @thread(main) (in arguments: Array<String>, in folder: String) => boolean): void {
     let events = this.events;
     events.opened = Option.some(opened);
     events.openedFile = Option.some(openedFile);
     events.reopened = Option.some(reopened);
     events.clicked = Option.some(clicked);
     events.quitting = Option.some(quitting);
+    events.ending = Option.some(ending);
+    events.given = Option.some(given);
     native.zapp_notice_listen();
   }
 
@@ -196,8 +198,13 @@ export class SharedHost implements Host {
     setOpensAtLogin(on);
   }
 
-  function startedAtLogin(): boolean {
-    return startedAtLogin();
+  function startedBy(): StartedBy {
+    if (startedAtLogin()) return StartedBy.login;
+    const by = native.zapp_started();
+    if (by == names.ZAPP_BY_LINK) return StartedBy.link;
+    if (by == names.ZAPP_BY_FILE) return StartedBy.file;
+    if (by == names.ZAPP_BY_NOTIFICATION) return StartedBy.notification;
+    return StartedBy.user;
   }
 
   function isActive(): boolean {
@@ -289,6 +296,8 @@ internal class Events {
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
   clicked: Option<@thread(main) (in click: NotificationClick) => void>;
   quitting: Option<@thread(main) (answer: @thread(main) (agreed: boolean) => void) => void>;
+  ending: Option<@thread(main) () => void>;
+  given: Option<@thread(main) (in arguments: Array<String>, in folder: String) => boolean>;
   pressed: Option<@thread(main) (index: usize) => void>;                  // setGlobalShortcuts'
   sleeping: Option<@thread(main) () => void>;   // listenSleep's, as the next
   woke: Option<@thread(main) () => void>;
@@ -354,6 +363,15 @@ internal class Events {
       }
       return 0;
     }
+    if (kind == names.ZAPP_ENDING) {
+      const ending = this.ending;
+      match (ending) {
+        some(run) => run();
+        none => {}
+      }
+      return 0;
+    }
+    if (kind == names.ZAPP_GIVEN) return this.appGiven() ? 1 : 0;
     if (kind == names.ZAPP_ANSWERED) {
       const paths = eventText();
       this.dialogs.answered(number, view, in paths);
@@ -389,6 +407,22 @@ internal class Events {
     match (opened) {
       some(run) => run(in link);
       none => {}
+    }
+  }
+
+  private function appGiven(): boolean {
+    const count = i32(native.zapp_event_number());
+    let arguments = Array<String>();
+    let index: i32 = 0;
+    while (index < count) {
+      arguments.push(givenText(index));
+      index = index + 1;
+    }
+    const folder = givenText(-1);
+    const given = this.given;
+    match (given) {
+      some(run) => return run(in arguments, in folder);
+      none => return false;
     }
   }
 

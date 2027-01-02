@@ -8,8 +8,8 @@ import { thread } from "std/thread";
 import { recentMenu } from "../recent.zs";
 import { ImageSource, iconNamed } from "../icon.zs";
 import { Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Key, Submenu, optionsOf } from "../menu.zs";
-import { MessageOptions, PageMenuItem, PagePopup } from "../platform.zs";
-import { message } from "./dialog.zs";
+import { PageMenuItem, PagePopup } from "../platform.zs";
+import { showAbout } from "./about.zs";
 import { imagePlace } from "./files.zs";
 import { keysText, modifiersOf } from "./keys.zs";
 import { ListedItem, isLineOf, listOf } from "./listed.zs";
@@ -125,8 +125,7 @@ internal class SharedMenu {
     const window = native.zapp_in_front();
     match (role) {
       about => {
-        const about = MessageOptions({ message: appName() });
-        message(in about, isize(window), (answer: Option<usize>): void => {});
+        showAbout(window);
       }
       quit => this.quit();
       undo => native.zapp_edit(window, names.ZAPP_UNDO);

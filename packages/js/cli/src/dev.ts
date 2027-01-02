@@ -38,11 +38,12 @@ export type DevOptions = {
   lsregister?: string; // the LaunchServices tool that registers the dev bundle; tests pass a stand-in
   codesign?: string; // the tool that signs the dev bundle; tests pass a stand-in
   platform?: NodeJS.Platform; // the system to run the app as; tests pass the other one
+  given?: string[]; // what each start of the app gets as its arguments
 };
 
 // How the app is built and started, once for each change to it.
 type App = {
-  start: (env: NodeJS.ProcessEnv) => ChildProcess; // `z build`, then the app
+  start: (env: NodeJS.ProcessEnv, given: string[]) => ChildProcess; // `z build`, then the app with those arguments
   finish?: () => void; // when zapp dev ends
 };
 
@@ -117,7 +118,7 @@ export async function dev(folder: string, options: DevOptions = {}): Promise<num
         const markup = await zx(folder, log);
         if (markup) {
           types = types.then(() => logTypes(folder, log));
-          const started = built.start(env);
+          const started = built.start(env, options.given ?? []);
           app = started;
           each(started, (line) => log(`[app] ${sourceLocations(line, markup, folder)}`));
           outcome = await first<Outcome>(
@@ -175,10 +176,10 @@ async function macApp(folder: string, settings: Settings, target: Target, log: (
   const sign = options.codesign ?? "codesign";
   // A fresh file, not one copied over: macOS kills a process whose
   // executable changed in place under its signature.
-  const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && { "$6" --force --sign - "$5" || true; } && { "$4" -f "$5" || true; } && exec "$3"`;
+  const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && { "$6" --force --sign - "$5" || true; } && { "$4" -f "$5" || true; } && program="$3" && shift 6 && exec "$program" "$@"`;
   const args = [folder, join(folder, "build", target.name), join(bundle, "Contents", "MacOS", target.name), register, bundle, sign];
   return {
-    start: (env) => start("sh", ["-c", run, "sh", ...args], folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
+    start: (env, given) => start("sh", ["-c", run, "sh", ...args, ...given], folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
     finish: () => void Bun.spawnSync([register, "-u", bundle]),
   };
 }
@@ -194,9 +195,9 @@ async function windowsApp(folder: string, settings: Settings, target: Target, lo
   mkdirSync(dev, { recursive: true });
   addLoader(dev);
   const exe = join(dev, exeName(app.name));
-  const args = [join(import.meta.dir, "windows-run.ts"), folder, join(folder, "build", `${target.name}.exe`), exe, ...link];
+  const args = [join(import.meta.dir, "windows-run.ts"), folder, join(folder, "build", `${target.name}.exe`), exe];
   return {
-    start: (env) => start(process.execPath, args, folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
+    start: (env, given) => start(process.execPath, [...args, JSON.stringify(given), ...link], folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
     // The app has its links and files open it as it starts, which it can't do
     // without zapp dev: take back each that still opens this .exe.
     finish: () => {
@@ -220,7 +221,7 @@ async function linuxApp(folder: string, settings: Settings, target: Target, log:
   const dev = resolve(folder, "build", "dev");
   mkdirSync(dev, { recursive: true });
   const { urlSchemes, fileTypes } = settings.app ?? {};
-  writeFacts(dev, { id, version: settings.app?.version, urlSchemes });
+  writeFacts(dev, { ...settings.app, id, icon: undefined });
   let icon: string | undefined;
   try {
     icon = settings.app?.icon && iconSource(folder, settings.app.icon);
@@ -230,10 +231,10 @@ async function linuxApp(folder: string, settings: Settings, target: Target, log:
   }
   const program = join(dev, name);
   // A fresh file: Linux doesn't write over a program that still runs.
-  const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && exec "$3"`;
+  const run = `z build "$1" && rm -f "$3" && cp "$2" "$3" && program="$3" && shift 3 && exec "$program" "$@"`;
   const args = [folder, join(folder, "build", target.name), program];
   return {
-    start: (env) => start("sh", ["-c", run, "sh", ...args], folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
+    start: (env, given) => start("sh", ["-c", run, "sh", ...args, ...given], folder, { ...env, ZAPP_DEV_FOLDER: resolve(folder) }),
     finish: introduce({ id, name, program, icon, urlSchemes, fileTypes }),
   };
 }

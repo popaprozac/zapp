@@ -48,7 +48,11 @@ enum {
   ZAPP_CLICKED,       // a click on a notification: zapp_event_text is its part's name, zapp_got what was typed
   ZAPP_OPENED,        // the user opened the app with a link or a file's full path, zapp_event_text, or again, with ""; `view` is 1 when a window showed
   ZAPP_LISTED,        // the user chose zapp_event_text, a line of zapp_icon_menu's list, or of one an earlier run gave
+  ZAPP_GIVEN,         // the app was started with zapp_event_number arguments that aren't all links and files, now or again
+                      // while it runs: zapp_given has them. 1 when it took them; on 0 the links and files among them come as
+                      // ZAPP_OPENED, or "" again when there are none
   ZAPP_QUITTING,      // the user is logging out, or an installer needs the app closed: call zapp_quits with the answer, now or later
+  ZAPP_ENDING,        // and now that ends it: the last it's told
   ZAPP_MENU,          // a view's menu is about to open: answer with one, or 0
   // With a menu's number and an item's, in place of a window's and a view's:
   ZAPP_SHOWS,         // the item is about to show: call zapp_menu_item
@@ -57,6 +61,12 @@ enum {
   // With a dialog's number, and the button's place or -1:
   ZAPP_ANSWERED,      // it closed; the files chosen are zapp_event_text's lines
 };
+
+// What zapp_started says started the app, and a log-in, which Z knows by itself.
+enum { ZAPP_BY_USER, ZAPP_BY_LINK, ZAPP_BY_FILE, ZAPP_BY_NOTIFICATION };
+
+// What zapp_app_fact tells of it: zapp.json's fields of the same names.
+enum { ZAPP_AUTHOR, ZAPP_DESCRIPTION, ZAPP_HOMEPAGE, ZAPP_COPYRIGHT };
 
 // What zapp_add adds.
 enum {

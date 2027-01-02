@@ -97,7 +97,7 @@ export { badgeText, keyCode, quitTitle, roleKeys, systemName, trashName } from "
 export { badgeText, keyCode, quitTitle, roleKeys, systemName, trashName } from "../linux/words.zs";
 
 @if(target.windows)
-export { answerText, appName, appVersion, eventText, fontFamily, resourceFolder, screenName, serverUrl, settingsFolder, showNotice, stateFolder } from "../windows/texts.zs";
+export { answerText, appFact, appName, appVersion, eventText, fontFamily, givenText, resourceFolder, screenName, serverUrl, settingsFolder, showNotice, stateFolder } from "../windows/texts.zs";
 
 @if(target.linux)
-export { zapp_got as answerText, zapp_app_name as appName, zapp_app_version as appVersion, zapp_event_text as eventText, zapp_font_family as fontFamily, zapp_folder as resourceFolder, zapp_screen_name as screenName, zapp_dev_url as serverUrl, zapp_settings_folder as settingsFolder, zapp_notice_show as showNotice, zapp_start as startSystem, zapp_state_folder as stateFolder } from "../linux/native.zs";
+export { zapp_got as answerText, zapp_app_fact as appFact, zapp_app_name as appName, zapp_app_version as appVersion, zapp_event_text as eventText, zapp_font_family as fontFamily, zapp_given as givenText, zapp_folder as resourceFolder, zapp_screen_name as screenName, zapp_dev_url as serverUrl, zapp_settings_folder as settingsFolder, zapp_notice_show as showNotice, zapp_start as startSystem, zapp_state_folder as stateFolder } from "../linux/native.zs";

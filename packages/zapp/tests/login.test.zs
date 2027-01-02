@@ -1,8 +1,9 @@
 import { expect } from "std/test";
 import { thread } from "std/thread";
-import { App } from "../src/zapp.zs";
+import { StartedBy } from "../src/host.zs";
+import { App, startedBy } from "../src/zapp.zs";
 import { loginEntry, startsAtLogin } from "../src/linux/login.zs";
-import { openAtLogin, startedAtLogin } from "../src/login.zs";
+import { openAtLogin } from "../src/login.zs";
 import { Log, RecordingHost } from "./recording.zs";
 
 @thread(main)
@@ -10,9 +11,9 @@ test "openAtLogin tells the system what it's set to, and says what the system do
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);
   let system = host.system;
-  system.atLogin = true;
+  system.startedBy = StartedBy.login;
   let app = App.publishing(host);
-  expect(startedAtLogin()).toEqual(true);
+  expect(startedBy() == StartedBy.login).toEqual(true);
   const opens = openAtLogin();
   const again = openAtLogin();
   app.settle();

@@ -206,6 +206,8 @@ static const wchar_t *win_given(void);
 static const wchar_t *win_item_line(void);
 static bool win_open_later(const wchar_t *given);
 static void win_opened(wchar_t *link);
+static bool win_others(void);
+static void win_started_with(wchar_t *sent);
 static LRESULT win_opened_again(const COPYDATASTRUCT *sent);
 static BOOL win_quit_ask(void);
 static bool win_leaving;   // Windows is logging out, unless the user goes back
@@ -500,6 +502,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
         win_tell(ZAPP_LISTED, 0, 0, (wchar_t *)long_);
         free((wchar_t *)long_);
       }
+      else if (wide == ZAPP_GIVEN) win_started_with((wchar_t *)long_);
       else if (wide == ZAPP_MESSAGE) {
         win_note *note = (win_note *)long_;
         win_tell(note->kind, note->window, note->view, note->text);
@@ -510,6 +513,7 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
     case WM_COPYDATA: return win_opened_again((const COPYDATASTRUCT *)long_);
     case WM_CLOSE:   // the app's own setup (setup.h), which hears whether it quits
       if (win_quit_ask()) {
+        win_tell(ZAPP_ENDING, 0, 0, NULL);
         PostQuitMessage(0);
         return 1;
       }
@@ -519,8 +523,10 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
       win_leaving = true;
       return long_ & ENDSESSION_CRITICAL || win_quit_ask();   // critical: Windows won't wait
     case WM_ENDSESSION:
-      if (wide) PostQuitMessage(0);
-      else win_webs_back();
+      if (wide) {
+        win_tell(ZAPP_ENDING, 0, 0, NULL);   // Windows may end the process right after this message
+        PostQuitMessage(0);
+      } else win_webs_back();
       return 0;
     case WM_HOTKEY:
       win_alt = false;   // the key that came with Alt went here
@@ -551,8 +557,28 @@ static LRESULT CALLBACK win_app_handle(HWND handle, UINT message, WPARAM wide, L
 // A PC that stays connected as it sleeps tells only those who asked.
 static inline void zapp_listen_sleep(void) { RegisterSuspendResumeNotification(win_app, DEVICE_NOTIFY_WINDOW_HANDLE); }
 
+// A program with windows has no place to print to. One started in a terminal
+// prints there until it makes its App, for what it answers and then ends, as
+// for --version. Then it lets go: a terminal that closes, or Ctrl+C in it, ends
+// each program it has. One whose output goes to a file or to `zapp dev` keeps that.
+static bool win_in_terminal;
+static void win_print_to(const wchar_t *place) {
+  _wfreopen(place, L"w", stdout);
+  _wfreopen(place, L"w", stderr);
+}
+static void __attribute__((constructor)) win_terminal(void) {
+  if (GetStdHandle(STD_OUTPUT_HANDLE) || !AttachConsole(ATTACH_PARENT_PROCESS)) return;
+  win_in_terminal = true;
+  win_print_to(L"CONOUT$");
+}
+
 static inline void zapp_start(void) {
   if (win_app) return;
+  if (win_in_terminal) {
+    win_print_to(L"NUL");
+    FreeConsole();
+    win_in_terminal = false;
+  }
   win_setup();
   wchar_t name[40];
   win_one_copy(name);
@@ -569,7 +595,8 @@ static inline void zapp_start(void) {
   RegisterClassW(&kind);
   win_links_register();
   win_files_register();
-  if (*win_given()) win_open_later(win_given());
+  if (win_others()) PostMessageW(win_app, WM_APP, ZAPP_GIVEN, 0);
+  else if (*win_given()) win_open_later(win_given());
   if (*win_item_line()) PostMessageW(win_app, WM_APP, ZAPP_LISTED, (LPARAM)_wcsdup(win_item_line()));   // once Z has the menu
 }
 static inline void zapp_listen(zapp_listener listener, void *context, zapp_drop drop) {

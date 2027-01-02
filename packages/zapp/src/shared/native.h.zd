@@ -62,6 +62,12 @@ declare module "native.h" {
   export function zapp_app_version(): _ {
     borrowed;
   }
+  export function zapp_app_fact(which: _): _ {
+    borrowed;
+  }
+  export function zapp_given(index: _): _ {
+    borrowed;
+  }
   export function zapp_data_folder(): _ {
     borrowed;
   }

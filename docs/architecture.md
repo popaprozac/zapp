@@ -175,12 +175,19 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   or the file's path, once for each file, also when the app runs. Then the new
   copy finds the first by a mutex and its hidden window, both named from the
   .exe's path, sends it what it was given with `WM_COPYDATA`, and ends; without
-  a link or a file, `onReopen` hears it. A link counts only with one of the
+  anything, `onReopen` hears it. Arguments go as one text, the folder and then
+  each argument, with a zero after each. A link counts only with one of the
   app's own schemes, and a path only when a file is there, whether it comes on
   the command line or from another program. Copies in different folders are
   different apps, so `zapp dev` runs beside an installed one. A second copy runs
   too when the first doesn't answer for ten seconds, or runs as administrator.
   Deleting the app leaves its keys in the registry.
+- Windows gives a program with windows no terminal, so what it prints would be
+  lost. An app started from one, whose output goes nowhere else, prints there
+  until `App.create()`: enough to answer `--version`. Then it lets go of the
+  terminal, or Ctrl+C there, or closing it, would end the app. Command Prompt
+  and PowerShell don't wait for such a program, so the text comes after their
+  next prompt.
 - A file type is a class `<app.id>.<extension>`, which each extension names in
   its `OpenWithProgids`, so the app is in Open With. One with `own` is the
   extension's default too, unless the user chose another app. The .exe has the
@@ -274,8 +281,8 @@ for the PC they're on (see [Web tooling](#web-tooling)).
   temporary folder removes the app, then itself. A setup runs from Downloads,
   so it loads Windows' libraries only from Windows' own folder, never one that
   lies beside it.
-- When the user logs out, or a setup needs the app closed, the app's
-  windows are asked as for any quit (see `onCloseRequest`). Windows covers the
+- When the user logs out, or a setup needs the app closed, the app and its
+  windows are asked as for any quit (see `onQuitRequest`). Windows covers the
   screen right away, so a question a window asks is answered only after the
   user goes back.
 - WebView2's own process can end, which closes every page: Windows ends it when
@@ -344,7 +351,8 @@ opens in the screen's top left corner.
   `.Dev` after it in a debug build, so `zapp dev` runs beside the installed app).
   A second copy, which is what the desktop starts for a link or files too, calls
   the first one's `org.freedesktop.Application.Open` with what it was given, if
-  anything, and ends. It passes on the desktop's activation token as well, without which
+  anything, and ends. Arguments and the folder they came from go beside it, as
+  `zapp-arguments` and `zapp-folder` in the call's platform data. It passes on the desktop's activation token as well, without which
   Wayland keeps the first one's window behind. A first copy that doesn't answer
   for 10 seconds is left alone, and the second runs. An app without an `app-id`
   runs as many copies as are started.
@@ -353,8 +361,8 @@ opens in the screen's top left corner.
   has no names with a digit first in a part, so an app with such an id, like
   `com.3m.notes`, has no service file.
 - GNOME's session manager asks the app when the user logs out, and gives it a
-  second. The app answers for its windows (see `onCloseRequest`), and says no
-  while one still asks the user something. KDE has no such call: it closes each
+  second. The app answers for itself and its windows (see `onQuitRequest`), and
+  says no while one still asks the user something. KDE has no such call: it closes each
   window and waits for it, so `onCloseRequest` runs there too, and offers to log
   out anyway.
 - `app.urlSchemes` are in the `.desktop` file, for the desktop, and in a file
@@ -417,7 +425,25 @@ opens in the screen's top left corner.
   keeps it running with no windows until `quit`; `AppOptions` holds how the
   app behaves for the whole run, while what it is (id, name, URL schemes)
   is `zapp.json`'s, since the system reads those from the bundle.
-- `app.restart()` quits as `quit` does, asking each window first, and opens the
+- `app.onQuitRequest(async () => ...)` is asked first when the app is about to
+  quit, and false keeps it running: for work that no one window has, such as an
+  upload. Then each window is asked (`onCloseRequest`, below). It hears every way
+  an app ends: `quit`, `restart`, an update, Quit in the menu, the Dock's Quit, a
+  logout, and the last window closing when that quits the app. For the last one
+  the window stays open until both have answered, and a no from either leaves it
+  open. `WindowRef.destroy()` closes the last one without waiting, and the app is
+  asked after it. While an answer is awaited, another quit does nothing.
+  `app.onQuit(() => ...)` runs once all have agreed, as the app's last work, and
+  what it writes to a `setting` is saved. When the system ends the app, it runs
+  only once that's certain, since another app can still stop a logout. An update
+  runs it before it replaces the app; when the new version doesn't start, this
+  one goes on. It doesn't run when a program is killed or crashes.
+
+  ```z
+  app.onQuitRequest(async move (): boolean => await leaveAnyway(uploading));
+  app.onQuit(move (): void => server.stop());
+  ```
+- `app.restart()` quits as `quit` does, asking the app and each window first, and opens the
   app again: for a setting read only as the app starts. What the app was started
   with, such as a file, isn't passed on. macOS opens a second copy of the `.app`,
   and this one ends once that has started; a bare program, as `z run` starts,
@@ -437,6 +463,45 @@ opens in the screen's top left corner.
   second launch, which goes to the running copy rather than starting another
   (so an app is one instance without more code). macOS does that itself; on
   Windows and Linux the second copy tells the first and ends.
+- `app.onArguments((arguments, folder) => ...)` gets what the app was started
+  with from a terminal or a script, and the folder that was in, both at launch and
+  when it's started again while it runs; what comes before a handler waits for it.
+  Links and files alone still go to `onOpenURL` and `onOpenFile`. With anything
+  else among them, the whole list goes to `onArguments`, paths as they were
+  typed. An app without a handler gets its links and files from any list, as
+  before. What Zapp and the system add (`--at-login`, `--item`, `-Embedding`, and
+  AppKit's own) is left out. `process.args()` has them too, before
+  `App.create()`, for what's answered without opening the app, such as
+  `--version`; a second copy gets that far as well.
+
+  On a Mac, LaunchServices keeps an app to one copy only for what it opens
+  itself, so Zapp does it for a terminal: a copy started there with arguments
+  finds the running one by its bundle's place, sends it the arguments as a
+  distributed notification, has macOS bring it to the front, and ends. One
+  that doesn't answer within two seconds, as while it restarts, is left alone,
+  and the new copy runs. An app started through a link, such as one in
+  `/usr/local/bin`, starts itself again from its real place first: macOS looks
+  for the bundle beside the link, and would find no id and no files. macOS drops
+  what `open --args` has for an app that runs already.
+- `startedBy()` says what started the app, a `StartedBy`: `login` (see
+  `zapp/login`), `link`, `file`, `notification`, or `user` for the rest, a
+  terminal, a restart and an update among them. `main` can then open the window
+  that fits. A link or a file still goes to its handler.
+
+  ```z
+  match (startedBy()) {
+    login => {}                // stay in the tray
+    link => {}                 // onOpenURL opens its own window
+    file => {}                 // so does onOpenFile
+    _ => openWindow("main");
+  }
+  ```
+
+  macOS says so only while the app finishes launching, which takes its event
+  loop. So the first `startedBy()` before `app.run()` runs the loop until then, a
+  few hundredths of a second. What comes meanwhile waits for its handler, as
+  before. Windows and Linux start the app with an argument of their own for a
+  log-in and a notification.
   `app.onNotificationClick((click) => ...)` gets a `NotificationClick
   { id, action, text }` for each of the app's notifications the user clicks
   or answers with a button (`zapp/notification`, below); a click on one
@@ -987,7 +1052,8 @@ opens in the screen's top left corner.
   can await a sheet first, and false keeps it open, as for unsaved changes.
   While it runs, another close of that window, or a quit, gets false at
   once, so the window shows one sheet at a time. `app.quit`, Quit in the
-  menu, and the system's quit (the Dock's Quit, logging out) ask each window
+  menu, and the system's quit (the Dock's Quit, logging out) ask the app
+  (`onQuitRequest`, above), then each window
   in the order they opened, waiting for each answer, as macOS document apps
   do; the first no keeps the app running with every window open. A quit
   while the windows are still answering does nothing. For the system's quit
@@ -1065,7 +1131,11 @@ opens in the screen's top left corner.
   standard sections `app` (About,
   Services, Hide, Hide Others, Show All, Quit), `edit` (Undo, Redo, Cut,
   Copy, Paste, Select All), and `window` (Close, Minimize, Zoom, Bring All to
-  Front, and AppKit's window list). `onSelect` runs on the main thread,
+  Front, and AppKit's window list). About shows the app's icon, name and
+  version, and `zapp.json`'s `app.description`, `app.author`, `app.homepage` and
+  `app.copyright`: in AppKit's panel, which has no place for the author, in
+  `Adw.AboutDialog` on Linux, and on Windows, which has none of its own, in a
+  message with a Homepage button. `onSelect` runs on the main thread,
   then Zapp settles, like a button. An item's `title` and its optional
   `enabled`, `checked` (a checkmark), and `visible` closures are read each
   time the menu opens and before its shortcut runs, so they follow any
@@ -3086,12 +3156,12 @@ only through grants (below).
   which each build without a certificate changes, so it would ask for the Mac's
   password after every build. A release has none of that code.
 - `zapp/login`: `openAtLogin()` is a signal for whether the system opens the app
-  when the user logs in, and `startedAtLogin()` says whether it just did. Pages
-  have no grant for either.
+  when the user logs in. `startedBy()` says whether it just did. Pages have no
+  grant for either.
 
   ```z
   <Checkbox value={openAtLogin()} title="Open when you log in" />
-  if (!startedAtLogin()) openWindow("main");   // in main(): in the tray alone at log-in
+  if (startedBy() != StartedBy.login) openWindow("main");   // in main(): in the tray alone at log-in
   ```
 
   Setting the signal tells the system, which keeps the answer: the app has no
@@ -3116,11 +3186,6 @@ only through grants (below).
   of the app: a command for one in another folder doesn't count. On Linux the
   file is passed over once the app is gone (`TryExec`), and an AppImage's opens
   the AppImage. The uninstaller on Windows takes the app's command away.
-
-  macOS says what launched an app only while it finishes launching, which takes
-  its event loop. So the first `startedAtLogin()` before `app.run()` runs the loop
-  until then, a few hundredths of a second. A link or a file that comes
-  meanwhile waits for its handler, as before.
 
   In `zapp dev`, and in any build that isn't a release, the system hears
   nothing: the signal holds what it's set to until the app quits, and turning it
@@ -3222,7 +3287,7 @@ only through grants (below).
     `Info.plist` must say the version `update-macos.json` offered, which
     keeps a host from passing off an old release as a new one. Last, the
     quarantine mark a clone keeps from the first download is removed.
-  - Installing asks every window's `onCloseRequest`, hides the app, swaps the
+  - Installing asks the app and its windows as a quit does, runs `onQuit`, hides the app, swaps the
     two bundles with `renamex_np(RENAME_SWAP)`, starts the new one, and waits
     for `NSWorkspace` to say it has launched and for 1.5 seconds more. Then
     `run()` returns. If it ends or hasn't launched in 10 seconds, the bundles
@@ -3496,7 +3561,7 @@ in a backend's `private.zs` too.
   dependency, rebuilds and restarts the app while the dev server keeps
   running; an app that fails to build or exits with an error, or a `.zx`
   mistake, starts again at the next change, and one that calls
-  `app.restart()` at once.
+  `app.restart()` at once. What follows `--` goes to the app each time it starts.
 - `zapp build` makes a macOS app bundle, `build/<name>.app`. It runs
   `build.command`, compiles `.zx` files, then runs `z build --release` while
   it writes the page's types (`zapp.gen.d.ts`, see the Bridge section), and
@@ -3520,7 +3585,9 @@ in a backend's `private.zs` too.
   `app.version` as both version keys, the icon's names,
   `app.urlSchemes` as `CFBundleURLTypes`, `app.fileTypes` as
   `CFBundleDocumentTypes` (with an exported type for each with `own`),
-  `app.dock: false` as `LSUIElement`, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
+  `app.dock: false` as `LSUIElement`, `app.copyright` as `NSHumanReadableCopyright`,
+  `app.description` and `app.homepage` as `ZappDescription` and `ZappHomepage`
+  for the About panel, and z.json's `target.minimumVersion`. The bundle is signed ad hoc, so the
   signature seals `Resources`: an edited file fails `codesign --verify`.
 - `build.embed` is for what only Zapp reads: pages and images. The app names them
   as it names files, and Zapp looks inside the program first. A name has to match
@@ -3539,8 +3606,10 @@ in a backend's `private.zs` too.
   and beside it `WebView2Loader.dll`, which pages start with, its license, and
   each `build.resources` folder. The .exe's resources, made in
   `build/.windows` and compiled by `windres`, have the icon at the sizes
-  Windows shows, `app.name` and `app.version` for Explorer, the names, URL
-  schemes and file types the backend reads, and a manifest that asks for the common controls dialogs need
+  Windows shows, `app.name`, `app.version`, `app.author`, `app.description` and
+  `app.copyright` for Explorer (the description as a comment, since Windows shows
+  the file's own description as the program's name), the names, URL
+  schemes, file types and About texts the backend reads, and a manifest that asks for the common controls dialogs need
   and for Windows 10, and that runs the app as the user. They reach the linker through `z build`'s own arguments,
   in a file named for its contents, as `build.embed`'s is.
   `app.name` may have characters a Windows file name can't; they're hyphens
@@ -3549,7 +3618,7 @@ in a backend's `private.zs` too.
   leaves it out. `app.dock` in `zapp.json` does nothing on Windows.
 - On Linux, `zapp build` makes a folder, `build/linux/<name>`, since z's own
   executable can be `build/<name>`. It has the executable, `app-id`,
-  `app-version` and `url-schemes` if the app has them, each `build.resources` folder, `app.icon` as `<app.id>.png`, and `<app.id>.desktop`,
+  `app-version`, `url-schemes` and the About texts, such as `app-author`, if the app has them, each `build.resources` folder, `app.icon` as `<app.id>.png`, and `<app.id>.desktop`,
   which has the folder's full path and so is for this computer. It isn't put
   where the desktop looks: that would be installing the app. `z.json` leaves out
   `"platform"` and `"minimumVersion"`, as for Windows. `app.dock` in
@@ -3599,7 +3668,8 @@ in a backend's `private.zs` too.
   key's public half.
 - On Linux, `zapp package` makes `build/<name> <version>.deb`. `src/deb.ts` puts
   the folder `zapp build` made in `/opt/<app.id>`, with a `.desktop` file for that
-  place. `dpkg-shlibdeps` reads the executable and names the packages it needs,
+  place. `app.author`, `app.description` and `app.homepage` are the package's
+  maintainer, description and homepage. `dpkg-shlibdeps` reads the executable and names the packages it needs,
   each with the oldest version that has every function the app calls, so using a
   newer GTK function than before leaves out the systems without it. An app needs
   glibc 2.34, GTK 4.14, libadwaita 1.7 and WebKitGTK 2.40.

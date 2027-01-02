@@ -224,6 +224,8 @@ internal class Desk {
   token: String;                         // the desktop's leave to come to the front, from the last click
   begun: boolean;                        // the desktop knows the app has started
   coming: Array<i32>;                    // new windows: the one coming up, then those that wait for it
+  given: Array<String>;                  // in ZAPP_GIVEN, the arguments
+  folder: String;                        // and the folder they were given in
   bus: Option<gnome.GObject>;            // bus.zs's connection
   system: Option<gnome.GObject>;         // sleep.zs's connection, and its lock
   lock: Option<gnome.GObject>;
@@ -253,7 +255,7 @@ internal function openDesk(): void {
   const sheet = gnome.gtk_css_provider_new();
   const tray = new LinuxTray({ connection: Option.none, shown: false, menu: new LinuxServed({ menu: 0, opens: true, changes: 1, marks: true }), icon: "", drawn: false, source: "", named: false, follows: false, tip: "", title: "" });
   const icon = new LinuxIcon({ menu: new LinuxServed({ menu: 0, opens: false, changes: 1, marks: false }), badge: "", percent: -1, told: false });
-  const made = new Desk({ windows: Array<Option<LinuxWindow>>(Option.none), listener: Option.none, told: "", number: 0, place: 0, time: 0, got: "", rows: Array<Option<LinuxRow>>(), waiting: Array<i32>(), filling: -1, dragged: -1, menus: Array<Option<LinuxMenu>>(Option.none), bar: 0, showing: Option.none, popped: 0, picked: -1, waits: false, dialog: Option.none, dialogs: 0, stores: Array<Store>(), request: Option.none, server: Option.none, quiet: 0, loop: loop, sheet: sheet, rules: Array<String>(), accent: "", said: Array<String>(), token: "", begun: false, coming: Array<i32>(), bus: Option.none, system: Option.none, lock: Option.none, notices: Array<Notice>(), hears: false, portal: false, globals: Array<Global>(), sessions: 0, session: "", asked: "", client: "", leaves: 0, leaving: false, tray: tray, icon: icon, life: Option.none });
+  const made = new Desk({ windows: Array<Option<LinuxWindow>>(Option.none), listener: Option.none, told: "", number: 0, place: 0, time: 0, got: "", rows: Array<Option<LinuxRow>>(), waiting: Array<i32>(), filling: -1, dragged: -1, menus: Array<Option<LinuxMenu>>(Option.none), bar: 0, showing: Option.none, popped: 0, picked: -1, waits: false, dialog: Option.none, dialogs: 0, stores: Array<Store>(), request: Option.none, server: Option.none, quiet: 0, loop: loop, sheet: sheet, rules: Array<String>(), accent: "", said: Array<String>(), token: "", begun: false, coming: Array<i32>(), given: Array<String>(), folder: "", bus: Option.none, system: Option.none, lock: Option.none, notices: Array<Notice>(), hears: false, portal: false, globals: Array<Global>(), sessions: 0, session: "", asked: "", client: "", leaves: 0, leaving: false, tray: tray, icon: icon, life: Option.none });
   let kept = made;
   kept.life = Option.some(root.initialize(move made));
   loadRules();

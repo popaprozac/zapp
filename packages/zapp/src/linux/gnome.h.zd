@@ -22,6 +22,14 @@ declare module "gnome.h" {
   export type WebKitUserScript { share webkit_user_script_ref; deinit webkit_user_script_unref; }
   export function GTK_INVALID_LIST_POSITION(): _;
   export function G_TYPE_INT(): _;
+  export function adw_about_dialog_new(): _ { unclaimed; }
+  export function adw_about_dialog_set_application_icon(in self: _, in application_icon: _): _;
+  export function adw_about_dialog_set_application_name(in self: _, in application_name: _): _;
+  export function adw_about_dialog_set_comments(in self: _, in comments: _): _;
+  export function adw_about_dialog_set_copyright(in self: _, in copyright: _): _;
+  export function adw_about_dialog_set_developer_name(in self: _, in developer_name: _): _;
+  export function adw_about_dialog_set_version(in self: _, in version: _): _;
+  export function adw_about_dialog_set_website(in self: _, in website: _): _;
   export function adw_alert_dialog_add_response(in self: _, in id: _, in label: _): _;
   export function adw_alert_dialog_choose_finish(in self: _, in result: _): _ { borrowed; }
   export function adw_alert_dialog_choose_then(in self: _, in parent: _ | null, cancellable: null, move callback: _, user_data: _, release: _): _ {
@@ -136,6 +144,7 @@ declare module "gnome.h" {
   export function g_file_test(in filename: _, test: _): _;
   export function g_file_trash(in file: _, cancellable: null, error: null): _;
   export function g_filename_to_uri_or_null(in filename: _, in hostname: _, error: null): _ | null { deinit g_free; }
+  export function g_get_current_dir(): _ { deinit g_free; }
   export function g_get_home_dir(): _ { borrowed; }
   export function g_get_user_cache_dir(): _ { borrowed; }
   export function g_get_user_config_dir(): _ { borrowed; }
@@ -458,6 +467,7 @@ declare module "gnome.h" {
   export function gtk_gesture_single_set_button(in gesture: _, button: _): _;
   export function gtk_icon_paintable_get_file(in self: _): _ | null { owned; }
   export function gtk_icon_paintable_new_for_file(in file: _, size: _, scale: _): _ { owned; }
+  export function gtk_icon_theme_add_search_path(in self: _, in path: _): _;
   export function gtk_icon_theme_get_for_display(in display: _): _ { borrowed; }
   export function gtk_icon_theme_get_theme_name(in self: _): _ { deinit g_free; }
   export function gtk_icon_theme_has_icon(in self: _, in icon_name: _): _;

@@ -40,11 +40,13 @@ function heard(signal: String): void {
     tell(names.ZAPP_QUITTING, 0, 0, "");
   }
   if (signal == "CancelEndSession") all.leaving = false;
+  const ends = signal == "EndSession" || signal == "Stop";
+  if (ends) tell(names.ZAPP_ENDING, 0, 0, "");
   if (signal == "EndSession") {
     all.leaving = true;
     respond(true, "");
   }
-  if (signal == "EndSession" || signal == "Stop") gnome.g_main_loop_quit(all.loop);
+  if (ends) gnome.g_main_loop_quit(all.loop);
 }
 
 // An answer after the desktop has had one, or after the user went back,

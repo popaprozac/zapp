@@ -74,6 +74,51 @@ static const wchar_t *win_given(void) {
   return given;
 }
 
+static bool win_has_argument(const wchar_t *text) {
+  int count = 0;
+  wchar_t **all = CommandLineToArgvW(GetCommandLineW(), &count);
+  bool has = false;
+  for (int i = 1; i < count && !has; i++) has = !wcscmp(all[i], text);
+  LocalFree(all);
+  return has;
+}
+#define WIN_AT_LOGIN L"--at-login"    // login.zs in shared
+#define WIN_CLICKED L"-Embedding"     // from Windows, for a click on a notification
+// Whether this copy was started with more than a link or files.
+static bool win_others(void) {
+  if (*win_link() || *win_item_line()) return false;
+  int count = 0;
+  wchar_t **all = CommandLineToArgvW(GetCommandLineW(), &count), path[2048];
+  bool others = false;
+  for (int i = 1; i < count && !others; i++) {
+    DWORD size = GetFullPathNameW(all[i], 2048, path, NULL);
+    others = wcscmp(all[i], WIN_AT_LOGIN) && wcscmp(all[i], WIN_CLICKED) && !(size && size < 2048 && win_is_file(path));
+  }
+  LocalFree(all);
+  return others;
+}
+static inline int32_t zapp_started(void) {
+  if (*win_link()) return ZAPP_BY_LINK;
+  if (win_has_argument(WIN_CLICKED)) return ZAPP_BY_NOTIFICATION;
+  return *win_given() && !win_others() ? ZAPP_BY_FILE : ZAPP_BY_USER;
+}
+// All of that, for the copy that runs: the folder, the command line, and the
+// files in it as win_given has them. Each ends with a 0.
+static wchar_t *win_given_all(size_t *length) {
+  wchar_t folder[2048] = L"";
+  GetCurrentDirectoryW(2048, folder);
+  const wchar_t *parts[] = { folder, GetCommandLineW(), win_given() };
+  wchar_t *all = NULL;
+  *length = 0;
+  for (int i = 0; i < 3; i++) {
+    size_t size = wcslen(parts[i]) + 1;
+    all = realloc(all, (*length + size) * sizeof *all);
+    memcpy(all + *length, parts[i], size * sizeof *all);
+    *length += size;
+  }
+  return all;
+}
+
 // Has the app's links open this .exe: the last copy of an app to run gets
 // them. An app with no schemes writes nothing.
 static void win_links_register(void) {
@@ -158,20 +203,55 @@ static bool win_open_later(const wchar_t *given) {
     if (!*end) return any;
   }
 }
-static void win_opened(wchar_t *link) {
+static int32_t win_shows(void) {   // whether a window does
   int32_t shows = 0;
   for (int32_t i = 1; i < win_count; i++) if (win_all[i] && !win_all[i]->tray && IsWindowVisible(win_all[i]->handle)) shows = 1;
+  return shows;
+}
+static void win_opened(wchar_t *link) {
+  int32_t shows = win_shows();
   zapp_come_forward();
   win_tell(ZAPP_OPENED, 0, shows, link);
   free(link);
 }
+// What the app was started with, for zapp_given: the folder first.
+static char **win_arguments;
+static inline const char *zapp_given(int32_t index) { return win_arguments[index + 1]; }
+// Tells Z the app was started with more than a link or files. `sent` is another
+// copy's win_given_all, or NULL for this one's.
+static void win_started_with(wchar_t *sent) {
+  size_t length;
+  int count = 0, kept = 1;
+  wchar_t *all = sent ? sent : win_given_all(&length);
+  const wchar_t *line = all + wcslen(all) + 1, *given = line + wcslen(line) + 1;
+  wchar_t **parts = CommandLineToArgvW(line, &count);
+  win_arguments = calloc((size_t)count + 1, sizeof *win_arguments);
+  win_arguments[0] = win_narrow(all);
+  for (int i = 1; i < count; i++) if (wcscmp(parts[i], WIN_AT_LOGIN)) win_arguments[kept++] = win_narrow(parts[i]);
+  LocalFree(parts);
+  if (sent) zapp_come_forward();
+  bool took = win_tell_with(ZAPP_GIVEN, 0, win_shows(), kept - 1, NULL);
+  while (kept) free(win_arguments[--kept]);
+  free(win_arguments);
+  if (!took && (sent || *given)) win_open_later(given);
+  free(all);
+}
 // What another copy of the app sent before it ended: a line of the taskbar's
-// menu, a link, files, or "" when the user only opened the app again.
+// menu, a link, files, other arguments, or "" when the user only opened the
+// app again.
 static LRESULT win_opened_again(const COPYDATASTRUCT *sent) {
   const wchar_t *text = sent->lpData;
   size_t length = sent->cbData / sizeof *text;
   if (!length || text[length - 1]) return FALSE;
   if (sent->dwData == ZAPP_LISTED) return PostMessageW(win_app, WM_APP, ZAPP_LISTED, (LPARAM)_wcsdup(text));   // Z checks it against the menu
+  if (sent->dwData == ZAPP_GIVEN) {
+    int ends = 0;
+    for (size_t i = 0; i < length; i++) ends += !text[i];
+    if (ends != 3) return FALSE;
+    wchar_t *all = malloc(length * sizeof *all);
+    memcpy(all, text, length * sizeof *all);
+    return PostMessageW(win_app, WM_APP, ZAPP_GIVEN, (LPARAM)all);   // win_started_with frees it
+  }
   return sent->dwData == ZAPP_OPENED && win_open_later(text);
 }
 
@@ -194,6 +274,12 @@ static void win_one_copy(wchar_t name[40]) {
   win_copy_name(path, name);
   const wchar_t *item = win_item_line(), *text = *item ? item : win_given();
   COPYDATASTRUCT sent = { .dwData = *item ? ZAPP_LISTED : ZAPP_OPENED, .cbData = (DWORD)((wcslen(text) + 1) * sizeof *text), .lpData = (void *)text };
+  if (win_others()) {
+    size_t length;
+    sent.dwData = ZAPP_GIVEN;
+    sent.lpData = win_given_all(&length);   // until this copy ends, soon
+    sent.cbData = (DWORD)(length * sizeof *text);
+  }
   // The first copy may still be starting or already be ending, so try for a
   // while. One that hangs, or runs as administrator, leaves this copy to run.
   for (ULONGLONG until = GetTickCount64() + 10000; GetTickCount64() < until; Sleep(50)) {
@@ -212,7 +298,7 @@ static void win_one_copy(wchar_t name[40]) {
   // A link, a file, a click on a notification, or an item of the taskbar's
   // menu can come while `zapp dev` builds the app. Windows starts the last build for
   // it, and that would then be in the new one's way.
-  if (!_wgetenv(L"ZAPP_DEV_FOLDER") && (*text || wcsstr(GetCommandLineW(), L" -Embedding"))) ExitProcess(0);
+  if (!_wgetenv(L"ZAPP_DEV_FOLDER") && (*text || win_has_argument(WIN_CLICKED))) ExitProcess(0);
 #endif
 }
 // The new copy waits in win_one_copy until this one has ended. It's C because

@@ -16,6 +16,7 @@ import stdio from "sys/stdio.h";
 import xattr from "sys/xattr.h";
 import { applyPatch } from "../patch.zs";
 import { UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
+import { hearCopies } from "./given.zs";
 
 // The user default that holds the version that didn't start, so it isn't
 // offered again.
@@ -55,7 +56,7 @@ export function appVersion(): String {
 }
 
 @thread(main)
-function info(in key: String): String {
+internal function info(in key: String): String {
   const value = AppKit.NSBundle.mainBundle.objectForInfoDictionaryKey(copy key);
   if (value instanceof AppKit.NSString) {
     const text: String = value;
@@ -255,6 +256,7 @@ internal function clearQuarantine(in app: AppKit.NSString): void {
 export async function replace(app: String, version: String): void throws UpdateError {
   const here: String = AppKit.NSBundle.mainBundle.bundlePath;
   if (!swap(in app, in here)) throw UpdateError({ message: `macOS wouldn't replace ${here}` });
+  hearCopies(false);
   const inDock = hideApp();
   const pid = await start(copy here);
   if (pid > 0) await delay(1500);   // a crash right after the start counts too
@@ -265,6 +267,7 @@ export async function replace(app: String, version: String): void throws UpdateE
   const failed: AppKit.NSString = copy version;
   AppKit.NSUserDefaults.standardUserDefaults.setObject(failed, forKey: copy failedKey);
   showApp(inDock);
+  hearCopies(true);
   throw UpdateError({ message: back ? `version ${version} didn't start, so this one is back` : `version ${version} didn't start, and macOS wouldn't put this one back` });
 }
 

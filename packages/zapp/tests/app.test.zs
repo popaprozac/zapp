@@ -99,6 +99,26 @@ test "each file the user opens with the app goes to onOpenFile alone, and ones t
 }
 
 @thread(main)
+test "what the app is started with goes to onArguments, and waits for it" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const said = rt.signal("");
+  const content: View = Text({ value: move () => said.get() });
+  app.open(Window({ title: () => "Main", content: content }));
+  const first = Array<String>("--new", "Shopping list");
+  const again = Array<String>("--new", "");
+  const folder = "/home/me";
+  expect(host.start(in first, in folder)).toEqual(false);   // no handler, so the system's part opens the files among them
+  log.clear();
+  app.onArguments(move (arguments: Array<String>, folder: String): void => said.set(`${said.peek()}${folder} ${arguments.length} ${arguments[0]} "${arguments[1]}";`));
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = /home/me 2 --new \"Shopping list\";");
+  expect(host.start(in again, in folder)).toEqual(true);   // while it runs; settled at once
+  expect(log.takeStarting(Array<String>("text"))).toEqual("text 1 = /home/me 2 --new \"Shopping list\";/home/me 2 --new \"\";");
+}
+
+@thread(main)
 test "a notification click, its button and typed text go to onNotificationClick, and one that started the app waits for it" {
   let log = new Log({ lines: Array<String>() });
   const host = new RecordingHost(log);

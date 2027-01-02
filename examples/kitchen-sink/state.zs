@@ -38,6 +38,8 @@ export class AppState {
   passes: Signal<boolean>;      // whether the mouse goes through it
   link: Signal<String>;         // the last link opened with the app's scheme
   clicked: Signal<String>;      // the last notification clicked, with its button and text
+  arguments: Signal<String>;    // what the app was last started with in a terminal
+  asks: Signal<boolean>;        // whether it asks before it quits
   wakes: Signal<i32>;           // how many times the computer woke since launch
   posted: Signal<i32>;          // how many notifications Z has posted
   working: Signal<boolean>;     // whether the app's icon has a bar, and how full it is
@@ -76,6 +78,8 @@ export class AppState {
       passes: signal(false),
       link: signal(""),
       clicked: signal(""),
+      arguments: signal("None"),
+      asks: signal(false),
       wakes: signal(i32(0)),
       posted: signal(i32(0)),
       working: signal(false),
