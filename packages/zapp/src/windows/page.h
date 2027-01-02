@@ -288,8 +288,10 @@ static void win_webs_place(win_window *w, bool changed) {
     float x = 0, y = 0, left = 0, top = 0, right = v->width, bottom = v->height;   // where it is, and the part that shows
     for (int32_t at = w->web_views[i]; at >= 0; at = w->views[at].parent) {
       win_view *by = &w->views[at];
-      y -= by->down; top -= by->down; bottom -= by->down;
-      if (by->kind == ZAPP_SCROLL || by->cuts || by->clipped) {   // shortcut: square corners, until a page fills a rounded box
+      bool across = by->kind == ZAPP_SCROLL_ACROSS;
+      if (across) { x -= by->gone; left -= by->gone; right -= by->gone; }
+      else { y -= by->gone; top -= by->gone; bottom -= by->gone; }
+      if (across || by->kind == ZAPP_SCROLL || by->cuts || by->clipped) {   // shortcut: square corners, until a page fills a rounded box
         float edge = by->cuts ? by->edge : 0;
         left = fmaxf(left, edge); top = fmaxf(top, edge);
         right = fmaxf(left, fminf(right, by->width - edge)); bottom = fmaxf(top, fminf(bottom, by->height - edge));

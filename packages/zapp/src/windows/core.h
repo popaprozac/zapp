@@ -41,7 +41,8 @@ typedef struct {
   double faint;            // how much of it doesn't show: 0 none, 1 all
   float own_width, own_height;   // an image's
   int32_t fills;           // and how it fills its frame
-  float down;              // how far a scroll is
+  float gone;              // how far a scroll is, down or across
+  bool passes;             // and a turn of the wheel is for what's around it
   void *wait;              // a drop whose files Windows is still finding
   float grabbed;           // where a divider the user drags would be
   bool held;               // the pointer holds a pressable, and went down here:

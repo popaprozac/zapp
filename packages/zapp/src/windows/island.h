@@ -119,6 +119,7 @@ static uint32_t win_count_of(void *list);
 static void *win_nth(void *list, uint32_t index);
 static bool win_covered(win_window *w, int32_t view, bool nearest);
 static void *win_view_make(win_window *w, int32_t view, int32_t kind);
+static void win_wheel_hear(win_window *w, int32_t view);
 static void win_put_in(win_window *w, int32_t view, bool in);
 static void win_box_size(win_view *v);
 static void win_cut(void *element, bool on, float left, float top, float width, float height);
@@ -592,6 +593,7 @@ static void win_element_add(win_window *w, int32_t view) {
   win_element_hide(&w->views[view], win_covered(w, view, true));
   win_element_place(&w->views[view]);
   win_element_menu(w, view);
+  if (kind == ZAPP_CONTAINER && w->views[view].parent >= 0 && w->views[w->views[view].parent].kind == ZAPP_SCROLL_ACROSS) win_wheel_hear(w, view);
 }
 static void win_element_drop(win_view *v) {
   win_release(v->wait);

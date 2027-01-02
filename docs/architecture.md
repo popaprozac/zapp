@@ -2087,6 +2087,49 @@ opens in the screen's top left corner.
   })
   ```
 
+  `axis: ScrollAxis.horizontal` scrolls sideways instead, as an editor's row
+  of tabs does. The content is as tall as the scroll, and as wide as it needs
+  with nothing in it squeezed, at least the visible width. So growing children
+  share the row until they're down to their `minWidth`, and from there it
+  scrolls. `ScrollAnchor.top` is its left end there, and `ScrollAnchor.bottom`
+  its right. It has no scroll bar on any platform, whatever the system's
+  setting, so a low row keeps its height. A trackpad and touch move it with the
+  system's own momentum, and so does a plain mouse wheel; in something that
+  scrolls down, that moves what's around it, and Shift with the wheel moves the
+  row.
+
+  ```tsx
+  <Scroll axis={ScrollAxis.horizontal} style={{ width: Length.grow(1), height: Length.fixed(26) }}>
+    <Row style={{ width: Length.grow(1), height: Length.grow(1) }}>
+      <Each<Tab> items={tabs} key={(in tab: Tab) => `${tab.file}`}>
+        {(tab) => (
+          <Row scrollIntoView={tab().file == shown.get()}
+            style={{ width: Length.grow(1), minWidth: 120, maxWidth: 200, height: Length.grow(1) }}>
+            <Text>{tab().name}</Text>
+          </Row>
+        )}
+      </Each>
+    </Row>
+  </Scroll>
+  ```
+
+  On macOS AppKit passes what goes up or down in it on to the scroll around it,
+  which asks for that (`DownScroll`), and `SideScroll` turns a plain wheel's
+  event sideways. GTK ignores a plain wheel there, so a controller on the
+  scrolled window moves it. On Windows it's a `ScrollViewer` that goes one way,
+  which takes every wheel; in something that scrolls, `win_wheeled` has it
+  leave a plain one to that. A `Pressable`'s focus ring goes inside its edge in
+  there on macOS and Linux, since the row would cut off one around it.
+- `scrollIntoView: () => boolean` on a `Row`, `Column`, `Overlay`, or
+  `Pressable` moves the scrolls around it, either way they go, as it turns
+  true, or is true from the start: each as little as it takes to show the view,
+  or to its start when it's larger than the scroll. Only the turn to true
+  counts, so the user can scroll away after. It waits for the view to have its
+  place, and the scroll its size. In `animate()` the scroll glides there with
+  the animation's curve, and so it does when what it holds in place moves; the
+  user scrolling ends the glide. What the keyboard's focus moves to comes into
+  view too, by GTK and WinUI themselves and in `macos/focus.zs`.
+
 - Each view gets a layout `Node` and, except `Spacer`, `Show`, `Async`,
   `Each`, `Loading`, `Errored`, `Popover` and `Sheet`, one AppKit view. A
   `Loading`'s child goes in a layer, which has no AppKit view: the
@@ -2107,7 +2150,7 @@ opens in the screen's top left corner.
   | `Sheet` | none in place; its content is a titled NSWindow's flipped content view, begun as a sheet on its window or sheet | none |
   | `List` | NSTableView, one column and no header, in an NSScrollView; each row a flipped NSView the table holds | grow on both axes |
   | `Table` | NSTableView with a header, in an NSScrollView; each cell a flipped NSView the table holds | grow on both axes |
-  | `Scroll` | NSScrollView; a flipped NSView as its document view | grow on both axes |
+  | `Scroll` | NSScrollView, sideways one without scrollers; a flipped NSView as its document view | grow on both axes |
   | `Text` | wrapping NSTextField label, not selectable unless asked | fit, wrapped to the proposed width |
   | `Button` | push NSButton; borderless when plain; a `Pressable` when Zapp draws it | fit |
   | `Pressable` | NSView holding a flipped NSView that fills it | fit (layout) |
@@ -2130,7 +2173,7 @@ opens in the screen's top left corner.
 
 - The window's content, its sidebar and inspector, and each split pane are
   layout roots, laid out at their view's size; their `fit` axes grow. A scroll's content is one too,
-  laid out at the scroll's visible width and its own height, and so is each
+  laid out at the scroll's visible width and its own height, or sideways the other way round, and so is each
   row a `List` has on screen, at the row's size, each cell of a `Table`'s, and each tab's content a
   `Tabs` has built, at the tab view's content area, and each open screen of
   a `NavigationStack`, at the stack's size. A popover's or a sheet's
@@ -2838,6 +2881,11 @@ const placed = search.frame();
   overlay, is offered that space the same way.
 - A leaf after `keepShape(true)`, as a picture is, keeps its own shape: the
   side it's given or offered sets the other.
+- `leastWidth(node, height)` is the width below which something in the node
+  would be squeezed: what fits its content keeps its size, and what grows
+  gives way to its `minWidth`, or without one to what's in it, as CSS's
+  `min-width: auto`. A scroll that goes sideways makes its content at least
+  that wide.
 - Edges snap to 1/scale points, and frames come from snapped edges, so
   siblings never gap or overlap. A child measured in whole pixels keeps them
   wherever it lands.
@@ -3347,7 +3395,7 @@ only through grants (below).
   works in a temporary folder. `secrets.test.zs` tests the files secrets are in,
   not the keychain. Dialog sheets go on windows that are never
   ordered front, and the tests end them.
-- `mount.test.zs`, `windowstate.test.zs`, and `app.test.zs` test core code
+- `mount.test.zs`, `scroll.test.zs`, `windowstate.test.zs`, and `app.test.zs` test core code
   without AppKit, against `RecordingHost` and `RecordingWindow` in
   `tests/recording.zs`. They implement `Host` and `NativeWindow` by logging
   each call as a line (`text 2 in 1`, `frame 2 = 0,0 120x20`) and act as the

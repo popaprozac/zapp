@@ -109,6 +109,18 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
         shortcut: Shortcut({ key: Key.s, control: target.macos, option: !target.macos }),
         onSelect: move () => animate(() => sidebar.set(!sidebar.get())),
       }),
+      MenuItem.item({
+        title: move () => editors.sides.get().length > 1 ? "Show One Side" : "Side by Side",
+        enabled: move () => editors.ready(),
+        shortcut: Shortcut({ key: Key.backslash }),
+        onSelect: move () => editors.toggleSides(),
+      }),
+      MenuItem.item({
+        title: () => "Go to the Other Side",
+        enabled: move () => editors.ready() && editors.sides.get().length > 1,
+        shortcut: Shortcut({ key: Key.backslash, shift: true }),
+        onSelect: move () => editors.otherSide(),
+      }),
       MenuItem.separator,
       onText(editors, "Fold", "fold", Option.some(Shortcut({ key: Key.bracketLeft, option: true }))),
       onText(editors, "Unfold", "unfold", Option.some(Shortcut({ key: Key.bracketRight, option: true }))),

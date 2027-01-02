@@ -12,6 +12,11 @@ sidebar and the page all follow the same state.
 - **Switch** with the tabs, the sidebar or the keys. Each file keeps its cursor,
   its place and what you can undo, until you close it. The next start has the same
   tabs, without those whose file is gone.
+- **Two files side by side**, or two places of one file, with Command-\ or the
+  button at the end of the tabs. Each side has its own tabs, and a file opens on the
+  side that has the keyboard. A tab's menu moves it to the other side. Drag the line
+  between them, or double-click it for halves. Command-\ again puts all tabs on one
+  side.
 - **Find and replace** in a bar over the text, also with regular expressions. It
   counts the matches and goes to the nearest one while you type.
 - **Search the folder** with the sidebar's second button. A click or Return on a
@@ -39,6 +44,8 @@ have colors of their own, and about 140 other languages have CodeMirror's.
 | Save | Command-S | Ctrl+S |
 | Close Tab, or the window when no file is open | Command-W | Ctrl+W |
 | Next Tab, Previous Tab | Shift-Command-], Shift-Command-[ | Ctrl+Shift+], Ctrl+Shift+[ |
+| Side by Side, or back to one side | Command-\ | Ctrl+\ |
+| Go to the Other Side | Shift-Command-\ | Ctrl+Shift+\ |
 | Show or Hide Sidebar | Control-Command-S | Ctrl+Alt+S |
 | Find…, Find and Replace… | Command-F, Option-Command-F | Ctrl+F, Ctrl+H |
 | Find Next, Find Previous | Command-G, Shift-Command-G | Ctrl+G, Ctrl+Shift+G |
@@ -69,7 +76,28 @@ never gets a path, or a way to open or save a file.
 
 The tabs from last time are there as the window opens, but their files aren't read
 yet. One is read when it first shows, as the page's `text` command waits for that,
-so a start reads one file however many tabs there are.
+so a start reads one file a side however many tabs there are.
+
+## Side by side
+
+A `Side` in `editors.zs` has the numbers of the files with a tab there, and the one
+that shows. The files themselves are one list, so a file on both sides is one text
+with one dot, and only closing its last tab asks to save. `Editors.shown`, the
+cursor's place and the language are those of the active side, the one that had the
+keyboard last, so the menus, the status row and the bar to find follow it.
+
+The page has a CodeMirror editor for each side. What's typed in one goes to Z once,
+and to the other editor if that has the file, but not into its undo: each side takes
+back only what was typed there. A tab that moves brings its undo along.
+
+The divider is the page's, and its place is in the `divider` signal, which the tab
+row follows. The page sets it in the frame that shows it, so the line in the tab row
+and the one under it move as one. A side has at least 200 points, or half of a
+window too narrow for that. The second side slides in over the first one's text,
+which stays still, as long lines don't wrap.
+
+On an M4 Pro, with the same 10,000 lines on both sides, a letter takes 0.3 ms in the
+page and a step of the divider 0.1 ms. The second side takes 3 MB.
 
 ## The folder's tree
 
@@ -140,7 +168,7 @@ letter takes under 2 ms to match.
 
 ## What moves
 
-`animate` in `Editors.show` covers everything that follows the open file: the
+`animate` in `Editors.tell` covers everything that follows the open file: the
 highlight that slides to its tab, tabs that come and go, and the sidebar's row.
 The highlight is laid out like the tabs, with as much space before it as they
 take, so nothing measures them. The page takes no part in that, so typing and
@@ -157,15 +185,16 @@ native, long lines don't wrap, and the page has the same background as the view
 behind it. On a Mac, WebKit shows its own white, or in dark mode dark gray, where
 it hasn't drawn yet.
 
-There's one page, however many files are open. It starts with the window, behind
-the first screen, so it's ready when a file opens.
+There's one page, however many files are open, and with two sides as well: a page
+for each would take 35 MB more. It starts with the window, behind the first
+screen, so it's ready when a file opens.
 
 ## The files
 
 | File | What it is |
 |---|---|
 | `main.zx` | The window: the sidebar, the status row, and what's over the page. |
-| `tabs.zx` | The tabs. |
+| `tabs.zx` | The tabs of each side, and the button for a second one. |
 | `findbar.zx` | The find bar. |
 | `tree.zx` | The folder's tree. |
 | `jumpcard.zx` | The list to go to a file or run a command. |
@@ -173,7 +202,7 @@ the first screen, so it's ready when a file opens.
 | `welcome.zx` | The first screen. |
 | `page.zx` | The page, and the bridge: all the page can reach. |
 | `menus.zs` | The menu bar. |
-| `editors.zs` | The state: the open files, the one that shows, and what isn't saved. |
+| `editors.zs` | The state: the open files, the sides and what they show, and what isn't saved. |
 | `folder.zs` | The open folder: what's in it, and which parts are open. |
 | `find.zs` | What the find bar looks for, and what the page found. |
 | `search.zs` | What the search in the folder looks for, and what it found. |
@@ -184,7 +213,7 @@ the first screen, so it's ready when a file opens.
 | `document.zs` | A file's text, and the changes made to it. |
 | `files.zs` | Reading and saving a file, and reading a folder. |
 | `look.zs` | The colors and the motion. |
-| `web/` | The page: `app.ts` has CodeMirror and the bridge, `find.ts` the looking, `languages.ts` picks a file's language, `z.ts` colors Z, and `look.ts` is the theme. |
+| `web/` | The page: `app.ts` has the editors, the divider and the bridge, `find.ts` the looking, `languages.ts` picks a file's language, `z.ts` colors Z, and `look.ts` is the theme. |
 
 ## Run it
 

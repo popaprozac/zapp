@@ -1,7 +1,7 @@
 @thread(main);
 
 import { expect } from "std/test";
-import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack, Style, layout } from "../src/layout.zs";
+import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack, Style, layout, leastWidth } from "../src/layout.zs";
 
 // Measure closures own their captures, so they read sizes from and count
 // calls on a shared class.
@@ -690,4 +690,54 @@ test "a row wraps and unwraps as its space changes, and has one line without a w
   layout(column, Proposal(), 2);
   const free = `${framed(row)}: ${framed(second)}`;
   expect(free).toEqual("0,0,130,20: 70,0,60,20");
+}
+
+// A row's least width with these children in it, in a row 26 tall.
+function least(style: Style, children: Array<Node>): f32 {
+  const row = Node.container(Style({ ...style, stack: Stack.row }));
+  for (const child of children) {
+    row.append(child);
+  }
+  return leastWidth(row, Option.some(f32(26)));
+}
+
+test "a row's least width has what fits at its own size, and what grows at its minWidth, or at what's in it" {
+  const tab = Style({ width: Length.grow(1), minWidth: 120, maxWidth: 200 });
+  const long = Node.container(tab);
+  long.append(fixed(300, 20));
+  expect(least(Style({ gap: 4, padding: Insets.axes(8, 0) }), Array<Node>(long, Node.container(tab), wrapping(250, 10)))).toEqual(f32(514));
+  const holding = Node.container(Style({ width: Length.grow(1) }));
+  holding.append(fixed(70, 20));
+  expect(least(Style(), Array<Node>(holding, fixed(30, 20)))).toEqual(f32(100));
+  expect(least(Style(), Array<Node>())).toEqual(f32(0));
+}
+
+test "growing children that share a row's least width all have room for what's in them" {
+  const wide = Node.container(Style({ width: Length.grow(1) }));
+  wide.append(fixed(90, 20));
+  const narrow = Node.container(Style({ width: Length.grow(2) }));
+  narrow.append(fixed(20, 20));
+  const row = Node.container(Style({ stack: Stack.row }));
+  row.append(wide);
+  row.append(narrow);
+  const width = leastWidth(row, Option.none);
+  expect(width).toEqual(f32(270));
+  layout(row, Proposal({ width: width }), 2);
+  expect(wide.frame().width).toEqual(f32(90));
+}
+
+test "a picture that keeps its shape counts as wide as the row's height makes it" {
+  const picture = box(Style(), Probe.create(400, 260));
+  picture.keepShape(true);
+  expect(least(Style(), Array<Node>(picture))).toEqual(f32(40));
+}
+
+test "a least width is worked out again once something in it changes" {
+  const inside = fixed(40, 20);
+  const row = Node.container(Style({ stack: Stack.row }));
+  row.append(inside);
+  expect(leastWidth(row, Option.none)).toEqual(f32(40));
+  layout(row, Proposal({ width: 40 }), 1);
+  inside.setStyle(Style({ width: Length.fixed(60) }));
+  expect(leastWidth(row, Option.none)).toEqual(f32(60));
 }

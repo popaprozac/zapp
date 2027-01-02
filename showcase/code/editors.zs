@@ -38,10 +38,23 @@ export struct Place {
   selected: String = "";   // the selected text, when it's short and in one line
 }
 
-// What the page shows. File 0 is none. The name tells which language it's in.
-export struct ShownFile {
+// What the page shows on one of its sides. File 0 is none. The name tells which
+// language it's in, and `files` has all that are open there.
+export struct PageSide {
+  side: i32;
   file: i32;
   name: String;
+  files: Array<PageFile>;
+}
+
+export struct PageFile {
+  file: i32;
+}
+
+// The sides, and which one of them the commands are for.
+export struct PageSides {
+  sides: Array<PageSide>;
+  active: i32;
 }
 
 // A command for the page, which has the text: see `orders` in web/app.ts.
@@ -80,14 +93,13 @@ export struct Rewrite {
   change: Change;
 }
 
-export struct Closed {
-  file: i32;
-}
-
-// The open files, for the next start.
+// The open files, for the next start. The last three are the second side's.
 export struct Kept {
   files: Array<String> = Array<String>();
   shown: String = "";
+  right: Array<String> = Array<String>();
+  rightShown: String = "";
+  onRight: boolean = false;   // the keyboard was there
 }
 
 class File {
@@ -100,6 +112,87 @@ class File {
   turn: i32;
 }
 
+// An editor with its tabs. There are one or two, side by side, and a file can
+// be on both.
+export class Side {
+  number: i32;                 // all the page knows it by
+  tabs: Signal<Array<Tab>>;
+  shown: Signal<i32>;
+  files: Array<i32>;           // what the signals show, in the order of the tabs
+  current: i32;
+
+  static function create(number: i32, files: Array<i32>, current: i32): Side {
+    return new Side({ number: number, tabs: signal(Array<Tab>()), shown: signal(current), files: files, current: current });
+  }
+
+  // How many tabs are before the one that shows, and after it.
+  function before(): usize {
+    const shown = this.shown.get();
+    const tabs = this.tabs.get();
+    let index: usize = 0;
+    while (index < tabs.length && tabs[index].file != shown) {
+      index = index + 1;
+    }
+    return index;
+  }
+
+  function after(): usize {
+    const tabs = this.tabs.get();
+    const before = this.before();
+    return before < tabs.length ? tabs.length - before - 1 : 0;
+  }
+
+  // A file's place, or how many there are if it isn't here.
+  private function position(file: i32): usize {
+    let index: usize = 0;
+    while (index < this.files.length && this.files[index] != file) {
+      index = index + 1;
+    }
+    return index;
+  }
+
+  function has(file: i32): boolean {
+    return this.position(file) < this.files.length;
+  }
+
+  function add(file: i32): void {
+    let side = this;
+    if (!this.has(file)) side.files.push(file);
+  }
+
+  // The one beside it shows, if it did.
+  function drop(file: i32): void {
+    let side = this;
+    const index = this.position(file);
+    let kept = Array<i32>();
+    for (const one of this.files) {
+      if (one != file) kept.push(one);
+    }
+    side.files = kept;
+    const left = this.files.length;
+    if (file == this.current) side.current = left == 0 ? 0 : this.files[index < left ? index : left - 1];
+  }
+
+  // The tab so many places on, around the ends.
+  function beside(by: i32): i32 {
+    const count = i32(this.files.length);
+    if (count == 0) return 0;
+    return this.files[usize((i32(this.position(this.current)) + by + count) % count)];
+  }
+
+  // Its signals show what the fields have. `all` are the open files' tabs.
+  function tell(in all: Array<Tab>): void {
+    let tabs = Array<Tab>();
+    for (const file of this.files) {
+      for (const tab of all) {
+        if (tab.file == file) tabs.push(copy tab);
+      }
+    }
+    this.tabs.set(tabs);
+    this.shown.set(this.current);
+  }
+}
+
 // How a try at saving went.
 enum Step {
   saved,
@@ -108,13 +201,15 @@ enum Step {
 }
 
 export class Editors {
-  tabs: Signal<Array<Tab>>;
+  tabs: Signal<Array<Tab>>;          // of every open file, for the sidebar
+  sides: Signal<Array<Side>>;        // from the left
+  active: Signal<i32>;               // the side that has the keyboard, or had it last. What follows is about that one
   shown: Signal<i32>;                // 0 when nothing is open
   picked: Signal<Option<String>>;    // the sidebar's row
   drawn: Signal<i32>;                // the file the page shows by now; -1 until it has one from last time
   place: Signal<Place>;
   language: Signal<String>;          // the shown file's, as the page knows it
-  scrolled: Signal<boolean>;         // there is text above what the page shows
+  divider: Signal<f64>;              // how much of the width the left side has, from 0 to 1
   dragging: Signal<boolean>;         // files are held over the window
   typing: Signal<boolean>;           // the page has the keyboard
   front: Signal<boolean>;
@@ -131,42 +226,48 @@ export class Editors {
   spot: Signal<Spot>;
   orders: Channel<Order>;
   rewrites: Channel<Rewrite>;
-  closed: Channel<Closed>;
   kept: Signal<Kept>;
-  files: Array<File>;   // what the signals show, in the order of the tabs
-  current: i32;
+  files: Array<File>;   // what the signals show, in the order they were opened
+  row: Array<Side>;
+  at: Side;             // the active one
   newest: i32;
+  made: i32;            // how many sides there have been
   busy: boolean;        // see take()
 
-  // `root` and `opened` are the folder's, as Folder.create has them, and
-  // `kept` may have files from last time.
-  static function create(window: WindowRef, asks: @thread(main) async (options: MessageOptions) => Option<usize>, remember: @thread(main) (path: String) => void, root: Signal<String>, opened: Signal<Array<String>>, kept: Signal<Kept>): Editors {
+  // `root` and `opened` are the folder's, as Folder.create has them. `kept` may
+  // have files from last time, and `divider` is where it was.
+  static function create(window: WindowRef, asks: @thread(main) async (options: MessageOptions) => Option<usize>, remember: @thread(main) (path: String) => void, root: Signal<String>, opened: Signal<Array<String>>, kept: Signal<Kept>, divider: Signal<f64>): Editors {
     const toasts = new Toasts();
     const folder = Folder.create(root, opened, move (problem: String): void => toasts.show(problem));
     const last = kept.peek();
     let files = Array<File>();
-    const count = i32(last.files.length);
-    let current = count;
-    for (const path of last.files) {
-      const number = i32(files.length) + 1;
-      if (path == last.shown) current = number;
-      files.push(new File({ number: number, path: copy path, read: false, document: Document.open(Array<u8>()), saved: Array<u8>(), unsaved: false, turn: 0 }));
+    const left = sideOf(1, last.files, last.shown, inout files);
+    const right = sideOf(2, last.right, last.rightShown, inout files);
+    const two = right.files.length > 0;
+    const row = two ? Array<Side>(left, right) : Array<Side>(left);
+    const at = two && last.onRight ? right : left;
+    const current = at.current;
+    const count = i32(files.length);
+    const tabs = tabsOf(files);
+    for (const side of row) {
+      side.tell(tabs);
     }
     const editors = new Editors({
-      tabs: signal(tabsOf(files)), shown: signal(current), picked: signal(rowOf(current)), drawn: signal(current == 0 ? 0 : -1),
-      place: signal(Place({ line: 1, column: 1 })), language: signal(""), scrolled: signal(false), dragging: signal(false),
+      tabs: signal(tabs), sides: signal(copy row, sameSides), active: signal(at.number), shown: signal(current), picked: signal(rowOf(current)), drawn: signal(current == 0 ? 0 : -1),
+      place: signal(Place({ line: 1, column: 1 })), language: signal(""), divider: divider, dragging: signal(false),
       typing: signal(current != 0), front: signal(false), asking: signal(false),
       window: window, asks: asks, remember: remember, page: new WebViewRef(), toasts: toasts, folder: folder,
       finder: Find.create(), search: Search.create(), jump: Jump.create(Size({ width: 1080, height: 720 })), spot: signal(Spot({ file: 0, line: 1, column: 0, length: 0, turn: 0 })),
-      orders: new Channel<Order>(), rewrites: new Channel<Rewrite>(), closed: new Channel<Closed>(),
-      kept: kept, files: files, current: current, newest: count, busy: false,
+      orders: new Channel<Order>(), rewrites: new Channel<Rewrite>(),
+      kept: kept, files: files, row: row, at: at, newest: count, made: 2, busy: false,
     });
     if (count > 0) {
-      editors.folder.picked.set(Option.some(copy last.shown));
-      for (const path of last.files) {
-        editors.jump.see(copy path);
+      const shown = two && last.onRight ? copy last.rightShown : copy last.shown;
+      editors.folder.picked.set(Option.some(copy shown));
+      for (const file of editors.files) {
+        editors.jump.see(copy file.path);
       }
-      editors.jump.see(copy last.shown);
+      editors.jump.see(copy shown);
       schedule(async move (): void => await editors.dropGone());
     }
     watch(move () => editors.picked.get(), move (before, now): void => editors.follow(copy now ?? ""));
@@ -209,23 +310,6 @@ export class Editors {
     return false;
   }
 
-  // How many tabs are before the one that shows, and after it.
-  function before(): usize {
-    const shown = this.shown.get();
-    const tabs = this.tabs.get();
-    let index: usize = 0;
-    while (index < tabs.length && tabs[index].file != shown) {
-      index = index + 1;
-    }
-    return index;
-  }
-
-  function after(): usize {
-    const tabs = this.tabs.get();
-    const before = this.before();
-    return before < tabs.length ? tabs.length - before - 1 : 0;
-  }
-
   function name(): String {
     return match (this.tab()) {
       some(tab) => copy tab.name;
@@ -233,8 +317,20 @@ export class Editors {
     };
   }
 
-  function sheet(): ShownFile {
-    return ShownFile({ file: this.shown.get(), name: this.name() });
+  function pageSides(): PageSides {
+    let all = Array<PageSide>();
+    const sides = this.sides.get();
+    for (const side of sides) {
+      const shown = side.shown.get();
+      const tabs = side.tabs.get();
+      let page = PageSide({ side: side.number, file: shown, name: "", files: Array<PageFile>() });
+      for (const tab of tabs) {
+        if (tab.file == shown) page.name = copy tab.name;
+        page.files.push(PageFile({ file: tab.file }));
+      }
+      all.push(page);
+    }
+    return PageSides({ sides: all, active: this.active.get() });
   }
 
   // Whether a menu's command can run on a file: one is open, and no sheet
@@ -277,7 +373,7 @@ export class Editors {
 
   // Puts the keyboard in the text.
   function toText(): void {
-    this.typing.set(this.current != 0);
+    this.typing.set(this.at.current != 0);
   }
 
   // The sidebar's buttons. The tree gets the keyboard if the search had it.
@@ -303,7 +399,7 @@ export class Editors {
       this.stopJump();
       return;
     }
-    const shown = match (this.find(this.current)) {
+    const shown = match (this.find(this.at.current)) {
       some(file) => copy file.path;
       none => "";
     };
@@ -461,9 +557,12 @@ export class Editors {
     this.remember(path);
   }
 
-  // Shows an open file, and gives its text the keyboard.
+  // Shows an open file on the active side, and gives its text the keyboard.
   function press(file: i32): void {
-    this.show(file);
+    let side = this.at;
+    if (file != 0) side.add(file);
+    side.current = file;
+    this.tell();
     this.folder.show(match (this.find(file)) {
       some(found) => copy found.path;
       none => "";
@@ -471,36 +570,144 @@ export class Editors {
     this.typing.set(file != 0);
   }
 
-  // The next tab, or the one before for -1, around the ends.
-  function step(by: i32): void {
-    const count = i32(this.files.length);
-    if (count == 0) return;
-    const next = (i32(this.position(this.current)) + by + count) % count;
-    this.press(this.files[usize(next)].number);
+  // The same on a side, which is the active one then.
+  function pressOn(side: Side, file: i32): void {
+    const editors = this;
+    editors.at = side;
+    this.press(file);
   }
 
-  private function show(file: i32): void {
-    const editors = this;
-    editors.current = file;
-    const tabs = tabsOf(this.files);
-    let kept = Kept();
-    for (const tab of tabs) {
-      if (tab.file == file) kept.shown = copy tab.path;
-      kept.files.push(copy tab.path);
+  // The user went to the page's other editor.
+  function goToSide(number: i32): void {
+    for (const side of this.row) {
+      if (side.number == number && number != this.at.number) {
+        this.pressOn(side, side.current);
+        return;
+      }
     }
-    if (file != 0) this.jump.see(copy kept.shown);
-    editors.kept.set(kept);
+  }
+
+  function otherSide(): void {
+    for (const side of this.row) {
+      if (side.number != this.at.number) {
+        this.pressOn(side, side.current);
+        return;
+      }
+    }
+  }
+
+  // The next tab, or the one before for -1, around the ends.
+  function step(by: i32): void {
+    const next = this.at.beside(by);
+    if (next != 0) this.press(next);
+  }
+
+  // A second side with the file that shows, or back to one that has all the tabs.
+  function toggleSides(): void {
+    const editors = this;
+    const file = this.at.current;
+    if (this.row.length == 1) {
+      if (file != 0) this.pressOn(this.beside(this.at), file);
+      return;
+    }
+    const left = this.row[0];
+    for (const other of this.row[1].files) {
+      left.add(other);
+    }
+    editors.row = Array<Side>(left);
+    this.pressOn(left, file);
+  }
+
+  // The side beside this one, which opens on its right if there's none.
+  private function beside(side: Side): Side {
+    for (const other of this.row) {
+      if (other.number != side.number) return other;
+    }
+    let editors = this;
+    editors.made = editors.made + 1;
+    const made = Side.create(editors.made, Array<i32>(), 0);
+    editors.row.push(made);
+    return made;
+  }
+
+  // Whether a tab can go to the other side. A side's last one can't make a second side.
+  function canMove(side: Side): boolean {
+    const sides = this.sides.get();
+    const tabs = side.tabs.get();
+    return sides.length > 1 || tabs.length > 1;
+  }
+
+  function move(side: Side, file: i32): void {
+    const next = this.beside(side);
+    side.drop(file);
+    next.add(file);
+    this.tidy();
+    this.pressOn(next, file);
+  }
+
+  // A side without tabs goes, but for the only one.
+  private function tidy(): void {
+    const editors = this;
+    if (this.row.length < 2) return;
+    const left = this.row[0];
+    const right = this.row[1];
+    if (left.files.length > 0 && right.files.length > 0) return;
+    const stays = left.files.length == 0 && right.files.length > 0 ? right : left;
+    editors.row = Array<Side>(stays);
+    editors.at = stays;
+  }
+
+  // The signals show what the fields have.
+  private function tell(): void {
+    const editors = this;
+    const tabs = tabsOf(this.files);
+    const at = this.at;
+    const row = copy this.row;
+    if (at.current != 0) this.jump.see(this.pathOf(at.current));
+    editors.kept.set(this.toKeep());
     animate(() => {
       editors.tabs.set(copy tabs);
-      editors.shown.set(file);
-      editors.picked.set(rowOf(file));
+      for (const side of row) {
+        side.tell(tabs);
+      }
+      editors.sides.set(copy row);
+      editors.active.set(at.number);
+      editors.shown.set(at.current);
+      editors.picked.set(rowOf(at.current));
     }, spring());
+  }
+
+  private function toKeep(): Kept {
+    const left = this.row[0];
+    let kept = Kept({ files: this.pathsOf(left), shown: this.pathOf(left.current) });
+    if (this.row.length < 2) return kept;
+    const right = this.row[1];
+    kept.right = this.pathsOf(right);
+    kept.rightShown = this.pathOf(right.current);
+    kept.onRight = right.number == this.at.number;
+    return kept;
+  }
+
+  private function pathsOf(side: Side): Array<String> {
+    let paths = Array<String>();
+    for (const file of side.files) {
+      paths.push(this.pathOf(file));
+    }
+    return paths;
+  }
+
+  private function pathOf(number: i32): String {
+    return match (this.find(number)) {
+      some(file) => copy file.path;
+      none => "";
+    };
   }
 
   // Only this shows what the sidebar picked. What else shows a file sets
   // `picked` itself, so by then this has nothing to do.
   private function follow(row: String): void {
-    if (row == `${this.current}` || this.current == 0) return;
+    const current = this.at.current;
+    if (row == `${current}` || current == 0) return;
     const editors = this;
     for (const file of this.files) {
       if (`${file.number}` == row) {
@@ -508,7 +715,7 @@ export class Editors {
         return;
       }
     }
-    this.picked.set(Option.some(`${this.current}`));   // a click beside the rows
+    this.picked.set(Option.some(`${current}`));   // a click beside the rows
   }
 
   private function find(number: i32): Option<File> {
@@ -521,15 +728,6 @@ export class Editors {
   private function numberAt(in path: String): i32 {
     for (const file of this.files) {
       if (file.path == path) return file.number;
-    }
-    return 0;
-  }
-
-  private function position(number: i32): usize {
-    let index: usize = 0;
-    while (index < this.files.length) {
-      if (this.files[index].number == number) return index;
-      index = index + 1;
     }
     return 0;
   }
@@ -612,7 +810,7 @@ export class Editors {
     const unsaved = !file.document.matches(file.saved);
     if (unsaved == file.unsaved) return;
     file.unsaved = unsaved;
-    this.show(this.current);
+    this.tell();
   }
 
   // Waits for its turn with the files; `busy = false` gives it up. Without
@@ -633,7 +831,7 @@ export class Editors {
 
   function save(): void {
     const editors = this;
-    const number = this.current;
+    const number = this.at.current;
     schedule(async move (): void => {
       const saved = await editors.saveFile(number);
     });
@@ -758,9 +956,20 @@ export class Editors {
     schedule(async move (): void => await editors.closeFile(number));
   }
 
+  // A tab's Close. A file that's on the other side too stays open there.
+  function closeTab(side: Side, file: i32): void {
+    for (const other of this.row) {
+      if (other.number != side.number && other.has(file)) {
+        this.drop(Array<Side>(side), file);
+        return;
+      }
+    }
+    this.close(file);
+  }
+
   function closeCurrent(): void {
-    if (this.current == 0) this.window.close();
-    else this.close(this.current);
+    if (this.at.current == 0) this.window.close();
+    else this.closeTab(this.at, this.at.current);
   }
 
   async function closeFile(number: i32): void {
@@ -772,7 +981,7 @@ export class Editors {
   private async function mayLose(number: i32): boolean {
     const name = this.unsavedName(number);
     if (name == "") return true;
-    this.press(number);
+    this.bring(number);
     const pressed = await this.askToSave(`Save the changes to “${name}”?`, "Save");
     if (pressed != 0) return pressed == 1;
     return await this.saveFile(number);
@@ -793,19 +1002,36 @@ export class Editors {
     };
   }
 
+  // Shows a file where it's open.
+  private function bring(number: i32): void {
+    let side = this.at;
+    for (const other of this.row) {
+      if (!side.has(number)) side = other;
+    }
+    this.pressOn(side, number);
+  }
+
   private function remove(number: i32): void {
     const editors = this;
-    const index = this.position(number);
     let kept = Array<File>();
     for (const file of this.files) {
       if (file.number != number) kept.push(file);
     }
     editors.files = kept;
-    const left = this.files.length;
-    this.closed.post(Closed({ file: number }));
-    if (number != this.current) this.show(this.current);
-    else if (left == 0) this.press(0);
-    else this.press(this.files[index < left ? index : left - 1].number);
+    this.drop(copy this.row, number);
+  }
+
+  // Takes a file's tab from sides. The keyboard only moves if what it was in goes.
+  private function drop(sides: Array<Side>, file: i32): void {
+    const before = this.at;
+    const shown = before.current;
+    for (const side of sides) {
+      side.drop(file);
+    }
+    this.tidy();
+    const { number, current } = this.at;
+    if (number == before.number && current == shown) this.tell();
+    else this.press(current);
   }
 
   // Whether the window may close: with every change saved, or given up.
@@ -830,6 +1056,38 @@ export class Editors {
     }
     return all;
   }
+}
+
+// A side as it was last time. Its files that aren't open yet join them.
+@thread(main)
+function sideOf(number: i32, in paths: Array<String>, in shown: String, inout files: Array<File>): Side {
+  let numbers = Array<i32>();
+  let current: i32 = 0;
+  for (const path of paths) {
+    let file: i32 = 0;
+    for (const known of files) {
+      if (known.path == path) file = known.number;
+    }
+    if (file == 0) {
+      file = i32(files.length) + 1;
+      files.push(new File({ number: file, path: copy path, read: false, document: Document.open(Array<u8>()), saved: Array<u8>(), unsaved: false, turn: 0 }));
+    }
+    numbers.push(file);
+    if (current == 0 || path == shown) current = file;
+  }
+  return Side.create(number, numbers, current);
+}
+
+// Whether there are as many, and the same ones.
+@thread(main)
+function sameSides(in before: Array<Side>, in now: Array<Side>): boolean {
+  if (before.length != now.length) return false;
+  let index: usize = 0;
+  while (index < now.length) {
+    if (before[index].number != now[index].number) return false;
+    index = index + 1;
+  }
+  return true;
 }
 
 @thread(main)

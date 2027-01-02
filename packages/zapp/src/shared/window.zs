@@ -1985,8 +1985,8 @@ export class SharedWindow implements NativeWindow {
     return id;
   }
 
-  function addScroll(inout this, parent: ViewId): ViewId {
-    return this.add(i32(parent.index), names.ZAPP_SCROLL);
+  function addScroll(inout this, parent: ViewId, across: boolean): ViewId {
+    return this.add(i32(parent.index), across ? names.ZAPP_SCROLL_ACROSS : names.ZAPP_SCROLL);
   }
 
   function addScrollContent(inout this, scroll: ViewId): ViewId {
@@ -1994,12 +1994,14 @@ export class SharedWindow implements NativeWindow {
   }
 
   function visibleRect(scroll: ViewId): Frame {
-    const y = native.zapp_scroll(this.window, i32(scroll.index));
-    return Frame({ x: 0, y: y, width: this.widthIn(scroll.index), height: this.views[scroll.index].frame.height });
+    const place = native.zapp_scroll(this.window, i32(scroll.index));
+    const frame = this.views[scroll.index].frame;
+    if (this.views[scroll.index].kind == names.ZAPP_SCROLL_ACROSS) return Frame({ x: place, y: 0, width: frame.width, height: frame.height });
+    return Frame({ x: 0, y: place, width: this.widthIn(scroll.index), height: frame.height });
   }
 
-  function scrollTo(scroll: ViewId, y: f32): void {
-    native.zapp_scroll_to(this.window, i32(scroll.index), y);
+  function scrollTo(scroll: ViewId, place: f32): void {
+    native.zapp_scroll_to(this.window, i32(scroll.index), place);
   }
 
   function addList(inout this, parent: ViewId, rowHeight: f32, selection: RowSelection, row: @thread(main) (index: usize, column: usize, container: ViewId) => void, resized: @thread(main) (container: ViewId) => void, removed: @thread(main) (container: ViewId) => void, selected: @thread(main) (in rows: Array<RowSpan>) => void, opened: Option<@thread(main) (index: usize) => void>, moved: Option<@thread(main) (index: usize, to: usize) => void>, isTitle: Option<@thread(main) (index: usize) => boolean>, in columns: Array<RowColumn>, pressed: @thread(main) (column: usize) => void): ViewId {

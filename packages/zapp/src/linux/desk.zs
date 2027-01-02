@@ -272,6 +272,10 @@ internal function viewIn(in window: LinuxWindow, view: i32): Option<LinuxView> {
   return window.views[usize(view)];
 }
 
+internal function isScroll(kind: i32): boolean {
+  return kind == names.ZAPP_SCROLL || kind == names.ZAPP_SCROLL_ACROSS;
+}
+
 internal function viewAt(number: i32, view: i32): Option<LinuxView> {
   match (windowAt(number)) {
     some(window) => return viewIn(in window, view);
@@ -399,6 +403,7 @@ internal function loadRules(): void {
   sheet.append(".zapp-lit:hover:not(:disabled),.zapp-lit:active{background-image:linear-gradient(var(--zapp-light),var(--zapp-light));background-size:3px 100%;}");
   sheet.append(".zapp-list{background:transparent;}.zapp-list>row{padding:0 14px;min-height:0;border-radius:6px;}.zapp-table{background:transparent;}.zapp-table>listview>row>cell{padding:0 6px;min-height:0;}");
   sheet.append(".zapp-press:focus-visible>*{outline:2px solid alpha(var(--accent-color),0.6);outline-offset:1px;}");   // its box, which has the corners
+  sheet.append(".zapp-across .zapp-press:focus-visible>*{outline-offset:-2px;}");   // that scroll is often no higher than its tabs, and would cut it off
   sheet.append(".zapp-area{padding:8px 0 0 8px;}.zapp-bare,.zapp-bare>text{min-height:0;padding:0;background:none;border:none;box-shadow:none;outline:none;}.zapp-bare:disabled{filter:none;}");
   sheet.append("entry.zapp-bare>text,textview.zapp-bare{padding:var(--zapp-inside);}");   // not on the entry, whose padding takes no click
   sheet.append("entry.zapp-bare>image{margin:0 8px 0 0;}");   // a password's eye, inside the box

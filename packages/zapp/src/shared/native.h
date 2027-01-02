@@ -108,7 +108,7 @@ void zapp_fade(int32_t window, int32_t view, double opacity, double seconds, int
 void zapp_turn(int32_t window, int32_t view, double scale, double degrees);   // around its middle, clockwise
 int32_t zapp_image(int32_t window, int32_t view, const char *path);   // one of the app's files, in an image, or in a button in place of its title
 float zapp_scroll(int32_t window, int32_t view);
-void zapp_scroll_to(int32_t window, int32_t view, float down);
+void zapp_scroll_to(int32_t window, int32_t view, float place);
 float zapp_scroll_bar(int32_t window, int32_t view);   // how much of its width a scroll's or a list's bar takes now
 void zapp_frame(int32_t window, int32_t view, float x, float y, float width, float height);
 void zapp_measure(int32_t window, int32_t view, float available, float *width, float *height);

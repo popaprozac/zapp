@@ -8,7 +8,7 @@ import { TaskScope } from "std/async";
 import { Set } from "std/collections";
 import console from "std/console";
 import { thread } from "std/thread";
-import { Align, Frame, Insets, Length, Measure, Node, Position, Proposal, Size, Stack as Direction, Style, layout } from "layout";
+import { Align, Frame, Insets, Length, Measure, Node, Position, Proposal, Size, Stack as Direction, Style, layout, leastWidth } from "layout";
 import { Boundary, NotReady, Owner, Runtime, Signal } from "signals";
 import math from "std/math";
 import { Swing, plain } from "./motion.zs";
@@ -133,10 +133,34 @@ struct PlaceMotion {
   going: Frame;
 }
 
+// A scroll on its way to a place in its content, a step at each display tick.
+struct ScrollMotion {
+  scrolling: Scrolling;
+  origin: f32;
+  destination: f32;
+  animation: Animation;
+  start: f64;         // the tick it starts from; -1 before it's known
+  speed: f32;         // as a Motion's
+  going: f32;
+  before: f32;        // where the last two steps put it
+  now: f32;
+
+  // Whether the steps put it at `place`, else the user did. The platform may
+  // say a step late where it is, and in whole pixels.
+  // shortcut: the user going back by less than a step isn't told apart, until
+  // platforms report what the user scrolls.
+  function put(place: f32): boolean {
+    const low = this.before < this.now ? this.before : this.now;
+    const high = this.before < this.now ? this.now : this.before;
+    return place >= low - 1 && place <= high + 1;
+  }
+}
+
 @thread(main)
 internal class Motions {
   items: Array<Motion>;
   turnings: Array<Turning>;
+  scrolls: Array<ScrollMotion>;
   shifts: Array<Shift>;    // the views off their place
   above: Array<ViewId>;    // what's over the views beside it for that
   restack: boolean;        // `above` may have changed
@@ -208,6 +232,12 @@ export class Mounted {
   owner: Owner;
 }
 
+// What a scrollIntoView last said.
+@thread(main)
+class Last {
+  on: boolean;
+}
+
 // Whether a container's box has been painted yet, and how it's drawn since.
 @thread(main)
 class Painted {
@@ -272,9 +302,10 @@ const emptyRow: f32 = 24;
 
 // A tree laid out at its view's full size: the window's content, or a split
 // pane, whose size the platform sets. Or a scroll's content, laid out at the
-// scroll's visible width and its own height. Or a popover's or a sheet's
-// content, laid out at its own size, which then sizes what shows it. Or a
-// list's row that `fits`: as wide as its view and as tall as its content.
+// scroll's visible width and its own height, or the other way around. Or a
+// popover's or a sheet's content, laid out at its own size, which then sizes
+// what shows it. Or a list's row that `fits`: as wide as its view and as tall
+// as its content.
 struct LayoutRoot {
   node: Node;
   view: ViewId;
@@ -300,15 +331,18 @@ export class Presentation {
 
 // A scroll whose content is a layout root, and what arrange keeps to hold
 // its anchor: at the anchor edge, the scroll stays there; scrolled away, the
-// view at the top of what's on screen stays put.
+// view at the top of what's on screen, or at its left, stays put.
 @thread(main)
 class Scrolling {
   scroll: ViewId;
   content: ViewId;
-  bottom: boolean;   // anchored at the bottom, else the top
-  width: f32;        // the content's size last set
+  across: boolean;   // it scrolls sideways, else down
+  end: boolean;      // anchored at the bottom or the right, else the top or the left
+  length: f32;       // the content's, the way it scrolls
+  width: f32;        // the content's size last set, which is longer while a glide comes back from past the end
   height: f32;
-  visible: f32;      // the visible height the root's style was last set for
+  visible: f32;      // how much of its length shows, as last laid out
+  laid: boolean;     // it has been laid out with room to show something
 }
 
 // How high a pane's header is where the window's buttons aren't over it, and
@@ -407,6 +441,7 @@ export class WindowTree {
   motions: Motions;                // views moving, a step each display tick
   entering: Array<Entering>;       // views Show or Each added this settle, which grow in
   waits: Array<Wait>;              // Loadings whose child doesn't show yet
+  revealing: Array<Node>;          // what's to come into view at the end of the next layout
   paged: boolean;                  // it has had a WebView
   rt: Runtime;                     // the app's: views that keep state make their signals in it
   name: String;                    // the name the app opened it by, or ""
@@ -450,9 +485,10 @@ export class WindowTree {
       keeping: false,
       scale: 0,
       animation: Option.none,
-      motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), shifts: Array<Shift>(), above: Array<ViewId>(), restack: false, last: -1, pointer: -1, window: Option.none, place: Option.none, ticking: false }),
+      motions: new Motions({ items: Array<Motion>(), turnings: Array<Turning>(), scrolls: Array<ScrollMotion>(), shifts: Array<Shift>(), above: Array<ViewId>(), restack: false, last: -1, pointer: -1, window: Option.none, place: Option.none, ticking: false }),
       entering: Array<Entering>(),
       waits: Array<Wait>(),
+      revealing: Array<Node>(),
       paged: false,
       rt: rt,
       name: "",
@@ -1107,6 +1143,7 @@ export class WindowTree {
       }
       index = index + 1;
     }
+    this.reveal();
     this.entering = Array<Entering>();
     this.stack();
     this.arranging = false;
@@ -1190,69 +1227,263 @@ export class WindowTree {
   }
 
   // Lays out a scroll's content at its visible width and its own height, at
-  // least the visible height, then scrolls to hold the anchor.
+  // least the visible height, or the other way around for one that scrolls
+  // sideways, then scrolls to hold the anchor.
   function arrangeScroll(inout this, root: Node, scrolling: Scrolling, scale: f32): void {
+    const across = scrolling.across;
     const visible = this.native.visibleRect(scrolling.scroll);
-    // Where the bottom was before a resize moved it: the top stays put.
-    const shown = scrolling.visible < 0 ? visible.height : scrolling.visible;
+    const room = across ? visible.width : visible.height;
+    const at = across ? visible.x : visible.y;
+    // Where the end was before a resize moved it: the start stays put.
+    const shown = scrolling.visible < 0 ? room : scrolling.visible;
     // A scroll that bounces is past an edge for a moment. It's laid out as if
-    // at the edge, and stays as far past it, or the bounce would jump.
-    const end: f32 = scrolling.height > shown ? scrolling.height - shown : f32(0);
-    const top: f32 = visible.y < 0 ? f32(0) : visible.y > end ? end : visible.y;
-    const past = visible.y - top;
-    const atEdge = scrolling.bottom ? top + shown >= scrolling.height - 0.5 : top <= 0.5;
+    // at the edge, and stays as far past it, or the bounce would jump. One on
+    // its way is laid out as if there.
+    const start = this.restsAt(scrolling, at, shown);
+    const glides = this.isGliding(scrolling);
+    const past: f32 = glides ? f32(0) : at - start;
+    const atEdge = scrolling.end ? start + shown >= scrolling.length - 0.5 : start <= 0.5;
     let anchor = Array<Node>();
-    let below: f32 = 0;    // the anchor's distance below the visible top
+    let beyond: f32 = 0;    // the anchor's distance past the start of what shows
     if (!atEdge) {
-      anchor = anchorChain(root, top);
-      match (chainY(in anchor)) {
-        some(y) => below = y - top;
+      anchor = anchorChain(root, start, across);
+      match (chainStart(in anchor, across)) {
+        some(place) => beyond = place - start;
         none => {}
       }
     }
     let state = scrolling;
-    if (visible.height != scrolling.visible) {
+    if (room != scrolling.visible) {
       let content = root;
-      content.setStyle(Style({
+      if (!across) content.setStyle(Style({
         stack: Direction.column,
         width: Length.grow(1),
-        minHeight: visible.height,
-        alignY: scrolling.bottom ? Align.end : Align.start,
+        minHeight: room,
+        alignY: scrolling.end ? Align.end : Align.start,
       }));
-      state.visible = visible.height;
+      state.visible = room;
     }
-    let size = this.sizeScroll(root, scrolling, visible.width, scale);
-    const beside = this.native.visibleRect(scrolling.scroll).width;
-    if (beside != visible.width) size = this.sizeScroll(root, scrolling, beside, scale);   // a scroll bar came or went
+    const moves = match (in this.animation) {
+      some(how) => scrolling.laid && past == 0;
+      none => glides;
+    };
+    const held: f32 = moves ? at + room : f32(0);   // what shows now, which a glide starts from
+    this.sizeScroll(root, scrolling, visible, held, scale);
+    const beside = this.native.visibleRect(scrolling.scroll);
+    if (!across && beside.width != visible.width) this.sizeScroll(root, scrolling, beside, held, scale);   // a scroll bar came or went
     this.applyFrames();
-    const most: f32 = size.height > visible.height ? size.height - visible.height : f32(0);
-    let target = top;
+    const most = farthest(scrolling);
+    let target = start;
     if (atEdge) {
-      if (scrolling.bottom) target = most;
+      if (scrolling.end) target = most;
     } else {
-      match (chainY(in anchor)) {
-        some(y) => target = y - below;
+      match (chainStart(in anchor, across)) {
+        some(place) => target = place - beyond;
         none => {}
       }
     }
     if (target > most) target = most;
     if (target < 0) target = 0;
-    target = target + past;
-    const now = this.native.visibleRect(scrolling.scroll).y;
-    if (target - now > 0.5 || now - target > 0.5) this.native.scrollTo(scrolling.scroll, target);
+    this.scrollTo(scrolling, target, past);
   }
 
-  // Lays out a scroll's content `width` wide. Its size is set at once: what
+  // Lays out a scroll's content in `room`. Its size is set at once: what
   // shows beside a scroll bar, and the scroll position, are read against it.
-  private function sizeScroll(root: Node, scrolling: Scrolling, width: f32, scale: f32): Size {
-    const size = layout(root, Proposal({ width: width }), scale);
-    if (size.width != scrolling.width || size.height != scrolling.height) {
-      this.native.setFrame(scrolling.content, Frame({ x: 0, y: 0, width: size.width, height: size.height }));
-      let state = scrolling;
-      state.width = size.width;
-      state.height = size.height;
+  // It's at least `held` long until a glide is over.
+  private function sizeScroll(root: Node, scrolling: Scrolling, room: Frame, held: f32, scale: f32): void {
+    let proposal = Proposal({ width: room.width });
+    if (scrolling.across) {
+      const least = leastWidth(root, Option.some(room.height)) + 0.01;   // what rounding may take off would cut a text
+      proposal = Proposal({ width: least > room.width ? least : room.width, height: room.height });
     }
-    return size;
+    const size = layout(root, proposal, scale);
+    let state = scrolling;
+    state.length = scrolling.across ? size.width : size.height;
+    const length = held > state.length ? held : state.length;
+    this.sizeContent(scrolling, scrolling.across ? Size({ width: length, height: size.height }) : Size({ width: size.width, height: length }));
+  }
+
+  private function sizeContent(scrolling: Scrolling, size: Size): void {
+    if (size.width == scrolling.width && size.height == scrolling.height) return;
+    this.native.setFrame(scrolling.content, Frame({ x: 0, y: 0, width: size.width, height: size.height }));
+    let state = scrolling;
+    state.width = size.width;
+    state.height = size.height;
+  }
+
+  // Its content's own length again, after a glide.
+  private function endGlide(scrolling: Scrolling): void {
+    this.sizeContent(scrolling, scrolling.across ? Size({ width: scrolling.length, height: scrolling.height }) : Size({ width: scrolling.width, height: scrolling.length }));
+  }
+
+  // How far it's scrolled.
+  private function offset(scrolling: Scrolling): f32 {
+    const visible = this.native.visibleRect(scrolling.scroll);
+    return scrolling.across ? visible.x : visible.y;
+  }
+
+  private function isGliding(scrolling: Scrolling): boolean {
+    for (const motion of this.motions.scrolls) {
+      if (motion.scrolling == scrolling) return true;
+    }
+    return false;
+  }
+
+  // Where a scroll that's at `at`, with `room` to show, is once it has glided
+  // or bounced back. The user scrolling it ends a glide.
+  private function restsAt(inout this, scrolling: Scrolling, at: f32, room: f32): f32 {
+    let motions = this.motions;
+    let left = Array<ScrollMotion>();
+    let going: Option<f32> = Option.none;
+    for (const motion of motions.scrolls) {
+      if (motion.scrolling != scrolling) left.push(copy motion);
+      else if (motion.put(at)) {
+        left.push(copy motion);
+        going = Option.some(motion.destination);
+      }
+    }
+    motions.scrolls = move left;
+    const end: f32 = scrolling.length > room ? scrolling.length - room : f32(0);
+    return going ?? (at < 0 ? f32(0) : at > end ? end : at);
+  }
+
+  // Scrolls to `target`, and `past` it while it bounces. Under an animation it
+  // goes there with what that moves, a step at each display tick.
+  private function scrollTo(inout this, scrolling: Scrolling, target: f32, past: f32): void {
+    let motions = this.motions;
+    let scrolls = Array<ScrollMotion>();
+    let speed: f32 = 0;
+    for (const motion of motions.scrolls) {
+      if (motion.scrolling != scrolling) scrolls.push(copy motion);
+      else if (isNear(motion.destination, target)) return;
+      else speed = motion.going;
+    }
+    const at = this.offset(scrolling);
+    const animation = copy this.animation;
+    match (animation) {
+      some(how) => {
+        if (scrolling.laid && past == 0 && !isNear(at, target)) {
+          scrolls.push(ScrollMotion({ scrolling: scrolling, origin: at, destination: target, animation: how, start: -1, speed: speed, going: speed, before: at, now: at }));
+          motions.scrolls = move scrolls;
+          this.startTicking();
+          return;
+        }
+      }
+      none => {}
+    }
+    motions.scrolls = move scrolls;
+    this.endGlide(scrolling);
+    if (!isNear(this.offset(scrolling), target + past)) this.native.scrollTo(scrolling.scroll, target + past);
+  }
+
+  // Each scroll on its way, a step on.
+  private function glide(inout this, time: f64, since: f64): void {
+    let motions = this.motions;
+    const scale = this.native.scale();
+    let scrolls = Array<ScrollMotion>();
+    for (const motion of motions.scrolls) {
+      let next = copy motion;
+      if (!next.put(this.offset(next.scrolling))) {
+        this.endGlide(next.scrolling);
+        continue;
+      }
+      if (next.start < 0) next.start = since;
+      const swing = Swing.after(time - next.start, next.animation);
+      const apart = next.origin - next.destination;
+      const away = swing.away(apart, next.speed);
+      next.going = swing.going(apart, next.speed);
+      const done = swing.due && rests(away, next.going, 0.1);
+      const end = farthest(next.scrolling);
+      const most = next.origin > end ? next.origin : end;
+      let place = done ? next.destination : pixel(next.destination + away, scale);
+      if (place > most) place = most;   // a spring would go past the edge
+      if (place < 0) place = 0;
+      next.before = next.now;
+      next.now = place;
+      this.native.scrollTo(next.scrolling.scroll, place);
+      if (done) this.endGlide(next.scrolling);
+      else scrolls.push(next);
+    }
+    motions.scrolls = move scrolls;
+  }
+
+  // Scrolls to what's to come into view, now that everything has its place.
+  private function reveal(inout this): void {
+    const asked = copy this.revealing;
+    let waits = Array<Node>();
+    for (const node of asked) {
+      if (!this.bringIntoView(node)) waits.push(node);
+    }
+    this.revealing = move waits;
+    for (const root of this.roots) {
+      match (root.scroll) {
+        some(scrolling) => {
+          let state = scrolling;
+          if (state.visible > 0) state.laid = true;
+        }
+        none => {}
+      }
+    }
+  }
+
+  // Moves the scrolls around `node`, from the inside out, as little as it
+  // takes to show all of it, or its start where it's longer than what shows.
+  // False while one has no room yet.
+  // shortcut: a tab, a split's pane or a row between two scrolls ends it at the inner one; go on through those when an app has one.
+  private function bringIntoView(inout this, node: Node): boolean {
+    let at = node;
+    const own = node.frame();
+    let area = Frame({ x: 0, y: 0, width: own.width, height: own.height });
+    while (true) {
+      const frame = at.frame();
+      area = moved(area, frame.x, frame.y);
+      match (at.owner()) {
+        some(parent) => {
+          at = parent;
+          continue;
+        }
+        none => {}
+      }
+      match (this.scrollHolding(at)) {
+        some(scrolling) => {
+          const room = scrolling.visible;
+          if (room <= 0) return false;
+          const across = scrolling.across;
+          const from = this.restsAt(scrolling, this.offset(scrolling), room);
+          const first = across ? area.x : area.y;
+          const length = across ? area.width : area.height;
+          const most = farthest(scrolling);
+          let to = first + length > from + room ? first + length - room : from;
+          if (to > most) to = most;
+          if (first < to) to = first;
+          if (to < 0) to = 0;
+          if (to != from) this.scrollTo(scrolling, to, 0);
+          const shows = length < room ? length : room;
+          area = across ? Frame({ x: first - to, y: area.y, width: shows, height: area.height }) : Frame({ x: area.x, y: first - to, width: area.width, height: shows });
+          match (this.nodeOf(scrolling.scroll)) {
+            some(outer) => at = outer;
+            none => return true;
+          }
+        }
+        none => return true;
+      }
+    }
+    return true;
+  }
+
+  // The scroll whose content `root` is.
+  private function scrollHolding(root: Node): Option<Scrolling> {
+    for (const each of this.roots) {
+      if (each.node == root) return each.scroll;
+    }
+    return Option.none;
+  }
+
+  private function nodeOf(view: ViewId): Option<Node> {
+    for (const placed of this.placed) {
+      if (placed.view.index == view.index) return Option.some(placed.node);
+    }
+    return Option.none;
   }
 
   // Frames are relative to the parent node, and every node with children has
@@ -1373,7 +1604,7 @@ export class WindowTree {
 
   function startTicking(inout this): void {
     let motions = this.motions;
-    if (motions.ticking || (motions.items.length == 0 && motions.turnings.length == 0 && !this.resizing() && !this.moving())) return;
+    if (motions.ticking || (motions.items.length == 0 && motions.turnings.length == 0 && motions.scrolls.length == 0 && !this.resizing() && !this.moving())) return;
     const link = weak this;
     const started = this.native.startTicks(move (time: f64): boolean => {
       let going = false;
@@ -1468,8 +1699,9 @@ export class WindowTree {
       this.removeViews(view);
     }
     this.turn(time, since);
+    this.glide(time, since);
     this.stack();
-    if (motions.items.length > 0 || motions.turnings.length > 0 || this.resizing() || this.moving()) return true;
+    if (motions.items.length > 0 || motions.turnings.length > 0 || motions.scrolls.length > 0 || this.resizing() || this.moving()) return true;
     motions.ticking = false;
     motions.last = -1;
     return false;
@@ -1675,6 +1907,13 @@ export class WindowTree {
       turned.push(arriving);
     }
     motions.turnings = move turned;
+    let scrolled = Array<ScrollMotion>();
+    for (const motion of motions.scrolls) {
+      let arriving = copy motion;
+      arriving.start = 0;
+      scrolled.push(arriving);
+    }
+    motions.scrolls = move scrolled;
     let index: usize = 0;
     while (index < motions.items.length) {
       motions.items[index].start = 0;
@@ -1938,7 +2177,7 @@ export class WindowTree {
     this.native.sendPages();
   }
 
-  function mountStack(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId, label: Option<@thread(main) () => String throws NotReady> = Option.none, onKey: Option<@thread(main) (in press: KeyPress) => boolean> = Option.none, tooltip: Option<@thread(main) () => String throws NotReady> = Option.none, opacity: Option<@thread(main) () => f32 throws NotReady> = Option.none): Node {
+  function mountStack(inout this, in children: Array<View>, style: Option<@thread(main) () => Style throws NotReady>, box: Option<@thread(main) () => Box throws NotReady>, contextMenu: Option<@thread(main) () => Array<MenuItem>>, direction: Direction, parent: ViewId, label: Option<@thread(main) () => String throws NotReady> = Option.none, onKey: Option<@thread(main) (in press: KeyPress) => boolean> = Option.none, tooltip: Option<@thread(main) () => String throws NotReady> = Option.none, opacity: Option<@thread(main) () => f32 throws NotReady> = Option.none, intoView: Option<@thread(main) () => boolean throws NotReady> = Option.none): Node {
     const container = this.native.addContainer(parent);
     this.attachMenu(container, contextMenu);
     this.bindKeys(container, onKey);
@@ -1951,6 +2190,7 @@ export class WindowTree {
     let node = Node.container(Style({ stack: direction }));
     this.bindStyle(node, style);
     this.place(node, container);
+    this.bindIntoView(node, intoView);
     const around = this.naming;
     match (label) {
       some(read) => this.naming = Option.some(read);
@@ -2565,6 +2805,11 @@ export class WindowTree {
       if (!removed.has(turning.view.index)) turnings.push(turning);
     }
     motions.turnings = move turnings;
+    let scrolls = Array<ScrollMotion>();
+    for (const motion of motions.scrolls) {
+      if (!removed.has(motion.scrolling.scroll.index)) scrolls.push(copy motion);
+    }
+    motions.scrolls = move scrolls;
     let shifts = Array<Shift>();
     for (const shift of motions.shifts) {
       if (!removed.has(shift.view.index)) shifts.push(shift);
@@ -2640,20 +2885,43 @@ export class WindowTree {
   }
 
   // A scroll in `parent`, sized by `style`, and `content` in it. The content
-  // is its own layout root, as wide as the scroll's visible area; a fit width
-  // fills it.
-  function mountScroll(inout this, in content: View, bottom: boolean, style: Option<@thread(main) () => Style throws NotReady>, parent: ViewId, opacity: Option<@thread(main) () => f32 throws NotReady>): Node {
-    const scroll = this.native.addScroll(parent);
+  // is its own layout root: as wide as the scroll's visible area, or for one
+  // that scrolls `across` as tall. A fit size that way fills it.
+  function mountScroll(inout this, in content: View, across: boolean, end: boolean, style: Option<@thread(main) () => Style throws NotReady>, parent: ViewId, opacity: Option<@thread(main) () => f32 throws NotReady>): Node {
+    const scroll = this.native.addScroll(parent, across);
     this.bindOpacity(scroll, opacity);
     const node = this.leaf(scroll, Measure.create((proposal: Proposal): Size => Size({ width: 0, height: 0 })), style, Style({ width: Length.grow(1), height: Length.grow(1) }));
     const document = this.native.addScrollContent(scroll);
-    let root = Node.container(Style({ stack: Direction.column, width: Length.grow(1) }));
-    const scrolling = new Scrolling({ scroll: scroll, content: document, bottom: bottom, width: -1, height: 0, visible: -1 });
+    let root = Node.container(Style({ stack: Direction.column, width: Length.grow(1), height: across ? Length.grow(1) : Length.fit }));
+    const scrolling = new Scrolling({ scroll: scroll, content: document, across: across, end: end, length: 0, width: -1, height: 0, visible: -1, laid: false });
     this.roots.push(LayoutRoot({ node: root, view: document, scroll: Option.some(scrolling) }));
     let top = content.mount(inout this, document);
-    top.fill(Length.grow(1), Length.fit);
+    top.fill(Length.grow(1), across ? Length.grow(1) : Length.fit);
     root.append(top);
     return node;
+  }
+
+  // Brings `node` into view in the scrolls around it each time `wanted` turns
+  // true, and if it is as the view mounts.
+  function bindIntoView(inout this, node: Node, wanted: Option<@thread(main) () => boolean throws NotReady>): void {
+    match (wanted) {
+      some(read) => {
+        const last = new Last({ on: false });
+        this.bindProp(read, move (tree: WindowTree, on: boolean): void => {
+          let was = last;
+          if (on == was.on) return;   // something else it reads changed
+          was.on = on;
+          let asking = tree;
+          let asked = Array<Node>();
+          for (const other of asking.revealing) {
+            if (other != node) asked.push(other);
+          }
+          if (on) asked.push(node);
+          asking.revealing = move asked;
+        });
+      }
+      none => {}
+    }
   }
 
   function attachMenu(inout this, view: ViewId, items: Option<@thread(main) () => Array<MenuItem>>): void {
@@ -2735,10 +3003,11 @@ function arrangeTree(in link: Weak<WindowTree>): void {
   }
 }
 
-// From `root` down, at each level the first child that reaches below `y`:
-// the most specific view at the top of what's on screen.
+// From `root` down, at each level the first child that reaches past `start`:
+// the most specific view at the top of what's on screen, or at its left. Of
+// views on top of one another, the last is what the user sees.
 @thread(main)
-function anchorChain(root: Node, y: f32): Array<Node> {
+function anchorChain(root: Node, start: f32, across: boolean): Array<Node> {
   let chain = Array<Node>(root);
   let node = root;
   let origin: f32 = 0;
@@ -2746,13 +3015,16 @@ function anchorChain(root: Node, y: f32): Array<Node> {
   while (deeper) {
     deeper = false;
     const children = node.laidChildren();
+    const over = node.style().stack == Direction.overlay;
     let index: usize = 0;
     while (index < children.length && !deeper) {
-      const frame = children[index].frame();
-      if (origin + frame.y + frame.height > y) {
-        node = children[index];
+      const child = children[over ? children.length - 1 - index : index];
+      const frame = child.frame();
+      const place = origin + (across ? frame.x : frame.y);
+      if (place + (across ? frame.width : frame.height) > start) {
+        node = child;
         chain.push(node);
-        origin = origin + frame.y;
+        origin = place;
         deeper = true;
       }
       index = index + 1;
@@ -2761,12 +3033,12 @@ function anchorChain(root: Node, y: f32): Array<Node> {
   return chain;
 }
 
-// Where the chain's last node is in its root now; none once a layout has
+// Where the chain's last node starts in its root now; none once a layout has
 // taken it out from under the one before it.
 @thread(main)
-function chainY(in chain: Array<Node>): Option<f32> {
+function chainStart(in chain: Array<Node>, across: boolean): Option<f32> {
   if (chain.length < 2) return Option.none;
-  let y: f32 = 0;
+  let start: f32 = 0;
   let index: usize = 1;
   while (index < chain.length) {
     const children = chain[index - 1].laidChildren();
@@ -2777,10 +3049,22 @@ function chainY(in chain: Array<Node>): Option<f32> {
       child = child + 1;
     }
     if (!found) return Option.none;
-    y = y + chain[index].frame().y;
+    const frame = chain[index].frame();
+    start = start + (across ? frame.x : frame.y);
     index = index + 1;
   }
-  return Option.some(y);
+  return Option.some(start);
+}
+
+// How far it can be scrolled.
+@thread(main)
+function farthest(scrolling: Scrolling): f32 {
+  return scrolling.length > scrolling.visible ? scrolling.length - scrolling.visible : f32(0);
+}
+
+// The same place for a scroll, which the platform may keep on whole pixels.
+function isNear(one: f32, other: f32): boolean {
+  return one - other <= 0.5 && other - one <= 0.5;
 }
 
 // Untracked: a resize Zapp sets reports from inside the effect that set it.

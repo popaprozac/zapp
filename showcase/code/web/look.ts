@@ -7,7 +7,7 @@ const mono = "ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace";
 // The colors are CSS variables, so they follow light and dark by themselves.
 export const look = [
   EditorView.theme({
-    "&": { height: "100vh", color: "var(--ink)", backgroundColor: "var(--paper)", fontSize: "13px" },
+    "&": { height: "100%", color: "var(--ink)", backgroundColor: "var(--paper)", fontSize: "13px" },
     "&.cm-focused": { outline: "none" },
     ".cm-scroller": { fontFamily: mono, lineHeight: "21px" },
     ".cm-content": { padding: "10px 0" },

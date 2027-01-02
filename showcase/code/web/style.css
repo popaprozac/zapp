@@ -5,7 +5,59 @@
 }
 
 body {
-  height: 100vh;
   margin: 0;
-  overflow: hidden;
+}
+
+/* Not hidden, which a program can still scroll: a cursor on a side that slides
+   in would. */
+main {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+}
+
+/* An editor. app.ts puts them side by side. */
+.side {
+  position: absolute;
+  inset: 0;
+  border-top: 1px solid transparent;
+  background: var(--paper);
+  transition: border-top-color 180ms;
+}
+
+.side.scrolled {
+  border-top-color: var(--line);
+}
+
+.side + .side {
+  border-left: 1px solid var(--line);
+}
+
+/* As wide as is easy to grab, around the line. */
+.divider {
+  position: absolute;
+  inset: 0 auto;
+  z-index: 1;
+  display: none;
+  width: 9px;
+  margin-left: -4px;
+  cursor: col-resize;
+}
+
+.two > .divider {
+  display: block;
+}
+
+.divider::before {
+  position: absolute;
+  inset: 0 3px;
+  background: var(--quiet);
+  content: "";
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.divider:hover::before,
+.divider:active::before {
+  opacity: 1;
 }

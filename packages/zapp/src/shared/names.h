@@ -80,6 +80,7 @@ enum {
   ZAPP_LIST,
   ZAPP_TABLE,                   // a list with zapp_column's columns, on a platform with one of its own
   ZAPP_IMAGE, ZAPP_SCROLL,
+  ZAPP_SCROLL_ACROSS,           // sideways: what zapp_scroll and zapp_scroll_to say is its left
   ZAPP_PRESSABLE, ZAPP_PRESS_CHECK, ZAPP_PRESS_SWITCH,   // to a screen reader a button, a checkbox, a switch
   ZAPP_PRESS_OPENS,             // and a button that opens and closes something
   ZAPP_PRESS_ARROW,             // the same for a tree's row, which never takes the keyboard
