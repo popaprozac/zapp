@@ -3,7 +3,8 @@
 @thread(main);
 
 import { Signal } from "signals";
-import { announce, signal } from "zapp";
+import { delay } from "std/time";
+import { announce, schedule, signal } from "zapp";
 import { Entry, Kind, pathIn } from "./files.zs";
 
 export class Naming {
@@ -12,7 +13,7 @@ export class Naming {
   typing: Signal<boolean>;   // the field has the keyboard
   problem: Signal<String>;   // why the name can't be used
   apart: Signal<boolean>;    // the field is over the tree, as its row isn't in view
-  at: String;                // as `row`, but at once: a signal has a new value from the next flush
+  at: String;                // as `row`, but at once: a signal has a new value from the next flush, and its row may not be there yet
   kind: Kind;
   folder: String;            // where the file is, or will be
   before: String;            // its name so far, or ""
@@ -42,6 +43,18 @@ export class Naming {
     this.problem.set("");
     this.apart.set(false);
     this.typing.set(true);
+  }
+
+  // Its row was only just made. A field can't take the keyboard until its row is
+  // in the window, so it comes right after.
+  function wait(): void {
+    const naming = this;
+    const own = copy this.at;
+    this.row.set("");
+    schedule(async move (): void => {
+      await delay(1);
+      if (naming.at == own) naming.row.set(copy own);
+    });
   }
 
   function stop(): void {

@@ -167,13 +167,16 @@ export class Folder {
     schedule(async move (): void => await this.findRow(copy naming.at));
   }
 
-  // A tree only has the rows that are in view, and the app can't scroll it. So
-  // when the row isn't there, the field goes over the tree.
+  // A tree only has the rows that are in view, and scrolls to one as it gets
+  // selected. So one that's selected but out of view is selected anew. When the
+  // row still isn't there, the field goes over the tree.
   private async function findRow(row: String): void {
     const naming = this.naming;
     let turns = 0;
     while (turns < 10 && naming.at == row && !naming.seen) {
+      if (turns == 3) this.picked.set(Option<String>.none);
       await delay(10);
+      if (turns == 3) this.picked.set(Option.some(copy row));
       turns = turns + 1;
     }
     if (naming.at != row || naming.seen) return;

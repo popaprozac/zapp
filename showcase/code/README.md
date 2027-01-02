@@ -115,7 +115,8 @@ Those that show are read again when the window comes to the front. `.git` and
 `.DS_Store` are left out.
 
 A row's content is a `Pressable`, so a click is the app's and the arrow keys are
-the list's. The file that shows is selected, and the folders around it open.
+the list's. The file that shows is selected, the folders around it open, and the
+list scrolls to its row. It stays where the user scrolls it until another file shows.
 
 On an M4 Pro, a folder with 10,000 files and folders in it is read and
 sorted in 17 ms, off the main thread, and its rows are up 29 ms later. Opening or
@@ -134,8 +135,10 @@ folder is read again. Its path ends in a slash, which no other has.
   under a name it no longer has.
 - After a rename, `Editors.moveFiles` gives the open files in there their new paths.
   The page hears the new name, and changes the colors without a new text.
-- A tree only has the rows in view, and an app can't scroll it. When the row isn't
-  there, the field is over the tree instead.
+- A tree only has the rows in view, and scrolls to one as it gets selected. So a row
+  out of view that's selected already is selected anew. Its field comes right after
+  the row: it can't take the keyboard before its row is in the window. When the row
+  isn't there after 100 ms, the field is over the tree instead.
 - Rename and Move to Trash have keys only while the tree has the keyboard. In the
   menus their titles say what they're for: the tree's row, or else the file that
   shows.

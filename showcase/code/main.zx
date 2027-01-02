@@ -103,22 +103,25 @@ function openFolder(editors: Editors): View {
   );
 }
 
-// What the sidebar shows, in the strip beside the window's buttons. The light
-// under them slides to the one that's on.
+// What the sidebar shows, at the end of the strip beside the window's buttons,
+// over the tree's +. The light under them slides to the one that's on.
 function sideButtons(editors: Editors): View {
   const search = editors.search;
   return (
     <Show when={editors.folder.root.get() != ""}>
-      <Overlay padding={Insets({ left: 10 })}>
-        <Row
-          width={Length.fixed(30)} height={Length.fixed(26)}
-          box={{ x: search.shown.get() ? 32 : 0, background: Color.fill, radius: 8, transition: spring() }}
-        />
-        <Row gap={2}>
-          <IconButton icon={ImageSource.icon(Icon.folder)} label="Files" on={!search.shown.get()} onPress={editors.showFiles()} />
-          <IconButton icon={ImageSource.icon(Icon.search)} label="Search" on={search.shown.get()} onPress={editors.showSearch()} />
-        </Row>
-      </Overlay>
+      <Row width={Length.grow(1)} padding={Insets({ right: 8 })}>
+        <Spacer />
+        <Overlay>
+          <Row
+            width={Length.fixed(30)} height={Length.fixed(26)}
+            box={{ x: search.shown.get() ? 32 : 0, background: Color.fill, radius: 8, transition: spring() }}
+          />
+          <Row gap={2}>
+            <IconButton icon={ImageSource.icon(Icon.folder)} label="Files" on={!search.shown.get()} onPress={editors.showFiles()} />
+            <IconButton icon={ImageSource.icon(Icon.search)} label="Search" on={search.shown.get()} onPress={editors.showSearch()} />
+          </Row>
+        </Overlay>
+      </Row>
     </Show>
   );
 }
