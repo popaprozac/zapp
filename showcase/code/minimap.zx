@@ -7,7 +7,7 @@
 import math from "std/math";
 import { Signal } from "signals";
 import { Insets, Length, Size, Style } from "layout";
-import { Canvas, CanvasContext, Color, Enter, PointerEvent, Row, Show, View, signal } from "zapp";
+import { Box, Canvas, CanvasContext, Color, Enter, PointerEvent, Row, Show, View, signal } from "zapp";
 import { Bytes, Channel, Subscription } from "zapp/bridge";
 import { accent, call, comment, ink, keyword, lamp, number, paper, quiet, string, type } from "./look.zs";
 
@@ -36,6 +36,13 @@ export struct Spread {
   rows: i32;
   cursor: i32;
   ratio: f64;     // of the screen's pixels to a point
+}
+
+// The page's side at the window's edge.
+export struct EdgeSide {
+  wide: boolean;  // enough for a minimap
+  bar: f64;       // how wide its scroll bar is, where that takes room
+  high: f64;      // what shows over a scroll bar at the bottom; 0 without one
 }
 
 // Where the text has to go.
@@ -67,7 +74,7 @@ struct Press {
 }
 
 export class EdgeMap {
-  shows: Signal<boolean>;      // the page has a side there that's wide enough
+  edge: Signal<EdgeSide>;
   spread: Signal<Spread>;
   bars: Channel<Bars>;
   glides: Channel<Glide>;
@@ -83,7 +90,7 @@ export class EdgeMap {
   static function create(): EdgeMap {
     let bars = new Channel<Bars>();
     let map = new EdgeMap({
-      shows: signal(false), spread: signal(Spread({ sheet: 0, scroll: 0, tall: 0, before: 0, row: 21, rows: 0, cursor: 0, ratio: 2 })),
+      edge: signal(EdgeSide({ wide: false, bar: 0, high: 0 })), spread: signal(Spread({ sheet: 0, scroll: 0, tall: 0, before: 0, row: 21, rows: 0, cursor: 0, ratio: 2 })),
       bars: bars, glides: new Channel<Glide>(), changed: signal(0), hand: signal(-1.0), over: signal(false),
       blocks: Array<Array<u8>>(), sheet: 0, high: 0, press: Option.none, hears: Option.none,
     });
@@ -245,13 +252,16 @@ export struct MinimapProps {
   on: Signal<boolean>;
 }
 
-// It's as wide as it looks: a view takes the clicks of all it covers, and the
-// page's text is under this one.
+// It's as big as it looks: a view takes the clicks of all it covers, and under
+// this one are the page's text and its scroll bars.
 export function Minimap(props: MinimapProps): View {
   const { map, on } = move props;
   return (
-    <Show when={on.get() && map.shows.get()} enter={{ opacity: 0 }}>
-      <Row style={{ height: Length.grow(1), padding: Insets({ top: 1 }) }}>
+    <Show when={on.get() && map.edge.get().wide} enter={{ opacity: 0 }}>
+      <Row
+        style={{ height: map.edge.get().high > 0 ? Length.fixed(math.toF32(map.edge.get().high) + 1) : Length.grow(1), padding: Insets({ top: 1 }) }}
+        box={{ x: math.toF32(0 - map.edge.get().bar) }}
+      >
         <Canvas
           width={Length.fixed(100)} height={Length.grow(1)}
           draw={(ctx, size) => map.draw(ctx, size)}

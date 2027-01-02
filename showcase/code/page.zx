@@ -36,7 +36,7 @@ export function EditorPage(props: EditorPageProps): View {
       BridgeSignal.read("finding", find.open),
       BridgeSignal.read("minimap", minimap),
       BridgeSignal.write("found", find.found),
-      BridgeSignal.write("edge", map.shows),
+      BridgeSignal.write("edge", map.edge),
       BridgeSignal.write("spread", map.spread),
     ),
     commands: Array<BridgeCommand>(
