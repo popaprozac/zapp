@@ -42,6 +42,7 @@ internal class LinuxView {
   least: f64;
   most: f64;
   side: i32;                       // a popover's, or how a pressable is pressed
+  shows: i32;                      // how many more frames a list scrolls to its selected row in
   grabbed: f32;                    // where in a divider the user has it, or a list's rows' height
   unseen: boolean;                 // a layer is, and a page in it draws on
   fromX: f64;                      // where in the window the pointer took it

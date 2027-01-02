@@ -1856,6 +1856,76 @@ test "a list's selection holds the selected row's key, and setting the key selec
 }
 
 @thread(main)
+test "a list scrolls to the row the app selects, once both are there, and not to one the user picks" {
+  let log = new Log({ lines: Array<String>() });
+  const window = new RecordingWindow(log, 400, 0);
+  const rt = new Runtime(RuntimeOptions());
+  const names = rt.signal(Array<String>("a", "b", "c", "d"));
+  const selected = rt.signal<Option<String>>(Option.some("d"));
+  const content: View = List<String>({
+    items: move () => names.get(),
+    key: (in name: String): String => copy name,
+    row: (name: @thread(main) () => String): View => Text({ value: move () => name() }),
+    selection: selected,
+  });
+  let tree = mount(window, rt, in content, (): void => {});
+  const shows = Array<String>("show", "go");
+  // The one it starts with waits for the list to have a size.
+  expect(log.takeStarting(in shows)).toEqual("");
+  window.resize(400, 300);
+  tree.arrange();
+  expect(log.takeStarting(in shows)).toEqual("show 3 in 1");
+  // Once: the user can scroll away, and new items don't bring it back.
+  names.set(Array<String>("z", "a", "b", "c", "d"));
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in shows)).toEqual("");
+  // The user's pick, which an app may set again as it follows it.
+  window.pickRows(1, Array<RowSpan>(RowSpan({ at: 2, count: 1 })));
+  rt.flush();
+  tree.arrange();
+  selected.set(Option.some("b"));
+  rt.flush();
+  tree.arrange();
+  expect(keyOf(selected)).toEqual("b");
+  expect(log.takeStarting(in shows)).toEqual("");
+  // The app's, back to one the list has shown before.
+  selected.set(Option.some("d"));
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in shows)).toEqual("show 4 in 1");
+  // One whose item is on its way.
+  selected.set(Option.some("e"));
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in shows)).toEqual("");
+  names.set(Array<String>("a", "b", "c", "d", "e"));
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in shows)).toEqual("show 4 in 1");
+  // Another selection takes its place, by the app or by the user.
+  selected.set(Option.some("f"));
+  rt.flush();
+  tree.arrange();
+  selected.set(Option.some("a"));
+  rt.flush();
+  tree.arrange();
+  expect(log.takeStarting(in shows)).toEqual("show 0 in 1");
+  selected.set(Option.some("g"));
+  rt.flush();
+  tree.arrange();
+  window.pickRows(1, Array<RowSpan>(RowSpan({ at: 1, count: 1 })));
+  rt.flush();
+  tree.arrange();
+  names.set(Array<String>("a", "b", "c", "d", "e", "f", "g"));
+  rt.flush();
+  tree.arrange();
+  expect(keyOf(selected)).toEqual("b");
+  expect(log.takeStarting(in shows)).toEqual("");
+  tree.dispose();
+}
+
+@thread(main)
 test "a list's selections hold the keys of all the selected rows, in the rows' order, without the ones that go" {
   let log = new Log({ lines: Array<String>() });
   const window = new RecordingWindow(log, 400, 300);
@@ -1878,6 +1948,11 @@ test "a list's selections hold the keys of all the selected rows, in the rows' o
   rt.flush();
   expect(joined(selected)).toEqual("a d");
   expect(log.takeStarting(Array<String>("selection"))).toEqual("selection 1 = 0, 2\nselection 1 = 0, 2");
+  // The app's don't scroll it, as `selection` does.
+  selected.set(Array<String>("b"));
+  rt.flush();
+  tree.arrange();
+  expect(log.take()).toEqual("selection 1 = 1");
 }
 
 @thread(main)

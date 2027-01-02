@@ -4,7 +4,7 @@
 
 import math from "std/math";
 import names from "../shared/names.h";
-import { LinuxRow, LinuxView, desk, hush, picked, tell, tellNumber, viewAt } from "./desk.zs";
+import { LinuxRow, LinuxView, desk, hush, picked, tell, tellNumber, viewAt, viewOf } from "./desk.zs";
 import gnome from "./gnome.h";
 import { canvas, whole } from "./windows.zs";
 
@@ -175,6 +175,47 @@ export function zapp_row_go(window: i32, view: i32, row: i32, above: i32): void 
     }
     none => {}
   }
+}
+
+// GTK shows next to nothing of a list told to scroll before it has a size, so
+// this waits for one. It also guesses the height of a row it hasn't shown: the
+// row is made in the first frame, has its height in the second, and is where it
+// belongs after the third.
+export function zapp_row_show(window: i32, view: i32, row: i32): void {
+  match (viewAt(window, view)) {
+    some(list) => {
+      let own = list;
+      const shows = own.shows > 0;
+      own.shows = 3;
+      if (!shows) const ticking = gnome.gtk_widget_add_tick_callback(own.inner, move (self, clock) => showSelected(window, view) ? 1 : 0);
+    }
+    none => {}
+  }
+}
+
+// Whether it has more to do at the next frame.
+function showSelected(window: i32, view: i32): boolean {
+  match (viewAt(window, view)) {
+    some(list) => {
+      let own = list;
+      let about: gnome.graphene_rect_t;
+      if (gnome.gtk_widget_compute_bounds(own.inner, own.inner, out about) == 0 || about.size.height <= 0) return true;
+      own.shows = own.shows - 1;
+      const rows = modelOf(in own);
+      if (rows == null) return false;
+      const at = gnome.gtk_single_selection_get_selected(rows);
+      // In a list that has the keyboard, the arrow keys go on from the row. A control in a row keeps it.
+      if (at != gnome.GTK_INVALID_LIST_POSITION()) scrollTo(in own, at, viewOf(window) == view ? gnome.GTK_LIST_SCROLL_FOCUS : gnome.GTK_LIST_SCROLL_NONE);
+      return own.shows > 0;
+    }
+    none => return false;
+  }
+}
+
+// As little as it takes.
+function scrollTo(in list: LinuxView, row: u32, how: gnome.GtkListScrollFlags): void {
+  if (list.kind == names.ZAPP_TABLE) gnome.gtk_column_view_scroll_to(list.inner, row, null, how, null);
+  else gnome.gtk_list_view_scroll_to(list.inner, row, how, null);
 }
 
 function setUp(window: i32, list: i32, column: i32, item: gnome.GObject): void {
@@ -425,10 +466,7 @@ internal function changeRows(window: i32, view: i32, at: i32, removed: i32, adde
         some(model) => {
           hush(1);
           gnome.gtk_string_list_splice_same(model, u32(at), u32(removed), "", u32(added));
-          if (at == 0 && added > 0 && isAtTop(in list)) {
-            if (list.kind == names.ZAPP_TABLE) gnome.gtk_column_view_scroll_to(list.inner, 0, null, gnome.GTK_LIST_SCROLL_NONE, null);
-            else gnome.gtk_list_view_scroll_to(list.inner, 0, gnome.GTK_LIST_SCROLL_NONE, null);
-          }
+          if (at == 0 && added > 0 && isAtTop(in list)) scrollTo(in list, 0, gnome.GTK_LIST_SCROLL_NONE);
           hush(-1);
         }
         none => {}

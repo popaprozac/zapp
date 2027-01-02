@@ -2113,6 +2113,14 @@ export class SharedWindow implements NativeWindow {
     }
   }
 
+  function scrollToRow(list: ViewId, index: usize): void {
+    const found = this.views[list.index].list;
+    match (found) {
+      some(all) => native.zapp_row_show(this.window, i32(all.view), i32(index));
+      none => {}
+    }
+  }
+
   function isListFocused(list: ViewId): boolean {
     const found = this.views[list.index].list;
     match (found) {

@@ -243,6 +243,8 @@ static HRESULT win_control_event(void *self, void *sender, void *details) {
   }
   if (h->kind == WIN_LOADED) {
     if (w->wants == h->view) zapp_focus(w->number, h->view, 1);
+    win_view *v = win_at(w, h->view);
+    if (v && v->shows) PostMessageW(w->handle, WM_APP, 8, h->view);
     return S_OK;
   }
   if (h->kind == WIN_LEFT) {   // Tab went past the last control, or Shift+Tab the first
