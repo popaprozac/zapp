@@ -1,9 +1,9 @@
 // Zapp's fonts as AppKit fonts. A text style is AppKit's font for that role.
 
-import console from "std/console";
 import { thread } from "std/thread";
 import CoreText from "CoreText/CoreText.h";
 import WebKit from "WebKit/WebKit.h";
+import console from "../console.zs";
 import { CustomFont, Font, FontWeight, SystemFont, TextStyle } from "../host.zs";
 import { bundleResources } from "./page.zs";
 

@@ -5,7 +5,7 @@ import { OneshotSender } from "std/channel";
 import fs from "std/fs";
 import { thread } from "std/thread";
 import { ClipboardError, Folder, MessageOptions, Notification, NotificationPermission, OpenDialogOptions, PagePopup, Platform, SaveDialogOptions, SecretError, ShellError, UpdateError, UpdateFile, UpdateSource, WebEvent, WebRequest, WebTask } from "../platform.zs";
-import { popUpPageMenu } from "./menu.zs";
+import { appName as bundleName, popUpPageMenu } from "./menu.zs";
 import { permission as notificationsAllowed, post as postToCenter, remove as removeFromCenter, requestPermission as askToNotify } from "./notification.zs";
 import { clear as clearText, readFiles, readImage, readText, writeFiles, writeImage, writeText } from "./clipboard.zs";
 import { message as alert, openDirectory as pickDirectory, openFile as pickFile, openFiles as pickFiles, saveFile as pickSave } from "./dialog.zs";
@@ -149,6 +149,10 @@ export struct MacPlatform implements Platform {
 
   async function deleteSecret(move this, name: String): void throws SecretError {
     try await dropSecret(name);
+  }
+
+  function appName(): String {
+    return bundleName();
   }
 
   function appVersion(): String {

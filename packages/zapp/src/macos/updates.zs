@@ -4,7 +4,6 @@
 
 import { TaskScope } from "std/async";
 import { Channel } from "std/channel";
-import console from "std/console";
 import fs from "std/fs";
 import { thread } from "std/thread";
 import { delay } from "std/time";
@@ -14,6 +13,7 @@ import compression from "compression.h";
 import stat from "sys/stat.h";
 import stdio from "sys/stdio.h";
 import xattr from "sys/xattr.h";
+import console from "../console.zs";
 import { applyPatch } from "../patch.zs";
 import { UpdateError, UpdateFile, UpdateSource } from "../platform.zs";
 import { hearCopies } from "./given.zs";

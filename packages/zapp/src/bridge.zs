@@ -12,12 +12,19 @@ import json from "std/json";
 import { thread } from "std/thread";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Signal } from "signals";
 import { base64, fromBase64 } from "./base64.zs";
+import console from "./console.zs";
 import { appOrigin } from "./navigation.zs";
+import { answered, began, handled } from "./trace.zs";
 
 // Larger page messages are refused; big data goes through onRequest, or
 // commands that read files natively. At ~3.6 ns per byte, 8 MiB decodes in
 // about 30 ms on main.
 const INBOUND_LIMIT: usize = 8388608;
+
+// The rest of the document-start script (see snapshot): what a page's console
+// module calls, and what it doesn't catch itself. A rejection knows its place
+// only from its stack, which each engine writes its own way.
+internal const PAGE_LOG: String = "log(level,text){webkit.messageHandlers.zapp.postMessage(JSON.stringify({kind:\"log\",name:level})+\"\\n\"+JSON.stringify({value:text}))}};addEventListener(\"error\",e=>__zapp.log(\"uncaught\",(e.error?String(e.error):e.message)+(e.filename?\" (\"+e.filename+\":\"+e.lineno+\":\"+e.colno+\")\":\"\")));addEventListener(\"unhandledrejection\",e=>{const at=/[^\\s(@]+:\\d+:\\d+/.exec(e.reason?.stack);__zapp.log(\"uncaught\",String(e.reason)+(at?\" (\"+at[0]+\")\":\"\"))})}";
 
 // Every signal value and command input or result travels in this envelope,
 // because the derived codecs take only a struct at the top level.
@@ -286,11 +293,15 @@ export class Reply {
   private session: Weak<BridgeSession>;
   private id: i32;
   private from: PageDocument;
+  private name: String;            // the command's, and when the page called it
+  private since: i64;
 
-  internal constructor(session: Weak<BridgeSession>, id: i32, from: PageDocument) {
+  internal constructor(session: Weak<BridgeSession>, id: i32, from: PageDocument, in name: String) {
     this.session = session;
     this.id = id;
     this.from = from;
+    this.name = copy name;
+    this.since = began();
   }
 
   // The one that made the call.
@@ -304,7 +315,8 @@ export class Reply {
     match (upgraded) {
       success(session) => {
         let live = session;
-        live.answer(this.id, this.from, in result);
+        const name = copy this.name;
+        live.answer(this.id, this.from, in result, in name, this.since);
       }
       failure(error) => {}
     }
@@ -522,8 +534,8 @@ export function isEmpty(in bridge: Bridge): boolean {
 }
 
 struct Header {
-  kind: String;                    // hello, set, call, cancel, post
-  name: String = "";
+  kind: String;                    // hello, set, call, cancel, post, log
+  name: String = "";               // log: the level
   seq: i32 = 0;                    // set: the page's write number, acked in the patch
   id: i32 = 0;                     // call: echoed in the result; cancel: the call
 }
@@ -653,7 +665,8 @@ export class BridgeSession {
   // so the page reads them synchronously at load. The client replaces `b`;
   // until then batches are dropped, and its hello asks for every value again.
   // Only the page it's for gets it: WebView2 runs it in every frame, and the
-  // page can go to another site.
+  // page can go to another site. An error the page doesn't catch goes to the
+  // app's log from here, so one before the page's first script does too.
   function snapshot(): String {
     let signals = "";
     let index: usize = 0;
@@ -682,7 +695,7 @@ export class BridgeSession {
       index = index + 1;
     }
     const shape = `{"name":${quote(copy this.name)},"signals":{${signals}},"commands":[${commands}],"channels":{${channels}}}`;
-    return `if(self===top&&location.origin===${quote(copy this.home)})globalThis.__zapp={bridge:${shape},b(batch){}};`;
+    return `if(self===top&&location.origin===${quote(copy this.home)}){globalThis.__zapp={bridge:${shape},b(batch){},${PAGE_LOG}`;
   }
 
   // A page message: a header line, then the body.
@@ -736,7 +749,7 @@ export class BridgeSession {
     match (decoded) {
       success(header) => {
         if (header.kind == "call") {
-          const reply = new Reply(weak this, header.id, this.document);
+          const reply = new Reply(weak this, header.id, this.document, in header.name);
           this.receiving = true;
           reply.send(bridgeFailure("too-large", `the input of ${header.name} is ${reason}`));
           this.receiving = false;
@@ -873,7 +886,29 @@ export class BridgeSession {
       this.post(in header.name, in body);
       return;
     }
+    if (header.kind == "log") {
+      this.print(in header.name, in body);
+      return;
+    }
     this.report(`unknown message kind ${header.kind}`);
+  }
+
+  // A line for the app's log, and for an uncaught error which page it's from.
+  private function print(in level: String, in body: String): void {
+    const decoded = attempt json.decode<Wire<String>>(in body);
+    const text = match (decoded) {
+      success(wire) => copy wire.value;
+      failure(problem) => `a page's line that couldn't be read: ${problem.message}`;
+    };
+    if (level == "uncaught") {
+      console.error(`Uncaught in the page ${quote(copy this.name)}: ${text}`);
+    } else if (level == "error") {
+      console.error(text);
+    } else if (level == "warn") {
+      console.warn(text);
+    } else {
+      console.log(text);
+    }
   }
 
   // The patch acks `seq` with the signal's value after the flush, changed or
@@ -917,7 +952,7 @@ export class BridgeSession {
     while (index < this.commands.length && this.commands[index].name != name) {
       index = index + 1;
     }
-    const reply = new Reply(weak this, id, this.document);
+    const reply = new Reply(weak this, id, this.document, in name);
     if (index == this.commands.length) {
       reply.send(bridgeFailure("unknown", `no command ${name}`));
     } else {
@@ -925,7 +960,9 @@ export class BridgeSession {
       const caller = copy this.caller;
       this.calling = id;
       this.answeredAtOnce = false;
+      const from = began();
       const started = call(in caller, in body, this.tasks, reply);
+      handled(in name, from);
       this.calling = 0;
       match (started) {
         some(control) => {
@@ -963,10 +1000,14 @@ export class BridgeSession {
   // A call's result, now or from a task; a late one settles to be sent.
   // One for a document that's gone has no one to hear it: the next one numbers
   // its calls from 1 too.
-  internal function answer(inout this, id: i32, document: PageDocument, in result: String): void {
+  internal function answer(inout this, id: i32, document: PageDocument, in result: String, in name: String, since: i64): void {
     if (this.closed || document != this.document) return;
-    if (id == this.calling) this.answeredAtOnce = true;
-    else this.forget(id);
+    if (id == this.calling) {
+      this.answeredAtOnce = true;
+    } else {
+      this.forget(id);
+      answered(in name, since);
+    }
     const item = `{"id":${id},"result":${result}}`;
     this.results = this.results == "" ? item : `${this.results},${item}`;
     if (this.receiving) return;

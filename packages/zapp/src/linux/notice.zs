@@ -1,7 +1,7 @@
 // What the desktop takes over D-Bus: a notification, in GVariant's text, and
 // the app's name. Plain values, no GNOME calls.
 
-import console from "std/console";
+import console from "../console.zs";
 import { Notification } from "../platform.zs";
 import { partName } from "../shared/notice.zs";
 

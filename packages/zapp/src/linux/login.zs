@@ -4,8 +4,8 @@
 // it again.
 
 import { build } from "std/build";
-import console from "std/console";
 import fs from "std/fs";
+import console from "../console.zs";
 import { AT_LOGIN } from "../shared/login.zs";
 import { appIcon, appId, executable, zapp_app_name } from "./app.zs";
 import gnome from "./gnome.h";

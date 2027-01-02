@@ -46,7 +46,10 @@ State that several windows or deep views share goes in a module-level
 | `zapp/secrets` | `saveSecret`, `readSecret` and `deleteSecret` (with `SecretError`): passwords and tokens, in the Mac's keychain, a file Windows encrypts, or the Linux desktop's keyring |
 | `zapp/private` | `allowSeeThroughPages`: turns on a private API, which Zapp leaves out otherwise; the architecture notes list each one and its risks |
 | `zapp/login` | `openAtLogin` (a signal for whether the system opens the app when the user logs in) |
-| `zapp/files` | `dataFolder`, `cacheFolder`, `logFolder` and `resourceFolder`: the app's own; `homeFolder`, `desktopFolder`, `documentsFolder` and `downloadsFolder`: the user's; `addRecentFile`, `recentFiles` and `clearRecentFiles`: the files `MenuItem.recentFiles` and the system list |
+| `zapp/files` | `dataFolder`, `cacheFolder`, `logFolder` and `resourceFolder`: the app's own; `logFile`, its log; `homeFolder`, `desktopFolder`, `documentsFolder` and `downloadsFolder`: the user's; `addRecentFile`, `recentFiles` and `clearRecentFiles`: the files `MenuItem.recentFiles` and the system list |
+| `zapp/console` | `log`, `warn` and `error`, as `console.log(text)`: in the terminal, or in the app's log when it wasn't started in one |
+| `zapp/crash` | `lastCrash`: the `Crash` that ended the app's last run, with its stack and a report to send |
+| `zapp/trace` | `measure`: how long something took, in the record `zapp dev --trace` makes |
 | `zapp/notification` | `notify` (with `Notification` and its `NotificationAction` buttons, which can take typed text), `removeNotification`, `permission`, and `requestPermission`, for the notification center; clicks and buttons go to `app.onNotificationClick` as a `NotificationClick` |
 | `zapp/updates` | `checkForUpdate` (which finds an `Update`), `downloadUpdate`, `updateProgress`, `updateReady` and `installUpdate` (with `UpdateError`): the app replaces itself with a newer version `zapp package` made |
 

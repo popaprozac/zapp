@@ -3,9 +3,9 @@
 // holds those numbers and not the view, so nothing keeps itself alive.
 @thread(main);
 
-import console from "std/console";
 import { Once, OnceLifetime } from "std/sync";
 import { TextBuffer } from "std/text";
+import console from "../console.zs";
 import { PageMatches } from "../host.zs";
 import names from "../shared/names.h";
 import gnome from "./gnome.h";

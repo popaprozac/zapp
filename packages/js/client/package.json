@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./clipboard": "./src/clipboard.ts",
+    "./console": "./src/console.ts",
     "./dialog": "./src/dialog.ts",
     "./menu": "./src/menu.ts",
     "./notification": "./src/notification.ts",

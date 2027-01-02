@@ -13,6 +13,8 @@
       "./bridge": "src/bridge.zs",
       "./clipboard": "src/clipboard.zs",
       "./components": "src/components.zs",
+      "./console": "src/console.zs",
+      "./crash": "src/crash.zs",
       "./dialog": "src/dialog.zs",
       "./files": "src/files.zs",
       "./grants": "src/grants.zs",
@@ -23,6 +25,7 @@
       "./screen": "src/screen.zs",
       "./secrets": "src/secrets.zs",
       "./shell": "src/shell.zs",
+      "./trace": "src/trace.zs",
       "./updates": "src/updates.zs",
       "./window": "src/window.zs"
     },

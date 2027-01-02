@@ -2,10 +2,10 @@
 // Items, by its name and icon, and the user can turn it off there.
 
 import { build } from "std/build";
-import console from "std/console";
 import { thread } from "std/thread";
 import AppKit from "AppKit/AppKit.h";
 import Service from "ServiceManagement/ServiceManagement.h";
+import console from "../console.zs";
 
 // Four letters each, in Apple events: keyAEPropData and keyAELaunchedAsLogInItem.
 const ABOUT: u32 = 1886545012;      // "prdt"

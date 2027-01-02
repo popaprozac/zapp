@@ -1,6 +1,6 @@
 // The name in the icon theme each of Zapp's icons is.
 
-import console from "std/console";
+import console from "../console.zs";
 import { ImageSource } from "../host.zs";
 import { Icon } from "../icon.zs";
 import { onDesktop } from "./app.zs";

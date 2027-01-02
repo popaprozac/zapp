@@ -1,7 +1,7 @@
 // The user's languages and region, as Settings lists them. Windows shows itself
 // in the first one only after they sign in again; an app needn't wait.
 
-import console from "std/console";
+import console from "../console.zs";
 import { Locale } from "../host.zs";
 import windows from "./languages.h";
 

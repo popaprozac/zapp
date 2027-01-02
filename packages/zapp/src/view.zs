@@ -4,7 +4,6 @@
 
 import { build } from "std/build";
 import { Channel, OneshotSender } from "std/channel";
-import console from "std/console";
 import { Map } from "std/collections";
 import math from "std/math";
 import { thread } from "std/thread";
@@ -12,6 +11,7 @@ import { Align, Insets, Length, Measure, Node, Proposal, Size, Stack as Directio
 import { BoundaryKind, NotReady, Runtime, Signal, Status } from "signals";
 import { Attributes, withAttributes } from "./attributes.zs";
 import { Bridge, BridgeSession, Caller, isEmpty } from "./bridge.zs";
+import console from "./console.zs";
 import { Animation, Border, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Enter, Font, FontWeight, ImageScaling, ImageSource, Interaction, KeyPress, PageAction, PageFind, PageMatches, PageSpec, drawnScript, PointerStep, PopoverEdge, PressableRole, Rgb, RowChange, RowColumn, RowMove, RowSelection, RowSpan, ScriptAnswer, Shadow, SystemFont, TextAlign, TextStyle, TreePlace, ViewId, WebStorage } from "./host.zs";
 import { Cookie, CookieAnswer, CookieError, CookieStep, refusedAddress, refusedCookie } from "./cookies.zs";
 import { Searches, giveUp, search } from "./find.zs";
@@ -23,6 +23,7 @@ import { PageRequest, PageResponse } from "./requests.zs";
 import { Mounted, Presentation, PressMenu, Slide, View, WindowTree } from "./mount.zs";
 import { inkOn } from "./theme.zs";
 import { Icon, Symbol } from "./icon.zs";
+import { answered, began, handled } from "./trace.zs";
 
 // Children left to right.
 @thread(main)
@@ -1216,7 +1217,9 @@ struct Rows<T> {
         opened = Option.some(move (index: usize): void => {
           if (index >= pressed.items.length || pressed.places[index].title) return;
           const name = copy pressed.names[index];
+          const from = began();
           run(in name);
+          handled("onOpen", from);
           settles();
         });
       }
@@ -2338,7 +2341,9 @@ function platformButton(inout tree: WindowTree, parent: ViewId, in button: Butto
   const menu = new PressMenu(weak tree, button.menu);
   const opens = menu;
   const control = tree.native.addButton(parent, move (): void => {
+    const from = began();
     press();
+    handled("onPress", from);
     settle();
     opens.open();
   });
@@ -2560,7 +2565,9 @@ export struct Pressable implements View {
     const opens = menu;
     const pressable = tree.native.addPressable(parent, role, move (): void => {
       if (pressing.dragging()) return;
+      const from = began();
       press();
+      handled("onPress", from);
       settle();
       opens.open();
     }, move (interaction: Interaction): void => {
@@ -2710,7 +2717,9 @@ export struct DropTarget implements View {
     const target = tree.native.addDropTarget(parent, move (over: boolean): void => {
       if (reported.apply(over)) settles();
     }, move (paths: Array<String>): void => {
+      const from = began();
       drop(paths);
+      handled("onDrop", from);
       settle();
     });
     tree.bindTooltip(target, this.tooltip);
@@ -3658,8 +3667,11 @@ export struct WebView implements View {
     const onLoad = this.onLoad;
     const entry = isSite(in this) ? "the web site" : copy this.entry;
     const seen = loads;
+    const opened = began();
+    const asked = copy entry;
     tree.native.setPageLoads(page, move (): void => {
       let now = seen;
+      if (!now.once && opened != 0) answered(`load ${asked}`, opened);
       now.once = true;
       match (onLoad) {
         some(run) => {
@@ -3668,7 +3680,9 @@ export struct WebView implements View {
           match (upgraded) {
             success(window) => window.native.evaluateScript(page, in script, move (answer: ScriptAnswer): void => {
               if (now.gone) return;   // whatever it answers, the page has loaded
+              const from = began();
               run();
+              handled("onLoad", from);
               settle();
             });
             failure(error) => {}

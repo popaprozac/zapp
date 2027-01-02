@@ -107,6 +107,17 @@ test("what follows zapp dev -- is the app's arguments, on every platform", async
   await run("win32");
 });
 
+test("with trace, the app is told where to write where its time goes", async () => {
+  app("bun server.ts", `echo "$ZAPP_TRACE"; exit 0`);
+  const run = async (trace?: boolean) => {
+    const lines: string[] = [];
+    await dev(folder, { trace, lsregister: lsregister(), codesign: codesign(), log: (line) => lines.push(line) });
+    return lines.filter((line) => line.startsWith("[app]"));
+  };
+  expect(await run(true)).toEqual([`[app] ${join(folder, "trace.json")}`]);
+  expect(await run()).toEqual(["[app] "]);
+});
+
 test("Ctrl-C lets the bundle go too", async () => {
   app("bun server.ts", "echo up; sleep 20");
   const script = `import { dev } from ${JSON.stringify(join(import.meta.dir, "../src/dev.ts"))};

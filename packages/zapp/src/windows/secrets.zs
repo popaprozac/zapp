@@ -2,8 +2,8 @@
 // this user. Not in Credential Manager, which takes 2560 bytes at most: a
 // sign-in token can be longer.
 
-import console from "std/console";
 import fs from "std/fs";
+import console from "../console.zs";
 import { SecretError } from "../platform.zs";
 import { bytesOf, deleteSecretFile, readSecretFile, textIn, writeSecretFile } from "../secretfiles.zs";
 import win from "./secrets.h";

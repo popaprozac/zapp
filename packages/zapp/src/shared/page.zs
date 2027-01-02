@@ -2,10 +2,10 @@
 // messages.
 
 import { build } from "std/build";
-import console from "std/console";
 import { target } from "std/target";
 import { thread } from "std/thread";
 import { BridgeSession } from "../bridge.zs";
+import console from "../console.zs";
 import { devPageScript, devServer, forwardedAddress } from "../devserver.zs";
 import { Color, isClear, PageAction, PageSpec, Rgb, scriptAnswer, ScriptAnswer, scriptBody, startBody, WebStorage } from "../host.zs";
 import { bridgeOrigin, MoveTarget, originOf, PageMove, PageRules, PageStep } from "../navigation.zs";

@@ -12,6 +12,7 @@ import { recentMenu } from "../recent.zs";
 import { PageMenuItem, PagePopup } from "../platform.zs";
 import { showAbout } from "./about.zs";
 import { menuImage } from "./image.zs";
+import { began, handled } from "../trace.zs";
 
 // What the bar's items call back into, shared by every item's closure.
 @thread(main)
@@ -170,7 +171,9 @@ internal class NativeMenu {
     const state = new ItemState({ title: entry.title, enabled: entry.enabled, checked: entry.checked, visible: entry.visible, icon: entry.icon, tooltip: entry.tooltip, file: "" });
     const ready = state.apply(in native);   // title and state before the first validation
     this.connections.push(objc.connect(native, move (): void => {
+      const from = began();
       run();
+      handled("onSelect", from);
       hooks.selected();
     }, validate: move (in asked) => state.apply(in asked)));
     menu.addItem(native);

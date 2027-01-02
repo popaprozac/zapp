@@ -1,11 +1,11 @@
 // Zapp's images as AppKit views: an NSImageView inside a view that clips it,
 // so an image that fills its frame can overflow it.
 
-import console from "std/console";
 import math from "std/math";
 import { thread } from "std/thread";
 import WebKit from "WebKit/WebKit.h";
 import { Measure, Proposal, Size } from "layout";
+import console from "../console.zs";
 import { ImageScaling, ImageSource } from "../host.zs";
 import { iconName } from "./icons.zs";
 import { appFile } from "./font.zs";

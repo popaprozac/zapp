@@ -4,8 +4,8 @@
 // nothing behind it, it's see-through wherever its content paints nothing.
 @thread(main);
 
-import console from "std/console";
 import { Once, OnceLifetime, OnceState } from "std/sync";
+import console from "../console.zs";
 import names from "../shared/names.h";
 import win from "./behind.h";
 

@@ -3,7 +3,7 @@
 @thread(main);
 
 import { build } from "std/build";
-import console from "std/console";
+import console from "../console.zs";
 import { PageHeader, PageRequest, PageResponse, answerHeaders, requestFor, wholeMark } from "../requests.zs";
 import { zapp_folder } from "./app.zs";
 import { desk } from "./desk.zs";
