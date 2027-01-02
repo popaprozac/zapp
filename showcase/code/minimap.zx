@@ -1,0 +1,266 @@
+@thread(main);
+
+// The file in small, over the page at the right edge of the window, which a page
+// gets to late while the window grows. The page has the text and its colors: it
+// sends the bars, 64 lines at a time and only when they change, and where the text
+// is at each step. See web/minimap.ts, which draws the left of two sides itself.
+import math from "std/math";
+import { Signal } from "signals";
+import { Insets, Length, Size, Style } from "layout";
+import { Canvas, CanvasContext, Color, Enter, PointerEvent, Row, Show, View, signal } from "zapp";
+import { Bytes, Channel, Subscription } from "zapp/bridge";
+import { accent, call, comment, ink, keyword, lamp, number, paper, quiet, string, type } from "./look.zs";
+
+const block: i32 = 64;        // lines
+const width: f64 = 100;       // points, as all here
+const letters: f64 = 88;      // of a line, each 1 wide
+const pitch: f64 = 3;         // from a line to the next
+const bar: f64 = 2;           // a line's height
+const inset: f64 = 8;         // before the letters
+const found: usize = 8;      // the color of Find's matches: see `colors`
+
+// The bars of 64 lines: four bytes each, for its color, line, start and length.
+export struct Bars {
+  sheet: i32;     // a file as one side shows it
+  at: i32;
+  bars: Bytes;
+}
+
+// Where the text is, in the page's points.
+export struct Spread {
+  sheet: i32;
+  scroll: f64;
+  tall: f64;      // all of it
+  before: f64;    // the room over its first line
+  row: f64;       // a line's height
+  rows: i32;
+  cursor: i32;
+  ratio: f64;     // of the screen's pixels to a point
+}
+
+// Where the text has to go.
+export struct Glide {
+  top: f64;
+  smooth: boolean;
+}
+
+struct Rect {
+  x: f64;
+  y: f64;
+  width: f64;
+  height: f64;
+}
+
+struct Shape {
+  scale: f64;
+  most: f64;      // how far the text scrolls
+  tall: f64;      // the box
+  room: f64;      // for it to move
+  top: f64;
+  offset: f64;    // how far a long file has slid up
+}
+
+struct Press {
+  y: f64;
+  scroll: f64;
+  drags: boolean;
+}
+
+export class EdgeMap {
+  shows: Signal<boolean>;      // the page has a side there that's wide enough
+  spread: Signal<Spread>;
+  bars: Channel<Bars>;
+  glides: Channel<Glide>;
+  changed: Signal<i32>;        // each time there are other bars
+  hand: Signal<f64>;           // where a drag has the text; -1 without one
+  over: Signal<boolean>;       // the pointer is on the box
+  blocks: Array<Array<u8>>;
+  sheet: i32;
+  high: f64;                   // the canvas
+  press: Option<Press>;
+  hears: Option<Subscription>;
+
+  static function create(): EdgeMap {
+    let bars = new Channel<Bars>();
+    let map = new EdgeMap({
+      shows: signal(false), spread: signal(Spread({ sheet: 0, scroll: 0, tall: 0, before: 0, row: 21, rows: 0, cursor: 0, ratio: 2 })),
+      bars: bars, glides: new Channel<Glide>(), changed: signal(0), hand: signal(-1.0), over: signal(false),
+      blocks: Array<Array<u8>>(), sheet: 0, high: 0, press: Option.none, hears: Option.none,
+    });
+    map.hears = Option.some(bars.listen(move (in message: Bars): void => map.take(in message)));   // as long as the app runs
+    return map;
+  }
+
+  function take(in message: Bars): void {
+    let map = this;
+    if (message.sheet != map.sheet) {
+      map.sheet = message.sheet;
+      map.blocks = Array<Array<u8>>();
+    }
+    const at = usize(message.at);
+    while (map.blocks.length <= at) {
+      map.blocks.push(Array<u8>());
+    }
+    map.blocks[at] = message.bars.toArray();
+    map.changed.set(map.changed.peek() + 1);
+  }
+
+  function shape(in spread: Spread, hand: f64): Shape {
+    const scale = pitch / spread.row;
+    const most = larger(0, spread.tall - this.high);
+    const scroll = smaller(larger(hand < 0 ? spread.scroll : hand, 0), most);
+    const tall = this.high * scale;
+    const room = smaller(most * scale, this.high - tall);
+    const top = most > 0 ? scroll / most * room : 0.0;
+    return Shape({ scale, most, tall, room, top, offset: scroll * scale - top });
+  }
+
+  function draw(context: CanvasContext, size: Size): void {
+    let ctx = context;
+    let map = this;
+    map.high = f64(size.height);
+    ctx.fillStyle = paper();
+    ctx.fillRect(0, 0, size.width, size.height);
+    const spread = map.spread.get();
+    map.changed.get();
+    if (spread.sheet != map.sheet) return;
+    const shape = map.shape(in spread, map.hand.get());
+
+    ctx.fillStyle = ink();
+    ctx.globalAlpha = map.over.get() ? 0.13 : 0.07;
+    ctx.roundRect(0, math.toF32(shape.top), size.width, math.toF32(shape.tall), 6);
+    ctx.fill();
+
+    // All on whole pixels, and the lines move as one, or the bars blur and flicker.
+    const ratio = spread.ratio;
+    const start = spread.before * shape.scale;
+    const slid = snap(shape.offset, ratio);
+    const high = math.floor(bar * ratio) / ratio;
+    ctx.fillStyle = accent();
+    ctx.globalAlpha = 0.22;
+    ctx.fillRect(math.toF32(inset), math.toF32(snap(start + f64(spread.cursor) * pitch, ratio) - slid), math.toF32(letters), math.toF32(pitch));
+
+    const colors = Array<Color>(ink(), quiet(), keyword(), string(), number(), type(), call(), comment(), lamp());
+    const first = larger(0, math.floor((shape.offset - start) / pitch));
+    const last = smaller((shape.offset + map.high - start) / pitch, f64(spread.rows) - 1);   // after the file's end there may be bars from when it was longer
+    // One shape for each color, in the box and outside it: a fill is far more than a rectangle in it.
+    let shapes = Array<Array<Rect>>();
+    for (const color of colors) {
+      shapes.push(Array<Rect>());
+      shapes.push(Array<Rect>());
+    }
+    let at = usize(first) / usize(block);
+    while (at < map.blocks.length && f64(at) * f64(block) <= last) {
+      const bytes = map.blocks[at].length;
+      let i: usize = 0;
+      while (i + 3 < bytes) {
+        const which = usize(map.blocks[at][i]);
+        const line = f64(at) * f64(block) + f64(map.blocks[at][i + 1]);
+        const begins = f64(map.blocks[at][i + 2]);
+        const ends = begins + f64(map.blocks[at][i + 3]);
+        i = i + 4;
+        if (line < first || line > last || which >= colors.length) continue;
+        const middle = start + (line + 0.5) * pitch - shape.offset;
+        const near: usize = which == found || (middle >= shape.top && middle < shape.top + shape.tall) ? 0 : 1;
+        const x = snap(begins, ratio);
+        shapes[which * 2 + near].push(Rect({ x: inset + x, y: snap(start + line * pitch, ratio) - slid, width: snap(ends, ratio) - x, height: which == found ? pitch : high }));
+      }
+      at = at + 1;
+    }
+    let group: usize = 0;
+    for (const all of shapes) {
+      const which = group / 2;
+      const near = group % 2 == 0;
+      group = group + 1;
+      if (all.length == 0) continue;
+      ctx.beginPath();
+      for (const one of all) {
+        ctx.rect(math.toF32(one.x), math.toF32(one.y), math.toF32(one.width), math.toF32(one.height));
+      }
+      ctx.fillStyle = copy colors[which];
+      ctx.globalAlpha = which == found ? 1 : near ? 0.95 : 0.5;
+      ctx.fill();
+    }
+  }
+
+  // On the box, it's dragged. Elsewhere the text glides there, and a drag goes on from that.
+  function down(event: PointerEvent): void {
+    if (event.button != 0) return;
+    let map = this;
+    const spread = map.spread.peek();
+    const shape = map.shape(in spread, -1);
+    const y = f64(event.y);
+    const drags = y >= shape.top && y < shape.top + shape.tall;
+    let scroll = spread.scroll;
+    if (!drags) {
+      const end = spread.before + f64(spread.rows) * spread.row;
+      const there = smaller((y + shape.offset) / shape.scale, end);
+      scroll = smaller(larger(there - map.high / 2, 0), shape.most);
+      map.glides.post(Glide({ top: scroll, smooth: true }));
+    }
+    map.press = Option.some(Press({ y, scroll, drags }));
+  }
+
+  function move(event: PointerEvent): void {
+    let map = this;
+    const spread = map.spread.peek();
+    const shape = map.shape(in spread, map.hand.peek());
+    const y = f64(event.y);
+    map.over.set(event.x >= 0 && f64(event.x) < width && y >= shape.top && y < shape.top + shape.tall);
+    match (map.press) {
+      some(press) => {
+        const moved = y - press.y;
+        if (!press.drags && moved < 4 && moved > -4) return;   // still a click
+        map.press = Option.some(Press({ y: press.y, scroll: press.scroll, drags: true }));
+        if (shape.room <= 0) return;
+        const scroll = smaller(larger(press.scroll + moved / shape.room * shape.most, 0), shape.most);
+        map.hand.set(scroll);   // the box is at the pointer before the page says so
+        map.glides.post(Glide({ top: scroll, smooth: false }));
+      }
+      none => {}
+    }
+  }
+
+  function up(event: PointerEvent): void {
+    let map = this;
+    map.press = Option.none;
+    map.hand.set(-1);
+  }
+}
+
+function smaller(a: f64, b: f64): f64 {
+  return a < b ? a : b;
+}
+
+function larger(a: f64, b: f64): f64 {
+  return a > b ? a : b;
+}
+
+function snap(value: f64, ratio: f64): f64 {
+  return math.floor(value * ratio + 0.5) / ratio;
+}
+
+export struct MinimapProps {
+  map: EdgeMap;
+  on: Signal<boolean>;
+}
+
+// It's as wide as it looks: a view takes the clicks of all it covers, and the
+// page's text is under this one.
+export function Minimap(props: MinimapProps): View {
+  const { map, on } = move props;
+  return (
+    <Show when={on.get() && map.shows.get()} enter={{ opacity: 0 }}>
+      <Row style={{ height: Length.grow(1), padding: Insets({ top: 1 }) }}>
+        <Canvas
+          width={Length.fixed(100)} height={Length.grow(1)}
+          draw={(ctx, size) => map.draw(ctx, size)}
+          onPointerDown={(event) => map.down(event)}
+          onPointerMove={(event) => map.move(event)}
+          onPointerUp={(event) => map.up(event)}
+          onPointerLeave={(event) => map.over.set(false)}
+        />
+      </Row>
+    </Show>
+  );
+}

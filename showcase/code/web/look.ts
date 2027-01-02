@@ -1,17 +1,32 @@
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, type TagStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
 const mono = "ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace";
 
 // The colors are CSS variables, so they follow light and dark by themselves.
+// The minimap has those of the text too.
+export const colored: readonly TagStyle[] = [
+  { tag: [tags.keyword, tags.modifier, tags.operatorKeyword, tags.self], color: "var(--keyword)" },
+  { tag: [tags.string, tags.regexp, tags.special(tags.string)], color: "var(--string)" },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: "var(--number)" },
+  { tag: [tags.typeName, tags.className, tags.namespace, tags.tagName, tags.heading], color: "var(--type)" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.attributeName], color: "var(--call)" },
+  { tag: [tags.operator, tags.punctuation, tags.bracket], color: "var(--quiet)" },
+  { tag: tags.comment, color: "var(--comment)", fontStyle: "italic" },
+  { tag: [tags.link, tags.url], color: "var(--call)" },
+  { tag: tags.monospace, color: "var(--string)" },
+  { tag: [tags.heading, tags.strong], fontWeight: "600" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+];
+
 export const look = [
   EditorView.theme({
     "&": { height: "100%", color: "var(--ink)", backgroundColor: "var(--paper)", fontSize: "13px" },
     "&.cm-focused": { outline: "none" },
     ".cm-scroller": { fontFamily: mono, lineHeight: "21px" },
     ".cm-content": { padding: "10px 0" },
-    ".cm-line": { padding: "0 16px 0 10px" },
+    ".cm-line": { padding: "0 40px 0 10px" },   // at its end a long line is clear of the minimap's fade
     ".cm-gutters": { backgroundColor: "var(--paper)", color: "color-mix(in srgb, var(--quiet) 65%, var(--paper))", border: "none" },
     // Room for four digits, so the text stays where it is when a new line is the 10th or the 100th.
     ".cm-lineNumbers .cm-gutterElement": { padding: "0 6px 0 10px", minWidth: "calc(4ch + 16px)" },
@@ -46,17 +61,5 @@ export const look = [
     ".cm-completionMatchedText": { color: "var(--accent)", fontWeight: "600", textDecoration: "none" },
     ".cm-completionDetail": { color: "var(--quiet)", fontStyle: "normal" },
   }),
-  syntaxHighlighting(HighlightStyle.define([
-    { tag: [tags.keyword, tags.modifier, tags.operatorKeyword, tags.self], color: "var(--keyword)" },
-    { tag: [tags.string, tags.regexp, tags.special(tags.string)], color: "var(--string)" },
-    { tag: [tags.number, tags.bool, tags.null, tags.atom], color: "var(--number)" },
-    { tag: [tags.typeName, tags.className, tags.namespace, tags.tagName, tags.heading], color: "var(--type)" },
-    { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.attributeName], color: "var(--call)" },
-    { tag: [tags.operator, tags.punctuation, tags.bracket], color: "var(--quiet)" },
-    { tag: tags.comment, color: "var(--comment)", fontStyle: "italic" },
-    { tag: [tags.link, tags.url], color: "var(--call)" },
-    { tag: tags.monospace, color: "var(--string)" },
-    { tag: [tags.heading, tags.strong], fontWeight: "600" },
-    { tag: tags.emphasis, fontStyle: "italic" },
-  ])),
+  syntaxHighlighting(HighlightStyle.define(colored)),
 ];

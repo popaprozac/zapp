@@ -9,7 +9,7 @@ import { Key, Menu, MenuEntry, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { Editors, trashName } from "./editors.zs";
 import { Kind, nameOf } from "./files.zs";
 
-export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
+export function menuBar(editors: Editors, sidebar: Signal<boolean>, minimap: Signal<boolean>): Menu {
   return Menu({ items: Array<MenuItem>(
     MenuItem.app,
     MenuItem.submenu({ title: "File", items: Array<MenuItem>(
@@ -144,6 +144,10 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
         title: move () => sidebar.get() ? "Hide Sidebar" : "Show Sidebar",
         shortcut: Shortcut({ key: Key.s, control: target.macos, option: !target.macos }),
         onSelect: move () => animate(() => sidebar.set(!sidebar.get())),
+      }),
+      MenuItem.item({
+        title: move () => minimap.get() ? "Hide Minimap" : "Show Minimap",
+        onSelect: move () => animate(() => minimap.set(!minimap.get())),
       }),
       MenuItem.item({
         title: move () => editors.sides.get().length > 1 ? "Show One Side" : "Side by Side",

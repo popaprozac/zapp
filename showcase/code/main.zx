@@ -19,13 +19,14 @@ import { FindBar } from "./findbar.zs";
 import { JumpCard } from "./jumpcard.zs";
 import { accent, frame, ink, paper, quiet, spring } from "./look.zs";
 import { commandsIn, menuBar } from "./menus.zs";
+import { EdgeMap, Minimap } from "./minimap.zs";
 import { EditorPage } from "./page.zs";
 import { Results, ResultsTitle, SearchFields } from "./results.zs";
 import { IconButton, SidebarButton, TabRow, UnsavedDot, widestSidebar } from "./tabs.zs";
 import { FolderTree, TreeTitle, folderMenu, sidebarTitle } from "./tree.zs";
 import { Welcome } from "./welcome.zs";
 
-function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
+function mainWindow(editors: Editors, sidebar: Signal<boolean>, minimap: Signal<boolean>, map: EdgeMap): Window {
   const fullscreen = signal(false);
   return (
     <Window
@@ -57,7 +58,10 @@ function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
             <ToastArea toasts={editors.toasts}>
               <TabRow editors={editors} sidebar={sidebar} fullscreen={fullscreen.get()} />
               <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.center, alignY: Align.end }} box={{ background: paper() }}>
-                <EditorPage editors={editors} />
+                <Overlay style={{ width: Length.grow(1), height: Length.grow(1), alignX: Align.end }}>
+                  <EditorPage editors={editors} minimap={minimap} map={map} />
+                  <Minimap map={map} on={minimap} />
+                </Overlay>
                 <FindBar editors={editors} />
                 {blank(editors)}
                 {cover(editors)}
@@ -286,12 +290,14 @@ function run(): i32 {
   const asks = sheetsOn(window);
   const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path), (path: String): void throws ShellError => { try trash(path); }, setting("folder", ""), setting("openFolders", Array<String>()), setting("tabs", Kept()), setting("divider", 0.5));
   const sidebar = setting("sidebar", true);
-  const menu = menuBar(editors, sidebar);
+  const minimap = setting("minimap", true);
+  const map = EdgeMap.create();
+  const menu = menuBar(editors, sidebar, minimap);
   editors.takeCommands(commandsIn(menu));
   app.menu(menu);
   app.onOpenFile(move (path: String): void => editors.open(Array<String>(path)));
   app.windows(Array<NamedWindow>(
-    NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(editors, sidebar), single: true, savePlacement: true })
+    NamedWindow({ name: "main", window: move (key: String): Window => mainWindow(editors, sidebar, minimap, map), single: true, savePlacement: true })
   ));
   openWindow("main");
   return app.run();   // until the window closes

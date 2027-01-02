@@ -24,6 +24,8 @@ sidebar and the page all follow the same state.
   side.
 - **Find and replace** in a bar over the text, also with regular expressions. It
   counts the matches and goes to the nearest one while you type.
+- **See the whole file** in the minimap at the right of the text, with each word in
+  its color. Click to go there, or drag the box. View > Hide Minimap turns it off.
 - **Search the folder** with the sidebar's second button. A click or Return on a
   match goes to it. Escape or the first button brings the tree back, and the search
   is still there the next time.
@@ -160,6 +162,36 @@ other commands for the text go to the page on the `orders` channel.
 CodeMirror takes 20 times as long to look for plain text as for a regular
 expression in a big file, so the page makes one of everything.
 
+## The minimap
+
+The minimap shows the file at a seventh of its size, with a bar for each word. It's
+native, in `minimap.zx`, so it stays at the window's edge while that's dragged, and
+its box stays at the pointer. The page has the text and its colors, so
+`web/minimap.ts` finds the bars there. It sends them on the `bars` channel, 64 lines
+at a time and only when they change, and where the text is in the `spread` signal. A
+click or a drag goes back on the `glides` channel.
+
+The left of two sides ends inside the page. There the page draws the same picture
+itself, as a part of what scrolls.
+
+- The lines on the screen are in full color, with a box around them. Find's matches
+  are orange, and the cursor's line has a tint.
+- A file that's longer than the pane even at that size slides along as it scrolls.
+- A fold is one line, as in the text.
+- CodeMirror finds the colors only near what shows. The minimap has it do the rest
+  once the file is open, 5 ms at a time: 30 ms in all for 10,000 lines. A file over
+  1 MB would take too much memory, so parts of it may be without color until they
+  have been on the screen.
+- A side narrower than 600 points has no minimap.
+- A `Canvas` makes a color again for each step that has one, so all bars of a color
+  are one step. That's seven times as fast as a step for each bar.
+- Every bar starts and ends on a whole pixel of the screen, or it would be a blur on
+  Windows at 125%.
+
+On an M4 Pro the app takes 0.9 ms for a picture of 2,100 bars. A file of 1,500 lines
+sends about 20 KB when it opens, and scrolling sends only what hasn't been near the
+screen.
+
 ## Searching the folder
 
 `scan` in `scan.zs` looks for plain text in every file, on four threads, and
@@ -260,6 +292,7 @@ screen, so it's ready when a file opens.
 | `findbar.zx` | The find bar. |
 | `tree.zx` | The folder's tree, its name field and its menus. |
 | `jumpcard.zx` | The list to go to a file or run a command. |
+| `minimap.zx` | The file in small, at the window's edge. |
 | `results.zx` | The search in the folder: its two fields, and what it found. |
 | `welcome.zx` | The first screen. |
 | `page.zx` | The page, and the bridge: all the page can reach. |
@@ -277,7 +310,7 @@ screen, so it's ready when a file opens.
 | `document.zs` | A file's text, and the changes made to it. |
 | `files.zs` | Reading and saving a file, reading a folder, and making and renaming what's in one. |
 | `look.zs` | The colors and the motion. |
-| `web/` | The page: `app.ts` has the editors, the divider and the bridge, `find.ts` the looking, `languages.ts` picks a file's language, `z.ts` colors Z, and `look.ts` is the theme. |
+| `web/` | The page: `app.ts` has the editors, the divider and the bridge, `find.ts` the looking, `minimap.ts` what the minimap shows, `languages.ts` picks a file's language, `z.ts` colors Z, and `look.ts` is the theme. |
 
 ## Run it
 
@@ -299,11 +332,12 @@ z test tests/find.test.zs
 z test tests/scan.test.zs
 z test tests/replace.test.zs
 z test tests/fit.test.zs
+z test tests/minimap.test.zs
 z test tests/folder.test.zs    # macOS only
 z test tests/search.test.zs    # macOS only
 z test tests/jump.test.zs      # macOS only
 z test tests/editors.test.zs   # macOS only
-bun run test                   # the colors of Z
+bun run test                   # the colors of Z, and the minimap's bars
 bun run check
 ```
 
