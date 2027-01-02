@@ -225,7 +225,7 @@ screen, so it's ready when a file opens.
 | File | What it is |
 |---|---|
 | `main.zx` | The window: the sidebar, the status row, and what's over the page. |
-| `tabs.zx` | The tabs of each side, and the button for a second one. |
+| `tabs.zx` | The tabs of each side, and the buttons for a second one and for the sidebar. |
 | `findbar.zx` | The find bar. |
 | `tree.zx` | The folder's tree, its name field and its menus. |
 | `jumpcard.zx` | The list to go to a file or run a command. |
@@ -274,4 +274,7 @@ bun run test                   # the colors of Z
 bun run check
 ```
 
-It has been tried only on macOS, on an Apple silicon Mac.
+It's made on macOS, on an Apple silicon Mac. It has also been tried on Windows 11
+and Ubuntu 26.04, in virtual machines on ARM. On Windows, what's over the page is
+hidden behind it for now: the first screen, the find bar and the list that
+Ctrl-P opens.
