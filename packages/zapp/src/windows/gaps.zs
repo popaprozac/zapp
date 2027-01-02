@@ -46,8 +46,8 @@ function putOver(window: i32): void {
 // shows of one that's too small, as the gap is see-through anyway.
 function cut(window: i32, still: boolean): void {
   const island = win.win_gaps_window(window);
-  const shape = win.CreateRectRgn(0, 0, ALL, ALL);
-  const before = win.CreateRectRgn(0, 0, ALL, ALL);
+  const shape = win.win_gaps_region(0, 0, ALL, ALL);
+  const before = win.win_gaps_region(0, 0, ALL, ALL);
   if (island == null || shape == null || before == null) return;
   if (win.win_gaps_whole(window) == 0) {
     const layers = layersOf(window);
@@ -90,5 +90,5 @@ function layersOf(window: i32): Array<Layer> {
 }
 
 function regionOf(part: Edges): win.HRGN | null {
-  return win.CreateRectRgn(part.left, part.top, part.right, part.bottom);
+  return win.win_gaps_region(part.left, part.top, part.right, part.bottom);
 }
