@@ -269,7 +269,8 @@ test "standard items have no target and send AppKit's actions" {
   expect(copy.target == null).toEqual(true);
   const close = item(in file, 0);
   expect(keyText(close)).toEqual("w");
-  expect(item(in app, 0).action == objc.action("orderFrontStandardAboutPanel:")).toEqual(true);
+  // About is Zapp's, as the panel also shows what zapp.json says of the app.
+  expect(item(in app, 0).target == null).toEqual(false);
   expect(item(in app, 4).action == objc.action("hide:")).toEqual(true);
   expect(item(in app, 5).action == objc.action("hideOtherApplications:")).toEqual(true);
   expect(item(in app, 6).action == objc.action("unhideAllApplications:")).toEqual(true);

@@ -24,7 +24,7 @@ export async function packageDeb(folder: string, options: PackageOptions): Promi
   const runtime = settings?.linux?.appImage ? (need("mksquashfs", "squashfs-tools"), await readRuntime(log)) : undefined;
 
   const app = await build(folder, options);
-  const { id, version, icon, urlSchemes, fileTypes } = settings!; // build stops without an app.id
+  const { id, version, description, author, homepage, icon, urlSchemes, fileTypes } = settings!; // build stops without an app.id
   const name = basename(app);
   const deb = join(folder, "build", `${name} ${version}.deb`);
   const image = join(folder, "build", `${name} ${version}.AppImage`);
@@ -60,9 +60,9 @@ export async function packageDeb(folder: string, options: PackageOptions): Promi
       `Package: ${id.toLowerCase()}
 Version: ${version}
 Architecture: ${process.arch === "x64" ? "amd64" : process.arch}
-Maintainer: ${shown}
+Maintainer: ${author ?? shown}
 Depends: ${await packagesFor(join(root, home, name), work, log)}
-Description: ${shown}
+${homepage ? `Homepage: ${homepage}\n` : ""}Description: ${description ?? shown}
 `,
     );
     // For every user of the computer, whatever this one's umask is.

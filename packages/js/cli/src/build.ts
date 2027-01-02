@@ -189,6 +189,9 @@ export type PlistApp = {
   id: string;
   name: string;
   version?: string;
+  description?: string;
+  homepage?: string;
+  copyright?: string;
   icon?: Icon;
   minimumVersion?: string;
   urlSchemes?: string[];
@@ -211,6 +214,9 @@ ${plist({
     CFBundlePackageType: "APPL",
     CFBundleShortVersionString: app.version,
     CFBundleVersion: app.version,
+    NSHumanReadableCopyright: app.copyright,
+    ZappDescription: app.description, // the About panel reads these two
+    ZappHomepage: app.homepage,
     CFBundleIconFile: app.icon?.file,
     CFBundleIconName: app.icon?.layered,
     LSMinimumSystemVersion: app.minimumVersion,

@@ -44,7 +44,13 @@ export trait Host {
   // asks the app to quit (the Dock's Quit, logging out). The app calls
   // `answer` once, at once or later, with whether to quit; the system waits
   // for it. The app's own Quit goes through App.quit, not `quitting`.
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void;
+  // `ending` is the last it hears when the system then ends it, which another
+  // app's no can still stop, or ends it without asking.
+  // `given` has what the app was started with, in which folder, when that isn't
+  // only links and files: at launch once it handles events, and when it's
+  // started again while it runs. It answers whether the app took them. If not,
+  // the links and files among them open, or with none the app is asked for again.
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void, ending: @thread(main) () => void, given: @thread(main) (in arguments: Array<String>, in folder: String) => boolean): void;
   // The app's icon in the menu bar, shown until its remove(). `clicked` runs
   // on a click on it, with whether it was a secondary click (the right
   // button, or Control and a click), except while its menu opens on any
@@ -84,8 +90,8 @@ export trait Host {
   // where the user said no in the system's settings, opens those instead.
   function opensAtLogin(): Option<boolean>;
   function setOpensAtLogin(on: boolean): void;
-  // Before run(), after listenApp: whether the system started the app for that.
-  function startedAtLogin(): boolean;
+  // Before run(), after listenApp: what started the app.
+  function startedBy(): StartedBy;
   function isActive(): boolean;          // the app is in front
   function appearance(): Appearance;
   function screens(): Array<Screen>;     // the primary one first
@@ -102,6 +108,15 @@ export trait Host {
   function setAccent(inout this, in accent: Option<Accent>): boolean;
   function cornerRadius(): f32;          // a card's, on this system
   function announce(in message: String): void;   // has a screen reader say it, once it's done speaking
+}
+
+// What started the app, for App's startedBy().
+export enum StartedBy {
+  user,           // its icon, a terminal, and what's none of these, as a restart or an update
+  login,          // the user logged in, and openAtLogin() is on
+  link,           // one with a scheme of the app's, which onOpenURL gets
+  file,           // one or more, which onOpenFile gets
+  notification,   // a click on one of the app's, which onNotificationClick gets
 }
 
 // The user's languages, best first, as web pages name them ("fr-CA"), and none

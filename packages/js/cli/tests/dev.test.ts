@@ -89,6 +89,24 @@ test("the app runs from build/dev/<name>.app, whose Info.plist is zapp.json's an
   expect(readFileSync(join(folder, "registered"), "utf8")).toBe(`-f ${bundle}\n-u ${bundle}\n`);
 });
 
+test("what follows zapp dev -- is the app's arguments, on every platform", async () => {
+  const given = ["--new", "two words", "$HOME", ""];
+  app("bun server.ts", `printf '[%s]' "$#" "$@"; echo; exit 0`);
+  writeFileSync(join(folder, "zapp.json"), JSON.stringify({ app: { id: "dev.zapp.notes", name: "Notes" } }));
+  process.env.XDG_DATA_HOME = join(folder, "share");
+  const run = async (platform: NodeJS.Platform) => {
+    const lines: string[] = [];
+    expect(await dev(folder, { platform, given, lsregister: lsregister(), codesign: codesign(), log: (line) => lines.push(line) })).toBe(0);
+    expect(lines).toContain("[app] [4][--new][two words][$HOME][]");
+  };
+  await run("darwin");
+  await run("linux");
+  writeFileSync(join(folder, "bin", "windres"), "#!/bin/sh\n");
+  chmodSync(join(folder, "bin", "windres"), 0o755);
+  writeFileSync(join(folder, "bin", "z"), readFileSync(join(folder, "bin", "z"), "utf8").replace("build/app", "build/app.exe"));
+  await run("win32");
+});
+
 test("Ctrl-C lets the bundle go too", async () => {
   app("bun server.ts", "echo up; sleep 20");
   const script = `import { dev } from ${JSON.stringify(join(import.meta.dir, "../src/dev.ts"))};

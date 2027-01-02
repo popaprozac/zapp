@@ -2696,7 +2696,95 @@ test "onCloseRequest keeps a window open until it answers, for a close, a quit, 
   expect(closes.peek()).toEqual(1);
 }
 
-// The answers a test gives a window's onCloseRequest, to its latest ask.
+@thread(main)
+test "onQuitRequest is asked before the windows, the last one stays open until both agree, and onQuit runs at the end" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const closes = rt.signal(0);
+  let whole = new Asked({ senders: Array<OneshotSender<boolean>>(), heard: 0 });
+  let asked = new Asked({ senders: Array<OneshotSender<boolean>>(), heard: 0 });
+  const wholes = whole;
+  const asks = asked;
+  app.onQuitRequest(async move (): boolean => await waitFor(wholes));
+  const quits = log;
+  app.onQuit(move (): void => {
+    let lines = quits;
+    lines.add("on quit");
+  });
+  const draft: View = Text({ value: () => "Draft" });
+  const other: View = Text({ value: () => "Other" });
+  app.open(Window({ title: () => "Other", content: other }));
+  app.open(Window({
+    title: () => "Draft",
+    onCloseRequest: async move (): boolean => await waitFor(asks),
+    onClosed: move (): void => closes.set(closes.peek() + 1),
+    content: draft,
+  }));
+  log.clear();
+  // The app's no is the end of it. After its yes the window is asked.
+  app.quit(0);
+  whole.answer(false);
+  expect(asked.senders.length).toEqual(0);
+  app.quit(0);
+  whole.answer(true);
+  asked.answer(false);
+  expect(log.take()).toEqual("");
+  // The system may still not end an app that agreed, so onQuit waits for that.
+  host.systemQuit();
+  whole.answer(true);
+  asked.answer(true);
+  expect(log.take()).toEqual("terminate true");
+  // A window that isn't the last one closes without asking the app.
+  expect(host.windows[0].requestClose()).toEqual(true);
+  host.windows[0].close();
+  log.clear();
+  // The last one asks it first, and stays open on a no from either.
+  expect(host.windows[1].requestClose()).toEqual(false);
+  expect(host.windows[1].requestClose()).toEqual(false);   // while it asks: nothing more
+  expect(whole.senders.length).toEqual(4);
+  whole.answer(false);
+  expect(host.windows[1].requestClose()).toEqual(false);
+  whole.answer(true);
+  asked.answer(false);
+  expect(log.take()).toEqual("");
+  // On a yes from both it closes, and the app quits without asking again.
+  expect(host.windows[1].requestClose()).toEqual(false);
+  whole.answer(true);
+  asked.answer(true);
+  expect(log.take()).toEqual("destroy\nrelease\non quit\nstop");
+  expect(closes.peek()).toEqual(1);
+  expect(whole.senders.length).toEqual(6);
+}
+
+@thread(main)
+test "once the system ends the app, a window it closes asks nothing and onQuit has run" {
+  let log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const asks = log;
+  app.onQuitRequest(async move (): boolean => {
+    let lines = asks;
+    lines.add("asked");
+    return true;
+  });
+  const quits = log;
+  app.onQuit(move (): void => {
+    let lines = quits;
+    lines.add("on quit");
+  });
+  const draft: View = Text({ value: () => "Draft" });
+  app.open(Window({ title: () => "Draft", content: draft }));
+  log.clear();
+  host.systemQuit();
+  host.systemEnds();
+  expect(log.take()).toEqual("asked\nterminate true\non quit");
+  host.windows[0].close();
+  expect(log.take()).toEqual("release");
+}
+
+// The answers a test gives an onCloseRequest or onQuitRequest, to its latest ask.
 @thread(main)
 class Asked {
   senders: Array<OneshotSender<boolean>>;

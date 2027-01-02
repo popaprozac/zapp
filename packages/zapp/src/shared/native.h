@@ -77,6 +77,8 @@ int32_t zapp_screen(int32_t window);
 int32_t zapp_in_front(void);
 void zapp_come_forward(void);
 void zapp_quits(int32_t agreed);   // after ZAPP_QUITTING: 1 when the app may quit
+int32_t zapp_started(void);        // what started the app, a ZAPP_BY_…
+const char *zapp_given(int32_t index);   // in ZAPP_GIVEN, each argument, and at -1 the folder they were given in
 
 void zapp_add(int32_t window, int32_t view, int32_t parent, int32_t kind);
 void zapp_remove(int32_t window, int32_t view);
@@ -168,6 +170,8 @@ void zapp_edit(int32_t window, int32_t what);
 const char *zapp_got(void);
 const char *zapp_app_name(void);
 const char *zapp_app_version(void);
+const char *zapp_app_fact(int32_t which);   // "" for one the app doesn't have
+int32_t zapp_about(int32_t window);         // the platform's own About dialog, over that window or 0; 0 when it has none
 const char *zapp_data_folder(void);   // Windows: where the app keeps its files
 int32_t zapp_clipboard_read(void);
 int32_t zapp_clipboard_write(const char *text);

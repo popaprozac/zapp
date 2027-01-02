@@ -199,6 +199,12 @@ build or exits with an error, or a `.zx` mistake, starts again at the next
 change. One that calls `app.restart()` starts again at once: it exits with code
 75, which `main` passes on by returning what `app.run()` does.
 
+What follows `--` goes to the app, each time it starts, for `app.onArguments`:
+
+```sh
+zapp dev -- --new "Shopping list"
+```
+
 ### Several pages
 
 One dev server and one build serve every page in `web/`. Name each HTML file
@@ -235,6 +241,10 @@ and its files, [for this computer](#on-linux).
 | `app.id` | The bundle identifier. Required. |
 | `app.name` | The bundle's name, shown in the menu bar and Finder. `z.json`'s target name when left out. |
 | `app.version` | The app's version, three numbers like `"1.2.0"`, shown in Finder and the About panel, and what `appVersion()` answers in the app. Optional. |
+| `app.description` | One line on what the app does. The About window shows it and the three below. A `.deb` has it too, and the .exe as a comment. Optional. |
+| `app.author` | Who makes the app: the publisher in Windows' list of apps, and a `.deb`'s maintainer. The Mac's About panel has no place for it. Optional. |
+| `app.homepage` | The app's `http` or `https` address, which About links to. Windows' list of apps and a `.deb` have it too. Optional. |
+| `app.copyright` | The copyright line, such as `"© 2026 The Notes authors"`. Finder and Explorer show it too. Optional. |
 | `app.icon` | The app's icon: a square `.png`, at least 1024 by 1024 pixels, for any platform. On macOS it becomes an `.icns`. macOS 26 and later round its corners; for older ones, draw the rounded shape in the image. Optional. |
 | `app.macos.icon` | The icon on macOS, in place of `app.icon`: a `.png`, or a `.icon` from Apple's Icon Composer, whose layers macOS 26 and later draw as glass and in the user's light, dark or tinted style. A `.icon` takes Xcode 26 or later to build; older macOS gets a flat `.icns` made from it. Optional. |
 | `app.urlSchemes` | URL schemes whose links open the app, such as `["notes"]` for `notes://open/1`: lowercase letters, digits, `+`, `-` and `.`. The app gets each link from `app.onOpenURL`. Optional. |
@@ -335,8 +345,8 @@ on, Intel or ARM; an ARM PC also runs an Intel one. Opening the setup installs
 the app for that user, without an administrator, and starts it. The app goes in
 `%LOCALAPPDATA%\Programs\<app.id>`, in the Start menu, and in Settings > Apps,
 where Uninstall takes all of it back and offers to delete what the app saved. A
-newer setup replaces the app: it has a copy that's open quit first, and each of
-its windows can ask, as when the user quits. An older one asks before it replaces
+newer setup replaces the app: it has a copy that's open quit first, and the app
+and each of its windows can ask, as when the user quits. An older one asks before it replaces
 a newer app.
 
 Set `ZAPP_SIGN_COMMAND` to the command that signs a file with your certificate,

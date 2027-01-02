@@ -8,11 +8,12 @@ import objc from "std/objc";
 import { thread } from "std/thread";
 import UN from "UserNotifications/UserNotifications.h";
 import WebKit from "WebKit/WebKit.h";
-import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, WindowSpec } from "../host.zs";
+import { Accent, Appearance, Host, Locale, NativeTray, NativeWindow, Screen, StartedBy, WindowSpec } from "../host.zs";
 import { Folder, NotificationClick } from "../platform.zs";
 import { Menu, Shortcut } from "../menu.zs";
 import { showProgress } from "./dockbar.zs";
 import { addFontFile } from "./font.zs";
+import { Openable, giveToFirst, hearCopies, listenToCopies, openable, ownArguments, workingFolder } from "./given.zs";
 import { HotKeys } from "./hotkey.zs";
 import { launchedAtLogin, opensAtLogin, setOpensAtLogin } from "./login.zs";
 import { NativeMenu, buildMenu, menuBar } from "./menu.zs";
@@ -56,6 +57,7 @@ export class MacHost implements Host {
     this.appearanceWatch = Option.none;
     this.starting = new TaskScope();
     this.restarts = false;
+    giveToFirst();   // before this copy has an icon in the Dock
     // A bare executable, as z build makes, has no Dock icon until this.
     const application = WebKit.NSApplication.sharedApplication;
     if (!agentApp()) application.setActivationPolicy(WebKit.NSApplicationActivationPolicyRegular);
@@ -89,6 +91,7 @@ export class MacHost implements Host {
   function restart(inout this): void {
     if (this.restarts) return;
     this.restarts = true;
+    hearCopies(false);
     const waits = weak this;
     const opens: @thread(main) async () => void = async move (): void => {
       if (await startAnother()) {
@@ -99,6 +102,7 @@ export class MacHost implements Host {
         success(host) => {
           let live = host;
           live.restarts = false;
+          hearCopies(true);
         }
         failure(error) => {}
       }
@@ -112,10 +116,15 @@ export class MacHost implements Host {
 
   // The application's delegate. Set before run(), so a link that launches
   // the app, which AppKit hands over while it finishes launching, reaches it.
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
-    const events = new AppEvents({ opened: opened, openedFile: openedFile, reopened: reopened, quitting: quitting, dockMenu: null, changed: (): void => {}, launched: false, atLogin: false, awaited: false });
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void, ending: @thread(main) () => void, given: @thread(main) (in arguments: Array<String>, in folder: String) => boolean): void {
+    const events = new AppEvents({ opened: opened, openedFile: openedFile, reopened: reopened, quitting: quitting, ending: ending, given: given, dockMenu: null, changed: (): void => {}, launched: false, startedBy: StartedBy.user, awaited: false });
     const delegate = objc.adapt<WebKit.NSApplicationDelegate>(events);
     WebKit.NSApplication.sharedApplication.delegate = delegate;
+    const starts = events;
+    listenToCopies(move (in arguments: Array<String>, in folder: String): void => {
+      let live = starts;
+      live.startedAgain(in arguments, in folder);
+    });
     this.events = Option.some(events);
     this.delegate = Option.some(delegate);
     // Now, before run(): macOS hands a click that started the app to the
@@ -166,7 +175,7 @@ export class MacHost implements Host {
   // macOS says so only as the app finishes launching, which takes its event
   // loop: so that runs until then, and again in run(). What launches the app
   // meanwhile, such as a link, waits in App.
-  function startedAtLogin(): boolean {
+  function startedBy(): StartedBy {
     match (in this.events) {
       some(events) => {
         let live = events;
@@ -175,9 +184,9 @@ export class MacHost implements Host {
           this.run();
           live.awaited = false;
         }
-        return live.atLogin;
+        return live.startedBy;
       }
-      none => return false;
+      none => return StartedBy.user;
     }
   }
 
@@ -329,11 +338,6 @@ internal function folderAt(which: Folder): String {
   };
 }
 
-@thread(main)
-function workingFolder(): String {
-  return WebKit.NSFileManager.defaultManager.currentDirectoryPath;
-}
-
 // What the app's files and secrets are by: its bundle's id, or the program's
 // name when it has no bundle.
 @thread(main)
@@ -341,6 +345,18 @@ internal function ownName(): String {
   const id = WebKit.NSBundle.mainBundle.bundleIdentifier;
   if (id != null) return id;
   return WebKit.NSProcessInfo.processInfo.processName;
+}
+
+@thread(main)
+function visibleWindows(): boolean {
+  const windows = WebKit.NSApplication.sharedApplication.windows;
+  let index: usize = 0;
+  while (index < windows.count) {
+    const window = windows.objectAtIndex(index);
+    if (window instanceof WebKit.NSWindow && window.visible && window.canBecomeMainWindow) return true;
+    index = index + 1;
+  }
+  return false;
 }
 
 // app.stop takes effect after the current event, so post one to end the loop.
@@ -371,18 +387,56 @@ class AppEvents implements WebKit.NSApplicationDelegate {
   openedFile: @thread(main) (in path: String) => void;
   reopened: @thread(main) (visibleWindows: boolean) => void;
   quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void;
+  ending: @thread(main) () => void;
+  given: @thread(main) (in arguments: Array<String>, in folder: String) => boolean;
   dockMenu: WebKit.NSMenu | null;   // setDockMenu's
   changed: @thread(main) () => void;   // listenSystem's
   launched: boolean;                   // the app has finished launching
-  atLogin: boolean;                    // and macOS launched it because the user logged in
-  awaited: boolean;                    // startedAtLogin waits for that
+  startedBy: StartedBy;                // what launched it, once it has
+  awaited: boolean;                    // the host's startedBy waits for that
 
   // What launched the app is the event being handled now, and at no other time.
+  // A link or a file has come before.
   function didFinishLaunching(in notification: WebKit.NSNotification): void as "applicationDidFinishLaunching:" {
     let events = this;
     events.launched = true;
-    events.atLogin = launchedAtLogin();
+    if (launchedAtLogin()) events.startedBy = StartedBy.login;
+    const about = notification.userInfo;
+    if (about != null && about.objectForKey(WebKit.NSApplicationLaunchUserNotificationKey) != null) events.startedBy = StartedBy.notification;
+    const arguments = ownArguments();
+    const folder = workingFolder();
+    if (arguments.length > 0) events.start(in arguments, in folder, false);
     if (this.awaited) stopRunning();
+  }
+
+  // Opens what's in a terminal's arguments, unless there's more among them and
+  // the app takes them all. False when there was nothing to open.
+  function start(inout this, in arguments: Array<String>, in folder: String, again: boolean): boolean {
+    let found = Array<Openable>();
+    for (const each of arguments) {
+      match (openable(in each, in folder)) {
+        some(one) => found.push(copy one);
+        none => {}
+      }
+    }
+    const given = this.given;
+    if (found.length < arguments.length) {
+      if (given(in arguments, in folder)) return true;
+    } else if (!again) this.startedBy = found[0].file ? StartedBy.file : StartedBy.link;
+    for (const one of found) {
+      if (one.file) this.openedFile(in one.text);
+      else this.opened(in one.text);
+    }
+    return found.length > 0;
+  }
+
+  // Another copy gave its arguments. It brings this one to the front, and ends.
+  function startedAgain(inout this, in arguments: Array<String>, in folder: String): void {
+    if (!this.start(in arguments, in folder, true)) this.reopened(visibleWindows());
+  }
+
+  function willTerminate(in notification: WebKit.NSNotification): void as "applicationWillTerminate:" {
+    this.ending();
   }
 
   function didBecomeActive(in notification: WebKit.NSNotification): void as "applicationDidBecomeActive:" {
@@ -409,6 +463,10 @@ class AppEvents implements WebKit.NSApplicationDelegate {
         const given = file ? url.path : url.absoluteString;
         if (given != null) {
           const text: String = given;
+          if (!this.launched) {
+            let events = this;
+            events.startedBy = file ? StartedBy.file : StartedBy.link;
+          }
           if (file) this.openedFile(in text);
           else this.opened(in text);
         }

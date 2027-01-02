@@ -99,6 +99,18 @@ internal function textOf(in value: gnome.GVariant): String {
   return String.from(text);
 }
 
+internal function textsIn(in values: gnome.GVariant): Array<String> {
+  let all = Array<String>();
+  if (String.from(gnome.g_variant_get_type_string(values)) != "as") return all;
+  const count = gnome.g_variant_n_children(values);
+  let index: usize = 0;
+  while (index < count) {
+    all.push(textIn(in values, index));
+    index = index + 1;
+  }
+  return all;
+}
+
 internal function countIn(in values: gnome.GVariant, place: usize): u32 {
   const value = gnome.g_variant_get_child_value(values, place);
   return gnome.g_variant_get_uint32(value);

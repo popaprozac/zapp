@@ -20,7 +20,8 @@ import { SettingsError } from "./settings.ts";
 const usage = `usage:
   zapp create <folder> [--template native|hybrid|web] [--framework none|react|solid|svelte|vue]
                        [--server bun|vite] [--manager bun|npm]
-  zapp add web | zapp dev | zapp build | zapp package [--unsigned] | zapp update-key   (from the folder with zapp.json and z.json)`;
+  zapp dev [-- arguments for the app]
+  zapp add web | zapp build | zapp package [--unsigned] | zapp update-key   (from the folder with zapp.json and z.json)`;
 const command = process.argv[2];
 
 if (command === "help" || command === "--help" || command === "-h") {
@@ -39,14 +40,15 @@ if (command !== "dev" && command !== "build" && command !== "package" && command
   console.error(usage);
   process.exit(1);
 }
-const unsigned = process.argv[3] === "--unsigned";
+const [option, ...given] = process.argv.slice(3);
+const unsigned = option === "--unsigned";
 // A misspelled --unsigned must not send the app to Apple.
-if (command === "package" && process.argv.length > (unsigned ? 4 : 3)) {
+if ((command === "package" && option !== undefined && (!unsigned || given.length > 0)) || (command === "dev" && option !== undefined && option !== "--")) {
   console.error(usage);
   process.exit(1);
 }
 try {
-  if (command === "dev") process.exit(await dev(process.cwd()));
+  if (command === "dev") process.exit(await dev(process.cwd(), { given }));
   if (command === "update-key") {
     console.log(`zapp.json has the public half of the app's update key. The private half is ${await makeUpdateKey(process.cwd())}
 

@@ -6,7 +6,7 @@ import math from "std/math";
 import { thread } from "std/thread";
 import { Frame, Insets, Measure, Position, Proposal, Size } from "layout";
 import { BridgeSession } from "../src/bridge.zs";
-import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, MenuPlace, NativeTray, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
+import { Accent, Animation, Appearance, Box, ButtonKind, CalendarDate, Color, ControlSize, Curve, Font, Host, ImageScaling, ImageSource, Interaction, KeyPress, Locale, MenuPlace, NativeTray, NativeWindow, PageAction, PageFind, PageMatches, PageSpec, PaneLimits, PointerStep, PopoverEdge, PressableRole, RowChange, RowColumn, RowSelection, RowSpan, Screen, ScriptAnswer, Shadow, StartedBy, TextAlign, TextStyle, ToolbarGroup, ToolbarKind, ToolbarSlot, TrayPanelHost, TreePlace, ViewId, WindowBackground, WindowButton, WindowPane, WindowSpec, WindowState, Rgb } from "../src/host.zs";
 import { iconName } from "../src/macos/icons.zs";
 import { NotificationClick } from "../src/platform.zs";
 import { Menu, MenuItem, Shortcut, shortcutText } from "../src/menu.zs";
@@ -85,7 +85,7 @@ export class RecordingHost implements Host {
     this.log = log;
     this.windows = Array<RecordingWindow>();
     this.queued = new Later({ runs: Array<@thread(main) () => void>() });
-    this.app = new AppHooks({ opened: Option.none, openedFile: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, globalPressed: Option.none });
+    this.app = new AppHooks({ opened: Option.none, openedFile: Option.none, reopened: Option.none, clicked: Option.none, quitting: Option.none, ending: Option.none, given: Option.none, globalPressed: Option.none });
     this.trays = Array<RecordingTray>();
     this.dockTitles = Array<@thread(main) () => String>();
     this.system = new SystemHooks({
@@ -101,7 +101,7 @@ export class RecordingHost implements Host {
       locale: Locale({ languages: Array<String>("en-US"), region: "US" }),
       opensAtLogin: Option.some(false),
       refusesLogin: false,
-      atLogin: false,
+      startedBy: StartedBy.user,
     });
   }
 
@@ -185,7 +185,6 @@ export class RecordingHost implements Host {
     }
   }
 
-  // As the Dock's Quit or logging out: whether the app agreed to quit.
   // As the Dock's Quit: logs "terminate true" or "terminate false" once
   // the app answers.
   function systemQuit(): void {
@@ -198,6 +197,26 @@ export class RecordingHost implements Host {
         lines.add(`terminate ${agreed}`);
       });
       none => log.add("terminate true");
+    }
+  }
+
+  // As the system ending the app, which has agreed or wasn't asked.
+  function systemEnds(): void {
+    const hooks = this.app;
+    const ending = hooks.ending;
+    match (ending) {
+      some(run) => run();
+      none => {}
+    }
+  }
+
+  // As the user starting the app with `arguments` in `folder`: whether it took them.
+  function start(in arguments: Array<String>, in folder: String): boolean {
+    const hooks = this.app;
+    const given = hooks.given;
+    match (given) {
+      some(run) => return run(in arguments, in folder);
+      none => return false;
     }
   }
 
@@ -292,13 +311,15 @@ export class RecordingHost implements Host {
     queued.add(run);
   }
 
-  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void): void {
+  function listenApp(inout this, opened: @thread(main) (in url: String) => void, openedFile: @thread(main) (in path: String) => void, reopened: @thread(main) (visibleWindows: boolean) => void, clicked: @thread(main) (in click: NotificationClick) => void, quitting: @thread(main) (answer: @thread(main) (agreed: boolean) => void) => void, ending: @thread(main) () => void, given: @thread(main) (in arguments: Array<String>, in folder: String) => boolean): void {
     let hooks = this.app;
     hooks.opened = Option.some(opened);
     hooks.openedFile = Option.some(openedFile);
     hooks.reopened = Option.some(reopened);
     hooks.clicked = Option.some(clicked);
     hooks.quitting = Option.some(quitting);
+    hooks.ending = Option.some(ending);
+    hooks.given = Option.some(given);
   }
 
   function addTray(inout this, clicked: @thread(main) (secondary: boolean) => void): NativeTray {
@@ -398,8 +419,8 @@ export class RecordingHost implements Host {
     if (!system.refusesLogin) system.opensAtLogin = Option.some(on);
   }
 
-  function startedAtLogin(): boolean {
-    return this.system.atLogin;
+  function startedBy(): StartedBy {
+    return this.system.startedBy;
   }
 
   function settingsFolder(): String {
@@ -552,7 +573,7 @@ class SystemHooks {
   locale: Locale;
   opensAtLogin: Option<boolean>;   // none for an app in development
   refusesLogin: boolean;           // the user turned it off in the system's settings
-  atLogin: boolean;                // the system opened the app
+  startedBy: StartedBy;
 }
 
 // A display for tests: its visible frame leaves 25 points at the top for a
@@ -575,6 +596,8 @@ class AppHooks {
   reopened: Option<@thread(main) (visibleWindows: boolean) => void>;
   clicked: Option<@thread(main) (in click: NotificationClick) => void>;
   quitting: Option<@thread(main) (answer: @thread(main) (agreed: boolean) => void) => void>;
+  ending: Option<@thread(main) () => void>;
+  given: Option<@thread(main) (in arguments: Array<String>, in folder: String) => boolean>;
   globalPressed: Option<@thread(main) (index: usize) => void>;
 }
 

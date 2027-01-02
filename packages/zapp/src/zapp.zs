@@ -17,7 +17,7 @@ import { delay } from "std/time";
 import { AsyncMemo, AsyncValue, Memo, NotReady, Owner, Runtime, RuntimeOptions, Scheduler, Signal } from "signals";
 import { Position, Size } from "layout";
 import { Attributes, withAttributes } from "./attributes.zs";
-import { Animation, Appearance, Host, Locale, NativeWindow, Screen, WindowButton, WindowPane, WindowSpec } from "./host.zs";
+import { Animation, Appearance, Host, Locale, NativeWindow, Screen, StartedBy, WindowButton, WindowPane, WindowSpec } from "./host.zs";
 import { Menu, Shortcut, defaultMenu, shortcutText } from "./menu.zs";
 import { Dock, Tray, TrayState, makeTray } from "./tray.zs";
 import { View, WindowTree, agreesToClose, within } from "./mount.zs";
@@ -110,6 +110,7 @@ export {
   PopoverEdge,
   Rgb,
   Shadow,
+  StartedBy,
   SystemFont,
   TextAlign,
   TextStyle,
@@ -369,6 +370,16 @@ export function appActive(): boolean {
   }
 }
 
+// What started the app, for one that then starts otherwise, as without a window
+// when the user logged in. Ask in main(), after App.create() and before run().
+@thread(main)
+export function startedBy(): StartedBy {
+  match (liveApp()) {
+    some(app) => return app.startedBy();
+    none => return StartedBy.user;
+  }
+}
+
 // zapp.json's app.version, like "1.2.0", for an About page and the like. "" when
 // the app has none, and in one that zapp didn't build.
 @thread(main)
@@ -468,14 +479,6 @@ function openAtLoginLive(): Signal<boolean> {
 }
 
 @thread(main)
-function startedAtLoginLive(): boolean {
-  match (liveApp()) {
-    some(app) => return app.startedAtLogin();
-    none => return false;
-  }
-}
-
-@thread(main)
 function allScreensLive(): Array<Screen> {
   match (liveApp()) {
     some(app) => return app.currentScreens();
@@ -538,9 +541,9 @@ function liveApp(): Option<App> {
 // is (its id, name and URL schemes) is zapp.json's, as the system reads it
 // from the bundle.
 export struct AppOptions {
-  // Quit when the last window closes. With false the app keeps running with
-  // no windows, as many macOS apps do, until quit(); onReopen hears the Dock
-  // icon.
+  // Quit when the last window closes, if onQuitRequest agrees. With false the
+  // app keeps running with no windows, as many macOS apps do, until quit();
+  // onReopen hears the Dock icon.
   quitsWithLastWindow: boolean = true;
 }
 
@@ -585,7 +588,13 @@ export class App {
   private trayState: Option<TrayState>;
   private dockOwner: Option<Owner>;        // the Dock's effects
   private dockBar: DockBar;                // and the bar it shows
-  private askingToQuit: boolean;           // a quit is waiting on the windows' answers
+  private askingToQuit: boolean;           // a quit is waiting on the app's and the windows' answers
+  private quitRequest: Option<@thread(main) async () => boolean>;
+  private quitHandler: Option<@thread(main) () => void>;
+  private lastAgreed: boolean;             // all agreed to the last window closing and the app quitting with it
+  private gone: boolean;                   // the system ends the app now
+  private argumentsHandler: Option<@thread(main) (arguments: Array<String>, folder: String) => void>;
+  private waitingArguments: Array<Given>;   // given before there was a handler
   private globals: Array<GlobalShortcut>;  // the last globalShortcuts, by the host's index
   private active: Signal<boolean>;         // the app is in front, for appActive()
   private look: Signal<Appearance>;        // for appearance()
@@ -636,6 +645,12 @@ export class App {
     this.dockOwner = Option.none;
     this.dockBar = new DockBar({ percent: -1 });
     this.askingToQuit = false;
+    this.quitRequest = Option.none;
+    this.quitHandler = Option.none;
+    this.lastAgreed = false;
+    this.gone = false;
+    this.argumentsHandler = Option.none;
+    this.waitingArguments = Array<Given>();
     this.globals = Array<GlobalShortcut>();
     this.active = rt.signal(this.host.isActive());
     this.look = rt.signal(this.host.appearance());
@@ -680,12 +695,16 @@ export class App {
     const reopens = weak app;
     const clicks = weak app;
     const quits = weak app;
+    const ends = weak app;
+    const gives = weak app;
     app.host.listenApp(
       move (in url: String): void => openedApp(in opens, url),
       move (in path: String): void => openedFileApp(in files, path),
       move (visibleWindows: boolean): void => reopenedApp(in reopens, visibleWindows),
       move (in click: NotificationClick): void => clickedApp(in clicks, click),
-      move (answer: @thread(main) (agreed: boolean) => void): void => systemQuitting(in quits, answer)
+      move (answer: @thread(main) (agreed: boolean) => void): void => systemQuitting(in quits, answer),
+      move (): void => endingApp(in ends, true),
+      move (in arguments: Array<String>, in folder: String): boolean => givenApp(in gives, in arguments, in folder)
     );
     const changes = weak app;
     app.host.listenSystem(move (): void => systemChanged(in changes));
@@ -727,13 +746,12 @@ export class App {
       shown: app.rt.signal(""),
       progress: app.rt.signal(Option<f64>.none),
       busy: false,
-      askToQuit: move (done: @thread(main) (agreed: boolean) => void): void => systemQuitting(in asks, done),
+      askToQuit: move (done: @thread(main) (agreed: boolean) => void): void => updateQuitting(in asks, done),
       leave: move (): void => stopApp(in leaves),
     });
     app.updateLifetime = Option.some(publishUpdating(updates));
     app.loginLifetime = Option.some(publishLogin(new Login({
       signal: (): Signal<boolean> => openAtLoginLive(),
-      started: (): boolean => startedAtLoginLive(),
     })));
     const settings = app.settings;
     match (settings) {
@@ -1163,6 +1181,44 @@ export class App {
     this.fileHandler = Option.some(handle);
   }
 
+  // Calls `handle` with what the app was started with, as
+  // `notes --new "Shopping list"` in a terminal, and with the full path of the
+  // folder that was in, for a path that isn't full. At launch, and when it's
+  // started again while it runs, which gives the running app the arguments and
+  // comes to the front. Links and files alone go to onOpenURL and onOpenFile;
+  // with anything else among them they're all here. Arguments that come before
+  // there is a handler wait for one. Zapp's own, as for a log-in, aren't among
+  // them. The last call wins; the app settles after.
+  // macOS drops what `open --args` gives an app that runs.
+  function onArguments(inout this, handle: @thread(main) (arguments: Array<String>, folder: String) => void): void {
+    const waiting = copy this.waitingArguments;
+    this.waitingArguments = Array<Given>();
+    for (const given of waiting) {
+      handle(copy given.arguments, copy given.folder);
+      this.settle();   // so the next one sees what this one wrote
+    }
+    this.argumentsHandler = Option.some(handle);
+  }
+
+  // Asks `handle` before the app quits, and before any window's onCloseRequest:
+  // for quit(), restart(), an update, the Dock's Quit, logging out, and the last
+  // window closing where that quits the app, which then stays open meanwhile.
+  // False keeps the app running, and that window open. The last call wins. What
+  // the system ends without asking doesn't ask here either.
+  function onQuitRequest(inout this, handle: @thread(main) async () => boolean): void {
+    this.quitRequest = Option.some(handle);
+  }
+
+  // Calls `handle` once everything has agreed, as the last thing the app does:
+  // what follows App.run() doesn't run when macOS quits the app, nor on Linux
+  // after restart(). The last call wins. It isn't async: there's nothing left to
+  // wait in. An update calls it before it replaces the app, as the new version
+  // starts while this one is still there; if that one doesn't start, this one
+  // goes on. An app that's stopped, or that crashes, doesn't call it.
+  function onQuit(inout this, handle: @thread(main) () => void): void {
+    this.quitHandler = Option.some(handle);
+  }
+
   // Calls `handle` when the user asks for the running app again: its Dock
   // icon, or launching it a second time, which comes here rather than
   // starting another copy. `visibleWindows` is whether any of its
@@ -1309,8 +1365,23 @@ export class App {
     }
   }
 
-  internal function startedAtLogin(): boolean {
-    return this.host.startedAtLogin();
+  internal function startedBy(): StartedBy {
+    return this.host.startedBy();
+  }
+
+  internal function given(inout this, in arguments: Array<String>, in folder: String): boolean {
+    const handler = this.argumentsHandler;
+    match (handler) {
+      some(handle) => {
+        handle(copy arguments, copy folder);
+        this.settle();
+        return true;
+      }
+      none => {
+        this.waitingArguments.push(Given({ arguments: copy arguments, folder: copy folder }));
+        return false;
+      }
+    }
   }
 
   internal function sleeping(): void {
@@ -1427,9 +1498,9 @@ export class App {
     return this.code;
   }
 
-  // Asks each window's onCloseRequest first, in the order they opened,
-  // waiting for each answer: the first no keeps the app running, with every
-  // window open. A quit while the windows are still answering does nothing.
+  // Asks onQuitRequest first, then each window's onCloseRequest, in the order
+  // they opened, waiting for each answer: the first no keeps the app running,
+  // with every window open. A quit while they're still answering does nothing.
   function quit(inout this, code: i32): void {
     const ends = weak this;
     this.askToQuit(move (agreed: boolean): void => {
@@ -1449,6 +1520,7 @@ export class App {
   }
 
   internal function end(inout this, code: i32, restarts: boolean): void {
+    this.ending(false);
     this.code = code;
     if (!restarts) {
       this.host.stop();
@@ -1465,12 +1537,54 @@ export class App {
     this.host.restart();
   }
 
-  // Ends run() without asking the windows: an update has, and replaced the app.
+  // The app's last work.
+  internal function ending(inout this, gone: boolean): void {
+    this.gone = gone;
+    const handler = this.quitHandler;
+    match (handler) {
+      some(run) => run();
+      none => {}
+    }
+    this.settle();
+    this.save();
+  }
+
+  // Ends run() without asking: an update has, and replaced the app.
   internal function leave(): void {
     this.host.stop();
   }
 
-  // Asks the open windows, then calls `done` with whether they all agreed.
+  // Whether closing `tree` quits the app and so has to wait for its answer. Then
+  // it's closed once that and the window's own are a yes.
+  internal function closesLast(inout this, tree: WindowTree): boolean {
+    if (!this.quitsWithLastWindow || this.trees.length != 1) return false;
+    match (in this.quitRequest) {
+      some(asks) => {}
+      none => return false;
+    }
+    const closes = weak this;
+    const closing = weak tree;
+    this.askToQuit(move (agreed: boolean): void => {
+      if (agreed) closeLastApp(in closes, in closing);
+    });
+    return true;
+  }
+
+  internal function closeLast(inout this, in closing: Weak<WindowTree>): void {
+    const upgraded = attempt closing.upgrade();
+    match (upgraded) {
+      success(tree) => {
+        this.lastAgreed = this.trees.length == 1;   // the app may have opened one as it was asked
+        tree.native.destroy();
+      }
+      failure(error) => {   // closed meanwhile
+        if (this.trees.length == 0) this.end(0, false);
+      }
+    }
+  }
+
+  // Asks the app, then the open windows, and calls `done` with whether they all
+  // agreed.
   internal function askToQuit(inout this, done: @thread(main) (agreed: boolean) => void): void {
     if (this.askingToQuit) {
       done(false);
@@ -1482,8 +1596,13 @@ export class App {
       windows.push(weak tree);
     }
     const asks = weak this;
+    const request = this.quitRequest;
     this.tasks.schedule(async move (): void => {
       let agreed = true;
+      match (request) {
+        some(ask) => agreed = await ask();
+        none => {}
+      }
       let index: usize = 0;
       while (agreed && index < windows.length) {
         const upgraded = attempt windows[index].upgrade();
@@ -1599,8 +1718,18 @@ export class App {
     }
     this.trees = kept;
     this.windowsMoved();
-    if (this.trees.length == 0 && this.quitsWithLastWindow) this.quit(0);
+    const agreed = this.lastAgreed;
+    this.lastAgreed = false;
+    if (this.gone || this.trees.length > 0 || !this.quitsWithLastWindow) return;
+    if (agreed) this.end(0, false);
+    else this.quit(0);
   }
+}
+
+// What the app was started with, and in which folder.
+struct Given {
+  arguments: Array<String>;
+  folder: String;
 }
 
 // The App's scheduled work. Its TaskScope goes with the last reference to it,
@@ -1749,8 +1878,69 @@ function saveSoonApp(in link: Weak<App>): void {
   }
 }
 
-// The system asking the app to quit: `answer` hears whether every window
-// agrees, once they all have.
+// The app agreed, and now it ends. When it's the system that ends it, `gone`,
+// macOS still closes the windows, which then ask nothing and quit nothing.
+@thread(main)
+function endingApp(in link: Weak<App>, gone: boolean): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.ending(gone);
+    }
+    failure(error) => {}
+  }
+}
+
+@thread(main)
+function givenApp(in link: Weak<App>, in arguments: Array<String>, in folder: String): boolean {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      return live.given(in arguments, in folder);
+    }
+    failure(error) => return false;
+  }
+}
+
+@thread(main)
+function closesLastApp(in link: Weak<App>, closing: WindowTree): boolean {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      return live.closesLast(closing);
+    }
+    failure(error) => return false;
+  }
+}
+
+@thread(main)
+function closeLastApp(in link: Weak<App>, in closing: Weak<WindowTree>): void {
+  const upgraded = attempt link.upgrade();
+  match (upgraded) {
+    success(app) => {
+      let live = app;
+      live.closeLast(in closing);
+    }
+    failure(error) => {}
+  }
+}
+
+// An update asks as quitting does. The new version starts beside this one, so
+// this one's last work is done before.
+@thread(main)
+function updateQuitting(in link: Weak<App>, answer: @thread(main) (agreed: boolean) => void): void {
+  const ends = copy link;
+  systemQuitting(in link, move (agreed: boolean): void => {
+    if (agreed) endingApp(in ends, false);   // a new version that doesn't start leaves this one running
+    answer(agreed);
+  });
+}
+
+// The system asking the app to quit: `answer` hears whether the app and every
+// window agree, once they all have.
 @thread(main)
 function systemQuitting(in link: Weak<App>, answer: @thread(main) (agreed: boolean) => void): void {
   const upgraded = attempt link.upgrade();
@@ -2098,6 +2288,8 @@ function mountWindow(app: App, rt: Runtime, window: Window, native: NativeWindow
   tree.bindPanes(sidebarOpen, inspectorOpen);
   const closes = weak app;
   tree.listen(move (closing: WindowTree): void => closedApp(in closes, closing), onCloseRequest, onClosed);
+  const lasts = weak app;
+  tree.lastClose = Option.some(move (closing: WindowTree): boolean => closesLastApp(in lasts, closing));
   const focuses = weak app;
   tree.focusMoved = Option.some(move (): void => windowsMovedApp(in focuses));
   tree.start();

@@ -3,6 +3,7 @@
 import { build } from "std/build";
 import fs from "std/fs";
 import { Folder } from "../platform.zs";
+import names from "../shared/names.h";
 import gnome from "./gnome.h";
 
 internal function executable(): String {
@@ -31,7 +32,7 @@ export function appImage(in path: String): gnome.GObject | null {
   return gnome.gdk_texture_new_from_filename(file, null);
 }
 
-function beside(): String {
+internal function beside(): String {
   const path = executable();
   const folder = gnome.g_path_get_dirname(path);
   return String.from(folder);
@@ -51,6 +52,13 @@ internal function appId(): String {
 
 export function zapp_app_version(): String {   // zapp.json's app.version, or ""
   return said("app-version");
+}
+
+export function zapp_app_fact(which: i32): String {
+  if (which == names.ZAPP_AUTHOR) return said("app-author");
+  if (which == names.ZAPP_DESCRIPTION) return said("app-description");
+  if (which == names.ZAPP_HOMEPAGE) return said("app-homepage");
+  return said("app-copyright");
 }
 
 // What the user chose goes with their other settings, and what the app noted

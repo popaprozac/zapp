@@ -16,6 +16,10 @@ export type LinuxApp = {
   name: string;
   program: string; // paths in full: a .desktop file has no folder of its own to start from
   version?: string;
+  description?: string;
+  author?: string;
+  homepage?: string;
+  copyright?: string;
   icon?: string;
   urlSchemes?: string[];
   fileTypes?: FileType[];
@@ -65,10 +69,11 @@ export function mimeTypes({ id, fileTypes = [] }: Pick<LinuxApp, "id" | "fileTyp
 }
 
 // The file that has D-Bus start an installed app by its id, as the desktop does
-// for a click on a notification when the app has quit. D-Bus has no names with
-// a digit first in a part, so an app with such an id has none.
+// for a click on a notification when the app has quit: opened.zs in
+// packages/zapp/src/linux knows that by the argument. D-Bus has no names with a
+// digit first in a part, so an app with such an id has none.
 export function serviceEntry({ id, program }: Pick<LinuxApp, "id" | "program">): string | undefined {
-  return /(^|\.)\d/.test(id) ? undefined : `[D-BUS Service]\nName=${id}\nExec=${text(quoted(program))}\n`;
+  return /(^|\.)\d/.test(id) ? undefined : `[D-BUS Service]\nName=${id}\nExec=${text(quoted(program))} --by-notification\n`;
 }
 
 // In a file of either kind; Exec has quotes of its own inside the file's.
@@ -76,11 +81,17 @@ const text = (value: string) => value.replaceAll("\\", "\\\\").replaceAll("\n", 
 const quoted = (program: string) => `"${program.replace(/["`$\\]/g, "\\$&")}"`;
 
 // Writes what the app reads about itself beside its executable.
-export function writeFacts(folder: string, { id, version, urlSchemes }: Pick<LinuxApp, "id" | "version" | "urlSchemes">): void {
-  writeFileSync(join(folder, "app-id"), id);
-  for (const file of ["app-version", "url-schemes"]) rmSync(join(folder, file), { force: true }); // zapp dev's folder stays
-  if (version) writeFileSync(join(folder, "app-version"), version);
-  if (urlSchemes?.length) writeFileSync(join(folder, "url-schemes"), urlSchemes.join("\n"));
+export function writeFacts(folder: string, app: Omit<LinuxApp, "name" | "program">): void {
+  writeFileSync(join(folder, "app-id"), app.id);
+  const facts = { version: app.version, description: app.description, author: app.author, homepage: app.homepage, copyright: app.copyright };
+  for (const [name, fact] of Object.entries(facts)) writeFact(join(folder, `app-${name}`), fact);
+  writeFact(join(folder, "url-schemes"), app.urlSchemes?.join("\n"));
+}
+
+// zapp dev's folder stays, so what the app no longer has goes.
+function writeFact(file: string, fact?: string): void {
+  if (fact) writeFileSync(file, fact);
+  else rmSync(file, { force: true });
 }
 
 // Has the desktop know the app in development, without a place among the user's

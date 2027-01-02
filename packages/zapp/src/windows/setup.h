@@ -232,6 +232,9 @@ static void win_product_list(const win_product *p, const wchar_t *exe) {
   win_registry(p->listed, L"DisplayName", win_app_title());
   win_registry(p->listed, L"DisplayVersion", version);
   win_registry(p->listed, L"DisplayIcon", exe);
+  if (*win_app_fact(ZAPP_AUTHOR)) win_registry(p->listed, L"Publisher", win_app_fact(ZAPP_AUTHOR));
+  if (*win_app_fact(ZAPP_DESCRIPTION)) win_registry(p->listed, L"Comments", win_app_fact(ZAPP_DESCRIPTION));
+  if (*win_app_fact(ZAPP_HOMEPAGE)) win_registry(p->listed, L"URLInfoAbout", win_app_fact(ZAPP_HOMEPAGE));
   win_registry(p->listed, L"InstallLocation", p->place);
   swprintf(text, 2100, L"\"%ls\" --uninstall", exe);
   win_registry(p->listed, L"UninstallString", text);

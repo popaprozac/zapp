@@ -449,6 +449,14 @@ GObject *webkit_uri_scheme_request_get_http_body(GObject *request);
 static inline GObject *webkit_web_view_new_with(GObject *context, GObject *session, GObject *content) {
   return g_object_new(webkit_web_view_get_type(), "web-context", context, "network-session", session, "user-content-manager", content, (void *)0);
 }
+GObject *adw_about_dialog_new(void);
+void adw_about_dialog_set_application_icon(GObject *self, const char *application_icon);
+void adw_about_dialog_set_application_name(GObject *self, const char *application_name);
+void adw_about_dialog_set_comments(GObject *self, const char *comments);
+void adw_about_dialog_set_copyright(GObject *self, const char *copyright);
+void adw_about_dialog_set_developer_name(GObject *self, const char *developer_name);
+void adw_about_dialog_set_version(GObject *self, const char *version);
+void adw_about_dialog_set_website(GObject *self, const char *website);
 void adw_alert_dialog_add_response(GObject *self, const char *id, const char *label);
 const char *adw_alert_dialog_choose_finish(GObject *self, GObject *result);
 void adw_alert_dialog_choose(GObject *self, GObject *parent, GObject *cancellable, void (*callback)(GObject *, GObject *, void *), void *user_data);
@@ -565,6 +573,7 @@ char *g_filename_to_uri(const char *filename, const char *hostname, void **error
 static inline char *g_filename_to_uri_or_null(const char *filename, const char *hostname, void **error) {
   return g_filename_to_uri(filename, *hostname ? hostname : 0, error);
 }
+char *g_get_current_dir(void);
 const char *g_get_home_dir(void);
 const char *g_get_user_cache_dir(void);
 const char *g_get_user_config_dir(void);
@@ -883,6 +892,7 @@ int32_t gtk_gesture_set_state(GObject *gesture, GtkEventSequenceState state);
 void gtk_gesture_single_set_button(GObject *gesture, uint32_t button);
 GObject *gtk_icon_paintable_get_file(GObject *self);
 GObject *gtk_icon_paintable_new_for_file(GObject *file, int32_t size, int32_t scale);
+void gtk_icon_theme_add_search_path(GObject *self, const char *path);
 GObject *gtk_icon_theme_get_for_display(GObject *display);
 char *gtk_icon_theme_get_theme_name(GObject *self);
 int32_t gtk_icon_theme_has_icon(GObject *self, const char *icon_name);

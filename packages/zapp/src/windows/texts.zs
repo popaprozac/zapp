@@ -10,6 +10,14 @@ export function appVersion(): String {
   return String.from(native.zapp_app_version());
 }
 
+export function appFact(which: i32): String {
+  return String.from(native.zapp_app_fact(which));
+}
+
+export function givenText(index: i32): String {
+  return String.from(native.zapp_given(index));
+}
+
 // Windows has one place for both.
 export function settingsFolder(): String {
   return String.from(native.zapp_data_folder());

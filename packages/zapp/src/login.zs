@@ -17,21 +17,11 @@ export function openAtLogin(): Signal<boolean> {
   return signal();
 }
 
-// Whether the system opened the app because the user logged in, for an app that
-// then starts without a window. Ask in main(), before App.run().
-@thread(main)
-export function startedAtLogin(): boolean {
-  const shared = login.get();
-  const started = shared.started;
-  return started();
-}
-
 // What App.create() made: zapp.zs imports this module, so this one can't name
 // App.
 @thread(main)
 internal class Login {
   signal: @thread(main) () => Signal<boolean>;
-  started: @thread(main) () => boolean;
 }
 
 const login = Once<Login>();

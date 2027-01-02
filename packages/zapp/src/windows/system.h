@@ -180,6 +180,14 @@ static void win_data_folder(wchar_t *path) {   // and makes it
   CreateDirectoryW(path, NULL);
 }
 static inline const char *zapp_data_folder(void) { wchar_t path[2048]; win_data_path(path); win_reads(path); return win_read; }
+// zapp puts these in the .exe as its text numbers 7 to 10.
+static const wchar_t *win_app_fact(int32_t which) {
+  static wchar_t text[4096];
+  if (!LoadStringW(GetModuleHandleW(NULL), (UINT)(7 + which), text, 4096)) *text = 0;
+  return text;
+}
+static inline const char *zapp_app_fact(int32_t which) { win_reads(win_app_fact(which)); return win_read; }
+static inline int32_t zapp_about(int32_t window) { (void)window; return 0; }   // Windows has no dialog for it
 static inline const char *zapp_app_name(void) { win_reads(win_app_title()); return win_read; }
 
 static void win_dialog_path(win_dialog *d, IShellItem *item) {

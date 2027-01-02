@@ -48,6 +48,9 @@ function plist(bundle: string) {
   return JSON.parse(json.stdout.toString());
 }
 
+// What an app's About window shows of it.
+const details = { description: 'Notes, "in" one place.', author: "Ann & Co", homepage: "https://example.com/notes", copyright: "© 2026 Ann & Co" };
+
 test("puts the executable and the built pages in a signed app bundle", async () => {
   app({
     app: { id: "dev.zapp.notes", name: "Notes & Co" },
@@ -166,6 +169,11 @@ test("app.dock false makes an agent app, with no Dock icon from launch", async (
   rmSync(folder, { recursive: true, force: true });
   app({ app: { id: "dev.zapp.notes" } });
   expect(plist(await build(folder, { log: () => {} })).LSUIElement).toBeUndefined();
+});
+
+test("what the About panel shows goes in the bundle", async () => {
+  app({ app: { id: "dev.zapp.notes", ...details } });
+  expect(plist(await build(folder, { log: () => {} }))).toMatchObject({ NSHumanReadableCopyright: details.copyright, ZappDescription: details.description, ZappHomepage: details.homepage });
 });
 
 test("app.version and a .png app.icon go in the bundle", async () => {
@@ -532,12 +540,12 @@ StartupNotify=true
 SingleMainWindow=true
 `);
   // A D-Bus service file has the same quotes, but % stands for nothing there.
-  expect(serviceEntry({ id: "dev.zapp.notes", program: '/a b/$5 "50%"' })).toBe('[D-BUS Service]\nName=dev.zapp.notes\nExec="/a b/\\\\$5 \\\\"50%\\\\""\n');
+  expect(serviceEntry({ id: "dev.zapp.notes", program: '/a b/$5 "50%"' })).toBe('[D-BUS Service]\nName=dev.zapp.notes\nExec="/a b/\\\\$5 \\\\"50%\\\\"" --by-notification\n');
   expect(serviceEntry({ id: "com.3m.notes", program: "/notes" })).toBeUndefined(); // not a name D-Bus has
 });
 
 test("on Linux, zapp package makes a .deb that installs the app in /opt, and an AppImage if zapp.json asks", async () => {
-  const settings = { id: "dev.zapp.Notes", name: "My Notes", version: "1.2.0", icon: "icon.png", urlSchemes: ["notes", "my-notes"], fileTypes: fileTypes.slice(0, 1), linux: { appImage: true } };
+  const settings = { id: "dev.zapp.Notes", name: "My Notes", version: "1.2.0", ...details, icon: "icon.png", urlSchemes: ["notes", "my-notes"], fileTypes: fileTypes.slice(0, 1), linux: { appImage: true } };
   app({ app: settings, build: { command: "mkdir -p dist && echo hi > dist/index.html && chmod 600 dist/index.html", resources: { web: "dist" } } });
   writeFileSync(join(folder, "z.json"), JSON.stringify({ target: { name: "notes", entry: "main.zs" } }));
   writeFileSync(join(folder, "icon.png"), png(1024, 1024));
@@ -574,17 +582,19 @@ test("on Linux, zapp package makes a .deb that installs the app in /opt, and an 
   expect(readFileSync(join(root, "DEBIAN", "control"), "utf8")).toBe(`Package: dev.zapp.notes
 Version: 1.2.0
 Architecture: ${process.arch === "x64" ? "amd64" : "arm64"}
-Maintainer: My Notes
+Maintainer: Ann & Co
 Depends: libc6 (>= 2.34), libgtk-4-1 (>= 4.13.8)
-Description: My Notes
+Homepage: https://example.com/notes
+Description: Notes, "in" one place.
 `);
   const home = join(root, "opt", "dev.zapp.Notes");
-  expect(readdirSync(home).sort()).toEqual(["My Notes", "app-id", "app-version", "dev.zapp.Notes.png", "url-schemes", "web"]);
+  expect(readdirSync(home).sort()).toEqual(["My Notes", "app-author", "app-copyright", "app-description", "app-homepage", "app-id", "app-version", "dev.zapp.Notes.png", "url-schemes", "web"]);
+  expect(readFileSync(join(home, "app-copyright"), "utf8")).toBe(details.copyright);
   expect(readFileSync(join(home, "url-schemes"), "utf8")).toBe("notes\nmy-notes");
   expect(readFileSync(join(home, "app-version"), "utf8")).toBe("1.2.0");
   expect(statSync(join(home, "My Notes")).mode & 0o777).toBe(0o755);
   expect(statSync(join(home, "web", "index.html")).mode & 0o777).toBe(0o644); // others can read it
-  expect(readFileSync(join(root, "usr", "share", "dbus-1", "services", "dev.zapp.Notes.service"), "utf8")).toBe('[D-BUS Service]\nName=dev.zapp.Notes\nExec="/opt/dev.zapp.Notes/My Notes"\n');
+  expect(readFileSync(join(root, "usr", "share", "dbus-1", "services", "dev.zapp.Notes.service"), "utf8")).toBe('[D-BUS Service]\nName=dev.zapp.Notes\nExec="/opt/dev.zapp.Notes/My Notes" --by-notification\n');
   expect(readFileSync(join(root, "usr", "share", "applications", "dev.zapp.Notes.desktop"), "utf8")).toBe(
     `[Desktop Entry]\nType=Application\nName=My Notes\nExec="/opt/dev.zapp.Notes/My Notes" %U\nStartupNotify=true\nSingleMainWindow=true\nIcon=/opt/dev.zapp.Notes/dev.zapp.Notes.png\nMimeType=x-scheme-handler/notes;x-scheme-handler/my-notes;application/x-dev.zapp.notes.note;\n`,
   );
@@ -593,7 +603,7 @@ Description: My Notes
   expect(statSync(image).mode & 0o111).toBe(0o111);
   expect(readFileSync(image).subarray(0, 7).toString()).toBe("runtime");
   const inside = unpack(image, 7);
-  expect(readdirSync(inside).sort()).toEqual([".DirIcon", "AppRun", "My Notes", "app-id", "app-version", "dev.zapp.Notes.desktop", "dev.zapp.Notes.png", "url-schemes", "web"]);
+  expect(readdirSync(inside).sort()).toEqual([".DirIcon", "AppRun", "My Notes", "app-author", "app-copyright", "app-description", "app-homepage", "app-id", "app-version", "dev.zapp.Notes.desktop", "dev.zapp.Notes.png", "url-schemes", "web"]);
   expect(readFileSync(join(inside, "dev.zapp.Notes.desktop"), "utf8")).toContain(`Exec="AppRun" %U\nStartupNotify=true\nSingleMainWindow=true\nIcon=dev.zapp.Notes\n`);
 
   // A failed run leaves neither, not even the last ones, and says what the tool did.
@@ -637,6 +647,10 @@ test("a Windows app's resources quote its name, and its file name leaves out wha
   expect(resourceScript({ id: "dev.zapp.notes", name: "Notes", windows: { winui: "none" } })).toContain('  2, "Notes"\n  6, "none"\nEND');
   expect(resourceScript({ id: "dev.zapp.notes", name: "Notes", windows: { winui: "shared" } })).toContain('  2, "Notes"\nEND');
   expect(resourceScript({ id: "dev.zapp.notes", version: undefined, name: "Notes" })).toContain("FILEVERSION 0,0,0,0\n");
+  // 7 to 10 are for its About item, and the version block for Explorer. The Task Manager shows FileDescription.
+  const about = resourceScript({ id: "dev.zapp.notes", name: "Notes", ...details });
+  expect(about).toContain('  7, "Ann & Co"\n  8, "Notes, ""in"" one place."\n  9, "https://example.com/notes"\n  10, "© 2026 Ann & Co"\nEND');
+  expect(about).toContain('"FileDescription", "Notes"\n      VALUE "ProductName", "Notes"\n      VALUE "CompanyName", "Ann & Co"\n      VALUE "Comments", "Notes, ""in"" one place."\n      VALUE "LegalCopyright", "© 2026 Ann & Co"\n');
   expect(exeName('What? 50: "Notes". ')).toBe("What- 50- -Notes-.exe");
 });
 

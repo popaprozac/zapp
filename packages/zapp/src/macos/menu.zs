@@ -10,6 +10,7 @@ import { ImageSource, iconNamed } from "../icon.zs";
 import { Key, Menu, MenuEntry, MenuItem, MenuRole, Shortcut, Submenu, optionsOf } from "../menu.zs";
 import { recentMenu } from "../recent.zs";
 import { PageMenuItem, PagePopup } from "../platform.zs";
+import { showAbout } from "./about.zs";
 import { menuImage } from "./image.zs";
 
 // What the bar's items call back into, shared by every item's closure.
@@ -197,7 +198,7 @@ internal class NativeMenu {
     match (role) {
       about => {
         const item = addTitled(menu, `About ${appName()}`);
-        item.action = objc.action("orderFrontStandardAboutPanel:");
+        this.connections.push(objc.connect(item, (): void => showAbout()));
       }
       services => {
         const services = WebKit.NSMenu.alloc().initWithTitle("Services");
