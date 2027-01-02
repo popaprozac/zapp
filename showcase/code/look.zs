@@ -55,6 +55,8 @@ export function number(): Color { return tone(numberShade); }
 export function type(): Color { return tone(typeShade); }
 @thread(main)
 export function call(): Color { return tone(callShade); }
+@thread(main)
+export function comment(): Color { return tone(commentShade); }
 
 @thread(main)
 function tone(in shade: Shade): Color {

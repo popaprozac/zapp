@@ -9,6 +9,7 @@ import type { Change } from "../zapp.gen.d.ts";
 import { find, finding, scrollTo } from "./find.ts";
 import { grammarFor, indentOf } from "./languages.ts";
 import { look } from "./look.ts";
+import { atEdge, glide, minimap } from "./minimap.ts";
 
 const zapp = connect("editor");   // the Bridge named "editor" in page.zx
 
@@ -60,6 +61,7 @@ const extensions = [
   indentOnInput(),
   autocompletion({ icons: false }),
   finding,
+  minimap,
   EditorState.allowMultipleSelections.of(true),
   EditorView.editorAttributes.compute(["selection"], ({ selection }) => ({ class: selection.ranges.length > 1 ? "several" : "" })),
   rectangularSelection(),
@@ -384,6 +386,7 @@ function arrange(before: Side[]): void {
   void slide(right.box, `translateX(${innerWidth - place}px)`, "none").then(() => {
     sliding = false;
     arrangeAt(share);
+    left?.box.querySelector(".minimap")?.animate({ opacity: [0, 1] }, 200);   // it was under the right side until now
   });
 }
 
@@ -439,11 +442,13 @@ zapp.signals.sides.subscribe(({ sides: next, active: now }) => {
   for (const { kept, files } of sides) for (const file of kept.keys()) if (!files.includes(file)) kept.delete(file);
   forget();
   arrange(before);
+  atEdge(sides.at(-1)?.view);
   for (const [at, side] of sides.entries()) void show(side, next[at]!.file, next[at]!.name);
   follow();
 });
 
 zapp.signals.spot.subscribe(goToSpot);
+zapp.channels.glides.listen(glide);
 
 zapp.signals.finding.subscribe(() => {
   const { shown, view } = current();

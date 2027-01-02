@@ -3,18 +3,22 @@
 // The open files' text: the page in web/, which has an editor for each side. The
 // rest of the window is native.
 import { build } from "std/build";
+import { Signal } from "signals";
 import { View, WebView, memo } from "zapp";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Nothing } from "zapp/bridge";
 import { Edit, Editors, FileText, PageSides } from "./editors.zs";
 import { Query } from "./find.zs";
 import { pageColors, paper } from "./look.zs";
+import { EdgeMap } from "./minimap.zs";
 
 export struct EditorPageProps {
   editors: Editors;
+  minimap: Signal<boolean>;
+  map: EdgeMap;
 }
 
 export function EditorPage(props: EditorPageProps): View {
-  const { editors } = move props;
+  const { editors, minimap, map } = move props;
   const find = editors.finder;
   // All the page can reach: the text of an open file, by its number, and the
   // file's name. It never gets a path, or a way to open or save a file.
@@ -30,7 +34,10 @@ export function EditorPage(props: EditorPageProps): View {
       BridgeSignal.write("dragging", editors.dragging),
       BridgeSignal.memo("query", memo(move (): Query => find.query())),
       BridgeSignal.read("finding", find.open),
+      BridgeSignal.read("minimap", minimap),
       BridgeSignal.write("found", find.found),
+      BridgeSignal.write("edge", map.shows),
+      BridgeSignal.write("spread", map.spread),
     ),
     commands: Array<BridgeCommand>(
       BridgeCommand.task("text", async move (in file: i32): FileText throws Nothing => {
@@ -50,6 +57,8 @@ export function EditorPage(props: EditorPageProps): View {
     channels: Array<BridgeChannel>(
       BridgeChannel.listen("orders", editors.orders),
       BridgeChannel.listen("rewrites", editors.rewrites),
+      BridgeChannel.post("bars", map.bars),
+      BridgeChannel.listen("glides", map.glides),
     ),
   });
   return (
