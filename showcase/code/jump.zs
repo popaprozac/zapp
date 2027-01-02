@@ -11,7 +11,7 @@ import { Signal } from "signals";
 import { animate, Animation, Curve, schedule, signal } from "zapp";
 import { homeFolder } from "zapp/files";
 import { Key, MenuEntry, Shortcut } from "zapp/menu";
-import { endOf, folderOf, nameOf, parentOf, pathIn } from "./files.zs";
+import { endOf, folderOf, isIn, moved, nameOf, parentOf, pathIn } from "./files.zs";
 import { fit, scattered, wordOf } from "./fit.zs";
 import { contains } from "./folder.zs";
 import { Listed, Newest, filesIn } from "./scan.zs";
@@ -46,6 +46,7 @@ export class Jump {
   size: Signal<Size>;             // the window's; a low one has room for fewer rows
   commands: Array<MenuEntry>;
   seen: Array<String>;            // the files that showed, newest first
+  left: Array<String>;            // where something was until the app moved it: the recent ones still have that
   last: Array<String>;            // those and the recent ones, the one that shows at the end
   shown: String;                  // that one, or ""
   root: String;                   // the folder that's open, or ""
@@ -58,7 +59,7 @@ export class Jump {
     const first: i32 = 0;
     return new Jump({
       open: signal(false), typing: signal(false), text: signal(""), rows: signal(Array<Choice>()), picked: signal(""),
-      nothing: signal(false), size: signal(size), commands: Array<MenuEntry>(), seen: Array<String>(), last: Array<String>(),
+      nothing: signal(false), size: signal(size), commands: Array<MenuEntry>(), seen: Array<String>(), left: Array<String>(), last: Array<String>(),
       shown: "", root: "", listed: Listed(), listing: false, number: first, newest: new Newest({ number: Mutex(first) }),
     });
   }
@@ -74,6 +75,25 @@ export class Jump {
     jump.seen = seen;
   }
 
+  // What was at `from` is at `to` now, or gone if that's "".
+  function follow(from: String, in to: String): void {
+    let jump = this;
+    let seen = Array<String>();
+    for (const path of this.seen) {
+      if (!isIn(path, from)) seen.push(copy path);
+      else if (to != "") seen.push(moved(path, from, to));
+    }
+    jump.seen = seen;
+    jump.left.push(from);
+  }
+
+  private function hasLeft(in path: String): boolean {
+    for (const from of this.left) {
+      if (isIn(path, from)) return true;
+    }
+    return false;
+  }
+
   // Opens with nothing typed. The files from the time before are there at
   // once, until the folder's are listed again.
   function start(root: String, shown: String, recent: Array<String>): void {
@@ -86,7 +106,7 @@ export class Jump {
       if (path != shown) last.push(copy path);
     }
     for (const path of recent) {
-      if (path != shown && !contains(last, path)) last.push(copy path);
+      if (path != shown && !contains(last, path) && !this.hasLeft(path)) last.push(copy path);
     }
     if (shown != "") last.push(shown);
     jump.last = last;

@@ -10,6 +10,7 @@ struct Shade {
 
 const paperShade = Shade({ name: "paper", light: 0xf9fcfa, dark: 0x131b1c });   // behind the text
 const frameShade = Shade({ name: "frame", light: 0xeaf0ee, dark: 0x0b1213 });   // behind the tabs and the status row
+const fieldShade = Shade({ name: "field", light: 0xffffff, dark: 0x1e1e1e });   // macOS's own: in a list it paints that behind what's typed
 const lineShade = Shade({ name: "line", light: 0xd8e0dd, dark: 0x232c2d });
 const inkShade = Shade({ name: "ink", light: 0x1c2a2e, dark: 0xd9e2e0 });
 const quietShade = Shade({ name: "quiet", light: 0x5d6c6e, dark: 0x8f9fa0 });
@@ -30,6 +31,8 @@ const commentShade = Shade({ name: "comment", light: 0x5f7576, dark: 0x7b9191 })
 export function paper(): Color { return tone(paperShade); }
 @thread(main)
 export function frame(): Color { return tone(frameShade); }
+@thread(main)
+export function field(): Color { return tone(fieldShade); }
 @thread(main)
 export function line(): Color { return tone(lineShade); }
 @thread(main)

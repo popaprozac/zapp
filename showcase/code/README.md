@@ -7,8 +7,13 @@ sidebar and the page all follow the same state.
 - **Open files** from the File menu, from the desktop, or by dropping them on the
   window. The first screen has the files you opened last.
 - **Open a folder** the same ways, and its tree takes the sidebar. A click opens a
-  file or a folder; the arrow keys only select, and Return opens. The next start
-  has the same folder, with the same parts of it open.
+  file or a folder and selects its row; a double click or Return goes on to the
+  file's text. The arrow keys only select. The next start has the same folder, with
+  the same parts of it open.
+- **Make, rename and delete** files and folders in the tree: with the + over it, the
+  File menu, a right-click or Command-P. The name is typed right in the tree, and
+  `icons/arrow.ts` makes the folder too. A renamed file keeps its tab, its changes
+  and its undo. What's deleted goes to the Trash.
 - **Switch** with the tabs, the sidebar or the keys. Each file keeps its cursor,
   its place and what you can undo, until you close it. The next start has the same
   tabs, without those whose file is gone.
@@ -38,6 +43,9 @@ have colors of their own, and about 140 other languages have CodeMirror's.
 
 | Command | Mac | Elsewhere |
 |---|---|---|
+| New File…, New Folder… | Command-N, Shift-Command-N | Ctrl+N, Ctrl+Shift+N |
+| Rename…, in the tree | F2 | F2 |
+| Move to Trash, in the tree | Command-Delete | Delete |
 | Open… | Command-O | Ctrl+O |
 | Open Folder… | Shift-Command-O | Ctrl+Shift+O |
 | Go to File or Command… | Command-P | Ctrl+P |
@@ -112,6 +120,25 @@ the list's. The file that shows is selected, and the folders around it open.
 On an M4 Pro, a folder with 10,000 files and folders in it is read and
 sorted in 17 ms, off the main thread, and its rows are up 29 ms later. Opening or
 closing a folder among them takes 5 ms.
+
+## Names in the tree
+
+`naming.zs` has what the name field is for, and what's wrong with the name. The
+field is in the row of the file that gets a new name. A new one has a row of its
+own, which `Folder.entries` puts among the others, so it's still there after the
+folder is read again. Its path ends in a slash, which no other has.
+
+- A name is checked against the tree at each key, and against the disk before it's
+  used. What has the name already stays as it is.
+- Making and renaming wait their turn with opening and saving, so a file isn't saved
+  under a name it no longer has.
+- After a rename, `Editors.moveFiles` gives the open files in there their new paths.
+  The page hears the new name, and changes the colors without a new text.
+- A tree only has the rows in view, and an app can't scroll it. When the row isn't
+  there, the field is over the tree instead.
+- Rename and Move to Trash have keys only while the tree has the keyboard. In the
+  menus their titles say what they're for: the tree's row, or else the file that
+  shows.
 
 ## Finding
 
@@ -197,7 +224,7 @@ screen, so it's ready when a file opens.
 | `main.zx` | The window: the sidebar, the status row, and what's over the page. |
 | `tabs.zx` | The tabs of each side, and the button for a second one. |
 | `findbar.zx` | The find bar. |
-| `tree.zx` | The folder's tree. |
+| `tree.zx` | The folder's tree, its name field and its menus. |
 | `jumpcard.zx` | The list to go to a file or run a command. |
 | `results.zx` | The search in the folder: its field, and what it found. |
 | `welcome.zx` | The first screen. |
@@ -205,6 +232,7 @@ screen, so it's ready when a file opens.
 | `menus.zs` | The menu bar. |
 | `editors.zs` | The state: the open files, the sides and what they show, and what isn't saved. |
 | `folder.zs` | The open folder: what's in it, and which parts are open. |
+| `naming.zs` | The name field in the tree: what it's for, and what's wrong with the name. |
 | `find.zs` | What the find bar looks for, and what the page found. |
 | `search.zs` | What the search in the folder looks for, and what it found. |
 | `jump.zs` | What fits in the list to go to a file or run a command. |
@@ -212,7 +240,7 @@ screen, so it's ready when a file opens.
 | `scan.zs` | The looking, and the folder's list of files, off the main thread. |
 | `ignore.zs` | What `.gitignore` leaves out. |
 | `document.zs` | A file's text, and the changes made to it. |
-| `files.zs` | Reading and saving a file, and reading a folder. |
+| `files.zs` | Reading and saving a file, reading a folder, and making and renaming what's in one. |
 | `look.zs` | The colors and the motion. |
 | `web/` | The page: `app.ts` has the editors, the divider and the bridge, `find.ts` the looking, `languages.ts` picks a file's language, `z.ts` colors Z, and `look.ts` is the theme. |
 

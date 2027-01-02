@@ -6,12 +6,26 @@ import { delay } from "std/time";
 import { Signal } from "signals";
 import { animate, schedule } from "zapp";
 import { Key, Menu, MenuEntry, MenuItem, MenuRole, Shortcut } from "zapp/menu";
-import { Editors } from "./editors.zs";
+import { Editors, trashName } from "./editors.zs";
+import { Kind, nameOf } from "./files.zs";
 
 export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
   return Menu({ items: Array<MenuItem>(
     MenuItem.app,
     MenuItem.submenu({ title: "File", items: Array<MenuItem>(
+      MenuItem.item({
+        title: () => "New File…",
+        enabled: move () => editors.canName(),
+        shortcut: Shortcut({ key: Key.n }),
+        onSelect: move () => inSidebar(sidebar, move (): void => editors.startNaming(Kind.file, editors.folder.place())),
+      }),
+      MenuItem.item({
+        title: () => "New Folder…",
+        enabled: move () => editors.canName(),
+        shortcut: Shortcut({ key: Key.n, shift: true }),
+        onSelect: move () => inSidebar(sidebar, move (): void => editors.startNaming(Kind.folder, editors.folder.place())),
+      }),
+      MenuItem.separator,
       MenuItem.item({
         title: () => "Open…",
         enabled: move () => !editors.asking.get(),
@@ -44,6 +58,30 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
         shortcut: Shortcut({ key: Key.w }),
         onSelect: move () => editors.closeCurrent(),
       }),
+      MenuItem.separator,
+      // These have their keys in the tree only: in the text they'd be for a file
+      // that isn't where one looks. So their titles say what they're for.
+      MenuItem.item({
+        title: move () => {
+          const at = editors.chosen();
+          return at == "" ? "Rename…" : `Rename “${nameOf(at)}”…`;
+        },
+        enabled: move () => editors.canName() && editors.chosen() != "",
+        onSelect: move () => {
+          const at = editors.chosen();
+          inSidebar(sidebar, move (): void => editors.startNaming(Kind.rename, copy at));
+        },
+      }),
+      MenuItem.item({
+        title: move () => {
+          const at = editors.chosen();
+          const name = nameOf(at);
+          return trashTitle(name);
+        },
+        enabled: move () => editors.canName() && editors.chosen() != "",
+        onSelect: move () => editors.discardAt(editors.chosen()),
+      }),
+      MenuItem.separator,
       MenuItem.item({
         title: () => "Close Folder",
         enabled: move () => editors.folder.root.get() != "",
@@ -88,15 +126,7 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
         title: () => "Find in Folder…",
         enabled: move () => editors.folder.root.get() != "" && !editors.asking.get(),
         shortcut: Shortcut({ key: Key.f, shift: true }),
-        onSelect: move () => {
-          animate(() => sidebar.set(true));
-          // In a later turn, or the slide's animation takes the tree along. A
-          // delay of 0 doesn't wait for one.
-          schedule(async move (): void => {
-            await delay(1);
-            editors.startSearch();
-          });
-        },
+        onSelect: move () => inSidebar(sidebar, move (): void => editors.startSearch()),
       }),
       MenuItem.separator,
       onText(editors, "Select Next Match", "selectNext", Option.some(Shortcut({ key: Key.d }))),
@@ -151,6 +181,24 @@ export function menuBar(editors: Editors, sidebar: Signal<boolean>): Menu {
 }
 
 const goTo = "Go to File or Command…";
+
+export function finderName(): String {
+  return target.macos ? "Show in Finder" : "Show in Folder";
+}
+
+export function trashTitle(in name: String): String {
+  return name == "" ? `Move to ${trashName()}` : `Move “${name}” to ${trashName()}`;
+}
+
+// Shows the sidebar first. What's done there is in a later turn, or the slide's
+// animation takes the tree along. A delay of 0 doesn't wait for one.
+function inSidebar(sidebar: Signal<boolean>, act: @thread(main) () => void): void {
+  animate(() => sidebar.set(true));
+  schedule(async move (): void => {
+    await delay(1);
+    act();
+  });
+}
 
 // The menus' commands, for the list that `goTo` opens. The roles aren't in it:
 // only the system can run them.

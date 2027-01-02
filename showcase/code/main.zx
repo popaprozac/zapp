@@ -10,6 +10,7 @@ import { ToastArea } from "zapp/components";
 import { MessageOptions } from "zapp/dialog";
 import { addRecentFile } from "zapp/files";
 import { MenuItem } from "zapp/menu";
+import { ShellError, trash } from "zapp/shell";
 import { NamedWindow, Sidebar, TitleBar, Window, WindowRef, openWindow } from "zapp/window";
 import { delay } from "std/time";
 import { Editors, Kept, Tab } from "./editors.zs";
@@ -21,7 +22,7 @@ import { commandsIn, menuBar } from "./menus.zs";
 import { EditorPage } from "./page.zs";
 import { Results, SearchField } from "./results.zs";
 import { IconButton, TabRow, UnsavedDot, widestSidebar } from "./tabs.zs";
-import { FolderTree, sidebarTitle } from "./tree.zs";
+import { FolderTree, TreeTitle, folderMenu, sidebarTitle } from "./tree.zs";
 import { Welcome } from "./welcome.zs";
 
 function mainWindow(editors: Editors, sidebar: Signal<boolean>): Window {
@@ -82,9 +83,17 @@ function openFolder(editors: Editors): View {
   tabPastHidden(editors);
   return (
     <Column style={{ width: Length.grow(1), height: Length.grow(1) }}>
-      <Show when={search.shown.get()}><SearchField editors={editors} /></Show>
-      {sidebarTitle(move () => search.shown.get() && search.text.get() != "" ? search.outcome() : folder.name())}
-      <Column style={{ width: Length.grow(1), height: search.shown.get() ? Length.fixed(0) : Length.grow(1) }}>
+      <Show when={search.shown.get()}>
+        <Column style={{ width: Length.grow(1) }}>
+          <SearchField editors={editors} />
+          {sidebarTitle(move () => search.text.get() != "" ? search.outcome() : folder.name())}
+        </Column>
+      </Show>
+      <Column
+        contextMenu={(): Array<MenuItem> => folderMenu(editors, folder.at)}
+        style={{ width: Length.grow(1), height: search.shown.get() ? Length.fixed(0) : Length.grow(1) }}
+      >
+        <Show when={!search.shown.get()}><TreeTitle editors={editors} /></Show>
         <FolderTree editors={editors} />
       </Column>
       <Column style={{ width: Length.grow(1), height: search.shown.get() ? Length.grow(1) : Length.fixed(0) }}>
@@ -269,7 +278,7 @@ function run(): i32 {
   let app = App.create();
   const window = new WindowRef();
   const asks = sheetsOn(window);
-  const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path), setting("folder", ""), setting("openFolders", Array<String>()), setting("tabs", Kept()), setting("divider", 0.5));
+  const editors = Editors.create(window, asks, (path: String): void => addRecentFile(path), (path: String): void throws ShellError => { try trash(path); }, setting("folder", ""), setting("openFolders", Array<String>()), setting("tabs", Kept()), setting("divider", 0.5));
   const sidebar = setting("sidebar", true);
   const menu = menuBar(editors, sidebar);
   editors.takeCommands(commandsIn(menu));

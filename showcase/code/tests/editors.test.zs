@@ -7,10 +7,11 @@ import { Signal } from "signals";
 import { App, schedule, signal } from "zapp";
 import { MessageOptions } from "zapp/dialog";
 import { MenuEntry } from "zapp/menu";
+import { ShellError } from "zapp/shell";
 import { WindowRef } from "zapp/window";
 import { Change } from "../document.zs";
 import { Edit, Editors, Kept, Rewrite } from "../editors.zs";
-import { nameOf } from "../files.zs";
+import { Kind, nameOf } from "../files.zs";
 
 // Stands in for the user, who presses `press` in each sheet.
 class User {
@@ -18,6 +19,11 @@ class User {
   asked: String;
   remembered: i32;
   rewritten: String;
+}
+
+// The tests' own Trash.
+function trashed(in path: String): String {
+  return made(`trash-${nameOf(path)}`);
 }
 
 @thread(main)
@@ -32,6 +38,14 @@ function start(user: User, kept: Signal<Kept>): Editors {
     move (path: String): void => {
       let to = user;
       to.remembered = to.remembered + 1;
+    },
+    (path: String): void throws ShellError => {
+      const to = trashed(path);
+      const emptied = attempt fs.deleteTree(to);   // from the last run
+      match (attempt fs.replace(path, to)) {
+        success => {}
+        failure(problem) => throw ShellError({ message: problem });
+      }
     },
     signal(""),
     signal(Array<String>()),
@@ -524,6 +538,136 @@ test "files open, save, meet other programs' changes, and close" {
   both.close(3);
   expect(sidesBecome(app, both, "> ")).toEqual("> ");
   expect(both.shown.peek()).toEqual(0);
+
+  // A file made in the tree opens, also in a folder that's made for it.
+  const top = made("tree");
+  const emptied = attempt fs.deleteTree(top);
+  const filled = attempt fs.createDirectories(`${top}/web`);
+  put(`${top}/a.ts`, "a\n");
+  put(`${top}/web/c.ts`, "c\n");
+  const tree = start(user, signal(Kept()));
+  tree.folder.start(copy top);
+  tree.open(Array<String>(`${top}/a.ts`, `${top}/web/c.ts`));
+  expect(becomes(app, tree, "a.ts [c.ts] | 2")).toEqual("a.ts [c.ts] | 2");
+  named(app, tree, Kind.file, top, "icons/new.ts");
+  tree.takeName(false);
+  expect(becomes(app, tree, "a.ts c.ts [new.ts] | 3")).toEqual("a.ts c.ts [new.ts] | 3");
+  expect(textOf(`${top}/icons/new.ts`)).toEqual("");
+  expect(tree.folder.naming.at).toEqual("");
+
+  // A name that's taken keeps the field. It's dropped when the keyboard leaves.
+  named(app, tree, Kind.rename, `${top}/a.ts`, "web");
+  tree.takeName(false);
+  expect(becomes(app, tree, "a.ts c.ts [new.ts] | 3")).toEqual("a.ts c.ts [new.ts] | 3");
+  expect(tree.folder.naming.problem.peek()).toEqual("“web” is already there");
+  tree.takeName(true);
+  expect(tree.folder.naming.at).toEqual("");
+  named(app, tree, Kind.file, top, " ");
+  tree.takeName(false);
+  turn(app);
+  expect(tree.folder.naming.problem.peek()).toEqual("Type a name first");
+  tree.takeName(true);
+  expect(tree.folder.naming.at).toEqual("");
+  // One that isn't in the tree, as the disk knows, too.
+  named(app, tree, Kind.file, top, ".DS_Store");
+  put(`${top}/.DS_Store`, "");
+  tree.takeName(false);
+  expect(becomes(app, tree, "a.ts c.ts [new.ts] | 3")).toEqual("a.ts c.ts [new.ts] | 3");
+  expect(tree.folder.naming.problem.peek()).toEqual("“.DS_Store” is already there");
+  tree.dropName();
+
+  // A file that's renamed keeps its tab and what isn't saved, and is saved
+  // under its new name.
+  expect(type(tree, 1, 0, 0, "b")).toEqual(true);
+  named(app, tree, Kind.rename, `${top}/a.ts`, "b.ts");
+  tree.takeName(true);
+  expect(becomes(app, tree, "b.ts* c.ts [new.ts] | 3")).toEqual("b.ts* c.ts [new.ts] | 3");
+  expect(fs.exists(`${top}/a.ts`)).toEqual(false);
+  expect(textOf(`${top}/b.ts`)).toEqual("a\n");
+  // So do those in a folder.
+  named(app, tree, Kind.rename, `${top}/web`, "page");
+  tree.takeName(false);
+  expect(becomes(app, tree, "b.ts* c.ts [new.ts] | 3")).toEqual("b.ts* c.ts [new.ts] | 3");
+  expect(tree.folder.picked.peek() ?? "none").toEqual(`${top}/page`);
+  tree.press(2);
+  expect(becomes(app, tree, "b.ts* [c.ts] new.ts | 2")).toEqual("b.ts* [c.ts] new.ts | 2");
+  expect(type(tree, 2, 0, 0, "d")).toEqual(true);
+  tree.save();
+  expect(becomes(app, tree, "b.ts* [c.ts] new.ts | 2")).toEqual("b.ts* [c.ts] new.ts | 2");
+  expect(textOf(`${top}/page/c.ts`)).toEqual("dc\n");
+
+  // A click in a folder takes the name that's typed for it, and opens the file
+  // where it is then.
+  put(`${top}/page/e.ts`, "e\n");
+  named(app, tree, Kind.rename, `${top}/page`, "part");
+  tree.openRow(`${top}/page/e.ts`);
+  expect(becomes(app, tree, "b.ts* c.ts new.ts [e.ts] | 4")).toEqual("b.ts* c.ts new.ts [e.ts] | 4");
+  // That was Return. A click leaves the keyboard in the tree, for F2 and the
+  // Trash, and a second one goes to the text.
+  expect(tree.typing.peek()).toEqual(true);
+  tree.typing.set(false);   // as the page does when it loses the keyboard
+  tree.clickRow(`${top}/part/c.ts`);
+  expect(becomes(app, tree, "b.ts* [c.ts] new.ts e.ts | 2")).toEqual("b.ts* [c.ts] new.ts e.ts | 2");
+  expect(tree.typing.peek()).toEqual(false);
+  expect(tree.folder.focused.peek()).toEqual(true);
+  expect(tree.chosen()).toEqual(`${top}/part/c.ts`);
+  tree.clickRow(`${top}/part/c.ts`);
+  expect(becomes(app, tree, "b.ts* [c.ts] new.ts e.ts | 2")).toEqual("b.ts* [c.ts] new.ts e.ts | 2");
+  expect(tree.typing.peek()).toEqual(true);
+  // Not when it comes much later: then it's a click of its own.
+  let waits = 0;
+  while (tree.clicked != "" && waits < 1000) {
+    turn(app);
+    waits = waits + 1;
+  }
+  expect(tree.clicked).toEqual("");
+  tree.typing.set(false);
+  tree.clickRow(`${top}/part/c.ts`);
+  expect(becomes(app, tree, "b.ts* [c.ts] new.ts e.ts | 2")).toEqual("b.ts* [c.ts] new.ts e.ts | 2");
+  expect(tree.typing.peek()).toEqual(false);
+  tree.folder.focused.set(false);
+  tree.close(4);
+  named(app, tree, Kind.rename, `${top}/part`, "page");
+  tree.takeName(true);
+  tree.press(2);
+  expect(becomes(app, tree, "b.ts* [c.ts] new.ts | 2")).toEqual("b.ts* [c.ts] new.ts | 2");
+
+  // The Trash asks about what isn't saved, and closes the tabs.
+  user.press = 2;
+  tree.discardAt(`${top}/b.ts`);
+  expect(becomes(app, tree, "[b.ts*] c.ts new.ts | 1")).toEqual("[b.ts*] c.ts new.ts | 1");
+  expect(user.asked).toEqual("Save the changes to “b.ts”?");
+  expect(fs.exists(`${top}/b.ts`)).toEqual(true);
+  user.press = 0;
+  tree.discardAt(`${top}/b.ts`);
+  expect(becomes(app, tree, "[c.ts] new.ts | 2")).toEqual("[c.ts] new.ts | 2");
+  expect(fs.exists(`${top}/b.ts`)).toEqual(false);
+  const inTrash = trashed("b.ts");
+  expect(textOf(inTrash)).toEqual("ba\n");
+  // With the keyboard in the tree it stays there, on the next row.
+  tree.folder.picked.set(Option.some(`${top}/icons`));
+  tree.folder.focused.set(true);
+  turn(app);
+  tree.discardAt(`${top}/icons`);
+  expect(becomes(app, tree, "[c.ts] | 2")).toEqual("[c.ts] | 2");
+  expect(tree.folder.picked.peek() ?? "none").toEqual(`${top}/page`);
+  expect(tree.folder.focused.peek()).toEqual(true);
+  expect(tree.typing.peek()).toEqual(false);
+  // What can't go there stays, with its tab.
+  const taken = attempt fs.deleteTree(`${top}/page`);
+  tree.discardAt(`${top}/page`);
+  expect(becomes(app, tree, "[c.ts] | 2")).toEqual("[c.ts] | 2");
+}
+
+// Types a name in the tree's field.
+@thread(main)
+function named(in app: App, editors: Editors, kind: Kind, in at: String, name: String): void {
+  editors.startNaming(kind, copy at);
+  let naming = editors.folder.naming;
+  naming.seen = true;
+  turn(app);
+  naming.name.set(name);
+  turn(app);
 }
 
 function remove(in path: String): void {
