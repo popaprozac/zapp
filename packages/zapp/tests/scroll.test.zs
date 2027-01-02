@@ -5,7 +5,7 @@ import { Length, Style } from "layout";
 import { Signal } from "signals";
 import { Animation, Curve } from "../src/host.zs";
 import { View } from "../src/mount.zs";
-import { Column, Each, Overlay, Row, Scroll, ScrollAnchor, ScrollAxis, Text } from "../src/view.zs";
+import { Column, Each, Overlay, Row, Scroll, ScrollAnchor, ScrollAxis, Show, Text } from "../src/view.zs";
 import { App } from "../src/zapp.zs";
 import { Window } from "../src/window.zs";
 import { Log, RecordingHost, RecordingWindow } from "./recording.zs";
@@ -316,4 +316,70 @@ test "a view in a vertical scroll comes into view, and the scroll it's in does t
   wanted.set(1);
   host.runLater();
   expect(all.takeStarting(in watched)).toEqual("scroll 1 to 0");
+}
+
+// A scroll beside what comes and goes, 240 wide or 100 high.
+@thread(main)
+function besides(scroll: View, comes: Signal<boolean>, across: boolean): View {
+  const shows: View = Show({ when: move () => comes.get(), child: () => Row({ width: () => Length.fixed(240), height: () => Length.fixed(100) }) });
+  const all = Array<View>(scroll, shows);
+  if (across) return Row({ children: all });
+  return Column({ children: all });
+}
+
+@thread(main)
+test "under an animation a scroll's content goes to its new width along with it, as what's beside it comes and goes" {
+  const log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const comes = rt.signal(false);
+  const tab: View = Row({ style: () => Style({ width: Length.grow(1), minWidth: least, height: Length.grow(1) }) });
+  app.open(Window({ title: () => "Main", width: 400, height: 300, content: besides(Scroll({ axis: ScrollAxis.horizontal, content: tab }), comes, true) }));
+  host.runLater();
+  let window = host.windows[0];
+  let all = log;
+  const watched = Array<String>("frame 2 ", "frame 3 ", "frame 4 ");   // the scroll, its content and the tab
+  all.clear();
+  app.animate((): void => comes.set(true), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  window.tick(10);
+  window.tick(10.2);
+  host.runLater();
+  window.tick(10.4);
+  expect(all.takeStarting(in watched)).toEqual("frame 3 = 0,0 160x300\nframe 2 = 0,0 400x300\nframe 4 = 0,0 400x300\nframe 2 = 0,0 280x300\nframe 4 = 0,0 280x300\nframe 2 = 0,0 160x300\nframe 4 = 0,0 160x300");
+  app.animate((): void => comes.set(false), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  window.tick(20);
+  window.tick(20.2);
+  window.tick(20.4);
+  expect(all.takeStarting(in watched)).toEqual("frame 3 = 0,0 400x300\nframe 2 = 0,0 160x300\nframe 4 = 0,0 160x300\nframe 2 = 0,0 280x300\nframe 4 = 0,0 280x300\nframe 2 = 0,0 400x300\nframe 4 = 0,0 400x300");
+}
+
+@thread(main)
+test "a scroll at its end stays there at each step as it gets lower and higher under an animation" {
+  const log = new Log({ lines: Array<String>() });
+  const host = new RecordingHost(log);
+  let app = App.withHost(host);
+  const rt = app.runtime();
+  const comes = rt.signal(false);
+  const long: View = Row({ width: () => Length.fixed(300), height: () => Length.fixed(500) });
+  app.open(Window({ title: () => "Main", width: 400, height: 300, content: besides(Scroll({ anchor: ScrollAnchor.bottom, content: long }), comes, false) }));
+  host.runLater();
+  let window = host.windows[0];
+  let all = log;
+  const watched = Array<String>("frame 2 ", "scroll 2 ");
+  expect(all.takeStarting(in watched)).toEqual("scroll 2 in 1\nframe 2 = 0,0 400x300\nscroll 2 to 200");
+  app.animate((): void => comes.set(true), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  window.tick(10);
+  window.tick(10.2);
+  window.tick(10.4);
+  expect(all.takeStarting(in watched)).toEqual("frame 2 = 0,0 400x300\nscroll 2 to 200\nframe 2 = 0,0 400x250\nscroll 2 to 250\nframe 2 = 0,0 400x200\nscroll 2 to 300");
+  app.animate((): void => comes.set(false), Animation({ duration: 0.4, curve: Curve.linear }));
+  host.runLater();
+  window.tick(20);
+  window.tick(20.2);
+  window.tick(20.4);
+  expect(all.takeStarting(in watched)).toEqual("frame 2 = 0,0 400x200\nscroll 2 to 300\nframe 2 = 0,0 400x250\nscroll 2 to 250\nframe 2 = 0,0 400x300\nscroll 2 to 200");
 }

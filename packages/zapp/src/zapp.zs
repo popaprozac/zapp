@@ -908,6 +908,7 @@ export class App {
     let tree = mountWindow(this, this.rt, window, native);
     tree.name = name;
     tree.key = key;
+    tree.holding = this.flushing;   // an effect opens it
     this.trees.push(tree);
     this.windowsMoved();
     this.settle();    // effects run at a flush: the title, props, and layout
@@ -1708,7 +1709,7 @@ export class App {
     }
     app.flushing = true;
     const effects = began();
-    this.rt.flush();
+    this.runEffects();
     worked("effects", effects);
     app.flushing = false;
     let index: usize = 0;
@@ -1735,6 +1736,39 @@ export class App {
       }
       none => {}
     }
+  }
+
+  // Runs the effects, and then those that what the windows reported meanwhile
+  // makes stale: a size the platform didn't allow. An app that undoes that each
+  // time goes on in a later settle.
+  private function runEffects(): void {
+    let reported = true;
+    let rounds = 0;
+    while (reported && rounds < 10) {
+      const before = this.settling();
+      for (const tree of before) {
+        let waits = tree;
+        waits.holding = true;
+      }
+      this.rt.flush();
+      reported = false;
+      const after = this.settling();   // an effect may open or close one
+      for (const tree of after) {
+        let told = tree;
+        reported = told.letGo() || reported;
+      }
+      rounds = rounds + 1;
+    }
+  }
+
+  // The windows' views, and the tray panel's.
+  private function settling(): Array<WindowTree> {
+    let all = copy this.trees;
+    match (this.panelTree()) {
+      some(tree) => all.push(tree);
+      none => {}
+    }
+    return all;
   }
 
   // The tray panel's views, which settle with the windows'.

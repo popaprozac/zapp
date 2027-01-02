@@ -896,6 +896,8 @@ opens in the screen's top left corner.
   `TextField.value`: `fullscreen`, `minimized`, and `zoomed` move the window
   when set, and the window sets them, and `focused`, when the user changes it.
   The window wins: after a change, each signal holds what the window shows.
+  What a window reports while effects run waits until all of them have: Windows
+  reports a resize at once, when a signal set with it may not show yet.
   Setting `focused` does nothing. A page gets the state through the same
   signals in its bridge (`BridgeSignal.write("fullscreen", fullscreen)`).
   A `Window(...)` can leave them out.
@@ -2087,7 +2089,9 @@ opens in the screen's top left corner.
 
 - `Scroll` scrolls its `content` vertically when it's taller than the
   scroll. The content is as wide as the scroll's visible area (a fit width
-  fills it) and as tall as it needs, at least the visible height. `anchor`
+  fills it) and as tall as it needs, at least the visible height. While an
+  animation resizes the scroll, that's the area it ends with, and the content
+  goes there along with it. `anchor`
   is the edge it holds: at that edge, the scroll stays there as the content
   or the window changes; scrolled away from it, the view at the top of what's
   on screen stays put, so content added above or below doesn't move what the
