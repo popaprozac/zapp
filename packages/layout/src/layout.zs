@@ -105,6 +105,12 @@ struct Remembered {
   size: Size;
 }
 
+// A leastWidth, and the height it's for.
+struct Least {
+  width: f32;
+  height: Option<f32>;
+}
+
 // shortcut: a node remembers its last four sizes, enough for the sizing and
 // placement proposals of one pass; raise it if profiling shows misses.
 const rememberedLimit: usize = 4;
@@ -139,6 +145,7 @@ export class Node {
   internal dirty: boolean;
   internal remembered: Array<Remembered>;
   internal rememberedNext: usize;
+  internal least: Option<Least>;
   // The placement whose child frames are current: size and pixel phase.
   internal arranged: boolean;
   internal arrangedSize: Size;
@@ -166,6 +173,7 @@ export class Node {
     this.dirty = true;
     this.remembered = Array<Remembered>();
     this.rememberedNext = 0;
+    this.least = Option.none;
     this.arranged = false;
     this.arrangedSize = Size({ width: 0, height: 0 });
     this.arrangedPhaseX = 0;
@@ -349,6 +357,7 @@ export class Node {
   internal function markDirty(inout this): void {
     this.remembered.clear();
     this.rememberedNext = 0;
+    this.least = Option.none;
     this.arranged = false;
     // A fragment is never placed, so never clean: it always passes it on.
     if (this.dirty && !this.isFragment) return;
@@ -426,6 +435,10 @@ export class Node {
     this.rememberedNext = (this.rememberedNext + 1) % rememberedLimit;
   }
 
+  internal function setLeast(inout this, least: Least): void {
+    this.least = Option.some(least);
+  }
+
   internal function setPlaced(inout this, frame: Frame): void {
     this.placed = frame;
   }
@@ -478,6 +491,54 @@ export function layout(root: Node, available: Proposal, scale: f32): Size {
   place(root, origin, 0, 0, size);
   const frame = root.placed;
   return Size({ width: frame.width, height: frame.height });
+}
+
+// The least width, in `height`, where nothing in the node is squeezed: what
+// fits its content keeps its size, and what grows gives way to its minWidth, or
+// without one to what's in it, as CSS's min-width: auto.
+@thread(main)
+export function leastWidth(node: Node, height: Option<f32>): f32 {
+  match (in node.least) {
+    some(known) => {
+      if (sameAxis(known.height, height)) return known.width;
+    }
+    none => {}
+  }
+  const style = node.styled;
+  const width = match (style.width) {
+    fixed(value) => value;
+    grow(weight) => style.minWidth > 0 ? style.minWidth : leastContent(node, height);
+    fit => leastContent(node, height);
+  };
+  const least = clamp(width, style.minWidth, style.maxWidth);
+  let known = node;
+  known.setLeast(Least({ width: least, height: height }));
+  return least;
+}
+
+@thread(main)
+function leastContent(node: Node, height: Option<f32>): f32 {
+  const style = node.styled;
+  if (isLeaf(node)) return sizeWithin(node, Proposal({ height: proposed(style.height, height) }), Proposal({ height: height })).width;
+  const padding = style.padding;
+  const inner = shrink(clampSet(own(style.height, height), style.minHeight, style.maxHeight), padding.top + padding.bottom);
+  let widths = Array<f32>();
+  let share: f32 = 0;   // a weight's, where each that grows has room for what's in it
+  for (const child of node.laid) {
+    const width = leastWidth(child, inner);
+    widths.push(width);
+    const weight = growOf(child.styled.width);
+    if (weight > 0 && child.styled.minWidth <= 0 && width > share * weight) share = width / weight;
+  }
+  if (style.stack != Stack.row || style.wrap) return largest(widths) + padding.left + padding.right;
+  let sum = gapTotal(style.gap, widths.length);
+  let index: usize = 0;
+  while (index < widths.length) {
+    const child = node.laid[index].styled;
+    sum = sum + (isGrow(child.width) ? clamp(share * growOf(child.width), child.minWidth, child.maxWidth) : widths[index]);
+    index = index + 1;
+  }
+  return sum + padding.left + padding.right;
 }
 
 // The node's size when its parent assigns the proposed axes; unproposed axes

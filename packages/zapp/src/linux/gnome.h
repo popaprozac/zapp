@@ -50,6 +50,8 @@ typedef int32_t GtkAccessibleProperty;
 typedef int32_t GtkAccessibleRelation;
 typedef int32_t GdkDragAction;
 typedef struct GtkExpression GtkExpression;
+typedef int32_t GdkScrollUnit;
+typedef int32_t GtkEventControllerScrollFlags;
 typedef int32_t GtkPropagationPhase;
 typedef struct GdkEventSequence GdkEventSequence;
 typedef int32_t GtkEventSequenceState;
@@ -113,6 +115,7 @@ enum {
   GDK_KEY_dead_grave = 65104,
   GDK_KEY_dead_greek = 65164,
   GDK_KEY_space = 32,
+  GDK_SCROLL_UNIT_WHEEL = 0,
   GDK_SHIFT_MASK = 1,
   GDK_SUPER_MASK = 67108864,
   GSK_MASK_MODE_ALPHA = 0,
@@ -135,6 +138,7 @@ enum {
   GTK_CONTENT_FIT_COVER = 2,
   GTK_CONTENT_FIT_FILL = 0,
   GTK_CONTENT_FIT_SCALE_DOWN = 3,
+  GTK_EVENT_CONTROLLER_SCROLL_VERTICAL = 1,
   GTK_EVENT_SEQUENCE_CLAIMED = 1,
   GTK_JUSTIFY_CENTER = 2,
   GTK_JUSTIFY_LEFT = 0,
@@ -693,6 +697,7 @@ int32_t gtk_accelerator_parse(const char *accelerator, uint32_t *accelerator_key
 void gtk_accessible_announce(GObject *self, const char *message, GtkAccessibleAnnouncementPriority priority);
 void gtk_accessible_reset_property(GObject *self, GtkAccessibleProperty property);
 void gtk_accessible_reset_relation(GObject *self, GtkAccessibleRelation relation);
+double gtk_adjustment_get_step_increment(GObject *adjustment);
 double gtk_adjustment_get_upper(GObject *adjustment);
 double gtk_adjustment_get_value(GObject *adjustment);
 void gtk_adjustment_set_upper(GObject *adjustment, double upper);
@@ -817,6 +822,11 @@ static inline void gtk_event_controller_motion_on_leave(GObject *self, void (*ha
 }
 static inline void gtk_event_controller_motion_on_motion(GObject *self, void (*handler)(GObject *self, double x, double y, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
   g_signal_connect_data(self, "motion", (void (*)(void))handler, data, release, 0);
+}
+GdkScrollUnit gtk_event_controller_scroll_get_unit(GObject *scroll);
+GObject *gtk_event_controller_scroll_new(GtkEventControllerScrollFlags flags);
+static inline void gtk_event_controller_scroll_on_scroll(GObject *self, int32_t (*handler)(GObject *self, double dx, double dy, void *data), void *data, void (*release)(void *data, struct GClosure *closure)) {
+  g_signal_connect_data(self, "scroll", (void (*)(void))handler, data, release, 0);
 }
 void gtk_event_controller_set_propagation_phase(GObject *controller, GtkPropagationPhase phase);
 GObject *gtk_file_dialog_new(void);
@@ -969,6 +979,7 @@ int32_t gtk_recent_manager_add_item(GObject *manager, const char *uri);
 GObject *gtk_recent_manager_get_default(void);
 int32_t gtk_recent_manager_remove_item(GObject *manager, const char *uri, void **error);
 GObject *gtk_scale_new_with_range(GtkOrientation orientation, double min, double max, double step);
+GObject *gtk_scrolled_window_get_hadjustment(GObject *scrolled_window);
 GObject *gtk_scrolled_window_get_vadjustment(GObject *scrolled_window);
 GObject *gtk_scrolled_window_get_vscrollbar(GObject *scrolled_window);
 GObject *gtk_scrolled_window_new(void);

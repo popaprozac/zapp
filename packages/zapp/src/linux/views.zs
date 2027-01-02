@@ -4,7 +4,7 @@
 import math from "std/math";
 import names from "../shared/names.h";
 import { appImage } from "./app.zs";
-import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, picked, presenterOf, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
+import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, isScroll, picked, presenterOf, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 import { setIcon } from "./icons.zs";
 import { askMenu, modifiersFrom } from "./menus.zs";
@@ -491,6 +491,7 @@ function control(window: i32, view: i32, kind: i32): gnome.GObject {
     gnome.gtk_scrolled_window_set_policy(made, gnome.GTK_POLICY_NEVER, gnome.GTK_POLICY_AUTOMATIC);
     return made;
   }
+  if (kind == names.ZAPP_SCROLL_ACROSS) return sideScroll(window, view);
   if (kind == names.ZAPP_WEB) return gnome.adw_bin_new();   // zapp_page fills it
   if (kind == names.ZAPP_POPOVER) return popover(window, view);
   if (kind == names.ZAPP_SHEET) return sheet(window, view);
@@ -532,7 +533,7 @@ function put(in window: LinuxWindow, view: LinuxView, number: i32): void {
   match (viewIn(in window, view.parent)) {
     some(around) => {
       if (isList(around.kind)) fillRow(view, number);
-      else if (around.kind == names.ZAPP_SCROLL) gnome.gtk_scrolled_window_set_child(around.outer, view.outer);
+      else if (isScroll(around.kind)) gnome.gtk_scrolled_window_set_child(around.outer, view.outer);
       else if (around.kind == names.ZAPP_POPOVER) gnome.gtk_popover_set_child(around.outer, view.outer);
       else if (around.kind == names.ZAPP_SHEET) gnome.adw_dialog_set_child(around.outer, view.outer);
       else gnome.gtk_widget_set_parent(view.outer, around.inner);
@@ -571,7 +572,7 @@ function takeOut(in window: LinuxWindow, view: LinuxView, number: i32): void {
   }
   match (viewIn(in window, view.parent)) {
     some(around) => {
-      if (around.kind == names.ZAPP_SCROLL) gnome.gtk_scrolled_window_set_child(around.outer, null);
+      if (isScroll(around.kind)) gnome.gtk_scrolled_window_set_child(around.outer, null);
       else if (around.kind == names.ZAPP_POPOVER) gnome.gtk_popover_set_child(around.outer, null);
       else if (around.kind == names.ZAPP_SHEET) gnome.adw_dialog_set_child(around.outer, null);
       else gnome.gtk_widget_unparent(view.outer);
@@ -1021,7 +1022,49 @@ export function zapp_image(window: i32, view: i32, in path: String): i32 {
   }
 }
 
+// A scroll that goes sideways, without a bar. GTK turns it by a trackpad, and by
+// a wheel with Shift held; a plain wheel turns it unless that scrolls what's
+// around it.
+function sideScroll(window: i32, view: i32): gnome.GObject {
+  const made = gnome.gtk_scrolled_window_new();
+  gnome.gtk_scrolled_window_set_policy(made, gnome.GTK_POLICY_EXTERNAL, gnome.GTK_POLICY_NEVER);
+  gnome.gtk_widget_add_css_class(made, "zapp-across");
+  const wheel = gnome.gtk_event_controller_scroll_new(gnome.GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
+  gnome.gtk_event_controller_scroll_on_scroll(wheel, move (self, across, down) => {
+    if (down == 0 || gnome.gtk_event_controller_scroll_get_unit(self) != gnome.GDK_SCROLL_UNIT_WHEEL || isScrolled(window, view)) return 0;
+    match (viewAt(window, view)) {
+      some(own) => {
+        const place = scrollOf(in own);
+        gnome.gtk_adjustment_set_value(place, gnome.gtk_adjustment_get_value(place) + down * gnome.gtk_adjustment_get_step_increment(place));
+        return 1;
+      }
+      none => return 0;
+    }
+  });
+  gnome.gtk_widget_add_controller(made, move wheel);
+  return made;
+}
+
+// Whether it's in something that scrolls.
+function isScrolled(window: i32, view: i32): boolean {
+  let at = view;
+  while (true) {
+    match (viewAt(window, at)) {
+      some(own) => {
+        if (own.kind == names.ZAPP_POPOVER || own.kind == names.ZAPP_SHEET) return false;
+        if (at != view && (isScroll(own.kind) || isList(own.kind))) return true;
+        at = own.parent;
+      }
+      none => return false;
+    }
+  }
+}
+
 function scrollOf(in view: LinuxView): gnome.GObject {
+  if (view.kind == names.ZAPP_SCROLL_ACROSS) {
+    const across = gnome.gtk_scrolled_window_get_hadjustment(view.outer);
+    return across;
+  }
   const adjustment = gnome.gtk_scrolled_window_get_vadjustment(view.outer);
   return adjustment;
 }
@@ -1029,8 +1072,8 @@ function scrollOf(in view: LinuxView): gnome.GObject {
 export function zapp_scroll(window: i32, view: i32): f32 {
   match (viewAt(window, view)) {
     some(own) => {
-      const down = gnome.gtk_adjustment_get_value(scrollOf(in own));
-      return math.toF32(down);
+      const place = gnome.gtk_adjustment_get_value(scrollOf(in own));
+      return math.toF32(place);
     }
     none => return 0;
   }
@@ -1060,9 +1103,9 @@ export function zapp_scroll_bar(window: i32, view: i32): f32 {
   }
 }
 
-export function zapp_scroll_to(window: i32, view: i32, down: f32): void {
+export function zapp_scroll_to(window: i32, view: i32, place: f32): void {
   match (viewAt(window, view)) {
-    some(own) => gnome.gtk_adjustment_set_value(scrollOf(in own), f64(down));
+    some(own) => gnome.gtk_adjustment_set_value(scrollOf(in own), f64(place));
     none => {}
   }
 }
@@ -1138,10 +1181,11 @@ export function zapp_frame(number: i32, view: i32, x: f32, y: f32, width: f32, h
 function resizeAround(in window: LinuxWindow, in view: LinuxView): void {
   match (viewIn(in window, view.parent)) {
     some(around) => {
-      const scrolls = around.kind == names.ZAPP_SCROLL;
+      const scrolls = isScroll(around.kind);
       if (scrolls || around.kind == names.ZAPP_POPOVER || around.kind == names.ZAPP_SHEET) gnome.gtk_widget_queue_resize(view.outer);
-      // GTK learns this at its next layout, and until then keeps a scroll within the old height.
-      if (scrolls) gnome.gtk_adjustment_set_upper(scrollOf(in around), f64(-math.floor(-view.height)));
+      // GTK learns this at its next layout, and until then keeps a scroll within the old length.
+      const length = around.kind == names.ZAPP_SCROLL_ACROSS ? view.width : view.height;
+      if (scrolls) gnome.gtk_adjustment_set_upper(scrollOf(in around), f64(-math.floor(-length)));
     }
     none => {}
   }

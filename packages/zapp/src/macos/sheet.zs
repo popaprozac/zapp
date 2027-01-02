@@ -74,7 +74,7 @@ class SheetWindow extends WebKit.NSWindow {
   override function makeFirstResponder(in responder: WebKit.NSResponder | null): boolean as "makeFirstResponder:" {
     if (putOff(in responder)) return false;
     const made = super.makeFirstResponder(responder);
-    focusMoved(copy this.focus);
+    focusMoved(copy this.focus, responder);
     return made;
   }
 

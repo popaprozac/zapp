@@ -8,7 +8,7 @@ import math from "std/math";
 import { TextBuffer } from "std/text";
 import names from "../shared/names.h";
 import { appId, executable, zapp_app_name } from "./app.zs";
-import { Key, LinuxView, LinuxWindow, VIEW, desk, later, loadRules, openDesk, presenterOf, say, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
+import { Key, LinuxView, LinuxWindow, VIEW, desk, isScroll, later, loadRules, openDesk, presenterOf, say, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 import { menuKey, modifiersFrom, showBar } from "./menus.zs";
 import { givenLeave, onlyCopy } from "./opened.zs";
@@ -144,11 +144,12 @@ function canvasSize(window: i32, view: i32, across: boolean): i32 {
     some(own) => {
       match (viewAt(window, own.parent)) {
         some(around) => {
-          const scrolls = around.kind == names.ZAPP_SCROLL;
+          const scrolls = isScroll(around.kind);
           if (!scrolls && around.kind != names.ZAPP_POPOVER && around.kind != names.ZAPP_SHEET) return 0;
-          if (scrolls && across) return 0;
-          if (scrolls && own.height <= around.height) return whole(own.height);   // or half a pixel would show a scroll bar
-          return whole(-math.floor(-(across ? own.width : own.height)));
+          if (scrolls && across != (around.kind == names.ZAPP_SCROLL_ACROSS)) return 0;
+          const length = across ? own.width : own.height;
+          if (scrolls && length <= (across ? around.width : around.height)) return whole(length);   // or half a pixel would show a scroll bar
+          return whole(-math.floor(-length));
         }
         none => return 0;
       }

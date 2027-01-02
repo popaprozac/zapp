@@ -281,12 +281,25 @@ internal class PressableView extends WebKit.NSView {
 
   // The focus ring follows the corners of the box painted on its container.
   override function drawFocusRingMask(): void as "drawFocusRingMask" {
-    const radius = this.cornerRadius();
-    WebKit.NSBezierPath.bezierPathWithRoundedRect(this.bounds, xRadius: radius, yRadius: radius).fill();
+    const corner = this.cornerRadius();
+    const inset = this.ringInset();
+    const radius: f64 = corner > inset ? corner - inset : 0;
+    WebKit.NSBezierPath.bezierPathWithRoundedRect(this.focusRingMaskBounds(), xRadius: radius, yRadius: radius).fill();
   }
 
   override function focusRingMaskBounds(): WebKit.NSRect as "focusRingMaskBounds" {
-    return this.bounds;
+    const all = this.bounds;
+    const inset = this.ringInset();
+    return WebKit.NSMakeRect(all.origin.x + inset, all.origin.y + inset, all.size.width - 2 * inset, all.size.height - 2 * inset);
+  }
+
+  // AppKit draws the ring around the mask, 3 points wide. A sideways scroll, the
+  // one without a bar down its side, is often no higher than its tabs and would
+  // cut it off above and below: there it goes inside.
+  private function ringInset(): f64 {
+    const scroll = this.enclosingScrollView;
+    if (scroll == null || scroll.hasVerticalScroller) return 0;
+    return 3;
   }
 
   private function listener(): Option<PressListener> {

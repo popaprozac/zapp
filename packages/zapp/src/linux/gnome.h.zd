@@ -274,6 +274,7 @@ declare module "gnome.h" {
   export function gtk_accessible_update_flag(in self: _, state: _, on: _): _;
   export function gtk_accessible_update_number(in self: _, property: _, number: _): _;
   export function gtk_accessible_update_text(in self: _, property: _, in text: _): _;
+  export function gtk_adjustment_get_step_increment(in adjustment: _): _;
   export function gtk_adjustment_get_upper(in adjustment: _): _;
   export function gtk_adjustment_get_value(in adjustment: _): _;
   export function gtk_adjustment_set_upper(in adjustment: _, upper: _): _;
@@ -395,6 +396,11 @@ declare module "gnome.h" {
   }
   export function gtk_event_controller_motion_on_motion(in self: _, move handler: _, data: _, release: _): _ {
     callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, x: _, y: _, data: _) => _; }
+  }
+  export function gtk_event_controller_scroll_get_unit(in scroll: _): _;
+  export function gtk_event_controller_scroll_new(flags: _): _ { owned; }
+  export function gtk_event_controller_scroll_on_scroll(in self: _, move handler: _, data: _, release: _): _ {
+    callback handler { context data; deinit release; thread caller; invoked repeatedly; type (in self: _, dx: _, dy: _, data: _) => _; }
   }
   export function gtk_event_controller_set_propagation_phase(in controller: _, phase: _): _;
   export function gtk_file_dialog_new(): _ { owned; }
@@ -537,6 +543,7 @@ declare module "gnome.h" {
   export function gtk_recent_manager_get_default(): _ { borrowed; }
   export function gtk_recent_manager_remove_item(in manager: _, in uri: _, error: null): _;
   export function gtk_scale_new_with_range(orientation: _, min: _, max: _, step: _): _ { unclaimed; }
+  export function gtk_scrolled_window_get_hadjustment(in scrolled_window: _): _ { borrowed; }
   export function gtk_scrolled_window_get_vadjustment(in scrolled_window: _): _ { borrowed; }
   export function gtk_scrolled_window_get_vscrollbar(in scrolled_window: _): _ { borrowed; }
   export function gtk_scrolled_window_new(): _ { unclaimed; }

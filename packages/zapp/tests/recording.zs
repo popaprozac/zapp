@@ -669,6 +669,7 @@ class Shown {
   parents: Array<usize>;     // by view; the content's is itself
   removed: Array<boolean>;   // by view
   offsets: Array<f32>;       // by view: a scroll's
+  across: Array<usize>;      // the scrolls that go sideways
   bar: f32;                  // what a scroll bar takes of a scroll's width; 0 where it's over the content
   past: f32;                 // how far past its edge a scroll that bounces is
   contents: Array<usize>;    // by view: a scroll's content view
@@ -726,6 +727,7 @@ export class RecordingWindow implements NativeWindow {
       parents: Array<usize>(0),
       removed: Array<boolean>(false),
       offsets: Array<f32>(0),
+      across: Array<usize>(),
       bar: 0,
       past: 0,
       contents: Array<usize>(0),
@@ -1595,9 +1597,11 @@ export class RecordingWindow implements NativeWindow {
     this.record(`screen title ${screen.index} = ${title}`);
   }
 
-  function addScroll(inout this, parent: ViewId): ViewId {
+  function addScroll(inout this, parent: ViewId, across: boolean): ViewId {
     const view = this.add(parent);
-    this.record(`scroll ${view.index} in ${parent.index}`);
+    let shown = this.shown;
+    if (across) shown.across.push(view.index);
+    this.record(`scroll ${view.index} in ${parent.index}${across ? " across" : ""}`);
     return view;
   }
 
@@ -1614,6 +1618,12 @@ export class RecordingWindow implements NativeWindow {
     const size = this.shown.sizes[scroll.index];
     const content = this.shown.sizes[this.shown.contents[scroll.index]];
     let y = this.shown.offsets[scroll.index];
+    for (const view of this.shown.across) {
+      if (view != scroll.index) continue;
+      if (y > content.width - size.width) y = content.width - size.width;
+      if (y < 0) y = 0;
+      return Frame({ x: y + this.shown.past, y: 0, width: size.width, height: size.height });
+    }
     if (y > content.height - size.height) y = content.height - size.height;
     if (y < 0) y = 0;
     y = y + this.shown.past;
@@ -1621,10 +1631,10 @@ export class RecordingWindow implements NativeWindow {
     return Frame({ x: 0, y: y, width: size.width - bar, height: size.height });
   }
 
-  function scrollTo(scroll: ViewId, y: f32): void {
-    this.record(`scroll ${scroll.index} to ${i32(y)}`);
+  function scrollTo(scroll: ViewId, place: f32): void {
+    this.record(`scroll ${scroll.index} to ${i32(place)}`);
     let shown = this.shown;
-    shown.offsets[scroll.index] = y;
+    shown.offsets[scroll.index] = place;
   }
 
   function addWebView(inout this, parent: ViewId, in page: PageSpec, session: Option<BridgeSession>, settle: @thread(main) () => void): ViewId {
