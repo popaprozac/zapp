@@ -63,7 +63,11 @@ internal function watchApp(): OnceLifetime<Crashes> {
 internal function reportCrash(in name: String, in note: String, in log: String, in report: String): Option<Crash> {
   if (!fs.exists(note)) return Option.none;
   const read = attempt fs.readText(note);
-  const gone = attempt fs.delete(note);
+  // The note's own file becomes the report: like the log, only the user may read it.
+  match (attempt fs.replace(note, report)) {
+    success => {}
+    failure(_) => { const gone = attempt fs.delete(note); }
+  }
   const text = match (read) {
     success(found) => found;
     failure(_) => "";

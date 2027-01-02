@@ -6,7 +6,7 @@ import console from "../src/console.zs";
 import { lastLines, reportCrash } from "../src/crash.zs";
 import { logFile, logFolder } from "../src/files.zs";
 import native from "../src/watch.h";
-import { zapp_wait } from "./child.h";
+import { zapp_others, zapp_wait } from "./child.h";
 
 const FOLDER: String = "/tmp/zapp-crash-test";
 
@@ -73,6 +73,7 @@ test "a failed check leaves a note, which the next start makes a report once" {
     none => expect("no crash").toEqual("a crash");
   }
   expect(fs.exists(note)).toEqual(false);
+  expect(zapp_others(report)).toEqual(0);   // the log's lines are in it, and only the user may read those
   match (reportCrash(in name, in note, in log, in report)) {
     some(again) => expect(again.reason).toEqual("nothing");
     none => {}
