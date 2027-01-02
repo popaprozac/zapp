@@ -75,9 +75,9 @@ const winrtTypes: Record<string, string> = {
     PointerEventHandler`,
   "Microsoft.UI.Xaml.Markup": "IXamlMetadataProvider IXamlReaderStatics",
   "Microsoft.UI.Xaml.Media": `
-    ICompositionTargetStatics IImageSource IMicaBackdropFactory IRectangleGeometry ISolidColorBrushFactory
-    ISystemBackdrop IVisualTreeHelperStatics`,
-  "Microsoft.UI.Xaml.Media.Imaging": "IBitmapImage IBitmapSource",
+    IBrush ICompositionTargetStatics IImageSource IMicaBackdropFactory IRectangleGeometry ISolidColorBrush
+    ISolidColorBrushFactory ISystemBackdrop IVisualTreeHelperStatics`,
+  "Microsoft.UI.Xaml.Media.Imaging": "IBitmapImage IBitmapSource ISurfaceImageSourceFactory",
   "Windows.ApplicationModel.DataTransfer": "IDataPackageView IStandardDataFormatsStatics",
   "Windows.Data.Xml.Dom": "IXmlDocumentIO",
   "Windows.Foundation": "IPropertyValueStatics IUriRuntimeClassFactory",

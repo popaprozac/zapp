@@ -4,6 +4,7 @@
 import math from "std/math";
 import names from "../shared/names.h";
 import { appImage } from "./app.zs";
+import { canvasArea, hearPointer } from "./canvas.zs";
 import { VIEW, LinuxView, LinuxWindow, desk, dress, hush, isScroll, picked, presenterOf, tell, tellNumber, viewAt, viewIn, viewOf, windowAt } from "./desk.zs";
 import gnome from "./gnome.h";
 import { setIcon } from "./icons.zs";
@@ -505,6 +506,7 @@ function control(window: i32, view: i32, kind: i32): gnome.GObject {
   if (kind == names.ZAPP_PRESS_SWITCH) return pressable(window, view, gnome.GTK_ACCESSIBLE_ROLE_SWITCH);
   if (kind == names.ZAPP_DROP) return drop(window, view);
   if (kind == names.ZAPP_DIVIDER) return divider(window, view);
+  if (kind == names.ZAPP_CANVAS || kind == names.ZAPP_CANVAS_KEYS) return canvasArea(kind == names.ZAPP_CANVAS_KEYS);
   return canvas(window, view, gnome.GTK_ACCESSIBLE_ROLE_GENERIC);
 }
 
@@ -805,6 +807,7 @@ function setPart(window: i32, number: i32, view: LinuxView, what: i32, value: i3
   if (what == names.ZAPP_JUST_OVER) stack(window, own, value, true);
   if (what == names.ZAPP_JUST_UNDER) stack(window, own, value, false);
   if (what == names.ZAPP_EDGE) own.side = value;
+  if (what == names.ZAPP_HEARS) hearPointer(window, number, outer, value == 2);
   if (what == names.ZAPP_FILLS) gnome.gtk_picture_set_content_fit(outer, value == 1 ? gnome.GTK_CONTENT_FIT_FILL : value == 2 ? gnome.GTK_CONTENT_FIT_CONTAIN : value == 3 ? gnome.GTK_CONTENT_FIT_COVER : gnome.GTK_CONTENT_FIT_SCALE_DOWN);
 }
 

@@ -13,6 +13,12 @@ export { accentLook, backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTi
 export { accentLook, backIcon, bareLook, bareTint, boxLook, buttonLook, buttonTint, cardCorner, checkboxLook, choiceLook, dividerLook, fieldLook, headerHeight, iconButtonLook, iconLook, inspectorIcon, plainTint, rowLook, shadowRise, sidebarIcon, textLook } from "../linux/look.zs";
 
 @if(target.windows)
+export { CanvasView, measureLine } from "../windows/canvas.zs";
+
+@if(target.linux)
+export { CanvasView, measureLine } from "../linux/canvas.zs";
+
+@if(target.windows)
 export { iconText } from "../windows/icons.zs";
 
 @if(target.linux)

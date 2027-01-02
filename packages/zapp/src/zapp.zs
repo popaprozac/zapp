@@ -87,6 +87,7 @@ export {
   WebView,
   WebViewRef,
 } from "./view.zs";
+export { Canvas, CanvasContext } from "./canvas.zs";
 // Colors, paint, fonts, and animations the view kinds take (host.zs).
 export {
   Adaptive,
@@ -107,15 +108,19 @@ export {
   ImageScaling,
   ImageSource,
   KeyPress,
+  LineCap,
+  LineJoin,
   MacMaterial,
   Materials,
   PageMatches,
+  PointerEvent,
   PopoverEdge,
   Rgb,
   Shadow,
   StartedBy,
   SystemFont,
   TextAlign,
+  TextMetrics,
   TextStyle,
   WebStorage,
   WindowBackground,
@@ -577,6 +582,7 @@ export class App {
   private lifetime: Option<OnceLifetime<Runtime>>;   // set when this app published rt
   private later: SettleLater;                        // rt's scheduler
   private flushing: boolean;                         // a settle is running effects
+  private redrawing: boolean;                        // or drawing the Canvases its layout resized
   private tasks: AppTasks;
   private tasksLifetime: Option<OnceLifetime<AppTasks>>;   // set when this app published tasks
   private openLifetime: Option<OnceLifetime<AppLink>>;   // set when this app published itself
@@ -635,6 +641,7 @@ export class App {
     this.lifetime = Option.none;
     this.later = later;
     this.flushing = false;
+    this.redrawing = false;
     this.tasks = new AppTasks();
     this.tasksLifetime = Option.none;
     this.openLifetime = Option.none;
@@ -1736,6 +1743,28 @@ export class App {
       }
       none => {}
     }
+    this.redraw();
+  }
+
+  // Draws the Canvases layout gave another size, so they show with it. An app
+  // whose `draw` sizes its own canvas anew each time goes on in a later settle.
+  private function redraw(): void {
+    let resized = false;
+    const all = this.settling();
+    for (const tree of all) {
+      let told = tree;
+      resized = told.resized || resized;
+      told.resized = false;
+    }
+    if (!resized) return;
+    if (this.redrawing) {
+      this.settleLater();
+      return;
+    }
+    let app = this;
+    app.redrawing = true;
+    this.settle();
+    app.redrawing = false;
   }
 
   // Runs the effects, and then those that what the windows reported meanwhile

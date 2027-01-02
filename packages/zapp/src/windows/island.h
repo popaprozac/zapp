@@ -61,6 +61,17 @@ static void *win_factory(const wchar_t *name, const GUID *id) {
   win_failed("find a class", result);
   return made;
 }
+// What has that x:Name in an element win_load made.
+static void *win_within(void *element, const wchar_t *name) {
+  void *found = NULL;
+  HSTRING text = win_string(name);
+  IFrameworkElement *e = WIN_AS(IFrameworkElement, element);
+  if (e) e->v->FindName(e, text, &found);
+  win_release(e);
+  win_ro.drop(text);
+  return found;
+}
+static void *win_named(win_view *v, const wchar_t *name) { return win_within(v->element, name); }
 static void *win_new(const wchar_t *name) {
   void *made = NULL;
   HSTRING text = win_string(name);
@@ -885,5 +896,8 @@ static inline void zapp_style(int32_t window, int32_t view, const char *look) {
 }
 // WinUI passes the pointer through a container that paints nothing.
 static void win_catch(win_window *w, int32_t view) {
-  if (w->views[view].kind == ZAPP_CONTAINER) win_use_style(w->views[view].element, "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Canvas'><Setter Property='Background' Value='Transparent'/></Style>");
+  win_view *v = &w->views[view];
+  void *area = v->kind == ZAPP_CONTAINER ? win_as(v->element, &IID_IUnknown) : v->kind == ZAPP_CANVAS || v->kind == ZAPP_CANVAS_KEYS ? win_named(v, L"Area") : NULL;
+  if (area) win_use_style(area, "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Canvas'><Setter Property='Background' Value='Transparent'/></Style>");
+  win_release(area);
 }

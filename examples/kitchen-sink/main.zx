@@ -129,7 +129,7 @@ function run(): i32 {
     }
   };
   const keep = state.initialize(AppState.create(notes));   // as long as the App
-  const { count, note, topic, person, fullName, window, fullscreen, minimized, zoomed, focused, link, clicked, arguments, wakes, working, done, updates, last, theme, accent } = state.get();
+  const { count, note, sales, topic, person, fullName, window, fullscreen, minimized, zoomed, focused, link, clicked, arguments, wakes, working, done, updates, last, theme, accent } = state.get();
   app.theme(() => pickedTheme());   // before the windows and the tray, which take it
   const pinned = signal(false);
   let events = new Channel<Event>();
@@ -230,6 +230,7 @@ function run(): i32 {
       BridgeSignal.read("topic", topic),
       BridgeSignal.write("count", count),
       BridgeSignal.read("note", note),
+      BridgeSignal.write("sales", sales),
       BridgeSignal.write("person", person),
       BridgeSignal.asyncMemo("fullName", fullName),
       BridgeSignal.write("fullscreen", fullscreen),

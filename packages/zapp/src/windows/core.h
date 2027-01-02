@@ -47,7 +47,8 @@ typedef struct {
   void *wait;              // a drop whose files Windows is still finding
   float grabbed;           // where a divider the user drags would be
   bool held;               // the pointer holds a pressable, and went down here:
-  float from_x, from_y;
+  float from_x, from_y;    // or where it was last at a canvas
+  int32_t hears, side;     // a canvas' ZAPP_HEARS, and the button that holds it: 1 left, 2 middle, 3 right, 0 none
   void *item, *slot;       // a list row's: WinUI's item, and the canvas in it
   int32_t *rows;           // a list's items by row, as Z has them
   int32_t row_count, row_last, chosen;
@@ -85,6 +86,7 @@ typedef struct {
   bool full;               // full screen; what it was before is in these
   LONG style;
   WINDOWPLACEMENT place;
+  bool ticks;              // zapp_tick is on, and while the window shows, it does:
   int64_t ticking;         // WinUI's token while it ticks
   bool beats, beaten;      // and while it ticks without WinUI, and has asked itself to (win_beat)
   int64_t following;       // and while the user drags an edge (resize.zs)
@@ -239,7 +241,8 @@ static void win_present_all(win_window *w);
 static void win_island_hold(win_window *w);
 static void win_frames_end(int64_t *token);
 static void win_present_open(win_window *w, int32_t view);
-static inline int32_t zapp_tick(int32_t window, int32_t on);
+static inline void zapp_tick(int32_t window, int32_t on);
+static void win_tick_go(win_window *w);
 static void win_beat(int32_t window);
 
 static RECT win_outer(win_window *w, float width, float height) {
@@ -323,6 +326,7 @@ static LRESULT CALLBACK win_handle(HWND handle, UINT message, WPARAM wide, LPARA
   win_window *w = (win_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
   if (!w) return DefWindowProcW(handle, message, wide, long_);
   if (w->following || message == WM_WINDOWPOSCHANGED) win_island_hold(w);   // as soon as Windows has moved it, which it says in WM_NCPAINT first
+  if (message == WM_WINDOWPOSCHANGED) win_tick_go(w);
   if (win_plain() && win_classic_heard(w, message, wide, long_)) return 0;
   win_badge_heard(w, message);
   switch (message) {
@@ -1115,6 +1119,9 @@ static inline void zapp_set(int32_t window, int32_t view, int32_t what, int32_t 
     v->hidden = value;
     for (int32_t i = 0; i < w->count; i++) if (w->views[i].element) win_element_hide(&w->views[i], win_covered(w, i, true));
     win_webs_place(w, true);
+  } else if (what == ZAPP_HEARS) {
+    v->hears = value;
+    win_catch(w, view);
   } else {
     win_element_set(v, what, value);
   }

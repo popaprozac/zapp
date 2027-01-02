@@ -8,6 +8,7 @@ import { Sidebar, TitleBar, Window } from "zapp/window";
 import { answerPage, startScript } from "../answers.zs";
 import { hairline, paneColor } from "../look.zs";
 import { state } from "../state.zs";
+import { canvasTopic } from "../topics/canvas.zs";
 import { commandsTopic } from "../topics/commands.zs";
 import { componentsTopic } from "../topics/components.zs";
 import { databaseTopic } from "../topics/database.zs";
@@ -68,6 +69,7 @@ export function mainWindow(bridge: Bridge, restart: @thread(main) () => void): W
             <Show when={topic.get() == "Views"}>{viewsTopic()}</Show>
             <Show when={topic.get() == "Themes"}>{themesTopic()}</Show>
             <Show when={topic.get() == "Components"}>{componentsTopic()}</Show>
+            <Show when={topic.get() == "Canvas"}>{canvasTopic()}</Show>
             <Show when={topic.get() == "Windows"}>{windowsTopic()}</Show>
             <Show when={topic.get() == "Dialogs and Files"}>{dialogsTopic()}</Show>
             <Show when={topic.get() == "Database"}>{databaseTopic()}</Show>
@@ -106,6 +108,7 @@ function topicRows(): Array<TopicRow> {
     TopicRow({ name: "Views", icon: ImageSource.icon(Icon.grid) }),
     TopicRow({ name: "Themes", icon: ImageSource.symbol(Symbol({ apple: "paintpalette", windows: 0xE790, linux: "applications-graphics-symbolic" })) }),
     TopicRow({ name: "Components", icon: ImageSource.symbol(Symbol({ apple: "puzzlepiece", windows: 0xEA86, linux: "application-x-addon-symbolic" })) }),
+    TopicRow({ name: "Canvas", icon: ImageSource.symbol(Symbol({ apple: "scribble.variable", windows: 0xE76D, linux: "document-edit-symbolic" })) }),
     TopicRow({ name: "Windows", icon: ImageSource.symbol(Symbol({ apple: "macwindow", windows: 0xE737, linux: "window-new-symbolic" })) }),
     TopicRow({ name: "Dialogs and Files", icon: ImageSource.icon(Icon.document) }),
     TopicRow({ name: "Database", icon: ImageSource.symbol(Symbol({ apple: "cylinder.split.1x2", windows: 0xEE94, linux: "drive-harddisk-symbolic" })) }),
