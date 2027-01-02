@@ -108,9 +108,11 @@ doesn't compile, so a new platform's work list is the traits, its
 - `bun scripts/check-platform.ts` fails when a package source file outside
   `src/linux/`, `src/macos/`, `src/shared/`, `src/windows/` and `target.zs`
   imports a native header or `std/objc`, has a `@raw` native body, or imports
-  or re-exports a backend's folder. `src/watch.h` is the one header of Zapp's
-  outside them: its functions are the same on each platform, and it's C because
-  nothing may allocate or take a lock as a program crashes. In `src/shared/`
+  or re-exports a backend's folder. Two headers of Zapp's are outside them, as
+  their functions are the same on each platform. `src/watch.h` is C because
+  nothing may allocate or take a lock as a program crashes, and `src/database.h`
+  because Windows has no header or import library for its SQLite, whose functions
+  are found as the program runs. In `src/shared/`
   only `system.zs` may name a platform's folder, but for the imports of Linux's
   `native.zs`.
 
@@ -386,7 +388,8 @@ opens in the screen's top left corner.
   GNOME gives the focus to windows that come in one moment last to first, so
   the first one would end up in front.
 - An app links GTK, libadwaita, WebKitGTK and libsecret through `pkg-config`, so building
-  one needs `libadwaita-1-dev`, `libwebkitgtk-6.0-dev` and `libsecret-1-dev`. Running one needs only
+  one needs `libadwaita-1-dev`, `libwebkitgtk-6.0-dev`, which brings `libsqlite3-dev` along, and
+  `libsecret-1-dev`. Running one needs only
   the libraries, which Ubuntu's desktop has.
 - A dev server's answers come through libsoup, which WebKitGTK itself uses, and
   its stream goes to WebKit as it is, so a page gets a long answer piece by
@@ -3239,6 +3242,49 @@ only through grants (below).
   `app.fileTypes`; and the desktop's recent files on Linux. Clearing takes the
   same files out of it. On Linux that list is one for all apps, so a file taken
   out is gone for the others as well.
+- `zapp/database` keeps the app's data in a file, with SQL, through the SQLite
+  that comes with the system: `libsqlite3` on macOS, `winsqlite3.dll` on Windows,
+  and `libsqlite3.so.0` on Linux, which a `.deb` names as a dependency. Each
+  system has a version of its own, so SQL newer than the oldest one an app runs
+  on fails there.
+
+  ```z
+  const db = try openDatabase("notes", Array<String>(
+    "create table notes (id integer primary key, title text not null, done boolean not null default false)",
+    "create index notes_done on notes (done)"   // added in the next version of the app
+  ));
+  const { id } = try db.run("insert into notes (title) values (?)", title);
+  const open = try db.query("select id, title from notes where done = ?", false).all<Note>();
+  const count = try db.query("select count(*) from notes").value<i64>();
+  ```
+
+  - `openDatabase(name, steps)` opens `<name>.db` in `dataFolder()`, and
+    `openDatabaseAt(path, steps)` a file anywhere, or `":memory:"`. Call it after
+    `App.create()`, and open each file once. `steps` make the tables: each runs
+    once in the life of a file, in order and in a transaction of its own, and the
+    file counts them in `pragma user_version`. Add to the end, and never change one
+    that has shipped. A file that has had more steps than the app knows is from a
+    newer version, and isn't opened.
+  - `query` is for SQL that gives rows, and `run` for SQL that changes them. Each
+    takes up to four values, one for each `?`, or one struct whose fields fill the
+    `:name`s. **Put every value there, never into the text with `${}`**: that's how
+    someone's title becomes SQL. `all`, `first` and `value` make a struct from
+    the columns by their names. An `Option` takes a null, `Bytes` a blob, and a
+    `boolean` needs a column declared as one. A number with nothing after its point
+    goes in as a whole one, as from JavaScript, unless the column is declared `real`.
+  - They run at once, on the main thread, where a thousand rows take about a
+    millisecond. `await db.queryInBackground(sql, ...).all<Note>()`, with `first`
+    and `value` too, runs on a thread of its own, with a connection that only reads.
+  - `db.transaction(() => { ... })` keeps all of what's done in it or, when
+    something in it throws, none. One can't be in another.
+  - `db.live(move () => try db.query(...).all<Note>())` is an `AsyncMemo`: it runs
+    again when a table it read changes, or a signal it read does, and is used as any
+    other is. It hears of changes made through the same `Database`, a page's
+    too, and not of another program's.
+  - Files are in WAL mode, with foreign keys on. What's committed outlasts a crash
+    of the app; a power cut can lose the last of it, but leaves the file whole.
+  - Each call throws `DatabaseError { message, code }`, with SQLite's extended
+    result code, or 0 when Zapp refused it. `attach` is refused.
 - `zapp/secrets`: async `saveSecret(name, secret)`, `readSecret(name)`, which
   returns none when there is none, and `deleteSecret(name)`, for a password or a
   sign-in token. Each throws `SecretError { message }`. They're functions and not
@@ -3500,6 +3546,41 @@ only through grants (below).
     sends `X-Content-Type-Options: nosniff`, and an HTTP/1.1 answer in chunks that
     breaks off ends as if it were whole: macOS reports nothing. Anywhere else an
     answer that breaks off rejects.
+- `databaseQuery(db)` lets a page read a database with SQL of its own, and
+  `databaseRun(db)` read it and change rows. A bridge needs one of them:
+
+  ```z
+  commands: Array<BridgeCommand>(databaseRun(db)),
+  ```
+
+  ```js
+  import { database } from "@zapp/client/database";
+
+  const db = database("notes");   // the file's name, without .db
+  await db.run("insert into notes (title) values (?)", [title]);
+  const open = await db.query("select id, title from notes where done = ?", [false]);
+  db.live("select * from notes").subscribe(async (rows) => show(await rows));
+  ```
+
+  - **A page with either can read all of that database**, and so can a script that
+    gets into the page. Keep what it mustn't see in another one, and grant a
+    command of the app's own where the page needs just one thing.
+  - What a statement may do is checked by what SQLite says it does, not by its
+    text: `databaseQuery` refuses one that changes rows, also through `query`.
+    Both refuse changes to the tables, which the app's steps make, along with
+    `attach`, `vacuum`, and every `pragma` but those that describe tables.
+  - A page's statements run on the app's main thread too, so a slow one holds up
+    every window. Give the page a command that uses `queryInBackground` for that.
+  - `rows` gives arrays in the columns' order, and `batch` runs a list of
+    statements, all or none. `begin` is refused, since other pages and the app use
+    the same connection. An ORM that takes a function to run its SQL with can
+    use `rows`, `run` and `batch`; its own `transaction()` says `begin`, and fails.
+  - `live` is a `ZAsyncSignal`, as `BridgeSignal.asyncMemo` gives. It changes
+    only when its rows are others than before, and ends with its last subscriber or
+    the page.
+  - A blob is a `Uint8Array`. A whole number past 2^53 loses its last digits, as
+    any does in JavaScript: cast it to text in the SQL.
+  - Errors are `DatabaseError`, with `code`.
 - The page calls them through `@zapp/client/clipboard` (`readText`,
   `writeText`), `@zapp/client/shell` (`openURL`), `@zapp/client/dialog`
   (`openFile`, `openFiles`, `openDirectory`, `saveFile`, `message`),

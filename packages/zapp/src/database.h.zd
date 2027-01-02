@@ -1,0 +1,37 @@
+// What database.h's C can't say: who owns a connection and a statement, which
+// texts are borrowed, and how long the listener is kept.
+declare module "./database.h" {
+  export function db_open_v2(in path: _, out opened: _ | null { deinit db_close_v2; }, flags: _, system: null): _;
+  export function db_close_v2(move db: _): _;
+  export function db_extended_result_codes(in db: _, on: _): _;
+  export function db_errmsg(in db: _): view cstring | null { borrowed from db; }
+  export function db_exec(in db: _, in sql: _, row: null, context: null, message: null): _;
+  export function db_changes(in db: _): _;
+  export function db_total_changes(in db: _): _;
+  export function db_last_insert_rowid(in db: _): _;
+  export function db_compile(in db: _, in sql: _, out made: _ | null { deinit db_finalize; }, out more: _, in hears: _, context: _): _ {
+    callback hears { context context; invoked repeatedly; }
+  }
+  export function db_finalize(move made: _): _;
+  export function db_step(in made: _): _ { invalidates made; }
+  export function db_stmt_readonly(in made: _): _;
+  export function db_bind_parameter_count(in made: _): _;
+  export function db_bind_parameter_name(in made: _, at: _): view cstring | null { borrowed from made; }
+  export function db_bind_null(in made: _, at: _): _;
+  export function db_bind_int64(in made: _, at: _, value: _): _;
+  export function db_bind_double(in made: _, at: _, value: _): _;
+  export function db_put_text(in made: _, at: _, in text: _, size: _): _;
+  export function db_put_bytes(in made: _, at: _, in bytes: _, size: _): _ {
+    project given: Slice<u8> { data bytes; length size; }
+  }
+  export function db_column_count(in made: _): _;
+  export function db_column_name(in made: _, at: _): view cstring | null { borrowed from made; }
+  export function db_column_decltype(in made: _, at: _): view cstring | null { borrowed from made; }
+  export function db_column_type(in made: _, at: _): _;
+  export function db_column_int64(in made: _, at: _): _;
+  export function db_column_double(in made: _, at: _): _;
+  export function db_column_size(in made: _, at: _): _;
+  export function db_column_copy(in made: _, at: _, inout room: _, size: _): _ {
+    project inout space: Slice<u8> { data room; length size; }
+  }
+}

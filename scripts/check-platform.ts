@@ -2,8 +2,8 @@
 // reaches the operating system only from src/linux/, src/macos/, src/shared/ or
 // src/windows/, or through target.zs: anywhere else, a native header import,
 // std/objc, a raw native body, or an import or re-export of a backend's folder
-// is an error, but for C's own math.h and Zapp's watch.h, whose functions are
-// the same everywhere. In src/shared/,
+// is an error, but for C's own math.h and Zapp's watch.h and database.h, whose
+// functions are the same everywhere. In src/shared/,
 // which several platforms use, only system.zs names a platform's folder, but
 // for linux/native.zs, which stands in for native.h there. private.zs, which an
 // app imports to turn a private API on, reaches the backends' own private.zs as
@@ -36,7 +36,7 @@ const moduleStatement = /^[ \t]*(?:import|export)\s+[\w$*,\s]*(?:\{[^}]*\}\s*)?f
 const rawBody = /^[ \t]*@raw\((?:c|cpp|objc)\)/gm; // a raw native body
 const shared = (path: string) => /\/src\/shared\//.test(path) && !path.endsWith("/system.zs");
 const platformModule = (module: string) =>
-  (module.endsWith(".h") && module !== "math.h" && module !== "./watch.h") || module === "std/objc" || /\/(linux|macos|shared|windows)\//.test(module);
+  (module.endsWith(".h") && !["math.h", "./watch.h", "./database.h"].includes(module)) || module === "std/objc" || /\/(linux|macos|shared|windows)\//.test(module);
 
 // Each piece of platform code in `text`, with the line it starts on.
 function platformCode(text: string): { line: number; code: string }[] {

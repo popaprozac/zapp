@@ -40,10 +40,11 @@ State that several windows or deep views share goes in a module-level
 | `zapp/screen` | `allScreens`, `primaryScreen`, and `Screen`: the displays, in the coordinates a window's `position` uses |
 | `zapp/window` | `Window` (with `TitleBar`, and `background` and `clickThrough` for one you can see and click through), `WindowRef` (with `CenterOptions`), the panes `Sidebar` and `Inspector` (with `header`, views beside the window's buttons under `TitleBar.hidden`, and `dividerHighlight`, which a `Split` has too: a color for the divider under the pointer), `Toolbar` and its items, the window's own keys `WindowShortcut`, and the app's named windows: `NamedWindow` (with `savePlacement`, to open as the user left it), `openWindow`, `closeWindow`, `allWindows`, `focusedWindow` and `OpenWindow` |
 | `zapp/bridge` | `Bridge` and its signals, commands, and channels, for a WebView's page |
-| `zapp/grants` | Commands a bridge can grant its page: clipboard, links, dialogs, notifications, window actions, menus |
+| `zapp/grants` | Commands a bridge can grant its page: clipboard, links, dialogs, notifications, window actions, menus, requests to other sites, a database |
 | `zapp/menu` | `Menu`, `MenuItem`, `Shortcut`, and `defaultMenu()`, for the menu bar and context menus |
 | `zapp/clipboard`, `zapp/dialog`, `zapp/shell` | The same calls for Z code |
 | `zapp/secrets` | `saveSecret`, `readSecret` and `deleteSecret` (with `SecretError`): passwords and tokens, in the Mac's keychain, a file Windows encrypts, or the Linux desktop's keyring |
+| `zapp/database` | `openDatabase` and `openDatabaseAt`: a `Database` in a file, with SQL: `query`, `run`, `transaction`, `live` and `queryInBackground` (with `DatabaseError`), through the system's own SQLite |
 | `zapp/private` | `allowSeeThroughPages`: turns on a private API, which Zapp leaves out otherwise; the architecture notes list each one and its risks |
 | `zapp/login` | `openAtLogin` (a signal for whether the system opens the app when the user logs in) |
 | `zapp/files` | `dataFolder`, `cacheFolder`, `logFolder` and `resourceFolder`: the app's own; `logFile`, its log; `homeFolder`, `desktopFolder`, `documentsFolder` and `downloadsFolder`: the user's; `addRecentFile`, `recentFiles` and `clearRecentFiles`: the files `MenuItem.recentFiles` and the system list |
@@ -63,7 +64,7 @@ in `src/host.zs` and `src/platform.zs`. The full contract is in
 
 ```sh
 cd packages/zapp
-for t in bridge components grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate windows menu saved placement files secrets devserver tray updates; do z test tests/$t.test.zs; done
+for t in bridge components database grants shell clipboard dialog notification downloads pageui navigation mount app window windowstate windows menu saved placement files secrets devserver tray updates; do z test tests/$t.test.zs; done
 (cd smoke && z run main.zs)   # opens a window and drives it; exits 0 when every check passes
 ```
 

@@ -133,7 +133,7 @@ export { read } from "signals";   // what zx wraps a prop's value in
 
 // The runtime App.create() made, for as long as that App lives, so app code
 // makes its state with signal() and the rest without passing a runtime.
-const published = Once<Runtime>();
+internal const published: Once<Runtime> = Once<Runtime>();
 
 // That App's settings, for setting().
 const saving = Once<SavedValues>();
