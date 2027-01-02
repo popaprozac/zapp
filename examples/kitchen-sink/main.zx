@@ -20,7 +20,8 @@ import { Signal } from "signals";
 import { Key, Menu, MenuItem, MenuRole, Shortcut } from "zapp/menu";
 import { allowPageDevTools, allowPageMuting, allowSeeThroughPages } from "zapp/private";
 import { Bridge, BridgeChannel, BridgeCommand, BridgeSignal, Bytes, Channel, Nothing } from "zapp/bridge";
-import { clipboardReadText, clipboardWriteText, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationNotify, notificationRemove, shellOpenURL, webFetch, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
+import { clipboardReadText, clipboardWriteText, databaseRun, dialogMessage, dialogOpenDirectory, dialogOpenFile, dialogOpenFiles, dialogSaveFile, menuPopup, notificationNotify, notificationRemove, shellOpenURL, webFetch, windowClose, windowDoubleClickTitleBar, windowMinimize, windowOpen, windowStartDragging, windowZoom } from "zapp/grants";
+import { openNotes } from "./notes.zs";
 import { AppState, state } from "./state.zs";
 import { pageTheme, pickedTheme } from "./themes.zs";
 import { chatWindow } from "./windows/chat.zs";
@@ -120,7 +121,14 @@ function run(): i32 {
   // On Windows closing the last window ends it, as people expect there.
   let app = App.create(AppOptions({ quitsWithLastWindow: !target.macos }));
   app.fonts(Array<String>("fonts/SpaceGrotesk-Bold.ttf"));
-  const keep = state.initialize(AppState.create());   // as long as the App
+  const notes = match (attempt openNotes()) {
+    success(opened) => opened;
+    failure(problem) => {
+      console.error(problem.message);
+      return 1;
+    }
+  };
+  const keep = state.initialize(AppState.create(notes));   // as long as the App
   const { count, note, topic, person, fullName, window, fullscreen, minimized, zoomed, focused, link, clicked, arguments, wakes, working, done, updates, last, theme, accent } = state.get();
   app.theme(() => pickedTheme());   // before the windows and the tray, which take it
   const pinned = signal(false);
@@ -240,6 +248,7 @@ function run(): i32 {
       BridgeCommand.task("greetSlowly", greetSlowly),
       BridgeCommand.sync("invert", invert),
       webFetch(Array<String>("https://example.com")),
+      databaseRun(notes),
       clipboardReadText(),
       clipboardWriteText(),
       shellOpenURL(),

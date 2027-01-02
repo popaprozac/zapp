@@ -10,6 +10,7 @@ import { hairline, paneColor } from "../look.zs";
 import { state } from "../state.zs";
 import { commandsTopic } from "../topics/commands.zs";
 import { componentsTopic } from "../topics/components.zs";
+import { databaseTopic } from "../topics/database.zs";
 import { dialogsTopic } from "../topics/dialogs.zs";
 import { notificationsTopic } from "../topics/notifications.zs";
 import { overviewTopic } from "../topics/overview.zs";
@@ -69,6 +70,7 @@ export function mainWindow(bridge: Bridge, restart: @thread(main) () => void): W
             <Show when={topic.get() == "Components"}>{componentsTopic()}</Show>
             <Show when={topic.get() == "Windows"}>{windowsTopic()}</Show>
             <Show when={topic.get() == "Dialogs and Files"}>{dialogsTopic()}</Show>
+            <Show when={topic.get() == "Database"}>{databaseTopic()}</Show>
             <Show when={topic.get() == "Notifications"}>{notificationsTopic()}</Show>
             <Show when={topic.get() == "Commands"}>{commandsTopic()}</Show>
             <Show when={topic.get() == "System"}>{systemTopic(restart)}</Show>
@@ -106,6 +108,7 @@ function topicRows(): Array<TopicRow> {
     TopicRow({ name: "Components", icon: ImageSource.symbol(Symbol({ apple: "puzzlepiece", windows: 0xEA86, linux: "application-x-addon-symbolic" })) }),
     TopicRow({ name: "Windows", icon: ImageSource.symbol(Symbol({ apple: "macwindow", windows: 0xE737, linux: "window-new-symbolic" })) }),
     TopicRow({ name: "Dialogs and Files", icon: ImageSource.icon(Icon.document) }),
+    TopicRow({ name: "Database", icon: ImageSource.symbol(Symbol({ apple: "cylinder.split.1x2", windows: 0xEE94, linux: "drive-harddisk-symbolic" })) }),
     TopicRow({ name: "Notifications", icon: ImageSource.icon(Icon.bell) }),
     TopicRow({ name: "Commands", icon: ImageSource.icon(Icon.bolt) }),
     TopicRow({ name: "System", icon: ImageSource.icon(Icon.computer) }),
