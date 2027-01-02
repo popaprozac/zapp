@@ -1091,6 +1091,44 @@ typedef struct IRadioMenuFlyoutItemTable {
 } IRadioMenuFlyoutItemTable;
 typedef struct IRadioMenuFlyoutItem { const IRadioMenuFlyoutItemTable *v; } IRadioMenuFlyoutItem;
 
+static const GUID ID_IScrollContentPresenter = {0x9a896eb9, 0x3189, 0x5c53, {0x91, 0x2f, 0xc4, 0x70, 0x89, 0x63, 0x31, 0xb8}};
+typedef struct IScrollContentPresenterTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_CanVerticallyScroll)(void *, uint8_t *);
+  HRESULT (*put_CanVerticallyScroll)(void *, uint8_t);
+  HRESULT (*get_CanHorizontallyScroll)(void *, uint8_t *);
+  HRESULT (*put_CanHorizontallyScroll)(void *, uint8_t);
+  HRESULT (*get_ExtentWidth)(void *, double *);
+  HRESULT (*get_ExtentHeight)(void *, double *);
+  HRESULT (*get_ViewportWidth)(void *, double *);
+  HRESULT (*get_ViewportHeight)(void *, double *);
+  HRESULT (*get_HorizontalOffset)(void *, double *);
+  HRESULT (*get_VerticalOffset)(void *, double *);
+  HRESULT (*get_ScrollOwner)(void *, void * *);
+  HRESULT (*put_ScrollOwner)(void *, void *);
+  HRESULT (*get_CanContentRenderOutsideBounds)(void *, uint8_t *);
+  HRESULT (*put_CanContentRenderOutsideBounds)(void *, uint8_t);
+  HRESULT (*get_SizesContentToTemplatedParent)(void *, uint8_t *);
+  HRESULT (*put_SizesContentToTemplatedParent)(void *, uint8_t);
+  HRESULT (*LineUp)(void *);
+  HRESULT (*LineDown)(void *);
+  HRESULT (*LineLeft)(void *);
+  HRESULT (*LineRight)(void *);
+  HRESULT (*PageUp)(void *);
+  HRESULT (*PageDown)(void *);
+  HRESULT (*PageLeft)(void *);
+  HRESULT (*PageRight)(void *);
+  HRESULT (*MouseWheelUp)(void *);
+  HRESULT (*MouseWheelDown)(void *);
+  HRESULT (*MouseWheelLeft)(void *);
+  HRESULT (*MouseWheelRight)(void *);
+  HRESULT (*SetHorizontalOffset)(void *, double);
+  HRESULT (*SetVerticalOffset)(void *, double);
+  HRESULT (*MakeVisible)(void *, void *, Windows_Foundation_Rect, Windows_Foundation_Rect *);
+} IScrollContentPresenterTable;
+typedef struct IScrollContentPresenter { const IScrollContentPresenterTable *v; } IScrollContentPresenter;
+
 static const GUID ID_IScrollViewer = {0x1dc28c2e, 0x996c, 0x5394, {0x89, 0xc3, 0x4d, 0xc6, 0x56, 0xb4, 0xad, 0x46}};
 typedef struct IScrollViewerTable {
   HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
@@ -2601,6 +2639,37 @@ typedef struct RoutedEventHandlerTable {
   HRESULT (*Invoke)(void *, void *, void *);
 } RoutedEventHandlerTable;
 typedef struct RoutedEventHandler { const RoutedEventHandlerTable *v; } RoutedEventHandler;
+
+static const GUID ID_IShape = {0x9941aad3, 0x6af2, 0x5ba2, {0x90, 0x85, 0x85, 0x6, 0xd5, 0xf2, 0x48, 0x5e}};
+typedef struct IShapeTable {
+  HRESULT (*QueryInterface)(void *, const GUID *, void **); ULONG (*AddRef)(void *); ULONG (*Release)(void *);
+  HRESULT (*GetIids)(void *, uint32_t *, GUID **); HRESULT (*GetRuntimeClassName)(void *, HSTRING *); HRESULT (*GetTrustLevel)(void *, int32_t *);
+  HRESULT (*get_Fill)(void *, void * *);
+  HRESULT (*put_Fill)(void *, void *);
+  HRESULT (*get_Stroke)(void *, void * *);
+  HRESULT (*put_Stroke)(void *, void *);
+  HRESULT (*get_StrokeMiterLimit)(void *, double *);
+  HRESULT (*put_StrokeMiterLimit)(void *, double);
+  HRESULT (*get_StrokeThickness)(void *, double *);
+  HRESULT (*put_StrokeThickness)(void *, double);
+  HRESULT (*get_StrokeStartLineCap)(void *, int32_t *);
+  HRESULT (*put_StrokeStartLineCap)(void *, int32_t);
+  HRESULT (*get_StrokeEndLineCap)(void *, int32_t *);
+  HRESULT (*put_StrokeEndLineCap)(void *, int32_t);
+  HRESULT (*get_StrokeLineJoin)(void *, int32_t *);
+  HRESULT (*put_StrokeLineJoin)(void *, int32_t);
+  HRESULT (*get_StrokeDashOffset)(void *, double *);
+  HRESULT (*put_StrokeDashOffset)(void *, double);
+  HRESULT (*get_StrokeDashCap)(void *, int32_t *);
+  HRESULT (*put_StrokeDashCap)(void *, int32_t);
+  HRESULT (*get_StrokeDashArray)(void *, void * *);
+  HRESULT (*put_StrokeDashArray)(void *, void *);
+  HRESULT (*get_Stretch)(void *, int32_t *);
+  HRESULT (*put_Stretch)(void *, int32_t);
+  HRESULT (*get_GeometryTransform)(void *, void * *);
+  HRESULT (*GetAlphaMask)(void *, void * *);
+} IShapeTable;
+typedef struct IShape { const IShapeTable *v; } IShape;
 
 static const GUID ID_IDataPackageView = {0x7b840471, 0x5900, 0x4d85, {0xa9, 0xb, 0x10, 0xcb, 0x85, 0xfe, 0x35, 0x52}};
 typedef struct IDataPackageViewTable {

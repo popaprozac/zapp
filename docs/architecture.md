@@ -1714,7 +1714,8 @@ opens in the screen's top left corner.
   it reads `state.focused()`. The `style`'s padding is the room between the
   box and the text, a field's 10 by 6 points and an area's 10 by 8 when unset,
   and a click there is in the field. In the theme's look a field has the
-  theme's surface and a border, which takes the accent while it's focused.
+  theme's surface and a border, which takes the accent while it's focused. On
+  Windows its text cursor has the color of its text.
 - `Checkbox` and `Switch` take a `tint: () => Color`, their color while on,
   and Zapp then draws them, as a `Pressable`. In the theme's look that color
   is its accent, also on macOS, where the platform's own keep the user's. A
@@ -3742,8 +3743,9 @@ These are on:
 | `_inspector` and `developerExtrasEnabled`, as above | macOS | Inspect Element in a page's menu, and `openDevTools()` | development builds only, so none a store sees | A development build stops at its first page |
 | `uxtheme`'s function number 135 | Windows | Dark menus | apps with `"winui": "none"` | The menus are light |
 | `StartupApproved`, a registry key | Windows | Reading whether the user turned off opening at log-in | apps that call `openAtLogin()` | The signal is true though the user said no |
+| Where WinUI keeps a field's text cursor: a shape in its text's part, reached with public calls | Windows | The text's color for it: WinUI's own is white on a see-through `box` | those with a `TextField` or a `TextArea`, and WinUI | The cursor is WinUI's again |
 
-Microsoft's store has no rule against the last two: its policies (7.20) name
+Microsoft's store has no rule against the last three: its policies (7.20) name
 undocumented APIs only for changing the user's settings of Windows (10.2.8).
 
 `scripts/check-platform.ts` fails when one of these names is in a file it
