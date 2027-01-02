@@ -100,8 +100,9 @@ light and dark. To add a topic, add a row to `topicRows` and a `Show` in
 - **System**: `appActive()`, `appearance()`, `allScreens()`, `languages()`,
   `region()` and a count of `app.onWake`, which update as you switch apps,
   change the appearance, plug in a display, change your languages, or sleep the
-  Mac, a bar on the app's icon, the app's folders, a button that restarts the
-  app, a made-up password to save, read back after quitting, and delete, and the
+  Mac, a bar on the app's icon, the app's folders, what started the app and the
+  arguments it got, a switch that has it ask before it quits, a button that
+  restarts it, a made-up password to save, read back after quitting, and delete, and the
   last `kitchensink://` link opened. The page copies to and pastes from the
   Mac's clipboard, and has links that open in the browser.
 - **Web View**: Reload, Back, Forward, and Read, which runs a script in the page

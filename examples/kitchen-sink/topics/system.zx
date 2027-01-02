@@ -4,7 +4,7 @@ import { Align, Length } from "layout";
 import console from "std/console";
 import math from "std/math";
 import { Signal } from "signals";
-import { Appearance, Button, Color, ControlSize, FieldKind, Row, Slider, Switch, Text, TextField, View, appActive, appearance, languages, region, schedule, signal } from "zapp";
+import { Appearance, Button, Color, ControlSize, FieldKind, Row, Slider, StartedBy, Switch, Text, TextField, View, appActive, appearance, languages, region, schedule, signal, startedBy } from "zapp";
 import { cacheFolder, dataFolder, downloadsFolder, logFolder, resourceFolder } from "zapp/files";
 import { allScreens } from "zapp/screen";
 import { deleteSecret, readSecret, saveSecret } from "zapp/secrets";
@@ -15,7 +15,7 @@ import { state } from "../state.zs";
 
 // `restart` is App's, which main.zx has.
 export function systemTopic(restart: @thread(main) () => void): View {
-  const { wakes, link, working, done } = state.get();
+  const { wakes, link, arguments, asks, working, done } = state.get();
   const typed = signal("");
   const kept = signal("Save something, quit, and read it back.");
   return (
@@ -51,6 +51,14 @@ export function systemTopic(restart: @thread(main) () => void): View {
         {folder("Logs", logFolder())}
         {folder("Shipped", resourceFolder())}
         {folder("Downloads", downloadsFolder())}
+      </Card>
+      <Card title="Starting and quitting" detail="Start it in a terminal with arguments, also while it runs, and they show here.">
+        {fact("Started by", () => starterLabel())}
+        {fact("Arguments", move () => arguments.get())}
+        <Row gap={8} alignY={Align.center}>
+          <Switch value={asks} label="Ask before it quits" />
+          <Text>Ask before it quits</Text>
+        </Row>
       </Card>
       <Card title="Restart" detail="Quits and opens the app again. The count starts over; the theme and the windows' places are saved.">
         <Button onPress={restart()}>Restart</Button>
@@ -117,6 +125,16 @@ function forget(kept: Signal<String>): void {
       failure(error) => kept.set(`Not deleted: ${error.message}`);
     }
   });
+}
+
+function starterLabel(): String {
+  return match (startedBy()) {
+    user => "You";
+    login => "Your log-in";
+    link => "A link";
+    file => "A file";
+    notification => "A notification";
+  };
 }
 
 function languagesLabel(): String {

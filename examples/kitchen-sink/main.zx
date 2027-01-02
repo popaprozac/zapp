@@ -12,9 +12,8 @@ import console from "std/console";
 import { target } from "std/target";
 import { delay } from "std/time";
 import { Insets } from "layout";
-import { App, AppOptions, Button, Column, ControlSize, Dock, Font, GlobalShortcut, ImageSource, Row, Symbol, Text, TextStyle, Tray, View, WebStorage, memo, schedule, signal } from "zapp";
-import { FileFilter, OpenDialogOptions, openFile } from "zapp/dialog";
-import { startedAtLogin } from "zapp/login";
+import { App, AppOptions, Button, Column, ControlSize, Dock, Font, GlobalShortcut, ImageSource, Row, Symbol, Text, TextStyle, Tray, View, WebStorage, memo, schedule, signal, startedBy } from "zapp";
+import { FileFilter, MessageOptions, OpenDialogOptions, message, openFile } from "zapp/dialog";
 import { NamedWindow, Window, openWindow } from "zapp/window";
 import { NotificationClick } from "zapp/notification";
 import { Signal } from "signals";
@@ -77,6 +76,16 @@ function openNote(): void {
   });
 }
 
+// Before the app quits, restarts or takes an update, when the System topic's
+// switch is on: false keeps it running.
+async function mayQuit(): boolean {
+  const { asks } = state.get();
+  if (!asks.get()) return true;
+  const question = MessageOptions({ message: "Quit Kitchen Sink?", detail: "The switch in System has it ask.", buttons: Array<String>("Quit", "Stay") });
+  const answer = await message(in question);
+  return (answer ?? 1) == 0;
+}
+
 // The tray's panel, under its icon: the shared count, and a way into the
 // app's windows.
 function trayPanel(open: Signal<boolean>): View {
@@ -101,7 +110,7 @@ function run(): i32 {
   let app = App.create(AppOptions({ quitsWithLastWindow: !target.macos }));
   app.fonts(Array<String>("fonts/SpaceGrotesk-Bold.ttf"));
   const keep = state.initialize(AppState.create());   // as long as the App
-  const { count, note, topic, person, fullName, window, fullscreen, minimized, zoomed, focused, link, clicked, wakes, working, done, updates, last, theme, accent } = state.get();
+  const { count, note, topic, person, fullName, window, fullscreen, minimized, zoomed, focused, link, clicked, arguments, wakes, working, done, updates, last, theme, accent } = state.get();
   app.theme(() => pickedTheme());   // before the windows and the tray, which take it
   const pinned = signal(false);
   let events = new Channel<Event>();
@@ -121,6 +130,18 @@ function run(): i32 {
   app.onReopen(move (visibleWindows: boolean): void => {
     if (!visibleWindows) openWindow("main");
   });
+  // Started in a terminal with arguments, as in `"Kitchen Sink" --hello`, also
+  // while it runs: the second copy hands them to this one and ends.
+  app.onArguments(move (given: Array<String>, folder: String): void => {
+    let line = "";
+    for (const each of given) {
+      line = line == "" ? copy each : `${line} ${each}`;
+    }
+    arguments.set(`${line} (in ${folder})`);
+    openWindow("main");
+  });
+  app.onQuitRequest(async (): boolean => await mayQuit());
+  app.onQuit((): void => console.log("Kitchen Sink quits now"));
   app.onWake(move (): void => wakes.set(wakes.get() + 1));
   app.menu(Menu({ items: Array<MenuItem>(
     MenuItem.app,
@@ -266,8 +287,11 @@ function run(): i32 {
     NamedWindow({ name: "work-page", window: move (key: String): Window => pageWindow("Work page", WebStorage.named("work"), copy workBridge) }),
     NamedWindow({ name: "site", window: (key: String): Window => siteWindow() })
   ));
-  // In the tray alone when the system opened it as the user logged in.
-  if (!startedAtLogin()) openWindow("main");
+  match (startedBy()) {
+    login => {}   // in the tray alone
+    file => {}    // onOpenFile opens its window
+    _ => openWindow("main");
+  }
   return app.run();
 }
 
