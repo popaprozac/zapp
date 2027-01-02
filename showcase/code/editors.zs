@@ -125,11 +125,12 @@ export class Side {
   number: i32;                 // all the page knows it by
   tabs: Signal<Array<Tab>>;
   shown: Signal<i32>;
+  seeks: Signal<boolean>;      // the tab that shows comes into view as this turns true
   files: Array<i32>;           // what the signals show, in the order of the tabs
   current: i32;
 
   static function create(number: i32, files: Array<i32>, current: i32): Side {
-    return new Side({ number: number, tabs: signal(Array<Tab>()), shown: signal(current), files: files, current: current });
+    return new Side({ number: number, tabs: signal(Array<Tab>()), shown: signal(current), seeks: signal(true), files: files, current: current });
   }
 
   // How many tabs are before the one that shows, and after it.
@@ -779,11 +780,21 @@ export class Editors {
   private function show(file: i32): void {
     let side = this.at;
     if (file != 0) side.add(file);
+    if (file == side.current) this.seek(side);
     side.current = file;
     this.tell();
     this.folder.show(match (this.find(file)) {
       some(found) => copy found.path;
       none => "";
+    });
+  }
+
+  // Brings the tab that already shows back, where the user scrolled away from it.
+  private function seek(side: Side): void {
+    side.seeks.set(false);
+    schedule(async move (): void => {
+      await delay(10);   // it only comes into view as this turns true
+      animate(() => side.seeks.set(true), spring());
     });
   }
 

@@ -144,7 +144,7 @@ function tabView(editors: Editors, side: Side, tab: @thread(main) () => Tab): Vi
   return (
     <Overlay
       style={{ width: Length.grow(1), minWidth: least, maxWidth: widest, height: Length.grow(1), alignX: Align.end, alignY: Align.center }}
-      scrollIntoView={side.shown.get() == file}
+      scrollIntoView={side.seeks.get() && side.shown.get() == file}
     >
       <Pressable
         label={isUnsaved(tab) ? `${nameIn(tab)}, not saved` : nameIn(tab)}

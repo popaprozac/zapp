@@ -240,6 +240,20 @@ test "files open, save, meet other programs' changes, and close" {
   editors.openRow(copy one);
   expect(becomes(app, editors, "[one.ts] two.ts three.ts | 1")).toEqual("[one.ts] two.ts three.ts | 1");
 
+  // Asked for again, its tab comes back into view, as the user may have scrolled away.
+  const seeks = editors.at.seeks;
+  expect(seeks.peek()).toEqual(true);
+  editors.press(1);
+  const runtime = app.runtime();
+  runtime.flush();
+  expect(seeks.peek()).toEqual(false);
+  let turns = 0;
+  while (!seeks.peek() && turns < 200) {
+    turn(app);
+    turns = turns + 1;
+  }
+  expect(seeks.peek()).toEqual(true);
+
   // A search looks in the folder's files, and in the text here for one that
   // isn't saved. A line of its results shows in its file.
   expect(type(editors, 1, 0, 0, "a three, ")).toEqual(true);
