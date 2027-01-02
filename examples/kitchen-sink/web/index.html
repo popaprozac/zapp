@@ -227,6 +227,24 @@ toasts.show("Saved")</pre>
       <p>There's no <code>/z/count.svg</code> file: <code>onRequest</code> draws it. Z's <code>startScript</code> ran before this page's own, at <span id="started"></span>.</p>
     </section>
 
+    <section data-topic="Web View">
+      <h2>Another site</h2>
+      <div class="row">
+        <button id="browser-fetch">The browser's fetch</button>
+        <button id="zapp-fetch">Zapp's fetch</button>
+      </div>
+      <div id="fetched" class="value">example.com lets no other site's page read it</div>
+      <p>Zapp's is made by the app, for the sites its bridge lists.</p>
+    </section>
+    <section data-topic="Web View">
+      <h2>Bytes</h2>
+      <div class="row">
+        <canvas id="pixels" width="192" height="96" role="img" aria-label="A picture Z inverts"></canvas>
+        <button id="invert">Invert in Z</button>
+      </div>
+      <p>The picture's pixels go to a command as a <code>Uint8Array</code>, and come back as one.</p>
+    </section>
+
     <section data-topic="Updates">
       <h2>The last look</h2>
       <div id="updates" class="value"></div>

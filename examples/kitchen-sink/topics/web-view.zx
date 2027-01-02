@@ -3,7 +3,7 @@
 import math from "std/math";
 import { Align, Length } from "layout";
 import { Signal } from "signals";
-import { Button, PageMatches, Row, Switch, Text, TextField, View, WebViewRef, schedule, signal, watch } from "zapp";
+import { Button, Cookie, PageMatches, Row, Switch, Text, TextField, View, WebViewRef, schedule, signal, watch } from "zapp";
 import { SaveDialogOptions } from "zapp/dialog";
 import { WindowRef, openWindow } from "zapp/window";
 import { Card } from "zapp/components";
@@ -13,6 +13,7 @@ import { state } from "../state.zs";
 export function webViewTopic(): View {
   const { count, window, page, pageZoom, muted } = state.get();
   const answered = signal("Read runs a script in the page and shows what it returns.");
+  const jar = signal("The page's store, for https://example.com. Work and Private above have their own.");
   const query = signal("");
   const found = signal(PageMatches());
   const saved = signal("The system's print dialog, or a PDF with no dialog but where to save it.");
@@ -25,6 +26,7 @@ export function webViewTopic(): View {
           <Button onPress={page.goBack()}>Back</Button>
           <Button onPress={page.goForward()}>Forward</Button>
           <Button onPress={readPage(page, answered)}>Read</Button>
+          <Button onPress={page.openDevTools()}>Dev Tools</Button>
         </Row>
       </Card>
       <Card title="Find in the page" detail="Return goes to the next one. The keyboard stays in the field.">
@@ -60,6 +62,13 @@ export function webViewTopic(): View {
           <Button onPress={openWindow("work-page")}>Work Page</Button>
         </Row>
       </Card>
+      <Card title="Cookies" detail={jar}>
+        <Row gap={8} wrap>
+          <Button onPress={keepCookie(page, jar)}>Set One</Button>
+          <Button onPress={readCookies(page, jar)}>Read</Button>
+          <Button onPress={dropCookie(page, jar)}>Delete It</Button>
+        </Row>
+      </Card>
       <Card title="A web site as the page" detail="GitHub in a window of its own. Z is asked where each link may go.">
         <Button onPress={openWindow("site")}>Open Web Site</Button>
       </Card>
@@ -81,6 +90,43 @@ function readPage(page: WebViewRef, answer: Signal<String>): void {
       success(json) => json;
       failure(error) => `threw ${error.message}`;
     });
+  });
+}
+
+// One that scripts in the page can't read, kept for an hour.
+function keepCookie(page: WebViewRef, jar: Signal<String>): void {
+  schedule(async move (): void => {
+    const cookie = Cookie({ name: "session", value: "from Z", secure: true, httpOnly: true, maxAge: Option.some(3600) });
+    match (attempt await page.setCookie("https://example.com", cookie)) {
+      success => jar.set("Set session for an hour.");
+      failure(error) => jar.set(`Not set: ${error.message}`);
+    }
+  });
+}
+
+function readCookies(page: WebViewRef, jar: Signal<String>): void {
+  schedule(async move (): void => {
+    match (attempt await page.cookies("https://example.com")) {
+      success(cookies) => jar.set(listed(in cookies));
+      failure(error) => jar.set(`Not read: ${error.message}`);
+    }
+  });
+}
+
+function listed(in cookies: Array<Cookie>): String {
+  let line = "";
+  for (const cookie of cookies) {
+    line = `${line}${line == "" ? "" : ", "}${cookie.name} = ${cookie.value}`;
+  }
+  return line == "" ? "None." : line;
+}
+
+function dropCookie(page: WebViewRef, jar: Signal<String>): void {
+  schedule(async move (): void => {
+    match (attempt await page.deleteCookie("https://example.com", "session")) {
+      success => jar.set("Deleted session.");
+      failure(error) => jar.set(`Not deleted: ${error.message}`);
+    }
   });
 }
 

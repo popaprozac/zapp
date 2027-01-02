@@ -4,6 +4,7 @@ import { message, openDirectory, openFile, openFiles, saveFile } from "@zapp/cli
 import { showContextMenu } from "@zapp/client/menu";
 import { notify, removeNotification } from "@zapp/client/notification";
 import { openURL } from "@zapp/client/shell";
+import { fetch as zappFetch } from "@zapp/client/web";
 import { currentWindow, openWindow } from "@zapp/client/window";
 
 const zapp = connect("demo");
@@ -222,4 +223,30 @@ $("sent").onchange = async (event) => {
   const answer = await fetch("/z/size", { method: "POST", body: file });
   $("answer").textContent = await answer.text();
   log(`sent ${file.name} → ${$("answer").textContent}`);
+};
+
+for (const [id, ask] of [["browser-fetch", fetch], ["zapp-fetch", zappFetch]]) {
+  $(id).onclick = async () => {
+    try {
+      const response = await ask("https://example.com/");
+      const text = await response.text();
+      $("fetched").textContent = `${response.status}: ${text.length} letters, “${text.match(/<title>(.*?)<\/title>/)?.[1]}”`;
+    } catch (error) {
+      $("fetched").textContent = String(error);
+    }
+  };
+}
+
+const picture = $("pixels").getContext("2d");
+const colors = picture.createLinearGradient(0, 0, 192, 96);
+colors.addColorStop(0, "#f59e0b");
+colors.addColorStop(1, "#7c3aed");
+picture.fillStyle = colors;
+picture.fillRect(0, 0, 192, 96);
+picture.fillStyle = "white";
+picture.fillRect(24, 24, 48, 48);
+$("invert").onclick = async () => {
+  const shown = picture.getImageData(0, 0, 192, 96);
+  shown.data.set(await zapp.commands.invert(new Uint8Array(shown.data)));
+  picture.putImageData(shown, 0, 0);
 };
